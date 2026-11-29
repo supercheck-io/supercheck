@@ -246,7 +246,7 @@ supercheck job keys delete <job-id> <key-id>
 - `job create --type` selects the runner (`playwright` or `k6`). `--tests` takes test IDs, space or comma separated.
 - Job status is runtime state, not configuration. Use `job run`, `job trigger` or the dashboard to affect it.
 - `job run --local --offline` runs the tests a job references in the local configuration, without credentials or server-side validation. Browser jobs use the configured Playwright browser. Pass `--playwright-config <path>` to use an existing Playwright configuration.
-- `--id` matches a job in `supercheck.config.ts` by ID or name. A job that exists only in the project, created over the API, is refused with `Job <id> not found in local config.`
+- With `--local`, `--id` matches a job in `supercheck.config.ts` by ID or name, and a job that exists only in the project, created over the API, is refused with `Job <id> not found in local config.` A cloud run needs the job UUID and does not read the config.
 
 </Accordion>
 <Accordion title="job trigger: credentials and waiting" id="supercheck-job-trigger">
