@@ -656,6 +656,9 @@ export function AlertSettings({
                             const isSelected = (
                               config.notificationProviders || []
                             ).includes(provider.id);
+                            const providerName = (
+                              provider.config as Record<string, unknown>
+                            ).name as string;
 
                             return (
                               <div
@@ -672,14 +675,7 @@ export function AlertSettings({
                                 </div>
                                 <div className="flex-1 min-w-0">
                                   <p className="font-medium text-sm truncate">
-                                    {
-                                      (
-                                        provider.config as Record<
-                                          string,
-                                          unknown
-                                        >
-                                      ).name as string
-                                    }
+                                    {providerName}
                                   </p>
                                   <p className="text-xs text-muted-foreground capitalize truncate">
                                     {provider.type}
@@ -687,7 +683,8 @@ export function AlertSettings({
                                 </div>
                                 <Checkbox
                                   checked={isSelected}
-                                  onChange={() => { }} // Handled by parent onClick
+                                  aria-label={providerName}
+                                  onCheckedChange={() => toggleProvider(provider.id)}
                                   className="ml-2 shrink-0 data-[state=checked]:bg-blue-500  :border-blue-500 data-[state=checked]:border-blue-500 data-[state=checked]:text-white"
                                   onClick={(e) => e.stopPropagation()} // Prevent double toggle
                                 />

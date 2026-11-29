@@ -175,6 +175,38 @@ describe("AlertSettings paging-only hint", () => {
   });
 });
 
+describe("AlertSettings channel checkbox (SC-407)", () => {
+  const onlyProvider = () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [{ id: "p1", name: "Email", type: "email", config: { name: "Email" } }],
+    }) as never;
+  };
+
+  it("selects and unselects a channel from its own checkbox", async () => {
+    const onChange = jest.fn();
+    onlyProvider();
+    render(<AlertSettings value={{ ...base, notificationProviders: [] }} onChange={onChange} />);
+    const checkbox = await screen.findByRole("checkbox", { name: "Email" });
+    expect(checkbox).not.toBeChecked();
+    fireEvent.click(checkbox);
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ notificationProviders: ["p1"] }));
+    expect(checkbox).toBeChecked();
+    fireEvent.click(checkbox);
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ notificationProviders: [] }));
+    expect(checkbox).not.toBeChecked();
+  });
+
+  it("still toggles once from the row", async () => {
+    const onChange = jest.fn();
+    onlyProvider();
+    render(<AlertSettings value={{ ...base, notificationProviders: [] }} onChange={onChange} />);
+    fireEvent.click(await screen.findByText("Email"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ notificationProviders: ["p1"] }));
+  });
+});
+
 describe("AlertSettings warnings group (B24)", () => {
   it("lists the heartbeat warning kinds with the caption and help text", () => {
     render(<AlertSettings value={base} monitorType="heartbeat" />);
