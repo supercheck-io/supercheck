@@ -63,6 +63,7 @@ interface AlertSettingsProps {
 
 interface NotificationProvider {
   id: string;
+  name?: string;
   type: NotificationProviderType;
   config: NotificationProviderConfig;
 }
@@ -656,9 +657,11 @@ export function AlertSettings({
                             const isSelected = (
                               config.notificationProviders || []
                             ).includes(provider.id);
-                            const providerName = (
-                              provider.config as Record<string, unknown>
-                            ).name as string;
+                            // config is {} when it cannot be decrypted, so prefer the stored name.
+                            const providerName =
+                              provider.name ??
+                              ((provider.config as Record<string, unknown>)
+                                .name as string | undefined);
 
                             return (
                               <div

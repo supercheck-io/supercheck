@@ -179,7 +179,7 @@ describe("AlertSettings channel checkbox (SC-407)", () => {
   const onlyProvider = () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
-      json: async () => [{ id: "p1", name: "Email", type: "email", config: { name: "Email" } }],
+      json: async () => [{ id: "p1", name: "Email", type: "email", config: {} }],
     }) as never;
   };
 
