@@ -334,10 +334,10 @@ monitorCommand
   .option('--slow-ms <ms>', 'Warn when a check is slower than this for 3 checks in a row, 100-60000 ms (mcp_server)')
   .option('--dry-run', 'Show what would be sent without creating')
   .action(async (options: { name: string; url?: string; type: string; intervalMinutes: string; interval?: string; timeout?: string; method?: string; testId?: string; port?: string; protocol?: string; dryRun?: boolean; preset?: string; model?: string; secret?: string; keyHeader?: string; prompt?: string; expect?: string; maxTokens?: string; firstTokenTimeout?: string; warnFirstTokenMs?: string; warnTokens?: string; header?: string; requireTool?: string[]; callTool?: string; callArgs?: string; slowMs?: string; every?: string; grace?: string }) => {
-    const client = createAuthenticatedClient()
-    const monitorType = normalizeMonitorType(options.type)
     // The server rejects a missing or blank name with a 400.
     if (!options.name.trim()) throw new CLIError('--name must not be empty.', ExitCode.ConfigError)
+    const client = createAuthenticatedClient()
+    const monitorType = normalizeMonitorType(options.type)
     if (monitorType === 'heartbeat') {
       if (options.url !== undefined) throw new CLIError('--url is not used by heartbeat monitors; your job calls the ping URL instead.', ExitCode.ConfigError)
       if (!options.every) throw new CLIError('--every is required for heartbeat monitors (e.g. --every 1h).', ExitCode.ConfigError)
@@ -556,6 +556,7 @@ monitorCommand
   .option('--slow-ms <ms>', 'Warn when a check is slower than this for 3 checks in a row, 100-60000 ms (mcp_server)')
   .option('--dry-run', 'Show what would be sent without updating')
   .action(async (id: string, options: { name?: string; url?: string; intervalMinutes?: string; interval?: string; every?: string; grace?: string; timeout?: string; method?: string; active?: string; dryRun?: boolean } & UpdateCheckOptions) => {
+    if (options.name !== undefined && !options.name.trim()) throw new CLIError('--name must not be empty.', ExitCode.ConfigError)
     const client = createAuthenticatedClient()
 
     const body: Record<string, unknown> = {}

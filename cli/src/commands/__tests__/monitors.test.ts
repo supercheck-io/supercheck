@@ -118,6 +118,11 @@ describe('monitor create rejects inputs the server always rejects', () => {
     expect(mockPost).not.toHaveBeenCalled()
   })
 
+  it('rejects a blank name on update without a request', async () => {
+    await expect(run('update', MONITOR_ID, '--name', '  ')).rejects.toThrow(configError('--name must not be empty'))
+    expect(mockPatch).not.toHaveBeenCalled()
+  })
+
   it('rejects a timeout longer than the interval', async () => {
     format('json')
     await expect(run('create', '--name', 'N', '--url', 'https://example.com', '--timeout', '600', '--interval-minutes', '5', '--dry-run')).rejects.toThrow(configError('--timeout (600s) must not exceed the check interval (300s)'))
