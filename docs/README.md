@@ -33,7 +33,7 @@ The docs use the compatible `fumadocs-core`/`fumadocs-ui` 16.17.8 and
 The API page bundles its OpenAPI document and keeps playground requests behind
 `/api/proxy` with a 30-second timeout.
 
-Run `npm run test:openapi`, `npm run lint`, `npx tsc --noEmit`, and `npm run build`.
+Run `npm run test:openapi`, `npm run lint`, `npm run typecheck`, and `npm run build`.
 After the production build, run `npm run test:rendered-api` to check the generated
 API pages before submitting docs changes.
 

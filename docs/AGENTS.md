@@ -95,4 +95,4 @@ Use these names. Do not mix in synonyms.
 
 ## Checks
 
-From `docs/` with Node 24: `npm run lint`, `npx tsc --noEmit`, `npm run build`, `npm run test:rendered-api`. Model pages: `app/heartbeat.mdx`, `app/communicate/status-pages.mdx`.
+From `docs/` with Node 24: `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:rendered-api`. Model pages: `app/heartbeat.mdx`, `app/communicate/status-pages.mdx`.
