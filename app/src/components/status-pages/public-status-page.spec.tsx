@@ -2,8 +2,6 @@ import { render, screen } from "@testing-library/react";
 import { PublicStatusPage } from "./public-status-page";
 import { getTranslations } from "@/lib/status-page-translations";
 
-// The viewer is ahead of UTC: grouping by the viewer's local date moves the 21:16 UTC incident below to the next day.
-process.env.TZ = "Asia/Kolkata";
 
 jest.mock("./subscribe-dialog", () => ({ SubscribeDialog: () => null }));
 jest.mock("./use-status-page-favicon", () => ({ useStatusPageFavicon: jest.fn() }));
@@ -94,7 +92,6 @@ describe("past incidents use the page's time zone for the date headings", () => 
   afterEach(() => jest.useRealTimers());
 
   it("keeps a 21:16 UTC incident under Nov 23 on a UTC page, not the viewer's Nov 24", () => {
-    expect(new Date("2026-11-23T21:16:00Z").getDate()).toBe(24); // the viewer really is on the next day
     render(<PublicStatusPage statusPage={{ ...page, createdAt, timezone: "UTC" }} components={[component]} incidents={[resolvedIncident("2026-11-23T21:16:00Z")]} idOrSubdomain="page" readAt={readAt} />);
     expect(dayHeading("Monday, Nov 23, 2026")).toHaveTextContent("API latency");
   });

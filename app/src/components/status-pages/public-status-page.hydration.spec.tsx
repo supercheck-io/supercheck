@@ -27,7 +27,7 @@ const IN_CHILD = process.env.HYDRATION_ZONE_CHILD === "1";
 it("passes in a viewer zone that is already on the next day", () => {
   if (IN_CHILD) return;
   const run = () =>
-    execFileSync(process.execPath, [require.resolve("jest/bin/jest"), __filename, "--runInBand", "--coverage=false", "-t", "renders UTC days"], {
+    execFileSync(process.execPath, [require.resolve("jest/bin/jest"), __filename, "--runInBand", "--coverage=false", "-t", "renders the page-zone days"], {
       cwd: process.cwd(),
       env: { ...process.env, TZ: VIEWER_ZONE, HYDRATION_ZONE_CHILD: "1" },
       stdio: "pipe",
