@@ -367,6 +367,8 @@ export function RunDetails({
 
       // A worker still executing stops on its own; the live status listener reports when it does.
       if (data.cancellationComplete === false) {
+        // The route has stored the marker; the live "error" event carries no errorDetails, so show Cancelled once it lands.
+        setCurrentErrorDetails(RUN_CANCELLATION_MARKER);
         toast.info("Cancellation requested", { description: data.message });
         return;
       }

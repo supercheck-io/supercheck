@@ -1,11 +1,17 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { RunDetails } from "./run-details";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() } }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }) }));
-jest.mock("./run-status-listener", () => ({ RunStatusListener: () => null }));
+let onStatusUpdate: ((status: string) => void) | undefined;
+jest.mock("./run-status-listener", () => ({
+  RunStatusListener: (props: { onStatusUpdate: (status: string) => void }) => {
+    onStatusUpdate = props.onStatusUpdate;
+    return null;
+  },
+}));
 jest.mock("./ai-job-analyze-button", () => ({ AIJobAnalyzeButton: () => null }));
 jest.mock("@/components/shared/report-viewer", () => ({ ReportViewer: () => null }));
 jest.mock("@/components/playground/performance-test-report", () => ({ PerformanceTestReport: () => null }));
@@ -145,13 +151,20 @@ describe("RunDetails cancel run", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
     await waitFor(() => expect(toast.info).toHaveBeenCalled());
 
-    // The worker stopped; router.refresh() hands over the stored run.
+    // The worker stops: the live event says "error" without errorDetails, and the page already knows why.
+    act(() => onStatusUpdate?.("error"));
+    expect(await screen.findByText("Cancelled")).toBeInTheDocument();
+    expect(screen.queryByText("Error")).not.toBeInTheDocument();
+
+    // router.refresh() then hands over the stored run, with its stored end time.
+    const completedAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
     rerender(
       <RunDetails
-        run={{ ...run, status: "error", errorDetails: RUN_CANCELLATION_MARKER, completedAt: new Date().toISOString() }}
+        run={{ ...run, status: "error", errorDetails: RUN_CANCELLATION_MARKER, completedAt }}
       />
     );
     expect(await screen.findByText("Cancelled")).toBeInTheDocument();
+    expect(screen.getByText("about 2 hours ago")).toBeInTheDocument();
     expect(screen.queryByText("Error")).not.toBeInTheDocument();
   });
 
