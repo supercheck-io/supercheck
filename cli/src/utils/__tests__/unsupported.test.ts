@@ -90,3 +90,13 @@ describe('reconcile with --delete', () => {
     expect(deleted).toEqual([id(3), id(13), id(22), id(32), id(42)])
   })
 })
+
+describe('reconcile keeps what a kept resource uses', () => {
+  it('does not delete the tests of a job it keeps', () => {
+    const job = { id: id(51), type: 'job' as const, name: 'Kept job', raw: { name: 'Kept job', jobType: 'cypress', tests: [id(61)] } }
+    const used = { id: id(61), type: 'test' as const, name: 'Used test', raw: { title: 'Used test' } }
+    const unused = { id: id(62), type: 'test' as const, name: 'Unused test', raw: { title: 'Unused test' } }
+    const deleted = reconcile([], [job, used, unused], { deleteMissing: true }).filter((c) => c.action === 'delete').map((c) => c.id)
+    expect(deleted).toEqual([id(62)])
+  })
+})

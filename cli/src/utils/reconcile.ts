@@ -123,23 +123,31 @@ export function reconcile(
   }
 
   // Detect deletes — remote resources NOT in local config
-  for (const r of remote) {
-    const key = `${r.type}:${r.id}`
-    if (!localByKey.has(key)) {
-      // pull leaves such a resource out of the config (it would not load), so its absence is not a request to delete it.
-      const unsupported = unsupportedField(r.type, r.raw)
-      if (unsupported) {
-        if (options.deleteMissing) logger.warn(`Keeping ${r.type} "${r.name}" (${r.id}): ${unsupported.field} "${unsupported.value}" is not supported by this CLI version, so it cannot be in the config. Upgrade @supercheck/cli to manage it.`)
-        continue
-      }
-      changes.push({
-        action: 'delete',
-        type: r.type,
-        id: r.id,
-        name: r.name,
-        remote: r,
-      })
+  const candidates = remote.filter((r) => !localByKey.has(`${r.type}:${r.id}`))
+  // pull leaves an unsupported resource out of the config (it would not load), so its absence is not a request to delete it.
+  const kept = new Map<RemoteResource, string>()
+  for (const r of candidates) {
+    const unsupported = unsupportedField(r.type, r.raw)
+    if (unsupported) kept.set(r, `${unsupported.field} "${unsupported.value}" is not supported by this CLI version, so it cannot be in the config. Upgrade @supercheck/cli to manage it.`)
+  }
+  // A kept resource may still use others (a job its tests); the server refuses to delete those mid-deploy, so keep them too.
+  for (let grew = kept.size > 0; grew;) {
+    grew = false
+    const keptRaw = [...kept.keys()].map((r) => JSON.stringify(r.raw)).join('\n')
+    for (const r of candidates) {
+      if (kept.has(r) || !keptRaw.includes(r.id)) continue
+      const user = [...kept.keys()].find((k) => JSON.stringify(k.raw).includes(r.id))!
+      kept.set(r, `it is used by kept ${user.type} "${user.name}".`)
+      grew = true
     }
+  }
+  for (const r of candidates) {
+    const reason = kept.get(r)
+    if (reason !== undefined) {
+      if (options.deleteMissing) logger.warn(`Keeping ${r.type} "${r.name}" (${r.id}): ${reason}`)
+      continue
+    }
+    changes.push({ action: 'delete', type: r.type, id: r.id, name: r.name, remote: r })
   }
 
   return changes
