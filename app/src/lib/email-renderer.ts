@@ -47,6 +47,7 @@ export interface RenderedEmail {
 export async function renderPasswordResetEmail(params: {
   resetUrl: string;
   userEmail: string;
+  userName?: string;
 }): Promise<RenderedEmail> {
   const component = PasswordResetEmail(params);
 

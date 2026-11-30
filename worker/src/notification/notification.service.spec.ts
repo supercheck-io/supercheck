@@ -1845,6 +1845,53 @@ describe('NotificationService', () => {
       expect(time.value).toBe('Wed, 18 Nov 2026 06:02:36 UTC');
     });
 
+    it('labels raw SSL statuses instead of sentence-casing them', () => {
+      const status = (value: string) =>
+        buildEmailFields([{ title: 'Status', value }], basePayload)[0].value;
+      expect(status('SSL_RENEWED')).toBe('Renewed');
+      expect(status('SSL_WARNING')).toBe('Warning');
+      expect(status('UP')).toBe('Up');
+    });
+
+    it('omits the Target URL row for a synthetic monitor, whose target is a test id', async () => {
+      mockEmailTemplateService.renderMonitorAlertEmail.mockClear();
+      const testId = '0f0f0f0f-0000-4000-8000-000000000000';
+      await service.sendNotification(emailProvider, {
+        ...basePayload,
+        type: 'monitor_failure',
+        metadata: {
+          ...basePayload.metadata,
+          type: 'synthetic_test',
+          monitorType: 'synthetic_test',
+          target: testId,
+          targetUrl: testId,
+        },
+      });
+      const arg =
+        mockEmailTemplateService.renderMonitorAlertEmail.mock.calls[0][0];
+      expect(
+        arg.fields.some((f: { title: string }) => f.title === 'Target URL'),
+      ).toBe(false);
+    });
+
+    it('formats the SSL valid-until date like every other email timestamp', async () => {
+      mockEmailTemplateService.renderMonitorAlertEmail.mockClear();
+      await service.sendNotification(emailProvider, {
+        ...basePayload,
+        type: 'ssl_renewed',
+        severity: 'success',
+        message: 'SSL certificate renewed (valid until 2027-02-01)',
+      });
+      expect(
+        mockEmailTemplateService.renderMonitorAlertEmail,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message:
+            'SSL certificate renewed (valid until Mon, 01 Feb 2027 00:00:00 UTC)',
+        }),
+      );
+    });
+
     it('keeps the GMT Time value in the shared (webhook) fields', () => {
       const f = (service as any)
         .formatNotification({

@@ -260,6 +260,24 @@ function warningKindOf(payload: NotificationPayload): string | undefined {
 const sentenceCase = (v: string) =>
   v.charAt(0).toUpperCase() + v.slice(1).toLowerCase();
 
+/** Raw status values sentence case would read badly ("ssl_renewed" -> "Ssl_renewed"). */
+const STATUS_LABELS = new Map<string, string>([
+  ['ssl_renewed', 'Renewed'],
+  ['ssl_warning', 'Warning'],
+  ['ssl_expiring', 'Warning'],
+]);
+
+const formatStatus = (value: string) =>
+  STATUS_LABELS.get(value.toLowerCase()) ?? sentenceCase(value);
+
+/** A bare "valid until 2027-02-01" in an SSL notice is a date: the email's timestamps all name their zone. */
+const formatEmailDates = (message: string): string =>
+  message.replace(
+    /\bvalid until (\d{4}-\d{2}-\d{2})\b/g,
+    (_match, day: string) =>
+      `valid until ${formatEmailTime(new Date(`${day}T00:00:00Z`))}`,
+  );
+
 const TYPE_LABELS = new Map<string, string>([
   ['http_request', 'HTTP request'],
   ['ai_endpoint', 'AI endpoint'],
@@ -313,7 +331,7 @@ export function buildEmailFields(
         ),
       value:
         f.title === 'Status'
-          ? sentenceCase(f.value)
+          ? formatStatus(f.value)
           : f.title === 'Time'
             ? formatEmailTime(observedTime(payload))
             : f.value,
@@ -710,8 +728,11 @@ export class NotificationService implements OnApplicationShutdown {
       });
     }
 
-    // Target URL
-    if (payload.metadata?.targetUrl) {
+    // Target URL. A synthetic monitor's target is its test id, not a URL: no row for a bare UUID.
+    const targetIsTestId =
+      payload.metadata?.type === 'synthetic_test' ||
+      payload.metadata?.monitorType === 'synthetic_test';
+    if (payload.metadata?.targetUrl && !targetIsTestId) {
       fields.push({
         title: 'Target URL',
         value: payload.metadata.targetUrl,
@@ -961,7 +982,7 @@ export class NotificationService implements OnApplicationShutdown {
           payload.type === 'monitor_warning'
             ? `Warning: ${formatted.title}`
             : formatted.title,
-        message: payload.message,
+        message: formatEmailDates(payload.message),
         fields: buildEmailFields(formatted.fields, payload),
         footer: formatted.footer,
         type: this.emailAlertType(payload),
