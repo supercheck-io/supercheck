@@ -133,6 +133,28 @@ describe("RunDetails cancel run", () => {
     expect(screen.getByRole("button", { name: /cancel run/i })).toBeEnabled();
   });
 
+  it("shows Cancelled once a pending cancellation finishes and the page refreshes", async () => {
+    mockFetch("project_admin", {
+      ok: true,
+      body: { success: true, cancellationComplete: false, message: "Cancellation requested; waiting for execution to stop" },
+    });
+    const run = { id: "run-1", jobId: "job-1", jobName: "Checkout", jobType: "playwright", testCount: 3 };
+    const { rerender } = render(<RunDetails run={{ ...run, status: "running" }} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+    await waitFor(() => expect(toast.info).toHaveBeenCalled());
+
+    // The worker stopped; router.refresh() hands over the stored run.
+    rerender(
+      <RunDetails
+        run={{ ...run, status: "error", errorDetails: RUN_CANCELLATION_MARKER, completedAt: new Date().toISOString() }}
+      />
+    );
+    expect(await screen.findByText("Cancelled")).toBeInTheDocument();
+    expect(screen.queryByText("Error")).not.toBeInTheDocument();
+  });
+
   it("does not claim success when the stop signal could not be sent", async () => {
     mockFetch("project_admin", {
       ok: true,

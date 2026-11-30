@@ -107,7 +107,7 @@ export function RunDetails({
   const [currentErrorDetails, setCurrentErrorDetails] = useState<string | null>(
     run.errorDetails ?? null
   );
-  // The run prop is not refetched, so a run that ends while open records its end time here.
+  // A run that ends while open shows an end time at once; the refreshed run prop then supplies the stored one.
   const [completedAt, setCompletedAt] = useState<string | null>(
     run.completedAt ?? null
   );
@@ -187,6 +187,9 @@ export function RunDetails({
     // Always update status and duration regardless of reportUrl
     setCurrentStatus(mapStatusForDisplay(run.status as TestRunStatus));
     setDuration(run.duration || undefined);
+    // The live status event carries no errorDetails, so a cancellation finishing later is recognised from the refreshed prop.
+    setCurrentErrorDetails(run.errorDetails ?? null);
+    setCompletedAt((current) => run.completedAt ?? current);
 
     // Fetch user permissions for this run
     const fetchPermissions = async () => {
@@ -213,7 +216,7 @@ export function RunDetails({
     fetchPermissions();
 
     // No need for refresh timer since we're using SSE for real-time updates
-  }, [run.reportUrl, run.status, run.id, run.duration]);
+  }, [run.reportUrl, run.status, run.id, run.duration, run.errorDetails, run.completedAt]);
 
   // Format the duration for display
   const formatDuration = (durationStr?: string) => {
