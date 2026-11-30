@@ -116,8 +116,8 @@ describe("RunDetails cancel run", () => {
       })
     );
     expect(toast.success).not.toHaveBeenCalled();
-    // Still running, so the action stays available until the status listener reports the stop.
-    expect(screen.getByRole("button", { name: /cancel run/i })).toBeInTheDocument();
+    // Still running: the action stays visible but disabled until the status listener reports the stop.
+    expect(screen.getByRole("button", { name: /cancelling/i })).toBeDisabled();
   });
 
   it("does not claim success when the stop signal could not be sent", async () => {
