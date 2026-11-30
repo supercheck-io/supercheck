@@ -328,7 +328,7 @@ describe("DiagnosticQueriesAdminView", () => {
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
-        "A saved query with this name already exists",
+        "Title: A saved query with this name already exists",
       ),
     );
     expect(screen.getByRole("dialog")).toBeInTheDocument();

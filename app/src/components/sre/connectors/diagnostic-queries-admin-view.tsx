@@ -82,8 +82,21 @@ function parseJsonObject(value: string, label: string) {
 }
 
 /** The first field-level message names the problem; the action's own error is only a summary. */
+const FIELD_LABELS: Record<string, string> = {
+  connectorId: "Connector",
+  name: "Title",
+  queryType: "Query type",
+  template: "Template",
+  parameterSchema: "Parameter schema",
+  allowlist: "Allowlist",
+  maxRows: "Max rows",
+  maxBytes: "Max bytes",
+  maxSeconds: "Max seconds",
+};
+
 function firstFieldError(result: { error: string; fieldErrors?: Record<string, string[]> }) {
-  return Object.values(result.fieldErrors ?? {}).flat()[0] ?? result.error;
+  const entry = Object.entries(result.fieldErrors ?? {}).find(([, messages]) => messages.length > 0);
+  return entry ? `${FIELD_LABELS[entry[0]] ?? entry[0]}: ${entry[1][0]}` : result.error;
 }
 
 function stringifyJson(value: Record<string, unknown>) {
