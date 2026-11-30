@@ -723,6 +723,8 @@ export function IncidentFormDialog({
                 </Label>
                 <p className="text-xs text-muted-foreground">
                   Sends updates through the channels enabled for this page.
+                  {status === "scheduled" &&
+                    " Also applies to the automatic start and end notices."}
                 </p>
               </div>
             </div>
