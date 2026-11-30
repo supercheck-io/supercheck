@@ -69,11 +69,21 @@ function formatBytes(value: number) {
 }
 
 function parseJsonObject(value: string, label: string) {
-  const parsed = JSON.parse(value) as unknown;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error(`${label} is not valid JSON`);
+  }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error(`${label} must be a JSON object`);
   }
   return parsed as Record<string, unknown>;
+}
+
+/** The first field-level message names the problem; the action's own error is only a summary. */
+function firstFieldError(result: { error: string; fieldErrors?: Record<string, string[]> }) {
+  return Object.values(result.fieldErrors ?? {}).flat()[0] ?? result.error;
 }
 
 function stringifyJson(value: Record<string, unknown>) {
@@ -126,6 +136,20 @@ export function DiagnosticQueriesAdminView({
   };
 
   const createQuery = () => {
+    // The button stays enabled so a missing field says which one; a disabled button gave no feedback at all.
+    if (!selectedConnector) {
+      toast.error("Choose a connector for the query");
+      return;
+    }
+    if (!form.name.trim()) {
+      toast.error("Add a title for the query");
+      return;
+    }
+    if (!form.template.trim()) {
+      toast.error("Add a query template");
+      return;
+    }
+
     let parameterSchema: Record<string, unknown>;
     let allowlist: Record<string, unknown>;
 
@@ -155,10 +179,15 @@ export function DiagnosticQueriesAdminView({
         maxRows: Number(form.maxRows),
         maxBytes: Number(form.maxBytes),
         maxSeconds: Number(form.maxSeconds),
-      });
+      }).catch(() => null);
+
+      if (!result) {
+        toast.error("Could not save the query. Try again.");
+        return;
+      }
 
       if (!result.success) {
-        toast.error(result.error);
+        toast.error(firstFieldError(result));
         return;
       }
 
@@ -191,7 +220,14 @@ export function DiagnosticQueriesAdminView({
 
     const query = pendingDisableQuery;
     startDisableTransition(async () => {
-      const result = await disableSreDiagnosticQuery({ id: query.id });
+      const result = await disableSreDiagnosticQuery({ id: query.id }).catch(
+        () => null,
+      );
+      if (!result) {
+        toast.error("Could not disable the query. Try again.");
+        return;
+      }
+
       if (!result.success) {
         toast.error(result.error);
         return;
@@ -467,12 +503,7 @@ export function DiagnosticQueriesAdminView({
             </Button>
             <Button
               onClick={createQuery}
-              disabled={
-                isPending ||
-                !selectedConnector ||
-                !form.name.trim() ||
-                !form.template.trim()
-              }
+              disabled={isPending}
             >
               {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Save query

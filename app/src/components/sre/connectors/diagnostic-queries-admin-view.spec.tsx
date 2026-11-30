@@ -1,13 +1,21 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { useState } from "react";
-import { disableSreDiagnosticQuery } from "@/actions/sre-diagnostic-queries";
+import { toast } from "sonner";
+import {
+  createSreDiagnosticQuery,
+  disableSreDiagnosticQuery,
+} from "@/actions/sre-diagnostic-queries";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { DiagnosticQueriesAdminView } from "./diagnostic-queries-admin-view";
+
+jest.mock("sonner", () => ({
+  toast: { success: jest.fn(), error: jest.fn(), info: jest.fn(), warning: jest.fn() },
+}));
 
 jest.mock("@/actions/sre-diagnostic-queries", () => ({
   createSreDiagnosticQuery: jest.fn(),
@@ -178,8 +186,7 @@ describe("DiagnosticQueriesAdminView", () => {
     ).toBeInTheDocument();
   });
 
-  it("does not offer disabled connectors for new recipes", () => {
-    render(
+  it("does not offer disabled connectors for new recipes", () => {    render(
       <DiagnosticQueriesAdminView
         loadError={null}
         setupOptions={{
@@ -200,5 +207,154 @@ describe("DiagnosticQueriesAdminView", () => {
     expect(
       screen.queryByRole("button", { name: "Add query" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("saves a query from the add dialog and shows it in the list", async () => {
+    const created = {
+      id: "q2",
+      connectorId: "018f0000-0000-7000-8000-000000000001",
+      connectorName: "Prometheus",
+      connectorType: "prometheus",
+      name: "Checkout up",
+      queryType: "promql" as const,
+      template: 'up{job="checkout"}',
+      parameterSchema: {},
+      allowlist: { metrics: [] },
+      maxRows: 100,
+      maxBytes: 1048576,
+      maxSeconds: 10,
+      status: "active" as const,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    jest.mocked(createSreDiagnosticQuery).mockResolvedValue({
+      success: true,
+      query: created,
+      message: "Saved query created",
+    });
+
+    render(
+      <DiagnosticQueriesAdminView
+        loadError={null}
+        setupOptions={{
+          connectors: [
+            {
+              id: "018f0000-0000-7000-8000-000000000001",
+              name: "Prometheus",
+              type: "prometheus",
+              status: "valid",
+            },
+          ],
+        }}
+        initialQueries={[]}
+      />,
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: /add query/i })[0]);
+    fireEvent.change(screen.getByPlaceholderText("High latency by route"), {
+      target: { value: "Checkout up" },
+    });
+    fireEvent.change(
+      screen.getByPlaceholderText(
+        'sum(rate(http_request_duration_seconds_count{service="$service"}[5m])) by (route)',
+      ),
+      { target: { value: 'up{job="checkout"}' } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save query" }));
+
+    await waitFor(() =>
+      expect(createSreDiagnosticQuery).toHaveBeenCalledTimes(1),
+    );
+    expect(await screen.findByText("Checkout up")).toBeInTheDocument();
+  });
+
+  function renderCreateDialog() {
+    return render(
+      <DiagnosticQueriesAdminView
+        loadError={null}
+        setupOptions={{
+          connectors: [
+            {
+              id: "018f0000-0000-7000-8000-000000000001",
+              name: "Prometheus",
+              type: "prometheus",
+              status: "valid",
+            },
+          ],
+        }}
+        initialQueries={[]}
+      />,
+    );
+  }
+
+  it("names the missing field instead of silently ignoring Save query", async () => {
+    jest.mocked(createSreDiagnosticQuery).mockClear();
+    jest.mocked(toast.error).mockClear();
+    renderCreateDialog();
+
+    fireEvent.click(screen.getAllByRole("button", { name: /add query/i })[0]);
+    fireEvent.change(
+      screen.getByPlaceholderText(
+        'sum(rate(http_request_duration_seconds_count{service="$service"}[5m])) by (route)',
+      ),
+      { target: { value: 'up{job="checkout"}' } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save query" }));
+
+    expect(toast.error).toHaveBeenCalledWith("Add a title for the query");
+    expect(createSreDiagnosticQuery).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's field error and keeps the dialog open", async () => {
+    jest.mocked(toast.error).mockClear();
+    jest.mocked(createSreDiagnosticQuery).mockResolvedValue({
+      success: false,
+      error: "Invalid diagnostic query definition",
+      fieldErrors: { name: ["A saved query with this name already exists"] },
+    });
+    renderCreateDialog();
+
+    fireEvent.click(screen.getAllByRole("button", { name: /add query/i })[0]);
+    fireEvent.change(screen.getByPlaceholderText("High latency by route"), {
+      target: { value: "Checkout up" },
+    });
+    fireEvent.change(
+      screen.getByPlaceholderText(
+        'sum(rate(http_request_duration_seconds_count{service="$service"}[5m])) by (route)',
+      ),
+      { target: { value: 'up{job="checkout"}' } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save query" }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "A saved query with this name already exists",
+      ),
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("reports a failed request instead of doing nothing", async () => {
+    jest.mocked(toast.error).mockClear();
+    jest.mocked(createSreDiagnosticQuery).mockRejectedValue(new Error("offline"));
+    renderCreateDialog();
+
+    fireEvent.click(screen.getAllByRole("button", { name: /add query/i })[0]);
+    fireEvent.change(screen.getByPlaceholderText("High latency by route"), {
+      target: { value: "Checkout up" },
+    });
+    fireEvent.change(
+      screen.getByPlaceholderText(
+        'sum(rate(http_request_duration_seconds_count{service="$service"}[5m])) by (route)',
+      ),
+      { target: { value: 'up{job="checkout"}' } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save query" }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Could not save the query. Try again.",
+      ),
+    );
   });
 });
