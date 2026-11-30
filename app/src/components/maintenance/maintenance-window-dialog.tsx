@@ -119,6 +119,11 @@ export function MaintenanceWindowDialog({
   const submit = async () => {
     if (pending) return;
     setFieldErrors({});
+    // The API schedules no occurrence that has already passed, so a one-off start in the past is refused here.
+    if (!scheduleLocked && recurrence === "once" && preview && preview.startsAt.getTime() <= Date.now()) {
+      setFieldErrors({ startsOn: "The start must be in the future." });
+      return;
+    }
     setPending(true);
     const schedule = scheduleLocked
       ? {}
