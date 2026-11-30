@@ -162,6 +162,10 @@ export async function POST(
         { status: 403 }
       );
     }
+    // A session cancels only its active project's runs, like the run's other routes.
+    if (projectIdForRbac !== tokenProject.id) {
+      return NextResponse.json({ error: "Run not found" }, { status: 404 });
+    }
     const canCancel = await canCancelRunInProject(
       userId,
       projectIdForRbac ?? null,

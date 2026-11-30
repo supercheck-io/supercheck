@@ -12,7 +12,7 @@
  * This test must FAIL when the behaviour is broken; that was verified by removing
  * one message branch from the implementation and re-running.
  */
-import { AuthError, isAuthError, isProjectConfigError } from "./auth-context";
+import { AuthError, authErrorStatus, isAuthError, isProjectConfigError } from "./auth-context";
 
 describe("isAuthError", () => {
   it("treats an AuthError instance as an authentication error", () => {
@@ -67,4 +67,13 @@ describe("isAuthError / isProjectConfigError overlap", () => {
     expect(isAuthError(missingProject)).toBe(true);
     expect(isProjectConfigError(missingProject)).toBe(true);
   });
+});
+
+// requireProjectContext throws these when a session may not use the requested project; they answered 500 before.
+it("maps project access denial to a 403 auth error", () => {
+  for (const message of ["Access denied: You do not have access to the requested project.", "Access denied: You do not have a valid role for this project."]) {
+    expect(isAuthError(new Error(message))).toBe(true);
+    expect(authErrorStatus(new Error(message))).toBe(403);
+  }
+  expect(isAuthError(new Error("Access denied: Insufficient permissions to view this run"))).toBe(false);
 });

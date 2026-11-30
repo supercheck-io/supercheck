@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { monitors, projects } from "@/db/schema";
 import { and, eq, ne, sql } from "drizzle-orm";
-import { isAuthError, requireUserAuthContext, authErrorStatus } from "@/lib/auth-context";
+import { isAuthError, requireAuthContext, authErrorStatus } from "@/lib/auth-context";
 import { resumeRefusalResponse, withResumeWithinPlan } from "@/lib/middleware/plan-enforcement";
 import { ensureSubscribedForResume, monitorResumeBlockedResponse, subscriptionDeniedResponse } from "@/lib/execution/trial-interval-response";
 import { hasPermissionForUser, forbiddenOrNotFound } from '@/lib/rbac/middleware';
@@ -33,7 +33,7 @@ export async function PATCH(
   const { id } = params;
 
   try {
-    const { userId, projectId: tokenProjectId, isCliAuth } = await requireUserAuthContext();
+    const { userId, project: activeProject, isCliAuth } = await requireAuthContext();
     const originError = requireSessionSameOrigin(request, isCliAuth);
     if (originError) return originError;
     let data;
@@ -63,8 +63,12 @@ export async function PATCH(
       );
     }
 
-    if (isCliAuth && tokenProjectId !== currentMonitor.projectId) {
+    if (isCliAuth && activeProject.id !== currentMonitor.projectId) {
       return NextResponse.json({ error: "CLI token does not authorize this project" }, { status: 403 });
+    }
+    // A session sees only its active project's monitors, like the monitor's results and stats.
+    if (currentMonitor.projectId !== activeProject.id) {
+      return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
     }
 
     // Check permission to manage/update monitor

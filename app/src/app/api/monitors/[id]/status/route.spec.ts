@@ -7,7 +7,7 @@ jest.mock("@/lib/auth-context", () => {
   }
   return {
     authErrorStatus: (e: { status?: number }) => (e?.status === 403 ? 403 : 401),
-    requireUserAuthContext: jest.fn(async () => ({ userId: "user" })),
+    requireAuthContext: jest.fn(async () => ({ userId: "user", project: { id: "p" }, isCliAuth: false })),
     isAuthError: (e: unknown) => e instanceof AuthError,
     AuthError,
   };
@@ -32,7 +32,7 @@ import { NextRequest } from "next/server";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { db } from "@/utils/db";
-import { requireUserAuthContext } from "@/lib/auth-context";
+import { requireAuthContext } from "@/lib/auth-context";
 import { hasPermissionForUser } from "@/lib/rbac/middleware";
 import { PATCH } from "./route";
 
@@ -51,10 +51,24 @@ beforeEach(() => {
   }));
 });
 
-it.each([{ organizationId: null, projectId: "project" }, { organizationId: "org", projectId: null }])("does not mutate a monitor with missing scope", async (scope) => {
+it.each([{ organizationId: null, projectId: "p" }, { organizationId: "org", projectId: null }])("does not mutate a monitor with missing scope", async (scope) => {
   jest.mocked(db.query.monitors.findFirst).mockResolvedValue({ id: "monitor", ...scope } as never);
   const response = await PATCH(new NextRequest("http://localhost/api/monitors/monitor/status", { method: "PATCH", body: JSON.stringify({ status: "paused" }) }), { params: Promise.resolve({ id: "monitor" }) });
   expect(response.status).toBe(404);
+  expect(db.update).not.toHaveBeenCalled();
+});
+
+it("keeps the 403 for a CLI token scoped to another project", async () => {
+  jest.mocked(requireAuthContext).mockResolvedValueOnce({ userId: "user", project: { id: "p" }, isCliAuth: true } as never);
+  jest.mocked(db.query.monitors.findFirst).mockResolvedValue({ id: "m", organizationId: "org", projectId: "other", status: "paused" } as never);
+  expect((await patch("up")).status).toBe(403);
+  expect(db.update).not.toHaveBeenCalled();
+});
+
+it("answers 404 and writes nothing for a monitor in another project (SC-434)", async () => {
+  jest.mocked(db.query.monitors.findFirst).mockResolvedValue({ id: "m", organizationId: "org", projectId: "other", status: "paused" } as never);
+  expect((await patch("up")).status).toBe(404);
+  expect(hasPermissionForUser).not.toHaveBeenCalled();
   expect(db.update).not.toHaveBeenCalled();
 });
 
@@ -297,13 +311,13 @@ it.each(["error", "maintenance", "bogus", ""])("rejects status %p before any loo
 
 it("keeps a 403 AuthError as 403", async () => {
   const { AuthError } = jest.requireMock("@/lib/auth-context");
-  jest.mocked(requireUserAuthContext).mockRejectedValueOnce(Object.assign(new AuthError("no access"), { status: 403 }));
+  jest.mocked(requireAuthContext).mockRejectedValueOnce(Object.assign(new AuthError("no access"), { status: 403 }));
   expect((await patch("paused")).status).toBe(403);
 });
 
 it("answers 401 for an auth failure instead of 500 (c20)", async () => {
   const { AuthError } = jest.requireMock("@/lib/auth-context");
-  jest.mocked(requireUserAuthContext).mockRejectedValueOnce(new AuthError("expired"));
+  jest.mocked(requireAuthContext).mockRejectedValueOnce(new AuthError("expired"));
   expect((await patch("paused")).status).toBe(401);
 });
 
