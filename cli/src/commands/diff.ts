@@ -16,7 +16,7 @@ import { rejectGlobTestRefs } from '../utils/validation.js'
 export const diffCommand = new Command('diff')
   .description('Preview changes between local config and the remote Supercheck project')
   .option('--config <path>', 'Path to config file')
-  .option('--delete', 'Delete ALL remote resources absent from config (including resources created elsewhere)', false)
+  .option('--delete', 'Delete ALL remote resources absent from config (including resources created elsewhere), except ones this CLI version cannot represent', false)
   .action(async (options: { config?: string; delete?: boolean }) => {
     const cwd = process.cwd()
     const { config, configPath, declaredBaseUrl } = await loadConfig({ cwd, configPath: options.config })

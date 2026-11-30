@@ -13,7 +13,7 @@ import { ensureGitignoreEntries } from '../utils/gitignore.js'
 import { jobCronWarning } from '../utils/cron.js'
 import { UNEVALUATED_MONITOR_CONFIG_KEYS } from '../utils/monitor-config-keys.js'
 import { normalizeAlertConfig } from '../utils/alert-config.js'
-import { alertConfigSchema, monitorDefinitionSchema, jobDefinitionSchema, notificationProviderDefinitionSchema, requirementDefinitionSchema, statusPageDefinitionSchema } from '../config/schema.js'
+import { unsupportedField } from '../utils/unsupported.js'
 import { withSpinner } from '../utils/spinner.js'
 import { CLIError, ExitCode, ApiRequestError } from '../utils/errors.js'
 import { fetchAllPages, fetchRemoteRequirements, fetchStatusPagesWithComponents, type RemoteRequirement } from '../utils/resources.js'
@@ -132,7 +132,9 @@ interface SkippedResource {
   kind: 'monitor' | 'job' | 'notificationProvider' | 'requirement' | 'statusPage'
   id: string
   name: string
-  type: string
+  /** The rejected field, such as `type` or `alertConfig.incidentSeverity`, and its remote value. */
+  field: string
+  value: string
   reason: string
 }
 
@@ -187,35 +189,25 @@ function decodeScript(script: string | undefined): string | null {
 }
 
 /**
- * Drop definitions whose enum field the config validator rejects, so pull can never write a config that diff/deploy
- * then refuse to load (for example a monitor type added to the server after this CLI shipped). `field` is the enum
- * taken from the same zod schema the loader uses, never a copied list.
+ * Drop definitions the config validator would reject (see `unsupportedField`), so pull can never write a config that
+ * diff/deploy then refuse to load. `reconcile` applies the same check, so `deploy --delete` never deletes them either.
  */
-function dropUnsupported<T>(
+function dropUnsupported<T extends Record<string, unknown>>(
   kind: SkippedResource['kind'],
   definitions: T[],
   remote: Array<{ id?: string; name?: string }>,
-  typeOf: (def: T) => unknown,
-  field: { safeParse(input: unknown): { success: boolean } },
   summary: Pick<PullSummary, 'skipped' | 'skippedResources'>,
-  /** Further closed enums the loader checks, such as the alert severity; an absent value is accepted. */
-  extra: Array<{ name: string; value: (def: T) => unknown; schema: { safeParse(input: unknown): { success: boolean } } }> = [],
 ): T[] {
   return definitions.filter((def, index) => {
-    const type = typeOf(def)
-    const checks = [{ name: 'type', value: typeOf, schema: field }, ...extra]
-    const failed = checks.find((check) => {
-      const value = check.value(def)
-      return !(check !== checks[0] && value === undefined) && !check.schema.safeParse(value).success
-    })
+    const failed = unsupportedField(kind, def)
     if (!failed) return true
     const item = remote[index] ?? {}
     const id = String(item.id ?? '')
     const name = String(item.name ?? '')
-    const reason = `${failed.name} "${String(failed.value(def) ?? '')}" is not supported by this CLI version`
+    const reason = `${failed.field} "${failed.value}" is not supported by this CLI version`
     summary.skipped++
-    summary.skippedResources.push({ kind, id, name, type: String(type ?? ''), reason })
-    logger.warn(`Skipped ${RESOURCE_LABELS[kind]} "${name}" (${id}, type ${JSON.stringify(String(type ?? ''))}): ${reason}, so it is not written to supercheck.config.ts. It is left untouched remotely; \`supercheck deploy --delete\` would delete it because the config omits it. Upgrade @supercheck/cli to pull it.`)
+    summary.skippedResources.push({ kind, id, name, ...failed, reason })
+    logger.warn(`Skipped ${RESOURCE_LABELS[kind]} "${name}" (${id}): ${reason}, so it is not written to supercheck.config.ts. It is left untouched remotely, and \`supercheck deploy --delete\` keeps it too. Upgrade @supercheck/cli to pull it.`)
     return false
   })
 }
@@ -1067,11 +1059,11 @@ export const pullCommand = new Command('pull')
       // Same classification as a real pull, so the preview lists only what would be written.
       const previewSkips: Pick<PullSummary, 'skipped' | 'skippedResources'> = { skipped: 0, skippedResources: [] }
       const previewTestMap = new Map<string, string>(managedPaths)
-      dropUnsupported('monitor', buildMonitorDefinitions(monitors), monitors, (def) => def.type, monitorDefinitionSchema.shape.type, previewSkips, [{ name: 'alertConfig.incidentSeverity', value: (def) => (def.alertConfig as { incidentSeverity?: unknown } | undefined)?.incidentSeverity, schema: alertConfigSchema.shape.incidentSeverity }])
-      dropUnsupported('job', buildJobDefinitions(jobs, previewTestMap), jobs, (def) => def.jobType, jobDefinitionSchema.shape.jobType, previewSkips, [{ name: 'alertConfig.incidentSeverity', value: (def) => (def.alertConfig as { incidentSeverity?: unknown } | undefined)?.incidentSeverity, schema: alertConfigSchema.shape.incidentSeverity }])
-      dropUnsupported('notificationProvider', buildNotificationProviderDefinitions(notificationProviders), notificationProviders, (def) => def.type, notificationProviderDefinitionSchema.shape.type, previewSkips)
-      dropUnsupported('statusPage', buildStatusPageDefinitions(statusPages), statusPages, (def) => def.status, statusPageDefinitionSchema.shape.status, previewSkips)
-      dropUnsupported('requirement', buildRequirementDefinitions(requirements, previewTestMap), requirements.map((r) => ({ id: r.id, name: r.title })), (def) => def.priority, requirementDefinitionSchema.shape.priority, previewSkips)
+      dropUnsupported('monitor', buildMonitorDefinitions(monitors), monitors, previewSkips)
+      dropUnsupported('job', buildJobDefinitions(jobs, previewTestMap), jobs, previewSkips)
+      dropUnsupported('notificationProvider', buildNotificationProviderDefinitions(notificationProviders), notificationProviders, previewSkips)
+      dropUnsupported('statusPage', buildStatusPageDefinitions(statusPages), statusPages, previewSkips)
+      dropUnsupported('requirement', buildRequirementDefinitions(requirements, previewTestMap), requirements.map((r) => ({ id: r.id, name: r.title })), previewSkips)
       const skippedKeys = new Set(previewSkips.skippedResources.map((r) => `${r.kind}:${r.id}`))
       const kept = <T extends { id?: string }>(kind: SkippedResource['kind'], items: T[]) => items.filter((item) => !skippedKeys.has(`${kind}:${String(item.id ?? '')}`))
       const shownMonitors = kept('monitor', monitors)
@@ -1253,17 +1245,17 @@ export const pullCommand = new Command('pull')
         testMap.set(t.id, filePath)
       }
 
-      const monitorDefs = dropUnsupported('monitor', buildMonitorDefinitions(monitors), monitors, (def) => def.type, monitorDefinitionSchema.shape.type, summary, [{ name: 'alertConfig.incidentSeverity', value: (def) => (def.alertConfig as { incidentSeverity?: unknown } | undefined)?.incidentSeverity, schema: alertConfigSchema.shape.incidentSeverity }])
-      const jobDefs = dropUnsupported('job', buildJobDefinitions(jobs, testMap), jobs, (def) => def.jobType, jobDefinitionSchema.shape.jobType, summary, [{ name: 'alertConfig.incidentSeverity', value: (def) => (def.alertConfig as { incidentSeverity?: unknown } | undefined)?.incidentSeverity, schema: alertConfigSchema.shape.incidentSeverity }])
+      const monitorDefs = dropUnsupported('monitor', buildMonitorDefinitions(monitors), monitors, summary)
+      const jobDefs = dropUnsupported('job', buildJobDefinitions(jobs, testMap), jobs, summary)
       const variableDefs = buildVariableDefinitions(variables)
       const tagDefs = buildTagDefinitions(tags)
-      const notificationProviderDefs = dropUnsupported('notificationProvider', buildNotificationProviderDefinitions(notificationProviders), notificationProviders, (def) => def.type, notificationProviderDefinitionSchema.shape.type, summary)
+      const notificationProviderDefs = dropUnsupported('notificationProvider', buildNotificationProviderDefinitions(notificationProviders), notificationProviders, summary)
       const omittedTemplates = notificationTemplateOmissions(notificationProviders)
       if (omittedTemplates.length > 0) {
         logger.warn(`Left the body template of ${omittedTemplates.join(', ')} out of the config because it holds a credential. Deploy keeps the saved one. To create such a PagerDuty provider elsewhere set PAGERDUTY_ROUTING_KEY for that deploy; to replace a key run notification update <id> --type pagerduty.`)
       }
-      const statusPageDefs = dropUnsupported('statusPage', buildStatusPageDefinitions(statusPages), statusPages, (def) => def.status, statusPageDefinitionSchema.shape.status, summary)
-      const requirementDefs = dropUnsupported('requirement', buildRequirementDefinitions(requirements, testMap), requirements.map((r) => ({ id: r.id, name: r.title })), (def) => def.priority, requirementDefinitionSchema.shape.priority, summary)
+      const statusPageDefs = dropUnsupported('statusPage', buildStatusPageDefinitions(statusPages), statusPages, summary)
+      const requirementDefs = dropUnsupported('requirement', buildRequirementDefinitions(requirements, testMap), requirements.map((r) => ({ id: r.id, name: r.title })), summary)
 
       summary.monitors = monitorDefs.length
       summary.jobs = jobDefs.length

@@ -658,7 +658,7 @@ supercheck destroy --dry-run
 With resources to remove, `supercheck destroy` needs `--force` to delete them or `--dry-run` to preview; otherwise it exits `3` with `CONFIRMATION_REQUIRED`. With no managed resources it prints `No managed resources found on the remote project.` and exits `0`.
 </Callout>
 
-`diff` and `deploy` keep remote resources that are absent from config. Use `diff --delete` to preview pruning, then `deploy --delete` to apply it. Pruning includes resources created outside this config, and removes components absent from a declared list. `--force` skips the confirmation prompt. Keep test scripts as editable source files and review `supercheck diff` before deploying.
+`diff` and `deploy` keep remote resources that are absent from config. Use `diff --delete` to preview pruning, then `deploy --delete` to apply it. Pruning includes resources created outside this config, and removes components absent from a declared list. It never deletes a resource whose type, alert severity, status or priority this CLI version does not know; `pull` skips such a resource, and `--delete` keeps it with a warning. `--force` skips the confirmation prompt. Keep test scripts as editable source files and review `supercheck diff` before deploying.
 
 <Accordions>
 <Accordion title="supercheck pull: files, backups and overwrites" id="supercheck-pull">

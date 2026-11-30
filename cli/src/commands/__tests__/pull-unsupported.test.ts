@@ -128,11 +128,11 @@ describe('pull skips resources the config schema rejects', () => {
     }
     const result = JSON.parse(messages.find((message) => message.startsWith('{"status"'))!) as {
       status: string
-      skippedResources: Array<{ kind: string; id: string; name: string; type: string; reason: string }>
+      skippedResources: Array<{ kind: string; id: string; name: string; field: string; value: string; reason: string }>
     }
     expect(result.status).toBe('success')
     expect(result.skippedResources).toEqual([{
-      kind: 'monitor', id: UNKNOWN_ID, name: 'Time machine', type: 'time_machine',
+      kind: 'monitor', id: UNKNOWN_ID, name: 'Time machine', field: 'type', value: 'time_machine',
       reason: 'type "time_machine" is not supported by this CLI version',
     }])
   })

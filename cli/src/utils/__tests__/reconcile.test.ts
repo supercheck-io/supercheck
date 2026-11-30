@@ -250,7 +250,7 @@ describe('reconcile', () => {
   it('does not match resources of different types with the same id', () => {
     const changes = reconcile(
       [local({ id: 'shared-id', type: 'test' })],
-      [remote({ id: 'shared-id', type: 'monitor' })],
+      [remote({ id: 'shared-id', type: 'monitor', raw: { name: 'Login flow', type: 'website' } })],
     )
 
     expect(changes.map((c) => c.action).sort()).toEqual(['create', 'delete'])
@@ -265,7 +265,7 @@ describe('reconcile', () => {
     const remoteResources: RemoteResource[] = [
       remote({ id: 'test-1' }),
       remote({ id: 'test-2' }),
-      remote({ id: 'monitor-1', type: 'monitor', name: 'Old monitor', raw: { name: 'Old monitor' } }), // delete
+      remote({ id: 'monitor-1', type: 'monitor', name: 'Old monitor', raw: { name: 'Old monitor', type: 'website' } }), // delete
     ]
 
     const changes = reconcile(localResources, remoteResources)

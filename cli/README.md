@@ -113,7 +113,7 @@ export default defineConfig({
 
 `diff` and `deploy --dry-run` show the plan without changing anything. Before any sync, the CLI checks that the configured organization, project, and `api.baseUrl` match the API you are authenticated against, and prints the target.
 
-- **Nothing is deleted by default.** Resources absent from your config are left alone. Use `diff --delete` to preview and `deploy --delete` to prune. This also removes resources created outside the config.
+- **Nothing is deleted by default.** Resources absent from your config are left alone. Use `diff --delete` to preview and `deploy --delete` to prune. This also removes resources created outside the config, except ones this CLI version cannot represent (`pull` skips those and `--delete` keeps them).
 - **Ownership is explicit.** Names alone never establish ownership. If a same-named resource exists remotely but is not tracked, deploy stops: `pull` it or add its `id`.
 - **State.** Deploy records server-assigned IDs in `supercheck.state.json`, scoped to API origin, organization, and project. Commit it and share it with CI so later deploys manage the same resources. The transient `supercheck.state.json.lock` guards concurrent deploys on one filesystem; do not commit it.
 - **Checked before writing.** Test and monitor references, tags, server limits, and server support for each resource type are checked before the first write, so most mistakes stop the deploy before anything changes.

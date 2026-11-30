@@ -3,6 +3,7 @@ import pc from './colors.js'
 import { logger } from './logger.js'
 import { diffComponents } from './status-pages.js'
 import { normalizeLocalAlertConfig } from './alert-config.js'
+import { unsupportedField } from './unsupported.js'
 
 /**
  * Represents a resource defined in the local config file.
@@ -125,6 +126,12 @@ export function reconcile(
   for (const r of remote) {
     const key = `${r.type}:${r.id}`
     if (!localByKey.has(key)) {
+      // pull leaves such a resource out of the config (it would not load), so its absence is not a request to delete it.
+      const unsupported = unsupportedField(r.type, r.raw)
+      if (unsupported) {
+        if (options.deleteMissing) logger.warn(`Keeping ${r.type} "${r.name}" (${r.id}): ${unsupported.field} "${unsupported.value}" is not supported by this CLI version, so it cannot be in the config. Upgrade @supercheck/cli to manage it.`)
+        continue
+      }
       changes.push({
         action: 'delete',
         type: r.type,
