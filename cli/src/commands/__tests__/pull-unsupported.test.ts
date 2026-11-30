@@ -78,6 +78,20 @@ describe('pull skips resources the config schema rejects', () => {
     expect(config.monitors?.map((monitor) => monitor.name)).toEqual(['Website'])
   })
 
+  it('previews on --dry-run only what a real pull writes, and names the skipped resource', async () => {
+    resources['/api/monitors'] = [
+      { id: UNKNOWN_ID, name: 'Time machine', type: 'time_machine' },
+      { id: KNOWN_ID, name: 'Website', type: 'website' },
+    ]
+    pullCommand.setOptionValue('dryRun', true)
+    await pullCommand.parseAsync(['node', 'pull', '--config-only', '--dry-run'])
+    const preview = output().slice(output().indexOf('Resources that would be pulled'))
+    expect(preview).toContain('Monitors (1)')
+    expect(preview).toContain('Website')
+    expect(preview).not.toContain('Time machine (time_machine')
+    expect(output()).toContain('Skipped monitor "Time machine"')
+  })
+
   it('skips an unknown notification provider type', async () => {
     resources['/api/notification-providers'] = [
       { id: UNKNOWN_ID, name: 'Carrier pigeon', type: 'carrier_pigeon', config: {} },

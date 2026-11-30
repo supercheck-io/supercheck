@@ -1056,6 +1056,22 @@ export const pullCommand = new Command('pull')
 
     // ── Dry run summary ──
     if (options.dryRun) {
+      // Same classification as a real pull, so the preview lists only what would be written.
+      const previewSkips: Pick<PullSummary, 'skipped' | 'skippedResources'> = { skipped: 0, skippedResources: [] }
+      const previewTestMap = new Map<string, string>(managedPaths)
+      dropUnsupported('monitor', buildMonitorDefinitions(monitors), monitors, (def) => def.type, monitorDefinitionSchema.shape.type, previewSkips)
+      dropUnsupported('job', buildJobDefinitions(jobs, previewTestMap), jobs, (def) => def.jobType, jobDefinitionSchema.shape.jobType, previewSkips)
+      dropUnsupported('notificationProvider', buildNotificationProviderDefinitions(notificationProviders), notificationProviders, (def) => def.type, notificationProviderDefinitionSchema.shape.type, previewSkips)
+      dropUnsupported('statusPage', buildStatusPageDefinitions(statusPages), statusPages, (def) => def.status, statusPageDefinitionSchema.shape.status, previewSkips)
+      dropUnsupported('requirement', buildRequirementDefinitions(requirements, previewTestMap), requirements.map((r) => ({ id: r.id, name: r.title })), (def) => def.priority, requirementDefinitionSchema.shape.priority, previewSkips)
+      const skippedKeys = new Set(previewSkips.skippedResources.map((r) => `${r.kind}:${r.id}`))
+      const kept = <T extends { id?: string }>(kind: SkippedResource['kind'], items: T[]) => items.filter((item) => !skippedKeys.has(`${kind}:${String(item.id ?? '')}`))
+      const shownMonitors = kept('monitor', monitors)
+      const shownJobs = kept('job', jobs)
+      const shownNotificationProviders = kept('notificationProvider', notificationProviders)
+      const shownStatusPages = kept('statusPage', statusPages)
+      const shownRequirements = kept('requirement', requirements)
+
       logger.newline()
       logger.header('Resources that would be pulled:')
       logger.newline()
@@ -1067,13 +1083,13 @@ export const pullCommand = new Command('pull')
           logger.info(`    ${t.title} (${testType})`)
         }
       }
-      if (monitors.length > 0) {
-        logger.info(pc.cyan(`  Monitors (${monitors.length}):`))
-        for (const m of monitors) logger.info(`    ${m.name} (${m.type}, every ${m.frequencyMinutes ?? '?'}min)`)
+      if (shownMonitors.length > 0) {
+        logger.info(pc.cyan(`  Monitors (${shownMonitors.length}):`))
+        for (const m of shownMonitors) logger.info(`    ${m.name} (${m.type}, every ${m.frequencyMinutes ?? '?'}min)`)
       }
-      if (jobs.length > 0) {
-        logger.info(pc.cyan(`  Jobs (${jobs.length}):`))
-        for (const j of jobs) logger.info(`    ${j.name}${j.cronSchedule ? ` (${j.cronSchedule})` : ''}`)
+      if (shownJobs.length > 0) {
+        logger.info(pc.cyan(`  Jobs (${shownJobs.length}):`))
+        for (const j of shownJobs) logger.info(`    ${j.name}${j.cronSchedule ? ` (${j.cronSchedule})` : ''}`)
       }
       if (variables.length > 0) {
         logger.info(pc.cyan(`  Variables (${variables.length}):`))
@@ -1086,21 +1102,21 @@ export const pullCommand = new Command('pull')
         logger.info(pc.cyan(`  Tags (${tags.length}):`))
         for (const t of tags) logger.info(`    ${t.name}`)
       }
-      if (notificationProviders.length > 0) {
-        logger.info(pc.cyan(`  Notification Providers (${notificationProviders.length}):`))
-        for (const provider of notificationProviders) logger.info(`    ${provider.name} (${provider.type})`)
+      if (shownNotificationProviders.length > 0) {
+        logger.info(pc.cyan(`  Notification Providers (${shownNotificationProviders.length}):`))
+        for (const provider of shownNotificationProviders) logger.info(`    ${provider.name} (${provider.type})`)
       }
-      if (statusPages.length > 0) {
-        logger.info(pc.cyan(`  Status Pages (${statusPages.length}):`))
-        for (const sp of statusPages) logger.info(`    ${sp.name} (${sp.status ?? 'draft'})`)
+      if (shownStatusPages.length > 0) {
+        logger.info(pc.cyan(`  Status Pages (${shownStatusPages.length}):`))
+        for (const sp of shownStatusPages) logger.info(`    ${sp.name} (${sp.status ?? 'draft'})`)
       }
-      if (requirements.length > 0) {
-        logger.info(pc.cyan(`  Requirements (${requirements.length}):`))
-        for (const r of requirements) logger.info(`    ${r.title}${r.priority ? ` (${r.priority})` : ''}`)
+      if (shownRequirements.length > 0) {
+        logger.info(pc.cyan(`  Requirements (${shownRequirements.length}):`))
+        for (const r of shownRequirements) logger.info(`    ${r.title}${r.priority ? ` (${r.priority})` : ''}`)
       }
 
       logger.newline()
-      if (getOutputFormat() === 'json') logger.output(JSON.stringify(preview))
+      if (getOutputFormat() === 'json') logger.output(JSON.stringify({ ...preview, skippedResources: previewSkips.skippedResources }))
       logger.info(pc.yellow('Dry run — no files written.'))
       logger.newline()
       return
