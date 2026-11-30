@@ -18,6 +18,11 @@ describe("run history authorization", () => {
     jest.mocked(db.select).mockReturnValue(query as never);
     jest.mocked(hasPermissionForUser).mockResolvedValue(true);
   });
+  it("returns null for a run outside the scoped project, even for a super admin (SC-374)", async () => {
+    jest.mocked(getUserRole).mockResolvedValue("super_admin" as never);
+    expect(await getRun("run", { projectId: "another-project" })).toBeNull();
+    expect(await getRun("run", { projectId: "project" })).not.toBeNull();
+  });
   it("derives ownership from the project and authorizes playground runs with no job", async () => {
     expect(await getRun("run")).not.toBeNull();
     expect(db.select).toHaveBeenCalledWith(expect.objectContaining({ organizationId: projects.organizationId, projectId: projects.id }));

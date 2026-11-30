@@ -389,7 +389,7 @@ export async function resendVerificationEmail(subscriberId: string) {
       // Render email using react-email template
       const emailContent = await renderStatusPageVerificationEmail({
         verificationUrl,
-        statusPageName: statusPage.headline || statusPage.name,
+        statusPageName: statusPage.name,
         language: statusPage.language,
         logoUrl: statusPageEmailLogoUrl(statusPage.transactionalLogo),
       });

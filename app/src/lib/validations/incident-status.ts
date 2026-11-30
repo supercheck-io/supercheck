@@ -15,7 +15,7 @@ export const updateIncidentStatusSchema = z
       .string()
       .min(1, "Update message is required")
       .max(10000, "Update message too long"),
-    deliverNotifications: z.boolean().default(true),
+    deliverNotifications: z.boolean().default(false),
     restoreComponentStatus: z.boolean().default(false), // If true and status is resolved, restore components to operational
     scheduledFor: z.coerce.date().optional(),
     scheduledUntil: z.coerce.date().optional(),

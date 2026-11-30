@@ -1,10 +1,11 @@
 "use client";
 
 import type { Row } from "@tanstack/react-table";
-import { MoreHorizontal, Trash2, ExternalLink } from "lucide-react";
+import { MoreHorizontal, Trash2, ExternalLink, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { Button, buttonVariants } from "@/components/ui/button";
+import { canCancelRun, type RunStatus } from "@/lib/job-status-utils";
 import {
   Tooltip,
   TooltipContent,
@@ -35,9 +36,11 @@ import { TestRun } from "./schema";
 
 interface DataTableRowActionsProps<TData> {
   row: Row<TData>;
-  onDelete?: () => void;
+  onRefresh?: () => void;
   canDelete?: boolean;
+  canCancel?: boolean;
 }
+
 
 class DeleteTimeoutError extends Error {
   constructor() {
@@ -47,13 +50,17 @@ class DeleteTimeoutError extends Error {
 
 export function DataTableRowActions<TData>({
   row,
-  onDelete,
+  onRefresh,
   canDelete = true, // Default to true for backward compatibility
+  canCancel = false,
 }: DataTableRowActionsProps<TData>) {
   const router = useRouter();
   const run = row.original as unknown as TestRun;
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [showCancelDialog, setShowCancelDialog] = useState(false);
+  const showCancel = canCancel && canCancelRun(run.status as RunStatus);
 
   const handleViewRun = (e: React.MouseEvent) => {
     e.stopPropagation(); // Prevent row click event
@@ -87,9 +94,9 @@ export function DataTableRowActions<TData>({
             description: "This run was already deleted or doesn't exist.",
           });
 
-          // Call the onDelete callback to refresh data
-          if (onDelete) {
-            onDelete();
+          // Call the onRefresh callback to refresh data
+          if (onRefresh) {
+            onRefresh();
           }
           // Don't return early - let the finally block execute
         } else {
@@ -99,9 +106,9 @@ export function DataTableRowActions<TData>({
       } else {
         toast.success("Run deleted successfully");
 
-        // Call onDelete callback if provided to refresh data
-        if (onDelete) {
-          onDelete();
+        // Call onRefresh callback if provided to refresh data
+        if (onRefresh) {
+          onRefresh();
         }
       }
     } catch (error) {
@@ -110,7 +117,7 @@ export function DataTableRowActions<TData>({
         toast.info("Still deleting", {
           description: "The list will refresh.",
         });
-        onDelete?.();
+        onRefresh?.();
         return;
       }
       console.error("[DELETE_RUN_UI] Error deleting run:", error);
@@ -126,6 +133,55 @@ export function DataTableRowActions<TData>({
     } finally {
       setIsDeleting(false);
       setShowDeleteDialog(false);
+    }
+  };
+
+  const handleCancelRun = async () => {
+    if (!run.id) return;
+
+    setIsCancelling(true);
+
+    try {
+      const response = await fetch(
+        `/api/runs/${encodeURIComponent(run.id)}/cancel`,
+        { method: "POST" }
+      );
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        toast.error("Failed to cancel run", {
+          description: errorData.error || "Unknown error occurred",
+        });
+        return;
+      }
+
+      const data = await response.json();
+
+      // Marked, but the stop signal could not reach the worker (Redis down): the run may still be executing.
+      if (data.signalSent === false) {
+        toast.warning("Cancellation not confirmed", {
+          description: data.message,
+        });
+        return;
+      }
+
+      if (data.cancellationComplete === false) {
+        toast.info("Cancellation requested", { description: data.message });
+        onRefresh?.();
+        return;
+      }
+
+      toast.success("Run cancelled", {
+        description: "The execution has been cancelled successfully",
+      });
+      onRefresh?.();
+    } catch (error) {
+      toast.error("Error cancelling run", {
+        description: error instanceof Error ? error.message : "Network error",
+      });
+    } finally {
+      setIsCancelling(false);
+      setShowCancelDialog(false);
     }
   };
 
@@ -151,6 +207,18 @@ export function DataTableRowActions<TData>({
             <ExternalLink className="mr-2 h-4 w-4" />
             <span>View Run</span>
           </DropdownMenuItem>
+          {showCancel && (
+            <DropdownMenuItem
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowCancelDialog(true);
+              }}
+              className="text-destructive"
+            >
+              <X className="mr-2 h-4 w-4" />
+              <span>Cancel run</span>
+            </DropdownMenuItem>
+          )}
           <Tooltip>
             <TooltipTrigger asChild>
               <DropdownMenuItem
@@ -184,6 +252,33 @@ export function DataTableRowActions<TData>({
         </DropdownMenuContent>
       </DropdownMenu>
       </TooltipProvider>
+
+      <AlertDialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
+        <AlertDialogContent onClick={(e) => e.stopPropagation()}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel Execution?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to cancel this test execution? This action
+              cannot be undone and the run will be marked as cancelled.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isCancelling}>
+              Continue Running
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                void handleCancelRun();
+              }}
+              disabled={isCancelling}
+              className={buttonVariants({ variant: "destructive" })}
+            >
+              {isCancelling ? "Cancelling..." : "Cancel Execution"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent onClick={(e) => e.stopPropagation()}>

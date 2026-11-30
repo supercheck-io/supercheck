@@ -89,7 +89,7 @@ afterEach(() => { cwdSpy.mockRestore(); errorSpy.mockRestore(); rmSync(dir, { re
 
 describe('pull -> buildLocalResources -> reconcile', () => {
   it('reports zero changes for requirements, status pages, tests (priority/tags) and monitors (tags)', async () => {
-    const summary = { tests: 0, monitors: 0, jobs: 0, variables: 0, tags: 0, notificationProviders: 0, statusPages: 0, requirements: 0, skipped: 0, files: [], backups: [], errors: [] as string[] }
+    const summary = { tests: 0, monitors: 0, jobs: 0, variables: 0, tags: 0, notificationProviders: 0, statusPages: 0, requirements: 0, skipped: 0, skippedResources: [], files: [], backups: [], errors: [] as string[] }
     pullTests(remoteTests as never, dir, summary)
     expect(summary.errors).toEqual([])
 

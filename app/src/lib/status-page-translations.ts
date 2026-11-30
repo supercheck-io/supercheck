@@ -231,6 +231,7 @@ export type TranslationKeys = {
   emailIncidentReportedIntro: string;
   emailIncidentScheduledIntro: string;
   emailViewIncident: string;
+  emailViewMaintenance: string;
 
   // Email templates - Verification
   emailVerifySubscription: string;
@@ -474,6 +475,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "An incident has been reported. We are working to resolve this issue as quickly as possible.",
     emailIncidentScheduledIntro: "Maintenance is scheduled for the window below. Some services may be unavailable while it runs.",
     emailViewIncident: "View incident",
+    emailViewMaintenance: "View maintenance",
     // Email templates - Verification
     emailVerifySubscription: "Verify your subscription",
     emailConfirmAddress: "Confirm your email address",
@@ -698,6 +700,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "تم الإبلاغ عن حادثة. نعمل على حل هذه المشكلة في أسرع وقت ممكن.",
     emailIncidentScheduledIntro: "تمت جدولة صيانة خلال الفترة أدناه. قد تكون بعض الخدمات غير متاحة أثناء تنفيذها.",
     emailViewIncident: "عرض الحادثة",
+    emailViewMaintenance: "عرض الصيانة",
     // Email templates - Verification
     emailVerifySubscription: "تحقق من اشتراكك",
     emailConfirmAddress: "تأكيد عنوان بريدك الإلكتروني",
@@ -917,6 +920,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "Byl nahlášen incident. Pracujeme na co nejrychlejším vyřešení tohoto problému.",
     emailIncidentScheduledIntro: "Na níže uvedené období je naplánována údržba. Některé služby mohou být během ní nedostupné.",
     emailViewIncident: "Zobrazit incident",
+    emailViewMaintenance: "Zobrazit údržbu",
     // Email templates - Verification
     emailVerifySubscription: "Ověřte své předplatné",
     emailConfirmAddress: "Potvrďte svou e-mailovou adresu",
@@ -1136,6 +1140,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "En hændelse er blevet rapporteret. Vi arbejder på at løse problemet hurtigst muligt.",
     emailIncidentScheduledIntro: "Der er planlagt vedligeholdelse i tidsrummet nedenfor. Nogle tjenester kan være utilgængelige imens.",
     emailViewIncident: "Se hændelse",
+    emailViewMaintenance: "Se vedligeholdelse",
     // Email templates - Verification
     emailVerifySubscription: "Bekræft dit abonnement",
     emailConfirmAddress: "Bekræft din e-mailadresse",
@@ -1355,6 +1360,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "Ein Vorfall wurde gemeldet. Wir arbeiten daran, dieses Problem so schnell wie möglich zu beheben.",
     emailIncidentScheduledIntro: "Für den unten genannten Zeitraum ist eine Wartung geplant. Einige Dienste sind währenddessen möglicherweise nicht verfügbar.",
     emailViewIncident: "Vorfall anzeigen",
+    emailViewMaintenance: "Wartung anzeigen",
     // Email templates - Verification
     emailVerifySubscription: "Bestätigen Sie Ihr Abonnement",
     emailConfirmAddress: "Bestätigen Sie Ihre E-Mail-Adresse",
@@ -1574,6 +1580,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "Se ha reportado un incidente. Estamos trabajando para resolver este problema lo antes posible.",
     emailIncidentScheduledIntro: "Hay un mantenimiento programado en el periodo indicado abajo. Algunos servicios podrían no estar disponibles mientras dure.",
     emailViewIncident: "Ver incidente",
+    emailViewMaintenance: "Ver mantenimiento",
     // Email templates - Verification
     emailVerifySubscription: "Verificar su suscripción",
     emailConfirmAddress: "Confirme su dirección de correo electrónico",
@@ -1793,6 +1800,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "Häiriö on raportoitu. Työskentelemme ongelman ratkaisemiseksi mahdollisimman nopeasti.",
     emailIncidentScheduledIntro: "Alla olevalle ajanjaksolle on suunniteltu huolto. Jotkin palvelut voivat olla poissa käytöstä sen aikana.",
     emailViewIncident: "Näytä häiriö",
+    emailViewMaintenance: "Näytä huolto",
     // Email templates - Verification
     emailVerifySubscription: "Vahvista tilauksesi",
     emailConfirmAddress: "Vahvista sähköpostiosoitteesi",
@@ -2012,6 +2020,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "Un incident a été signalé. Nous travaillons à résoudre ce problème le plus rapidement possible.",
     emailIncidentScheduledIntro: "Une maintenance est planifiée sur la période ci-dessous. Certains services peuvent être indisponibles pendant son déroulement.",
     emailViewIncident: "Voir l'incident",
+    emailViewMaintenance: "Voir la maintenance",
     // Email templates - Verification
     emailVerifySubscription: "Vérifiez votre abonnement",
     emailConfirmAddress: "Confirmez votre adresse e-mail",
@@ -2231,6 +2240,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "एक घटना की सूचना मिली है। हम इस समस्या को जल्द से जल्द हल करने के लिए काम कर रहे हैं।",
     emailIncidentScheduledIntro: "नीचे दी गई अवधि के लिए रखरखाव निर्धारित है। इस दौरान कुछ सेवाएँ उपलब्ध नहीं हो सकती हैं।",
     emailViewIncident: "घटना देखें",
+    emailViewMaintenance: "रखरखाव देखें",
     // Email templates - Verification
     emailVerifySubscription: "अपनी सदस्यता सत्यापित करें",
     emailConfirmAddress: "अपना ईमेल पता पुष्टि करें",
@@ -2449,6 +2459,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "Želimo vas obavijestiti o sljedećem incidentu.",
     emailIncidentScheduledIntro: "Održavanje je zakazano za razdoblje u nastavku. Neke usluge tijekom njega možda neće biti dostupne.",
     emailViewIncident: "Prikaži incident",
+    emailViewMaintenance: "Prikaži održavanje",
     emailVerifySubscription: "Potvrdite svoju pretplatu",
     emailConfirmAddress: "Potvrdite svoju adresu e-pošte",
     emailVerifyThankYou: "Hvala što ste se pretplatili na ažuriranja statusa za",
@@ -2665,6 +2676,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "Incidens került jelentésre. A lehető leggyorsabban dolgozunk a probléma megoldásán.",
     emailIncidentScheduledIntro: "Az alábbi időszakra karbantartás van ütemezve. Egyes szolgáltatások ez idő alatt nem lesznek elérhetők.",
     emailViewIncident: "Incidens megtekintése",
+    emailViewMaintenance: "Karbantartás megtekintése",
     // Email templates - Verification
     emailVerifySubscription: "Erősítse meg feliratkozását",
     emailConfirmAddress: "Erősítse meg e-mail címét",
@@ -2884,6 +2896,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "È stato segnalato un incidente. Stiamo lavorando per risolvere il problema il prima possibile.",
     emailIncidentScheduledIntro: "È prevista una manutenzione nel periodo indicato sotto. Alcuni servizi potrebbero non essere disponibili durante l'intervento.",
     emailViewIncident: "Visualizza incidente",
+    emailViewMaintenance: "Visualizza manutenzione",
     // Email templates - Verification
     emailVerifySubscription: "Verifica la tua iscrizione",
     emailConfirmAddress: "Conferma il tuo indirizzo email",
@@ -3103,6 +3116,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "インシデントが報告されました。できるだけ早くこの問題を解決するべく取り組んでいます。",
     emailIncidentScheduledIntro: "以下の時間帯にメンテナンスが予定されています。実施中は一部のサービスをご利用いただけない場合があります。",
     emailViewIncident: "インシデントを表示",
+    emailViewMaintenance: "メンテナンスを表示",
     // Email templates - Verification
     emailVerifySubscription: "購読を確認する",
     emailConfirmAddress: "メールアドレスを確認",
@@ -3322,6 +3336,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "인시던트가 보고되었습니다. 가능한 한 빨리 이 문제를 해결하기 위해 노력하고 있습니다.",
     emailIncidentScheduledIntro: "아래 기간에 유지 보수가 예정되어 있습니다. 진행 중에는 일부 서비스를 사용할 수 없을 수 있습니다.",
     emailViewIncident: "인시던트 보기",
+    emailViewMaintenance: "유지보수 보기",
     // Email templates - Verification
     emailVerifySubscription: "구독 확인",
     emailConfirmAddress: "이메일 주소 확인",
@@ -3541,6 +3556,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "Er is een incident gemeld. We werken eraan om dit probleem zo snel mogelijk op te lossen.",
     emailIncidentScheduledIntro: "Er is onderhoud gepland in de onderstaande periode. Sommige diensten zijn dan mogelijk niet beschikbaar.",
     emailViewIncident: "Incident bekijken",
+    emailViewMaintenance: "Onderhoud bekijken",
     // Email templates - Verification
     emailVerifySubscription: "Bevestig uw abonnement",
     emailConfirmAddress: "Bevestig uw e-mailadres",
@@ -3760,6 +3776,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "En hendelse er rapportert. Vi jobber med å løse problemet så raskt som mulig.",
     emailIncidentScheduledIntro: "Det er planlagt vedlikehold i tidsrommet nedenfor. Noen tjenester kan være utilgjengelige mens det pågår.",
     emailViewIncident: "Vis hendelse",
+    emailViewMaintenance: "Vis vedlikehold",
     // Email templates - Verification
     emailVerifySubscription: "Bekreft abonnementet ditt",
     emailConfirmAddress: "Bekreft e-postadressen din",
@@ -3979,6 +3996,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "Zgłoszono incydent. Pracujemy nad jak najszybszym rozwiązaniem tego problemu.",
     emailIncidentScheduledIntro: "W poniższym okresie zaplanowano prace konserwacyjne. Niektóre usługi mogą być w tym czasie niedostępne.",
     emailViewIncident: "Zobacz incydent",
+    emailViewMaintenance: "Zobacz konserwację",
     // Email templates - Verification
     emailVerifySubscription: "Zweryfikuj swoją subskrypcję",
     emailConfirmAddress: "Potwierdź swój adres e-mail",
@@ -4198,6 +4216,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "Um incidente foi reportado. Estamos trabalhando para resolver este problema o mais rápido possível.",
     emailIncidentScheduledIntro: "Há uma manutenção programada para o período abaixo. Alguns serviços podem ficar indisponíveis durante a manutenção.",
     emailViewIncident: "Ver incidente",
+    emailViewMaintenance: "Ver manutenção",
     // Email templates - Verification
     emailVerifySubscription: "Verifique sua inscrição",
     emailConfirmAddress: "Confirme seu endereço de e-mail",
@@ -4417,6 +4436,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "A fost raportat un incident. Lucrăm pentru a rezolva această problemă cât mai repede posibil.",
     emailIncidentScheduledIntro: "Este programată o mentenanță în intervalul de mai jos. Unele servicii pot fi indisponibile în acest timp.",
     emailViewIncident: "Vezi incidentul",
+    emailViewMaintenance: "Vezi mentenanța",
     // Email templates - Verification
     emailVerifySubscription: "Verificați abonamentul",
     emailConfirmAddress: "Confirmați adresa de e-mail",
@@ -4636,6 +4656,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "Зафиксирован инцидент. Мы работаем над максимально быстрым решением этой проблемы.",
     emailIncidentScheduledIntro: "На указанный ниже период запланировано техническое обслуживание. В это время некоторые сервисы могут быть недоступны.",
     emailViewIncident: "Открыть инцидент",
+    emailViewMaintenance: "Открыть обслуживание",
     // Email templates - Verification
     emailVerifySubscription: "Подтвердите подписку",
     emailConfirmAddress: "Подтвердите ваш адрес электронной почты",
@@ -4855,6 +4876,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "En incident har rapporterats. Vi arbetar med att lösa problemet så snabbt som möjligt.",
     emailIncidentScheduledIntro: "Underhåll är planerat under perioden nedan. Vissa tjänster kan vara otillgängliga medan det pågår.",
     emailViewIncident: "Visa incident",
+    emailViewMaintenance: "Visa underhåll",
     // Email templates - Verification
     emailVerifySubscription: "Verifiera din prenumeration",
     emailConfirmAddress: "Bekräfta din e-postadress",
@@ -5074,6 +5096,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "Bir olay bildirildi. Bu sorunu en kısa sürede çözmek için çalışıyoruz.",
     emailIncidentScheduledIntro: "Aşağıdaki zaman aralığı için bakım planlandı. Bu süre içinde bazı hizmetler kullanılamayabilir.",
     emailViewIncident: "Olayı görüntüle",
+    emailViewMaintenance: "Bakımı görüntüle",
     // Email templates - Verification
     emailVerifySubscription: "Aboneliğinizi doğrulayın",
     emailConfirmAddress: "E-posta adresinizi onaylayın",
@@ -5293,6 +5316,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "Зафіксовано інцидент. Ми працюємо над якнайшвидшим вирішенням цієї проблеми.",
     emailIncidentScheduledIntro: "На вказаний нижче період заплановано технічне обслуговування. У цей час деякі сервіси можуть бути недоступні.",
     emailViewIncident: "Переглянути інцидент",
+    emailViewMaintenance: "Переглянути обслуговування",
     // Email templates - Verification
     emailVerifySubscription: "Підтвердіть підписку",
     emailConfirmAddress: "Підтвердіть свою електронну адресу",
@@ -5512,6 +5536,7 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
     emailIncidentReportedIntro: "已报告一个事件。我们正在尽快解决此问题。",
     emailIncidentScheduledIntro: "已在以下时间段安排维护。维护期间部分服务可能无法使用。",
     emailViewIncident: "查看事件",
+    emailViewMaintenance: "查看维护",
     // Email templates - Verification
     emailVerifySubscription: "验证您的订阅",
     emailConfirmAddress: "确认您的电子邮件地址",

@@ -513,7 +513,7 @@ async function handleEmailSubscription(
       // Send verification email
       const emailResult = await sendVerificationEmail({
         email: data.email as string,
-        statusPageName: (statusPage.headline as string) || (statusPage.name as string),
+        statusPageName: statusPage.name as string,
         verificationToken: newVerificationToken,
         subdomain: statusPage.subdomain as string,
         language: (statusPage.language as string) ?? "en",
@@ -590,7 +590,7 @@ async function handleEmailSubscription(
       // Send verification email
       const emailResult = await sendVerificationEmail({
         email: data.email as string,
-        statusPageName: (statusPage.headline as string) || (statusPage.name as string),
+        statusPageName: statusPage.name as string,
         verificationToken: newVerificationToken,
         subdomain: statusPage.subdomain as string,
         language: (statusPage.language as string) ?? "en",
@@ -677,7 +677,7 @@ async function handleEmailSubscription(
   // Send verification email
   const emailResult = await sendVerificationEmail({
     email: data.email as string,
-    statusPageName: (statusPage.headline as string) || (statusPage.name as string),
+    statusPageName: statusPage.name as string,
     verificationToken,
     subdomain: statusPage.subdomain as string,
     language: (statusPage.language as string) ?? "en",

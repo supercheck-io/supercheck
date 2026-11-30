@@ -3,6 +3,7 @@ import pc from './colors.js'
 import { logger } from './logger.js'
 import { diffComponents } from './status-pages.js'
 import { normalizeLocalAlertConfig } from './alert-config.js'
+import { unsupportedField } from './unsupported.js'
 
 /**
  * Represents a resource defined in the local config file.
@@ -122,17 +123,40 @@ export function reconcile(
   }
 
   // Detect deletes — remote resources NOT in local config
-  for (const r of remote) {
-    const key = `${r.type}:${r.id}`
-    if (!localByKey.has(key)) {
-      changes.push({
-        action: 'delete',
-        type: r.type,
-        id: r.id,
-        name: r.name,
-        remote: r,
-      })
+  const candidates = remote.filter((r) => !localByKey.has(`${r.type}:${r.id}`))
+  // pull leaves an unsupported resource out of the config (it would not load), so its absence is not a request to delete it.
+  const kept = new Map<RemoteResource, string>()
+  for (const r of candidates) {
+    const unsupported = unsupportedField(r.type, r.raw)
+    if (unsupported) kept.set(r, `${unsupported.field} "${unsupported.value}" is not supported by this CLI version, so it cannot be in the config. Upgrade @supercheck/cli to manage it.`)
+  }
+  // A kept resource may still use others (a job its tests); the server refuses to delete those mid-deploy, so keep them too.
+  // Only a value that is exactly the id counts as a link, so an id quoted inside a URL or description does not.
+  const linkedIds = (value: unknown, out: Set<string>): Set<string> => {
+    if (typeof value === 'string') out.add(value)
+    else if (Array.isArray(value)) for (const item of value) linkedIds(item, out)
+    else if (value && typeof value === 'object') for (const item of Object.values(value)) linkedIds(item, out)
+    return out
+  }
+  for (let grew = kept.size > 0; grew;) {
+    grew = false
+    for (const user of [...kept.keys()]) {
+      const ids = linkedIds(user.raw, new Set())
+      for (const r of candidates) {
+        // Monitors and tests carry tags by name, not id.
+        if (kept.has(r) || !(ids.has(r.id) || (r.type === 'tag' && ids.has(r.name)))) continue
+        kept.set(r, `it is used by kept ${user.type} "${user.name}".`)
+        grew = true
+      }
     }
+  }
+  for (const r of candidates) {
+    const reason = kept.get(r)
+    if (reason !== undefined) {
+      if (options.deleteMissing) logger.warn(`Keeping ${r.type} "${r.name}" (${r.id}): ${reason}`)
+      continue
+    }
+    changes.push({ action: 'delete', type: r.type, id: r.id, name: r.name, remote: r })
   }
 
   return changes

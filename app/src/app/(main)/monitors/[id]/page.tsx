@@ -1,6 +1,7 @@
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { getRawResultRetention } from "@/lib/monitor-result-retention";
-import { hasPermissionForUser, requireAuth } from "@/lib/rbac/middleware";
+import { hasPermissionForUser } from "@/lib/rbac/middleware";
+import { requireProjectContext } from "@/lib/project-context";
 import { monitorConfigForRead, monitorResultForRead, monitorTargetForRead } from "@/lib/monitor-read-config";
 import { heartbeatSummary } from "@/lib/heartbeat/state";
 import { Metadata } from "next";
@@ -34,7 +35,8 @@ type MonitorDetailsPageProps = {
 const getMonitorDetailsDirectly = cache(async (id: string): Promise<MonitorWithResults | null> => {
   if (!isUuid(id)) return null;
   try {
-    const { userId } = await requireAuth();
+    // Only the active project's monitors (checked below), like the results and stats APIs this page calls.
+    const { userId, project } = await requireProjectContext();
     // Run both queries in parallel for faster initial page load
     const [monitorDataResult, recentResultsData] = await Promise.all([
       db
@@ -77,6 +79,7 @@ const getMonitorDetailsDirectly = cache(async (id: string): Promise<MonitorWithR
 
     const monitor = monitorDataResult[0];
     if (!monitor.organizationId || !monitor.projectId) return null;
+    if (monitor.projectId !== project.id) return null;
     const permissionScope = { organizationId: monitor.organizationId, projectId: monitor.projectId };
     // Retention is read alongside the permission checks; it is only used after the view check passes.
     const [canView, canUpdate, resultRetention] = await Promise.all([

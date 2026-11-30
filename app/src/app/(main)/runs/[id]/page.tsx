@@ -1,5 +1,6 @@
 import { RunDetails } from "@/components/runs/run-details";
 import { getRun } from "@/actions/get-runs";
+import { requireProjectContext } from "@/lib/project-context";
 import { notFound } from "next/navigation";
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { Suspense } from "react";
@@ -29,7 +30,8 @@ export default async function RunPage({ params }: Params) {
 
   let run;
   try {
-    run = await getRun(id);
+    const { project } = await requireProjectContext();
+    run = await getRun(id, { projectId: project.id });
   } catch (error) {
     console.error("Error fetching run:", error);
     notFound();
@@ -59,7 +61,7 @@ export default async function RunPage({ params }: Params) {
       <PageBreadcrumbs items={breadcrumbs} />
       <div className="m-4 flex min-h-0 flex-1 flex-col">
         <Suspense fallback={<DetailSkeleton />}>
-          <RunDetails run={run} />
+          <RunDetails key={run.id} run={run} />
         </Suspense>
       </div>
     </div>
