@@ -41,6 +41,20 @@ it("from an SRE incident: picks a page without a post yet and links the new post
   expect(createIncident).toHaveBeenCalledWith(expect.objectContaining({ statusPageId: "sp-2", sreIncidentId: "sre-1", name: "Checkout errors", affectedComponentIds: ["sp-2-api"] }));
 });
 
+it("starts with notify subscribers off for a new post, and sends true once ticked", async () => {
+  jest.mocked(createIncident).mockResolvedValue({ success: true } as never);
+  render(<IncidentFormDialog open onOpenChange={jest.fn()} onSuccess={jest.fn()} statusPageId="sp-1" components={[{ id: "c-1", name: "API" }]} />);
+  const notify = screen.getByRole("checkbox", { name: "Notify subscribers" });
+  expect(notify).not.toBeChecked();
+  fireEvent.click(notify);
+  expect(notify).toBeChecked();
+  fireEvent.change(screen.getByLabelText("Title *"), { target: { value: "Checkout down" } });
+  fireEvent.click(screen.getByLabelText("API"));
+  fireEvent.change(screen.getByLabelText("Initial Message *"), { target: { value: "Investigating" } });
+  fireEvent.click(screen.getByRole("button", { name: "Post status update" }));
+  await waitFor(() => expect(createIncident).toHaveBeenCalledWith(expect.objectContaining({ deliverNotifications: true })));
+});
+
 it("says so when the incident is already on every status page", () => {
   mockPages = [{ id: "sp-1", name: "Public status" }];
   render(<IncidentFormDialog open onOpenChange={jest.fn()} onSuccess={jest.fn()} sreIncident={{ id: "sre-1", title: "Checkout errors" }} excludeStatusPageIds={["sp-1"]} />);
