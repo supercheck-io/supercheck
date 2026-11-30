@@ -27,7 +27,7 @@ beforeEach(() => {
   process.env.SECRET_ENCRYPTION_KEY = "test-secret-encryption-key-0123456789abcdef";
   process.env.NEXT_PUBLIC_APP_URL = "https://app.example.com";
   Object.assign(subscriber, { id: ID, email: "a@example.test", mode: "email", statusPageId: "page-1", verifiedAt: new Date(), purgeAt: null, quarantinedAt: null });
-  Object.assign(page, { id: "page-1", name: "Acme Status", subdomain: "acme", status: "published", allowEmailSubscribers: true, language: "de" });
+  Object.assign(page, { id: "page-1", name: "Acme Status", headline: "Acme system status", subdomain: "acme", status: "published", allowEmailSubscribers: true, language: "de" });
 });
 afterAll(() => {
   if (original.key === undefined) delete process.env.SECRET_ENCRYPTION_KEY;

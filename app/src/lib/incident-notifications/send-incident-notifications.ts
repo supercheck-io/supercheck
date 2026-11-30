@@ -162,6 +162,9 @@ export async function sendIncidentNotifications(
           : undefined,
       incidentName: incident.name,
       incidentStatus,
+      // A window survives the scheduled -> monitoring -> resolved transitions, so it also marks maintenance in
+      // progress and completed maintenance as maintenance, not an incident.
+      maintenance: Boolean(incident.scheduledFor),
       incidentImpact: incident.impact,
       incidentDescription:
         (update ? update.body : incident.body) || t.emailNoDetails,
