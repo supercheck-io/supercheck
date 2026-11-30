@@ -97,8 +97,6 @@ export function RunDetails({
   const [isDeleting, setIsDeleting] = useState(false);
   const [showCancelDialog, setShowCancelDialog] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
-  // The worker is stopping; the status listener reports when it has, so a second request adds nothing.
-  const [cancelRequested, setCancelRequested] = useState(false);
   const [userRole, setUserRole] = useState<Role | null>(null);
   const [permissionsLoading, setPermissionsLoading] = useState(true);
   const isPerformanceRun = run.jobType === "k6";
@@ -353,7 +351,6 @@ export function RunDetails({
 
       // A worker still executing stops on its own; the live status listener reports when it does.
       if (data.cancellationComplete === false) {
-        setCancelRequested(true);
         toast.info("Cancellation requested", { description: data.message });
         return;
       }
@@ -460,10 +457,10 @@ export function RunDetails({
                     size="sm"
                     className="h-9 px-3 flex items-center text-failure hover:text-failure hover:bg-failure/10"
                     onClick={() => setShowCancelDialog(true)}
-                    disabled={isCancelling || cancelRequested}
+                    disabled={isCancelling}
                   >
                     <X className="h-4 w-4 mr-1" />
-                    {cancelRequested ? "Cancelling…" : "Cancel run"}
+                    Cancel run
                   </Button>
                 )}
 
