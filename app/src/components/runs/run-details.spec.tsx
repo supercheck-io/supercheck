@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { RunDetails } from "./run-details";
+import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() } }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }) }));
@@ -32,10 +33,10 @@ function mockFetch(role: string, cancel: CancelResponse) {
   }) as unknown as typeof fetch;
 }
 
-function renderRun(status: string) {
+function renderRun(status: string, errorDetails?: string) {
   render(
     <RunDetails
-      run={{ id: "run-1", jobId: "job-1", jobName: "Checkout", jobType: "playwright", status, testCount: 3 }}
+      run={{ id: "run-1", jobId: "job-1", jobName: "Checkout", jobType: "playwright", status, errorDetails, testCount: 3 }}
     />
   );
 }
@@ -62,6 +63,18 @@ describe("RunDetails cancel run", () => {
     );
     // The page now tracks the cancelled (terminal) status, so the action is gone.
     await waitFor(() => expect(cancelButton()).not.toBeInTheDocument());
+    // Shown as cancelled (like the runs list), with an end time instead of "Unknown".
+    expect(screen.getByText("Cancelled")).toBeInTheDocument();
+    expect(screen.queryByText("Error")).not.toBeInTheDocument();
+    expect(screen.getByText("less than a minute ago")).toBeInTheDocument();
+  });
+
+  it("shows a stored user cancellation as Cancelled, not Error", async () => {
+    mockFetch("project_admin", { ok: true, body: { success: true } });
+    renderRun("error", RUN_CANCELLATION_MARKER);
+
+    expect(await screen.findByText("Cancelled")).toBeInTheDocument();
+    expect(screen.queryByText("Error")).not.toBeInTheDocument();
   });
 
   it.each(["passed", "cancelled"])("hides Cancel run for a %s run", async (status) => {

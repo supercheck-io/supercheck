@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { canCancelRuns, canManageRuns } from "@/lib/rbac/client-permissions";
 import { canCancelRun, type RunStatus } from "@/lib/job-status-utils";
+import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { Role } from "@/lib/rbac/permissions-client";
 import { Spinner } from "@/components/ui/spinner";
 import { RunStatusListener } from "./run-status-listener";
@@ -105,6 +106,10 @@ export function RunDetails({
   );
   const [currentErrorDetails, setCurrentErrorDetails] = useState<string | null>(
     run.errorDetails ?? null
+  );
+  // The run prop is not refetched, so a run that ends while open records its end time here.
+  const [completedAt, setCompletedAt] = useState<string | null>(
+    run.completedAt ?? null
   );
 
   // Display-only metadata: includes regions disabled after this run executed
@@ -249,6 +254,9 @@ export function RunDetails({
 	      if (status !== currentStatus) {
 	        setCurrentStatus(mapStatusForDisplay(status as TestRunStatus));
 	      }
+	      if (["passed", "failed", "error", "blocked"].includes(status)) {
+	        setCompletedAt((current) => current ?? new Date().toISOString());
+	      }
 	      if (typeof errorDetails === "string") {
 	        setCurrentErrorDetails(errorDetails);
 	      }
@@ -284,7 +292,12 @@ export function RunDetails({
       .finally(() => setAgentLoading(false));
   }, [currentStatus, run.id, showAgentCard]);
 
-  const statusInfo = runStatuses.find((s) => s.value === currentStatus);
+  // A user cancellation is stored as an error run with the marker, as the runs list shows it.
+  const displayStatus =
+    currentStatus === "error" && currentErrorDetails === RUN_CANCELLATION_MARKER
+      ? "cancelled"
+      : currentStatus;
+  const statusInfo = runStatuses.find((s) => s.value === displayStatus);
 	  const isBillingBlocked = isBillingBlockedStatus(currentStatus);
 
   const handleDeleteRun = async () => {
@@ -360,6 +373,8 @@ export function RunDetails({
       });
       // A cancelled run is stored as "error" with the cancellation marker.
       setCurrentStatus("error");
+      setCurrentErrorDetails(RUN_CANCELLATION_MARKER);
+      setCompletedAt((current) => current ?? new Date().toISOString());
     } catch (error) {
       toast.error("Error cancelling run", {
         description: error instanceof Error ? error.message : "Network error",
@@ -608,8 +623,8 @@ export function RunDetails({
                 Completed
               </div>
               <div className="text-sm font-semibold truncate">
-                {run.completedAt
-                  ? formatDistanceToNow(new Date(run.completedAt), {
+                {completedAt
+                  ? formatDistanceToNow(new Date(completedAt), {
                     addSuffix: true,
                   })
                   : currentStatus === "running"
