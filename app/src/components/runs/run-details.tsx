@@ -756,7 +756,7 @@ export function RunDetails({
             </Button>
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-t bg-muted/30 p-4 font-mono text-xs">
+            <pre className="max-h-[30vh] overflow-auto whitespace-pre-wrap break-words border-t bg-muted/30 p-4 font-mono text-xs">
               {run.logs}
             </pre>
           </CollapsibleContent>

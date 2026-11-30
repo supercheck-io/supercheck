@@ -94,6 +94,7 @@ const RETRY_BASE_DELAY_MS = 1200;
 const GENERATING_POLL_MAX_MS = 120_000;
 const GENERATING_POLL_INITIAL_DELAY_MS = 1000;
 const GENERATING_POLL_MAX_DELAY_MS = 10_000;
+const GENERATING_PROBE_TIMEOUT_MS = 15_000;
 
 const isTransientReportError = (message: string): boolean => {
   const normalized = message.toLowerCase();
@@ -255,20 +256,30 @@ export function ReportViewer({
 
     const check = async () => {
       let status: number;
+      // A probe that hangs must not outlive the deadline: it is aborted and counts as still generating.
+      const probe = new AbortController();
+      const abortProbe = () => probe.abort();
+      controller.signal.addEventListener("abort", abortProbe);
+      const probeTimer = setTimeout(abortProbe, Math.max(0, Math.min(GENERATING_PROBE_TIMEOUT_MS, deadline - Date.now())));
       try {
         const response = await fetch(currentReportUrl, {
           cache: "no-store",
           // Only the status matters; a range stops the probe from downloading the whole report.
           headers: { Range: "bytes=0-0" },
-          signal: controller.signal,
+          signal: probe.signal,
         });
         status = response.status;
       } catch {
-        // Offline or cross-origin: let the iframe try and report the failure as before.
-        if (!controller.signal.aborted) {
+        if (controller.signal.aborted) return;
+        if (!probe.signal.aborted) {
+          // Offline or cross-origin: let the iframe try and report the failure as before.
           showFrame();
+          return;
         }
-        return;
+        status = 202;
+      } finally {
+        clearTimeout(probeTimer);
+        controller.signal.removeEventListener("abort", abortProbe);
       }
 
       if (controller.signal.aborted) {
@@ -285,7 +296,9 @@ export function ReportViewer({
         setIsReportLoading(false);
         setIframeError(true);
         setReportError(
-          "The report is still being generated. Reload to check again."
+          hideReloadButton
+            ? "The report is still being generated. Close and reopen it to check again."
+            : "The report is still being generated. Reload to check again."
         );
         return;
       }
@@ -304,7 +317,7 @@ export function ReportViewer({
         clearTimeout(timer);
       }
     };
-  }, [currentReportUrl, retryNonce, isRunning]);
+  }, [currentReportUrl, retryNonce, isRunning, hideReloadButton]);
 
   const isGenerating =
     reportAvailability?.url === currentReportUrl &&

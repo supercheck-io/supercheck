@@ -95,4 +95,28 @@ describe("ReportViewer", () => {
 
     await waitFor(() => expect(screen.getByTitle("Report")).toBeInTheDocument());
   });
+
+  it("stops waiting when a report check hangs past the deadline", async () => {
+    // First check says generating, every later one never answers until aborted.
+    let calls = 0;
+    global.fetch = jest.fn((_url: unknown, init?: RequestInit) => {
+      calls += 1;
+      if (calls === 1) return Promise.resolve({ status: 202, ok: true } as Response);
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      });
+    }) as unknown as typeof fetch;
+    render(<ReportViewer reportUrl={reportUrl} />);
+
+    await screen.findByText("Generating report…");
+    for (let i = 0; i < 20; i += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(10_000);
+      });
+    }
+
+    expect(
+      await screen.findByText("The report is still being generated. Reload to check again.")
+    ).toBeInTheDocument();
+  });
 });
