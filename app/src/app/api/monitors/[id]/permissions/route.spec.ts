@@ -18,7 +18,7 @@ jest.mock("@/lib/rbac/middleware", () => ({
   }),
 }));
 jest.mock("@/lib/auth-context", () => ({
-  requireUserAuthContext: jest.fn().mockResolvedValue({ userId: "u1", projectId: "p1", isCliAuth: false }),
+  requireAuthContext: jest.fn().mockResolvedValue({ userId: "u1", project: { id: "p1" }, isCliAuth: false }),
   isAuthError: () => false,
   authErrorStatus: () => 401,
 }));
@@ -29,6 +29,7 @@ jest.mock("@/lib/logger/index", () => ({
 import { NextRequest } from "next/server";
 import { GET } from "./route";
 import { resolveProjectPermissionContext } from "@/lib/rbac/middleware";
+import { requireAuthContext } from "@/lib/auth-context";
 
 const ctx = (userRole: string) =>
   ({ userId: "u1", organizationId: "o1", orgPendingDeletion: false, project: { id: "p1", userRole } }) as never;
@@ -46,6 +47,19 @@ beforeEach(() => {
 });
 
 describe("GET /api/monitors/[id]/permissions", () => {
+  it("answers 404 for a CLI token scoped to another project, so it cannot tell the monitor exists", async () => {
+    jest.mocked(requireAuthContext).mockResolvedValueOnce({ userId: "u1", project: { id: "p1" }, isCliAuth: true } as never);
+    findFirst.mockResolvedValue({ organizationId: "o1", projectId: "p2" });
+    expect((await call()).status).toBe(404);
+  });
+
+  it("answers 404 for a monitor in another project without resolving a role (SC-434)", async () => {
+    findFirst.mockResolvedValue({ organizationId: "o1", projectId: "p2" });
+    const res = await call();
+    expect(res.status).toBe(404);
+    expect(resolveProjectPermissionContext).not.toHaveBeenCalled();
+  });
+
   it("reports super_admin, matching the granted flags, for a super admin without membership", async () => {
     jest.mocked(resolveProjectPermissionContext).mockResolvedValue(ctx("super_admin"));
     const body = await (await call()).json();

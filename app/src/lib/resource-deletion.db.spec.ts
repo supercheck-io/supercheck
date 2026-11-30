@@ -14,7 +14,7 @@ jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn().mockResolvedVa
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/s3-cleanup", () => ({ createS3CleanupService: () => ({ getRunArtifactInputs: () => [], deleteReports: (...args: unknown[]) => mockDeleteReports(...args) }) }));
 jest.mock("@/lib/rbac/super-admin", () => ({ isSuperAdmin: async () => true }));
-jest.mock("@/lib/auth-context", () => ({ requireAuthContext: async () => ({ userId: "user" }), isAuthError: () => false }));
+jest.mock("@/lib/auth-context", () => ({ requireAuthContext: async () => ({ userId: "user", isCliAuth: false, project: { id: "project" } }), isAuthError: () => false }));
 jest.mock("@/lib/queue", () => ({ assertExecutionQueueReady: async () => undefined, getCapacityQueues: async () => ({ playwrightQueues: { global: { getJob: async () => ({ id: "run", processedOn: mockJobProcessedOn, getState: async () => "waiting", remove: () => mockRemoveQueuedJob() }) } }, k6Queues: {} }) }));
 jest.mock("@/lib/cancellation-service", () => ({ RUN_CANCELLATION_MARKER: "Cancellation requested by user", setCancellationSignal: jest.fn() }));
 jest.mock("@/lib/capacity-manager", () => ({ getCapacityManager: jest.fn() }));

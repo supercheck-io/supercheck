@@ -153,7 +153,7 @@ export function IncidentUpdateDialog({
     defaultValues: {
       status: "investigating",
       body: "",
-      deliverNotifications: true,
+      deliverNotifications: false,
       restoreComponentStatus: false,
       scheduledFor: "",
       scheduledUntil: "",
@@ -168,7 +168,7 @@ export function IncidentUpdateDialog({
       reset({
         status: incident.status,
         body: "",
-        deliverNotifications: true,
+        deliverNotifications: false,
         restoreComponentStatus: false,
         scheduledFor: toLocalDatetimeInput(incident.scheduledFor),
         scheduledUntil: toLocalDatetimeInput(incident.scheduledUntil),

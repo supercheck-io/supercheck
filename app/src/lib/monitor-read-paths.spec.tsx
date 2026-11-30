@@ -4,6 +4,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { NextRequest } from 'next/server';
 
 jest.mock('@/utils/db', () => ({ db: { select: jest.fn(), query: { monitors: { findFirst: jest.fn() } } } }));
+jest.mock('@/lib/project-context', () => ({
+  requireProjectContext: async () => ({ userId: 'user-1', organizationId: 'org-1', project: { id: 'project-1' } }),
+}));
 jest.mock('@/lib/auth-context', () => ({ requireAuthContext: jest.fn(), isAuthError: () => false }));
 jest.mock('@/lib/rbac/middleware', () => ({
   requireAuth: jest.fn(), hasPermissionForUser: jest.fn(), checkPermissionWithContext: jest.fn(),

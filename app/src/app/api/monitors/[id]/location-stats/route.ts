@@ -8,7 +8,7 @@ import {
 } from "@/db/schema";
 import { eq, and, gte, sql, desc } from "drizzle-orm";
 import { hasPermissionForUser, forbiddenOrNotFound } from "@/lib/rbac/middleware";
-import { isAuthError, requireUserAuthContext, authErrorStatus } from "@/lib/auth-context";
+import { isAuthError, requireAuthContext, authErrorStatus } from "@/lib/auth-context";
 import { createLogger } from "@/lib/logger/index";
 import type {
   MonitorResultStatus,
@@ -73,7 +73,7 @@ export async function GET(
   }
 
   try {
-    const { userId, projectId: tokenProjectId, isCliAuth } = await requireUserAuthContext();
+    const { userId, project: activeProject } = await requireAuthContext();
 
     // First, find the monitor to check permissions
     if (!isUuid((await context.params).id)) return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
@@ -85,8 +85,9 @@ export async function GET(
       return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
     }
 
-    if (isCliAuth && tokenProjectId !== monitor.projectId) {
-      return NextResponse.json({ error: "CLI token does not authorize this project" }, { status: 403 });
+    // A session sees only its active project's monitors, like the monitor's results and stats.
+    if (monitor.projectId !== activeProject.id) {
+      return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
     }
 
     // Check if user has permission to view this monitor

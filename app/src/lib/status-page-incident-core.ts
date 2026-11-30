@@ -56,7 +56,7 @@ export const createIncidentSchema = z.object({
       "under_maintenance",
     ])
     .default("partial_outage"),
-  deliverNotifications: z.boolean().default(true),
+  deliverNotifications: z.boolean().default(false),
 });
 
 // Safe to show as is: the message names no data beyond what the caller already sent.
