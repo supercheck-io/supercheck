@@ -65,6 +65,11 @@ MCP is off. Set `MCP_SERVER_ENABLED=true` and recreate the app.
 Make sure the proxy passes the `Authorization` header through to `/api/mcp`.
 
 </Accordion>
+<Accordion title="400 invalid_target" id="mcp-t13">
+
+The authorization request did not name the MCP server as its `resource`, named it twice, or used a different URL. Send `resource=https://your-supercheck-host/api/mcp` once, the same URL you connect to, then reconnect. On the token exchange, omit `resource` or send the same value.
+
+</Accordion>
 </Accordions>
 
 To inspect the server directly, run `npx @modelcontextprotocol/inspector` and connect to `https://your-supercheck-host/api/mcp` with the Streamable HTTP transport.
