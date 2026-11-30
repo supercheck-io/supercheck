@@ -71,9 +71,10 @@ describe("isAuthError / isProjectConfigError overlap", () => {
 
 // requireProjectContext throws these when a session may not use the requested project; they answered 500 before.
 it("maps project access denial to a 403 auth error", () => {
-  for (const message of ["Access denied: You do not have access to the requested project.", "Access denied: You do not have a valid role for this project."]) {
-    expect(isAuthError(new Error(message))).toBe(true);
-    expect(authErrorStatus(new Error(message))).toBe(403);
-  }
+  // Matched by code, so rewording the message cannot turn the denial into a 401 or 500.
+  const denied = Object.assign(new Error("Any wording"), { code: "PROJECT_ACCESS_DENIED" });
+  expect(isAuthError(denied)).toBe(true);
+  expect(authErrorStatus(denied)).toBe(403);
+  expect(isAuthError(new Error("Access denied: You do not have access to the requested project."))).toBe(false);
   expect(isAuthError(new Error("Access denied: Insufficient permissions to view this run"))).toBe(false);
 });

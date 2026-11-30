@@ -73,9 +73,9 @@ function isProjectMismatch(error: unknown): boolean {
 }
 
 /** HTTP status for an auth failure: 403 for scope denials, otherwise 401. */
-/** requireProjectContext throws these plain errors when the session may not use the requested project. */
+/** requireProjectContext throws ProjectAccessDeniedError when the session may not use the requested project. By code, like isProjectMismatch. */
 const isProjectAccessDenied = (error: unknown) =>
-  error instanceof Error && error.message.toLowerCase().startsWith("access denied: you do not have");
+  error instanceof Error && (error as { code?: unknown }).code === "PROJECT_ACCESS_DENIED";
 
 export function authErrorStatus(error: unknown): 401 | 403 | 409 {
   if (isProjectMismatch(error)) return 409;
