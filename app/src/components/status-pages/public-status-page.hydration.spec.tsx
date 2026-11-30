@@ -35,11 +35,12 @@ it("passes in a viewer zone that is already on the next day", () => {
   expect(run).not.toThrow();
 }, 120_000);
 
-it("renders UTC days from the read time in the server HTML and hydrates them without a mismatch", async () => {
+it("renders the page-zone days in the server HTML and hydrates them without a mismatch", async () => {
   // In the child the process zone must really be ahead of UTC, or the check below proves nothing.
   if (IN_CHILD) expect(new Date(readAt).getDate()).toBe(23);
   const html = renderToString(ui);
-  // UTC days whatever zone the server runs in, and the incident links stay in the HTML for crawlers and no-JS readers.
+  // The page has no zone configured, so it falls back to UTC whatever zone the server runs in, and the incident
+  // links stay in the HTML for crawlers and no-JS readers.
   expect(html).toContain("Login failures");
   expect(html).toContain("Sunday, Nov 22, 2026");
   // 23 November exists only in zones ahead of UTC; the server HTML must not depend on the runner's zone.
@@ -55,7 +56,8 @@ it("renders UTC days from the read time in the server HTML and hydrates them wit
     hydrateRoot(container, ui, { onRecoverableError });
   });
   expect(onRecoverableError).not.toHaveBeenCalled();
-  // After hydration the list follows the viewer's zone.
-  expect(container.textContent).toContain(new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric", year: "numeric" }).format(new Date(readAt)));
+  // The browser keeps the page's UTC days; it does not switch to the viewer's zone after hydration.
+  expect(container.textContent).toContain("Sunday, Nov 22, 2026");
+  expect(container.textContent).not.toContain("Nov 23, 2026");
   container.remove();
 });

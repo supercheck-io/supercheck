@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { useHydrated } from "@/hooks/use-hydrated";
 import Image from "next/image";
 import {
   CheckCircle2,
@@ -14,7 +13,6 @@ import {
   Bell,
   CircleDashed,
 } from "lucide-react";
-import { format, subDays, differenceInCalendarDays } from "date-fns";
 import { SubscribeDialog } from "./subscribe-dialog";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
@@ -33,7 +31,7 @@ import {
   type UptimeDay,
 } from "@/lib/status-page-uptime";
 import { StatusPageBranding } from "./status-page-branding";
-import { formatMaintenanceWindow } from "@/lib/incident-schedule";
+import { formatMaintenanceWindow, statusPageTimeZone } from "@/lib/incident-schedule";
 import { bannerColors, resolveBranding } from "@/lib/status-page-branding";
 import { IMPACT_BANNER_STATUS } from "@/lib/incident-impact";
 import { INCIDENT_PILL, incidentImpactTone, incidentStatusDot, INCIDENT_STATUS_PILL } from "./public-incident-tones";
@@ -168,12 +166,6 @@ export function PublicStatusPage({
   const t = getTranslations(activeLanguage);
   const locale = getLocaleForLanguage(activeLanguage);
 
-  const fullDateFormatter = new Intl.DateTimeFormat(locale, {
-    weekday: "long",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
   const fullDateFormatterUtc = new Intl.DateTimeFormat(locale, {
     weekday: "long",
     month: "short",
@@ -185,7 +177,6 @@ export function PublicStatusPage({
   // force-dynamic page: the first render is when the data was read; kept so paging incidents does not move it.
   // The zone name keeps the server's text honest after hydration.
   const [renderedAt] = useState(() => new Date());
-  const hydrated = useHydrated();
   // The time the data was read: server render and hydration agree on it, so clock-dependent markup matches.
   const now = readAt ? new Date(readAt) : renderedAt;
   const updatedAtLabel = t.lastUpdated.replace(
@@ -737,19 +728,29 @@ export function PublicStatusPage({
           </h2>
 
           {(() => {
-            // The server does not know the viewer's time zone: the server HTML and the hydrating render group days in
-            // UTC from the read time, then the browser switches to its local days (otherwise #418 near midnight).
-            const local = hydrated;
-            const dayKey = (d: Date) => (local ? format(d, "yyyy-MM-dd") : d.toISOString().slice(0, 10));
-            const today = local ? new Date() : now;
-            const dayAt = (i: number) => (local ? subDays(today, i) : new Date(today.getTime() - i * 86_400_000));
-            const dayFormatter = local ? fullDateFormatter : fullDateFormatterUtc;
+            // The incident times on this page (detail and maintenance windows) use the page's zone, so the date
+            // headings must use it too: the viewer's clock would move a 21:16 UTC incident to the next day.
+            const dayPartsFormatter = new Intl.DateTimeFormat("en-US", {
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+              timeZone: statusPageTimeZone(statusPage.timezone),
+            });
+            // yyyy-mm-dd in the page's zone; assembled from the parts so no locale's date order can change it.
+            const pageDayKey = (d: Date) => {
+              const parts = Object.fromEntries(dayPartsFormatter.formatToParts(d).map((p) => [p.type, p.value]));
+              return `${parts.year}-${parts.month}-${parts.day}`;
+            };
+            // That day held as a UTC midnight, so stepping whole days never drifts across a DST change.
+            const today = new Date(`${pageDayKey(now)}T00:00:00Z`);
+            const dayAt = (i: number) => new Date(today.getTime() - i * 86_400_000);
+            const dayKey = (d: Date) => d.toISOString().slice(0, 10);
             // Group incidents by date
             const incidentsByDate = new Map<string, Incident[]>();
             // Unresolved incidents are listed above, not here.
             incidents.filter((i) => i.status === "resolved").forEach((incident) => {
               if (incident.createdAt) {
-                const dateKey = dayKey(new Date(incident.createdAt));
+                const dateKey = pageDayKey(new Date(incident.createdAt));
                 if (!incidentsByDate.has(dateKey)) {
                   incidentsByDate.set(dateKey, []);
                 }
@@ -759,9 +760,7 @@ export function PublicStatusPage({
 
             // Up to 90 days, but never earlier than the page itself: a new page has no empty history.
             const pageAgeDays = statusPage.createdAt
-              ? (local
-                ? differenceInCalendarDays(today, new Date(statusPage.createdAt))
-                : (Date.parse(dayKey(today)) - Date.parse(dayKey(new Date(statusPage.createdAt)))) / 86_400_000) + 1
+              ? (today.getTime() - Date.parse(`${pageDayKey(new Date(statusPage.createdAt))}T00:00:00Z`)) / 86_400_000 + 1
               : 90;
             const allDays = [];
             for (let i = 0; i < Math.min(90, Math.max(1, pageAgeDays)); i++) {
@@ -787,11 +786,8 @@ export function PublicStatusPage({
                       key={key}
                       className="pb-5 sp-border border-b dark:border-gray-800 last:border-b-0"
                     >
-                      <h3
-                        className="text-sm sm:text-base font-semibold sp-fg text-gray-900 dark:text-gray-100 mb-3"
-                        suppressHydrationWarning
-                      >
-                        {dayFormatter.format(date)}
+                      <h3 className="text-sm sm:text-base font-semibold sp-fg text-gray-900 dark:text-gray-100 mb-3">
+                        {fullDateFormatterUtc.format(date)}
                       </h3>
 
                       {dayIncidents.length === 0 ? (

@@ -2,6 +2,9 @@ import { render, screen } from "@testing-library/react";
 import { PublicStatusPage } from "./public-status-page";
 import { getTranslations } from "@/lib/status-page-translations";
 
+// The viewer is ahead of UTC: grouping by the viewer's local date moves the 21:16 UTC incident below to the next day.
+process.env.TZ = "Asia/Kolkata";
+
 jest.mock("./subscribe-dialog", () => ({ SubscribeDialog: () => null }));
 jest.mock("./use-status-page-favicon", () => ({ useStatusPageFavicon: jest.fn() }));
 const page = { id: "page", name: "Status", subdomain: "subdomain", status: "published", pageDescription: null, headline: null, supportUrl: null, createdAt: new Date(), updatedAt: new Date(), cssGreens: null, cssYellows: null, cssOranges: null, cssBlues: null, cssReds: null, faviconLogo: null, transactionalLogo: null, language: "en" };
@@ -77,6 +80,29 @@ describe("past incidents history", () => {
   it("only spans the days since the page was created", () => {
     render(<PublicStatusPage statusPage={{ ...page, createdAt: daysAgo(2) }} components={[component]} incidents={[]} idOrSubdomain="page" />);
     expect(screen.getAllByText(new RegExp(t.noIncidentsReported))).toHaveLength(3);
+  });
+});
+
+describe("past incidents use the page's time zone for the date headings", () => {
+  // 24 Nov in UTC, Kolkata and New York; the incident times below are on 23 Nov in the page zones that matter.
+  const readAt = "2026-11-24T05:00:00.000Z";
+  const createdAt = new Date("2026-11-01T00:00:00Z");
+  const resolvedIncident = (at: string) => ({ id: "r1", name: "API latency", status: "resolved" as const, impact: "major" as const, createdAt: new Date(at), resolvedAt: new Date(at), latestUpdate: null });
+  const dayHeading = (label: string) => screen.getByText(label).closest("div");
+
+  beforeEach(() => jest.useFakeTimers({ now: new Date(readAt), advanceTimers: true }));
+  afterEach(() => jest.useRealTimers());
+
+  it("keeps a 21:16 UTC incident under Nov 23 on a UTC page, not the viewer's Nov 24", () => {
+    expect(new Date("2026-11-23T21:16:00Z").getDate()).toBe(24); // the viewer really is on the next day
+    render(<PublicStatusPage statusPage={{ ...page, createdAt, timezone: "UTC" }} components={[component]} incidents={[resolvedIncident("2026-11-23T21:16:00Z")]} idOrSubdomain="page" readAt={readAt} />);
+    expect(dayHeading("Monday, Nov 23, 2026")).toHaveTextContent("API latency");
+  });
+
+  it("uses a non-UTC page zone near midnight: 23:30 in New York is still Nov 23", () => {
+    render(<PublicStatusPage statusPage={{ ...page, createdAt, timezone: "America/New_York" }} components={[component]} incidents={[resolvedIncident("2026-11-24T04:30:00Z")]} idOrSubdomain="page" readAt={readAt} />);
+    expect(dayHeading("Monday, Nov 23, 2026")).toHaveTextContent("API latency");
+    expect(dayHeading("Tuesday, Nov 24, 2026")).not.toHaveTextContent("API latency");
   });
 });
 
