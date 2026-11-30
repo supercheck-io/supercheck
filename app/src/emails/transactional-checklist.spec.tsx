@@ -15,6 +15,7 @@ import {
   TrialNotificationEmail,
   UsageNotificationEmail,
   incidentUpdateSubject,
+  truncateSubjectTitle,
   usageNotificationTitle,
 } from "./index";
 import { emailAppUrl } from "./base-layout";
@@ -111,6 +112,37 @@ describe("subjects", () => {
     expect(incidentUpdateSubject({ event: "resolved", incidentNumber: 3, severity: "sev1", title: "DB down", actorName: "Ada" })).toBe("[SEV1] #3 DB down: Incident resolved by Ada");
   });
 
+  it("cuts a long title on a word boundary with one ellipsis and one separator", () => {
+    // The reported subject: the title was cut mid-word and the separator read as a stray colon after the ellipsis.
+    const subject = incidentUpdateSubject({
+      event: "ai_finding",
+      incidentNumber: 74,
+      severity: "sev2",
+      title: "qa-MAIL-20261129-hb: Monitors failing after the deploy",
+    });
+    expect(subject).toBe("[SEV2] #74 qa-MAIL-20261129-hb…: AI investigation has a new finding");
+    expect(subject).not.toMatch(/M…/);
+    expect(subject.length).toBeLessThanOrEqual(70);
+  });
+
+  it("hard-cuts a single word longer than the room, and leaves a short title alone", () => {
+    const longWord = incidentUpdateSubject({ event: "created", incidentNumber: 1, severity: "sev1", title: "x".repeat(120) });
+    expect(longWord).toBe(`[SEV1] #1 ${"x".repeat(38)}…: New incident opened`);
+    expect(incidentUpdateSubject({ event: "created", incidentNumber: 2, severity: "sev3", title: "Payments down." })).toBe(
+      "[SEV3] #2 Payments down.: New incident opened",
+    );
+  });
+
+  it("truncateSubjectTitle keeps one ellipsis and drops punctuation the cut leaves against the separator", () => {
+    expect(truncateSubjectTitle("DB down", 40)).toBe("DB down");
+    expect(truncateSubjectTitle("Checkout API is failing in eu-west", 20)).toBe("Checkout API is…");
+    expect(truncateSubjectTitle("a".repeat(30), 10)).toBe(`${"a".repeat(9)}…`);
+    expect(truncateSubjectTitle("Checkout: payments are failing", 12)).toBe("Checkout…");
+    expect(truncateSubjectTitle("Checkout API — failing now", 14)).toBe("Checkout API…");
+    expect(truncateSubjectTitle("Checkout is failing… and again", 22)).toBe("Checkout is failing…");
+    expect(truncateSubjectTitle("Checkout:", 20)).toBe("Checkout");
+  });
+
   it("usage subjects are sentence case and say the state", () => {
     expect(usageNotificationTitle("usage_80_percent")).toBe("Usage at 80% of your plan");
     expect(usageNotificationTitle("spending_limit_reached")).toBe("Spending limit reached");
@@ -159,11 +191,23 @@ describe("status-page subscriber email (F1, F8, F18)", () => {
     expect(preheader(html)).toBe("API errors: Investigating");
   });
 
-  it("every language has the scheduled intro and incident button text", () => {
+  it("a maintenance email opens maintenance; an incident email keeps opening the incident", () => {
+    for (const incidentStatus of ["scheduled", "monitoring", "resolved"]) {
+      const html = renderToStaticMarkup(<IncidentNotificationEmail {...base} incidentName="Database upgrade" incidentStatus={incidentStatus} incidentImpact="none" maintenance />);
+      expect(html).toContain("View maintenance");
+      expect(html).not.toContain("View incident");
+    }
+    const incident = renderToStaticMarkup(<IncidentNotificationEmail {...base} incidentName="API errors" incidentStatus="investigating" incidentImpact="major" />);
+    expect(incident).toContain("View incident");
+    expect(incident).not.toContain("View maintenance");
+  });
+
+  it("every language has the scheduled intro and incident and maintenance button text", () => {
     for (const { code } of SUPPORTED_LANGUAGES) {
       const t = getTranslations(code);
       expect(t.emailIncidentScheduledIntro.length).toBeGreaterThan(10);
       expect(t.emailViewIncident.length).toBeGreaterThan(2);
+      expect(t.emailViewMaintenance.length).toBeGreaterThan(2);
     }
   });
 });

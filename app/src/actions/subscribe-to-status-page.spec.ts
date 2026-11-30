@@ -32,6 +32,7 @@ jest.mock("@/lib/incident-notifications/webhook-verification", () => ({
 }));
 
 import { db } from "@/utils/db";
+import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
 import { subscribeToStatusPage } from "./subscribe-to-status-page";
 
 const mockDb = db as jest.Mocked<typeof db>;
@@ -198,6 +199,16 @@ describe("public subscribe hardening", () => {
     row({ mode: "email", email: "a@example.com", updatedAt: new Date(Date.now() - 10 * 60_000) });
     expect((await email()).success).toBe(true);
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ verificationTokenHash: expect.any(String) }));
+  });
+
+  it("names the status page in the verification email, not its headline (the welcome email uses the name too)", async () => {
+    (mockDb.query.statusPages.findFirst as unknown as jest.Mock).mockResolvedValue({
+      id: pageId, status: "published", allowPageSubscribers: true, allowIncidentSubscribers: false,
+      allowEmailSubscribers: true, allowWebhookSubscribers: true, allowSlackSubscribers: true,
+      name: "Acme Status", headline: "Acme system status", subdomain: "acme", language: "en",
+    });
+    expect((await email()).success).toBe(true);
+    expect(jest.mocked(renderStatusPageVerificationEmail).mock.calls[0][0]).toMatchObject({ statusPageName: "Acme Status" });
   });
 
   it("rotates the signing secret and returns it when an existing webhook row is re-subscribed", async () => {
