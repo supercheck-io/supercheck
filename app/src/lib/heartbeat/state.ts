@@ -32,6 +32,12 @@ function toMs(value: Date | string | null | undefined): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+/** One timestamp shape for the API, CLI and MCP: `heartbeat_state` holds Postgres text (`+00:00`). */
+function toIsoOrNull(value: Date | string | null | undefined): string | null {
+  const ms = toMs(value);
+  return ms === null ? null : new Date(ms).toISOString();
+}
+
 /** `last` (spec 4.1): the newer of the last success/fail ping and `anchorAt` (create or resume). */
 export function heartbeatLastAt(monitor: HeartbeatMonitorLike): number | null {
   const ping = toMs(monitor.heartbeatState?.lastPingAt);
@@ -66,13 +72,14 @@ export function heartbeatDisplayState(monitor: HeartbeatMonitorLike, now: Date =
 export function heartbeatSummary(monitor: HeartbeatMonitorLike & { type: string }, now: Date = new Date()) {
   if (monitor.type !== "heartbeat") return undefined;
   const state = monitor.heartbeatState ?? {};
+  const lastPingAt = toIsoOrNull(state.lastPingAt);
   return {
     state: heartbeatDisplayState(monitor, now),
-    lastPingAt: state.lastPingAt ?? null,
+    lastPingAt,
     lastPingKind: state.lastPingKind ?? null,
-    lastStartAt: state.lastStartAt ?? null,
+    lastStartAt: toIsoOrNull(state.lastStartAt),
     // Never pinged stays pending and never alerts, so there is no deadline to report (anchor + interval would be a false "overdue").
-    nextExpectedAt: state.lastPingAt ? (heartbeatNextExpectedAt(monitor)?.toISOString() ?? null) : null,
+    nextExpectedAt: lastPingAt ? (heartbeatNextExpectedAt(monitor)?.toISOString() ?? null) : null,
     graceMinutes: heartbeatGraceMinutes(monitor),
   };
 }

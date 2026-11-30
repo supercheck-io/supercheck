@@ -35,6 +35,7 @@ import { requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { failStaleSreInvestigationRunsForIncident } from "@/sre/lib/stale-run-recovery";
 import { announceSystemTransition, findOpenIncidentForSource, reopenRecentlyAutoResolved } from "@/lib/sre/incident-lifecycle";
+import { classifyLoadError } from "@/components/shared/page-error-state";
 import { createManualSreIncident, createSreIncidentFromAlert, getSreIncidentDetails, getSreIncidents, updateSreIncident } from "./sre-incidents";
 
 function selectRows(rows: unknown[]) {
@@ -59,16 +60,24 @@ describe("getSreIncidentDetails investigation summary", () => {
     jest.mocked(checkPermissionWithContext).mockReturnValue(true);
   });
 
+  it("treats a malformed id as not found without querying the incident", async () => {
+    const result = await getSreIncidentDetails("not-a-uuid");
+    expect(result).toEqual({ success: false, error: "Incident not found or access denied", detail: null });
+    expect(db.select).not.toHaveBeenCalled();
+    expect(requireProjectContext).not.toHaveBeenCalled();
+    if (!result.success) expect(classifyLoadError(result.error)).toBe("not_found");
+  });
+
   it.each(["failed", "aborted", "timed_out"])("shows the safe error for %s instead of partial findings", async (status) => {
     (db.select as jest.Mock)
-      .mockReturnValueOnce(selectRows([{ id: "incident-1" }]))
+      .mockReturnValueOnce(selectRows([{ id: "00000000-0000-4000-8000-000000000001" }]))
       .mockReturnValueOnce(selectRows([]))
       .mockReturnValueOnce(selectRows([{
         id: "run-1", status, rootCauseHypothesis: "Unconfirmed hypothesis",
         agentStateSnapshot: { summary: "Partial report", error: "Investigation did not finish" },
       }]))
       .mockReturnValue(selectRows([]));
-    const result = await getSreIncidentDetails("incident-1");
+    const result = await getSreIncidentDetails("00000000-0000-4000-8000-000000000001");
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.detail.latestInvestigation?.summary).toBe("Investigation did not finish");
@@ -77,20 +86,20 @@ describe("getSreIncidentDetails investigation summary", () => {
 
   it("returns the triage finding when no full investigation exists", async () => {
     (db.select as jest.Mock)
-      .mockReturnValueOnce(selectRows([{ id: "incident-1" }]))
+      .mockReturnValueOnce(selectRows([{ id: "00000000-0000-4000-8000-000000000001" }]))
       .mockReturnValueOnce(selectRows([]))
       .mockReturnValueOnce(selectRows([]))
       .mockReturnValueOnce(selectRows([{ rootCauseHypothesis: "truncated", agentStateSnapshot: { summary: "Triage: pool exhausted" } }]))
       .mockReturnValue(selectRows([]));
-    const result = await getSreIncidentDetails("incident-1");
+    const result = await getSreIncidentDetails("00000000-0000-4000-8000-000000000001");
     expect(result.success && result.detail.triageSummary).toBe("Triage: pool exhausted");
   });
 
   it("releases a stale running investigation (scoped) before reading the latest run", async () => {
-    (db.select as jest.Mock).mockReturnValueOnce(selectRows([{ id: "incident-1" }])).mockReturnValue(selectRows([]));
-    await getSreIncidentDetails("incident-1");
+    (db.select as jest.Mock).mockReturnValueOnce(selectRows([{ id: "00000000-0000-4000-8000-000000000001" }])).mockReturnValue(selectRows([]));
+    await getSreIncidentDetails("00000000-0000-4000-8000-000000000001");
     expect(failStaleSreInvestigationRunsForIncident).toHaveBeenCalledWith({
-      organizationId: "org-1", projectId: "project-1", incidentId: "incident-1",
+      organizationId: "org-1", projectId: "project-1", incidentId: "00000000-0000-4000-8000-000000000001",
     });
   });
 
@@ -100,13 +109,13 @@ describe("getSreIncidentDetails investigation summary", () => {
     ["completed", { summary: "Completed report" }, "Completed report"],
   ])("preserves the appropriate fallback for %s with %j", async (status, agentStateSnapshot, summary) => {
     (db.select as jest.Mock)
-      .mockReturnValueOnce(selectRows([{ id: "incident-1" }]))
+      .mockReturnValueOnce(selectRows([{ id: "00000000-0000-4000-8000-000000000001" }]))
       .mockReturnValueOnce(selectRows([]))
       .mockReturnValueOnce(selectRows([{
         id: "run-1", status, rootCauseHypothesis: "Confirmed hypothesis", agentStateSnapshot,
       }]))
       .mockReturnValue(selectRows([]));
-    const result = await getSreIncidentDetails("incident-1");
+    const result = await getSreIncidentDetails("00000000-0000-4000-8000-000000000001");
     expect(result.success).toBe(true);
     if (result.success) expect(result.detail.latestInvestigation?.summary).toBe(summary);
   });
@@ -314,7 +323,7 @@ describe("getSreIncidentDetails investigation summary", () => {
     const render = (column: unknown) => dialect.sqlToQuery(sql`${column}`).sql;
     const query = selectRows([]);
     (db.select as jest.Mock).mockReturnValueOnce(query).mockReturnValue(selectRows([]));
-    await getSreIncidentDetails("incident-1");
+    await getSreIncidentDetails("00000000-0000-4000-8000-000000000001");
     const selected = (db.select as jest.Mock).mock.calls[0][0] as Record<string, unknown>;
     const grouped = new Set(query.groupBy.mock.calls[0].map(render));
     // sre_incidents is grouped by its primary key, so its own columns are functionally dependent.

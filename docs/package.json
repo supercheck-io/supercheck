@@ -18,6 +18,7 @@
     "postinstall": "fumadocs-mdx",
     "generate-docs": "tsx scripts/generate-docs.mts",
     "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit",
     "test:rendered-api": "node --test scripts/rendered-api.spec.mjs"
   },
   "dependencies": {
