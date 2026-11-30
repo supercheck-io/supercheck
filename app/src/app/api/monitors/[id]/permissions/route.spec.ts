@@ -47,10 +47,10 @@ beforeEach(() => {
 });
 
 describe("GET /api/monitors/[id]/permissions", () => {
-  it("keeps the 403 for a CLI token scoped to another project", async () => {
+  it("answers 404 for a CLI token scoped to another project, so it cannot tell the monitor exists", async () => {
     jest.mocked(requireAuthContext).mockResolvedValueOnce({ userId: "u1", project: { id: "p1" }, isCliAuth: true } as never);
     findFirst.mockResolvedValue({ organizationId: "o1", projectId: "p2" });
-    expect((await call()).status).toBe(403);
+    expect((await call()).status).toBe(404);
   });
 
   it("answers 404 for a monitor in another project without resolving a role (SC-434)", async () => {

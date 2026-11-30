@@ -38,10 +38,10 @@ const get = () =>
     params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000002" }),
   });
 
-it("keeps the 403 for a CLI token scoped to another project", async () => {
+it("answers 404 for a CLI token scoped to another project, so it cannot tell the monitor exists", async () => {
   jest.mocked(requireAuthContext).mockResolvedValueOnce({ userId: "user", project: { id: "p" }, isCliAuth: true } as never);
   jest.mocked(db.query.monitors.findFirst).mockResolvedValue({ id: "m", organizationId: "o", projectId: "other" } as never);
-  expect((await get()).status).toBe(403);
+  expect((await get()).status).toBe(404);
 });
 
 it("answers 404 for a monitor in another project without a permission check (SC-434)", async () => {

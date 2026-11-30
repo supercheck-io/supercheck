@@ -58,10 +58,10 @@ it.each([{ organizationId: null, projectId: "p" }, { organizationId: "org", proj
   expect(db.update).not.toHaveBeenCalled();
 });
 
-it("keeps the 403 for a CLI token scoped to another project", async () => {
+it("answers 404 for a CLI token scoped to another project, so it cannot tell the monitor exists", async () => {
   jest.mocked(requireAuthContext).mockResolvedValueOnce({ userId: "user", project: { id: "p" }, isCliAuth: true } as never);
   jest.mocked(db.query.monitors.findFirst).mockResolvedValue({ id: "m", organizationId: "org", projectId: "other", status: "paused" } as never);
-  expect((await patch("up")).status).toBe(403);
+  expect((await patch("up")).status).toBe(404);
   expect(db.update).not.toHaveBeenCalled();
 });
 

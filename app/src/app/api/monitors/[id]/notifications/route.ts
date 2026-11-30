@@ -39,7 +39,7 @@ export async function GET(
 
   try {
     // Require authentication (supports both Bearer tokens and session cookies)
-    const { userId, project: activeProject, isCliAuth } = await requireAuthContext();
+    const { userId, project: activeProject } = await requireAuthContext();
 
     // Get monitor to check permissions
     if (!isUuid((await context.params).id)) return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
@@ -52,9 +52,6 @@ export async function GET(
       return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
     }
 
-    if (isCliAuth && activeProject.id !== monitor.projectId) {
-      return NextResponse.json({ error: "CLI token does not authorize this project" }, { status: 403 });
-    }
     // A session sees only its active project's monitors, like the monitor's results and stats.
     if (monitor.projectId !== activeProject.id) {
       return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
@@ -135,9 +132,6 @@ export async function POST(
       return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
     }
 
-    if (isCliAuth && activeProject.id !== monitor.projectId) {
-      return NextResponse.json({ error: "CLI token does not authorize this project" }, { status: 403 });
-    }
     // A session sees only its active project's monitors, like the monitor's results and stats.
     if (monitor.projectId !== activeProject.id) {
       return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
@@ -279,9 +273,6 @@ export async function DELETE(
       return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
     }
 
-    if (isCliAuth && activeProject.id !== monitor.projectId) {
-      return NextResponse.json({ error: "CLI token does not authorize this project" }, { status: 403 });
-    }
     // A session sees only its active project's monitors, like the monitor's results and stats.
     if (monitor.projectId !== activeProject.id) {
       return NextResponse.json({ error: "Monitor not found" }, { status: 404 });

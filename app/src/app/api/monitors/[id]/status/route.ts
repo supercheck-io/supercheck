@@ -63,9 +63,6 @@ export async function PATCH(
       );
     }
 
-    if (isCliAuth && activeProject.id !== currentMonitor.projectId) {
-      return NextResponse.json({ error: "CLI token does not authorize this project" }, { status: 403 });
-    }
     // A session sees only its active project's monitors, like the monitor's results and stats.
     if (currentMonitor.projectId !== activeProject.id) {
       return NextResponse.json({ error: "Monitor not found" }, { status: 404 });

@@ -160,10 +160,10 @@ describe("/api/monitors/[id]/notifications access control", () => {
     expect((await calls[method]()).status).toBe(403);
   });
 
-  it.each(methods)("%s keeps the 403 for a CLI token scoped to another project", async (method) => {
+  it.each(methods)("%s answers 404 for a CLI token scoped to another project, so it cannot tell the monitor exists", async (method) => {
     (requireAuthContext as jest.Mock).mockResolvedValueOnce({ userId: "u1", project: { id: "p1" }, isCliAuth: true });
     monitorFindFirst.mockResolvedValue({ organizationId: "o1", projectId: "p2" });
-    expect((await calls[method]()).status).toBe(403);
+    expect((await calls[method]()).status).toBe(404);
   });
 
   it.each(methods)("%s answers 404 for a monitor in another project without a permission check (SC-434)", async (method) => {
