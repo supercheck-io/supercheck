@@ -733,6 +733,8 @@ export function MonitorForm({
   ]);
 
   const type = form.watch("type");
+  // A certificate needs an https:// target. A new website monitor shows the SSL card before the target is entered.
+  const sslTargetIsHttps = isHttpsTarget(form.watch("target"));
   const httpMethod = form.watch("httpConfig_method");
   const authType = form.watch("httpConfig_authType");
   const expectedStatusCodes = form.watch("httpConfig_expectedStatusCodes");
@@ -2060,9 +2062,11 @@ export function MonitorForm({
                     />
 
                     {/* SSL Certificate Check Section - Compact and Inline for Website.
-                        Only an https:// target has a certificate; an already-enabled check stays visible so it can be turned off. */}
-                    {(isHttpsTarget(form.watch("target")) ||
-                      form.watch("websiteConfig_enableSslCheck")) && (
+                        A new website monitor shows it before the target is entered; only an https:// target can turn it on.
+                        An already-enabled check stays visible so it can be turned off. */}
+                    {(sslTargetIsHttps ||
+                      form.watch("websiteConfig_enableSslCheck") ||
+                      (!editMode && type === "website")) && (
                     <div className="p-3 border rounded-lg bg-muted/10">
                       <div className="space-y-3">
                         <div className="flex items-center justify-between">
@@ -2084,6 +2088,7 @@ export function MonitorForm({
                                 <FormControl>
                                   <Switch
                                     checked={field.value}
+                                    disabled={!sslTargetIsHttps && !field.value}
                                     onCheckedChange={(checked) => {
                                       field.onChange(checked);
                                     }}
@@ -2093,6 +2098,12 @@ export function MonitorForm({
                             )}
                           />
                         </div>
+
+                        {!sslTargetIsHttps && (
+                          <p className="text-xs text-muted-foreground">
+                            Available for https:// targets.
+                          </p>
+                        )}
 
                         {form.watch("websiteConfig_enableSslCheck") && (
                           <div className="flex items-center space-x-2 pt-2 border-t">
