@@ -99,4 +99,19 @@ describe('reconcile keeps what a kept resource uses', () => {
     const deleted = reconcile([], [job, used, unused], { deleteMissing: true }).filter((c) => c.action === 'delete').map((c) => c.id)
     expect(deleted).toEqual([id(62)])
   })
+
+  it('does not delete a tag a kept monitor uses by name', () => {
+    const monitor = { id: id(81), type: 'monitor' as const, name: 'Kept monitor', raw: { name: 'Kept monitor', type: 'time_machine', tags: ['prod'] } }
+    const used = { id: id(82), type: 'tag' as const, name: 'prod', raw: { name: 'prod' } }
+    const unused = { id: id(83), type: 'tag' as const, name: 'old', raw: { name: 'old' } }
+    const deleted = reconcile([], [monitor, used, unused], { deleteMissing: true }).filter((c) => c.action === 'delete').map((c) => c.id)
+    expect(deleted).toEqual([id(83)])
+  })
+
+  it('still deletes a resource whose id only appears inside text of a kept one', () => {
+    const requirement = { id: id(71), type: 'requirement' as const, name: 'Kept', raw: { title: 'Kept', priority: 'urgent', externalUrl: `https://tracker.example/${id(72)}`, tests: [] } }
+    const mentioned = { id: id(72), type: 'test' as const, name: 'Mentioned test', raw: { title: 'Mentioned test' } }
+    const deleted = reconcile([], [requirement, mentioned], { deleteMissing: true }).filter((c) => c.action === 'delete').map((c) => c.id)
+    expect(deleted).toEqual([id(72)])
+  })
 })

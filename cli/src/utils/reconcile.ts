@@ -131,14 +131,23 @@ export function reconcile(
     if (unsupported) kept.set(r, `${unsupported.field} "${unsupported.value}" is not supported by this CLI version, so it cannot be in the config. Upgrade @supercheck/cli to manage it.`)
   }
   // A kept resource may still use others (a job its tests); the server refuses to delete those mid-deploy, so keep them too.
+  // Only a value that is exactly the id counts as a link, so an id quoted inside a URL or description does not.
+  const linkedIds = (value: unknown, out: Set<string>): Set<string> => {
+    if (typeof value === 'string') out.add(value)
+    else if (Array.isArray(value)) for (const item of value) linkedIds(item, out)
+    else if (value && typeof value === 'object') for (const item of Object.values(value)) linkedIds(item, out)
+    return out
+  }
   for (let grew = kept.size > 0; grew;) {
     grew = false
-    const keptRaw = [...kept.keys()].map((r) => JSON.stringify(r.raw)).join('\n')
-    for (const r of candidates) {
-      if (kept.has(r) || !keptRaw.includes(r.id)) continue
-      const user = [...kept.keys()].find((k) => JSON.stringify(k.raw).includes(r.id))!
-      kept.set(r, `it is used by kept ${user.type} "${user.name}".`)
-      grew = true
+    for (const user of [...kept.keys()]) {
+      const ids = linkedIds(user.raw, new Set())
+      for (const r of candidates) {
+        // Monitors and tests carry tags by name, not id.
+        if (kept.has(r) || !(ids.has(r.id) || (r.type === 'tag' && ids.has(r.name)))) continue
+        kept.set(r, `it is used by kept ${user.type} "${user.name}".`)
+        grew = true
+      }
     }
   }
   for (const r of candidates) {
