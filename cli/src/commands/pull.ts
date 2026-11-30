@@ -13,6 +13,7 @@ import { ensureGitignoreEntries } from '../utils/gitignore.js'
 import { jobCronWarning } from '../utils/cron.js'
 import { UNEVALUATED_MONITOR_CONFIG_KEYS } from '../utils/monitor-config-keys.js'
 import { normalizeAlertConfig } from '../utils/alert-config.js'
+import { monitorDefinitionSchema, jobDefinitionSchema, notificationProviderDefinitionSchema, requirementDefinitionSchema, statusPageDefinitionSchema } from '../config/schema.js'
 import { withSpinner } from '../utils/spinner.js'
 import { CLIError, ExitCode, ApiRequestError } from '../utils/errors.js'
 import { fetchAllPages, fetchRemoteRequirements, fetchStatusPagesWithComponents, type RemoteRequirement } from '../utils/resources.js'
@@ -119,9 +120,28 @@ interface PullSummary {
   statusPages: number
   requirements: number
   skipped: number
+  /** Remote resources left out of the config because this CLI's schema does not accept them. */
+  skippedResources: SkippedResource[]
   files: string[]
   backups: string[]
   errors: string[]
+}
+
+/** A pulled resource the config validator would reject; it is never written to supercheck.config.ts. */
+interface SkippedResource {
+  kind: 'monitor' | 'job' | 'notificationProvider' | 'requirement' | 'statusPage'
+  id: string
+  name: string
+  type: string
+  reason: string
+}
+
+const RESOURCE_LABELS: Record<SkippedResource['kind'], string> = {
+  monitor: 'monitor',
+  job: 'job',
+  notificationProvider: 'notification provider',
+  requirement: 'requirement',
+  statusPage: 'status page',
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -164,6 +184,32 @@ function writeIfChanged(filePath: string, content: string, summary?: PullSummary
 
 function decodeScript(script: string | undefined): string | null {
   return decodeStoredTestScript(script)
+}
+
+/**
+ * Drop definitions whose enum field the config validator rejects, so pull can never write a config that diff/deploy
+ * then refuse to load (for example a monitor type added to the server after this CLI shipped). `field` is the enum
+ * taken from the same zod schema the loader uses, never a copied list.
+ */
+function dropUnsupported<T>(
+  kind: SkippedResource['kind'],
+  definitions: T[],
+  remote: Array<{ id?: string; name?: string }>,
+  typeOf: (def: T) => unknown,
+  field: { safeParse(input: unknown): { success: boolean } },
+  summary: Pick<PullSummary, 'skipped' | 'skippedResources'>,
+): T[] {
+  return definitions.filter((def, index) => {
+    const type = typeOf(def)
+    if (field.safeParse(type).success) return true
+    const item = remote[index] ?? {}
+    const id = String(item.id ?? '')
+    const name = String(item.name ?? '')
+    summary.skipped++
+    summary.skippedResources.push({ kind, id, name, type: String(type ?? ''), reason: `type "${String(type ?? '')}" is not supported by this CLI version` })
+    logger.warn(`Skipped ${RESOURCE_LABELS[kind]} "${name}" (${id}, type ${JSON.stringify(String(type ?? ''))}): this CLI's config schema does not accept it, so it is not written to supercheck.config.ts. It is left untouched remotely; \`supercheck deploy --delete\` would delete it because the config omits it. Upgrade @supercheck/cli to pull it.`)
+    return false
+  })
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -1079,6 +1125,7 @@ export const pullCommand = new Command('pull')
       statusPages: 0,
       requirements: 0,
       skipped: 0,
+      skippedResources: [],
       files: [],
       backups: [],
       errors: [],
@@ -1182,25 +1229,25 @@ export const pullCommand = new Command('pull')
         testMap.set(t.id, filePath)
       }
 
-      const monitorDefs = buildMonitorDefinitions(monitors)
-      const jobDefs = buildJobDefinitions(jobs, testMap)
+      const monitorDefs = dropUnsupported('monitor', buildMonitorDefinitions(monitors), monitors, (def) => def.type, monitorDefinitionSchema.shape.type, summary)
+      const jobDefs = dropUnsupported('job', buildJobDefinitions(jobs, testMap), jobs, (def) => def.jobType, jobDefinitionSchema.shape.jobType, summary)
       const variableDefs = buildVariableDefinitions(variables)
       const tagDefs = buildTagDefinitions(tags)
-      const notificationProviderDefs = buildNotificationProviderDefinitions(notificationProviders)
+      const notificationProviderDefs = dropUnsupported('notificationProvider', buildNotificationProviderDefinitions(notificationProviders), notificationProviders, (def) => def.type, notificationProviderDefinitionSchema.shape.type, summary)
       const omittedTemplates = notificationTemplateOmissions(notificationProviders)
       if (omittedTemplates.length > 0) {
         logger.warn(`Left the body template of ${omittedTemplates.join(', ')} out of the config because it holds a credential. Deploy keeps the saved one. To create such a PagerDuty provider elsewhere set PAGERDUTY_ROUTING_KEY for that deploy; to replace a key run notification update <id> --type pagerduty.`)
       }
-      const statusPageDefs = buildStatusPageDefinitions(statusPages)
-      const requirementDefs = buildRequirementDefinitions(requirements, testMap)
+      const statusPageDefs = dropUnsupported('statusPage', buildStatusPageDefinitions(statusPages), statusPages, (def) => def.status, statusPageDefinitionSchema.shape.status, summary)
+      const requirementDefs = dropUnsupported('requirement', buildRequirementDefinitions(requirements, testMap), requirements.map((r) => ({ id: r.id, name: r.title })), (def) => def.priority, requirementDefinitionSchema.shape.priority, summary)
 
-      summary.monitors = monitors.length
-      summary.jobs = jobs.length
+      summary.monitors = monitorDefs.length
+      summary.jobs = jobDefs.length
       summary.variables = variableDefs.length
       summary.tags = tags.length
       summary.notificationProviders = notificationProviderDefs.length
-      summary.statusPages = statusPages.length
-      summary.requirements = requirements.length
+      summary.statusPages = statusPageDefs.length
+      summary.requirements = requirementDefs.length
 
       const fileVariableCount = variables.length - variableDefs.length
       if (fileVariableCount > 0) {
