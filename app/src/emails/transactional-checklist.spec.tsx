@@ -135,6 +135,9 @@ describe("subjects", () => {
 
   it("truncateSubjectTitle keeps one ellipsis and drops punctuation the cut leaves against the separator", () => {
     expect(truncateSubjectTitle("DB down", 40)).toBe("DB down");
+    // The cut lands right after "world": keep it rather than dropping back a word.
+    expect(truncateSubjectTitle("Hello world more text", 12)).toBe("Hello world…");
+    expect(truncateSubjectTitle("Hello world", 0).length).toBeLessThanOrEqual(1);
     expect(truncateSubjectTitle("Checkout API is failing in eu-west", 20)).toBe("Checkout API is…");
     expect(truncateSubjectTitle("a".repeat(30), 10)).toBe(`${"a".repeat(9)}…`);
     expect(truncateSubjectTitle("Checkout: payments are failing", 12)).toBe("Checkout…");

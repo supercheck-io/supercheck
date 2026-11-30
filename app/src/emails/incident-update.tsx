@@ -108,8 +108,9 @@ const TRAILING_PUNCTUATION = /[\s:;,.!?…–—-]+$/u;
 export function truncateSubjectTitle(title: string, max: number): string {
   const normalized = title.replace(/\s+/g, " ").trim().replace(/:+$/, "");
   if (normalized.length <= max) return normalized;
-  const head = normalized.slice(0, max - ELLIPSIS.length);
-  const boundary = head.lastIndexOf(" ");
+  const head = normalized.slice(0, Math.max(0, max - ELLIPSIS.length));
+  // A cut that lands just before a space keeps the whole last word.
+  const boundary = normalized[head.length] === " " ? head.length : head.lastIndexOf(" ");
   const wordCut = boundary > 0 ? head.slice(0, boundary).replace(TRAILING_PUNCTUATION, "") : "";
   const kept = wordCut || head.replace(TRAILING_PUNCTUATION, "");
   return `${kept}${ELLIPSIS}`;
