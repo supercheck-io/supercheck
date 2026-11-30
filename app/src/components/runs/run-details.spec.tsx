@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { RunDetails } from "./run-details";
 
-jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() } }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }) }));
 jest.mock("./run-status-listener", () => ({ RunStatusListener: () => null }));
 jest.mock("./ai-job-analyze-button", () => ({ AIJobAnalyzeButton: () => null }));
@@ -98,6 +98,26 @@ describe("RunDetails cancel run", () => {
       })
     );
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("keeps the run active while the worker is still stopping", async () => {
+    mockFetch("project_admin", {
+      ok: true,
+      body: { success: true, cancellationComplete: false, message: "Cancellation requested; waiting for execution to stop" },
+    });
+    renderRun("running");
+
+    fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith("Cancellation requested", {
+        description: "Cancellation requested; waiting for execution to stop",
+      })
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    // Still running, so the action stays available until the status listener reports the stop.
+    expect(screen.getByRole("button", { name: /cancel run/i })).toBeInTheDocument();
   });
 
   it("does not claim success when the stop signal could not be sent", async () => {

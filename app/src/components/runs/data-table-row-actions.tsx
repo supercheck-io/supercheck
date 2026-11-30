@@ -165,6 +165,12 @@ export function DataTableRowActions<TData>({
         return;
       }
 
+      if (data.cancellationComplete === false) {
+        toast.info("Cancellation requested", { description: data.message });
+        onRefresh?.();
+        return;
+      }
+
       toast.success("Run cancelled", {
         description: "The execution has been cancelled successfully",
       });

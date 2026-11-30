@@ -105,13 +105,13 @@ describe("cancellation drain", () => {
     expect(response.status).toBe(200);
     expect(setCancellationSignal).toHaveBeenCalledWith("4f87e7cf-200f-5ec1-8ce4-3edcb1590232");
     expect(set).toHaveBeenCalledWith({ errorDetails: "Cancellation requested by user" });
-    expect(await response.json()).toMatchObject({ queueRemoved: false, message: "Cancellation requested; waiting for execution to stop" });
+    expect(await response.json()).toMatchObject({ queueRemoved: false, cancellationComplete: false, message: "Cancellation requested; waiting for execution to stop" });
   });
   it("finalizes a run the app already marked running when its waiting job was never picked up", async () => {
     (getQueues as jest.Mock).mockResolvedValue({ playwrightQueues: { global: { getJob: async () => ({ id: "4f87e7cf-200f-5ec1-8ce4-3edcb1590232", getState: async () => "waiting", remove: async () => undefined }) } }, k6Queues: {} });
     const response = await cancel();
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: "error", completedAt: expect.any(Date) }));
-    expect(await response.json()).toMatchObject({ message: "Run cancelled successfully", queueRemoved: true });
+    expect(await response.json()).toMatchObject({ message: "Run cancelled successfully", cancellationComplete: true, queueRemoved: true });
   });
   it("finalizes a run still waiting in the capacity queue", async () => {
     (getQueues as jest.Mock).mockResolvedValue({ playwrightQueues: { global: { getJob: async () => null } }, k6Queues: {} });

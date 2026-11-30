@@ -349,6 +349,12 @@ export function RunDetails({
         return;
       }
 
+      // A worker still executing stops on its own; the live status listener reports when it does.
+      if (data.cancellationComplete === false) {
+        toast.info("Cancellation requested", { description: data.message });
+        return;
+      }
+
       toast.success("Run cancelled", {
         description: "The execution has been cancelled successfully",
       });
