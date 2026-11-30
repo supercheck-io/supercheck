@@ -343,7 +343,7 @@ Remote requirements are compared, and pruned by `deploy --delete`, only when the
 | `description` | `string` | Public description text (max 2000 characters) |
 | `supportUrl` | `string` | Support contact: an email address or an `http(s)`/`mailto:` URL (max 500 characters) |
 | `language` | `string` | Language code such as `en` or `pt-BR` |
-| `timezone` | `string` | Timezone name (max 50 characters, e.g. `UTC`). The page's incident history groups days in this zone |
+| `timezone` | `string` | Timezone name (max 50 characters, e.g. `UTC`). The page's incident history and 90-day uptime bars group days in this zone |
 | `customDomain` | `string` | Custom domain such as `status.example.com` |
 | `branding` | `object` | Colors, each `#RRGGBB`: `bodyBackgroundColor`, `fontColor`, `lightFontColor`, `greens`, `yellows`, `oranges`, `blues`, `reds`, `borderColor`, `graphColor`, `linkColor`, `noData` |
 | `notifications` | `object` | Boolean toggles with no defaults: `allowPageSubscribers`, `allowEmailSubscribers`, `allowWebhookSubscribers`, `allowSlackSubscribers`, `allowIncidentSubscribers`, `allowRssFeed`. Omitted flags are left unchanged |
