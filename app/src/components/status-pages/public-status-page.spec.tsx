@@ -196,3 +196,12 @@ it("puts an incident on the bar of the day the page's zone names", () => {
   expect(screen.getByText("API latency")).toBeInTheDocument();
 });
 
+
+it("keeps a monitored component's bars on UTC days, so today's live checks are on the last bar", () => {
+  // 20:00 UTC on 22 Nov is the 23rd in Tokyo, but check aggregates are UTC days: the last monitored bar is the 22nd.
+  const readAt = "2026-11-22T20:00:00Z";
+  const monitored = { ...component, monitored: true, dailyMetrics: [{ date: "2026-11-22", totalChecks: 10, successfulChecks: 10 }] };
+  const { container } = render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date("2026-11-01T00:00:00Z"), timezone: "Asia/Tokyo" }} components={[monitored]} incidents={[]} idOrSubdomain="page" readAt={readAt} />);
+  const bars = [...container.querySelectorAll("[data-date]")];
+  expect(bars.at(-1)).toHaveAttribute("data-date", "2026-11-22");
+});

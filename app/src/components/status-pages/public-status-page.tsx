@@ -364,8 +364,9 @@ export function PublicStatusPage({
       metrics: component.monitored ? (component.dailyMetrics ?? []) : undefined,
       // An open update already times the current status; otherwise it was set by hand.
       currentStatus: component.monitored || openStatuses.has(component.id) ? undefined : component.status,
-      // Bars and their days use the page's zone, like the past-incidents headings.
-      timeZone: statusPage.timezone,
+      // Manual bars use the page's zone, like the past-incidents headings. Monitored bars stay on UTC days:
+      // their stored check aggregates (and today's live counts) are UTC days.
+      timeZone: component.monitored ? null : statusPage.timezone,
     });
 
   const uptimeRows = new Map(visibleComponents.map((component) => [component.id, uptimeFor(component)]));
