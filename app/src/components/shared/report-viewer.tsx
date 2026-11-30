@@ -25,12 +25,14 @@ function StaticErrorPage({
   backToUrl,
   backToLabel,
   hideReloadButton,
+  onReload,
 }: {
   title: string;
   message: string;
   backToUrl?: string;
   backToLabel?: string;
   hideReloadButton?: boolean;
+  onReload?: () => void;
 }) {
   return (
     <div className="flex flex-col items-center justify-center w-full h-full p-8">
@@ -50,7 +52,11 @@ function StaticErrorPage({
           {!hideReloadButton && (
             <Button
               onClick={() => {
-                // Reload the entire page instead of just adding parameters to a broken URL
+                // Retry the load in place; a full page reload loses the playground's run state.
+                if (onReload) {
+                  onReload();
+                  return;
+                }
                 window.location.reload();
               }}
               className="bg-primary text-primary-foreground hover:bg-primary/90"
@@ -83,6 +89,11 @@ interface ReportViewerProps {
 
 const MAX_TRANSIENT_RETRIES = 3;
 const RETRY_BASE_DELAY_MS = 1200;
+
+// The API answers 202 while the worker is still writing the report to storage.
+const GENERATING_POLL_MAX_MS = 120_000;
+const GENERATING_POLL_INITIAL_DELAY_MS = 1000;
+const GENERATING_POLL_MAX_DELAY_MS = 10_000;
 
 const isTransientReportError = (message: string): boolean => {
   const normalized = message.toLowerCase();
@@ -124,6 +135,12 @@ export function ReportViewer({
     useState<CancellationErrorInfo | null>(null);
   const [retryAttempt, setRetryAttempt] = useState(0);
   const [retryNonce, setRetryNonce] = useState(0);
+  // Tracks the URL the last availability check settled on, so a new report holds the iframe back
+  // until it is available instead of rendering the API's 202 JSON as the report.
+  const [reportAvailability, setReportAvailability] = useState<{
+    url: string;
+    state: "generating" | "ready";
+  } | null>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const fullscreenIframeRef = useRef<HTMLIFrameElement>(null);
   const prevReportUrl = useRef<string | null>(null);
@@ -217,6 +234,96 @@ export function ReportViewer({
       clearRetryTimer();
     };
   }, [clearRetryTimer]);
+
+  // Poll while the report is still being generated: the API answers 202 until the worker has
+  // written it, and loading the iframe in the meantime would show that JSON body as an error.
+  // While the run is still executing the viewer shows its running state instead.
+  useEffect(() => {
+    if (!currentReportUrl || isRunning) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const deadline = Date.now() + GENERATING_POLL_MAX_MS;
+    let delay = GENERATING_POLL_INITIAL_DELAY_MS;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    // The report is available: let the iframe load it.
+    const showFrame = () => {
+      setReportAvailability({ url: currentReportUrl, state: "ready" });
+    };
+
+    const check = async () => {
+      let status: number;
+      try {
+        const response = await fetch(currentReportUrl, {
+          cache: "no-store",
+          // Only the status matters; a range stops the probe from downloading the whole report.
+          headers: { Range: "bytes=0-0" },
+          signal: controller.signal,
+        });
+        status = response.status;
+      } catch {
+        // Offline or cross-origin: let the iframe try and report the failure as before.
+        if (!controller.signal.aborted) {
+          showFrame();
+        }
+        return;
+      }
+
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      if (status !== 202) {
+        showFrame();
+        return;
+      }
+
+      if (Date.now() >= deadline) {
+        setReportAvailability(null);
+        setIsReportLoading(false);
+        setIframeError(true);
+        setReportError(
+          "The report is still being generated. Reload to check again."
+        );
+        return;
+      }
+
+      setReportAvailability({ url: currentReportUrl, state: "generating" });
+      setIsReportLoading(true);
+      delay = Math.min(delay * 2, GENERATING_POLL_MAX_DELAY_MS);
+      timer = setTimeout(check, delay);
+    };
+
+    void check();
+
+    return () => {
+      controller.abort();
+      if (timer) {
+        clearTimeout(timer);
+      }
+    };
+  }, [currentReportUrl, retryNonce, isRunning]);
+
+  const isGenerating =
+    reportAvailability?.url === currentReportUrl &&
+    reportAvailability.state === "generating";
+  const showReportFrame =
+    reportAvailability?.url === currentReportUrl &&
+    reportAvailability.state === "ready";
+
+  const reloadReport = useCallback(() => {
+    setIsReportLoading(true);
+    setReportAvailability(null);
+    setIframeError(false);
+    setIsValidationError(false);
+    setReportError(null);
+    setTimeoutInfo(null);
+    setCancellationInfo(null);
+    setRetryAttempt(0);
+    setRetryNonce(Date.now());
+  }, []);
 
   // Hide external link button in Playwright trace viewer
   // This prevents users from opening snapshots in a new tab outside of Supercheck
@@ -380,9 +487,10 @@ export function ReportViewer({
     resolvedFullscreenDecorators,
   ]);
 
-  // Safety timeout to prevent loading state from getting stuck
+  // Safety timeout to prevent loading state from getting stuck.
+  // Polling for a report that is still being generated has its own deadline.
   useEffect(() => {
-    if (isReportLoading) {
+    if (isReportLoading && !isGenerating) {
       const safetyTimeout = setTimeout(() => {
         // If the iframe failed silently, set error state
         if (currentReportUrl && !iframeError) {
@@ -402,7 +510,7 @@ export function ReportViewer({
         clearTimeout(safetyTimeout);
       };
     }
-  }, [isReportLoading, currentReportUrl, iframeError, scheduleTransientRetry]);
+  }, [isReportLoading, isGenerating, currentReportUrl, iframeError, scheduleTransientRetry]);
 
   // Loading state when the test is running - prioritize this check
   if (isRunning) {
@@ -480,6 +588,7 @@ export function ReportViewer({
           backToUrl={backToUrl}
           backToLabel={backToLabel}
           hideReloadButton={hideReloadButton}
+          onReload={reloadReport}
         />
       </div>
     );
@@ -488,10 +597,12 @@ export function ReportViewer({
   // Main report iframe with loading state
   return (
     <div className={containerClassName} data-sentry-block>
-      {isReportLoading && (
+      {(isReportLoading || isGenerating) && (
         <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-card">
           <Loader2Icon className="h-12 w-12 animate-spin mb-2 text-muted-foreground" />
-          <p className="text-lg text-muted-foreground">{loadingMessage}</p>
+          <p className="text-lg text-muted-foreground">
+            {isGenerating ? "Generating report…" : loadingMessage}
+          </p>
         </div>
       )}
 
@@ -511,7 +622,7 @@ export function ReportViewer({
             </div>
           )}
 
-        {currentReportUrl && (
+        {currentReportUrl && showReportFrame && (
           <iframe
             ref={iframeRef}
             key={iframeSrc}

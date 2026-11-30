@@ -199,3 +199,37 @@ describe("RunDetails cancel run", () => {
     );
   });
 });
+
+describe("RunDetails logs", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("shows the run logs as plain text in a collapsible section", async () => {
+    mockFetch("project_admin", { ok: true, body: { success: true } });
+    const logs = "<b>runner</b> started\n1 passed";
+    const { container } = render(
+      <RunDetails
+        run={{ id: "run-1", jobId: "job-1", jobName: "Checkout", jobType: "playwright", status: "passed", testCount: 1, logs }}
+      />
+    );
+
+    // Collapsed until the user opens it.
+    expect(container.querySelector("pre")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /logs/i }));
+
+    const block = container.querySelector("pre");
+    expect(block?.textContent).toBe(logs);
+    // Log text is shown as text, never parsed as HTML.
+    expect(block?.querySelector("b")).toBeNull();
+    expect(block).toHaveClass("font-mono");
+  });
+
+  it("renders no logs section when the run has no logs", async () => {
+    mockFetch("project_admin", { ok: true, body: { success: true } });
+    renderRun("passed");
+
+    await screen.findByRole("button", { name: /delete/i });
+    expect(screen.queryByRole("button", { name: /logs/i })).not.toBeInTheDocument();
+  });
+});

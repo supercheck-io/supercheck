@@ -1,0 +1,98 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ReportViewer } from "./report-viewer";
+
+jest.mock("next-themes", () => ({ useTheme: () => ({ resolvedTheme: "light" }) }));
+
+const reportUrl = "/api/test-results/run-1/report/index.html";
+
+/** Status codes returned by successive fetches; the last one repeats. */
+function mockReportStatuses(statuses: number[]) {
+  let index = 0;
+  global.fetch = jest.fn(async () => {
+    const status = statuses[Math.min(index, statuses.length - 1)];
+    index += 1;
+    return { status, ok: status >= 200 && status < 300 } as Response;
+  }) as unknown as typeof fetch;
+}
+
+describe("ReportViewer", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("keeps polling while the report is being generated, then loads it", async () => {
+    mockReportStatuses([202, 202, 200]);
+    render(<ReportViewer reportUrl={reportUrl} />);
+
+    expect(await screen.findByText("Generating report…")).toBeInTheDocument();
+    // A 202 body must never be loaded as the report.
+    expect(screen.queryByTitle("Report")).not.toBeInTheDocument();
+
+    // Each poll backs off; the third response is the finished report.
+    await act(async () => {
+      jest.advanceTimersByTime(2_000);
+    });
+    expect(screen.queryByTitle("Report")).not.toBeInTheDocument();
+    await act(async () => {
+      jest.advanceTimersByTime(4_000);
+    });
+
+    expect(screen.getByTitle("Report")).toBeInTheDocument();
+    expect(screen.queryByText("Generating report…")).not.toBeInTheDocument();
+  });
+
+  it("shows the report straight away when it is already available", async () => {
+    mockReportStatuses([200]);
+    render(<ReportViewer reportUrl={reportUrl} />);
+
+    await waitFor(() => expect(screen.getByTitle("Report")).toBeInTheDocument());
+    expect(screen.queryByText("Generating report…")).not.toBeInTheDocument();
+  });
+
+  it("loads the iframe anyway when the availability check cannot reach the server", async () => {
+    global.fetch = jest.fn(async () => {
+      throw new Error("offline");
+    }) as unknown as typeof fetch;
+    render(<ReportViewer reportUrl={reportUrl} />);
+
+    await waitFor(() => expect(screen.getByTitle("Report")).toBeInTheDocument());
+  });
+
+  it("does not check for the report while the run is still executing", () => {
+    const fetchMock = jest.fn(async () => ({ status: 202, ok: true }) as Response);
+    global.fetch = fetchMock as unknown as typeof fetch;
+    render(<ReportViewer reportUrl={reportUrl} isRunning />);
+
+    expect(screen.getByText("Please wait, running script...")).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reports a report that is still generating after the wait and retries on Reload", async () => {
+    mockReportStatuses([202]);
+    render(<ReportViewer reportUrl={reportUrl} />);
+
+    await screen.findByText("Generating report…");
+
+    // Past the polling deadline the viewer stops waiting and offers a retry.
+    act(() => {
+      jest.setSystemTime(Date.now() + 130_000);
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(2_000);
+    });
+    expect(
+      await screen.findByText("The report is still being generated. Reload to check again.")
+    ).toBeInTheDocument();
+
+    // The report finished in the meantime: Reload probes again and loads it.
+    mockReportStatuses([200]);
+    fireEvent.click(screen.getByRole("button", { name: /reload report/i }));
+
+    await waitFor(() => expect(screen.getByTitle("Report")).toBeInTheDocument());
+  });
+});
