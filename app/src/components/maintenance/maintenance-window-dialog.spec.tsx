@@ -194,6 +194,23 @@ describe("MaintenanceWindowDialog", () => {
     for (const key of ["recurrence", "timezone", "localStartTime", "durationMinutes", "startsOn", "endsOn", "weekdays", "monthDay"]) expect(body).not.toHaveProperty(key);
   });
 
+  it("saves a title edit when the window started while the dialog was open, sending no schedule keys", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, window: { id: "w-9" } }) });
+    const startsAt = Date.now() + 60_000;
+    const iso = new Date(startsAt).toISOString();
+    render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} window={{ ...stored, occurrenceStartsAt: iso, startsOn: iso.slice(0, 10), localStartTime: `${iso.slice(11, 16)}:00` }} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });
+    // The start passes without a re-render, then Save is clicked.
+    const now = jest.spyOn(Date, "now").mockReturnValue(startsAt + 60_000);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    now.mockRestore();
+    expect(screen.queryByText("The start must be in the future.")).not.toBeInTheDocument();
+    const body = JSON.parse((fetchMock.mock.calls[0]![1] as { body: string }).body);
+    expect(body.title).toBe("Renamed");
+    expect(body).not.toHaveProperty("startsOn");
+  });
+
   it("does not resend unchanged targets, so a deleted monitor never blocks a title edit", async () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, window: { id: "w-9" } }) });
     render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} window={{ ...stored, targets: [{ type: "monitor" as const, id: "m-1" }, { type: "monitor" as const, id: "m-deleted" }] }} />);

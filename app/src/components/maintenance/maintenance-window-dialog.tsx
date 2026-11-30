@@ -68,8 +68,9 @@ export function MaintenanceWindowDialog({
   // The API refuses schedule changes to a one-off window in progress (end or extend it instead),
   // and a window posted to a status page must stay one-off.
   // Also true once a scheduled one-off has started while the dialog was open (the row object is not refreshed).
-  const scheduleLocked = editing?.recurrence === "once"
+  const isScheduleLocked = () => editing?.recurrence === "once"
     && (editing.state === "active" || (editing.occurrenceStartsAt !== null && Date.parse(editing.occurrenceStartsAt) <= Date.now()));
+  const scheduleLocked = isScheduleLocked();
   const repeatLocked = scheduleLocked || Boolean(editing?.statusPageIncidentIds.length);
   const canPostPublicly = !isEdit && Boolean(currentProject?.userRole && checkRolePermissionsClient(currentProject.userRole, { status_page: ["update"] }));
   const start = nextHour();
@@ -120,12 +121,14 @@ export function MaintenanceWindowDialog({
     if (pending) return;
     setFieldErrors({});
     // The API schedules no occurrence that has already passed, so a one-off start in the past is refused here.
-    if (!scheduleLocked && recurrence === "once" && preview && preview.startsAt.getTime() <= Date.now()) {
+    // Re-checked at submit: a window that started since the last render is locked, not "in the past".
+    const lockedNow = isScheduleLocked();
+    if (!lockedNow && recurrence === "once" && preview && preview.startsAt.getTime() <= Date.now()) {
       setFieldErrors({ startsOn: "The start must be in the future." });
       return;
     }
     setPending(true);
-    const schedule = scheduleLocked
+    const schedule = lockedNow
       ? {}
       : {
           ...(repeatLocked ? {} : { recurrence }),
