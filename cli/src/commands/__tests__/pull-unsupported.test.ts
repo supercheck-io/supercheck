@@ -92,6 +92,18 @@ describe('pull skips resources the config schema rejects', () => {
     expect(output()).toContain('Skipped monitor "Time machine"')
   })
 
+  it('skips a monitor whose other enum field (alert severity) this CLI does not know', async () => {
+    resources['/api/monitors'] = [
+      { id: UNKNOWN_ID, name: 'Sev five', type: 'website', alertConfig: { enabled: true, incidentSeverity: 'sev5' } },
+      { id: KNOWN_ID, name: 'Website', type: 'website' },
+    ]
+    await pullCommand.parseAsync(['node', 'pull', '--config-only', '--force'])
+    expect(output()).toContain('Skipped monitor "Sev five"')
+    expect(output()).toContain('alertConfig.incidentSeverity "sev5"')
+    const { config } = await loadConfig({ cwd })
+    expect(config.monitors?.map((monitor) => monitor.name)).toEqual(['Website'])
+  })
+
   it('skips an unknown notification provider type', async () => {
     resources['/api/notification-providers'] = [
       { id: UNKNOWN_ID, name: 'Carrier pigeon', type: 'carrier_pigeon', config: {} },

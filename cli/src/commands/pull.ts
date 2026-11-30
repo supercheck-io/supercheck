@@ -13,7 +13,7 @@ import { ensureGitignoreEntries } from '../utils/gitignore.js'
 import { jobCronWarning } from '../utils/cron.js'
 import { UNEVALUATED_MONITOR_CONFIG_KEYS } from '../utils/monitor-config-keys.js'
 import { normalizeAlertConfig } from '../utils/alert-config.js'
-import { monitorDefinitionSchema, jobDefinitionSchema, notificationProviderDefinitionSchema, requirementDefinitionSchema, statusPageDefinitionSchema } from '../config/schema.js'
+import { alertConfigSchema, monitorDefinitionSchema, jobDefinitionSchema, notificationProviderDefinitionSchema, requirementDefinitionSchema, statusPageDefinitionSchema } from '../config/schema.js'
 import { withSpinner } from '../utils/spinner.js'
 import { CLIError, ExitCode, ApiRequestError } from '../utils/errors.js'
 import { fetchAllPages, fetchRemoteRequirements, fetchStatusPagesWithComponents, type RemoteRequirement } from '../utils/resources.js'
@@ -198,16 +198,24 @@ function dropUnsupported<T>(
   typeOf: (def: T) => unknown,
   field: { safeParse(input: unknown): { success: boolean } },
   summary: Pick<PullSummary, 'skipped' | 'skippedResources'>,
+  /** Further closed enums the loader checks, such as the alert severity; an absent value is accepted. */
+  extra: Array<{ name: string; value: (def: T) => unknown; schema: { safeParse(input: unknown): { success: boolean } } }> = [],
 ): T[] {
   return definitions.filter((def, index) => {
     const type = typeOf(def)
-    if (field.safeParse(type).success) return true
+    const checks = [{ name: 'type', value: typeOf, schema: field }, ...extra]
+    const failed = checks.find((check) => {
+      const value = check.value(def)
+      return !(check !== checks[0] && value === undefined) && !check.schema.safeParse(value).success
+    })
+    if (!failed) return true
     const item = remote[index] ?? {}
     const id = String(item.id ?? '')
     const name = String(item.name ?? '')
+    const reason = `${failed.name} "${String(failed.value(def) ?? '')}" is not supported by this CLI version`
     summary.skipped++
-    summary.skippedResources.push({ kind, id, name, type: String(type ?? ''), reason: `type "${String(type ?? '')}" is not supported by this CLI version` })
-    logger.warn(`Skipped ${RESOURCE_LABELS[kind]} "${name}" (${id}, type ${JSON.stringify(String(type ?? ''))}): this CLI's config schema does not accept it, so it is not written to supercheck.config.ts. It is left untouched remotely; \`supercheck deploy --delete\` would delete it because the config omits it. Upgrade @supercheck/cli to pull it.`)
+    summary.skippedResources.push({ kind, id, name, type: String(type ?? ''), reason })
+    logger.warn(`Skipped ${RESOURCE_LABELS[kind]} "${name}" (${id}, type ${JSON.stringify(String(type ?? ''))}): ${reason}, so it is not written to supercheck.config.ts. It is left untouched remotely; \`supercheck deploy --delete\` would delete it because the config omits it. Upgrade @supercheck/cli to pull it.`)
     return false
   })
 }
@@ -1059,8 +1067,8 @@ export const pullCommand = new Command('pull')
       // Same classification as a real pull, so the preview lists only what would be written.
       const previewSkips: Pick<PullSummary, 'skipped' | 'skippedResources'> = { skipped: 0, skippedResources: [] }
       const previewTestMap = new Map<string, string>(managedPaths)
-      dropUnsupported('monitor', buildMonitorDefinitions(monitors), monitors, (def) => def.type, monitorDefinitionSchema.shape.type, previewSkips)
-      dropUnsupported('job', buildJobDefinitions(jobs, previewTestMap), jobs, (def) => def.jobType, jobDefinitionSchema.shape.jobType, previewSkips)
+      dropUnsupported('monitor', buildMonitorDefinitions(monitors), monitors, (def) => def.type, monitorDefinitionSchema.shape.type, previewSkips, [{ name: 'alertConfig.incidentSeverity', value: (def) => (def.alertConfig as { incidentSeverity?: unknown } | undefined)?.incidentSeverity, schema: alertConfigSchema.shape.incidentSeverity }])
+      dropUnsupported('job', buildJobDefinitions(jobs, previewTestMap), jobs, (def) => def.jobType, jobDefinitionSchema.shape.jobType, previewSkips, [{ name: 'alertConfig.incidentSeverity', value: (def) => (def.alertConfig as { incidentSeverity?: unknown } | undefined)?.incidentSeverity, schema: alertConfigSchema.shape.incidentSeverity }])
       dropUnsupported('notificationProvider', buildNotificationProviderDefinitions(notificationProviders), notificationProviders, (def) => def.type, notificationProviderDefinitionSchema.shape.type, previewSkips)
       dropUnsupported('statusPage', buildStatusPageDefinitions(statusPages), statusPages, (def) => def.status, statusPageDefinitionSchema.shape.status, previewSkips)
       dropUnsupported('requirement', buildRequirementDefinitions(requirements, previewTestMap), requirements.map((r) => ({ id: r.id, name: r.title })), (def) => def.priority, requirementDefinitionSchema.shape.priority, previewSkips)
@@ -1245,8 +1253,8 @@ export const pullCommand = new Command('pull')
         testMap.set(t.id, filePath)
       }
 
-      const monitorDefs = dropUnsupported('monitor', buildMonitorDefinitions(monitors), monitors, (def) => def.type, monitorDefinitionSchema.shape.type, summary)
-      const jobDefs = dropUnsupported('job', buildJobDefinitions(jobs, testMap), jobs, (def) => def.jobType, jobDefinitionSchema.shape.jobType, summary)
+      const monitorDefs = dropUnsupported('monitor', buildMonitorDefinitions(monitors), monitors, (def) => def.type, monitorDefinitionSchema.shape.type, summary, [{ name: 'alertConfig.incidentSeverity', value: (def) => (def.alertConfig as { incidentSeverity?: unknown } | undefined)?.incidentSeverity, schema: alertConfigSchema.shape.incidentSeverity }])
+      const jobDefs = dropUnsupported('job', buildJobDefinitions(jobs, testMap), jobs, (def) => def.jobType, jobDefinitionSchema.shape.jobType, summary, [{ name: 'alertConfig.incidentSeverity', value: (def) => (def.alertConfig as { incidentSeverity?: unknown } | undefined)?.incidentSeverity, schema: alertConfigSchema.shape.incidentSeverity }])
       const variableDefs = buildVariableDefinitions(variables)
       const tagDefs = buildTagDefinitions(tags)
       const notificationProviderDefs = dropUnsupported('notificationProvider', buildNotificationProviderDefinitions(notificationProviders), notificationProviders, (def) => def.type, notificationProviderDefinitionSchema.shape.type, summary)
