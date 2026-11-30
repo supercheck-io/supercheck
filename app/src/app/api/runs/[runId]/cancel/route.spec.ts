@@ -3,7 +3,7 @@
 jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), update: jest.fn(), query: { member: { findFirst: jest.fn() } }, transaction: jest.fn() } }));
 jest.mock("@/lib/rbac/super-admin", () => ({ isSuperAdmin: jest.fn() }));
 jest.mock("@/lib/auth-context", () => ({
-  requireAuthContext: jest.fn().mockResolvedValue({ userId: "user-1" }),
+  requireAuthContext: jest.fn().mockResolvedValue({ userId: "user-1", project: { id: "project" } }),
   isAuthError: jest.fn(),
 }));
 jest.mock("@/lib/queue", () => ({ getCapacityQueues: jest.fn(), assertExecutionQueueReady: jest.fn() }));
@@ -76,6 +76,18 @@ it("denies a project-scoped CLI token for another project's run, even for a supe
   expect(setCancellationSignal).not.toHaveBeenCalled();
 });
 
+it("answers 404 to a session whose active project is not the run's, even for a super admin (SC-434)", async () => {
+  jest.clearAllMocks();
+  (requireAuthContext as jest.Mock).mockResolvedValueOnce({ userId: "user-1", isCliAuth: false, project: { id: "other-project" } });
+  (isSuperAdmin as jest.Mock).mockResolvedValue(true);
+  (canCancelRunInProject as jest.Mock).mockResolvedValue(true);
+  (db.select as jest.Mock).mockReturnValue({ from: () => ({ leftJoin: () => ({ where: () => ({ limit: async () => [{ jobId: "job", jobOrganizationId: "org", jobProjectId: "project", runStatus: "running" }] }) }) }) });
+  const response = await POST(new NextRequest("http://localhost/api/runs/4f87e7cf-200f-5ec1-8ce4-3edcb1590232/cancel", { method: "POST" }), { params: Promise.resolve({ runId: "4f87e7cf-200f-5ec1-8ce4-3edcb1590232" }) });
+  expect(response.status).toBe(404);
+  expect(canCancelRunInProject).not.toHaveBeenCalled();
+  expect(setCancellationSignal).not.toHaveBeenCalled();
+});
+
 describe("cancellation drain", () => {
   const run = { runId: "4f87e7cf-200f-5ec1-8ce4-3edcb1590232", jobId: "job", jobOrganizationId: "org", jobProjectId: "project", runStatus: "running" };
   const set = jest.fn();
@@ -84,7 +96,7 @@ describe("cancellation drain", () => {
   const markerWhere = jest.fn();
   beforeEach(() => {
     jest.clearAllMocks();
-    (requireAuthContext as jest.Mock).mockResolvedValue({ userId: "user-1" });
+    (requireAuthContext as jest.Mock).mockResolvedValue({ userId: "user-1", project: { id: "project" } });
     (isSuperAdmin as jest.Mock).mockResolvedValue(true);
     (canCancelRunInProject as jest.Mock).mockResolvedValue(true);
     (db.select as jest.Mock).mockReturnValue({ from: () => ({ leftJoin: () => ({ where: () => ({ limit: async () => [run] }) }) }) });
