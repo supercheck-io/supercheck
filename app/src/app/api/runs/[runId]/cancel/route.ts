@@ -517,6 +517,7 @@ export async function POST(
     return NextResponse.json({
       success: true,
       message: cancellationComplete ? "Run cancelled successfully" : "Cancellation requested; waiting for execution to stop",
+      cancellationComplete,
       runId,
       queueRemoved,
       jobType,

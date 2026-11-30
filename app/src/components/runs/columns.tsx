@@ -99,10 +99,11 @@ function JobNameWithPopover({ jobName }: { jobName: string | undefined }) {
   );
 }
 
-// Create a function that returns the columns with the onDelete prop and permissions
+// Create a function that returns the columns with the refresh handler and permissions
 export const createColumns = (
-  onDelete?: () => void,
-  canDelete?: boolean
+  onRefresh?: () => void,
+  canDelete?: boolean,
+  canCancel?: boolean
 ): ColumnDef<TestRun>[] => [
     {
       accessorKey: "id",
@@ -359,8 +360,9 @@ export const createColumns = (
       cell: ({ row }) => (
         <DataTableRowActions
           row={row}
-          onDelete={onDelete}
+          onRefresh={onRefresh}
           canDelete={canDelete}
+          canCancel={canCancel}
         />
       ),
     },

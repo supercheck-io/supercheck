@@ -61,7 +61,7 @@ export default async function RunPage({ params }: Params) {
       <PageBreadcrumbs items={breadcrumbs} />
       <div className="m-4 flex min-h-0 flex-1 flex-col">
         <Suspense fallback={<DetailSkeleton />}>
-          <RunDetails run={run} />
+          <RunDetails key={run.id} run={run} />
         </Suspense>
       </div>
     </div>
