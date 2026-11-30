@@ -26,6 +26,8 @@ Every command is `supercheck <group> <command>`. Run `supercheck <command> --hel
 | [Monitoring-as-Code](#monitoring-as-code) | `pull`, `diff`, `deploy`, `destroy` |
 | [Utilities](#utilities) | `health`, `locations`, `upgrade`, `doctor` |
 
+These commands need CLI 0.6.0 or later: `heartbeat ping`, `monitor heartbeat-url`, `monitor --type heartbeat` and `--type mcp_server`, `--preset ai-endpoint`, `test create --type agent`, `notification test`, `incident create`, `incident resources`, `incident postmortem`, `incident policy` and `maintenance`. Run `supercheck --version` to check yours.
+
 ## Common tasks
 
 | I want to | Run |
@@ -93,6 +95,8 @@ Delete commands (`job`, `test`, `monitor`, `run`, `requirement`, `var`, `tag`, `
 | `130` | Interrupted | Ctrl+C during a stream |
 
 An operation that needs confirmation exits `3` when declined or when input closes (`ABORTED`). In a non-interactive session it exits `3` with `CONFIRMATION_REQUIRED`. Review the plan, then pass `--force` to apply the authorized change.
+
+`validate` exits `3` when the config lists no tests or resources at all, and `test run --all` exits `3` when it finds no local tests.
 
 ## Agent-first operation
 
@@ -242,6 +246,7 @@ supercheck job keys delete <job-id> <key-id>
 - `job create --type` selects the runner (`playwright` or `k6`). `--tests` takes test IDs, space or comma separated.
 - Job status is runtime state, not configuration. Use `job run`, `job trigger` or the dashboard to affect it.
 - `job run --local --offline` runs the tests a job references in the local configuration, without credentials or server-side validation. Browser jobs use the configured Playwright browser. Pass `--playwright-config <path>` to use an existing Playwright configuration.
+- With `--local`, `--id` matches a job in `supercheck.config.ts` by ID or name, and a job that exists only in the project, created over the API, is refused with `Job <id> not found in local config.` A cloud run needs the job UUID and does not look up the job in the local config.
 
 </Accordion>
 <Accordion title="job trigger: credentials and waiting" id="supercheck-job-trigger">
@@ -454,7 +459,7 @@ supercheck var upload TEST_DATA ./users.csv
 | Command | What it does | Key flags |
 |---|---|---|
 | `tag list` | List tags | — |
-| `tag create <name>` | Create a tag | `--color` (for example `"#3B82F6"`) |
+| `tag create <name>` | Create a tag (3-20 characters of letters, numbers, underscores and hyphens) | `--color` (for example `"#3B82F6"`) |
 | `tag delete <id>` | Delete a tag | `--force` |
 
 ## Notification providers
@@ -472,6 +477,15 @@ supercheck var upload TEST_DATA ./users.csv
 | `notification test` | Test an unsaved configuration | `--type`, `--payload` (one payload option required) |
 
 Types: `email`, `slack`, `webhook`, `telegram`, `discord`, `teams`, `pagerduty`. `--payload` is a JSON object; `--data` and `--config` are aliases. `--type pagerduty` creates a PagerDuty Events API v2 channel (a webhook with the `pagerduty` preset, as in the app) and takes no `--payload`. Give it the integration's routing key in the `PAGERDUTY_ROUTING_KEY` environment variable, or pipe it in with `--routing-key-stdin`. The key is never accepted as an argument and is masked in output (`--show-secrets` prints it). `notification update <id> --type pagerduty` replaces the saved key the same way, which rotates it. `notification list` shows the preset, so a PagerDuty channel reads `webhook` / `pagerduty`. The other paging presets are set up in the app; the CLI can list and test those channels.
+
+| Type | Required payload keys |
+|---|---|
+| `email` | `emails` (comma-separated or an array) |
+| `slack` | `webhookUrl` |
+| `webhook` | `url` |
+| `telegram` | `botToken` and `chatId` |
+| `discord` | `discordWebhookUrl` |
+| `teams` | `teamsWebhookUrl` |
 
 ```bash
 supercheck notification create --type slack --name "Slack Alerts" \
@@ -641,7 +655,7 @@ supercheck destroy --dry-run
 ```
 
 <Callout type="warn">
-`supercheck destroy` needs `--force` to confirm deletion or `--dry-run` to preview. Bare `supercheck destroy` errors.
+With resources to remove, `supercheck destroy` needs `--force` to delete them or `--dry-run` to preview; otherwise it exits `3` with `CONFIRMATION_REQUIRED`. With no managed resources it prints `No managed resources found on the remote project.` and exits `0`.
 </Callout>
 
 `diff` and `deploy` keep remote resources that are absent from config. Use `diff --delete` to preview pruning, then `deploy --delete` to apply it. Pruning includes resources created outside this config, and removes components absent from a declared list. `--force` skips the confirmation prompt. Keep test scripts as editable source files and review `supercheck diff` before deploying.
