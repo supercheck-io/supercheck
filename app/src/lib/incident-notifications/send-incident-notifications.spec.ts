@@ -96,6 +96,27 @@ it("passes the maintenance window, formatted in the page's time zone, for a sche
   }
 });
 
+it("marks a maintenance window as maintenance (scheduled, in progress, completed) and an incident as not", async () => {
+  process.env.SECRET_ENCRYPTION_KEY = KEY;
+  jest.mocked(resolveSubscribers).mockResolvedValue([{ ...base, id: ID }] as never);
+  const sent = () => {
+    const calls = jest.mocked(renderIncidentNotificationEmail).mock.calls;
+    return calls[calls.length - 1][0] as { maintenance?: boolean };
+  };
+  try {
+    for (const status of ["scheduled", "monitoring", "resolved"]) {
+      Object.assign(incident, { status, scheduledFor: new Date("2026-11-24T02:00:00Z"), scheduledUntil: new Date("2026-11-24T04:00:00Z") });
+      await sendIncidentNotifications("incident-1", "page-1");
+      expect(sent().maintenance).toBe(true);
+    }
+    Object.assign(incident, { status: "investigating", scheduledFor: null, scheduledUntil: null });
+    await sendIncidentNotifications("incident-1", "page-1");
+    expect(sent().maintenance).toBe(false);
+  } finally {
+    Object.assign(incident, { status: "investigating", scheduledFor: null, scheduledUntil: null });
+  }
+});
+
 describe("without SECRET_ENCRYPTION_KEY", () => {
   beforeEach(() => {
     delete process.env.SECRET_ENCRYPTION_KEY;

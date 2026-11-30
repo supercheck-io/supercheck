@@ -61,6 +61,29 @@ describe("incident update scheduled validation", () => {
   });
 });
 
+describe("notify subscribers checkbox", () => {
+  beforeEach(() => mockUpdate.mockReset());
+
+  it("starts unchecked for a new post, and submits deliverNotifications true once ticked", async () => {
+    mockUpdate.mockResolvedValue({ success: true });
+    render(
+      <IncidentUpdateDialog
+        open
+        onOpenChange={jest.fn()}
+        statusPageId="sp-1"
+        onSuccess={jest.fn()}
+        incident={{ id: "i-1", name: "Checkout slow", status: "investigating", affectedComponentsCount: 0 }}
+      />,
+    );
+    const notify = screen.getByRole("checkbox", { name: "Notify subscribers" });
+    expect(notify).not.toBeChecked();
+    fireEvent.click(notify);
+    fireEvent.change(screen.getByLabelText("Update Message *"), { target: { value: "Fixed and verified" } });
+    fireEvent.click(screen.getByRole("button", { name: "Post Update" }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ deliverNotifications: true })));
+  });
+});
+
 describe("restore components checkbox", () => {
   beforeEach(() => mockUpdate.mockReset());
   const renderDialog = (incident: Partial<Parameters<typeof IncidentUpdateDialog>[0]["incident"] & object>) =>

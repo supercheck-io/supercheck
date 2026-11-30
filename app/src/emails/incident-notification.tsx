@@ -28,6 +28,8 @@ interface IncidentNotificationEmailProps {
   updateTimestamp: string;
   /** Scheduled maintenance: the window, already formatted in the page's time zone. */
   scheduledWindow?: string;
+  /** Maintenance (scheduled, in progress or completed) rather than an incident: the button opens the maintenance. */
+  maintenance?: boolean;
   unsubscribeUrl?: string;
   supportUrl?: string | null;
   language?: string;
@@ -77,6 +79,7 @@ export const IncidentNotificationEmail = ({
   affectedComponents = [],
   updateTimestamp = "",
   scheduledWindow,
+  maintenance = false,
   unsubscribeUrl,
   supportUrl,
   language = "en",
@@ -170,7 +173,7 @@ export const IncidentNotificationEmail = ({
 
       <Section style={buttonSection}>
         <EmailButton href={incidentUrl || statusPageUrl}>
-          {incidentUrl ? t.emailViewIncident : t.emailViewStatusPage}
+          {incidentUrl ? (maintenance ? t.emailViewMaintenance : t.emailViewIncident) : t.emailViewStatusPage}
         </EmailButton>
         {supportContact && (
           <Text style={supportText}>

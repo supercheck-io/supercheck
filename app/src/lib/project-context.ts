@@ -425,6 +425,15 @@ export async function switchProject(
   }
 }
 
+/** The session may not use the requested project. auth-context answers 403 by its code, whatever the message says. */
+export class ProjectAccessDeniedError extends Error {
+  readonly code = "PROJECT_ACCESS_DENIED";
+  constructor(message: string) {
+    super(message);
+    this.name = "ProjectAccessDeniedError";
+  }
+}
+
 /** The expected-project header refused: the active project is no longer the one the caller started with. */
 export const PROJECT_MISMATCH_MESSAGE = "Project changed in another tab";
 export class ProjectMismatchError extends Error {
@@ -472,7 +481,7 @@ export async function requireProjectContext(): Promise<ProjectAuthContext> {
      // This prevents an attacker from requesting a cross-org project and silently getting
      // their own default project context instead.
      if (requestedProjectId) {
-       throw new Error("Access denied: You do not have access to the requested project.");
+       throw new ProjectAccessDeniedError("Access denied: You do not have access to the requested project.");
      }
      
      // Fallback: If unified query didn't find project, try the old (slow) way 
@@ -507,7 +516,7 @@ export async function requireProjectContext(): Promise<ProjectAuthContext> {
   );
 
   if (!effectiveRole) {
-    throw new Error("Access denied: You do not have a valid role for this project.");
+    throw new ProjectAccessDeniedError("Access denied: You do not have a valid role for this project.");
   }
   assertExpectedProject(headersList.get("x-supercheck-project-id"), ctx.projectId);
 
