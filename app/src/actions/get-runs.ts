@@ -38,7 +38,9 @@ type RunResponse = {
 };
 
 export async function getRun(
-  runId: string
+  runId: string,
+  /** The main run page passes the active project; alert links (notification-run) open any run the user may view. */
+  options: { projectId?: string } = {}
 ): Promise<RunResponse | null> {
   try {
     if (!runId) {
@@ -104,6 +106,7 @@ export async function getRun(
     const userRole = await getUserRole(userId);
 
     if (!run.organizationId || !run.projectId) return null;
+    if (options.projectId && run.projectId !== options.projectId) return null;
     if (userRole !== Role.SUPER_ADMIN) {
       const canView = await hasPermissionForUser(userId, "run", "view", {
         organizationId: run.organizationId,

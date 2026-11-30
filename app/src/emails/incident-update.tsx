@@ -97,6 +97,24 @@ export function incidentUpdateHeadline(
 }
 
 const SUBJECT_MAX = 70;
+const ELLIPSIS = "…";
+/** Trailing punctuation would sit against the ellipsis and the ": " separator, so it is dropped with the cut. */
+const TRAILING_PUNCTUATION = /[\s:;,.!?…–—-]+$/u;
+
+/**
+ * A title no longer than `max` is returned as is. A longer one is cut at a word boundary and ends with one
+ * ellipsis, so it never ends mid-word; a single word longer than `max` has no boundary and is hard-cut.
+ */
+export function truncateSubjectTitle(title: string, max: number): string {
+  const normalized = title.replace(/\s+/g, " ").trim().replace(/:+$/, "");
+  if (normalized.length <= max) return normalized;
+  const head = normalized.slice(0, Math.max(0, max - ELLIPSIS.length));
+  // A cut that lands just before a space keeps the whole last word.
+  const boundary = normalized[head.length] === " " ? head.length : head.lastIndexOf(" ");
+  const wordCut = boundary > 0 ? head.slice(0, boundary).replace(TRAILING_PUNCTUATION, "") : "";
+  const kept = wordCut || head.replace(TRAILING_PUNCTUATION, "");
+  return `${kept}${ELLIPSIS}`;
+}
 
 /**
  * `[SEV2] #15 Checkout API is failing: New incident opened`. Severity and number lead so the inbox sorts and
@@ -108,8 +126,7 @@ export function incidentUpdateSubject(
   const prefix = `[${String(props.severity).toUpperCase()}] #${props.incidentNumber} `;
   const suffix = `: ${incidentUpdateHeadline(props.event, props.actorName, props.assigneeName)}`;
   const room = Math.max(12, SUBJECT_MAX - prefix.length - suffix.length);
-  const title = props.title.replace(/\s+/g, " ").trim();
-  return `${prefix}${title.length > room ? `${title.slice(0, room - 1).trimEnd()}…` : title}${suffix}`;
+  return `${prefix}${truncateSubjectTitle(props.title, room)}${suffix}`;
 }
 
 /** One-line explanation shown under the title when there is no event detail. */

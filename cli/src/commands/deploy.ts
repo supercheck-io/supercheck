@@ -462,7 +462,7 @@ export async function verifyDeployedTests(
 export const deployCommand = new Command('deploy')
   .description('Push local config resources to the Supercheck project')
   .option('--config <path>', 'Path to config file')
-  .option('--delete', 'Delete ALL remote resources absent from config (including resources created elsewhere)', false)
+  .option('--delete', 'Delete ALL remote resources absent from config (including resources created elsewhere), except ones this CLI version cannot represent', false)
   .option('--dry-run', 'Show what would change without applying')
   .option('--force', 'Skip confirmation prompt')
   .option('--no-delete', 'Do not delete remote resources missing from config')

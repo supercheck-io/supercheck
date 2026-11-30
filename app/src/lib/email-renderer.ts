@@ -161,6 +161,8 @@ export async function renderIncidentNotificationEmail(params: {
   incidentDescription: string;
   affectedComponents: string[];
   updateTimestamp: string;
+  /** Maintenance (scheduled, in progress or completed) rather than an incident. */
+  maintenance?: boolean;
   unsubscribeUrl?: string;
   supportUrl?: string | null;
   language?: string;

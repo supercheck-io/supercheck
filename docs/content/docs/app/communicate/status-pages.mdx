@@ -64,7 +64,7 @@ Selecting an incident opens its full timeline.
 | **Status banner** | Overall health, such as All Systems Operational |
 | **Components** | Status and 90-day uptime per public component |
 | **Scheduled maintenance** | Maintenance not yet started, apart from active incidents |
-| **Incident history** | Active incidents and up to 500 from the last 90 days, grouped by date, never earlier than the page's creation day |
+| **Incident history** | Active incidents and up to 500 from the last 90 days, grouped by date in the page's time zone, never earlier than the page's creation day |
 | **Subscribe** | Sign-up for incident notifications. An open incident's page also has **Subscribe**, to follow only that incident |
 
 The page supports 24 languages, with right-to-left layout for Arabic. Automatic messages (outage, recovery, maintenance) use the page language; text you write is never translated. Unknown codes fall back to English.
@@ -164,7 +164,7 @@ Then fill in:
 | **Maintenance window** | **Scheduled** only. The end must be after the start and in the future |
 | **Link internal SRE incident** | Optional. Only your public title and message are published |
 
-Keep **Notify subscribers** selected to send the update. Post progress with **Edit** in the row's **...** menu, then **Post Update** in the **Update Incident** dialog.
+**Notify subscribers** starts off, so a post emails no one until you select it. Post progress with **Edit** in the row's **...** menu, then **Post Update** in the **Update Incident** dialog.
 
 ```mermaid
 %%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
@@ -192,7 +192,7 @@ flowchart LR
 | **Resolved** | Issue resolved | **Critical** | Complete outage |
 | **Scheduled** | Planned maintenance | | |
 
-**Scheduled maintenance:** use **Scheduled** status, set the window and enable automatic status transitions. It activates at the start and resolves at the end. Monitor alerts, including SSL expiry warnings, are suppressed during the window, while checks still run and are marked as maintenance. Those checks are excluded from uptime on monitor pages, the dashboard and the 90-day status-page bars, the same as a project maintenance window. A suppressed SSL warning is not queued: it is sent on the first SSL check after the window that finds the certificate still near expiry, subject to the alert settings and the once-per-24-hours limit.
+**Scheduled maintenance:** use **Scheduled** status, set the window and enable automatic status transitions. It activates at the start and resolves at the end. The **Notify subscribers** choice made when you schedule it also applies to the automatic start and end notices, and cannot be changed afterwards. Monitor alerts, including SSL expiry warnings, are suppressed during the window, while checks still run and are marked as maintenance. Those checks are excluded from uptime on monitor pages, the dashboard and the 90-day status-page bars, the same as a project maintenance window. A suppressed SSL warning is not queued: it is sent on the first SSL check after the window that finds the certificate still near expiry, subject to the alert settings and the once-per-24-hours limit.
 
 A linked SRE incident stays private: investigation notes and evidence are never copied. Use **Internal incident** on the status update row, or the **Status page** row in the incident sidebar, to move between the two.
 

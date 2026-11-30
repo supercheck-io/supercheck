@@ -19,6 +19,7 @@ export {
   IncidentUpdateEmail,
   incidentUpdateHeadline,
   incidentUpdateSubject,
+  truncateSubjectTitle,
   type IncidentUpdateEmailProps,
   type IncidentUpdateEvent,
   type IncidentUpdateSeverity,

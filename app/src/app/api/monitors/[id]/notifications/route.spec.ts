@@ -49,7 +49,7 @@ jest.mock("@/lib/rbac/middleware", () => ({
   }),
 }));
 jest.mock("@/lib/auth-context", () => ({
-  requireUserAuthContext: jest.fn().mockResolvedValue({ userId: "u1", projectId: "p1", isCliAuth: false }),
+  requireAuthContext: jest.fn().mockResolvedValue({ userId: "u1", project: { id: "p1" }, isCliAuth: false }),
   isAuthError: (e: { name?: string }) => e?.name === "AuthError",
   authErrorStatus: (e: { status?: number }) => e?.status ?? 401,
 }));
@@ -60,7 +60,7 @@ jest.mock("@/lib/logger/index", () => ({
 import { NextRequest } from "next/server";
 import { DELETE, GET, POST } from "./route";
 import { hasPermissionForUser } from "@/lib/rbac/middleware";
-import { requireUserAuthContext } from "@/lib/auth-context";
+import { requireAuthContext } from "@/lib/auth-context";
 
 const MONITOR_ID = "018f0000-0000-7000-8000-000000000001";
 const call = () =>
@@ -154,10 +154,22 @@ describe("/api/monitors/[id]/notifications access control", () => {
 
   it.each(methods)("%s maps an auth failure to 401/403, not 500", async (method) => {
     const err = (status: number) => Object.assign(new Error("denied"), { name: "AuthError", status });
-    (requireUserAuthContext as jest.Mock).mockRejectedValueOnce(err(401));
+    (requireAuthContext as jest.Mock).mockRejectedValueOnce(err(401));
     expect((await calls[method]()).status).toBe(401);
-    (requireUserAuthContext as jest.Mock).mockRejectedValueOnce(err(403));
+    (requireAuthContext as jest.Mock).mockRejectedValueOnce(err(403));
     expect((await calls[method]()).status).toBe(403);
+  });
+
+  it.each(methods)("%s answers 404 for a CLI token scoped to another project, so it cannot tell the monitor exists", async (method) => {
+    (requireAuthContext as jest.Mock).mockResolvedValueOnce({ userId: "u1", project: { id: "p1" }, isCliAuth: true });
+    monitorFindFirst.mockResolvedValue({ organizationId: "o1", projectId: "p2" });
+    expect((await calls[method]()).status).toBe(404);
+  });
+
+  it.each(methods)("%s answers 404 for a monitor in another project without a permission check (SC-434)", async (method) => {
+    monitorFindFirst.mockResolvedValue({ organizationId: "o1", projectId: "p2" });
+    expect((await calls[method]()).status).toBe(404);
+    expect(hasPermissionForUser).not.toHaveBeenCalled();
   });
 
   it.each(methods)("%s is 403 for an organization member and 404 for another tenant", async (method) => {

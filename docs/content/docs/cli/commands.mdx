@@ -658,7 +658,7 @@ supercheck destroy --dry-run
 With resources to remove, `supercheck destroy` needs `--force` to delete them or `--dry-run` to preview; otherwise it exits `3` with `CONFIRMATION_REQUIRED`. With no managed resources it prints `No managed resources found on the remote project.` and exits `0`.
 </Callout>
 
-`diff` and `deploy` keep remote resources that are absent from config. Use `diff --delete` to preview pruning, then `deploy --delete` to apply it. Pruning includes resources created outside this config, and removes components absent from a declared list. `--force` skips the confirmation prompt. Keep test scripts as editable source files and review `supercheck diff` before deploying.
+`diff` and `deploy` keep remote resources that are absent from config. Use `diff --delete` to preview pruning, then `deploy --delete` to apply it. Pruning includes resources created outside this config, and removes components absent from a declared list. It never deletes a resource whose type, alert severity, status or priority this CLI version does not know; `pull` skips such a resource, and `--delete` keeps it with a warning, together with what it uses: a kept job's tests, and its tags. `--force` skips the confirmation prompt. Keep test scripts as editable source files and review `supercheck diff` before deploying.
 
 <Accordions>
 <Accordion title="supercheck pull: files, backups and overwrites" id="supercheck-pull">
@@ -667,7 +667,7 @@ Config pulls include monitors (with tags), jobs, requirements, notification prov
 
 When pull overwrites changed files it saves a mode-`0600` backup at `<path>.supercheck-backup.<uuid>`. This covers test scripts and config files, and a test file renamed during pull is backed up before removal. Backups are kept until you delete them. When a pull creates backups it adds the backup pattern to an existing `.gitignore` (it never creates one) and prints a one-line note.
 
-In JSON mode the summary includes `files` and `backups` arrays with the paths written and preserved. `--dry-run` writes no files and creates no backups.
+In JSON mode the summary includes `files` and `backups` arrays with the paths written and preserved, and `skippedResources`: each resource `pull` left out, with its `kind`, `id`, `name`, the rejected `field` and `value`, and a `reason`. `--dry-run` writes no files and creates no backups.
 
 </Accordion>
 <Accordion title="supercheck diff" id="supercheck-diff">
