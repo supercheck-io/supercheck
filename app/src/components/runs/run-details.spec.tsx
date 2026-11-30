@@ -1,0 +1,133 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
+import { RunDetails } from "./run-details";
+
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }) }));
+jest.mock("./run-status-listener", () => ({ RunStatusListener: () => null }));
+jest.mock("./ai-job-analyze-button", () => ({ AIJobAnalyzeButton: () => null }));
+jest.mock("@/components/shared/report-viewer", () => ({ ReportViewer: () => null }));
+jest.mock("@/components/playground/performance-test-report", () => ({ PerformanceTestReport: () => null }));
+jest.mock("@/hooks/use-locations", () => ({ useLocationMetadata: () => ({ locations: [] }) }));
+jest.mock("@/components/nav-user", () => ({ NavUser: () => null }));
+
+type CancelResponse = { ok: boolean; status?: number; body: unknown } | Error;
+
+function mockFetch(role: string, cancel: CancelResponse) {
+  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/permissions")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: { userRole: role } }),
+      } as Response;
+    }
+    if (cancel instanceof Error) throw cancel;
+    return {
+      ok: cancel.ok,
+      status: cancel.status ?? (cancel.ok ? 200 : 400),
+      json: async () => cancel.body,
+    } as Response;
+  }) as unknown as typeof fetch;
+}
+
+function renderRun(status: string) {
+  render(
+    <RunDetails
+      run={{ id: "run-1", jobId: "job-1", jobName: "Checkout", jobType: "playwright", status, testCount: 3 }}
+    />
+  );
+}
+
+const cancelButton = () => screen.queryByRole("button", { name: /cancel run/i });
+
+describe("RunDetails cancel run", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("shows Cancel run while the run is running and posts to the cancel route on confirm", async () => {
+    mockFetch("project_admin", { ok: true, body: { success: true } });
+    renderRun("running");
+
+    fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+
+    await waitFor(() =>
+      expect(global.fetch).toHaveBeenCalledWith("/api/runs/run-1/cancel", { method: "POST" })
+    );
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Run cancelled", expect.anything())
+    );
+    // The page now tracks the cancelled (terminal) status, so the action is gone.
+    await waitFor(() => expect(cancelButton()).not.toBeInTheDocument());
+  });
+
+  it.each(["passed", "cancelled"])("hides Cancel run for a %s run", async (status) => {
+    mockFetch("project_admin", { ok: true, body: { success: true } });
+    renderRun(status);
+
+    // The permissions load has finished once the Delete action shows.
+    await screen.findByRole("button", { name: /delete/i });
+    expect(cancelButton()).not.toBeInTheDocument();
+  });
+
+  it("hides Cancel run without permission to cancel", async () => {
+    mockFetch("project_viewer", { ok: true, body: { success: true } });
+    renderRun("running");
+
+    // Viewers see a disabled Delete action once the permissions have loaded.
+    await screen.findByRole("button", { name: /delete/i });
+    expect(cancelButton()).not.toBeInTheDocument();
+  });
+
+  it("shows the server's error message when cancellation fails", async () => {
+    mockFetch("project_admin", {
+      ok: false,
+      body: { error: "Run cannot be cancelled. Only queued, running or pending runs can be cancelled." },
+    });
+    renderRun("running");
+
+    fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Failed to cancel run", {
+        description: "Run cannot be cancelled. Only queued, running or pending runs can be cancelled.",
+      })
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("does not claim success when the stop signal could not be sent", async () => {
+    mockFetch("project_admin", {
+      ok: true,
+      status: 202,
+      body: { success: true, signalSent: false, message: "Run marked for cancellation" },
+    });
+    renderRun("running");
+
+    fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+
+    await waitFor(() =>
+      expect(toast.warning).toHaveBeenCalledWith("Cancellation not confirmed", {
+        description: "Run marked for cancellation",
+      })
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("reports a network failure", async () => {
+    mockFetch("project_admin", new Error("Network down"));
+    renderRun("running");
+
+    fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Error cancelling run", { description: "Network down" })
+    );
+  });
+});
