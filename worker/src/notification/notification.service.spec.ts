@@ -1886,8 +1886,7 @@ describe('NotificationService', () => {
         mockEmailTemplateService.renderMonitorAlertEmail,
       ).toHaveBeenCalledWith(
         expect.objectContaining({
-          message:
-            'SSL certificate renewed (valid until Mon, 01 Feb 2027 00:00:00 UTC)',
+          message: 'SSL certificate renewed (valid until Mon, 01 Feb 2027 UTC)',
         }),
       );
     });

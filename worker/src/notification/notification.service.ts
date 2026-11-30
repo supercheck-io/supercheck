@@ -270,12 +270,12 @@ const STATUS_LABELS = new Map<string, string>([
 const formatStatus = (value: string) =>
   STATUS_LABELS.get(value.toLowerCase()) ?? sentenceCase(value);
 
-/** A bare "valid until 2027-02-01" in an SSL notice is a date: the email's timestamps all name their zone. */
+/** A bare "valid until 2027-02-01" in an SSL notice is a UTC date with no time: name the day and its zone, never a midnight. */
 const formatEmailDates = (message: string): string =>
   message.replace(
     /\bvalid until (\d{4}-\d{2}-\d{2})\b/g,
     (_match, day: string) =>
-      `valid until ${formatEmailTime(new Date(`${day}T00:00:00Z`))}`,
+      `valid until ${new Date(`${day}T00:00:00Z`).toUTCString().slice(0, 16)} UTC`,
   );
 
 const TYPE_LABELS = new Map<string, string>([
