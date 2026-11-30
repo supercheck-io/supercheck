@@ -235,7 +235,7 @@ export default function Jobs() {
     if (!dateString) return "No date";
 
     const date = new Date(dateString);
-    return date.toLocaleDateString("en-US", {
+    return date.toLocaleString("en-US", {
       month: "short",
       day: "numeric",
       year: "numeric",
@@ -269,7 +269,7 @@ export default function Jobs() {
     if (!dateString) return "Not updated";
 
     const date = new Date(dateString);
-    return date.toLocaleDateString("en-US", {
+    return date.toLocaleString("en-US", {
       month: "short",
       day: "numeric",
       year: "numeric",

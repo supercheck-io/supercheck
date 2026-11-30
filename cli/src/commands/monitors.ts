@@ -83,6 +83,15 @@ function validateMonitorTarget(target: string, type?: string): void {
   }
 }
 
+/** The server rejects a timeout longer than the check interval, so the CLI does too before sending anything. */
+function assertTimeoutWithinInterval(timeoutSeconds: unknown, frequencyMinutes: unknown): void {
+  if (typeof timeoutSeconds !== 'number' || typeof frequencyMinutes !== 'number') return
+  const intervalSeconds = frequencyMinutes * 60
+  if (timeoutSeconds > intervalSeconds) {
+    throw new CLIError(`--timeout (${timeoutSeconds}s) must not exceed the check interval (${intervalSeconds}s).`, ExitCode.ConfigError)
+  }
+}
+
 function getLatestMonitorResponseTimeMs(data: Record<string, unknown>): number | undefined {
   const recentResults = data.recentResults
   if (!Array.isArray(recentResults) || recentResults.length === 0) return undefined
@@ -325,6 +334,8 @@ monitorCommand
   .option('--slow-ms <ms>', 'Warn when a check is slower than this for 3 checks in a row, 100-60000 ms (mcp_server)')
   .option('--dry-run', 'Show what would be sent without creating')
   .action(async (options: { name: string; url?: string; type: string; intervalMinutes: string; interval?: string; timeout?: string; method?: string; testId?: string; port?: string; protocol?: string; dryRun?: boolean; preset?: string; model?: string; secret?: string; keyHeader?: string; prompt?: string; expect?: string; maxTokens?: string; firstTokenTimeout?: string; warnFirstTokenMs?: string; warnTokens?: string; header?: string; requireTool?: string[]; callTool?: string; callArgs?: string; slowMs?: string; every?: string; grace?: string }) => {
+    // The server rejects a missing or blank name with a 400.
+    if (!options.name.trim()) throw new CLIError('--name must not be empty.', ExitCode.ConfigError)
     const client = createAuthenticatedClient()
     const monitorType = normalizeMonitorType(options.type)
     if (monitorType === 'heartbeat') {
@@ -411,6 +422,8 @@ monitorCommand
         ...(monitorType === 'port_check' ? { port: parseIntStrict(options.port!, '--port', { min: 1, max: 65535 }), protocol: portProtocol } : {}),
       },
     }
+
+    assertTimeoutWithinInterval((body.config as Record<string, unknown>).timeoutSeconds, frequencyMinutes)
 
     if (options.dryRun) {
       logger.header('Dry run — monitor create payload:')
@@ -543,6 +556,7 @@ monitorCommand
   .option('--slow-ms <ms>', 'Warn when a check is slower than this for 3 checks in a row, 100-60000 ms (mcp_server)')
   .option('--dry-run', 'Show what would be sent without updating')
   .action(async (id: string, options: { name?: string; url?: string; intervalMinutes?: string; interval?: string; every?: string; grace?: string; timeout?: string; method?: string; active?: string; dryRun?: boolean } & UpdateCheckOptions) => {
+    if (options.name !== undefined && !options.name.trim()) throw new CLIError('--name must not be empty.', ExitCode.ConfigError)
     const client = createAuthenticatedClient()
 
     const body: Record<string, unknown> = {}
