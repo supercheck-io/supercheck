@@ -86,4 +86,31 @@ describe("heartbeatSummary", () => {
     // Never pinged but created earlier: anchor + interval would read as overdue, yet it stays pending
     expect(heartbeatSummary(monitor({ status: "pending", heartbeatState: null, createdAt: "2026-01-01T08:00:00.000Z" }))).toMatchObject({ state: "pending", nextExpectedAt: null });
   });
+
+  it("normalizes Postgres text timestamps to ISO-8601 Z", () => {
+    // heartbeat_state comes back from jsonb as Postgres text, microseconds and +00:00 included
+    const summary = heartbeatSummary(monitor({
+      heartbeatState: {
+        lastPingAt: "2026-11-29T07:01:02.123456+00:00",
+        lastPingKind: "ping",
+        lastStartAt: "2026-11-29T06:58:16.987654+00:00",
+      },
+    }), at("2026-11-29T07:30:00Z"));
+    expect(summary).toMatchObject({
+      lastPingAt: "2026-11-29T07:01:02.123Z",
+      lastStartAt: "2026-11-29T06:58:16.987Z",
+      nextExpectedAt: "2026-11-29T08:01:02.123Z",
+    });
+  });
+
+  it("passes an ISO-Z timestamp through unchanged", () => {
+    expect(heartbeatSummary(monitor(), at("2026-01-01T10:30:00Z"))).toMatchObject({ lastPingAt: "2026-01-01T10:00:00.000Z" });
+  });
+
+  it("returns null for a missing or unparseable timestamp instead of throwing", () => {
+    expect(heartbeatSummary(monitor({ heartbeatState: { lastPingAt: null, lastStartAt: null } })))
+      .toMatchObject({ lastPingAt: null, lastStartAt: null, nextExpectedAt: null });
+    expect(heartbeatSummary(monitor({ heartbeatState: { lastPingAt: "garbage", lastStartAt: "garbage" } })))
+      .toMatchObject({ lastPingAt: null, lastStartAt: null, nextExpectedAt: null });
+  });
 });

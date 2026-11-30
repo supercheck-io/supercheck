@@ -9,6 +9,7 @@ import { MonitorDetailClient, MonitorWithResults, MonitorResultItem } from "@/co
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { notFound } from "next/navigation";
 import { db } from "@/utils/db";
+import { isUuid } from "@/lib/uuid";
 import {
   monitors,
   monitorResults,
@@ -31,6 +32,7 @@ type MonitorDetailsPageProps = {
 // Direct server-side data fetching function (replaces the old fetchMonitorWithResults that used HTTP fetch)
 // cache: generateMetadata and the page both need it; one load per request.
 const getMonitorDetailsDirectly = cache(async (id: string): Promise<MonitorWithResults | null> => {
+  if (!isUuid(id)) return null;
   try {
     const { userId } = await requireAuth();
     // Run both queries in parallel for faster initial page load
