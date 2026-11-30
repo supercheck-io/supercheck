@@ -38,6 +38,50 @@ it("notes the 100-row cap when it is hit", () => {
   expect(screen.getByRole("status")).toHaveTextContent("Showing the latest 100");
 });
 
+describe("date and time", () => {
+  // Some engines join date and time without a separator when toLocaleDateString
+  // is given time fields (SC-402); force that so a formatter that routes time
+  // through it fails the assertion below.
+  beforeEach(() => {
+    search = "job=old-job";
+    jest.spyOn(Date.prototype, "toLocaleDateString").mockReturnValue("Nov 243:38 AM");
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    search = "";
+  });
+
+  it("keeps a separator between the day and the hour", () => {
+    const created = new Date(2026, 10, 24, 3, 38);
+    const updated = new Date(2026, 10, 24, 9, 5);
+    const options = {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    } as const;
+    useJobsMock.mockReturnValue({ ...base, jobs: [] });
+    useJobMock.mockReturnValue({
+      data: {
+        id: "old-job",
+        name: "Old job",
+        status: "passed",
+        tests: [],
+        lastRunAt: created.toISOString(),
+        createdAt: created.toISOString(),
+        updatedAt: updated.toISOString(),
+      },
+      error: null,
+    });
+    render(<Jobs />);
+    // Last Run and Created
+    expect(screen.getAllByText(created.toLocaleString("en-US", options))).toHaveLength(2);
+    // Updated
+    expect(screen.getByText(updated.toLocaleString("en-US", options))).toBeInTheDocument();
+  });
+});
+
 describe("?job= deep link", () => {
   beforeEach(() => { search = "job=old-job"; replace.mockClear(); useJobMock.mockClear(); });
   afterEach(() => { search = ""; });
