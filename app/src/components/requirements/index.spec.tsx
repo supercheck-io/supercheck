@@ -16,9 +16,10 @@ jest.mock("@tanstack/react-query", () => ({
   useIsRestoring: () => false,
 }));
 jest.mock("@/actions/requirements", () => ({ getLinkedTests: jest.fn() }));
+let search = "";
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(search),
 }));
 jest.mock("./columns", () => ({ columns: [] }));
 jest.mock("./data-table", () => ({ DataTable: () => <div data-testid="table" /> }));
@@ -36,4 +37,55 @@ it("shows an error with Retry instead of an empty table when the load fails", ()
   expect(screen.queryByTestId("table")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(refetch).toHaveBeenCalled();
+});
+
+describe("date and time", () => {
+  // Some engines join date and time without a separator when toLocaleDateString
+  // is given time fields (SC-402); force that so a formatter that routes time
+  // through it fails the assertion below.
+  beforeEach(() => {
+    search = "id=req-1";
+    jest.spyOn(Date.prototype, "toLocaleDateString").mockReturnValue("Nov 243:38 AM");
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    search = "";
+  });
+
+  it("keeps a separator between the day and the hour in the Created timestamp", () => {
+    const created = new Date(2026, 10, 24, 3, 38);
+    useRequirementsMock.mockReturnValue({
+      ...base,
+      requirements: [
+        {
+          id: "req-1",
+          title: "Checkout",
+          description: null,
+          priority: "high",
+          tags: [],
+          externalId: null,
+          externalUrl: null,
+          externalProvider: null,
+          createdAt: created.toISOString(),
+          updatedAt: null,
+          coverageStatus: "covered",
+          linkedTestCount: 0,
+          passedTestCount: 0,
+          failedTestCount: 0,
+        },
+      ],
+    });
+    render(<Requirements />);
+    expect(
+      screen.getByText(
+        created.toLocaleString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      ),
+    ).toBeInTheDocument();
+  });
 });

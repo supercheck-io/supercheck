@@ -201,7 +201,7 @@ export default function RequirementsPage() {
     const formatDate = (date: Date | string | null) => {
         if (!date) return "Not set";
         const d = new Date(date);
-        return d.toLocaleDateString("en-US", {
+        return d.toLocaleString("en-US", {
             month: "short",
             day: "numeric",
             year: "numeric",

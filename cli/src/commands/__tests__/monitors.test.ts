@@ -99,6 +99,44 @@ describe('monitor create --type heartbeat', () => {
   })
 })
 
+describe('monitor create rejects inputs the server always rejects', () => {
+  const configError = (message: string) => expect.objectContaining({ exitCode: ExitCode.ConfigError, message: expect.stringContaining(message) })
+
+  it.each(['', '   '])('rejects a blank name on --dry-run (%p) without a request', async (name) => {
+    format('json')
+    await expect(run('create', '--name', name, '--url', 'https://example.com', '--dry-run')).rejects.toThrow(configError('--name must not be empty'))
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('rejects a blank name on a real create without a request', async () => {
+    await expect(run('create', '--name', '  ', '--url', 'https://example.com')).rejects.toThrow(configError('--name must not be empty'))
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('rejects a heartbeat with a blank name', async () => {
+    await expect(run('create', '--name', '', '--type', 'heartbeat', '--every', '1h', '--dry-run')).rejects.toThrow(configError('--name must not be empty'))
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('rejects a blank name on update without a request', async () => {
+    await expect(run('update', MONITOR_ID, '--name', '  ')).rejects.toThrow(configError('--name must not be empty'))
+    expect(mockPatch).not.toHaveBeenCalled()
+  })
+
+  it('rejects a timeout longer than the interval', async () => {
+    format('json')
+    await expect(run('create', '--name', 'N', '--url', 'https://example.com', '--timeout', '600', '--interval-minutes', '5', '--dry-run')).rejects.toThrow(configError('--timeout (600s) must not exceed the check interval (300s)'))
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('prints the payload when the timeout equals the interval', async () => {
+    format('json')
+    await run('create', '--name', 'N', '--url', 'https://example.com', '--timeout', '300', '--interval-minutes', '5', '--dry-run')
+    expect(json()).toEqual({ dryRun: true, payload: expect.objectContaining({ name: 'N', frequencyMinutes: 5, config: { timeoutSeconds: 300, method: 'GET' } }) })
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+})
+
 describe('monitor update heartbeat fields', () => {
   it('sends --every and --grace in minutes', async () => {
     mockPatch.mockResolvedValue({ data: { id: MONITOR_ID } })

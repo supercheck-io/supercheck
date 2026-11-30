@@ -53,6 +53,7 @@ import {
 } from "@/lib/sre/alert-correlation";
 import { requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
+import { isUuid } from "@/lib/uuid";
 import {
   listSreConversations,
   listSreMessages,
@@ -809,6 +810,9 @@ export async function getSreIncidentDetails(
   | { success: true; detail: SreIncidentDetail }
   | { success: false; error: string; detail: null }
 > {
+  if (!isUuid(incidentId)) {
+    return { success: false, error: "Incident not found or access denied", detail: null };
+  }
   try {
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
     const canView = checkPermissionWithContext("sre_incident", "view", {
