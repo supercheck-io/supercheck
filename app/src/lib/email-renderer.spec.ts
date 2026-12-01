@@ -62,6 +62,16 @@ describe("render* functions", () => {
     expect(r.html).toContain(marker);
   });
 
+  it("password reset passes the user's name through to the greeting", async () => {
+    const r = await renderPasswordResetEmail({
+      resetUrl: "https://app.io/reset?t=1",
+      userEmail: "a@b.co",
+      userName: "Ada",
+    });
+    expect(r.html).toContain("Hi Ada,");
+    expect(r.text).toContain("Hi Ada,");
+  });
+
   it("falls back to a generic usage subject for an unknown notification type", async () => {
     const r = await renderUsageNotificationEmail({
       organizationName: "Acme",

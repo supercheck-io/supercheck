@@ -5,11 +5,13 @@ import { BaseLayout, Callout, EmailButton, FallbackLink } from "./base-layout";
 interface PasswordResetEmailProps {
   resetUrl: string;
   userEmail: string;
+  userName?: string;
 }
 
 export const PasswordResetEmail = ({
   resetUrl = "https://supercheck.io/reset-password?token=abc123",
   userEmail = "user@example.com",
+  userName,
 }: PasswordResetEmailProps) => {
   return (
     <BaseLayout
@@ -18,6 +20,7 @@ export const PasswordResetEmail = ({
       reason="You received this because a password reset was requested for this address."
     >
       <Section style={contentSection}>
+        <Text style={paragraph}>{userName ? `Hi ${userName},` : "Hi,"}</Text>
         <Text style={paragraph}>
           Someone asked to reset the password for the Supercheck account <strong style={strong}>{userEmail}</strong>.
           Choose a new password with the button below.

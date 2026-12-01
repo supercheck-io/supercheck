@@ -1745,7 +1745,7 @@ describe('SSL renewed notice', () => {
     await check(healthy);
     expect(alertService.sendSslRenewedNotification).toHaveBeenCalledWith(
       'm1',
-      'SSL certificate renewed (valid until 2027-02-01)',
+      'SSL certificate renewed (valid until Mon, 01 Feb 2027 UTC)',
       expect.objectContaining({ daysRemaining: 80 }),
       { outageKey: STATE_ID, ordinal: 0 },
     );
@@ -1849,7 +1849,7 @@ describe('SSL renewed notice', () => {
     });
     expect(alertService.sendSslRenewedNotification).toHaveBeenCalledWith(
       'm1',
-      'SSL certificate readable again (valid until 2027-02-01)',
+      'SSL certificate readable again (valid until Mon, 01 Feb 2027 UTC)',
       expect.objectContaining({ readableAgain: true }),
       { outageKey: STATE_ID, ordinal: 0 },
     );
