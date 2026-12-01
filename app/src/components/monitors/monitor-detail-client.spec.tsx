@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { sameModel, MonitorDetailClient } from "./monitor-detail-client";
+import { formatTimestamp } from "@/lib/date-utils";
 
 const invalidateQueries = jest.fn();
 jest.mock("@/components/sre/incidents/new-incident-action", () => ({ NewIncidentAction: () => null }));
@@ -78,11 +79,12 @@ const monitor = {
 
 it("keeps check result cells on one line with an ellipsis", async () => {
   const error = "Received status code: 500, expected: 200-299 from https://example.test/health";
+  const checkedAtValue = new Date(Date.now() - 20_000).toISOString();
   mockResults = [
     {
       id: "r1",
       monitorId: "m1",
-      checkedAt: new Date(Date.now() - 20_000).toISOString(),
+      checkedAt: checkedAtValue,
       isUp: false,
       responseTimeMs: 360,
       location: "asia-pacific-southeast-two",
@@ -99,7 +101,7 @@ it("keeps check result cells on one line with an ellipsis", async () => {
     expect(screen.queryByRole("button", { name: "Show error" })).toBeNull();
     // Compact time never truncates; the full timestamp is in the title.
     const checkedAt = screen.getByText("just now");
-    expect(checkedAt).toHaveAttribute("title", expect.stringMatching(/^[A-Z][a-z]{2} \d{1,2}, \d{4} \d{2}:\d{2}:\d{2}$/));
+    expect(checkedAt).toHaveAttribute("title", formatTimestamp(checkedAtValue, { seconds: true }));
     expect(checkedAt).toHaveClass("whitespace-nowrap");
     const location = screen.getByText("Asia Pacific Southeast Two");
     for (const cell of [location]) {

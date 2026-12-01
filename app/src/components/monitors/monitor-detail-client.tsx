@@ -58,6 +58,7 @@ import {
   parseISO,
   startOfDay,
 } from "date-fns";
+import { formatTimestamp } from "@/lib/date-utils";
 import {
   Popover,
   PopoverContent,
@@ -1788,7 +1789,7 @@ export function MonitorDetailClient({
                               <td className="px-3 py-[11.5px] overflow-hidden text-sm text-muted-foreground">
                                 <span
                                   className="whitespace-nowrap"
-                                  title={toValidDate(result.checkedAt) ? format(toValidDate(result.checkedAt)!, "MMM d, yyyy HH:mm:ss") : undefined}
+                                  title={toValidDate(result.checkedAt) ? formatTimestamp(toValidDate(result.checkedAt), { seconds: true }) : undefined}
                                 >
                                   {formatDateTime(result.checkedAt)}
                                 </span>
