@@ -31,7 +31,7 @@ import {
   type UptimeDay,
 } from "@/lib/status-page-uptime";
 import { StatusPageBranding } from "./status-page-branding";
-import { formatMaintenanceWindow, pageDayKey } from "@/lib/incident-schedule";
+import { formatMaintenanceWindow, pageDayKey, statusPageTimeZone } from "@/lib/incident-schedule";
 import { bannerColors, resolveBranding } from "@/lib/status-page-branding";
 import { IMPACT_BANNER_STATUS } from "@/lib/incident-impact";
 import { INCIDENT_PILL, incidentImpactTone, incidentStatusDot, INCIDENT_STATUS_PILL } from "./public-incident-tones";
@@ -408,8 +408,11 @@ export function PublicStatusPage({
 
   const UptimeBar = ({
     data,
+    utcDays = false,
   }: {
     data: UptimeDay[];
+    /** Monitored bars are UTC days (stored check aggregates), unlike the page-zone incident history: say so. */
+    utcDays?: boolean;
   }) => {
     const [hoveredDay, setHoveredDay] = useState<number | null>(null);
 
@@ -451,6 +454,7 @@ export function PublicStatusPage({
               suppressHydrationWarning
             >
               {uptimeDateFormatter.format(data[hoveredDay].date)}
+              {utcDays && statusPageTimeZone(statusPage.timezone) !== "UTC" ? " (UTC)" : ""}
             </div>
 
             <DayDetails day={data[hoveredDay]} />
@@ -689,7 +693,7 @@ export function PublicStatusPage({
 
                     {/* 90-day uptime bar */}
                     <div className="space-y-1.5 sm:space-y-2">
-                      <UptimeBar data={uptimeData} />
+                      <UptimeBar data={uptimeData} utcDays={Boolean(component.monitored)} />
                       <div className="flex items-center justify-between text-[10px] sm:text-xs sp-muted text-gray-500 dark:text-gray-400">
                         <span>{t.daysAgo}</span>
                         {/* Time-based uptime moves between the server render and hydration. */}

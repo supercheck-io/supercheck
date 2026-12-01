@@ -205,3 +205,12 @@ it("keeps a monitored component's bars on UTC days, so today's live checks are o
   const bars = [...container.querySelectorAll("[data-date]")];
   expect(bars.at(-1)).toHaveAttribute("data-date", "2026-11-22");
 });
+
+it("labels a monitored bar's date as UTC on a page in another zone", () => {
+  const readAt = "2026-11-22T20:00:00Z";
+  const monitored = { ...component, monitored: true, dailyMetrics: [{ date: "2026-11-22", totalChecks: 10, successfulChecks: 10 }] };
+  const { container } = render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date("2026-11-01T00:00:00Z"), timezone: "Asia/Tokyo" }} components={[monitored]} incidents={[]} idOrSubdomain="page" readAt={readAt} />);
+  const bars = [...container.querySelectorAll("[data-date]")];
+  fireEvent.mouseEnter(bars.at(-1)!);
+  expect(screen.getByText(/Nov 22, 2026\s*\(UTC\)/)).toBeInTheDocument();
+});

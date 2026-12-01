@@ -192,17 +192,18 @@ describe("buildUptimeDays", () => {
     expect(day(utc.days, "2026-11-05").level).toBe("critical");
   });
 
-  it("monitored: shows the stored UTC-day aggregate on the page's day and marks the incident's page day", () => {
+  it("monitored (as the page renders it, no zone): bars and incident markers stay on the stored UTC days", () => {
     const { days } = buildUptimeDays({
       now,
       startedAt: null,
-      timeZone: "Asia/Tokyo",
+      timeZone: null,
       incidents: [incident({ createdAt: "2026-11-05T21:16:00Z", resolvedAt: "2026-11-05T23:00:00Z" })],
-      metrics: [{ date: "2026-11-05", totalChecks: 100, successfulChecks: 100 }],
+      metrics: [{ date: "2026-11-05", totalChecks: 100, successfulChecks: 90 }],
     });
-    // Not re-bucketed: the bar keeps the aggregate stored under that date.
-    expect(day(days, "2026-11-05").uptime).toBe(100);
-    expect(day(days, "2026-11-06").incidents).toHaveLength(1);
+    // The outage and its aggregate share the UTC day, so the coloured bar carries its incident.
+    expect(day(days, "2026-11-05").uptime).toBe(90);
+    expect(day(days, "2026-11-05").incidents).toHaveLength(1);
+    expect(day(days, "2026-11-06").incidents).toHaveLength(0);
   });
 });
 

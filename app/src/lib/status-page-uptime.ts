@@ -165,6 +165,9 @@ function covered(intervals: Array<[number, number]>, from: number, to: number) {
   return total;
 }
 
+/** Day boundaries (epoch ms) by `zone|today`, bounded so a long-running server never grows it unchecked. */
+const boundsCache = new Map<string, number[]>();
+
 /**
  * 90 days of bars for one component, ending today in the page's `timeZone` (UTC when unset), so a bar's day and
  * its incident markers group a date the way the past-incidents list does.
@@ -200,7 +203,14 @@ export function buildUptimeDays({
   const dayStart = (key: string) =>
     zone === "UTC" ? Date.parse(`${key}T00:00:00Z`) : zonedTimeToUtc(key, "00:00", zone).getTime();
   // 90 days plus the start of the day after the last, so the last bar ends at a real boundary.
-  const bounds = Array.from({ length: 91 }, (_, index) => dayStart(keyAt(89 - index)));
+  // Every component on a page shares them, so they are computed once per zone and day.
+  const boundsKey = `${zone}|${todayKey}`;
+  let bounds = boundsCache.get(boundsKey);
+  if (!bounds) {
+    bounds = Array.from({ length: 91 }, (_, index) => dayStart(keyAt(89 - index)));
+    if (boundsCache.size >= 64) boundsCache.clear();
+    boundsCache.set(boundsKey, bounds);
+  }
   const windowStart = bounds[0]!;
   const spans = incidents.flatMap((incident) =>
     incidentSpans(incident, now).map((span) => ({ incident, kind: kindOf(incident), span })),
