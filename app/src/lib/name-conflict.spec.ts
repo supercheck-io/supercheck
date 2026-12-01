@@ -2,7 +2,11 @@ const mockLimit = jest.fn();
 const mockWhere = jest.fn(() => ({ limit: mockLimit }));
 jest.mock("@/utils/db", () => ({ db: { select: () => ({ from: () => ({ where: mockWhere }) }) } }));
 
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
 import { duplicateNameError } from "./name-conflict";
+
+const whereSql = () => new PgDialect().sqlToQuery((mockWhere.mock.calls as unknown as [SQL][])[0][0]).sql;
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -27,4 +31,18 @@ it("allows keeping the current name, ignoring case and spaces", async () => {
 it("checks a rename against the other items", async () => {
   mockLimit.mockResolvedValueOnce([{ id: "j2" }]);
   expect(await duplicateNameError("job", "p1", "Hourly", { id: "j1", name: "Nightly" })).toMatch(/A job named "Hourly"/);
+});
+
+// Deleting a job only marks it until the purge; its name must be free at once.
+it("ignores jobs being deleted, and scopes the check to the project", async () => {
+  mockLimit.mockResolvedValueOnce([]);
+  await duplicateNameError("job", "p1", "Nightly");
+  expect(whereSql()).toMatch(/"deleting_at" is null/);
+  expect(whereSql()).toMatch(/"project_id" = \$1/);
+});
+
+it("does not apply the job deletion filter to tests", async () => {
+  mockLimit.mockResolvedValueOnce([]);
+  await duplicateNameError("test", "p1", "Checkout");
+  expect(whereSql()).not.toMatch(/deleting_at/);
 });

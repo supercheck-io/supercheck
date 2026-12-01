@@ -161,7 +161,7 @@ export async function updateJob(data: UpdateJobData, contextOverride?: UpdateJob
     const job = existingJob[0];
 
     const nameError = await duplicateNameError("job", project.id, validatedData.name, { id: job.id, name: job.name });
-    if (nameError) return { success: false, message: nameError, error: nameError };
+    if (nameError) return { success: false, message: nameError, error: nameError, code: "name_taken" as const };
 
     // Fields the request omits keep the stored value (`supercheck pull` strips fields equal to their defaults,
     // so a stored `alertOnFailure: false` must survive); the defaults below apply only when nothing is stored.

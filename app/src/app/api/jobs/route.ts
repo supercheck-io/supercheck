@@ -411,8 +411,6 @@ export async function POST(request: NextRequest) {
 
     // Use current project context
     const targetProjectId = project.id;
-    const nameError = await duplicateNameError("job", targetProjectId, jobData.name);
-    if (nameError) return NextResponse.json({ success: false, error: nameError }, { status: 409 });
 
     // Permission first, so a viewer is told 403 rather than the org's billing state
     const canCreate = checkPermissionWithContext("job", "create", context);
@@ -435,6 +433,9 @@ export async function POST(request: NextRequest) {
         { status: 402 } // Payment Required
       );
     }
+
+    const nameError = await duplicateNameError("job", targetProjectId, jobData.name);
+    if (nameError) return NextResponse.json({ success: false, error: nameError }, { status: 409 });
 
     // Validate alert configuration if enabled
     let validatedProviderIds: string[] = [];
@@ -737,6 +738,11 @@ export async function PUT(request: Request) {
         { status: 400 }
       );
     }
+    const parsedName = jobNameSchema.safeParse(jobData.name);
+    if (!parsedName.success) {
+      return NextResponse.json({ success: false, error: parsedName.error.issues[0].message }, { status: 400 });
+    }
+    jobData.name = parsedName.data;
 
     const cronError = validateJobCron(jobData.cronSchedule);
     const thresholdError = alertThresholdError(jobData.alertConfig);

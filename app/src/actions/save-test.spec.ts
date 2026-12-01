@@ -292,6 +292,12 @@ describe("PUT /api/tests/[id] request hardening", () => {
     expect(mockSet).not.toHaveBeenCalled();
   });
 
+  it("skips the name check when the title is not sent, so a legacy duplicate stays editable", async () => {
+    mockDuplicateNameError.mockClear();
+    expect((await put(JSON.stringify({ description: "only this" }))).status).toBe(200);
+    expect(mockDuplicateNameError).not.toHaveBeenCalled();
+  });
+
   it("trims the title and accepts a null description", async () => {
     expect((await put(JSON.stringify({ title: "  Hi  ", description: null }))).status).toBe(200);
     expect(mockSet).toHaveBeenCalledWith(expect.objectContaining({ title: "Hi", description: null }));

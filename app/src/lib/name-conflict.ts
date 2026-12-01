@@ -1,5 +1,6 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
+import { liveJob } from "@/lib/deletion/visibility";
 import { jobs, tests } from "@/db/schema";
 
 /**
@@ -27,6 +28,8 @@ export async function duplicateNameError(
         eq(table.projectId, projectId),
         sql`lower(trim(${column})) = lower(trim(${name}))`,
         existing ? ne(table.id, existing.id) : undefined,
+        // A job being deleted keeps its row until the purge, but its name is free again.
+        kind === "job" ? liveJob() : undefined,
       ),
     )
     .limit(1);
