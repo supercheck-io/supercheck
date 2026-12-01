@@ -406,6 +406,19 @@ export const formSchema = z
     }
   });
 
+// Some schema paths (heartbeat, MCP, synthetic test) render no FormMessage, so a failed submit would look like nothing happened.
+function firstErrorMessage(errors: unknown): string | undefined {
+  if (!errors || typeof errors !== "object") return undefined;
+  for (const [key, error] of Object.entries(errors as Record<string, unknown>)) {
+    // `ref` is the field's DOM element; walking it would follow React's circular fiber links.
+    if (key === "ref" || !error || typeof error !== "object") continue;
+    if ("message" in error && typeof error.message === "string") return error.message;
+    const nested = firstErrorMessage(error);
+    if (nested) return nested;
+  }
+  return undefined;
+}
+
 // Define the form values type
 export type FormValues = z.infer<typeof formSchema>;
 
@@ -1408,7 +1421,16 @@ export function MonitorForm({
         </CardHeader>
         <CardContent className="space-y-4">
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <form
+              onSubmit={form.handleSubmit(onSubmit, (errors) =>
+                toast.error("Validation Error", {
+                  description:
+                    firstErrorMessage(errors) ??
+                    "Please fix the highlighted fields",
+                })
+              )}
+              className="space-y-4"
+            >
               {/* Monitor Name and Check Interval - aligned on same line */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Left column - Monitor Name */}
