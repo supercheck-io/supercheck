@@ -17,7 +17,7 @@ import {
   FolderOpen,
   MapPin,
   ShieldOff,
-  X,
+  Ban,
 } from "lucide-react";
 import { canCancelRuns, canManageRuns } from "@/lib/rbac/client-permissions";
 import { canCancelRun, type RunStatus } from "@/lib/job-status-utils";
@@ -472,14 +472,15 @@ export function RunDetails({
                 // Unknown statuses (e.g. cancelled) display as running, so check the stored status too.
                 canCancelRun(run.status as RunStatus) &&
                 currentStatus === "running" && (
+                  // Neutral, unlike Delete: cancelling stops the run but keeps it and its results.
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-9 px-3 flex items-center text-failure hover:text-failure hover:bg-failure/10"
+                    className="h-9 px-3 flex items-center"
                     onClick={() => setShowCancelDialog(true)}
                     disabled={isCancelling}
                   >
-                    <X className="h-4 w-4 mr-1" />
+                    <Ban className="h-4 w-4 mr-1" />
                     Cancel run
                   </Button>
                 )}

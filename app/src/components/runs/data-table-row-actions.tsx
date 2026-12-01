@@ -1,7 +1,7 @@
 "use client";
 
 import type { Row } from "@tanstack/react-table";
-import { MoreHorizontal, Trash2, ExternalLink, X } from "lucide-react";
+import { MoreHorizontal, Trash2, ExternalLink, Ban } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -213,9 +213,8 @@ export function DataTableRowActions<TData>({
                 e.stopPropagation();
                 setShowCancelDialog(true);
               }}
-              className="text-destructive"
             >
-              <X className="mr-2 h-4 w-4" />
+              <Ban className="mr-2 h-4 w-4" />
               <span>Cancel run</span>
             </DropdownMenuItem>
           )}
