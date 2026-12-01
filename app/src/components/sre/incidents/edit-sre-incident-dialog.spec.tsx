@@ -11,7 +11,8 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/incidents/inc-1",
 }));
-jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn(), refetchQueries: jest.fn() }) }));
+const mockRefetchQueries = jest.fn();
+jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn(), refetchQueries: mockRefetchQueries }) }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p1" }) }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
@@ -61,6 +62,8 @@ describe("EditSreIncidentDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: /Save/ }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(jest.requireMock("sonner").toast.error).toHaveBeenCalledWith(expect.stringMatching(/Reopen Edit/));
+    expect(mockRefetchQueries).toHaveBeenCalledWith(expect.objectContaining({ exact: true, queryKey: expect.arrayContaining(["00000000-0000-4000-8000-000000000001"]) }));
+    expect(mockRefetchQueries.mock.invocationCallOrder[0]).toBeLessThan(onOpenChange.mock.invocationCallOrder[0]);
   });
 
   it("shows an acknowledged incident as Acknowledged and saves other fields without a status", async () => {

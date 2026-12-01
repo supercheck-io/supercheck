@@ -149,8 +149,9 @@ export function EditSreIncidentDialog({
       if (!result.success && result.stale) {
         // Reopening reseeds the form from the latest incident; keeping it open would refuse every save.
         toast.error("This incident was changed by someone else. Reopen Edit to see their changes.");
-        closeDialog();
+        // Refetch first, so reopening right away already seeds from the latest incident.
         await queryClient.refetchQueries({ queryKey: getSreIncidentDetailQueryKey(projectId, incident.id), exact: true });
+        closeDialog();
         return;
       }
       if (!result.success) {
