@@ -4,7 +4,9 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import {
   getPrivateAgentConnectorJobResult,
   searchSreConnectorEvidence,
+  validateSreConnector,
 } from "@/actions/sre-connectors";
+import { toast } from "sonner";
 
 import { ConnectorAdminView } from "./connector-admin-view";
 import { SRE_CONNECTOR_CATALOG } from "./connector-catalog";
@@ -23,6 +25,10 @@ if (!globalThis.ResizeObserver) {
 jest.mock("@/actions/sre-integration-bindings", () => ({
   createSreIntegrationBinding: jest.fn(),
   disableSreIntegrationBinding: jest.fn(),
+}));
+
+jest.mock("sonner", () => ({
+  toast: { success: jest.fn(), error: jest.fn(), info: jest.fn(), warning: jest.fn() },
 }));
 
 jest.mock("@/actions/sre-connectors", () => ({
@@ -850,6 +856,77 @@ describe("ConnectorAdminView", () => {
       fireEvent.click(screen.getByRole("button", { name: "Run query" }));
       expect(await screen.findByText("Query rejected by policy")).toBeInTheDocument();
       expect(screen.queryByText("checkout failed")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("row actions", () => {
+    function renderView() {
+      return render(
+        <ConnectorAdminView
+          loadError={null}
+          initialConnectors={[connector]}
+          setupOptions={{ services: [], privateAgents: [] }}
+          initialBindings={[]}
+          bindingSetupOptions={{
+            notificationProviders: [],
+            connectors: [],
+            services: [],
+          }}
+        />,
+      );
+    }
+
+    async function openRowMenu() {
+      fireEvent.keyDown(
+        screen.getByRole("button", { name: "Open actions for CloudWatch prod" }),
+        { key: "Enter" },
+      );
+    }
+
+    it("refreshes the row after validating a connector", async () => {
+      jest.mocked(validateSreConnector).mockResolvedValue({
+        success: true,
+        connector: {
+          ...connector,
+          lastValidatedAt: new Date("2026-11-30T10:00:00.000Z"),
+          lastValidationStatus: "valid",
+        },
+        message: "Connector validation passed",
+      });
+      renderView();
+      await openRowMenu();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Validate connector" }));
+      await waitFor(() =>
+        expect(validateSreConnector).toHaveBeenCalledWith({ id: connector.id }),
+      );
+      expect(await screen.findByText(/Nov 30/)).toBeInTheDocument();
+    });
+
+    it("shows the error when validating a connector fails", async () => {
+      jest.mocked(validateSreConnector).mockResolvedValue({
+        success: false,
+        error: "Connector validation rate limit reached. Wait a moment and try again.",
+      });
+      renderView();
+      await openRowMenu();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Validate connector" }));
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "Connector validation rate limit reached. Wait a moment and try again.",
+        ),
+      );
+    });
+
+    it("reports a failed validation request instead of doing nothing", async () => {
+      jest.mocked(validateSreConnector).mockRejectedValue(new Error("offline"));
+      renderView();
+      await openRowMenu();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Validate connector" }));
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "Could not validate the connector. Try again.",
+        ),
+      );
     });
   });
 });
