@@ -286,8 +286,8 @@ describe("deletePrivateAgent", () => {
   });
 
   it.each<[number, string]>([
-    [1, "1 connector uses this Private Agent. Delete them or move them to another agent first."],
-    [2, "2 connectors use this Private Agent. Delete them or move them to another agent first."],
+    [1, "1 connector in this organization uses this Private Agent. Delete it or move it to another agent first."],
+    [2, "2 connectors in this organization use this Private Agent. Delete them or move them to another agent first."],
   ])("refuses to delete an agent that %i connector(s) use", async (connectorCount, error) => {
     const { deleted } = deleteTx({ connectorCount });
 

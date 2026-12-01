@@ -444,8 +444,11 @@ export async function deletePrivateAgent(input: z.infer<typeof privateAgentIdSch
       return { success: false, error: "Private Agent not found or access denied" };
     }
     if (result.kind === "in_use") {
-      const noun = result.connectorCount === 1 ? "1 connector uses" : `${result.connectorCount} connectors use`;
-      return { success: false, error: `${noun} this Private Agent. Delete them or move them to another agent first.` };
+      // Counted org-wide, so some may be in projects the caller is not looking at.
+      const error = result.connectorCount === 1
+        ? "1 connector in this organization uses this Private Agent. Delete it or move it to another agent first."
+        : `${result.connectorCount} connectors in this organization use this Private Agent. Delete them or move them to another agent first.`;
+      return { success: false, error };
     }
 
     await logAuditEvent({

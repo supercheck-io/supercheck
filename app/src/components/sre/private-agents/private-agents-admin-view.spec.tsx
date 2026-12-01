@@ -164,7 +164,7 @@ describe("PrivateAgentsAdminView delete", () => {
     jest.mocked(deletePrivateAgent).mockResolvedValue({
       success: false,
       error:
-        "2 connectors use this Private Agent. Delete them or move them to another agent first.",
+        "2 connectors in this organization use this Private Agent. Delete them or move them to another agent first.",
     });
     render(<PrivateAgentsAdminView initialAgents={[agent]} loadError={null} />);
 
@@ -172,7 +172,7 @@ describe("PrivateAgentsAdminView delete", () => {
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
-        "2 connectors use this Private Agent. Delete them or move them to another agent first.",
+        "2 connectors in this organization use this Private Agent. Delete them or move them to another agent first.",
       ),
     );
     // Radix hides the page behind the modal, so assert on the row's text.
