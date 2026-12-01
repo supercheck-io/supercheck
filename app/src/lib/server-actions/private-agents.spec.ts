@@ -256,6 +256,17 @@ describe("deletePrivateAgent", () => {
     expect(logAuditEvent).not.toHaveBeenCalled();
   });
 
+  // Security review: an editor may configure (and disable) agents, but not delete them for good.
+  it("refuses a caller who can configure connectors but not delete them", async () => {
+    mockCan.mockImplementation((_resource: string, action: string) => action !== "delete");
+
+    const result = await deletePrivateAgent({ id });
+
+    expect(result).toMatchObject({ success: false, error: "Insufficient permissions to delete Private Agents" });
+    expect(mockCan).toHaveBeenCalledWith("sre_connector", "delete", expect.anything());
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
   it("rejects a malformed id before any permission check", async () => {
     const result = await deletePrivateAgent({ id: "not-a-uuid" });
 

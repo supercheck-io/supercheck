@@ -13,6 +13,8 @@ jest.mock("@/lib/deletion/org-state", () => {
 
 const mockCan = jest.fn();
 const mockDelete = jest.fn();
+const mockUpdate = jest.fn();
+let mockFound: unknown[] = [];
 
 jest.mock("server-only", () => ({}));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
@@ -28,19 +30,25 @@ jest.mock("@/lib/project-context", () => ({
 jest.mock("@/lib/rbac/middleware", () => ({
   checkPermissionWithContext: (...a: unknown[]) => mockCan(...a),
 }));
-jest.mock("@/utils/db", () => ({
-  db: { delete: (...a: unknown[]) => mockDelete(...a) },
-}));
+jest.mock("@/utils/db", () => {
+  const tx = {
+    select: () => ({ from: () => ({ where: () => ({ for: async () => mockFound }) }) }),
+    update: (...a: unknown[]) => mockUpdate(...a),
+    delete: (...a: unknown[]) => mockDelete(...a),
+  };
+  return { db: { transaction: async (cb: (t: typeof tx) => unknown) => cb(tx) } };
+});
 
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { logAuditEvent } from "@/lib/audit-logger";
-import { externalConnectors } from "@/db/schema";
+import { externalConnectors, privateAgentJobs } from "@/db/schema";
 import { deleteSreConnector } from "./sre-connectors";
 
 const id = "018f0000-0000-7000-8000-000000000001";
 
 function deleteReturns(rows: unknown[]) {
+  mockFound = rows.length ? [{ id }] : [];
   let condition: SQL | undefined;
   mockDelete.mockImplementation(() => ({
     where: (c: SQL) => {
@@ -51,9 +59,17 @@ function deleteReturns(rows: unknown[]) {
   return () => condition as SQL;
 }
 
+let jobsUpdate: { set?: Record<string, unknown>; where?: SQL } = {};
 beforeEach(() => {
   jest.clearAllMocks();
   mockCan.mockReturnValue(true);
+  jobsUpdate = {};
+  mockUpdate.mockImplementation(() => ({
+    set: (v: Record<string, unknown>) => {
+      jobsUpdate.set = v;
+      return { where: async (c: SQL) => { jobsUpdate.where = c; } };
+    },
+  }));
 });
 
 describe("deleteSreConnector", () => {
@@ -81,6 +97,18 @@ describe("deleteSreConnector", () => {
     );
   });
 
+  // Security review: the delete nulls the jobs' connector id, which the agent lease guards cannot match.
+  it("fails the connector's queued and running agent jobs before deleting it", async () => {
+    deleteReturns([{ id, name: "CloudWatch prod", type: "aws_cloudwatch" }]);
+
+    await deleteSreConnector({ id });
+
+    expect(mockUpdate).toHaveBeenCalledWith(privateAgentJobs);
+    expect(jobsUpdate.set).toMatchObject({ status: "failed", errorCode: "connector_deleted" });
+    expect(new PgDialect().sqlToQuery(jobsUpdate.where as SQL).params).toEqual(expect.arrayContaining([id, "queued", "leased", "running"]));
+    expect(mockUpdate.mock.invocationCallOrder[0]).toBeLessThan(mockDelete.mock.invocationCallOrder[0]);
+  });
+
   it("rejects a malformed id before any permission check or delete", async () => {
     const result = await deleteSreConnector({ id: "not-a-uuid" });
 
@@ -105,11 +133,14 @@ describe("deleteSreConnector", () => {
     const result = await deleteSreConnector({ id });
 
     expect(result).toEqual({ success: false, error: "Connector not found or access denied" });
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mockDelete).not.toHaveBeenCalled();
     expect(logAuditEvent).not.toHaveBeenCalled();
   });
 
   it("returns a safe error when the delete throws", async () => {
     const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockFound = [{ id }];
     mockDelete.mockImplementation(() => {
       throw new Error("connection reset");
     });

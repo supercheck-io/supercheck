@@ -399,7 +399,16 @@ export async function deletePrivateAgent(input: z.infer<typeof privateAgentIdSch
     }
 
     const context = await requireConnectorConfigurationPermission();
-    if (!context.allowed) {
+    // Configure lets editors disable an agent; removing it for good needs delete, like a connector.
+    const canDelete =
+      context.allowed &&
+      checkPermissionWithContext("sre_connector", "delete", {
+        userId: context.userId,
+        organizationId: context.organizationId,
+        orgPendingDeletion: context.orgPendingDeletion,
+        project: context.project,
+      });
+    if (!canDelete) {
       return await permissionDeniedResult(context.organizationId, "Insufficient permissions to delete Private Agents");
     }
 

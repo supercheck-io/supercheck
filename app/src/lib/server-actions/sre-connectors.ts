@@ -2003,16 +2003,30 @@ export async function deleteSreConnector(
       return await permissionDeniedResult(organizationId, "Insufficient permissions to delete connectors");
     }
 
-    const [connector] = await db
-      .delete(externalConnectors)
-      .where(
-        and(
-          eq(externalConnectors.id, parsed.data.id),
-          eq(externalConnectors.organizationId, organizationId),
-          eq(externalConnectors.projectId, project.id),
-        ),
-      )
-      .returning({ id: externalConnectors.id, name: externalConnectors.name, type: externalConnectors.type });
+    const connector = await db.transaction(async (tx) => {
+      const scope = and(
+        eq(externalConnectors.id, parsed.data.id),
+        eq(externalConnectors.organizationId, organizationId),
+        eq(externalConnectors.projectId, project.id),
+      );
+      const [found] = await tx.select({ id: externalConnectors.id }).from(externalConnectors).where(scope).for("update");
+      if (!found) return undefined;
+      // The delete nulls these jobs' connector id, which the agent lease guards cannot match, so stop them first.
+      await tx
+        .update(privateAgentJobs)
+        .set({ status: "failed", completedAt: new Date(), errorCode: "connector_deleted" })
+        .where(
+          and(
+            eq(privateAgentJobs.connectorId, found.id),
+            inArray(privateAgentJobs.status, ["queued", "leased", "running"]),
+          ),
+        );
+      const [deleted] = await tx
+        .delete(externalConnectors)
+        .where(scope)
+        .returning({ id: externalConnectors.id, name: externalConnectors.name, type: externalConnectors.type });
+      return deleted;
+    });
 
     if (!connector) {
       return { success: false, error: "Connector not found or access denied" };
