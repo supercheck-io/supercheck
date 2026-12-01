@@ -9,7 +9,6 @@ import { formatDistanceToNow } from "date-fns";
 import {
   ClockIcon,
   ChevronLeft,
-  ChevronRight,
   CalendarClock,
   Copy,
   Trash2,
@@ -18,7 +17,6 @@ import {
   FolderOpen,
   MapPin,
   ShieldOff,
-  Terminal,
   X,
 } from "lucide-react";
 import { canCancelRuns, canManageRuns } from "@/lib/rbac/client-permissions";
@@ -53,11 +51,6 @@ import { useLocationMetadata } from "@/hooks/use-locations";
 import { AgentResultsButton, type AgentRunSummary } from "./agent-results-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { formatBillingBlockedMessage, isBillingBlockedStatus } from "@/lib/billing-errors";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 
 
 // Type based on the actual API response from /api/runs/[runId]
@@ -114,7 +107,6 @@ export function RunDetails({
   const [currentErrorDetails, setCurrentErrorDetails] = useState<string | null>(
     run.errorDetails ?? null
   );
-  const [logsOpen, setLogsOpen] = useState(false);
   // A run that ends while open shows an end time at once; the refreshed run prop then supplies the stored one.
   const [completedAt, setCompletedAt] = useState<string | null>(
     run.completedAt ?? null
@@ -735,33 +727,6 @@ export function RunDetails({
           </div>
         )}
       </div>
-
-      {/* The notification view is a fixed-height report page, so run logs stay on the run page. */}
-      {!isNotificationView && run.logs ? (
-        <Collapsible
-          open={logsOpen}
-          onOpenChange={setLogsOpen}
-          className="mt-4 shrink-0 rounded-lg border bg-card"
-        >
-          <CollapsibleTrigger asChild>
-            <Button
-              variant="ghost"
-              className="flex h-10 w-full items-center justify-start gap-2 rounded-b-none px-4 text-sm font-medium hover:bg-muted/50"
-            >
-              <ChevronRight
-                className={`h-4 w-4 transition-transform ${logsOpen ? "rotate-90" : ""}`}
-              />
-              <Terminal className="h-4 w-4" />
-              Logs
-            </Button>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <pre className="max-h-[30vh] overflow-auto whitespace-pre-wrap break-words border-t bg-muted/30 p-4 font-mono text-xs">
-              {run.logs}
-            </pre>
-          </CollapsibleContent>
-        </Collapsible>
-      ) : null}
 
       {/* Cancel confirmation dialog */}
       <AlertDialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
