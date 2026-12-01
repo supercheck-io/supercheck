@@ -1007,9 +1007,10 @@ export function MonitorForm({
       }
 
       // Add SSL checking configuration - handle boolean properly
-      const sslCheckEnabled = Boolean(
-        sanitizedData.websiteConfig_enableSslCheck
-      );
+      // Only an https:// target has a certificate; an http:// target never saves the check as on.
+      const sslCheckEnabled =
+        Boolean(sanitizedData.websiteConfig_enableSslCheck) &&
+        isHttpsTarget(sanitizedData.target);
       config.enableSslCheck = sslCheckEnabled;
 
       if (sslCheckEnabled) {

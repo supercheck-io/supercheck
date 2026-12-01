@@ -46,4 +46,19 @@ describe("website monitor SSL check while creating", () => {
       config: { enableSslCheck: true, sslDaysUntilExpirationWarning: 7 },
     });
   });
+
+  it("never saves the SSL check as on for an http:// target", async () => {
+    const onSave = jest.fn();
+    render(<MonitorForm hideAlerts monitorType="website" onSave={onSave} />);
+
+    fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "My site" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+    fireEvent.click(screen.getByRole("switch"));
+    // The switch stays on so it can be turned off, but the target is no longer https.
+    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "http://example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /next/i }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0][0].apiData.config.enableSslCheck).toBe(false);
+  });
 });
