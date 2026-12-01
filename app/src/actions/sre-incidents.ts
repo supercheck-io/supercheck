@@ -186,7 +186,7 @@ export type UpdateSreIncidentResult =
       };
       message: string;
     }
-  | { success: false; error: string; fieldErrors?: Record<string, string[]> };
+  | { success: false; error: string; fieldErrors?: Record<string, string[]>; stale?: true };
 
 export type SreIncidentListItem = {
   id: string;
@@ -1331,7 +1331,7 @@ export async function updateSreIncident(
         expected.severity !== current.severity ||
         expected.primaryServiceId !== current.primaryServiceId)
     ) {
-      return { success: false, error: "This incident was changed by someone else. Refresh and try again." };
+      return { success: false, error: "This incident was changed by someone else. Refresh and try again.", stale: true };
     }
 
     // Omitted when the caller did not change it, so an edit never overwrites a concurrent status change.
@@ -1490,7 +1490,7 @@ export async function updateSreIncident(
     });
 
     if (!incident) {
-      return { success: false, error: "This incident was changed by someone else. Refresh and try again." };
+      return { success: false, error: "This incident was changed by someone else. Refresh and try again.", stale: true };
     }
 
     await logAuditEvent({

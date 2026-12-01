@@ -54,6 +54,15 @@ describe("EditSreIncidentDialog", () => {
     expect(updateSreIncident.mock.calls[0]![0].expected).toEqual({ title: "Checkout down", severity: "sev2", primaryServiceId: null });
   });
 
+  it("closes after a stale-edit refusal so reopening loads the latest values", async () => {
+    updateSreIncident.mockResolvedValue({ success: false, error: "changed", stale: true });
+    const onOpenChange = jest.fn();
+    render(<EditSreIncidentDialog incident={incident("investigating")} services={[]} canUpdate open onOpenChange={onOpenChange} />);
+    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(jest.requireMock("sonner").toast.error).toHaveBeenCalledWith(expect.stringMatching(/Reopen Edit/));
+  });
+
   it("shows an acknowledged incident as Acknowledged and saves other fields without a status", async () => {
     const acked = { ...(incident("triggered") as object), acknowledgedAt: "2026-01-01T00:00:00Z" } as never;
     render(<EditSreIncidentDialog incident={acked} services={[]} canUpdate open onOpenChange={jest.fn()} />);

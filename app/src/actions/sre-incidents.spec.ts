@@ -127,7 +127,7 @@ describe("getSreIncidentDetails investigation summary", () => {
     await expect(updateSreIncident({
       id: incidentId, title: "Saved by tab B", severity: "sev2", primaryServiceId: null,
       expected: { title: "Original", severity: "sev2", primaryServiceId: null },
-    })).resolves.toEqual({ success: false, error: "This incident was changed by someone else. Refresh and try again." });
+    })).resolves.toEqual({ success: false, error: "This incident was changed by someone else. Refresh and try again.", stale: true });
     expect(db.transaction).not.toHaveBeenCalled();
   });
 
@@ -141,7 +141,7 @@ describe("getSreIncidentDetails investigation summary", () => {
     }));
     await expect(updateSreIncident({
       id: incidentId, title: "Updated title", severity: "sev2", status: "identified", primaryServiceId: null,
-    })).resolves.toEqual({ success: false, error: "This incident was changed by someone else. Refresh and try again." });
+    })).resolves.toEqual({ success: false, error: "This incident was changed by someone else. Refresh and try again.", stale: true });
     expect(insert).not.toHaveBeenCalled();
     expect(jest.requireMock("@/lib/audit-logger").logAuditEvent).not.toHaveBeenCalled();
   });

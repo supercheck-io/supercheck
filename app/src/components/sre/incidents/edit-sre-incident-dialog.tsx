@@ -146,6 +146,13 @@ export function EditSreIncidentDialog({
         expected: loaded,
       });
 
+      if (!result.success && result.stale) {
+        // Reopening reseeds the form from the latest incident; keeping it open would refuse every save.
+        toast.error("This incident was changed by someone else. Reopen Edit to see their changes.");
+        closeDialog();
+        await queryClient.refetchQueries({ queryKey: getSreIncidentDetailQueryKey(projectId, incident.id), exact: true });
+        return;
+      }
       if (!result.success) {
         setFieldErrors(result.fieldErrors);
         toast.error(result.fieldErrors?.title?.[0] ?? result.error);
