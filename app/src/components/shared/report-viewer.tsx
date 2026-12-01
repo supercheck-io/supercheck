@@ -142,6 +142,8 @@ export function ReportViewer({
     url: string;
     state: "generating" | "ready";
   } | null>(null);
+  // Set when the report was still generating at the wait limit: only then does Reload re-check in place.
+  const [generationTimedOut, setGenerationTimedOut] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const fullscreenIframeRef = useRef<HTMLIFrameElement>(null);
   const prevReportUrl = useRef<string | null>(null);
@@ -212,6 +214,7 @@ export function ReportViewer({
         // Use URL as-is from the caller; the server sets Cache-Control (private, no-store).
         setCurrentReportUrl(reportUrl);
         setIsReportLoading(true);
+        setGenerationTimedOut(false);
         setIframeError(false);
         setReportError(null);
         setTimeoutInfo(null);
@@ -293,6 +296,7 @@ export function ReportViewer({
 
       if (Date.now() >= deadline) {
         setReportAvailability(null);
+        setGenerationTimedOut(true);
         setIsReportLoading(false);
         setIframeError(true);
         setReportError(
@@ -327,6 +331,7 @@ export function ReportViewer({
     reportAvailability.state === "ready";
 
   const reloadReport = useCallback(() => {
+    setGenerationTimedOut(false);
     setIsReportLoading(true);
     setReportAvailability(null);
     setIframeError(false);
@@ -601,7 +606,8 @@ export function ReportViewer({
           backToUrl={backToUrl}
           backToLabel={backToLabel}
           hideReloadButton={hideReloadButton}
-          onReload={reloadReport}
+          // Other errors reload the page, which also refetches the run.
+          onReload={generationTimedOut ? reloadReport : undefined}
         />
       </div>
     );
