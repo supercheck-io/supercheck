@@ -611,6 +611,17 @@ export function MonitorForm({
 
   // Track previous selected test ID to prevent unnecessary updates
   const prevSelectedTestIdRef = React.useRef<string | null>(null);
+  const formRef = React.useRef<HTMLFormElement>(null);
+  // A new object per failed submit, so the same message toasts again on a second click.
+  const [invalidSubmit, setInvalidSubmit] = useState<{ message: string } | null>(null);
+  useEffect(() => {
+    if (!invalidSubmit) return;
+    // Runs after the error render: toast only when no inline message is showing, so text is never doubled.
+    if (!formRef.current?.querySelector('[id$="-form-item-message"]')) {
+      toast.error("Validation Error", { description: invalidSubmit.message });
+    }
+    setInvalidSubmit(null);
+  }, [invalidSubmit]);
 
   // Get current monitor type from URL params if not provided as prop
   // AI Endpoint is a UI type stored as an HTTP monitor with config.aiEndpoint
@@ -1423,12 +1434,13 @@ export function MonitorForm({
           <Form {...form}>
             <form
               onSubmit={form.handleSubmit(onSubmit, (errors) =>
-                toast.error("Validation Error", {
-                  description:
+                setInvalidSubmit({
+                  message:
                     firstErrorMessage(errors) ??
                     "Please fix the highlighted fields",
                 })
               )}
+              ref={formRef}
               className="space-y-4"
             >
               {/* Monitor Name and Check Interval - aligned on same line */}

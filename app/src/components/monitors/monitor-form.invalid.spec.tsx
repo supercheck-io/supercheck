@@ -35,4 +35,12 @@ describe("monitor form invalid submit", () => {
       )
     );
   });
+
+  it("does not repeat an error that is already shown under its field", async () => {
+    render(<MonitorForm hideAlerts monitorType="http_request" />);
+    fireEvent.click(screen.getByRole("button", { name: /Next/ }));
+
+    expect(await screen.findByText(/Title must be at least 3 characters/)).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
 });
