@@ -178,6 +178,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Editing an incident from an old copy.** A save from a page loaded before someone else's change is refused with **This incident was changed by someone else. Refresh and try again.**, instead of overwriting the newer title, severity or service.
 - **Synthetic monitor reports.** Every synthetic check links its report, including passing checks. Before, only failed checks had the report button.
 - **Project names.** A project name may use letters of any language, such as **Café**, and an emoji or a symbol such as `<` is refused with a message naming the allowed characters. The API applies the same rule. Before, the dialog refused non-English letters and the API accepted any character.
+- **Connecting an app or the CLI.** The MCP consent screen and the CLI device approval preselect the project you are working in. Before, they preselected the Default Project, so approving without checking connected the wrong project.
 - **Timestamps.** Lists, tooltips and incident timelines show one format with the time zone, such as **Nov 28, 2026, 6:00 PM UTC**. Before, some showed a date and time without the zone or in another style.
 
 ## [1.6.0] - 2026-11-05
