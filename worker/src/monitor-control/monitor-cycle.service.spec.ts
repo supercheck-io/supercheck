@@ -185,4 +185,40 @@ describe('MonitorCycleService.notifyCycle runs the MCP and AI warning evaluation
     expect(await service.notifyCycle('cycle-1')).toBe(false);
     expect(evaluate).not.toHaveBeenCalled();
   });
+
+  it('names a one-location outage without a 1/1 ratio, and keeps N/M for more', () => {
+    const { service } = build([]);
+    const reason = (
+      status: 'down' | 'up',
+      missing: string[],
+      expected: string[],
+      upCount: number,
+    ) =>
+      (
+        service as unknown as {
+          buildReason(
+            decision: {
+              status: 'down' | 'up';
+              missing: string[];
+              closedBy: 'deadline' | 'arrival';
+            },
+            expected: string[],
+            upCount: number,
+          ): string;
+        }
+      ).buildReason(
+        { status, missing, closedBy: 'deadline' },
+        expected,
+        upCount,
+      );
+
+    expect(reason('down', [], ['eu'], 0)).toBe('Monitor is down in 1 location');
+    expect(reason('up', [], ['eu'], 1)).toBe('Monitor has recovered');
+    expect(reason('down', ['us'], ['eu', 'us'], 1)).toBe(
+      'Monitor is down in 1/2 locations (no results from us)',
+    );
+    expect(reason('up', [], ['eu', 'us'], 1)).toBe(
+      'Monitor has recovered (1/2 locations up)',
+    );
+  });
 });
