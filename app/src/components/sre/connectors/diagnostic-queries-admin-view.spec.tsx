@@ -186,7 +186,8 @@ describe("DiagnosticQueriesAdminView", () => {
     ).toBeInTheDocument();
   });
 
-  it("does not offer disabled connectors for new recipes", () => {    render(
+  it("does not offer disabled connectors for new recipes", () => {
+    render(
       <DiagnosticQueriesAdminView
         loadError={null}
         setupOptions={{
