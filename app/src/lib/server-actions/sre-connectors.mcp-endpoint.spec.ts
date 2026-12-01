@@ -180,3 +180,16 @@ it("rejects the rotation when the connector changed after the snapshot, before r
   expect(mockInserted).toHaveLength(0);
   expect(mockConnectorUpdates).toHaveLength(0);
 });
+
+it("refuses a non-MCP connector endpoint with a non-http scheme or a query string, and stores nothing", async () => {
+  const prometheus = { ...base, type: "prometheus" as const, privateAgentId: undefined };
+  expect(await createSreConnector({ ...prometheus, endpointUrl: "ftp://example.com" })).toMatchObject({
+    success: false,
+    error: "Connector endpoint must use http or https",
+  });
+  expect(await createSreConnector({ ...prometheus, endpointUrl: "https://example.com/api?token=secret123" })).toMatchObject({
+    success: false,
+    error: "The endpoint URL must not include a query string or fragment",
+  });
+  expect(mockInserted).toHaveLength(0);
+});

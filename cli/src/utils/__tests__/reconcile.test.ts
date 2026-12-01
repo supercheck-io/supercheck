@@ -27,7 +27,7 @@ function remote(overrides: Partial<RemoteResource> = {}): RemoteResource {
     id: 'id-1',
     type: 'test',
     name: 'Login flow',
-    raw: { name: 'Login flow', url: 'https://example.com' },
+    raw: { name: 'Login flow', url: 'https://example.com', script: 'test("ok")\n' },
     ...overrides,
   }
 }

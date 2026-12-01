@@ -128,7 +128,7 @@ export function reconcile(
   const kept = new Map<RemoteResource, string>()
   for (const r of candidates) {
     const unsupported = unsupportedField(r.type, r.raw)
-    if (unsupported) kept.set(r, `${unsupported.field} "${unsupported.value}" is not supported by this CLI version, so it cannot be in the config. Upgrade @supercheck/cli to manage it.`)
+    if (unsupported) kept.set(r, unsupported.reason ?? `${unsupported.field} "${unsupported.value}" is not supported by this CLI version, so it cannot be in the config. Upgrade @supercheck/cli to manage it.`)
   }
   // A kept resource may still use others (a job its tests); the server refuses to delete those mid-deploy, so keep them too.
   // Only a value that is exactly the id counts as a link, so an id quoted inside a URL or description does not.

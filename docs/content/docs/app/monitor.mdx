@@ -138,7 +138,7 @@ Web page availability with built-in SSL tracking.
 | **SSL** | Certificate is valid; expiration date |
 | **Keyword** | Optional text on the page |
 
-The **SSL Check** toggle appears only for `https://` targets. A monitor that already has it on keeps showing it, so you can turn it off. With it on:
+The **SSL Check** toggle needs an `https://` target. A new website monitor shows it while you fill in the form, and lets you turn it on once the target is `https://`. A monitor that already has it on keeps showing it, so you can turn it off. With it on:
 
 | Situation | What happens |
 |---|---|
@@ -375,7 +375,7 @@ Schedule a maintenance window before planned work so nobody is paged for expecte
 | Setting | Detail |
 |---|---|
 | **Covers** | Chosen monitors, chosen services (every monitor mapped to them, including ones mapped later), or every monitor in the project |
-| **When** | A local start date and time, a duration (5 minutes to 7 days) and an IANA time zone. A recurring window leaves at least 2 hours between one occurrence's end and the next start. Recurring windows repeat daily, weekly on chosen days, or monthly on a day from 1 to 28 or the last day, until an optional end date. Start times follow the wall clock across daylight-saving changes |
+| **When** | A local start date and time, a duration (5 minutes to 7 days) and an IANA time zone. A one-off start must be in the future. A recurring window leaves at least 2 hours between one occurrence's end and the next start. Recurring windows repeat daily, weekly on chosen days, or monthly on a day from 1 to 28 or the last day, until an optional end date. Start times follow the wall clock across daylight-saving changes |
 | **Status page** | A one-off window can also be shown as scheduled maintenance on status pages, with optional notices to subscribers at creation, start and end. Every monitor on the chosen components is muted too |
 
 During a window:
