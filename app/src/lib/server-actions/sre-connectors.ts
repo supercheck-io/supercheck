@@ -46,7 +46,7 @@ import {
   type ConnectorDefinition,
   type SreConnectorType,
 } from "@/lib/sre/connectors";
-import { getPrivateAgentHealth } from "@/lib/private-agents/agent-registry";
+import { effectivePrivateAgentStatus, getPrivateAgentHealth } from "@/lib/private-agents/agent-registry";
 import { routeSreConnectorQuery } from "@/lib/private-agents/job-router";
 import {
   checkSreConnectorSearchRateLimit,
@@ -879,7 +879,16 @@ export async function getSreConnectorSetupOptions(
         .orderBy(desc(privateAgents.lastHeartbeatAt)),
     ]);
 
-    return { success: true, options: { services, privateAgents: agents } };
+    return {
+      success: true,
+      options: {
+        services,
+        privateAgents: agents.map((agent) => ({
+          ...agent,
+          status: effectivePrivateAgentStatus(agent),
+        })),
+      },
+    };
   } catch (error) {
     console.error("Error fetching SRE connector setup options:", error);
     return {
