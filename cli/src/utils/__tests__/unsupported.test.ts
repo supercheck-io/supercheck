@@ -91,11 +91,36 @@ describe('reconcile with --delete', () => {
   })
 })
 
+describe('a test with no script', () => {
+  // `pull` skips a test with no script content, and its normalized remote script is '' or absent.
+  const tests = [
+    { id: id(91), title: 'Empty script', type: 'browser', script: '' },
+    { id: id(92), title: 'No script', type: 'browser' },
+    { id: id(93), title: 'Blank script', type: 'browser', script: Buffer.from('  \n').toString('base64') },
+    { id: id(94), title: 'Real script', type: 'browser', script: Buffer.from('test("ok")\n').toString('base64') },
+  ]
+  const testClient = {
+    get: async (path: string) => ({ data: path === '/api/tests?includeScript=true' ? tests : [] }),
+  } as unknown as Parameters<typeof fetchRemoteResources>[0]
+
+  it('is kept, and one with a script is still deleted', async () => {
+    const fetched = await fetchRemoteResources(testClient)
+    expect(fetched.map((r) => `${r.name}:${unsupportedField(r.type, r.raw)?.field ?? 'ok'}`)).toEqual([
+      'Empty script:script',
+      'No script:script',
+      'Blank script:script',
+      'Real script:ok',
+    ])
+    const deleted = reconcile([], fetched, { deleteMissing: true }).filter((c) => c.action === 'delete').map((c) => c.id)
+    expect(deleted).toEqual([id(94)])
+  })
+})
+
 describe('reconcile keeps what a kept resource uses', () => {
   it('does not delete the tests of a job it keeps', () => {
     const job = { id: id(51), type: 'job' as const, name: 'Kept job', raw: { name: 'Kept job', jobType: 'cypress', tests: [id(61)] } }
-    const used = { id: id(61), type: 'test' as const, name: 'Used test', raw: { title: 'Used test' } }
-    const unused = { id: id(62), type: 'test' as const, name: 'Unused test', raw: { title: 'Unused test' } }
+    const used = { id: id(61), type: 'test' as const, name: 'Used test', raw: { title: 'Used test', script: 'test("ok")\n' } }
+    const unused = { id: id(62), type: 'test' as const, name: 'Unused test', raw: { title: 'Unused test', script: 'test("ok")\n' } }
     const deleted = reconcile([], [job, used, unused], { deleteMissing: true }).filter((c) => c.action === 'delete').map((c) => c.id)
     expect(deleted).toEqual([id(62)])
   })
@@ -110,7 +135,7 @@ describe('reconcile keeps what a kept resource uses', () => {
 
   it('still deletes a resource whose id only appears inside text of a kept one', () => {
     const requirement = { id: id(71), type: 'requirement' as const, name: 'Kept', raw: { title: 'Kept', priority: 'urgent', externalUrl: `https://tracker.example/${id(72)}`, tests: [] } }
-    const mentioned = { id: id(72), type: 'test' as const, name: 'Mentioned test', raw: { title: 'Mentioned test' } }
+    const mentioned = { id: id(72), type: 'test' as const, name: 'Mentioned test', raw: { title: 'Mentioned test', script: 'test("ok")\n' } }
     const deleted = reconcile([], [requirement, mentioned], { deleteMissing: true }).filter((c) => c.action === 'delete').map((c) => c.id)
     expect(deleted).toEqual([id(72)])
   })
