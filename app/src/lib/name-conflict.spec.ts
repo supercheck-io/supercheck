@@ -51,6 +51,13 @@ it("compares names without surrounding tabs or newlines, on both sides", async (
   mockLimit.mockResolvedValueOnce([]);
   await duplicateNameError("job", "p1", "\tNightly\n");
   const query = new PgDialect().sqlToQuery((mockWhere.mock.calls as unknown as [SQL][])[0][0]);
-  expect(query.sql).toMatch(/btrim\("jobs"\."name", E' \\t\\r\\n'\)/);
+  expect(query.sql).toMatch(/lower\(normalize\(btrim\("jobs"\."name", E' \\t\\r\\n'\), NFC\)\)/);
   expect(query.params).toContain("nightly");
+});
+
+it("treats a composed and a decomposed accent as the same name", async () => {
+  expect(await duplicateNameError("job", "p1", "Café", { id: "j1", name: "Café" })).toBeNull();
+  mockLimit.mockResolvedValueOnce([]);
+  await duplicateNameError("job", "p1", "Café");
+  expect(new PgDialect().sqlToQuery((mockWhere.mock.calls as unknown as [SQL][])[0][0]).params).toContain("café");
 });

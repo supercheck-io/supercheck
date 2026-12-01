@@ -16,7 +16,8 @@ export async function duplicateNameError(
   name: string,
   existing?: { id: string; name: string },
 ): Promise<string | null> {
-  const normalize = (value: string) => value.trim().toLowerCase();
+  // NFC so "Café" typed as é or as e + U+0301 is one name.
+  const normalize = (value: string) => value.trim().normalize("NFC").toLowerCase();
   if (existing && normalize(existing.name) === normalize(name)) return null;
   const table = kind === "test" ? tests : jobs;
   const column = kind === "test" ? tests.title : jobs.name;
@@ -27,7 +28,7 @@ export async function duplicateNameError(
       and(
         eq(table.projectId, projectId),
         // Same normalization as `normalize`: tabs and newlines count as surrounding space too.
-        sql`lower(btrim(${column}, E' \\t\\r\\n')) = ${normalize(name)}`,
+        sql`lower(normalize(btrim(${column}, E' \\t\\r\\n'), NFC)) = ${normalize(name)}`,
         existing ? ne(table.id, existing.id) : undefined,
         // A job being deleted keeps its row until the purge, but its name is free again.
         kind === "job" ? liveJob() : undefined,
