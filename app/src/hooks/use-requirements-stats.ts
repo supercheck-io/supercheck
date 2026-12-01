@@ -29,7 +29,7 @@ export function getRequirementsStatsQueryKey(projectId: string | null) {
  */
 export function useRequirementsStats() {
   const isRestoring = useIsRestoring();
-  const { currentProject } = useProjectContext();
+  const { currentProject, loading: projectLoading } = useProjectContext();
   const projectId = currentProject?.id ?? null;
 
   const query = useQuery({
@@ -44,7 +44,9 @@ export function useRequirementsStats() {
     meta: { persist: false },
   });
 
-  const isInitialLoading = query.isPending && query.isFetching && !isRestoring;
+  // Waiting for the active project is loading too, not "No requirements".
+  const isInitialLoading =
+    query.isPending && (query.isFetching || (!projectId && projectLoading)) && !isRestoring;
 
   return {
     ...query,
