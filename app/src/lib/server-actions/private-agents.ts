@@ -1,11 +1,11 @@
 import "server-only";
 
 import crypto from "node:crypto";
-import { and, desc, eq, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { privateAgentCredentials, privateAgentJobs, privateAgents } from "@/db/schema";
+import { externalConnectors, privateAgentCredentials, privateAgentJobs, privateAgents } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { getPrivateAgentHealth } from "@/lib/private-agents/agent-registry";
 import { buildPrivateAgentRegistrationMetadata } from "@/lib/private-agents/registration-token";
@@ -385,5 +385,75 @@ export async function disablePrivateAgent(input: z.infer<typeof privateAgentIdSc
   } catch (error) {
     console.error("Error disabling Private Agent:", error);
     return { success: false, error: "Failed to disable Private Agent" };
+  }
+}
+
+export type PrivateAgentDeleteResult = { success: true; message: string } | { success: false; error: string };
+
+/** Removes the agent with its credentials, heartbeats and job history. Refused while a connector still routes through it. */
+export async function deletePrivateAgent(input: z.infer<typeof privateAgentIdSchema>): Promise<PrivateAgentDeleteResult> {
+  try {
+    const parsed = privateAgentIdSchema.safeParse(input);
+    if (!parsed.success) {
+      return { success: false, error: "Invalid Private Agent ID" };
+    }
+
+    const context = await requireConnectorConfigurationPermission();
+    if (!context.allowed) {
+      return await permissionDeniedResult(context.organizationId, "Insufficient permissions to delete Private Agents");
+    }
+
+    const result = await db.transaction(async (tx) => {
+      const [agent] = await tx
+        .select({ id: privateAgents.id, name: privateAgents.name })
+        .from(privateAgents)
+        .where(
+          and(
+            eq(privateAgents.id, parsed.data.id),
+            eq(privateAgents.organizationId, context.organizationId),
+            canManageOrgWide(context)
+              ? or(eq(privateAgents.projectId, context.project.id), isNull(privateAgents.projectId))
+              : eq(privateAgents.projectId, context.project.id)
+          )
+        )
+        .for("update");
+      if (!agent) return { kind: "missing" as const };
+
+      // Connectors in any project of the org may route through an org-wide agent.
+      const [{ value: connectorCount }] = await tx
+        .select({ value: count() })
+        .from(externalConnectors)
+        .where(and(eq(externalConnectors.privateAgentId, agent.id), eq(externalConnectors.organizationId, context.organizationId)));
+      if (connectorCount > 0) return { kind: "in_use" as const, connectorCount };
+
+      await tx.delete(privateAgentJobs).where(eq(privateAgentJobs.privateAgentId, agent.id));
+      await tx.delete(privateAgents).where(eq(privateAgents.id, agent.id));
+      return { kind: "deleted" as const, agent };
+    });
+
+    if (result.kind === "missing") {
+      return { success: false, error: "Private Agent not found or access denied" };
+    }
+    if (result.kind === "in_use") {
+      const noun = result.connectorCount === 1 ? "1 connector uses" : `${result.connectorCount} connectors use`;
+      return { success: false, error: `${noun} this Private Agent. Delete them or move them to another agent first.` };
+    }
+
+    await logAuditEvent({
+      userId: context.userId,
+      organizationId: context.organizationId,
+      action: "private_agent_deleted",
+      resource: "private_agent",
+      resourceId: result.agent.id,
+      metadata: { projectId: context.project.id, agentName: result.agent.name },
+      success: true,
+    });
+
+    revalidatePath("/org-admin");
+    revalidatePath("/org-admin/private-agents");
+    return { success: true, message: "Private Agent deleted" };
+  } catch (error) {
+    console.error("Error deleting Private Agent:", error);
+    return { success: false, error: "Failed to delete Private Agent" };
   }
 }
