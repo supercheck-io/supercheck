@@ -261,7 +261,7 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    let claiming = false;
+    let pendingClaims = 0;
     const release = () => {
       if (held.current) void fetch(url, drop).catch(() => undefined);
       held.current = false;
@@ -269,11 +269,11 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
     // An unmount releases an in-flight claim when it answers (below); a page that goes away never sees the answer,
     // so release it now, or the reloaded page reads it as another tab.
     const onPageHide = () => {
-      if (claiming && !held.current) void fetch(url, drop).catch(() => undefined);
+      if (pendingClaims > 0 && !held.current) void fetch(url, drop).catch(() => undefined);
       release();
     };
     const take = async (first = false) => {
-      claiming = true;
+      pendingClaims += 1;
       try {
         const res = await fetch(url, post(false, first));
         if (cancelled) {
@@ -292,7 +292,7 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
       } catch {
         // A missed heartbeat is retried on the next tick; the lock expires only after 15 minutes.
       } finally {
-        claiming = false;
+        pendingClaims -= 1;
       }
     };
     void take(true);
