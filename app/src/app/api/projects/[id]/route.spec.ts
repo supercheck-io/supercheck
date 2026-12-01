@@ -41,8 +41,8 @@ const put = (body: unknown) =>
     }),
     { params: Promise.resolve({ id: ID }) },
   );
-const project = (status = "active") => ({
-  from: () => ({ where: () => ({ limit: async () => [{ organizationId: "org-1", status }] }) }),
+const project = (status = "active", name = "Checkout") => ({
+  from: () => ({ where: () => ({ limit: async () => [{ organizationId: "org-1", status, name }] }) }),
 });
 
 beforeEach(() => {
@@ -75,6 +75,24 @@ describe("PUT /api/projects/[id]", () => {
     expect((await put({ name: 5 })).status).toBe(400);
     expect((await put({})).status).toBe(400);
     expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a rename the create dialog would refuse, and says why", async () => {
+    for (const name of ["Shop 😀", "a<b"]) {
+      const response = await put({ name });
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toMatch(/letters, numbers, spaces, hyphens and underscores/);
+    }
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it("accepts letters of any language in a rename", async () => {
+    expect((await put({ name: "Café Zürich" })).status).toBe(200);
+  });
+
+  it("lets a project keep a name saved before the rule", async () => {
+    (db.select as jest.Mock).mockReturnValue(project("active", "Legacy <name>"));
+    expect((await put({ name: "Legacy <name>", description: "d" })).status).toBe(200);
   });
 
   it("refuses to modify a deleted project", async () => {

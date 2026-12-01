@@ -692,18 +692,9 @@ function OrgAdminDashboardContent() {
       description: newProject.description.trim(),
     };
 
-    // Validate form data
-    try {
-      createProjectSchema.parse(projectData);
-    } catch (error) {
-      if (error instanceof Error) {
-        const zodError = error as z.ZodError;
-        if (zodError.issues && zodError.issues.length > 0) {
-          toast.error(zodError.issues[0].message);
-          return;
-        }
-      }
-      toast.error("Please fix the form errors");
+    const validation = createProjectSchema.safeParse(projectData);
+    if (!validation.success) {
+      toast.error(validation.error.issues[0]?.message ?? "Please fix the form errors");
       return;
     }
 
@@ -789,18 +780,13 @@ function OrgAdminDashboardContent() {
       description: newProject.description.trim(),
     };
 
-    // Validate form data
-    try {
-      createProjectSchema.parse(projectData);
-    } catch (error) {
-      if (error instanceof Error) {
-        const zodError = error as z.ZodError;
-        if (zodError.issues && zodError.issues.length > 0) {
-          toast.error(zodError.issues[0].message);
-          return;
-        }
-      }
-      toast.error("Please fix the form errors");
+    // A project keeps a name saved before the current rule; only a rename is checked.
+    const validation = createProjectSchema.safeParse({
+      ...projectData,
+      name: projectData.name === editingProject.name ? "Unchanged" : projectData.name,
+    });
+    if (!validation.success) {
+      toast.error(validation.error.issues[0]?.message ?? "Please fix the form errors");
       return;
     }
 
