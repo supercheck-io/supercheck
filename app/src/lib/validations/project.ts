@@ -4,8 +4,9 @@ export const PROJECT_NAME_MAX_LENGTH = 20
 
 // Letters and digits of any script (so "Café" and "東京" work), plus space, hyphen and underscore.
 // Emoji, "<" and other symbols are refused, on the client and by the API alike. Invisible letters and
-// marks (Hangul filler, variation selectors) are refused too, so a name cannot look blank or like another.
-const PROJECT_NAME_CHARACTERS = /^(?=.*[\p{L}\p{N}])(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{M}\p{N} _-]+$/u
+// marks (Hangul filler, variation selectors) and enclosing marks (the keycap U+20E3) are refused too,
+// so a name cannot look blank or like another, or carry an emoji.
+const PROJECT_NAME_CHARACTERS = /^(?=.*[\p{L}\p{N}])(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{Mn}\p{Mc}\p{N} _-]+$/u
 
 export const projectNameSchema = z
   .string()

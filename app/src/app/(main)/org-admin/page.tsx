@@ -783,7 +783,7 @@ function OrgAdminDashboardContent() {
     // A project keeps a name saved before the current rule; only a rename is checked.
     const validation = createProjectSchema.safeParse({
       ...projectData,
-      name: projectData.name === editingProject.name ? "Unchanged" : projectData.name,
+      name: projectData.name === editingProject.name.trim() ? "Unchanged" : projectData.name,
     });
     if (!validation.success) {
       toast.error(validation.error.issues[0]?.message ?? "Please fix the form errors");

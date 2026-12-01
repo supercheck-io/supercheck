@@ -90,6 +90,11 @@ describe("PUT /api/projects/[id]", () => {
     expect((await put({ name: "Café Zürich" })).status).toBe(200);
   });
 
+  it("treats a resent legacy name as unchanged even when it was stored with surrounding spaces", async () => {
+    (db.select as jest.Mock).mockReturnValue(project("active", " Legacy <name> "));
+    expect((await put({ name: "Legacy <name>", description: "d" })).status).toBe(200);
+  });
+
   it("lets a project keep a name saved before the rule", async () => {
     (db.select as jest.Mock).mockReturnValue(project("active", "Legacy <name>"));
     expect((await put({ name: "Legacy <name>", description: "d" })).status).toBe(200);

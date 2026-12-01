@@ -168,7 +168,7 @@ export async function PUT(
     }
     const { name, slug, description } = parsed.data;
     // A rename follows the create rule; keeping a legacy name stays allowed.
-    if (name !== undefined && name !== projectData[0].name) {
+    if (name !== undefined && name !== projectData[0].name.trim()) {
       const parsedName = projectNameSchema.safeParse(name);
       if (!parsedName.success) {
         return NextResponse.json({ error: parsedName.error.issues[0].message }, { status: 400 });
