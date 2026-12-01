@@ -65,6 +65,7 @@ Query names must be unique per connector among active queries.
 <Accordions>
 <Accordion title="Parameter rules and connector settings" id="saved-query-rules">
 
+- A template must use at least one parameter, such as `$service`. A template with no parameter is refused.
 - A parameter that can be free text must sit inside quotes in the template, such as `{service="$service"}`.
 - Outside quotes, constrain it with an **enum**, an **allowlist** or a **pattern** that admits only plain tokens (letters, digits and similar; no spaces or query syntax). Over-broad patterns such as `.*` are rejected on save.
 - `allowParens` works only on Azure Monitor connectors, in `metrics:` templates.

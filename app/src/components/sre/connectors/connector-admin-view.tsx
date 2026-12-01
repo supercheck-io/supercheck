@@ -461,7 +461,14 @@ export function ConnectorAdminView({
     if (!disablingConnector) return;
 
     startDisableTransition(async () => {
-      const result = await disableSreConnector({ id: disablingConnector.id });
+      const result = await disableSreConnector({
+        id: disablingConnector.id,
+      }).catch(() => null);
+      if (!result) {
+        toast.error("Could not disable the connector. Try again.");
+        return;
+      }
+
       if (!result.success) {
         toast.error(result.error);
         return;
@@ -478,7 +485,14 @@ export function ConnectorAdminView({
 
   const validateConnector = (connector: SreConnectorListItem) => {
     startValidateTransition(async () => {
-      const result = await validateSreConnector({ id: connector.id });
+      const result = await validateSreConnector({ id: connector.id }).catch(
+        () => null,
+      );
+      if (!result) {
+        toast.error("Could not validate the connector. Try again.");
+        return;
+      }
+
       if (!result.success) {
         toast.error(result.error);
         return;

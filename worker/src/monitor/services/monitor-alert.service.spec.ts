@@ -891,7 +891,7 @@ describe('MonitorAlertService', () => {
       await expect(
         ctx.service.sendSslRenewedNotification(
           'monitor-1',
-          'SSL certificate renewed (valid until 2027-02-01)',
+          'SSL certificate renewed (valid until Mon, 01 Feb 2027 UTC)',
           { observedAt: new Date('2026-12-05T00:00:00Z') },
           { outageKey: 'warning-1', ordinal: 0 },
         ),
@@ -905,7 +905,7 @@ describe('MonitorAlertService', () => {
           type: 'ssl_renewed',
           severity: 'success',
           title: 'SSL Certificate Renewed - Checkout API',
-          message: 'SSL certificate renewed (valid until 2027-02-01)',
+          message: 'SSL certificate renewed (valid until Mon, 01 Feb 2027 UTC)',
         }),
         expect.any(Function),
       );
@@ -943,7 +943,7 @@ describe('MonitorAlertService', () => {
       try {
         await ctx.service.sendSslRenewedNotification(
           'monitor-1',
-          'SSL certificate renewed (valid until 2027-02-01)',
+          'SSL certificate renewed (valid until Mon, 01 Feb 2027 UTC)',
           {},
           { outageKey: 'warning-1', ordinal: 0 },
         );
@@ -955,7 +955,7 @@ describe('MonitorAlertService', () => {
       ).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
-          message: 'SSL certificate renewed (valid until 2027-02-01)',
+          message: 'SSL certificate renewed (valid until Mon, 01 Feb 2027 UTC)',
         }),
         expect.any(Function),
       );

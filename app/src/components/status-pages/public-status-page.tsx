@@ -31,7 +31,7 @@ import {
   type UptimeDay,
 } from "@/lib/status-page-uptime";
 import { StatusPageBranding } from "./status-page-branding";
-import { formatMaintenanceWindow, statusPageTimeZone } from "@/lib/incident-schedule";
+import { formatMaintenanceWindow, pageDayKey, statusPageTimeZone } from "@/lib/incident-schedule";
 import { bannerColors, resolveBranding } from "@/lib/status-page-branding";
 import { IMPACT_BANNER_STATUS } from "@/lib/incident-impact";
 import { INCIDENT_PILL, incidentImpactTone, incidentStatusDot, INCIDENT_STATUS_PILL } from "./public-incident-tones";
@@ -184,6 +184,7 @@ export function PublicStatusPage({
     new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(renderedAt),
   );
 
+  // A bar's date is its page-zone calendar day carried at UTC midnight, so it is formatted in UTC.
   const uptimeDateFormatter = new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
 
   // Apply custom favicon for client-side navigation
@@ -363,6 +364,9 @@ export function PublicStatusPage({
       metrics: component.monitored ? (component.dailyMetrics ?? []) : undefined,
       // An open update already times the current status; otherwise it was set by hand.
       currentStatus: component.monitored || openStatuses.has(component.id) ? undefined : component.status,
+      // Manual bars use the page's zone, like the past-incidents headings. Monitored bars stay on UTC days:
+      // their stored check aggregates (and today's live counts) are UTC days.
+      timeZone: component.monitored ? null : statusPage.timezone,
     });
 
   const uptimeRows = new Map(visibleComponents.map((component) => [component.id, uptimeFor(component)]));
@@ -404,8 +408,11 @@ export function PublicStatusPage({
 
   const UptimeBar = ({
     data,
+    utcDays = false,
   }: {
     data: UptimeDay[];
+    /** Monitored bars are UTC days (stored check aggregates), unlike the page-zone incident history: say so. */
+    utcDays?: boolean;
   }) => {
     const [hoveredDay, setHoveredDay] = useState<number | null>(null);
 
@@ -415,6 +422,7 @@ export function PublicStatusPage({
           {data.map((day, index) => (
             <div
               key={index}
+              data-date={day.date.toISOString().slice(0, 10)}
               className="h-6 sm:h-8 md:h-10 flex-1 relative cursor-pointer transition-all duration-200 hover:opacity-80 rounded-[1px]"
               style={{
                 backgroundColor: levelColor[day.level],
@@ -446,6 +454,7 @@ export function PublicStatusPage({
               suppressHydrationWarning
             >
               {uptimeDateFormatter.format(data[hoveredDay].date)}
+              {utcDays && statusPageTimeZone(statusPage.timezone) !== "UTC" ? " (UTC)" : ""}
             </div>
 
             <DayDetails day={data[hoveredDay]} />
@@ -684,7 +693,7 @@ export function PublicStatusPage({
 
                     {/* 90-day uptime bar */}
                     <div className="space-y-1.5 sm:space-y-2">
-                      <UptimeBar data={uptimeData} />
+                      <UptimeBar data={uptimeData} utcDays={Boolean(component.monitored)} />
                       <div className="flex items-center justify-between text-[10px] sm:text-xs sp-muted text-gray-500 dark:text-gray-400">
                         <span>{t.daysAgo}</span>
                         {/* Time-based uptime moves between the server render and hydration. */}
@@ -730,19 +739,8 @@ export function PublicStatusPage({
           {(() => {
             // The incident times on this page (detail and maintenance windows) use the page's zone, so the date
             // headings must use it too: the viewer's clock would move a 21:16 UTC incident to the next day.
-            const dayPartsFormatter = new Intl.DateTimeFormat("en-US", {
-              year: "numeric",
-              month: "2-digit",
-              day: "2-digit",
-              timeZone: statusPageTimeZone(statusPage.timezone),
-            });
-            // yyyy-mm-dd in the page's zone; assembled from the parts so no locale's date order can change it.
-            const pageDayKey = (d: Date) => {
-              const parts = Object.fromEntries(dayPartsFormatter.formatToParts(d).map((p) => [p.type, p.value]));
-              return `${parts.year}-${parts.month}-${parts.day}`;
-            };
             // That day held as a UTC midnight, so stepping whole days never drifts across a DST change.
-            const today = new Date(`${pageDayKey(now)}T00:00:00Z`);
+            const today = new Date(`${pageDayKey(now, statusPage.timezone)}T00:00:00Z`);
             const dayAt = (i: number) => new Date(today.getTime() - i * 86_400_000);
             const dayKey = (d: Date) => d.toISOString().slice(0, 10);
             // Group incidents by date
@@ -750,7 +748,7 @@ export function PublicStatusPage({
             // Unresolved incidents are listed above, not here.
             incidents.filter((i) => i.status === "resolved").forEach((incident) => {
               if (incident.createdAt) {
-                const dateKey = pageDayKey(new Date(incident.createdAt));
+                const dateKey = pageDayKey(new Date(incident.createdAt), statusPage.timezone);
                 if (!incidentsByDate.has(dateKey)) {
                   incidentsByDate.set(dateKey, []);
                 }
@@ -760,7 +758,7 @@ export function PublicStatusPage({
 
             // Up to 90 days, but never earlier than the page itself: a new page has no empty history.
             const pageAgeDays = statusPage.createdAt
-              ? (today.getTime() - Date.parse(`${pageDayKey(new Date(statusPage.createdAt))}T00:00:00Z`)) / 86_400_000 + 1
+              ? (today.getTime() - Date.parse(`${pageDayKey(new Date(statusPage.createdAt), statusPage.timezone)}T00:00:00Z`)) / 86_400_000 + 1
               : 90;
             const allDays = [];
             for (let i = 0; i < Math.min(90, Math.max(1, pageAgeDays)); i++) {

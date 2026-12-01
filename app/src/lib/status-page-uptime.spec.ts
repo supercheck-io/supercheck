@@ -177,5 +177,33 @@ describe("buildUptimeDays", () => {
     const { days } = buildUptimeDays({ now, startedAt: "2026-11-01T00:00:00Z", incidents: [incident({ componentStatus: "major_outage", createdAt: "2026-11-21T10:00:00Z", resolvedAt: "2026-11-21T10:00:00Z", openIntervals: [] })] });
     expect(day(days, "2026-11-21").level).toBe("operational");
   });
+
+  it("a non-UTC page zone puts a 21:16 UTC incident on the day the page names", () => {
+    // 21:16 UTC on the 5th is 06:16 on the 6th in Asia/Tokyo, where the past-incidents list files it.
+    const incidents = [incident({ componentStatus: "major_outage", createdAt: "2026-11-05T21:16:00Z", resolvedAt: "2026-11-05T23:00:00Z" })];
+    const tokyo = buildUptimeDays({ now, startedAt: "2026-11-01T00:00:00Z", incidents, timeZone: "Asia/Tokyo" });
+    expect(day(tokyo.days, "2026-11-05").level).toBe("operational");
+    expect(day(tokyo.days, "2026-11-06").level).toBe("critical");
+    expect(day(tokyo.days, "2026-11-06").incidents.map((entry) => entry.id)).toEqual(["i1"]);
+    // The bars end on today's page day, and a day key stays a UTC midnight label.
+    expect(tokyo.days.at(-1)!.date.toISOString()).toBe("2026-11-22T00:00:00.000Z");
+    // The same incident is the 5th's under UTC.
+    const utc = buildUptimeDays({ now, startedAt: "2026-11-01T00:00:00Z", incidents });
+    expect(day(utc.days, "2026-11-05").level).toBe("critical");
+  });
+
+  it("monitored (as the page renders it, no zone): bars and incident markers stay on the stored UTC days", () => {
+    const { days } = buildUptimeDays({
+      now,
+      startedAt: null,
+      timeZone: null,
+      incidents: [incident({ createdAt: "2026-11-05T21:16:00Z", resolvedAt: "2026-11-05T23:00:00Z" })],
+      metrics: [{ date: "2026-11-05", totalChecks: 100, successfulChecks: 90 }],
+    });
+    // The outage and its aggregate share the UTC day, so the coloured bar carries its incident.
+    expect(day(days, "2026-11-05").uptime).toBe(90);
+    expect(day(days, "2026-11-05").incidents).toHaveLength(1);
+    expect(day(days, "2026-11-06").incidents).toHaveLength(0);
+  });
 });
 

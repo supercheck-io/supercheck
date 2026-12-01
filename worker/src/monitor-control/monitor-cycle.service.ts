@@ -592,8 +592,12 @@ export class MonitorCycleService {
         : ` (awaiting results from ${decision.missing.join(', ')})`
       : '';
     return decision.status === 'down'
-      ? `Monitor is down in ${total - upCount}/${total} locations${missing}`
-      : `Monitor has recovered (${upCount}/${total} locations up)`;
+      ? total === 1
+        ? `Monitor is down in 1 location${missing}`
+        : `Monitor is down in ${total - upCount}/${total} locations${missing}`
+      : total === 1
+        ? 'Monitor has recovered'
+        : `Monitor has recovered (${upCount}/${total} locations up)`;
   }
 
   /** Like the legacy path: every observed result counts, a missing response time as 0. */

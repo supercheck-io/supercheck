@@ -1,4 +1,4 @@
-import { formatMaintenanceWindow, statusPageTimeZone } from "./incident-schedule";
+import { formatMaintenanceWindow, pageDayKey, statusPageTimeZone } from "./incident-schedule";
 
 const start = "2030-01-05T02:00:00Z";
 const end = "2030-01-05T04:00:00Z";
@@ -12,4 +12,12 @@ it("falls back to UTC for an unset or unknown time zone", () => {
   expect(statusPageTimeZone(null)).toBe("UTC");
   expect(statusPageTimeZone("Not/AZone")).toBe("UTC");
   expect(statusPageTimeZone("Europe/Berlin")).toBe("Europe/Berlin");
+});
+
+it("names the page's calendar day for an instant, not the UTC day", () => {
+  const late = new Date("2026-11-05T21:16:00Z");
+  expect(pageDayKey(late, "Asia/Tokyo")).toBe("2026-11-06");
+  expect(pageDayKey(late, "America/Los_Angeles")).toBe("2026-11-05");
+  expect(pageDayKey(late)).toBe("2026-11-05");
+  expect(pageDayKey(late, "Not/AZone")).toBe("2026-11-05");
 });

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { PublicStatusPage } from "./public-status-page";
 import { getTranslations } from "@/lib/status-page-translations";
 
@@ -183,3 +183,34 @@ it("draws the bars from the server's read time, so a render after midnight UTC s
   expect(screen.getByText(/10 of 90 days with data/)).toBeInTheDocument();
 });
 
+it("puts an incident on the bar of the day the page's zone names", () => {
+  // 20:00 UTC on 22 Nov is already 23 Nov in Tokyo, so the last bar is the 23rd, not the 22nd.
+  const readAt = "2026-11-22T20:00:00Z";
+  const incident = { id: "r1", name: "API latency", status: "resolved" as const, impact: "major" as const, createdAt: new Date("2026-11-05T21:16:00Z"), resolvedAt: new Date("2026-11-05T23:00:00Z"), latestUpdate: null, affectedComponents: [{ id: "public", name: "Public API" }] };
+  const { container } = render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date("2026-11-01T00:00:00Z"), timezone: "Asia/Tokyo" }} components={[component]} incidents={[incident]} idOrSubdomain="page" readAt={readAt} />);
+  const bars = [...container.querySelectorAll("[data-date]")];
+  expect(bars.at(-1)).toHaveAttribute("data-date", "2026-11-23");
+  // 06:16 on the 6th in Tokyo: the bar the past-incidents list files it under.
+  fireEvent.mouseEnter(bars.find((bar) => bar.getAttribute("data-date") === "2026-11-06")!);
+  expect(screen.getByText("Nov 6, 2026")).toBeInTheDocument();
+  expect(screen.getByText("API latency")).toBeInTheDocument();
+});
+
+
+it("keeps a monitored component's bars on UTC days, so today's live checks are on the last bar", () => {
+  // 20:00 UTC on 22 Nov is the 23rd in Tokyo, but check aggregates are UTC days: the last monitored bar is the 22nd.
+  const readAt = "2026-11-22T20:00:00Z";
+  const monitored = { ...component, monitored: true, dailyMetrics: [{ date: "2026-11-22", totalChecks: 10, successfulChecks: 10 }] };
+  const { container } = render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date("2026-11-01T00:00:00Z"), timezone: "Asia/Tokyo" }} components={[monitored]} incidents={[]} idOrSubdomain="page" readAt={readAt} />);
+  const bars = [...container.querySelectorAll("[data-date]")];
+  expect(bars.at(-1)).toHaveAttribute("data-date", "2026-11-22");
+});
+
+it("labels a monitored bar's date as UTC on a page in another zone", () => {
+  const readAt = "2026-11-22T20:00:00Z";
+  const monitored = { ...component, monitored: true, dailyMetrics: [{ date: "2026-11-22", totalChecks: 10, successfulChecks: 10 }] };
+  const { container } = render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date("2026-11-01T00:00:00Z"), timezone: "Asia/Tokyo" }} components={[monitored]} incidents={[]} idOrSubdomain="page" readAt={readAt} />);
+  const bars = [...container.querySelectorAll("[data-date]")];
+  fireEvent.mouseEnter(bars.at(-1)!);
+  expect(screen.getByText(/Nov 22, 2026\s*\(UTC\)/)).toBeInTheDocument();
+});

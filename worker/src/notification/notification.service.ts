@@ -260,6 +260,15 @@ function warningKindOf(payload: NotificationPayload): string | undefined {
 const sentenceCase = (v: string) =>
   v.charAt(0).toUpperCase() + v.slice(1).toLowerCase();
 
+/** Raw status values sentence case would read badly ("ssl_renewed" -> "Ssl_renewed"). */
+const STATUS_LABELS = new Map<string, string>([
+  ['ssl_renewed', 'Renewed'],
+  ['ssl_warning', 'Warning'],
+]);
+
+const formatStatus = (value: string) =>
+  STATUS_LABELS.get(value.toLowerCase()) ?? sentenceCase(value);
+
 const TYPE_LABELS = new Map<string, string>([
   ['http_request', 'HTTP request'],
   ['ai_endpoint', 'AI endpoint'],
@@ -313,7 +322,7 @@ export function buildEmailFields(
         ),
       value:
         f.title === 'Status'
-          ? sentenceCase(f.value)
+          ? formatStatus(f.value)
           : f.title === 'Time'
             ? formatEmailTime(observedTime(payload))
             : f.value,
@@ -686,7 +695,10 @@ export class NotificationService implements OnApplicationShutdown {
     if (payload.metadata?.status) {
       fields.push({
         title: 'Status',
-        value: payload.metadata.status.toUpperCase(),
+        // Raw SSL statuses read badly in every channel ("SSL_RENEWED"); the rest keep their upper-case form.
+        value:
+          STATUS_LABELS.get(payload.metadata.status.toLowerCase()) ??
+          payload.metadata.status.toUpperCase(),
         short: true,
       });
     }
@@ -710,8 +722,11 @@ export class NotificationService implements OnApplicationShutdown {
       });
     }
 
-    // Target URL
-    if (payload.metadata?.targetUrl) {
+    // Target URL. A synthetic monitor's target is its test id, not a URL: no row for a bare UUID.
+    const targetIsTestId =
+      payload.metadata?.type === 'synthetic_test' ||
+      payload.metadata?.monitorType === 'synthetic_test';
+    if (payload.metadata?.targetUrl && !targetIsTestId) {
       fields.push({
         title: 'Target URL',
         value: payload.metadata.targetUrl,
