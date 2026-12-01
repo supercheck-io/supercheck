@@ -15,7 +15,7 @@ test.describe("AI SRE saved queries @aisre @diagnostics @critical", () => {
       (await projects.json()) as { currentProject: { id: string } }
     ).currentProject.id;
     const createdProject = await page.request.post("/api/projects", {
-      data: { name: `E2E saved queries ${Date.now()}` },
+      data: { name: `E2E sq ${Date.now()}` },
     });
     expect(createdProject.status(), await createdProject.text()).toBe(201);
     const projectId = (
