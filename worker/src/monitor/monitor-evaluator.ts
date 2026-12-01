@@ -1352,7 +1352,8 @@ export class MonitorEvaluator {
 
     const validUntil = Number.isNaN(validToMs)
       ? undefined
-      : new Date(validToMs).toISOString().slice(0, 10);
+      : // A date with its zone and no time, the same in every channel: "Mon, 01 Feb 2027 UTC".
+        `${new Date(validToMs).toUTCString().slice(0, 16)} UTC`;
     // The warning was that no certificate could be read (nothing recorded to renew): say it is readable again.
     const readableAgain = !hasWarnedExpiry;
     const noun = readableAgain
