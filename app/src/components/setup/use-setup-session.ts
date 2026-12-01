@@ -261,11 +261,19 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
+    let claiming = false;
     const release = () => {
       if (held.current) void fetch(url, drop).catch(() => undefined);
       held.current = false;
     };
+    // An unmount releases an in-flight claim when it answers (below); a page that goes away never sees the answer,
+    // so release it now, or the reloaded page reads it as another tab.
+    const onPageHide = () => {
+      if (claiming && !held.current) void fetch(url, drop).catch(() => undefined);
+      release();
+    };
     const take = async (first = false) => {
+      claiming = true;
       try {
         const res = await fetch(url, post(false, first));
         if (cancelled) {
@@ -283,16 +291,18 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
         }
       } catch {
         // A missed heartbeat is retried on the next tick; the lock expires only after 15 minutes.
+      } finally {
+        claiming = false;
       }
     };
     void take(true);
     const interval = setInterval(() => void take(), 60_000);
     // Closing the tab never runs the unmount cleanup reliably, so release on pagehide too.
-    window.addEventListener("pagehide", release);
+    window.addEventListener("pagehide", onPageHide);
     return () => {
       cancelled = true;
       clearInterval(interval);
-      window.removeEventListener("pagehide", release);
+      window.removeEventListener("pagehide", onPageHide);
       release();
     };
   }, [url, enabled, post, drop]);
