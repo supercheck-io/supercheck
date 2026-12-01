@@ -183,6 +183,8 @@ export default async function DevicePage({
     );
   }
 
+  // Only a project the page lists is sent, never one the user lost access to.
+  const activeProjectId = await getSessionActiveProjectId(session.session.token);
   return (
     <Shell
       title="Connect the CLI"
@@ -192,7 +194,7 @@ export default async function DevicePage({
         userCode={formatted}
         userEmail={session.user.email}
         projects={options}
-        activeProjectId={await getSessionActiveProjectId(session.session.token)}
+        activeProjectId={options.some((o) => o.id === activeProjectId) ? activeProjectId : null}
         client={{
           name: grant.clientName,
           version: grant.cliVersion,

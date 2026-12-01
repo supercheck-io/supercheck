@@ -84,6 +84,12 @@ describe("MCP consent page", () => {
     expect(mockActiveProjectId).toHaveBeenCalledTimes(1);
   });
 
+  it("does not pass an active project the user can no longer connect", async () => {
+    mockActiveProjectId.mockResolvedValueOnce("p-gone");
+    await renderPage();
+    expect(JSON.parse(screen.getByTestId("consent").textContent as string).activeProjectId).toBeNull();
+  });
+
   it("rebuilds the signed query with repeated keys and verifies it against the auth secret", async () => {
     await renderPage();
     const [query, secret] = mockVerify.mock.calls[0] as [string, string];

@@ -134,13 +134,15 @@ export default async function McpConsentPage({
     isDefault: project.isDefault,
   }));
 
+  // Only a project the page lists is sent, never one the user lost access to.
+  const activeProjectId = await getSessionActiveProjectId(session.session.token);
   return (
     <McpConsent
       keepsEarlierAccessProjectIds={await projectsKeepingBroaderGrant(session.user.id, clientId, requested)}
       oauthQuery={oauthQuery}
       userEmail={session.user.email}
       projects={options}
-      activeProjectId={await getSessionActiveProjectId(session.session.token)}
+      activeProjectId={options.some((o) => o.id === activeProjectId) ? activeProjectId : null}
       canWriteIncidents={requested.includes(MCP_INCIDENTS_WRITE_SCOPE)}
       canRunSre={requested.includes(MCP_SRE_SCOPE)}
       client={{
