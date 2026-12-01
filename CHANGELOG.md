@@ -67,6 +67,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - Read a post-mortem from the API (`GET /api/sre/incidents/{id}/postmortem`) and the CLI (`incident postmortem`).
 - MCP: `get_incident_timeline`, `list_notification_channels`, and `get_incident` returns the post-mortem.
 - Single-test runs (CLI `test execute`, playground) report their `testId` and test count, and their report is found by `GET /api/runs/{runId}`.
+- **Delete connectors and Private Agents.** **Delete connector** in a connector's row menu and **Delete agent** in a Private Agent's row menu remove it with its credentials and history, after a confirmation. Deleting a connector also fails its queued and running agent jobs, and a Private Agent that connectors still use is refused until they are deleted or moved to another agent. Evidence already collected in investigations is kept.
 
 ### Changed
 - **Status page posts notify subscribers only when you choose to.** **Notify subscribers** starts unticked in the post and update dialogs, and the API default is `false`, so a post emails no one unless it asks to. For scheduled maintenance the choice also covers the automatic start and end notices and cannot be changed later.
@@ -107,6 +108,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - Reminders for unacknowledged incidents count from the latest reopening, and the three-attempt cap on automatic investigations counts only automatic runs.
 - The incident page now uses **Overview**, **Investigation** and **Post-mortem** tabs instead of side sheets, with the open tab kept in the URL. Unsent notes, drafts and a brief that is still generating survive a tab switch. **Ask Copilot** opens the Copilot page scoped to the incident.
 - The incident summary card shows a short AI summary and says when it comes from the evidence brief or triage. Only a completed investigation shows a confidence rating. Summaries end on a whole sentence, the Overview tab no longer repeats the resolution above the summary, and AI actions on the incident page use subtly coloured buttons.
+- **Test and job names are unique in a project.** Creating or renaming a test or job to a name another one in the project already uses is refused, ignoring case and surrounding spaces. Existing duplicates stay editable. The API answers `409` with the reason.
 
 ### Removed
 - The public demo server. The `DEMO_MODE` setting and demo badge, the demo origin in the recorder extension and the demo entry in the OpenAPI servers are gone; the recorder dialog now reads "Cloud connects automatically". Self-hosted installs lose nothing.
@@ -169,6 +171,14 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - HTTP monitors now enforce a total wall-clock timeout per check, so a slowly dripping response can no longer hold a check open past its timeout.
 - Runs marked as errors by the stalled-run sweep now send job failure alerts.
 - A recovery alert suppressed by scheduled maintenance is now treated as consumed instead of being retried on every later check, and undeliverable recovery alerts stop retrying after a bounded number of checks.
+- **Forms that refuse input now say why.** **Next** in the monitor form, **Create token**, **Send Invitation**, **Add Variable** and **Declare incident** name the missing field, and the Playground's **Save** says **Add a title before saving** or **Add a description before saving**. Before, the button was disabled or nothing happened, with no reason.
+- **Project setup on a new project.** The setup opened by **Create and set up** no longer reads **Setup is open in another tab** on its first load. Before, the page kept a lock while it switched to the new project.
+- **A silent Private Agent in the connector form.** The agent picker shows an agent that stopped sending heartbeats as **disconnected**, as the Private Agents page does. Before, it showed the agent's last stored status.
+- **Incident Trends.** In **Most affected services**, each service has its own row and a long name is shortened with the full name in the tooltip, and the **Resolved** card caption is no longer cut off.
+- **Editing an incident from an old copy.** A save from a page loaded before someone else's change is refused with **This incident was changed by someone else. Refresh and try again.**, instead of overwriting the newer title, severity or service.
+- **Synthetic monitor reports.** Every synthetic check links its report, including passing checks. Before, only failed checks had the report button.
+- **Project names.** A project name may use letters of any language, such as **Café**, and an emoji or a symbol such as `<` is refused with a message naming the allowed characters. The API applies the same rule. Before, the dialog refused non-English letters and the API accepted any character.
+- **Timestamps.** Lists, tooltips and incident timelines show one format with the time zone, such as **Nov 28, 2026, 6:00 PM UTC**. Before, some showed a date and time without the zone or in another style.
 
 ## [1.6.0] - 2026-11-05
 
