@@ -541,7 +541,7 @@ async function getConnectorListItem(
       ? {
           id: row.privateAgentId,
           name: row.privateAgentName ?? "Private Agent",
-          status: row.privateAgentStatus ?? "unknown",
+          status: row.privateAgentStatus ? effectivePrivateAgentStatus({ status: row.privateAgentStatus, lastHeartbeatAt: row.privateAgentLastHeartbeatAt }) : "unknown",
           lastHeartbeatAt: row.privateAgentLastHeartbeatAt,
         }
       : null,
@@ -688,7 +688,7 @@ export async function getSreConnectors(
         ? {
             id: row.privateAgentId,
             name: row.privateAgentName ?? "Private Agent",
-            status: row.privateAgentStatus ?? "unknown",
+            status: row.privateAgentStatus ? effectivePrivateAgentStatus({ status: row.privateAgentStatus, lastHeartbeatAt: row.privateAgentLastHeartbeatAt }) : "unknown",
             lastHeartbeatAt: row.privateAgentLastHeartbeatAt,
           }
         : null,
