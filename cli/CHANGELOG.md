@@ -19,7 +19,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
-- `diff --delete` and `deploy --delete` no longer plan to delete a remote test that has no script. `pull` skips such a test, so it is never in the config; it is now kept with a warning, like other resources `pull` cannot write.
+- `diff --delete` and `deploy --delete` no longer plan to delete a remote test that has no script. `pull` skips such a test (it counts it as skipped, but does not list it under `skippedResources`), so it is never in the config; `--delete` now keeps it with a warning.
 - **`pull` never writes a resource this CLI cannot read back.** A monitor (or job, notification provider, requirement or status page) whose type, alert severity, status or priority this CLI version does not know is skipped with a warning naming it, and `pull --json` lists it under `skippedResources` with the rejected `field` and `value`, so `diff` and `deploy` still load the written config. The skipped resource is left untouched remotely, and `diff --delete` and `deploy --delete` keep it too instead of planning to delete it.
 - `link` and `discover` look for `supercheck.config.ts`, then `.js`, then `.mjs`, the same order as the config loader. Before, `link` checked `.mjs` before `.js`, so a project with both files could be linked to a file the CLI then ignored.
 - **`deploy` failures say what the server rejected.** A rejected create or update now shows the server's validation message after the status code (for example `config.url must be https`), instead of only `API request failed: POST /api/monitors → 400`.
