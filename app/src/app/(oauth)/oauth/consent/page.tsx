@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { getSessionActiveProjectId } from "@/lib/project-context";
 import { isCredentialOwnerActive } from "@/lib/security/credential-owner";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
@@ -139,6 +140,7 @@ export default async function McpConsentPage({
       oauthQuery={oauthQuery}
       userEmail={session.user.email}
       projects={options}
+      activeProjectId={await getSessionActiveProjectId(session.session.token)}
       canWriteIncidents={requested.includes(MCP_INCIDENTS_WRITE_SCOPE)}
       canRunSre={requested.includes(MCP_SRE_SCOPE)}
       client={{

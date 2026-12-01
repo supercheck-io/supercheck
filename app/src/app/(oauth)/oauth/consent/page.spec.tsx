@@ -11,11 +11,13 @@ const mockRedirect = jest.fn((url: string) => {
 });
 let mockEnabled = true;
 
+const mockActiveProjectId = jest.fn(async (_token: string): Promise<string | null> => null);
+jest.mock("@/lib/project-context", () => ({ getSessionActiveProjectId: (t: string) => mockActiveProjectId(t) }));
 jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
 jest.mock("next/navigation", () => ({ redirect: (url: string) => mockRedirect(url) }));
 jest.mock("@better-auth/oauth-provider", () => ({ verifyOAuthQueryParams: (...a: unknown[]) => mockVerify(...a) }));
 jest.mock("@/utils/auth", () => ({
-  auth: { $context: Promise.resolve({ secret: "test-secret" }), api: { getSession: (...a: unknown[]) => mockGetSession(...a) } },
+  auth: { $context: Promise.resolve({ secret: "test-secret" }), api: { getSession: async (...a: unknown[]) => { const found = await mockGetSession(...a); return found ? { session: { token: "tok" }, ...found } : found; } } },
 }));
 jest.mock("@/lib/rbac/middleware", () => ({ isImpersonatedSession: (...a: unknown[]) => mockImpersonated(...a) }));
 jest.mock("@/lib/mcp/config", () => ({ MCP_READ_SCOPE: "mcp:read", isMcpServerEnabled: () => mockEnabled }));
@@ -73,6 +75,13 @@ describe("MCP consent page", () => {
       redirectHost: "agent.example.com",
     });
     expect(mockProjects).toHaveBeenCalledWith("u1");
+  });
+
+  it("passes the session's active project so the consent screen can preselect it", async () => {
+    mockActiveProjectId.mockResolvedValueOnce("p2");
+    await renderPage();
+    expect(JSON.parse(screen.getByTestId("consent").textContent as string).activeProjectId).toBe("p2");
+    expect(mockActiveProjectId).toHaveBeenCalledTimes(1);
   });
 
   it("rebuilds the signed query with repeated keys and verifies it against the auth secret", async () => {

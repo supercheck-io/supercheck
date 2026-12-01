@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { getSessionActiveProjectId } from "@/lib/project-context";
 import { isCredentialOwnerActive } from "@/lib/security/credential-owner";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
@@ -191,6 +192,7 @@ export default async function DevicePage({
         userCode={formatted}
         userEmail={session.user.email}
         projects={options}
+        activeProjectId={await getSessionActiveProjectId(session.session.token)}
         client={{
           name: grant.clientName,
           version: grant.cliVersion,

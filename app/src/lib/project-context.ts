@@ -534,3 +534,13 @@ export async function requireProjectContext(): Promise<ProjectAuthContext> {
     },
   };
 }
+
+/** The project this browser session is working in, or null; lets approval screens preselect it. */
+export async function getSessionActiveProjectId(sessionToken: string): Promise<string | null> {
+  const [row] = await db
+    .select({ activeProjectId: sessionTable.activeProjectId })
+    .from(sessionTable)
+    .where(eq(sessionTable.token, sessionToken))
+    .limit(1);
+  return row?.activeProjectId ?? null;
+}
