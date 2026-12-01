@@ -50,6 +50,21 @@ export function statusPageTimeZone(timeZone?: string | null): string {
 }
 
 /**
+ * yyyy-mm-dd of the instant in the status page's zone, assembled from the parts so no locale's date order can
+ * change it. The date the page shows for an instant, not the UTC day.
+ */
+export function pageDayKey(date: Date, timeZone?: string | null): string {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: statusPageTimeZone(timeZone),
+  });
+  const parts = Object.fromEntries(formatter.formatToParts(date).map((part) => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+/**
  * "Jan 5, 2030, 02:00 UTC – Jan 5, 2030, 04:00 UTC", in the status page's time zone (as its emails use) with the
  * zone named; a fixed zone keeps server and client renders identical.
  */
