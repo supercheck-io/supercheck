@@ -46,6 +46,14 @@ describe("EditSreIncidentDialog", () => {
     expect(updateSreIncident.mock.calls[0]![0]).not.toHaveProperty("status");
   });
 
+  it("sends the values it opened with, even if the incident refreshes while editing", async () => {
+    const view = render(<EditSreIncidentDialog incident={incident("investigating")} services={[]} canUpdate open onOpenChange={jest.fn()} />);
+    view.rerender(<EditSreIncidentDialog incident={{ ...(incident("investigating") as object), title: "Renamed in another tab" } as never} services={[]} canUpdate open onOpenChange={jest.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+    await waitFor(() => expect(updateSreIncident).toHaveBeenCalled());
+    expect(updateSreIncident.mock.calls[0]![0].expected).toEqual({ title: "Checkout down", severity: "sev2", primaryServiceId: null });
+  });
+
   it("shows an acknowledged incident as Acknowledged and saves other fields without a status", async () => {
     const acked = { ...(incident("triggered") as object), acknowledgedAt: "2026-01-01T00:00:00Z" } as never;
     render(<EditSreIncidentDialog incident={acked} services={[]} canUpdate open onOpenChange={jest.fn()} />);
