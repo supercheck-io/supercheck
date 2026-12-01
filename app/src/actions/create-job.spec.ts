@@ -1,5 +1,7 @@
 /** @jest-environment node */
 // Permission denials ask whether the organization is pending deletion; these specs run without a database.
+const mockDuplicateNameError = jest.fn();
+jest.mock("@/lib/name-conflict", () => ({ duplicateNameError: (...a: unknown[]) => mockDuplicateNameError(...a) }));
 jest.mock("@/lib/deletion/org-state", () => {
   const overrides: Record<string, unknown> = {
     isOrgPendingDeletion: async () => false,
@@ -61,6 +63,13 @@ it("allows a permitted organization after both subscription checks", async () =>
   expect(subscriptionService.requireValidPolarCustomer).toHaveBeenCalledWith("org");
   expect(mockInsert).toHaveBeenCalledTimes(2);
 });
+it("refuses a name another job in the project already uses, with the reason as the error", async () => {
+  const message = 'A job named "Nightly" already exists in this project. Choose a different name.';
+  mockDuplicateNameError.mockResolvedValueOnce(message);
+  expect(await createJob(input)).toEqual(expect.objectContaining({ success: false, error: message }));
+  expect(mockInsert).not.toHaveBeenCalled();
+});
+
 it("checks authorization before billing", async () => {
   jest.mocked(requirePermissions).mockRejectedValue(new Error("Denied"));
   expect(await createJob(input)).toEqual({ success: false, error: "Insufficient permissions to create jobs", message: "Insufficient permissions to create jobs" });

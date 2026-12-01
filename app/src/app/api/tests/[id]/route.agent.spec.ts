@@ -3,6 +3,7 @@
 import { NextRequest } from "next/server";
 
 const requireAuthContext = jest.fn();
+jest.mock("@/lib/name-conflict", () => ({ duplicateNameError: async () => null }));
 jest.mock("@/lib/auth-context", () => {
   class AuthError extends Error {
     constructor(message: string, readonly status: 401 | 403 = 401) {

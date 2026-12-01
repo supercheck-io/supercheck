@@ -1,0 +1,35 @@
+import { and, eq, ne, sql } from "drizzle-orm";
+import { db } from "@/utils/db";
+import { jobs, tests } from "@/db/schema";
+
+/**
+ * Returns a message when another test or job in the project already uses this name
+ * (compared trimmed and case-insensitively), otherwise null. On an update, pass the
+ * item itself: keeping its current name is always allowed, so legacy duplicates stay editable.
+ * shortcut: app-level check, so two saves in the same instant can still both win;
+ * add a unique index once existing duplicates are cleaned up.
+ */
+export async function duplicateNameError(
+  kind: "test" | "job",
+  projectId: string,
+  name: string,
+  existing?: { id: string; name: string },
+): Promise<string | null> {
+  const normalize = (value: string) => value.trim().toLowerCase();
+  if (existing && normalize(existing.name) === normalize(name)) return null;
+  const table = kind === "test" ? tests : jobs;
+  const column = kind === "test" ? tests.title : jobs.name;
+  const [match] = await db
+    .select({ id: table.id })
+    .from(table)
+    .where(
+      and(
+        eq(table.projectId, projectId),
+        sql`lower(trim(${column})) = lower(trim(${name}))`,
+        existing ? ne(table.id, existing.id) : undefined,
+      ),
+    )
+    .limit(1);
+  if (!match) return null;
+  return `A ${kind} named "${name.trim()}" already exists in this project. Choose a different name.`;
+}
