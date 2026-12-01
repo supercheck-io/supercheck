@@ -264,19 +264,10 @@ const sentenceCase = (v: string) =>
 const STATUS_LABELS = new Map<string, string>([
   ['ssl_renewed', 'Renewed'],
   ['ssl_warning', 'Warning'],
-  ['ssl_expiring', 'Warning'],
 ]);
 
 const formatStatus = (value: string) =>
   STATUS_LABELS.get(value.toLowerCase()) ?? sentenceCase(value);
-
-/** A bare "valid until 2027-02-01" in an SSL notice is a UTC date with no time: name the day and its zone, never a midnight. */
-const formatEmailDates = (message: string): string =>
-  message.replace(
-    /\bvalid until (\d{4}-\d{2}-\d{2})\b/g,
-    (_match, day: string) =>
-      `valid until ${new Date(`${day}T00:00:00Z`).toUTCString().slice(0, 16)} UTC`,
-  );
 
 const TYPE_LABELS = new Map<string, string>([
   ['http_request', 'HTTP request'],
@@ -704,7 +695,10 @@ export class NotificationService implements OnApplicationShutdown {
     if (payload.metadata?.status) {
       fields.push({
         title: 'Status',
-        value: payload.metadata.status.toUpperCase(),
+        // Raw SSL statuses read badly in every channel ("SSL_RENEWED"); the rest keep their upper-case form.
+        value:
+          STATUS_LABELS.get(payload.metadata.status.toLowerCase()) ??
+          payload.metadata.status.toUpperCase(),
         short: true,
       });
     }
@@ -982,7 +976,7 @@ export class NotificationService implements OnApplicationShutdown {
           payload.type === 'monitor_warning'
             ? `Warning: ${formatted.title}`
             : formatted.title,
-        message: formatEmailDates(payload.message),
+        message: payload.message,
         fields: buildEmailFields(formatted.fields, payload),
         footer: formatted.footer,
         type: this.emailAlertType(payload),

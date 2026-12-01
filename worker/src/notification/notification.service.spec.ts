@@ -1880,7 +1880,7 @@ describe('NotificationService', () => {
         ...basePayload,
         type: 'ssl_renewed',
         severity: 'success',
-        message: 'SSL certificate renewed (valid until 2027-02-01)',
+        message: 'SSL certificate renewed (valid until Mon, 01 Feb 2027 UTC)',
       });
       expect(
         mockEmailTemplateService.renderMonitorAlertEmail,
@@ -1889,6 +1889,19 @@ describe('NotificationService', () => {
           message: 'SSL certificate renewed (valid until Mon, 01 Feb 2027 UTC)',
         }),
       );
+    });
+
+    it('labels an SSL status readably in the shared fields every channel uses', () => {
+      const status = (value: string) =>
+        (service as any)
+          .formatNotification({
+            ...basePayload,
+            metadata: { ...basePayload.metadata, status: value },
+          })
+          .fields.find((x: { title: string }) => x.title === 'Status').value;
+      expect(status('ssl_renewed')).toBe('Renewed');
+      expect(status('ssl_warning')).toBe('Warning');
+      expect(status('down')).toBe('DOWN');
     });
 
     it('keeps the GMT Time value in the shared (webhook) fields', () => {

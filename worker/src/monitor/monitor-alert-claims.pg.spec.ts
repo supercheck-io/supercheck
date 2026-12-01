@@ -528,7 +528,7 @@ suite('monitor alert claims (PostgreSQL)', () => {
       const history = await rows('ssl_renewed');
       expect(history).toHaveLength(2);
       expect(history.every((r) => r.status === 'sent')).toBe(true);
-      expect(history[0].message).toContain('valid until 2027-02-01');
+      expect(history[0].message).toContain('valid until Mon, 01 Feb 2027 UTC');
       // Informational: never queued for incident triage.
       const queued = triage.enqueueAlertHistoryRows.mock.calls.flatMap(
         ([r]) => r as Array<{ id: string }>,
