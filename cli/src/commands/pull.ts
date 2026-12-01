@@ -204,7 +204,7 @@ function dropUnsupported<T extends Record<string, unknown>>(
     const item = remote[index] ?? {}
     const id = String(item.id ?? '')
     const name = String(item.name ?? '')
-    const reason = `${failed.field} "${failed.value}" is not supported by this CLI version`
+    const reason = failed.reason ?? `${failed.field} "${failed.value}" is not supported by this CLI version`
     summary.skipped++
     summary.skippedResources.push({ kind, id, name, ...failed, reason })
     logger.warn(`Skipped ${RESOURCE_LABELS[kind]} "${name}" (${id}): ${reason}, so it is not written to supercheck.config.ts. It is left untouched remotely, and \`supercheck deploy --delete\` keeps it too. Upgrade @supercheck/cli to pull it.`)

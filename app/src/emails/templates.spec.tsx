@@ -128,6 +128,13 @@ describe("email consistency", () => {
     expect(verify).not.toContain("Verify Your Email<");
   });
 
+  it("password reset greets by name when one is available, like the verify email", () => {
+    expect(render(<PasswordResetEmail resetUrl="https://x.io/r" userEmail="u@x.io" userName="Ada" />)).toContain(
+      "Hi Ada,",
+    );
+    expect(render(<PasswordResetEmail resetUrl="https://x.io/r" userEmail="u@x.io" />)).toContain("Hi,");
+  });
+
   it("invitation shows a human role label and renders project info as escaped text", () => {
     const html = render(
       <OrganizationInvitationEmail inviteUrl="https://x.io/i" organizationName="Acme" role="PROJECT_EDITOR" projectInfo={"Access to <img src=x onerror=1>"} />,

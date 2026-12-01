@@ -33,12 +33,12 @@ describe("MaintenanceWindowDialog", () => {
     const onOpenChange = jest.fn();
     render(<MaintenanceWindowDialog open onOpenChange={onOpenChange} defaults={{ monitorId: "m-1" }} />);
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "DB upgrade" } });
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-11-20" } });
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2099-11-20" } });
     fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "02:00" } });
     fireEvent.change(screen.getByLabelText("Duration (minutes)"), { target: { value: "90" } });
     fireEvent.click(screen.getByRole("combobox", { name: "Time zone" }));
     fireEvent.click(screen.getByRole("option", { name: "Europe/Berlin" }));
-    expect(screen.getByTestId("mw-preview-time")).toHaveTextContent(/20.*2026.*2:00.*3:30.*\(Europe\/Berlin\), 1 h 30 min/i);
+    expect(screen.getByTestId("mw-preview-time")).toHaveTextContent(/20.*2099.*2:00.*3:30.*\(Europe\/Berlin\), 1 h 30 min/i);
     expect(screen.getByTestId("mw-mute-preview")).toHaveTextContent("API");
     fireEvent.click(screen.getByRole("button", { name: "Schedule maintenance" }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
@@ -46,7 +46,7 @@ describe("MaintenanceWindowDialog", () => {
     expect(url).toBe("/api/maintenance-windows");
     expect(JSON.parse((init as { body: string }).body)).toMatchObject({
       title: "DB upgrade", scope: "monitors", targets: { serviceIds: [], monitorIds: ["m-1"] }, recurrence: "once",
-      timezone: "Europe/Berlin", localStartTime: "02:00", durationMinutes: 90, startsOn: "2026-11-20", statusPages: [], notifySubscribers: false,
+      timezone: "Europe/Berlin", localStartTime: "02:00", durationMinutes: 90, startsOn: "2099-11-20", statusPages: [], notifySubscribers: false,
     });
     expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ["monitors"] });
   });
@@ -81,6 +81,36 @@ describe("MaintenanceWindowDialog", () => {
     expect(await screen.findByText("Duration must be between 5 minutes and 7 days")).toBeInTheDocument();
     expect(screen.getByLabelText("Time zone")).toHaveAttribute("aria-describedby", "mw-timezone-error");
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
+  it("refuses a start in the past before calling the API", async () => {
+    const onOpenChange = jest.fn();
+    render(<MaintenanceWindowDialog open onOpenChange={onOpenChange} defaults={{ monitorId: "m-1" }} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "DB upgrade" } });
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2020-01-01" } });
+    fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "01:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Schedule maintenance" }));
+    expect(await screen.findByText("The start must be in the future.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Date")).toHaveAttribute("aria-describedby", "mw-startsOn-error");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Title")).toHaveValue("DB upgrade");
+  });
+
+  it("shows the server's message and keeps the dialog and selection when the API rejects the window", async () => {
+    fetchMock.mockResolvedValue({ ok: false, json: async () => ({ error: "This schedule has no occurrence in the future" }) });
+    const onOpenChange = jest.fn();
+    render(<MaintenanceWindowDialog open onOpenChange={onOpenChange} defaults={{ monitorId: "m-1" }} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "DB upgrade" } });
+    fireEvent.click(screen.getByRole("button", { name: "Schedule maintenance" }));
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith("This schedule has no occurrence in the future"));
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(screen.getByRole("combobox", { name: "Monitors" })).toHaveTextContent("1 selected");
+  });
+
+  it("caps the title at the API limit so a long title is not rejected", () => {
+    render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} defaults={{ monitorId: "m-1" }} />);
+    expect(screen.getByLabelText("Title")).toHaveAttribute("maxlength", "200");
   });
 
   it("keeps the draft when the server cannot be reached", async () => {
@@ -128,7 +158,7 @@ describe("MaintenanceWindowDialog", () => {
 
   const stored = {
     id: "w-9", title: "DB upgrade", description: null, state: "scheduled" as const, scope: "monitors" as const, recurrence: "once" as const,
-    timezone: "UTC", localStartTime: "22:00:00", durationMinutes: 240, startsOn: "2026-11-20", endsOn: null, weekdays: null, monthDay: null,
+    timezone: "UTC", localStartTime: "22:00:00", durationMinutes: 240, startsOn: "2099-11-20", endsOn: null, weekdays: null, monthDay: null,
     occurrenceStartsAt: "2099-11-20T22:00:00Z", occurrenceEndsAt: "2099-11-21T02:00:00Z", targets: [{ type: "monitor" as const, id: "m-1" }], statusPageIncidentIds: [],
   };
 
@@ -145,7 +175,7 @@ describe("MaintenanceWindowDialog", () => {
     expect(url).toBe("/api/maintenance-windows/w-9");
     expect((init as { method: string }).method).toBe("PATCH");
     const body = JSON.parse((init as { body: string }).body);
-    expect(body).toMatchObject({ title: "DB upgrade", recurrence: "once", localStartTime: "22:00", durationMinutes: 300, startsOn: "2026-11-20" });
+    expect(body).toMatchObject({ title: "DB upgrade", recurrence: "once", localStartTime: "22:00", durationMinutes: 300, startsOn: "2099-11-20" });
     expect(body).not.toHaveProperty("targets");
     expect(body).not.toHaveProperty("statusPages");
     expect(body).not.toHaveProperty("notifySubscribers");
@@ -162,6 +192,23 @@ describe("MaintenanceWindowDialog", () => {
     const body = JSON.parse((fetchMock.mock.calls[0]![1] as { body: string }).body);
     expect(body.title).toBe("DB upgrade, phase 2");
     for (const key of ["recurrence", "timezone", "localStartTime", "durationMinutes", "startsOn", "endsOn", "weekdays", "monthDay"]) expect(body).not.toHaveProperty(key);
+  });
+
+  it("saves a title edit when the window started while the dialog was open, sending no schedule keys", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, window: { id: "w-9" } }) });
+    const startsAt = Date.now() + 60_000;
+    const iso = new Date(startsAt).toISOString();
+    render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} window={{ ...stored, occurrenceStartsAt: iso, startsOn: iso.slice(0, 10), localStartTime: `${iso.slice(11, 16)}:00` }} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });
+    // The start passes without a re-render, then Save is clicked.
+    const now = jest.spyOn(Date, "now").mockReturnValue(startsAt + 60_000);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    now.mockRestore();
+    expect(screen.queryByText("The start must be in the future.")).not.toBeInTheDocument();
+    const body = JSON.parse((fetchMock.mock.calls[0]![1] as { body: string }).body);
+    expect(body.title).toBe("Renamed");
+    expect(body).not.toHaveProperty("startsOn");
   });
 
   it("does not resend unchanged targets, so a deleted monitor never blocks a title edit", async () => {
