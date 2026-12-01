@@ -46,3 +46,11 @@ it("does not apply the job deletion filter to tests", async () => {
   await duplicateNameError("test", "p1", "Checkout");
   expect(whereSql()).not.toMatch(/deleting_at/);
 });
+
+it("compares names without surrounding tabs or newlines, on both sides", async () => {
+  mockLimit.mockResolvedValueOnce([]);
+  await duplicateNameError("job", "p1", "\tNightly\n");
+  const query = new PgDialect().sqlToQuery((mockWhere.mock.calls as unknown as [SQL][])[0][0]);
+  expect(query.sql).toMatch(/btrim\("jobs"\."name", E' \\t\\r\\n'\)/);
+  expect(query.params).toContain("nightly");
+});

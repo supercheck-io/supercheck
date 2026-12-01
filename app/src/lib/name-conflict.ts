@@ -26,7 +26,8 @@ export async function duplicateNameError(
     .where(
       and(
         eq(table.projectId, projectId),
-        sql`lower(trim(${column})) = lower(trim(${name}))`,
+        // Same normalization as `normalize`: tabs and newlines count as surrounding space too.
+        sql`lower(btrim(${column}, E' \\t\\r\\n')) = ${normalize(name)}`,
         existing ? ne(table.id, existing.id) : undefined,
         // A job being deleted keeps its row until the purge, but its name is free again.
         kind === "job" ? liveJob() : undefined,
