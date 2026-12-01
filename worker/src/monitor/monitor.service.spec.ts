@@ -4186,6 +4186,109 @@ describe('MonitorService', () => {
       );
     });
 
+    it('does not print a 1/1 ratio for a monitor with one location', async () => {
+      const monitorWithOneLocation = {
+        ...mockMonitor,
+        status: 'up',
+        config: {
+          locationConfig: {
+            enabled: true,
+            locations: ['eu-central'],
+            strategy: 'all',
+            threshold: 100,
+          },
+        },
+      };
+      mockDbService.db.query.monitors.findFirst.mockResolvedValue(
+        monitorWithOneLocation,
+      );
+      mockLocationService.calculateAggregatedStatus.mockReturnValueOnce('down');
+      const alert = jest
+        .spyOn(
+          service as unknown as {
+            evaluateAndSendAlert(data: { reason: string }): Promise<void>;
+          },
+          'evaluateAndSendAlert',
+        )
+        .mockResolvedValue(undefined);
+      await service.saveMonitorResults(
+        [{ ...result('eu-central'), isUp: false, status: 'down' }],
+        { persisted: true },
+      );
+      expect(alert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          currentStatus: 'down',
+          reason: 'Monitor is down in 1 location',
+        }),
+      );
+    });
+
+    it('does not print a 1/1 ratio when a one-location monitor recovers', async () => {
+      mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+        ...mockMonitor,
+        status: 'down',
+        config: {
+          locationConfig: {
+            enabled: true,
+            locations: ['eu-central'],
+            strategy: 'all',
+            threshold: 100,
+          },
+        },
+      });
+      mockLocationService.calculateAggregatedStatus.mockReturnValueOnce('up');
+      const alert = jest
+        .spyOn(
+          service as unknown as {
+            evaluateAndSendAlert(data: { reason: string }): Promise<void>;
+          },
+          'evaluateAndSendAlert',
+        )
+        .mockResolvedValue(undefined);
+      await service.saveMonitorResults([result('eu-central')], {
+        persisted: true,
+      });
+      expect(alert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          currentStatus: 'up',
+          reason: 'Monitor has recovered',
+        }),
+      );
+    });
+
+    it('keeps the location ratio when a multi-location monitor recovers', async () => {
+      mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+        ...mockMonitor,
+        status: 'down',
+        config: {
+          locationConfig: {
+            enabled: true,
+            locations: ['eu-central', 'us-east'],
+            strategy: 'all',
+            threshold: 100,
+          },
+        },
+      });
+      mockLocationService.calculateAggregatedStatus.mockReturnValueOnce('up');
+      const alert = jest
+        .spyOn(
+          service as unknown as {
+            evaluateAndSendAlert(data: { reason: string }): Promise<void>;
+          },
+          'evaluateAndSendAlert',
+        )
+        .mockResolvedValue(undefined);
+      await service.saveMonitorResults([result('eu-central')], {
+        persisted: true,
+      });
+      expect(alert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          currentStatus: 'up',
+          reason: 'Monitor has recovered (1/2 locations up)',
+        }),
+      );
+    });
+
     it('judges only the enqueued regions and notes skipped ones in the alert reason', async () => {
       mockDbService.db.query.monitors.findFirst.mockResolvedValue({
         ...mockMonitor,
