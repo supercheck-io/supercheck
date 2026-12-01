@@ -76,7 +76,7 @@ it("does not report success or leave the form when saving tags fails", async () 
   expect(push).not.toHaveBeenCalled();
 });
 
-const changedForm = (title: string, description: string) => (
+const changedForm = (title: string, description: string, scriptValidated = true) => (
   <TestForm
     testCase={{ title, description, priority: "medium", type: "browser", script: "x" }}
     setTestCase={jest.fn()}
@@ -88,15 +88,21 @@ const changedForm = (title: string, description: string) => (
     initialFormValues={{ title: "Old", description: "Old", priority: "medium", type: "browser", script: "x" }}
     initialEditorContent="script"
     testId="t1"
-    isCurrentScriptValidated
-    isCurrentScriptReadyToSave
-    testExecutionStatus="passed"
+    isCurrentScriptValidated={scriptValidated}
+    isCurrentScriptReadyToSave={scriptValidated}
+    testExecutionStatus={scriptValidated ? "passed" : "none"}
   />
 );
 
 it("says a title is needed when the edited test has none", () => {
   render(changedForm("", "D"));
   expect(screen.getByText("Add a title before saving")).toBeInTheDocument();
+});
+
+it("asks for the title before the script when both are missing", () => {
+  render(changedForm("", "D", false));
+  expect(screen.getByText("Add a title before saving")).toBeInTheDocument();
+  expect(screen.queryByText("Run script to validate and save")).not.toBeInTheDocument();
 });
 
 it("says a description is needed when the edited test has none", () => {

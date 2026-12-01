@@ -1068,8 +1068,14 @@ export function TestForm({
 
                 // Priority 2: Show validation/execution requirements
                 if (saveButtonMessage && !isRunning && !isSubmitting) {
-                  const isValidationIssue = !isCurrentScriptValidated;
+                  // A missing title or description outranks the script state, as in getSaveButtonMessage.
+                  const isFieldIssue =
+                    formChanged &&
+                    (!testCase.title.trim() || !testCase.description?.trim());
+                  const isValidationIssue =
+                    !isFieldIssue && !isCurrentScriptValidated;
                   const isExecutionIssue =
+                    !isFieldIssue &&
                     isCurrentScriptValidated &&
                     testExecutionStatus !== "passed";
 
