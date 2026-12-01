@@ -617,6 +617,7 @@ export function MonitorForm({
   useEffect(() => {
     if (!invalidSubmit) return;
     // Runs after the error render: toast only when no inline message is showing, so text is never doubled.
+    // shortcut: if another field already shows an inline error, an error without one surfaces on the next click; map fields to message ids if users trip on it.
     if (!formRef.current?.querySelector('[id$="-form-item-message"]')) {
       toast.error("Validation Error", { description: invalidSubmit.message });
     }
