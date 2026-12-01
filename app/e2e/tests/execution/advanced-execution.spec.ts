@@ -142,7 +142,7 @@ test.describe('Advanced execution contracts @execution', () => {
     await page.goto(`/runs/${execution.runId}`, { waitUntil: 'load' });
     await expect(page).toHaveURL(new RegExp(`/runs/${execution.runId}$`));
     await expect(page.getByText('Status', { exact: true })).toBeVisible();
-    await expect(page.getByText('Error', { exact: true })).toBeVisible();
+    await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /delete/i })).toBeEnabled();
   });
 

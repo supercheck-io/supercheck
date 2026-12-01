@@ -36,7 +36,7 @@ afterEach(() => { cwdSpy.mockRestore(); rmSync(dir, { recursive: true, force: tr
 
 describe('@type header', () => {
   it('pulls non-browser types with a type line, diffs clean and deploys the same type', async () => {
-    const summary = { tests: 0, monitors: 0, jobs: 0, variables: 0, tags: 0, notificationProviders: 0, statusPages: 0, requirements: 0, skipped: 0, files: [], backups: [], errors: [] as string[] }
+    const summary = { tests: 0, monitors: 0, jobs: 0, variables: 0, tags: 0, notificationProviders: 0, statusPages: 0, requirements: 0, skipped: 0, skippedResources: [], files: [], backups: [], errors: [] as string[] }
     pullTests(remoteTests as never, dir, summary)
     expect(summary.errors).toEqual([])
     for (const [type, id] of ids) {

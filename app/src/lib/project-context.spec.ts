@@ -147,6 +147,18 @@ describe("requireProjectContext expected-project header", () => {
     withHeaders({ "x-supercheck-project-id": "project-b" });
     await expect(requireProjectContext()).rejects.toMatchObject({ message: "Project changed in another tab", code: "PROJECT_MISMATCH" });
   });
+
+  it("refuses a session without a role in the project with PROJECT_ACCESS_DENIED", async () => {
+    withHeaders({});
+    mockGetUnifiedAuthContext.mockResolvedValue({ ...unified, organizationRole: null, projectRole: null });
+    await expect(requireProjectContext()).rejects.toMatchObject({ code: "PROJECT_ACCESS_DENIED" });
+  });
+
+  it("refuses an explicitly requested project the session cannot use with PROJECT_ACCESS_DENIED", async () => {
+    withHeaders({ "x-project-id": "project-x" });
+    mockGetUnifiedAuthContext.mockResolvedValue({ ...unified, projectId: null });
+    await expect(requireProjectContext()).rejects.toMatchObject({ code: "PROJECT_ACCESS_DENIED" });
+  });
 });
 
 describe("default project recovery", () => {

@@ -8,7 +8,7 @@ import { TestRun } from "./schema";
 import { useRouter } from "next/navigation";
 import { Row } from "@tanstack/react-table";
 import { useProjectContext } from "@/hooks/use-project-context";
-import { canDeleteRuns } from "@/lib/rbac/client-permissions";
+import { canCancelRuns, canDeleteRuns } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { useRuns } from "@/hooks/use-runs";
 import { ListCapNote, ListErrorState } from "@/components/shared/list-states";
@@ -65,6 +65,7 @@ export function Runs() {
   // Check if user can delete runs
   const normalizedRole = normalizeRole(currentProject?.userRole);
   const canDelete = canDeleteRuns(normalizedRole);
+  const canCancel = canCancelRuns(normalizedRole);
 
   // Use React Query hook for runs data (cached, handles loading/error)
   // No pageSize specified = API returns all runs for client-side filtering
@@ -93,13 +94,13 @@ export function Runs() {
     router.push(`/runs/${run.id}`);
   }, [router]);
 
-  // Refresh data after deletion
-  const handleDeleteRun = useCallback(() => {
+  // Refresh data after a run is deleted or cancelled
+  const handleRunsChanged = useCallback(() => {
     invalidate();
   }, [invalidate]);
 
-  // Create columns with the delete handler and permissions
-  const columns = createColumns(handleDeleteRun, canDelete);
+  // Create columns with the refresh handler and permissions
+  const columns = createColumns(handleRunsChanged, canDelete, canCancel);
 
   // Don't render until mounted and cache is restored
   if (!isMounted || isRestoring) {

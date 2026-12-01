@@ -17,8 +17,11 @@ import {
   FolderOpen,
   MapPin,
   ShieldOff,
+  X,
 } from "lucide-react";
-import { canManageRuns } from "@/lib/rbac/client-permissions";
+import { canCancelRuns, canManageRuns } from "@/lib/rbac/client-permissions";
+import { canCancelRun, type RunStatus } from "@/lib/job-status-utils";
+import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { Role } from "@/lib/rbac/permissions-client";
 import { Spinner } from "@/components/ui/spinner";
 import { RunStatusListener } from "./run-status-listener";
@@ -93,6 +96,8 @@ export function RunDetails({
   );
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [showCancelDialog, setShowCancelDialog] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
   const [userRole, setUserRole] = useState<Role | null>(null);
   const [permissionsLoading, setPermissionsLoading] = useState(true);
   const isPerformanceRun = run.jobType === "k6";
@@ -101,6 +106,10 @@ export function RunDetails({
   );
   const [currentErrorDetails, setCurrentErrorDetails] = useState<string | null>(
     run.errorDetails ?? null
+  );
+  // A run that ends while open shows an end time at once; the refreshed run prop then supplies the stored one.
+  const [completedAt, setCompletedAt] = useState<string | null>(
+    run.completedAt ?? null
   );
 
   // Display-only metadata: includes regions disabled after this run executed
@@ -178,6 +187,9 @@ export function RunDetails({
     // Always update status and duration regardless of reportUrl
     setCurrentStatus(mapStatusForDisplay(run.status as TestRunStatus));
     setDuration(run.duration || undefined);
+    // The live status event carries no errorDetails, so a cancellation finishing later is recognised from the refreshed prop.
+    setCurrentErrorDetails(run.errorDetails ?? null);
+    setCompletedAt((current) => run.completedAt ?? current);
 
     // Fetch user permissions for this run
     const fetchPermissions = async () => {
@@ -204,7 +216,7 @@ export function RunDetails({
     fetchPermissions();
 
     // No need for refresh timer since we're using SSE for real-time updates
-  }, [run.reportUrl, run.status, run.id, run.duration]);
+  }, [run.reportUrl, run.status, run.id, run.duration, run.errorDetails, run.completedAt]);
 
   // Format the duration for display
   const formatDuration = (durationStr?: string) => {
@@ -245,6 +257,9 @@ export function RunDetails({
 	      if (status !== currentStatus) {
 	        setCurrentStatus(mapStatusForDisplay(status as TestRunStatus));
 	      }
+	      if (["passed", "failed", "error", "blocked"].includes(status)) {
+	        setCompletedAt((current) => current ?? new Date().toISOString());
+	      }
 	      if (typeof errorDetails === "string") {
 	        setCurrentErrorDetails(errorDetails);
 	      }
@@ -280,7 +295,12 @@ export function RunDetails({
       .finally(() => setAgentLoading(false));
   }, [currentStatus, run.id, showAgentCard]);
 
-  const statusInfo = runStatuses.find((s) => s.value === currentStatus);
+  // A user cancellation is stored as an error run with the marker, as the runs list shows it.
+  const displayStatus =
+    currentStatus === "error" && currentErrorDetails === RUN_CANCELLATION_MARKER
+      ? "cancelled"
+      : currentStatus;
+  const statusInfo = runStatuses.find((s) => s.value === displayStatus);
 	  const isBillingBlocked = isBillingBlockedStatus(currentStatus);
 
   const handleDeleteRun = async () => {
@@ -316,6 +336,57 @@ export function RunDetails({
       setShowDeleteDialog(false);
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const handleCancelRun = async () => {
+    setIsCancelling(true);
+    try {
+      const response = await fetch(
+        `/api/runs/${encodeURIComponent(run.id)}/cancel`,
+        { method: "POST" }
+      );
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        toast.error("Failed to cancel run", {
+          description: errorData.error || "Unknown error occurred",
+        });
+        return;
+      }
+
+      const data = await response.json();
+
+      // Marked, but the stop signal could not reach the worker (Redis down): the run may still be executing.
+      if (data.signalSent === false) {
+        toast.warning("Cancellation not confirmed", {
+          description: data.message,
+        });
+        return;
+      }
+
+      // A worker still executing stops on its own; the live status listener reports when it does.
+      if (data.cancellationComplete === false) {
+        // The route has stored the marker; the live "error" event carries no errorDetails, so show Cancelled once it lands.
+        setCurrentErrorDetails(RUN_CANCELLATION_MARKER);
+        toast.info("Cancellation requested", { description: data.message });
+        return;
+      }
+
+      toast.success("Run cancelled", {
+        description: "The execution has been cancelled successfully",
+      });
+      // A cancelled run is stored as "error" with the cancellation marker.
+      setCurrentStatus("error");
+      setCurrentErrorDetails(RUN_CANCELLATION_MARKER);
+      setCompletedAt((current) => current ?? new Date().toISOString());
+    } catch (error) {
+      toast.error("Error cancelling run", {
+        description: error instanceof Error ? error.message : "Network error",
+      });
+    } finally {
+      setIsCancelling(false);
+      setShowCancelDialog(false);
     }
   };
 
@@ -395,6 +466,24 @@ export function RunDetails({
           {showAgentCard ? <AgentResultsButton agent={agent} loading={agentLoading} error={agentError} /> : null}
           {!isNotificationView && (
             <div className="flex flex-wrap items-center gap-2">
+              {!permissionsLoading &&
+                userRole &&
+                canCancelRuns(userRole) &&
+                // Unknown statuses (e.g. cancelled) display as running, so check the stored status too.
+                canCancelRun(run.status as RunStatus) &&
+                currentStatus === "running" && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-9 px-3 flex items-center text-failure hover:text-failure hover:bg-failure/10"
+                    onClick={() => setShowCancelDialog(true)}
+                    disabled={isCancelling}
+                  >
+                    <X className="h-4 w-4 mr-1" />
+                    Cancel run
+                  </Button>
+                )}
+
               {/* Loading permissions */}
               {permissionsLoading && (
                 <div className="h-9 px-3 flex items-center justify-center border rounded-md bg-muted/50 border-border/50">
@@ -539,8 +628,8 @@ export function RunDetails({
                 Completed
               </div>
               <div className="text-sm font-semibold truncate">
-                {run.completedAt
-                  ? formatDistanceToNow(new Date(run.completedAt), {
+                {completedAt
+                  ? formatDistanceToNow(new Date(completedAt), {
                     addSuffix: true,
                   })
                   : currentStatus === "running"
@@ -638,6 +727,41 @@ export function RunDetails({
           </div>
         )}
       </div>
+
+      {/* Cancel confirmation dialog */}
+      <AlertDialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel Execution?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to cancel this test execution? This action
+              cannot be undone and the run will be marked as cancelled.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isCancelling}>
+              Continue Running
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                handleCancelRun();
+              }}
+              disabled={isCancelling}
+              className={buttonVariants({ variant: "destructive" })}
+            >
+              {isCancelling ? (
+                <div className="flex items-center gap-2">
+                  <Spinner size="sm" />
+                  Cancelling...
+                </div>
+              ) : (
+                "Cancel Execution"
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Delete confirmation dialog */}
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>

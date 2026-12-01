@@ -213,7 +213,7 @@ export function IncidentFormDialog({
       sreIncidentId: "",
       scheduledFor: "",
       scheduledUntil: "",
-      deliverNotifications: true,
+      deliverNotifications: false,
       body: "",
       status: "investigating",
       impact: "minor",
@@ -233,7 +233,7 @@ export function IncidentFormDialog({
         sreIncidentId: sreIncident?.id ?? "",
         scheduledFor: "",
         scheduledUntil: "",
-        deliverNotifications: true,
+        deliverNotifications: false,
         body: "",
         status: "investigating",
         impact: "minor",
@@ -723,6 +723,8 @@ export function IncidentFormDialog({
                 </Label>
                 <p className="text-xs text-muted-foreground">
                   Sends updates through the channels enabled for this page.
+                  {status === "scheduled" &&
+                    " Also applies to the automatic start and end notices, and cannot be changed after scheduling."}
                 </p>
               </div>
             </div>

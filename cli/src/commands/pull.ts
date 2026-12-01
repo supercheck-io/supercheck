@@ -13,6 +13,7 @@ import { ensureGitignoreEntries } from '../utils/gitignore.js'
 import { jobCronWarning } from '../utils/cron.js'
 import { UNEVALUATED_MONITOR_CONFIG_KEYS } from '../utils/monitor-config-keys.js'
 import { normalizeAlertConfig } from '../utils/alert-config.js'
+import { unsupportedField } from '../utils/unsupported.js'
 import { withSpinner } from '../utils/spinner.js'
 import { CLIError, ExitCode, ApiRequestError } from '../utils/errors.js'
 import { fetchAllPages, fetchRemoteRequirements, fetchStatusPagesWithComponents, type RemoteRequirement } from '../utils/resources.js'
@@ -119,9 +120,30 @@ interface PullSummary {
   statusPages: number
   requirements: number
   skipped: number
+  /** Remote resources left out of the config because this CLI's schema does not accept them. */
+  skippedResources: SkippedResource[]
   files: string[]
   backups: string[]
   errors: string[]
+}
+
+/** A pulled resource the config validator would reject; it is never written to supercheck.config.ts. */
+interface SkippedResource {
+  kind: 'monitor' | 'job' | 'notificationProvider' | 'requirement' | 'statusPage'
+  id: string
+  name: string
+  /** The rejected field, such as `type` or `alertConfig.incidentSeverity`, and its remote value. */
+  field: string
+  value: string
+  reason: string
+}
+
+const RESOURCE_LABELS: Record<SkippedResource['kind'], string> = {
+  monitor: 'monitor',
+  job: 'job',
+  notificationProvider: 'notification provider',
+  requirement: 'requirement',
+  statusPage: 'status page',
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -164,6 +186,30 @@ function writeIfChanged(filePath: string, content: string, summary?: PullSummary
 
 function decodeScript(script: string | undefined): string | null {
   return decodeStoredTestScript(script)
+}
+
+/**
+ * Drop definitions the config validator would reject (see `unsupportedField`), so pull can never write a config that
+ * diff/deploy then refuse to load. `reconcile` applies the same check, so `deploy --delete` never deletes them either.
+ */
+function dropUnsupported<T extends Record<string, unknown>>(
+  kind: SkippedResource['kind'],
+  definitions: T[],
+  remote: Array<{ id?: string; name?: string }>,
+  summary: Pick<PullSummary, 'skipped' | 'skippedResources'>,
+): T[] {
+  return definitions.filter((def, index) => {
+    const failed = unsupportedField(kind, def)
+    if (!failed) return true
+    const item = remote[index] ?? {}
+    const id = String(item.id ?? '')
+    const name = String(item.name ?? '')
+    const reason = `${failed.field} "${failed.value}" is not supported by this CLI version`
+    summary.skipped++
+    summary.skippedResources.push({ kind, id, name, ...failed, reason })
+    logger.warn(`Skipped ${RESOURCE_LABELS[kind]} "${name}" (${id}): ${reason}, so it is not written to supercheck.config.ts. It is left untouched remotely, and \`supercheck deploy --delete\` keeps it too. Upgrade @supercheck/cli to pull it.`)
+    return false
+  })
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -1010,6 +1056,22 @@ export const pullCommand = new Command('pull')
 
     // ── Dry run summary ──
     if (options.dryRun) {
+      // Same classification as a real pull, so the preview lists only what would be written.
+      const previewSkips: Pick<PullSummary, 'skipped' | 'skippedResources'> = { skipped: 0, skippedResources: [] }
+      const previewTestMap = new Map<string, string>(managedPaths)
+      dropUnsupported('monitor', buildMonitorDefinitions(monitors), monitors, previewSkips)
+      dropUnsupported('job', buildJobDefinitions(jobs, previewTestMap), jobs, previewSkips)
+      dropUnsupported('notificationProvider', buildNotificationProviderDefinitions(notificationProviders), notificationProviders, previewSkips)
+      dropUnsupported('statusPage', buildStatusPageDefinitions(statusPages), statusPages, previewSkips)
+      dropUnsupported('requirement', buildRequirementDefinitions(requirements, previewTestMap), requirements.map((r) => ({ id: r.id, name: r.title })), previewSkips)
+      const skippedKeys = new Set(previewSkips.skippedResources.map((r) => `${r.kind}:${r.id}`))
+      const kept = <T extends { id?: string }>(kind: SkippedResource['kind'], items: T[]) => items.filter((item) => !skippedKeys.has(`${kind}:${String(item.id ?? '')}`))
+      const shownMonitors = kept('monitor', monitors)
+      const shownJobs = kept('job', jobs)
+      const shownNotificationProviders = kept('notificationProvider', notificationProviders)
+      const shownStatusPages = kept('statusPage', statusPages)
+      const shownRequirements = kept('requirement', requirements)
+
       logger.newline()
       logger.header('Resources that would be pulled:')
       logger.newline()
@@ -1021,13 +1083,13 @@ export const pullCommand = new Command('pull')
           logger.info(`    ${t.title} (${testType})`)
         }
       }
-      if (monitors.length > 0) {
-        logger.info(pc.cyan(`  Monitors (${monitors.length}):`))
-        for (const m of monitors) logger.info(`    ${m.name} (${m.type}, every ${m.frequencyMinutes ?? '?'}min)`)
+      if (shownMonitors.length > 0) {
+        logger.info(pc.cyan(`  Monitors (${shownMonitors.length}):`))
+        for (const m of shownMonitors) logger.info(`    ${m.name} (${m.type}, every ${m.frequencyMinutes ?? '?'}min)`)
       }
-      if (jobs.length > 0) {
-        logger.info(pc.cyan(`  Jobs (${jobs.length}):`))
-        for (const j of jobs) logger.info(`    ${j.name}${j.cronSchedule ? ` (${j.cronSchedule})` : ''}`)
+      if (shownJobs.length > 0) {
+        logger.info(pc.cyan(`  Jobs (${shownJobs.length}):`))
+        for (const j of shownJobs) logger.info(`    ${j.name}${j.cronSchedule ? ` (${j.cronSchedule})` : ''}`)
       }
       if (variables.length > 0) {
         logger.info(pc.cyan(`  Variables (${variables.length}):`))
@@ -1040,21 +1102,21 @@ export const pullCommand = new Command('pull')
         logger.info(pc.cyan(`  Tags (${tags.length}):`))
         for (const t of tags) logger.info(`    ${t.name}`)
       }
-      if (notificationProviders.length > 0) {
-        logger.info(pc.cyan(`  Notification Providers (${notificationProviders.length}):`))
-        for (const provider of notificationProviders) logger.info(`    ${provider.name} (${provider.type})`)
+      if (shownNotificationProviders.length > 0) {
+        logger.info(pc.cyan(`  Notification Providers (${shownNotificationProviders.length}):`))
+        for (const provider of shownNotificationProviders) logger.info(`    ${provider.name} (${provider.type})`)
       }
-      if (statusPages.length > 0) {
-        logger.info(pc.cyan(`  Status Pages (${statusPages.length}):`))
-        for (const sp of statusPages) logger.info(`    ${sp.name} (${sp.status ?? 'draft'})`)
+      if (shownStatusPages.length > 0) {
+        logger.info(pc.cyan(`  Status Pages (${shownStatusPages.length}):`))
+        for (const sp of shownStatusPages) logger.info(`    ${sp.name} (${sp.status ?? 'draft'})`)
       }
-      if (requirements.length > 0) {
-        logger.info(pc.cyan(`  Requirements (${requirements.length}):`))
-        for (const r of requirements) logger.info(`    ${r.title}${r.priority ? ` (${r.priority})` : ''}`)
+      if (shownRequirements.length > 0) {
+        logger.info(pc.cyan(`  Requirements (${shownRequirements.length}):`))
+        for (const r of shownRequirements) logger.info(`    ${r.title}${r.priority ? ` (${r.priority})` : ''}`)
       }
 
       logger.newline()
-      if (getOutputFormat() === 'json') logger.output(JSON.stringify(preview))
+      if (getOutputFormat() === 'json') logger.output(JSON.stringify({ ...preview, skippedResources: previewSkips.skippedResources }))
       logger.info(pc.yellow('Dry run — no files written.'))
       logger.newline()
       return
@@ -1079,6 +1141,7 @@ export const pullCommand = new Command('pull')
       statusPages: 0,
       requirements: 0,
       skipped: 0,
+      skippedResources: [],
       files: [],
       backups: [],
       errors: [],
@@ -1182,25 +1245,25 @@ export const pullCommand = new Command('pull')
         testMap.set(t.id, filePath)
       }
 
-      const monitorDefs = buildMonitorDefinitions(monitors)
-      const jobDefs = buildJobDefinitions(jobs, testMap)
+      const monitorDefs = dropUnsupported('monitor', buildMonitorDefinitions(monitors), monitors, summary)
+      const jobDefs = dropUnsupported('job', buildJobDefinitions(jobs, testMap), jobs, summary)
       const variableDefs = buildVariableDefinitions(variables)
       const tagDefs = buildTagDefinitions(tags)
-      const notificationProviderDefs = buildNotificationProviderDefinitions(notificationProviders)
+      const notificationProviderDefs = dropUnsupported('notificationProvider', buildNotificationProviderDefinitions(notificationProviders), notificationProviders, summary)
       const omittedTemplates = notificationTemplateOmissions(notificationProviders)
       if (omittedTemplates.length > 0) {
         logger.warn(`Left the body template of ${omittedTemplates.join(', ')} out of the config because it holds a credential. Deploy keeps the saved one. To create such a PagerDuty provider elsewhere set PAGERDUTY_ROUTING_KEY for that deploy; to replace a key run notification update <id> --type pagerduty.`)
       }
-      const statusPageDefs = buildStatusPageDefinitions(statusPages)
-      const requirementDefs = buildRequirementDefinitions(requirements, testMap)
+      const statusPageDefs = dropUnsupported('statusPage', buildStatusPageDefinitions(statusPages), statusPages, summary)
+      const requirementDefs = dropUnsupported('requirement', buildRequirementDefinitions(requirements, testMap), requirements.map((r) => ({ id: r.id, name: r.title })), summary)
 
-      summary.monitors = monitors.length
-      summary.jobs = jobs.length
+      summary.monitors = monitorDefs.length
+      summary.jobs = jobDefs.length
       summary.variables = variableDefs.length
       summary.tags = tags.length
       summary.notificationProviders = notificationProviderDefs.length
-      summary.statusPages = statusPages.length
-      summary.requirements = requirements.length
+      summary.statusPages = statusPageDefs.length
+      summary.requirements = requirementDefs.length
 
       const fileVariableCount = variables.length - variableDefs.length
       if (fileVariableCount > 0) {
