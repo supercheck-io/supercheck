@@ -479,6 +479,9 @@ export function TestForm({
     if (isRunning) return "Script is running, please wait";
     if (!formChanged) return "No changes detected, nothing to save";
     if (isSubmitting) return "Saving...";
+    // Save validates on click; say up front which required field would make it fail.
+    if (!testCase.title.trim()) return "Add a title before saving";
+    if (!testCase.description?.trim()) return "Add a description before saving";
 
     // For existing tests with only form changes, no message needed
     if (testId && onlyFormFieldsChanged) {
