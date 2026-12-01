@@ -277,12 +277,12 @@ export function MaintenanceWindowDialog({
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-2">
               <Label htmlFor="mw-date">{recurrence === "once" ? "Date" : "First date"}</Label>
-              <Input id="mw-date" type="date" value={startsOn} disabled={scheduleLocked} onChange={(e) => setStartsOn(e.target.value)} aria-describedby={fieldErrors.startsOn ? "mw-startsOn-error" : undefined} />
+              <Input id="mw-date" type="date" value={startsOn} disabled={scheduleLocked} onChange={(e) => { setStartsOn(e.target.value); setFieldErrors(({ startsOn: _cleared, ...rest }) => rest); }} aria-describedby={fieldErrors.startsOn ? "mw-startsOn-error" : undefined} />
               {fieldError("startsOn")}
             </div>
             <div className="space-y-2">
               <Label htmlFor="mw-time">Start time</Label>
-              <Input id="mw-time" type="time" value={localStartTime} disabled={scheduleLocked} onChange={(e) => setLocalStartTime(e.target.value)} />
+              <Input id="mw-time" type="time" value={localStartTime} disabled={scheduleLocked} onChange={(e) => { setLocalStartTime(e.target.value); setFieldErrors(({ startsOn: _cleared, ...rest }) => rest); }} />
               {fieldError("localStartTime")}
             </div>
             <div className="space-y-2">
