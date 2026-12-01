@@ -612,17 +612,7 @@ export function MonitorForm({
   // Track previous selected test ID to prevent unnecessary updates
   const prevSelectedTestIdRef = React.useRef<string | null>(null);
   const formRef = React.useRef<HTMLFormElement>(null);
-  // A new object per failed submit, so the same message toasts again on a second click.
-  const [invalidSubmit, setInvalidSubmit] = useState<{ message: string } | null>(null);
-  useEffect(() => {
-    if (!invalidSubmit) return;
-    // Runs after the error render: toast only when no inline message is showing, so text is never doubled.
-    // shortcut: if another field already shows an inline error, an error without one surfaces on the next click; map fields to message ids if users trip on it.
-    if (!formRef.current?.querySelector('[id$="-form-item-message"]')) {
-      toast.error("Validation Error", { description: invalidSubmit.message });
-    }
-    setInvalidSubmit(null);
-  }, [invalidSubmit]);
+  const invalidSubmitMessageRef = React.useRef<string | null>(null);
 
   // Get current monitor type from URL params if not provided as prop
   // AI Endpoint is a UI type stored as an HTTP monitor with config.aiEndpoint
@@ -740,6 +730,19 @@ export function MonitorForm({
       type: currentMonitorType, // Ensure type is set correctly from URL
     },
   });
+
+  // react-hook-form calls the invalid handler before it publishes the errors, so wait for the
+  // submitCount render, where the inline messages are already in the DOM, and toast only if none shows.
+  // shortcut: if another field already shows an inline error, an error without one surfaces on the next click; map fields to message ids if users trip on it.
+  const submitCount = form.formState.submitCount;
+  useEffect(() => {
+    const message = invalidSubmitMessageRef.current;
+    if (!message) return;
+    invalidSubmitMessageRef.current = null;
+    if (!formRef.current?.querySelector('[id$="-form-item-message"]')) {
+      toast.error("Validation Error", { description: message });
+    }
+  }, [submitCount]);
 
   // Memoize the config change detection - must be after form initialization
   const hasAnyConfigChanged = useCallback((): boolean => {
@@ -1434,13 +1437,11 @@ export function MonitorForm({
         <CardContent className="space-y-4">
           <Form {...form}>
             <form
-              onSubmit={form.handleSubmit(onSubmit, (errors) =>
-                setInvalidSubmit({
-                  message:
-                    firstErrorMessage(errors) ??
-                    "Please fix the highlighted fields",
-                })
-              )}
+              onSubmit={form.handleSubmit(onSubmit, (errors) => {
+                invalidSubmitMessageRef.current =
+                  firstErrorMessage(errors) ??
+                  "Please fix the highlighted fields";
+              })}
               ref={formRef}
               className="space-y-4"
             >
