@@ -1,3 +1,6 @@
+import { pageDayKey, statusPageTimeZone } from "./incident-schedule";
+import { zonedTimeToUtc } from "./maintenance/occurrence";
+
 export type DailyCheckCounts = {
   date: string;
   totalChecks: number;
@@ -82,6 +85,7 @@ export type BarIncident = {
 };
 
 export type UptimeDay = {
+  /** The page-zone calendar day, carried at its UTC midnight so stepping whole days never crosses a DST change. */
   date: Date;
   level: BarLevel;
   /** Uptime for the day: check-based for monitored components, weighted downtime for manual ones. */
@@ -161,10 +165,15 @@ function covered(intervals: Array<[number, number]>, from: number, to: number) {
   return total;
 }
 
+/** Day boundaries (epoch ms) by `zone|today`, bounded so a long-running server never grows it unchecked. */
+const boundsCache = new Map<string, number[]>();
+
 /**
- * 90 UTC days of bars for one component, ending today.
+ * 90 days of bars for one component, ending today in the page's `timeZone` (UTC when unset), so a bar's day and
+ * its incident markers group a date the way the past-incidents list does.
  * - Monitored (`metrics` given): coloured by the day's checks; a day without checks has no data, and uptime is
- *   successful checks over total checks.
+ *   successful checks over total checks. Stored aggregates are UTC days, so a bar shows the aggregate stored under
+ *   its date; they are not re-bucketed.
  * - Manual: from the status updates that affected the component, timed by minutes in each status. Major outage
  *   counts fully and partial outage 30%; degraded performance and maintenance are not downtime. A day is yellow for
  *   any downtime or degraded time, red from an hour of weighted downtime, blue for maintenance only. Days before
@@ -176,17 +185,33 @@ export function buildUptimeDays({
   incidents,
   metrics,
   currentStatus,
+  timeZone,
 }: {
   now?: Date;
   startedAt: Date | string | null;
   incidents: BarIncident[];
   metrics?: DailyCheckCounts[];
   currentStatus?: string;
+  timeZone?: string | null;
 }): { days: UptimeDay[]; uptime: number | null } {
   const now = nowDate.getTime();
-  const today = new Date(nowDate);
-  today.setUTCHours(0, 0, 0, 0);
-  const windowStart = today.getTime() - 89 * DAY_MS;
+  const zone = statusPageTimeZone(timeZone);
+  const todayKey = pageDayKey(nowDate, zone);
+  // A day key is a calendar day; a UTC midnight carries it so stepping whole days never drifts across a DST change.
+  const keyAt = (offset: number) =>
+    new Date(Date.parse(`${todayKey}T00:00:00Z`) - offset * DAY_MS).toISOString().slice(0, 10);
+  const dayStart = (key: string) =>
+    zone === "UTC" ? Date.parse(`${key}T00:00:00Z`) : zonedTimeToUtc(key, "00:00", zone).getTime();
+  // 90 days plus the start of the day after the last, so the last bar ends at a real boundary.
+  // Every component on a page shares them, so they are computed once per zone and day.
+  const boundsKey = `${zone}|${todayKey}`;
+  let bounds = boundsCache.get(boundsKey);
+  if (!bounds) {
+    bounds = Array.from({ length: 91 }, (_, index) => dayStart(keyAt(89 - index)));
+    if (boundsCache.size >= 64) boundsCache.clear();
+    boundsCache.set(boundsKey, bounds);
+  }
+  const windowStart = bounds[0]!;
   const spans = incidents.flatMap((incident) =>
     incidentSpans(incident, now).map((span) => ({ incident, kind: kindOf(incident), span })),
   );
@@ -199,13 +224,13 @@ export function buildUptimeDays({
   const start = time(startedAt) ?? now;
 
   const days = Array.from({ length: 90 }, (_, index): UptimeDay => {
-    const dayStart = windowStart + index * DAY_MS;
-    const date = new Date(dayStart);
-    const dayEnd = Math.min(dayStart + DAY_MS, now);
+    const dayStartMs = bounds[index]!;
+    const date = new Date(`${keyAt(89 - index)}T00:00:00Z`);
+    const dayEnd = Math.min(bounds[index + 1]!, now);
     const dayIncidents = [
       ...new Map(
         spans
-          .filter(({ span }) => span[0] < dayEnd && span[1] > dayStart)
+          .filter(({ span }) => span[0] < dayEnd && span[1] > dayStartMs)
           .map(({ incident, kind }) => [incident.id, { id: incident.id, name: incident.name, level: KIND_LEVEL[kind] }]),
       ).values(),
     ];
@@ -215,7 +240,7 @@ export function buildUptimeDays({
       const level: BarLevel = uptime === null ? "nodata" : uptime === 100 ? "operational" : uptime === 0 ? "critical" : "minor";
       return { date, level, uptime, incidents: dayIncidents };
     }
-    const from = Math.max(dayStart, start);
+    const from = Math.max(dayStartMs, start);
     if (dayEnd <= from) return { date, level: "nodata", uptime: null, incidents: [] };
     const downtime = weightedDowntime(from, dayEnd);
     const degraded = covered(of("degraded"), from, dayEnd) > 0;
