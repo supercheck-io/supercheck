@@ -1692,11 +1692,11 @@ export function MonitorDetailClient({
                           const locationMetadata = result.location
                             ? getMetadataForLocation(result.location)
                             : null;
-                          // For synthetic tests: show report only if test failed, otherwise show N/A
                           const syntheticTestHasFailed =
                             monitor.type === "synthetic_test" && !result.isUp;
+                          // The worker keeps a report for passing checks too, so every synthetic check links its run.
                           const syntheticReportAvailable =
-                            syntheticTestHasFailed &&
+                            monitor.type === "synthetic_test" &&
                             Boolean(
                               result.details?.reportUrl ||
                               result.testReportS3Url
