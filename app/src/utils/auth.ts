@@ -106,7 +106,7 @@ async function deliverPasswordResetEmail({
   url,
   clientIP,
 }: {
-  user: { email: string };
+  user: { email: string; name?: string | null };
   url: string;
   clientIP: string;
 }): Promise<void> {
@@ -132,7 +132,11 @@ async function deliverPasswordResetEmail({
   }
 
   // Render email using react-email template
-  const emailContent = await renderPasswordResetEmail({ resetUrl: url, userEmail: user.email });
+  const emailContent = await renderPasswordResetEmail({
+    resetUrl: url,
+    userEmail: user.email,
+    userName: user.name || undefined,
+  });
   const result = await emailService.sendEmail({
     to: user.email,
     subject: emailContent.subject,

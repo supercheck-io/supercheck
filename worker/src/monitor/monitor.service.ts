@@ -715,10 +715,21 @@ export class MonitorService {
       (location) => locationStatuses[location] === true,
     ).length;
     const downCount = configuredLocations.length - upCount;
+    const locationCount = configuredLocations.length;
+    const missingNote = missingLocations.length
+      ? ` (no results from ${missingLocations.join(', ')})`
+      : '';
+    const skippedNote = skippedLocations.length
+      ? ` (not run: ${skippedLocations.join(', ')})`
+      : '';
     const reason =
       currentStatus === 'down'
-        ? `Monitor is down in ${downCount}/${configuredLocations.length} locations${missingLocations.length ? ` (no results from ${missingLocations.join(', ')})` : ''}${skippedLocations.length ? ` (not run: ${skippedLocations.join(', ')})` : ''}`
-        : `Monitor has recovered (${upCount}/${configuredLocations.length} locations up)`;
+        ? locationCount === 1
+          ? `Monitor is down in 1 location${missingNote}${skippedNote}`
+          : `Monitor is down in ${downCount}/${locationCount} locations${missingNote}${skippedNote}`
+        : locationCount === 1
+          ? 'Monitor has recovered'
+          : `Monitor has recovered (${upCount}/${locationCount} locations up)`;
 
     const avgResponseTime =
       results.reduce((sum, r) => sum + (r.responseTimeMs || 0), 0) /
