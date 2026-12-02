@@ -303,10 +303,12 @@ export async function reconcileStatusPages(): Promise<boolean> {
         if (ending && incident.status === "monitoring" && incident.autoTransitionToOperationalState) await tx.update(statusPageComponents).set({ status: (link.oldStatus as ComponentStatus) || "operational", updatedAt: now }).where(and(eq(statusPageComponents.id, link.componentId), eq(statusPageComponents.status, "under_maintenance")));
       }
       const status = ending ? ("resolved" as const) : ("monitoring" as const);
-      await tx
+      // Flags from the locked row, not the tick's snapshot: a notice choice changed meanwhile must win.
+      const [current] = await tx
         .update(incidents)
         .set({ status, updatedAt: now, resolvedAt: ending ? now : null })
-        .where(eq(incidents.id, incident.id));
+        .where(eq(incidents.id, incident.id))
+        .returning({ atStart: incidents.autoTransitionDeliverNotificationsAtStart, atEnd: incidents.autoTransitionDeliverNotificationsAtEnd });
       const maintenancePage = await tx.query.statusPages.findFirst({
         where: eq(statusPages.id, incident.statusPageId),
       });
@@ -319,9 +321,7 @@ export async function reconcileStatusPages(): Promise<boolean> {
           body: ending
             ? messages.maintenanceEndBody
             : messages.maintenanceStartBody,
-          deliverNotifications: ending
-            ? incident.autoTransitionDeliverNotificationsAtEnd
-            : incident.autoTransitionDeliverNotificationsAtStart,
+          deliverNotifications: ending ? current?.atEnd : current?.atStart,
           displayAt: now,
         })
         .returning();

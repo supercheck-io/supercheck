@@ -85,6 +85,7 @@ type Incident = {
   resolvedAt: Date | null;
   scheduledFor: Date | null;
   scheduledUntil: Date | null;
+  autoTransitionDeliverNotificationsAtEnd: boolean | null;
   affectedComponentsCount: number;
   affectedComponents: Array<{ id: string; name: string }>;
   latestUpdate: {
