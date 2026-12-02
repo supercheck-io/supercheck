@@ -26,29 +26,12 @@ import { describeCron } from "@/lib/describe-cron";
 import { formatDistanceToNow } from "date-fns";
 import { formatTimestamp } from "@/lib/date-utils";
 import { NAV } from "@/lib/nav-areas";
+import type { JobChartRun, JobRunSummary } from "@/lib/job-run-summary";
 import { RunButton } from "./columns";
 import { toLocalJob } from "./to-local-job";
 
 export const RUN_HISTORY_PAGE_SIZE = 20;
-
-/** A finished run in the 30-day chart. "failed" covers failed and errored runs. */
-export interface JobChartRun {
-  id: string;
-  outcome: "passed" | "failed";
-  status: string;
-  at: string;
-  durationMs: number | null;
-}
-
-/** Computed on the server over the job's runs in the last 30 days (see the page for the rules). */
-export interface JobRunSummary {
-  runs30d: number;
-  finished30d: number;
-  passed30d: number;
-  avgDurationMs: number | null;
-  lastRun: { id: string; status: string; at: string } | null;
-  chart: JobChartRun[];
-}
+export type { JobChartRun, JobRunSummary };
 
 const STATUS_LABEL: Record<string, string> = {
   passed: "Passed",
@@ -84,9 +67,11 @@ function RunsChart({ runs }: { runs: JobChartRun[] }) {
     <Card className="min-w-0 shadow-none">
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 space-y-0 pb-2">
         <div className="space-y-1">
-          <CardTitle className="text-base font-semibold">Results, last 30 days</CardTitle>
+          <CardTitle className="text-base font-semibold">Recent results</CardTitle>
           <CardDescription>
-            {runs.length > 0 ? `One bar per finished run, oldest first (${runs.length}).` : "Pass and fail of each finished run."}
+            {runs.length > 0
+              ? `The last ${runs.length} finished ${runs.length === 1 ? "run" : "runs"} in 30 days, oldest first.`
+              : "Pass and fail of each finished run."}
           </CardDescription>
         </div>
         {runs.length > 0 ? (

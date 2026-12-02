@@ -78,7 +78,7 @@ export function Runs({ jobId, pageSize, emptyState }: RunsProps = {}) {
 
   // Use React Query hook for runs data (cached, handles loading/error)
   // No pageSize specified = API returns all runs for client-side filtering
-  const { runs: rawRuns, isLoading, isRestoring, error, invalidate } = useRuns(jobId ? { jobId } : {});
+  const { runs: rawRuns, isLoading, isPending, isRestoring, error, invalidate } = useRuns(jobId ? { jobId } : {});
 
   // Transform runs data with memoization
   const runs = useMemo<TestRun[]>(() => {
@@ -124,7 +124,8 @@ export function Runs({ jobId, pageSize, emptyState }: RunsProps = {}) {
     return <ListErrorState title="Failed to fetch runs" error={error} onRetry={() => invalidate()} />;
   }
 
-  if (emptyState && !isLoading && runs.length === 0) {
+  // isPending, not isLoading: before the project loads the query is disabled and isLoading is false.
+  if (emptyState && !isPending && runs.length === 0) {
     return <>{emptyState}</>;
   }
 

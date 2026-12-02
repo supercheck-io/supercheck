@@ -20,7 +20,7 @@ jest.mock("./data-table", () => ({
 }));
 jest.mock("./columns", () => ({ createColumns: () => [] }));
 
-const base = { runs: [], isLoading: false, isRestoring: false, error: null, invalidate: jest.fn() };
+const base = { runs: [], isLoading: false, isPending: false, isRestoring: false, error: null, invalidate: jest.fn() };
 
 describe("Runs list", () => {
   it("shows an error state with retry when the load fails and nothing is cached", () => {
@@ -56,10 +56,17 @@ describe("Runs list", () => {
   });
 
   it("keeps the table while loading even with an empty state", () => {
-    mockState = { ...base, isLoading: true };
+    mockState = { ...base, isLoading: true, isPending: true };
     render(<Runs jobId="job-1" emptyState={<p>No runs yet</p>} />);
     expect(screen.queryByText("No runs yet")).toBeNull();
     expect(screen.getByText("table")).toBeInTheDocument();
+  });
+
+  it("does not show the empty state while the query waits for the project", () => {
+    // Disabled until the project loads: pending, but not fetching, so isLoading is false.
+    mockState = { ...base, isPending: true };
+    render(<Runs jobId="job-1" emptyState={<p>No runs yet</p>} />);
+    expect(screen.queryByText("No runs yet")).toBeNull();
   });
 
   it("notes the cap when the list is full", () => {
