@@ -49,16 +49,16 @@ export function RunsViewTabs() {
         tone={NAV.runs.tone}
         description="Job run history, with k6 and Playwright analytics."
         actions={
-          <TabsList>
-            <TabsTrigger value="all" className="gap-2">
+          <TabsList className="flex w-full justify-start overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:w-auto lg:inline-flex">
+            <TabsTrigger value="all" className="shrink-0 gap-2">
               <ClipboardList className="h-4 w-4" />
               All runs
             </TabsTrigger>
-            <TabsTrigger value="k6" className="gap-2">
+            <TabsTrigger value="k6" className="shrink-0 gap-2">
               <K6Logo className="h-4 w-4" />
               Performance (k6)
             </TabsTrigger>
-            <TabsTrigger value="playwright" className="gap-2">
+            <TabsTrigger value="playwright" className="shrink-0 gap-2">
               <PlaywrightLogo className="h-4 w-4" />
               Browser (Playwright)
             </TabsTrigger>

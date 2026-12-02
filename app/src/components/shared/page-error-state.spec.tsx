@@ -35,9 +35,11 @@ describe("PageErrorState", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled();
   });
 
-  it("says not found without a retry button", () => {
+  it("says not found without a retry button or the raw error", () => {
     render(<PageErrorState {...base} message="Incident not found or access denied" onRetry={jest.fn()} />);
     expect(screen.getByRole("heading", { name: "This incident could not be found" })).toBeInTheDocument();
+    expect(screen.getByText(/pick an incident from the list/)).toBeInTheDocument();
+    expect(screen.queryByText("Incident not found or access denied")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 

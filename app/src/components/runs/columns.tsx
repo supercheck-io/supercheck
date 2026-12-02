@@ -108,6 +108,7 @@ export const createColumns = (
 ): ColumnDef<TestRun>[] => [
     {
       accessorKey: "id",
+      meta: { label: "ID" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Run ID" />
       ),
@@ -149,6 +150,7 @@ export const createColumns = (
     // },
     {
       accessorKey: "jobName",
+      meta: { label: "Job" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Job" />
       ),
@@ -160,6 +162,7 @@ export const createColumns = (
     },
     {
       accessorKey: "jobType",
+      meta: { label: "Type" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Type" />
       ),
@@ -180,6 +183,7 @@ export const createColumns = (
     },
     {
       accessorKey: "trigger",
+      meta: { label: "Trigger" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Trigger" />
       ),
@@ -207,6 +211,7 @@ export const createColumns = (
     },
     {
       id: "triggeredBy",
+      meta: { label: "Triggered by" },
       accessorFn: (row) =>
         row.trigger === "schedule"
           ? (row.cronSchedule ? describeCron(row.cronSchedule) : "Scheduler")
@@ -245,6 +250,7 @@ export const createColumns = (
       id: "status",
       // Use accessorFn to return the mapped status (including cancelled)
       // This ensures facet counts are correct
+      meta: { label: "Status" },
       accessorFn: (row) =>
         mapDbStatusToDisplayStatus(row.status, row.errorDetails, row.cancelled),
       header: ({ column }) => (
@@ -282,6 +288,7 @@ export const createColumns = (
 
     {
       accessorKey: "duration",
+      meta: { label: "Duration" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Duration" />
       ),
@@ -337,6 +344,7 @@ export const createColumns = (
 
     {
       accessorKey: "startedAt",
+      meta: { label: "Started" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Started" />
       ),

@@ -42,10 +42,11 @@ export function PageErrorState({
 }) {
   const kind = classifyLoadError(message);
   const { icon: Icon, tone } = VISUAL[kind];
+  const article = /^[aeiou]/i.test(noun) ? "an" : "a";
   const copy = {
     not_found: {
       title: `This ${noun} could not be found`,
-      body: `It may have been deleted, or it belongs to another project. Check the link, or pick a ${noun} from the list.`,
+      body: `It may have been deleted, or it belongs to another project. Check the link, or pick ${article} ${noun} from the list.`,
     },
     forbidden: {
       title: `You do not have access to this ${noun}`,
@@ -78,7 +79,7 @@ export function PageErrorState({
             <Link href={backHref}>{backLabel}</Link>
           </Button>
         </div>
-        {message && (
+        {message && kind !== "not_found" && (
           <p className="rounded-md bg-muted/50 px-3 py-1.5 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{message}</p>
         )}
       </div>

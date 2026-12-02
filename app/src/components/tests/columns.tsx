@@ -187,6 +187,7 @@ const TagsCell = ({
 export const columns: ColumnDef<Test>[] = [
   {
     accessorKey: "id",
+    meta: { label: "ID" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Test ID" />
     ),
@@ -207,6 +208,7 @@ export const columns: ColumnDef<Test>[] = [
   },
   {
     accessorKey: "title",
+    meta: { label: "Title" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -218,6 +220,7 @@ export const columns: ColumnDef<Test>[] = [
   },
   {
     accessorKey: "description",
+    meta: { label: "Description" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Description" />
     ),
@@ -229,6 +232,7 @@ export const columns: ColumnDef<Test>[] = [
   },
   {
     accessorKey: "type",
+    meta: { label: "Type" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Type" />
     ),
@@ -258,6 +262,7 @@ export const columns: ColumnDef<Test>[] = [
 
   {
     accessorKey: "priority",
+    meta: { label: "Priority" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Priority" />
     ),
@@ -286,6 +291,7 @@ export const columns: ColumnDef<Test>[] = [
 
   {
     accessorKey: "tags",
+    meta: { label: "Tags" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Tags" />
     ),
@@ -315,6 +321,7 @@ export const columns: ColumnDef<Test>[] = [
   createdByColumn<Test>(),
   {
     accessorKey: "createdAt",
+    meta: { label: "Created" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Created" />
     ),
@@ -322,6 +329,7 @@ export const columns: ColumnDef<Test>[] = [
   },
   {
     accessorKey: "updatedAt",
+    meta: { label: "Updated" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Updated" />
     ),

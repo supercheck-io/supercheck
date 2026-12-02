@@ -15,6 +15,7 @@ export function createdByColumn<T extends CreatedByFields>(): ColumnDef<T> {
   return {
     id: "createdBy",
     accessorFn: (row) => row.createdByName ?? "",
+    meta: { label: "Created by" },
     header: ({ column }) => <DataTableColumnHeader column={column} title="Created by" />,
     cell: ({ row }) => (
       <UserCell
