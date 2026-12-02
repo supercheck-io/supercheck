@@ -223,7 +223,10 @@ function normalizeParameterSchemaEntry(name: string, schemaValue: unknown): Norm
     try {
       // Compile inside the VM, never in host code. Looser limit: this also runs on render, and a throttled pod must not reject a stored pattern.
       boundedRegexTest(schemaValue.pattern, "", 200);
-    } catch {
+    } catch (error) {
+      if (error instanceof RegexTimeoutError) {
+        throw new Error(`Diagnostic query parameter schema for "${name}" pattern is too complex (took too long to compile)`);
+      }
       throw new Error(`Diagnostic query parameter schema for "${name}" has invalid pattern`);
     }
     if (isUnsafePattern(schemaValue.pattern)) {
