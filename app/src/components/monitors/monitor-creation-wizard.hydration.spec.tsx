@@ -1,0 +1,51 @@
+import { act } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
+import { hydrateRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MonitorCreationWizard } from "./monitor-creation-wizard";
+
+jest.mock("./location-config-section", () => ({ LocationConfigSection: () => null }));
+jest.mock("@/components/shared/test-selector", () => ({ __esModule: true, default: () => null }));
+jest.mock("@/components/alerts/alert-settings", () => ({ AlertSettings: () => null }));
+const mockParams = new URLSearchParams("type=http_request");
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
+  useSearchParams: () => mockParams,
+}));
+jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: { id: "p1", userRole: "project_editor" } }) }));
+jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ maxMonitorNotificationChannels: 5 }) }));
+jest.mock("@/hooks/use-tests", () => ({ useTest: () => ({ data: undefined }) }));
+
+const locations = { locations: [{ code: "eu" }, { code: "us" }], hasRestrictions: false };
+const ui = (client: QueryClient) => (
+  <QueryClientProvider client={client}>
+    <MonitorCreationWizard />
+  </QueryClientProvider>
+);
+
+beforeEach(() => {
+  global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true, data: locations }) }) as Response) as unknown as typeof fetch;
+});
+afterEach(() => sessionStorage.clear());
+
+it("hydrates without a mismatch when the browser has a saved draft and saved locations", async () => {
+  // The server has neither, so it renders the loader, not a form it cannot fill.
+  const html = renderToString(ui(new QueryClient()));
+  expect(html).toContain("Loading monitor wizard...");
+
+  // The browser restores two locations (the next step becomes Location Settings) and a draft.
+  const browserClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  browserClient.setQueryData(["locations", "available", "current"], locations);
+  sessionStorage.setItem("monitor-draft-data", JSON.stringify({ type: "http_request", name: "Draft monitor" }));
+  const container = document.createElement("div");
+  container.innerHTML = html;
+  document.body.appendChild(container);
+  const onRecoverableError = jest.fn();
+  await act(async () => {
+    hydrateRoot(container, ui(browserClient), { onRecoverableError });
+  });
+
+  expect(onRecoverableError).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("Next: Location Settings");
+  container.remove();
+});
