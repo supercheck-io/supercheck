@@ -17,7 +17,7 @@ import {
   getSystemMessages,
 } from "@/lib/status-page-system-messages";
 import { eq, and, inArray, notInArray, sql } from "drizzle-orm";
-import { writeStatusPageIncidentUpdate } from "@/lib/status-page-incident-update";
+import { hasPendingMaintenanceNotices, writeStatusPageIncidentUpdate } from "@/lib/status-page-incident-update";
 import { updateIncidentStatusSchema, type UpdateIncidentStatusData } from "@/lib/validations/incident-status";
 
 export const createIncidentSchema = z.object({
@@ -435,6 +435,9 @@ export async function updateStatusPageIncident(
     if (!existingIncident) {
       return { success: false, message: "Incident not found or access denied" };
     }
+    if (validatedData.maintenanceNotifications !== undefined && !hasPendingMaintenanceNotices(existingIncident)) {
+      return { success: false, message: "Only scheduled or in-progress maintenance has start and end notices to change" };
+    }
 
     const result = await db.transaction((tx) =>
       writeStatusPageIncidentUpdate(tx, existingIncident, validatedData, userId, options?.expectedStatus),
@@ -452,6 +455,7 @@ export async function updateStatusPageIncident(
         organizationId,
         incidentName: result.incident.name,
         newStatus: validatedData.status,
+        ...(validatedData.maintenanceNotifications !== undefined ? { maintenanceNotifications: validatedData.maintenanceNotifications } : {}),
         statusPageId: validatedData.statusPageId,
         projectId: project.id,
         projectName: project.name,

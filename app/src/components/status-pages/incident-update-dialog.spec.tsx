@@ -10,6 +10,7 @@ jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 const base = {
   deliverNotifications: true,
   restoreComponentStatus: false,
+  maintenanceNotifications: false,
   body: "A sufficiently long update body",
 };
 
@@ -155,5 +156,56 @@ describe("restore components checkbox", () => {
     renderDialog({ affectedComponentsCount: 0 });
     pickResolved();
     expect(screen.getByRole("checkbox", { name: "Restore components to operational" })).not.toBeChecked();
+  });
+});
+
+// SC-448: the start and end notice choice made when scheduling can be changed while those notices are still to come.
+describe("maintenance start and end notices", () => {
+  beforeEach(() => mockUpdate.mockReset());
+  const label = "Notify subscribers when maintenance starts and ends";
+  const renderDialog = (incident: Partial<Parameters<typeof IncidentUpdateDialog>[0]["incident"] & object>) =>
+    render(
+      <IncidentUpdateDialog
+        open
+        onOpenChange={jest.fn()}
+        statusPageId="sp-1"
+        onSuccess={jest.fn()}
+        incident={{ id: "i-1", name: "DB upgrade", status: "scheduled", affectedComponentsCount: 1, ...incident }}
+      />,
+    );
+  const post = () => {
+    fireEvent.change(screen.getByLabelText("Update Message *"), { target: { value: "Moved to a quieter hour" } });
+    fireEvent.click(screen.getByRole("button", { name: "Post Update" }));
+  };
+
+  it("shows the stored choice for scheduled maintenance and sends the changed one", async () => {
+    mockUpdate.mockResolvedValue({ success: true });
+    renderDialog({
+      autoTransitionDeliverNotificationsAtEnd: false,
+      scheduledFor: new Date(Date.now() + 3_600_000),
+      scheduledUntil: new Date(Date.now() + 7_200_000),
+    });
+    const notices = screen.getByRole("checkbox", { name: label });
+    expect(notices).not.toBeChecked();
+    fireEvent.click(notices);
+    post();
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ maintenanceNotifications: true, deliverNotifications: false })));
+  });
+
+  it("offers it for maintenance in progress, whose end notice is still to come", async () => {
+    mockUpdate.mockResolvedValue({ success: true });
+    renderDialog({ status: "monitoring", autoTransitionDeliverNotificationsAtEnd: true, scheduledUntil: new Date(Date.now() + 3_600_000) });
+    expect(screen.getByRole("checkbox", { name: label })).toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: label }));
+    post();
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ maintenanceNotifications: false })));
+  });
+
+  it("is absent, and not sent, for an incident with no notices to come", async () => {
+    mockUpdate.mockResolvedValue({ success: true });
+    renderDialog({ status: "monitoring", scheduledUntil: null });
+    expect(screen.queryByRole("checkbox", { name: label })).toBeNull();
+    post();
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ maintenanceNotifications: undefined })));
   });
 });

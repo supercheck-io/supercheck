@@ -43,6 +43,7 @@ type Incident = {
   status: IncidentStatus;
   scheduledFor?: Date | string | null;
   scheduledUntil?: Date | string | null;
+  autoTransitionDeliverNotificationsAtEnd?: boolean | null;
   affectedComponentsCount: number;
 };
 
@@ -69,6 +70,7 @@ export const incidentUpdateFormSchema = z
       .min(10, "Message must be at least 10 characters")
       .max(5000, "Message is too long"),
     restoreComponentStatus: z.boolean(),
+    maintenanceNotifications: z.boolean(),
     scheduledFor: z.string(),
     scheduledUntil: z.string(),
   })
@@ -128,6 +130,10 @@ const statusOptions: { value: IncidentStatus; label: string; color: string }[] =
   ];
 
 // Resolving should clear Degraded components by default; the server skips ones another active post still affects.
+// Mirrors hasPendingMaintenanceNotices on the server: only these still have a start or end notice to send.
+const hasPendingNotices = (incident: Incident) =>
+  incident.status === "scheduled" || (incident.status === "monitoring" && incident.scheduledUntil != null);
+
 const restoreByDefault = (status: IncidentStatus, affectedComponentsCount: number) =>
   status === "resolved" && affectedComponentsCount > 0;
 
@@ -155,6 +161,7 @@ export function IncidentUpdateDialog({
       body: "",
       deliverNotifications: false,
       restoreComponentStatus: false,
+      maintenanceNotifications: false,
       scheduledFor: "",
       scheduledUntil: "",
     },
@@ -170,6 +177,8 @@ export function IncidentUpdateDialog({
         body: "",
         deliverNotifications: false,
         restoreComponentStatus: false,
+        // A null column means its default: notify.
+        maintenanceNotifications: incident.autoTransitionDeliverNotificationsAtEnd !== false,
         scheduledFor: toLocalDatetimeInput(incident.scheduledFor),
         scheduledUntil: toLocalDatetimeInput(incident.scheduledUntil),
       });
@@ -188,6 +197,7 @@ export function IncidentUpdateDialog({
         body: data.body,
         deliverNotifications: data.deliverNotifications,
         restoreComponentStatus: data.restoreComponentStatus,
+        maintenanceNotifications: hasPendingNotices(incident) ? data.maintenanceNotifications : undefined,
         scheduledFor:
           data.status === "scheduled" && data.scheduledFor
             ? new Date(data.scheduledFor)
@@ -240,6 +250,27 @@ export function IncidentUpdateDialog({
             />
             <Label htmlFor="update-notify">Notify subscribers</Label>
           </div>
+          {hasPendingNotices(incident) && (
+            <div className="flex items-start gap-2">
+              <Checkbox
+                id="update-maintenance-notify"
+                className="mt-0.5"
+                checked={watch("maintenanceNotifications")}
+                onCheckedChange={(value) =>
+                  setValue("maintenanceNotifications", value === true)
+                }
+                disabled={isSubmitting}
+              />
+              <div className="space-y-0.5">
+                <Label htmlFor="update-maintenance-notify">
+                  Notify subscribers when maintenance starts and ends
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Applies to the automatic notices still to come.
+                </p>
+              </div>
+            </div>
+          )}
           <div className="p-2.5 bg-muted rounded-md">
             <p className="text-sm font-medium truncate">{incident.name}</p>
             <p className="text-xs text-muted-foreground">
