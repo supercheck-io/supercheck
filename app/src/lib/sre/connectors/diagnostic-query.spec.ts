@@ -1,3 +1,4 @@
+import vm from "node:vm";
 import { boundedRegexTest, isOverBroadPattern, renderDiagnosticQueryTemplate, validateDiagnosticQueryParameterSchema, validateTemplateFreeTextPositions, validateTemplatePlaceholderCoverage } from "./diagnostic-query";
 
 const definition = {
@@ -127,6 +128,21 @@ describe("diagnostic query pattern safety", () => {
       );
     }
   );
+
+  it.each(["([a-z]", "[", "a{2,1}", "(?<n>a)(?<n>b)"])("rejects syntactically invalid pattern %s", (pattern) => {
+    expect(() => validateDiagnosticQueryParameterSchema(schemaWith(pattern))).toThrow(/invalid pattern/);
+  });
+
+  it("reports a syntax check that times out as too complex, not invalid", () => {
+    const spy = jest.spyOn(vm, "runInContext").mockImplementationOnce(() => {
+      throw Object.assign(new Error("timed out"), { code: "ERR_SCRIPT_EXECUTION_TIMEOUT" });
+    });
+    try {
+      expect(() => validateDiagnosticQueryParameterSchema(schemaWith("^[a-z]+$"))).toThrow(/too complex \(took too long to compile\)/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 
   it.each(["^[a-z0-9-]+$", "^\\d{1,5}$", "^(prod|staging)$", "^[a-z]+(-[a-z]+)?$"])(
     "still accepts ordinary pattern %s",
