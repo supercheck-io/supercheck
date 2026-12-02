@@ -26,9 +26,13 @@ jest.mock("@/hooks/use-project-context", () => ({
 }));
 jest.mock("@/hooks/use-all-monitors", () => ({ useAllMonitors: () => ({ data: [{ id: "m-1", name: "Checkout monitor" }], isLoading: false, error: null }) }));
 jest.mock("@/hooks/use-sre", () => ({ useSreIncidentAssignees: () => ({ data: { assignees: [{ id: "u-2", name: "Priya", image: null }] } }) }));
+let mockComponents: Array<{ id: string; name: string }> = [{ id: "c-1", name: "API" }];
+beforeEach(() => {
+  mockComponents = [{ id: "c-1", name: "API" }];
+});
 jest.mock("@/hooks/use-status-pages", () => ({
   useStatusPages: () => ({ statusPages: [{ id: "sp-1", name: "Public" }], loading: false }),
-  useStatusPageDetail: () => ({ components: [{ id: "c-1", name: "API" }], isLoading: false, error: null }),
+  useStatusPageDetail: () => ({ components: mockComponents, isLoading: false, error: null }),
 }));
 const mockToast = { success: jest.fn(), error: jest.fn(), warning: jest.fn() };
 jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => mockToast.success(...a), error: (...a: unknown[]) => mockToast.error(...a), warning: (...a: unknown[]) => mockToast.warning(...a) } }));
@@ -57,9 +61,31 @@ describe("DeclareIncidentDialog", () => {
     render(<DeclareIncidentDialog open onOpenChange={jest.fn()} />);
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Down" } });
     fireEvent.click(screen.getByRole("switch", { name: /post to a status page/i }));
-    fireEvent.click(screen.getByRole("button", { name: "Declare incident" }));
-    expect(mockToast.error).toHaveBeenCalledWith(expect.stringMatching(/status page/));
+    const declare = screen.getByRole("button", { name: "Declare incident" });
+    expect(declare).toBeDisabled();
+    expect(declare).toHaveAccessibleDescription("Choose a status page, or turn off Post to a status page.");
+    fireEvent.click(screen.getByRole("combobox", { name: /status page/i }));
+    fireEvent.click(await screen.findByRole("option", { name: "Public" }));
+    expect(declare).toHaveAccessibleDescription("Choose at least one affected component.");
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(declare).toBeEnabled();
+    expect(declare).not.toHaveAccessibleDescription();
     expect(createManualSreIncident).not.toHaveBeenCalled();
+  });
+
+  it("says why it cannot declare when the chosen status page has no components", async () => {
+    mockComponents = [];
+    render(<DeclareIncidentDialog open onOpenChange={jest.fn()} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Down" } });
+    fireEvent.click(screen.getByRole("switch", { name: /post to a status page/i }));
+    fireEvent.click(screen.getByRole("combobox", { name: /status page/i }));
+    fireEvent.click(await screen.findByRole("option", { name: "Public" }));
+    const declare = screen.getByRole("button", { name: "Declare incident" });
+    expect(declare).toBeDisabled();
+    expect(declare).toHaveAccessibleDescription("This status page has no components. Add one, or turn off Post to a status page.");
+    // Turning the public post off clears the blocker.
+    fireEvent.click(screen.getByRole("switch", { name: /post to a status page/i }));
+    expect(declare).toBeEnabled();
   });
 
   it("says the title is required instead of leaving Declare disabled", () => {

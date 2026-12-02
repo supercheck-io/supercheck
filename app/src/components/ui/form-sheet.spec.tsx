@@ -1,6 +1,12 @@
 import { useState } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./dropdown-menu";
 import {
   FormSheet,
   FormSheetBody,
@@ -128,6 +134,54 @@ describe("FormSheet", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(onOpenChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns focus to a row's menu button when a menu item opened the sheet", async () => {
+    function MenuExample() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button">Row actions</button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem onSelect={() => setOpen(true)}>Edit</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <FormSheet open={open} onOpenChange={setOpen}>
+            <FormSheetContent>
+              <FormSheetHeader>
+                <FormSheetTitle>Edit row</FormSheetTitle>
+                <FormSheetDescription>From a menu</FormSheetDescription>
+              </FormSheetHeader>
+              <FormSheetBody>Body</FormSheetBody>
+            </FormSheetContent>
+          </FormSheet>
+        </>
+      );
+    }
+    render(<MenuExample />);
+    const menuButton = screen.getByRole("button", { name: "Row actions" });
+    menuButton.focus();
+    fireEvent.keyDown(menuButton, { key: "Enter" });
+    const item = await screen.findByRole("menuitem", { name: "Edit" });
+    item.focus();
+    // The menu closes and focus falls to <body> before the sheet mounts.
+    fireEvent.click(item);
+    (document.activeElement as HTMLElement | null)?.blur();
+    await screen.findByRole("dialog", { name: "Edit row" });
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(menuButton).toHaveFocus());
+  });
+
+  it("lets a long title wrap instead of cutting it off", () => {
+    render(<Example />);
+    const title = within(openSheet()).getByRole("heading", { name: "Add service" });
+    expect(title).toHaveClass("wrap-anywhere", "min-w-0");
+    expect(title).not.toHaveClass("truncate");
   });
 
   it("opens from a trigger", () => {

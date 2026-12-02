@@ -24,6 +24,31 @@ const FORM_SHEET_SIZES = {
 
 type FormSheetSize = keyof typeof FORM_SHEET_SIZES
 
+/** The button that opened the menu holding `element`, or null when `element` is not in a menu. */
+function menuTrigger(element: Element | null): HTMLElement | null {
+  const id = element?.closest('[role="menu"]')?.getAttribute("aria-labelledby")
+  return id ? document.getElementById(id) : null
+}
+
+// A menu item that opens a sheet unmounts with its menu, so focus is often on <body> by the time the
+// sheet mounts. Remember the menu's trigger while focus is in a menu; focus anywhere else forgets it.
+let lastMenuTrigger: HTMLElement | null = null
+if (typeof document !== "undefined") {
+  document.addEventListener(
+    "focusin",
+    (event) => {
+      lastMenuTrigger = menuTrigger(event.target as Element | null)
+    },
+    true
+  )
+}
+
+function focusReturnTarget(): HTMLElement | null {
+  const active = document.activeElement
+  if (active instanceof HTMLElement && active !== document.body) return menuTrigger(active) ?? active
+  return lastMenuTrigger
+}
+
 function FormSheetContent({
   className,
   size = "default",
@@ -31,7 +56,7 @@ function FormSheetContent({
   onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof SheetContent> & { size?: FormSheetSize }) {
-  // Radix only returns focus to a trigger; sheets opened from state would drop focus on <body>.
+  // Radix only returns focus to a trigger; sheets opened from state or from a row menu would drop focus on <body>.
   const openerRef = React.useRef<HTMLElement | null>(null)
   return (
     <SheetContent
@@ -43,8 +68,7 @@ function FormSheetContent({
         className
       )}
       onOpenAutoFocus={(event) => {
-        openerRef.current =
-          document.activeElement instanceof HTMLElement ? document.activeElement : null
+        openerRef.current = focusReturnTarget()
         onOpenAutoFocus?.(event)
       }}
       onCloseAutoFocus={(event) => {
@@ -74,7 +98,7 @@ function FormSheetHeader({ className, ...props }: React.ComponentProps<"div">) {
 function FormSheetTitle({ className, ...props }: React.ComponentProps<typeof SheetTitle>) {
   return (
     <SheetTitle
-      className={cn("min-w-0 text-lg leading-tight font-semibold break-words", className)}
+      className={cn("min-w-0 text-lg leading-tight font-semibold wrap-anywhere", className)}
       {...props}
     />
   )

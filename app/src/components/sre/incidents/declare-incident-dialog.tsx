@@ -76,6 +76,18 @@ export function DeclareIncidentDialog({
   const pageDetail = useStatusPageDetail(open && postPublicly ? statusPageId : null);
 
   const monitorItems = monitors.data ?? [];
+  // Why the public post cannot be sent yet; shown beside the disabled submit so it is never a silent no-op.
+  const postBlocker = !postPublicly
+    ? null
+    : !statusPageId
+      ? "Choose a status page, or turn off Post to a status page."
+      : pageDetail.isLoading
+        ? null
+        : !pageDetail.error && pageDetail.components.length === 0
+          ? "This status page has no components. Add one, or turn off Post to a status page."
+          : componentIds.length === 0
+            ? "Choose at least one affected component."
+            : null;
   // The server caps services and monitors together at 50 (lib/sre/incident-resources.ts); the service counts as one.
   const monitorLimit = 50 - (serviceId === NONE ? 0 : 1);
   const monitorName = (id: string) => monitorItems.find((item) => item.id === id)?.name ?? "Monitor";
@@ -106,7 +118,7 @@ export function DeclareIncidentDialog({
       return;
     }
     if (postPublicly && (!statusPageId || componentIds.length === 0)) {
-      toast.error("Pick a status page and at least one component, or turn off the public post");
+      toast.error(postBlocker ?? "Choose a status page and at least one component, or turn off Post to a status page.");
       return;
     }
     startTransition(async () => {
@@ -303,8 +315,9 @@ export function DeclareIncidentDialog({
           )}
         </FormSheetBody>
         <FormSheetFooter>
+          {postBlocker && !isPending && <p id="manual-incident-blocker" className="text-xs text-muted-foreground sm:mr-auto">{postBlocker}</p>}
           <Button type="button" variant="outline" onClick={close} disabled={isPending}>Cancel</Button>
-          <Button type="button" onClick={submit} disabled={isPending}>
+          <Button type="button" onClick={submit} disabled={isPending || postBlocker !== null} aria-describedby={postBlocker ? "manual-incident-blocker" : undefined}>
             {isPending ? (<><Loader2 className="h-4 w-4 animate-spin" />Declaring...</>) : "Declare incident"}
           </Button>
         </FormSheetFooter>

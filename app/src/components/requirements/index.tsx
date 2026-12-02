@@ -304,8 +304,8 @@ export default function RequirementsPage() {
                         <>
                             <FormSheetHeader>
                                 <div className="flex flex-wrap items-center justify-between gap-3">
-                                    <div className="min-w-0 flex-1 space-y-1.5">
-                                        <FormSheetTitle className="truncate" title={selectedRequirement.title}>
+                                    <div className="min-w-48 flex-1 space-y-1.5">
+                                        <FormSheetTitle>
                                             {selectedRequirement.title}
                                         </FormSheetTitle>
                                         <FormSheetDescription>Requirement details, coverage and linked tests</FormSheetDescription>
