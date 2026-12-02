@@ -181,8 +181,11 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
     }
   };
 
-  const isEmpty = Boolean(windows.data && windows.data.length === 0);
-  const sortedWindows = useMemo(() => byState(windows.data ?? []), [windows.data]);
+  // The persisted query cache is not in the server HTML: render data only after hydration, like MonitorMaintenanceBar.
+  const hydrated = useHydrated();
+  const data = hydrated ? windows.data : undefined;
+  const isEmpty = Boolean(data && data.length === 0);
+  const sortedWindows = useMemo(() => byState(data ?? []), [data]);
   const tableMeta: TableMeta = { canWrite, canDelete, busy, run, confirm: (window, action) => setConfirm({ window, action }), edit: setEditing };
 
   const scheduleButton = canWrite ? (
@@ -206,7 +209,7 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
           </>
         }
       />
-      {windows.isLoading && (
+      {(!hydrated || windows.isLoading) && (
         <div className="space-y-2" aria-busy="true" aria-label="Loading maintenance windows">
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-16 w-full" />
@@ -222,7 +225,7 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
           action={scheduleButton ?? undefined}
         />
       )}
-      {windows.data && windows.data.length > 0 && isMobile && (
+      {data && data.length > 0 && isMobile && (
         // The shared table is 900px wide; at phone width each window is a stacked row instead.
         <ul className="divide-y rounded-md border" aria-label="Maintenance windows">
           {sortedWindows.slice(0, mobileLimit).map((window) => (
@@ -248,7 +251,7 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
           )}
         </ul>
       )}
-      {windows.data && windows.data.length > 0 && !isMobile && (
+      {data && data.length > 0 && !isMobile && (
         <DataTable
           columns={columns}
           data={sortedWindows}
