@@ -205,12 +205,26 @@ describe("status-page subscriber email (F1, F8, F18)", () => {
     expect(incident).not.toContain("View maintenance");
   });
 
-  it("every language has the scheduled intro and incident and maintenance button text", () => {
+  it("a cancelled maintenance says it was cancelled, with no impact and no resolved wording", () => {
+    const t = getTranslations("en");
+    const html = renderToStaticMarkup(<IncidentNotificationEmail {...base} incidentStatus="cancelled" incidentImpact="minor" maintenance />);
+    expect(html).toContain(t.emailMaintenanceCancelledIntro);
+    expect(html).toContain(">Cancelled<");
+    expect(html).toContain("View maintenance");
+    expect(html).not.toContain(t.emailIncidentResolvedIntro);
+    expect(html).not.toContain(t.emailIncidentReportedIntro);
+    expect(html).not.toContain(t.impact);
+    expect(preheader(html)).toBe("Database upgrade: Cancelled");
+  });
+
+  it("every language has the scheduled intro, cancelled wording and incident and maintenance button text", () => {
     for (const { code } of SUPPORTED_LANGUAGES) {
       const t = getTranslations(code);
       expect(t.emailIncidentScheduledIntro.length).toBeGreaterThan(10);
       expect(t.emailViewIncident.length).toBeGreaterThan(2);
       expect(t.emailViewMaintenance.length).toBeGreaterThan(2);
+      expect(t.maintenanceCancelled.length).toBeGreaterThan(1);
+      expect(t.emailMaintenanceCancelledIntro.length).toBeGreaterThan(10);
     }
   });
 });

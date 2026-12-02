@@ -33,6 +33,7 @@ import {
   buildEmailFields,
   emailResourceLink,
   formatAlertType,
+  formatResponseTime,
   NotificationProvider,
   NotificationPayload,
 } from './notification.service';
@@ -2393,7 +2394,7 @@ describe('NotificationService', () => {
     it('should include response time in fields', async () => {
       const payloadWithResponseTime = {
         ...basePayload,
-        metadata: { ...basePayload.metadata, responseTime: 5000 },
+        metadata: { ...basePayload.metadata, status: 'up', responseTime: 5000 },
       };
 
       await service.sendNotification(slackProvider, payloadWithResponseTime);
@@ -2402,7 +2403,34 @@ describe('NotificationService', () => {
       const body = JSON.parse(callArgs[1].body);
       const fields = body.attachments[0].fields;
 
-      expect(fields.some((f: any) => f.title === 'Response Time')).toBe(true);
+      expect(fields).toContainEqual(
+        expect.objectContaining({ title: 'Response Time', value: '5.0 s' }),
+      );
+    });
+
+    it('omits response time for a failed check', async () => {
+      await service.sendNotification(slackProvider, {
+        ...basePayload,
+        metadata: { ...basePayload.metadata, status: 'down', responseTime: 10 },
+      });
+
+      const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+      expect(
+        body.attachments[0].fields.some(
+          (f: any) => f.title === 'Response Time',
+        ),
+      ).toBe(false);
+    });
+
+    it.each([
+      [10, '10 ms'],
+      [999.4, '999 ms'],
+      [999.6, '1.0 s'],
+      [4230, '4.2 s'],
+      [59_960, '1m 00s'],
+      [258_630, '4m 19s'],
+    ])('formats a %s ms response time as %s', (ms, expected) => {
+      expect(formatResponseTime(ms)).toBe(expected);
     });
 
     it('should include status in fields', async () => {

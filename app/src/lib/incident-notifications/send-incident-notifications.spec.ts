@@ -9,6 +9,7 @@ const incident: Record<string, unknown> = {
   deliverNotifications: true,
   createdAt: new Date(),
 };
+const maintenanceWindow: { cancelledAt: Date | null } = { cancelledAt: null };
 const statusPage: Record<string, unknown> = { id: "page-1", status: "published", name: "Acme", subdomain: "acme", language: "en", allowEmailSubscribers: true };
 
 jest.mock("@/utils/db", () => ({
@@ -17,6 +18,7 @@ jest.mock("@/utils/db", () => ({
       incidents: { findFirst: jest.fn(async () => incident) },
       statusPages: { findFirst: jest.fn(async () => statusPage) },
       incidentComponents: { findMany: jest.fn(async () => []) },
+      maintenanceWindows: { findFirst: jest.fn(async () => maintenanceWindow) },
     },
   },
 }));
@@ -114,6 +116,33 @@ it("marks a maintenance window as maintenance (scheduled, in progress, completed
     expect(sent().maintenance).toBe(false);
   } finally {
     Object.assign(incident, { status: "investigating", scheduledFor: null, scheduledUntil: null });
+  }
+});
+
+it("tells subscribers a cancelled maintenance was cancelled, not resolved; completed maintenance stays resolved", async () => {
+  process.env.SECRET_ENCRYPTION_KEY = KEY;
+  jest.mocked(resolveSubscribers).mockResolvedValue([{ ...base, id: ID }] as never);
+  const sentStatus = () => {
+    const calls = jest.mocked(renderIncidentNotificationEmail).mock.calls;
+    return (calls[calls.length - 1][0] as { incidentStatus: string }).incidentStatus;
+  };
+  const cancelledAt = new Date("2026-11-24T01:00:00Z");
+  try {
+    Object.assign(incident, { status: "resolved", maintenanceWindowId: "window-1", scheduledFor: new Date("2026-11-24T02:00:00Z"), resolvedAt: cancelledAt });
+    maintenanceWindow.cancelledAt = cancelledAt;
+    await sendIncidentNotifications("incident-1", "page-1");
+    expect(sentStatus()).toBe("cancelled");
+    // An earlier occurrence, resolved before the series was cancelled, completed normally.
+    incident.resolvedAt = new Date("2026-11-23T04:00:00Z");
+    await sendIncidentNotifications("incident-1", "page-1");
+    expect(sentStatus()).toBe("resolved");
+    maintenanceWindow.cancelledAt = null;
+    incident.resolvedAt = cancelledAt;
+    await sendIncidentNotifications("incident-1", "page-1");
+    expect(sentStatus()).toBe("resolved");
+  } finally {
+    Object.assign(incident, { status: "investigating", maintenanceWindowId: null, scheduledFor: null, resolvedAt: null });
+    maintenanceWindow.cancelledAt = null;
   }
 });
 

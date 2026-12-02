@@ -2,7 +2,7 @@ import { resolveSubscribers } from "./resolve-subscribers";
 import { signUnsubscribeToken } from "@/lib/subscriber-tokens";
 import type { NotificationUpdate } from "./notification-update";
 import { db } from "@/utils/db";
-import { incidents, statusPages, incidentComponents } from "@/db/schema";
+import { incidents, statusPages, incidentComponents, maintenanceWindows } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { EmailService } from "@/lib/email-service";
 import { renderIncidentNotificationEmail } from "@/lib/email-renderer";
@@ -150,6 +150,18 @@ export async function sendIncidentNotifications(
     };
 
     const incidentStatus = update?.status ?? incident.status;
+    // A cancelled maintenance window resolves its post (there is no cancelled status) at the same instant
+    // it sets cancelledAt; subscribers are told it was cancelled, not that an incident was resolved.
+    const cancelledAt =
+      incidentStatus === "resolved" && incident.maintenanceWindowId && incident.resolvedAt
+        ? (
+            await db.query.maintenanceWindows.findFirst({
+              where: eq(maintenanceWindows.id, incident.maintenanceWindowId),
+              columns: { cancelledAt: true },
+            })
+          )?.cancelledAt
+        : null;
+    const cancelled = Boolean(cancelledAt && incident.resolvedAt && incident.resolvedAt >= cancelledAt);
     const timeZone = statusPageTimeZone(statusPage.timezone);
     const emailParamsTemplate = {
       statusPageName: statusPage.name,
@@ -161,7 +173,7 @@ export async function sendIncidentNotifications(
           ? formatMaintenanceWindow(getLocaleForLanguage(language), incident.scheduledFor, incident.scheduledUntil, timeZone)
           : undefined,
       incidentName: incident.name,
-      incidentStatus,
+      incidentStatus: cancelled ? "cancelled" : incidentStatus,
       // A window survives the scheduled -> monitoring -> resolved transitions, so it also marks maintenance in
       // progress and completed maintenance as maintenance, not an incident.
       maintenance: Boolean(incident.scheduledFor),
