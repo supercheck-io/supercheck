@@ -47,4 +47,15 @@ describe("layoutServiceMap", () => {
     const placed = [...wide.values()];
     expect(placed.some((p, i) => placed.some((q, j) => i !== j && overlaps(p, q)))).toBe(false);
   });
+
+  it("grids isolated services below the graph when only some services have dependencies", () => {
+    const ids = ["web", "api", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"];
+    const positions = layoutServiceMap(ids, [{ source: "web", target: "api" }], "LR");
+    const isolated = ids.slice(2).map((id) => positions.get(id)!);
+    expect(new Set(isolated.map((p) => p.x)).size).toBe(3);
+    const graphBottom = Math.max(positions.get("web")!.y, positions.get("api")!.y) + SERVICE_NODE_HEIGHT;
+    expect(isolated.every((p) => p.y >= graphBottom)).toBe(true);
+    const placed = [...positions.values()];
+    expect(placed.some((p, i) => placed.some((q, j) => i !== j && overlaps(p, q)))).toBe(false);
+  });
 });

@@ -278,8 +278,8 @@ describe("window lifecycle (M10, AC12)", () => {
       update = updateMaintenanceWindow(admin, created.window.id, { notifySubscribers: true, targets: { monitorIds: [monB] } }, "api");
       // Commit only once the edit is blocked on the post's row lock, so it has already read the post as live.
       for (let waited = 0; ; waited += 20) {
-        // Through tx: the pool's other connection is the blocked edit.
-        const [row] = (await tx.execute(sql`SELECT count(*)::int AS blocked FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)) as unknown as Array<{ blocked: number }>;
+        // Through tx: the pool's other connection is the blocked edit, waiting on this transaction's lock.
+        const [row] = (await tx.execute(sql`SELECT count(*)::int AS blocked FROM pg_stat_activity WHERE pg_blocking_pids(pid) @> ARRAY[pg_backend_pid()]`)) as unknown as Array<{ blocked: number }>;
         if (row!.blocked > 0) break;
         if (waited > 10_000) throw new Error("the edit never waited on the post's row lock");
         await new Promise((resolve) => setTimeout(resolve, 20));

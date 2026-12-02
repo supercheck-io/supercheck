@@ -260,6 +260,8 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
         if (payload.hasJobId === true) {
           queryClient.invalidateQueries({ queryKey: JOBS_QUERY_KEY });
           queryClient.invalidateQueries({ queryKey: [...JOB_QUERY_KEY, jobId] });
+          // The job page's run history and summary follow this job's runs query.
+          queryClient.invalidateQueries({ queryKey: RUNS_QUERY_KEY });
         }
         if (activeRunsRef.current[jobId]?.runId === runId) {
           const jobName = activeRunsRef.current[jobId]?.jobName || jobId;
