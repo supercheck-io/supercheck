@@ -28,7 +28,7 @@ test.describe("AI SRE Private Agent lifecycle @aisre @private-agent @critical", 
       (await projects.json()) as { currentProject: { id: string } }
     ).currentProject.id;
     const createdProject = await page.request.post("/api/projects", {
-      data: { name: `E2E Private Agent ${Date.now()}` },
+      data: { name: `E2E pa ${Date.now()}` },
     });
     expect(createdProject.status(), await createdProject.text()).toBe(201);
     const projectId = (

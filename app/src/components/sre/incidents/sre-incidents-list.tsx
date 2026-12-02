@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { formatAge } from "@/components/sre/incidents/incident-age";
+import { formatTimestamp } from "@/lib/date-utils";
 import { InfoPopover } from "@/components/ui/info-popover";
 import { getDisplayStatus, INCIDENT_DISPLAY_STATUSES } from "@/lib/sre/incident-status-display";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -92,12 +93,7 @@ const investigationStatusTones: Record<
 };
 
 function formatDate(value: Date | string) {
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value));
+  return formatTimestamp(value);
 }
 
 function formatStatus(value: string) {

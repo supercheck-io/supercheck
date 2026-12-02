@@ -5,9 +5,11 @@ import { z } from 'zod'
 export const tagDefinitionSchema = z.object({
   /** Database UUID. Present for existing resources, omitted for new ones. */
   id: z.string().uuid().optional(),
-  name: z.string().min(3).max(20),
+  name: z.string().min(1).max(20),
   color: z.string().optional(),
 }).strict()
+  // Tags saved before the 3-character rule must still round-trip through pull; new tags follow it.
+  .refine((tag) => tag.id !== undefined || tag.name.length >= 3, { path: ['name'], message: 'Tag name must be between 3 and 20 characters' })
 
 export const variableDefinitionSchema = z.object({
   /** Database UUID. Present for existing resources, omitted for new ones. */
