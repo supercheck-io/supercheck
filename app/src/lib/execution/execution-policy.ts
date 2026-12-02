@@ -27,8 +27,8 @@ export type ExecutionPolicy = ExecutionCapacity & (
 export function selfHostedCapacity(): ExecutionCapacity {
   // Running must be at least 1 or no run ever starts; a queue of 0 is valid (reject instead of queueing).
   const read = (value: string | undefined, fallback: number, min: number) => {
-    const parsed = Number.parseInt(value ?? "", 10);
-    return parsed >= min ? parsed : fallback;
+    const parsed = value?.trim() ? Number(value) : Number.NaN;
+    return Number.isSafeInteger(parsed) && parsed >= min ? parsed : fallback;
   };
   return { runningCapacity: read(process.env.RUNNING_CAPACITY, 1, 1), queuedCapacity: read(process.env.QUEUED_CAPACITY, 10, 0) };
 }

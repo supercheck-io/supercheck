@@ -175,6 +175,10 @@ describe("local execution capacity", () => {
   it("falls back to the default when an override is not a number", async () => {
     process.env.RUNNING_CAPACITY = "many";
     await expect(getExecutionPolicy("org")).resolves.toMatchObject({ runningCapacity: 1, queuedCapacity: 10 });
+    clearExecutionPolicyCache();
+    process.env.RUNNING_CAPACITY = "4workers";
+    process.env.QUEUED_CAPACITY = "-0.5";
+    await expect(getExecutionPolicy("org")).resolves.toMatchObject({ runningCapacity: 1, queuedCapacity: 10 });
   });
   it("falls back to the default for a running capacity below 1 and keeps a queue of 0", async () => {
     process.env.RUNNING_CAPACITY = "0";
