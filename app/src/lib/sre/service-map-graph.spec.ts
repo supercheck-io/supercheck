@@ -1,4 +1,4 @@
-import { buildServiceMapGraph, incidentTone } from "./service-map-graph";
+import { buildServiceMapGraph, phoneFocusIds } from "./service-map-graph";
 
 const service = (id: string) => ({ id, name: id, tier: "2" as const, ownerTeam: null });
 const approved = new Date("2026-11-01T00:00:00Z");
@@ -47,11 +47,22 @@ describe("buildServiceMapGraph", () => {
   });
 });
 
-describe("incidentTone", () => {
-  it("shows critical and high incidents in red and the rest in amber", () => {
-    expect(incidentTone("sev1")).toBe("danger");
-    expect(incidentTone("sev2")).toBe("danger");
-    expect(incidentTone("sev3")).toBe("warning");
-    expect(incidentTone("sev4")).toBe("warning");
+describe("phoneFocusIds", () => {
+  const node = (id: string, severity?: "sev1" | "sev2" | "sev3" | "sev4") => ({
+    ...service(id),
+    incident: severity ? { id: `i-${id}`, incidentNumber: 1, severity, openCount: 1 } : null,
+  });
+
+  it("frames the service with the most severe open incident", () => {
+    const graph = { nodes: [node("a", "sev3"), node("b", "sev1"), node("c", "sev2")], edges: [] };
+    expect(phoneFocusIds(graph)).toEqual(["b"]);
+  });
+
+  it("frames the services nothing depends on when there is no open incident", () => {
+    const graph = {
+      nodes: [node("web"), node("api"), node("db"), node("batch")],
+      edges: [{ id: "1", source: "web", target: "api" }, { id: "2", source: "api", target: "db" }],
+    };
+    expect(phoneFocusIds(graph)).toEqual(["web", "batch"]);
   });
 });

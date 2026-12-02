@@ -125,7 +125,11 @@ export function ServiceCatalog({
     setIsFormOpen(true);
   };
 
+  // The map reads its own query; remounting it after a save refetches it (refetchOnMount: "always").
+  const [mapRevision, setMapRevision] = useState(0);
+
   const handleSaved = (savedService: SreServiceListItem) => {
+    setMapRevision((revision) => revision + 1);
     if (projectId) {
       unsyncedSaves.set(savedService.id, { projectId, savedAt: Date.now(), service: savedService });
     }
@@ -179,23 +183,28 @@ export function ServiceCatalog({
         actions={
           services.length > 0 ? (
             <>
-              <TabsList aria-label="Services view">
-                <TabsTrigger value="list" className="gap-2" data-testid="services-view-list">
-                  <List className="h-4 w-4" aria-hidden="true" />
-                  List
-                </TabsTrigger>
-                <TabsTrigger value="map" className="gap-2" data-testid="services-view-map">
-                  <Waypoints className="h-4 w-4" aria-hidden="true" />
-                  Map
-                </TabsTrigger>
-              </TabsList>
-              {setupStatus && <SreSetupGuideDialog status={setupStatus} />}
-              {permissions.canCreate && (
-                <Button onClick={handleAdd} data-testid="add-service-btn">
-                  <Plus className="mr-2 h-4 w-4" />
-                  Add service
-                </Button>
-              )}
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+                <TabsList aria-label="Services view" className="w-full sm:w-auto">
+                  <TabsTrigger value="list" className="flex-1 gap-2 sm:flex-none" data-testid="services-view-list">
+                    <List className="h-4 w-4" aria-hidden="true" />
+                    List
+                  </TabsTrigger>
+                  <TabsTrigger value="map" className="flex-1 gap-2 sm:flex-none" data-testid="services-view-map">
+                    <Waypoints className="h-4 w-4" aria-hidden="true" />
+                    Map
+                  </TabsTrigger>
+                </TabsList>
+                {/* On phones the two buttons share one row at equal width. */}
+                <div className="flex gap-2 *:flex-1 sm:*:flex-none">
+                  {setupStatus && <SreSetupGuideDialog status={setupStatus} />}
+                  {permissions.canCreate && (
+                    <Button onClick={handleAdd} data-testid="add-service-btn">
+                      <Plus className="mr-2 h-4 w-4" />
+                      Add service
+                    </Button>
+                  )}
+                </div>
+              </div>
             </>
           ) : undefined
         }
@@ -224,7 +233,7 @@ export function ServiceCatalog({
         />
       ) : view === "map" ? (
         <TabsContent value="map" className="mt-0 flex min-h-0 min-w-0 flex-1 flex-col">
-          <ServiceMap canUpdate={permissions.canUpdate} />
+          <ServiceMap key={mapRevision} canUpdate={permissions.canUpdate} />
         </TabsContent>
       ) : (
         <TabsContent value="list" className="mt-0">

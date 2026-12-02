@@ -64,7 +64,13 @@ export function buildServiceMapGraph({ services, dependencies, openIncidents }: 
   };
 }
 
-/** Critical and high (SEV1, SEV2) incidents show red, the same split the service health rollup uses. */
-export function incidentTone(severity: SreSeverity): "danger" | "warning" {
-  return severity === "sev1" || severity === "sev2" ? "danger" : "warning";
+/** Services to frame first on a phone: the one with the worst open incident, otherwise the services nothing depends on. */
+export function phoneFocusIds(graph: ServiceMapGraph): string[] {
+  let worst: ServiceMapNode | null = null;
+  for (const node of graph.nodes) {
+    if (node.incident && (!worst?.incident || isMoreSevere(node.incident.severity, worst.incident.severity))) worst = node;
+  }
+  if (worst) return [worst.id];
+  const targets = new Set(graph.edges.map((edge) => edge.target));
+  return graph.nodes.filter((node) => !targets.has(node.id)).map((node) => node.id);
 }

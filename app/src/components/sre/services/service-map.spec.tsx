@@ -69,6 +69,18 @@ describe("ServiceMap", () => {
     expect(screen.getByRole("link", { name: "View checkout-api dependencies" })).toBeInTheDocument();
   });
 
+  it("warns when a refresh fails while showing the previous map", () => {
+    mockQuery = {
+      ...loaded({ nodes: [node("s1", "checkout-api"), node("s2", "payments-db")], edges: [{ id: "d1", source: "s1", target: "s2" }] }),
+      isRefetchError: true,
+    };
+    render(<ServiceMap canUpdate={false} />);
+    expect(screen.getByTestId("canvas")).toBeInTheDocument();
+    expect(screen.getByText(/Could not refresh the map/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(mockRefetch).toHaveBeenCalled();
+  });
+
   it("renders the map with a summary and the list as its text alternative", () => {
     mockQuery = loaded({
       nodes: [node("s1", "checkout-api"), node("s2", "payments-db")],

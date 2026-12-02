@@ -2,7 +2,7 @@
 
 import "@xyflow/react/dist/base.css";
 
-import { memo, useMemo, type FocusEvent } from "react";
+import { memo, useMemo, useSyncExternalStore, type FocusEvent } from "react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import {
@@ -24,9 +24,9 @@ import { Maximize, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TableBadge } from "@/components/ui/table-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { SEVERITY_TONES } from "@/components/sre/incidents/incident-sidebar";
 import { TIER_TONES } from "@/components/sre/services/service-style";
-import { useIsMobile } from "@/hooks/use-mobile";
-import { incidentTone, type ServiceMapGraph, type ServiceMapNode } from "@/lib/sre/service-map-graph";
+import { phoneFocusIds, type ServiceMapGraph, type ServiceMapNode } from "@/lib/sre/service-map-graph";
 import {
   layoutServiceMap,
   SERVICE_NODE_HEIGHT,
@@ -47,7 +47,7 @@ function incidentLabel(incident: NonNullable<ServiceMapNode["incident"]>) {
 
 const ServiceNode = memo(function ServiceNode({ data }: NodeProps<ServiceFlowNode>) {
   const { fitView, getZoom } = useReactFlow();
-  const tone = data.incident ? incidentTone(data.incident.severity) : null;
+  const tone = data.incident ? SEVERITY_TONES[data.incident.severity] : null;
   const vertical = data.direction === "TB";
 
   // Tabbing to a node outside the visible canvas brings it into view.
@@ -75,6 +75,7 @@ const ServiceNode = memo(function ServiceNode({ data }: NodeProps<ServiceFlowNod
           "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           tone === "danger" && "border-failure ring-1 ring-failure/40",
           tone === "warning" && "border-warning ring-1 ring-warning/40",
+          tone === "slate" && "border-muted-foreground ring-1 ring-muted-foreground/30",
         )}
         data-testid="service-map-node"
       >
@@ -130,10 +131,20 @@ function MapControls() {
   );
 }
 
+const PHONE_QUERY = "(max-width: 767px)";
+const subscribePhone = (onChange: () => void) => {
+  const query = window.matchMedia(PHONE_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+};
+
 export function ServiceMapCanvas({ graph }: { graph: ServiceMapGraph }) {
   const { resolvedTheme } = useTheme();
+  // The canvas renders only in the browser (dynamic, ssr: false), so the media query is known on first render.
+  const phone = useSyncExternalStore(subscribePhone, () => window.matchMedia(PHONE_QUERY).matches, () => false);
   // Narrow screens are taller than wide, so layers run top to bottom there.
-  const direction: ServiceMapDirection = useIsMobile() ? "TB" : "LR";
+  const direction: ServiceMapDirection = phone ? "TB" : "LR";
+  const focusIds = useMemo(() => phoneFocusIds(graph), [graph]);
 
   const { nodes, edges } = useMemo(() => {
     const names = new Map(graph.nodes.map((node) => [node.id, node.name]));
@@ -167,9 +178,15 @@ export function ServiceMapCanvas({ graph }: { graph: ServiceMapGraph }) {
         nodeTypes={NODE_TYPES}
         colorMode={resolvedTheme === "dark" ? "dark" : "light"}
         fitView
-        // The first view shows the whole map so every incident outline is visible; zoom in to read labels.
-        fitViewOptions={{ padding: 0.1, maxZoom: 1 }}
-        minZoom={0.2}
+        // Desktop shows the whole map. A phone is too narrow for that at a readable size (labels stay at
+        // least 11 px at zoom 0.8), so it starts on the worst incident or the entry services; Fit to view shows all.
+        fitViewOptions={
+          phone && focusIds.length > 0
+            ? { nodes: focusIds.map((id) => ({ id })), padding: 0.2, minZoom: 0.8, maxZoom: 1 }
+            : { padding: 0.1, maxZoom: 1 }
+        }
+        // Low enough for Fit to view to show a long chain of services whole.
+        minZoom={0.05}
         maxZoom={2}
         nodesDraggable={false}
         nodesConnectable={false}

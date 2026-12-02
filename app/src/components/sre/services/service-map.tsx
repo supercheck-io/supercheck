@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Boxes, Network, RotateCw } from "lucide-react";
 
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSreServiceMap } from "@/hooks/use-sre";
@@ -17,6 +18,13 @@ const ServiceMapCanvas = dynamic(
 
 /** Fills the space left in the page on desktop; a fixed share of the screen on phones, so the page still scrolls. */
 const FRAME = "relative h-[65dvh] min-h-[420px] w-full min-w-0 overflow-hidden rounded-lg border bg-muted/20 lg:h-auto lg:flex-1";
+
+// Same severity colours as incident badges (SEVERITY_TONES).
+const LEGEND = [
+  { label: "SEV1 incident", dot: "bg-failure" },
+  { label: "SEV2 or SEV3", dot: "bg-warning" },
+  { label: "SEV4", dot: "bg-muted-foreground" },
+];
 
 const EMPTY = "min-h-[420px] lg:flex-1";
 
@@ -68,6 +76,16 @@ export function ServiceMap({ canUpdate }: { canUpdate: boolean }) {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+      {query.isRefetchError && (
+        <Alert variant="warning" data-testid="service-map-refresh-error">
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            Could not refresh the map. Dependencies and incidents may be out of date.
+            <Button variant="outline" size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}>
+              Retry
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">
         <p>
           {graph.nodes.length} {graph.nodes.length === 1 ? "service" : "services"}, {graph.edges.length}{" "}
@@ -77,15 +95,13 @@ export function ServiceMap({ canUpdate }: { canUpdate: boolean }) {
           </Link>{" "}
           for a text version.
         </p>
-        <ul className="flex items-center gap-4" aria-label="Incident colours">
-          <li className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="size-2.5 rounded-full bg-failure" />
-            Critical or high incident
-          </li>
-          <li className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="size-2.5 rounded-full bg-warning" />
-            Other open incident
-          </li>
+        <ul className="flex flex-wrap items-center gap-x-4 gap-y-1" aria-label="Open incident severity">
+          {LEGEND.map(({ label, dot }) => (
+            <li key={label} className="flex items-center gap-1.5">
+              <span aria-hidden="true" className={`size-2.5 rounded-full ${dot}`} />
+              {label}
+            </li>
+          ))}
         </ul>
       </div>
       <div className={FRAME} data-testid="service-map-canvas">
