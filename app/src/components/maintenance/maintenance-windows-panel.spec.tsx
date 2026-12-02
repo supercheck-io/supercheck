@@ -100,7 +100,7 @@ describe("MaintenanceWindowsPanel", () => {
     render(<MaintenanceWindowsPanel />);
     await openMenu("DB upgrade");
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
-    expect(await screen.findByText(/subscribers it notifies are told the maintenance is complete/)).toBeTruthy();
+    expect(await screen.findByText(/stays on the page, and is resolved if still open; subscribers it notifies are told the maintenance is complete/)).toBeTruthy();
   });
 
   it("hides write actions from viewers and delete from editors", async () => {
