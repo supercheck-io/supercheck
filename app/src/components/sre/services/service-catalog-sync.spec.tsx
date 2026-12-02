@@ -14,8 +14,12 @@ beforeAll(() => {
 });
 
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  usePathname: () => "/services",
+  useSearchParams: () => new URLSearchParams(),
 }));
+
+jest.mock("@/components/sre/services/service-map", () => ({ ServiceMap: () => null }));
 
 jest.mock("@/actions/sre-services", () => ({
   archiveSreService: jest.fn(),

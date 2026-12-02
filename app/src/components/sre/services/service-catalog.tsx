@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Row } from "@tanstack/react-table";
-import { Boxes, Loader2, Network, Plus } from "lucide-react";
+import { Boxes, List, Loader2, Network, Plus, Waypoints } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -14,6 +14,7 @@ import type { SreOnboardingStatus } from "@/actions/sre-onboarding";
 import { PageHeader } from "@/components/shared/page-header";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { ServiceFormDialog } from "@/components/sre/services/service-form-dialog";
+import { ServiceMap } from "@/components/sre/services/service-map";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,6 +26,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { DataTable } from "@/components/sre/data-table/data-table";
 import { columns } from "@/components/sre/data-table/services/columns";
@@ -73,6 +75,17 @@ export function ServiceCatalog({
   permissions = { canCreate: false, canUpdate: false, canArchive: false },
 }: ServiceCatalogProps) {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // The view lives in the URL (`?view=map`) so it survives a reload and the back button.
+  const view = searchParams.get("view") === "map" ? "map" : "list";
+  const handleViewChange = (value: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (value === "map") params.set("view", "map");
+    else params.delete("view");
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
   const [localSaves, setLocalSaves] = useState(() => pendingSaves(projectId));
   const services = useMemo(() => {
     const merged = new Map(initialServices.map((service) => [service.id, service]));
@@ -112,7 +125,11 @@ export function ServiceCatalog({
     setIsFormOpen(true);
   };
 
+  // The map reads its own query; remounting it after a save refetches it (refetchOnMount: "always").
+  const [mapRevision, setMapRevision] = useState(0);
+
   const handleSaved = (savedService: SreServiceListItem) => {
+    setMapRevision((revision) => revision + 1);
     if (projectId) {
       unsyncedSaves.set(savedService.id, { projectId, savedAt: Date.now(), service: savedService });
     }
@@ -153,7 +170,11 @@ export function ServiceCatalog({
   }
 
   return (
-    <div className="min-w-0 space-y-4">
+    <Tabs
+      value={view}
+      onValueChange={handleViewChange}
+      className={view === "map" ? "flex min-h-0 min-w-0 flex-1 flex-col gap-4" : "min-w-0 space-y-4"}
+    >
       <PageHeader
         title="Services"
         icon={NAV.services.icon}
@@ -162,13 +183,28 @@ export function ServiceCatalog({
         actions={
           services.length > 0 ? (
             <>
-              {setupStatus && <SreSetupGuideDialog status={setupStatus} />}
-              {permissions.canCreate && (
-                <Button onClick={handleAdd} data-testid="add-service-btn">
-                  <Plus className="mr-2 h-4 w-4" />
-                  Add service
-                </Button>
-              )}
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+                <TabsList aria-label="Services view" className="w-full sm:w-auto">
+                  <TabsTrigger value="list" className="flex-1 gap-2 sm:flex-none" data-testid="services-view-list">
+                    <List className="h-4 w-4" aria-hidden="true" />
+                    List
+                  </TabsTrigger>
+                  <TabsTrigger value="map" className="flex-1 gap-2 sm:flex-none" data-testid="services-view-map">
+                    <Waypoints className="h-4 w-4" aria-hidden="true" />
+                    Map
+                  </TabsTrigger>
+                </TabsList>
+                {/* On phones the two buttons share one row at equal width. */}
+                <div className="flex gap-2 *:flex-1 sm:*:flex-none">
+                  {setupStatus && <SreSetupGuideDialog status={setupStatus} />}
+                  {permissions.canCreate && (
+                    <Button onClick={handleAdd} data-testid="add-service-btn">
+                      <Plus className="mr-2 h-4 w-4" />
+                      Add service
+                    </Button>
+                  )}
+                </div>
+              </div>
             </>
           ) : undefined
         }
@@ -195,39 +231,45 @@ export function ServiceCatalog({
             </div>
           }
         />
+      ) : view === "map" ? (
+        <TabsContent value="map" className="mt-0 flex min-h-0 min-w-0 flex-1 flex-col">
+          <ServiceMap key={mapRevision} canUpdate={permissions.canUpdate} />
+        </TabsContent>
       ) : (
-        <DataTable
-          columns={columns}
-          data={services}
-          // Archived services are reachable through the Status filter, not shown by default.
-          initialColumnFilters={ACTIVE_ONLY}
-          onRowClick={handleRowClick}
-          renderToolbar={(table) => (
-            <ServicesToolbar table={table} />
-          )}
-          entityLabel="services"
-          meta={{
-            globalFilterColumns: [
-              "id",
-              "name",
-              "description",
-              "ownerTeam",
-              "tags",
-              "environment",
-              "tier",
-              "status",
-            ],
-            canUpdate: permissions.canUpdate,
-            canArchive: permissions.canArchive,
-            onEdit: (service: SreServiceListItem) => {
-              setEditingService(service);
-              setIsFormOpen(true);
-            },
-            onDelete: (service: SreServiceListItem) => {
-              setArchivingService(service);
-            },
-          }}
-        />
+        <TabsContent value="list" className="mt-0">
+          <DataTable
+            columns={columns}
+            data={services}
+            // Archived services are reachable through the Status filter, not shown by default.
+            initialColumnFilters={ACTIVE_ONLY}
+            onRowClick={handleRowClick}
+            renderToolbar={(table) => (
+              <ServicesToolbar table={table} />
+            )}
+            entityLabel="services"
+            meta={{
+              globalFilterColumns: [
+                "id",
+                "name",
+                "description",
+                "ownerTeam",
+                "tags",
+                "environment",
+                "tier",
+                "status",
+              ],
+              canUpdate: permissions.canUpdate,
+              canArchive: permissions.canArchive,
+              onEdit: (service: SreServiceListItem) => {
+                setEditingService(service);
+                setIsFormOpen(true);
+              },
+              onDelete: (service: SreServiceListItem) => {
+                setArchivingService(service);
+              },
+            }}
+          />
+        </TabsContent>
       )}
 
       {isFormOpen && (
@@ -269,6 +311,6 @@ export function ServiceCatalog({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </Tabs>
   );
 }

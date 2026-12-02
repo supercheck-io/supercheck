@@ -6,10 +6,14 @@ export const metadata = { title: "Service | Supercheck" };
 
 export default async function ServiceDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ serviceId: string }>;
+  searchParams: Promise<{ tab?: string | string[] }>;
 }) {
   const { serviceId } = await params;
+  // `?tab=dependencies` opens the Dependencies tab (the service map links here).
+  const initialTab = (await searchParams).tab === "dependencies" ? "dependencies" : undefined;
   const breadcrumbs = [
     { label: "Home", href: "/" },
     { label: "Services", href: "/services" },
@@ -24,7 +28,7 @@ export default async function ServiceDetailPage({
       </div>
       <Card className="m-4 flex min-h-0 min-w-0 flex-1 flex-col shadow-sm">
         <CardContent className="flex min-h-0 flex-1 flex-col p-4 lg:p-6">
-          <ServiceDetailPageClient serviceId={serviceId} />
+          <ServiceDetailPageClient serviceId={serviceId} initialTab={initialTab} />
         </CardContent>
       </Card>
     </div>
