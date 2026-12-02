@@ -199,12 +199,61 @@ describe('StalledJobHandlerService', () => {
     expect(select).toHaveBeenCalledTimes(2);
   });
 
-  it.each([
-    ['the newest run', ['error', 'passed', 'failed'], 'error'],
-    ['a still-active run', ['error', 'running', 'failed'], 'running'],
-  ])(
-    'sets a recovered job from %s, not its whole history',
-    async (_name, newestFirst, expected) => {
+  it('settles jobs left running even when no run is active', async () => {
+    const settleJobsWithoutActiveRuns = jest.fn().mockResolvedValue(1);
+    const service = new StalledJobHandlerService(
+      {
+        db: {
+          select: () => ({
+            from: () => ({
+              leftJoin: () => ({ where: () => ({ limit: async () => [] }) }),
+            }),
+          }),
+        },
+        settleJobsWithoutActiveRuns,
+      } as never,
+      { get: jest.fn() } as never,
+      {} as never,
+      { handleJobNotifications: jest.fn() } as never,
+    );
+    const state = service as unknown as {
+      redisClient: object;
+      checkAndHandleStalledJobs: () => Promise<void>;
+    };
+    state.redisClient = {};
+    await state.checkAndHandleStalledJobs();
+    expect(settleJobsWithoutActiveRuns).toHaveBeenCalledTimes(1);
+  });
+
+  it('still sweeps stalled runs when settling jobs fails', async () => {
+    const select = jest.fn(() => ({
+      from: () => ({
+        leftJoin: () => ({ where: () => ({ limit: async () => [] }) }),
+      }),
+    }));
+    const service = new StalledJobHandlerService(
+      {
+        db: { select },
+        settleJobsWithoutActiveRuns: jest
+          .fn()
+          .mockRejectedValue(new Error('db down')),
+      } as never,
+      { get: jest.fn() } as never,
+      {} as never,
+      { handleJobNotifications: jest.fn() } as never,
+    );
+    const state = service as unknown as {
+      redisClient: object;
+      checkAndHandleStalledJobs: () => Promise<void>;
+    };
+    state.redisClient = {};
+    await expect(state.checkAndHandleStalledJobs()).resolves.toBeUndefined();
+    expect(select).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([[undefined], [new Error('status sync down')]])(
+    'recomputes the job of a stalled run from its runs, like a normal completion (sync error: %s)',
+    async (syncError) => {
       const database = {
         select: () => ({
           from: () => ({
@@ -228,21 +277,16 @@ describe('StalledJobHandlerService', () => {
           }),
         }),
         transaction: jest.fn().mockResolvedValue(undefined),
-        query: {
-          runs: {
-            findMany: jest.fn().mockResolvedValue(
-              newestFirst.map((status, index) => ({
-                id: `r${index}`,
-                jobId: 'job-id',
-                status,
-              })),
-            ),
-          },
-        },
       };
-      const updateJobStatus = jest.fn().mockResolvedValue(undefined);
+      const syncJobStatusFromRuns = syncError
+        ? jest.fn().mockRejectedValue(syncError)
+        : jest.fn().mockResolvedValue(undefined);
       const service = new StalledJobHandlerService(
-        { db: database, updateJobStatus } as never,
+        {
+          db: database,
+          syncJobStatusFromRuns,
+          settleJobsWithoutActiveRuns: jest.fn().mockResolvedValue(0),
+        } as never,
         { get: jest.fn() } as never,
         { hasActiveExecution: jest.fn().mockResolvedValue(false) } as never,
         { handleJobNotifications: jest.fn() } as never,
@@ -254,8 +298,8 @@ describe('StalledJobHandlerService', () => {
       };
       state.redisClient = {};
       jest.spyOn(state, 'isBullMqJobActive').mockResolvedValue(false);
-      await state.checkAndHandleStalledJobs();
-      expect(updateJobStatus).toHaveBeenCalledWith('job-id', [expected]);
+      await expect(state.checkAndHandleStalledJobs()).resolves.toBeUndefined();
+      expect(syncJobStatusFromRuns).toHaveBeenCalledWith('job-id');
     },
   );
 
@@ -317,7 +361,7 @@ describe('StalledJobHandlerService', () => {
       const service = new StalledJobHandlerService(
         {
           db: database,
-          updateJobStatus: jest
+          syncJobStatusFromRuns: jest
             .fn()
             .mockRejectedValue(new Error('status sync down')),
         } as never,

@@ -117,3 +117,88 @@ describe('storeReportMetadata', () => {
     expect(isTransientDbError(new Error('boom'))).toBe(false);
   });
 });
+
+describe('failRunUnlessCancelled', () => {
+  function setup(failed: { id: string; jobId: string | null }[]) {
+    const returning = jest.fn(async () => failed);
+    const database = {
+      update: () => ({ set: () => ({ where: () => ({ returning }) }) }),
+    };
+    const service = new DbService(database as never, {} as never);
+    const sync = jest
+      .spyOn(service, 'syncJobStatusFromRuns')
+      .mockResolvedValue(undefined);
+    const finalize = jest
+      .spyOn(service, 'finalizeCancelledRun')
+      .mockResolvedValue(false);
+    const error = jest
+      .spyOn(service['logger'], 'error')
+      .mockImplementation(() => undefined);
+    return { service, sync, finalize, error };
+  }
+
+  it('settles the job status once the run is failed', async () => {
+    const { service, sync, finalize } = setup([
+      { id: 'run-id', jobId: 'job-id' },
+    ]);
+    await service.failRunUnlessCancelled('run-id', 'Kubernetes unreachable');
+    expect(sync).toHaveBeenCalledWith('job-id');
+    expect(finalize).not.toHaveBeenCalled();
+  });
+
+  it('skips the job sync for a run without a job', async () => {
+    const { service, sync } = setup([{ id: 'run-id', jobId: null }]);
+    await service.failRunUnlessCancelled('run-id', 'reason');
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('logs a failed job sync without throwing, since the run is already failed', async () => {
+    const { service, sync, error } = setup([{ id: 'run-id', jobId: 'job-id' }]);
+    sync.mockRejectedValueOnce(new Error('db down'));
+    await expect(
+      service.failRunUnlessCancelled('run-id', 'reason'),
+    ).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalled();
+  });
+
+  it('finalizes a cancelled run instead, which syncs the job itself', async () => {
+    const { service, sync, finalize } = setup([]);
+    await service.failRunUnlessCancelled('run-id', 'reason');
+    expect(finalize).toHaveBeenCalledWith('run-id');
+    expect(sync).not.toHaveBeenCalled();
+  });
+});
+
+describe('settleJobsWithoutActiveRuns', () => {
+  it('recomputes each running job that has no active run, bounded by the limit', async () => {
+    const limit = jest.fn(async () => [{ id: 'job-a' }, { id: 'job-b' }]);
+    const where = jest.fn((_condition: SQL) => ({ limit }));
+    const database = { select: () => ({ from: () => ({ where }) }) };
+    const service = new DbService(database as never, {} as never);
+    const sync = jest
+      .spyOn(service, 'syncJobStatusFromRuns')
+      .mockResolvedValue(undefined);
+    expect(await service.settleJobsWithoutActiveRuns(25)).toBe(2);
+    expect(limit).toHaveBeenCalledWith(25);
+    expect(sync.mock.calls).toEqual([['job-a'], ['job-b']]);
+    const query = new PgDialect().sqlToQuery(where.mock.calls[0][0]);
+    expect(query.sql).toContain('"jobs"."status" = $1');
+    expect(query.sql).toContain('NOT EXISTS');
+    expect(query.params).toEqual(['running']);
+  });
+
+  it('keeps settling the batch when one job fails', async () => {
+    const limit = jest.fn(async () => [{ id: 'job-a' }, { id: 'job-b' }]);
+    const database = {
+      select: () => ({ from: () => ({ where: () => ({ limit }) }) }),
+    };
+    const service = new DbService(database as never, {} as never);
+    jest.spyOn(service['logger'], 'error').mockImplementation(() => undefined);
+    const sync = jest
+      .spyOn(service, 'syncJobStatusFromRuns')
+      .mockRejectedValueOnce(new Error('db down'))
+      .mockResolvedValueOnce(undefined);
+    expect(await service.settleJobsWithoutActiveRuns()).toBe(1);
+    expect(sync.mock.calls).toEqual([['job-a'], ['job-b']]);
+  });
+});
