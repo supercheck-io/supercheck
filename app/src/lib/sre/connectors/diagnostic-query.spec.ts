@@ -128,6 +128,10 @@ describe("diagnostic query pattern safety", () => {
     }
   );
 
+  it.each(["([a-z]", "[", "a{2,1}", "(?<n>a)(?<n>b)"])("rejects syntactically invalid pattern %s", (pattern) => {
+    expect(() => validateDiagnosticQueryParameterSchema(schemaWith(pattern))).toThrow(/invalid pattern/);
+  });
+
   it.each(["^[a-z0-9-]+$", "^\\d{1,5}$", "^(prod|staging)$", "^[a-z]+(-[a-z]+)?$"])(
     "still accepts ordinary pattern %s",
     (pattern) => {
