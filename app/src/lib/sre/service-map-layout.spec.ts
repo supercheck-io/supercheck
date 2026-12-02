@@ -36,4 +36,15 @@ describe("layoutServiceMap", () => {
   it("returns an empty layout for no services", () => {
     expect(layoutServiceMap([], []).size).toBe(0);
   });
+
+  it("lays out services with no dependencies as a grid, not one long column or row (SC-458)", () => {
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    const wide = layoutServiceMap(ids, [], "LR");
+    expect(new Set([...wide.values()].map((p) => p.x)).size).toBe(3);
+    expect(new Set([...wide.values()].map((p) => p.y)).size).toBe(3);
+    const phone = layoutServiceMap(ids, [], "TB");
+    expect(new Set([...phone.values()].map((p) => p.x)).size).toBe(2);
+    const placed = [...wide.values()];
+    expect(placed.some((p, i) => placed.some((q, j) => i !== j && overlaps(p, q)))).toBe(false);
+  });
 });

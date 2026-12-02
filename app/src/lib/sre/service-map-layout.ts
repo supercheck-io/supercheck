@@ -14,6 +14,11 @@ export function layoutServiceMap(
   edges: Array<{ source: string; target: string }>,
   direction: ServiceMapDirection = "LR",
 ): Map<string, { x: number; y: number }> {
+  // No dependencies: dagre would put every service in one rank (a tall column or a long row). Use a grid.
+  if (edges.length === 0) {
+    const cols = direction === "TB" ? Math.min(2, nodeIds.length) : Math.ceil(Math.sqrt(nodeIds.length));
+    return new Map(nodeIds.map((id, i) => [id, { x: 16 + (i % cols) * (SERVICE_NODE_WIDTH + 32), y: 16 + Math.floor(i / cols) * (SERVICE_NODE_HEIGHT + 32) }]));
+  }
   const graph = new dagre.graphlib.Graph();
   graph.setGraph({ rankdir: direction, nodesep: direction === "LR" ? 32 : 16, ranksep: direction === "LR" ? 96 : 56, marginx: 16, marginy: 16 });
   graph.setDefaultEdgeLabel(() => ({}));
