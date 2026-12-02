@@ -276,7 +276,14 @@ describe("window lifecycle (M10, AC12)", () => {
       await tx.execute(sql`UPDATE incidents SET status = 'resolved' WHERE id = ${post!.id}`);
       // Not committed yet: the update reads the window as on a status page, then waits on the post's row lock.
       update = updateMaintenanceWindow(admin, created.window.id, { notifySubscribers: true, targets: { monitorIds: [monB] } }, "api");
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      // Commit only once the edit is blocked on the post's row lock, so it has already read the post as live.
+      for (let waited = 0; ; waited += 20) {
+        // Through tx: the pool's other connection is the blocked edit.
+        const [row] = (await tx.execute(sql`SELECT count(*)::int AS blocked FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)) as unknown as Array<{ blocked: number }>;
+        if (row!.blocked > 0) break;
+        if (waited > 10_000) throw new Error("the edit never waited on the post's row lock");
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
     });
     expect(await update).toMatchObject({ ok: false, code: "conflict" });
     const targets = await client`SELECT target_id FROM maintenance_window_targets WHERE window_id = ${created.window.id}`;
