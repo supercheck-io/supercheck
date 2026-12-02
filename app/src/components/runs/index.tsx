@@ -53,8 +53,8 @@ function formatDuration(
 
 // The job page shows one job, so Job and Type repeat the header.
 const JOB_PAGE_HIDDEN_COLUMNS = { jobName: false, jobType: false };
-// On a phone the job page keeps Run ID, Status, Duration and Started, so nothing scrolls sideways.
-const JOB_PAGE_PHONE_HIDDEN_COLUMNS = { ...JOB_PAGE_HIDDEN_COLUMNS, trigger: false, triggeredBy: false, actions: false };
+// On a phone the job page shows Run ID, Status and Started, with the duration under Started, so nothing scrolls sideways.
+const JOB_PAGE_PHONE_HIDDEN_COLUMNS = { ...JOB_PAGE_HIDDEN_COLUMNS, trigger: false, triggeredBy: false, duration: false, actions: false };
 
 interface RunsProps {
   /** Only this job's runs (the job page); hides the Job column. */
@@ -116,7 +116,8 @@ export function Runs({ jobId, pageSize, emptyState }: RunsProps = {}) {
   }, [invalidate]);
 
   // Create columns with the refresh handler and permissions
-  const columns = createColumns(handleRunsChanged, canDelete, canCancel);
+  const compact = Boolean(jobId) && isMobile;
+  const columns = createColumns(handleRunsChanged, canDelete, canCancel, compact);
 
   // Don't render until mounted and cache is restored
   if (!isMounted || isRestoring) {
@@ -144,8 +145,8 @@ export function Runs({ jobId, pageSize, emptyState }: RunsProps = {}) {
         data={runs}
         onRowClick={handleRowClick}
         isLoading={isLoading}
-        initialColumnVisibility={jobId ? (isMobile ? JOB_PAGE_PHONE_HIDDEN_COLUMNS : JOB_PAGE_HIDDEN_COLUMNS) : {}}
-        minWidthClassName={jobId && isMobile ? "min-w-0" : undefined}
+        initialColumnVisibility={jobId ? (compact ? JOB_PAGE_PHONE_HIDDEN_COLUMNS : JOB_PAGE_HIDDEN_COLUMNS) : {}}
+        minWidthClassName={compact ? "min-w-0" : undefined}
         fixedPageSize={pageSize}
       />
     </div>

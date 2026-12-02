@@ -4,7 +4,7 @@ import { CalendarClock, CalendarIcon, ClockIcon, KeyRound } from "lucide-react";
 import { runStatuses, triggerTypes } from "./data";
 import type { TestRun } from "./schema";
 import { DataTableColumnHeader } from "../jobs/data-table-column-header";
-import { formatDistanceToNow } from "date-fns";
+import { formatDistanceToNow, formatDistanceToNowStrict } from "date-fns";
 import { formatTimestamp } from "@/lib/date-utils";
 import { UUIDField } from "@/components/ui/uuid-field";
 import { toast } from "sonner";
@@ -104,7 +104,9 @@ function JobNameWithPopover({ jobName }: { jobName: string | undefined }) {
 export const createColumns = (
   onRefresh?: () => void,
   canDelete?: boolean,
-  canCancel?: boolean
+  canCancel?: boolean,
+  /** Phone layout: no copy button, and Started also shows the duration (the Duration column is hidden). */
+  compact?: boolean
 ): ColumnDef<TestRun>[] => [
     {
       accessorKey: "id",
@@ -115,8 +117,9 @@ export const createColumns = (
         const id = row.getValue("id") as string;
 
         return (
-          <div className="sm:w-[90px]">
+          <div className="w-[90px]">
             <UUIDField
+              className={compact ? "[&>button]:hidden" : undefined}
               value={id}
               maxLength={8}
               onCopy={() => toast.success("Run ID copied to clipboard")}
@@ -259,7 +262,7 @@ export const createColumns = (
 	            : statusInfo?.label;
 
 	        return (
-	          <div className="flex items-center sm:w-[100px]" title={title}>
+	          <div className={cn("flex items-center", !compact && "w-[100px]")} title={title}>
             {statusInfo ? (
               <div className="flex items-center">
                 {statusInfo.icon && (
@@ -290,8 +293,8 @@ export const createColumns = (
 
         if (!duration) {
           return (
-            <div className="flex items-center gap-1 sm:w-[100px]">
-              <ClockIcon className="hidden sm:block h-4 w-4 text-muted-foreground mr-1" />
+            <div className="flex items-center gap-1 w-[100px]">
+              <ClockIcon className="h-4 w-4 text-muted-foreground mr-1" />
               <span className="text-muted-foreground">-</span>
             </div>
           );
@@ -327,8 +330,8 @@ export const createColumns = (
         }
 
         return (
-          <div className="flex items-center gap-1 sm:w-[100px]">
-            <ClockIcon className="hidden sm:block h-4 w-4 text-muted-foreground mr-1" />
+          <div className="flex items-center gap-1 w-[100px]">
+            <ClockIcon className="h-4 w-4 text-muted-foreground mr-1" />
             <span>{formattedDuration}</span>
           </div>
         );
@@ -345,9 +348,20 @@ export const createColumns = (
         if (!startedAt) {
           return <div className="text-muted-foreground">-</div>;
         }
+        if (compact) {
+          const duration = row.getValue("duration") as string | number | undefined;
+          return (
+            <div className="flex flex-col">
+              <span title={formatTimestamp(startedAt)}>
+                {formatDistanceToNowStrict(new Date(startedAt), { addSuffix: true })}
+              </span>
+              {duration ? <span className="text-xs text-muted-foreground">{duration}</span> : null}
+            </div>
+          );
+        }
         return (
-          <div className="flex items-center gap-1 sm:w-[150px]">
-            <CalendarIcon className="hidden sm:block h-4 w-4 text-muted-foreground mr-1" />
+          <div className="flex items-center gap-1 w-[150px]">
+            <CalendarIcon className="h-4 w-4 text-muted-foreground mr-1" />
             <span title={formatTimestamp(startedAt)}>
               {formatDistanceToNow(new Date(startedAt), { addSuffix: true })}
             </span>

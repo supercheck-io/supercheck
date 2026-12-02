@@ -46,13 +46,13 @@ describe("Runs list", () => {
     );
   });
 
-  it("keeps only Run ID, Status, Duration and Started on a phone, without a minimum width", () => {
+  it("keeps only Run ID, Status and Started (with the duration) on a phone, without a minimum width", () => {
     mockIsMobile = true;
     mockState = { ...base, runs: [{ id: "r1", status: "passed" }] };
     render(<Runs jobId="job-1" pageSize={20} />);
     expect(mockDataTable).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        initialColumnVisibility: { jobName: false, jobType: false, trigger: false, triggeredBy: false, actions: false },
+        initialColumnVisibility: { jobName: false, jobType: false, trigger: false, triggeredBy: false, duration: false, actions: false },
         minWidthClassName: "min-w-0",
       }),
     );
