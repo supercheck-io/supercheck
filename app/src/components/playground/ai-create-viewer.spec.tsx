@@ -48,11 +48,8 @@ jest.mock("@monaco-editor/react", () => ({
         getModel: () => model,
         getValue: () => model.text,
         // Like the library: the range is computed from the model at the moment of the edit.
-        executeEdits: (_source: string, edits: Array<{ range: unknown; text: string }>) => {
-          for (const edit of edits) {
-            edit.range; // computed above, exactly when the edit is applied
-            model.applyFromLibrary(edit.text);
-          }
+        executeEdits: (_source: string, edits: Array<{ text: string }>) => {
+          for (const edit of edits) model.applyFromLibrary(edit.text);
         },
       };
       onMount?.(editorRef.current);
