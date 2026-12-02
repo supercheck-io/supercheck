@@ -398,7 +398,7 @@ Turning on **SSL Check** on a website monitor also turns on **Alert on SSL certi
 
 - Renewed and readable notices show as **SSL Renewed** in delivery history, go to the same channels, and never open or resolve an incident. Webhooks receive them as a resolve event with the same `ssl:` key as the warning.
 - A failing channel is retried up to 5 times, then skipped. Turning off SSL alerts or **SSL Check** discards a pending notice.
-- During a [maintenance window](/docs/app/monitor#maintenance-windows), failure, recovery, SSL and SSL renewed notices are held back (renewed notices are sent after the window). Checks still run and count toward uptime.
+- During a [maintenance window](/docs/app/monitor#maintenance-windows), failure, recovery, SSL and SSL renewed notices are held back (renewed notices are sent after the window). Checks still run, but are left out of uptime.
 
 ### Alert limiting
 
