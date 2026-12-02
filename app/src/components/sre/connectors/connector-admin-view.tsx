@@ -20,6 +20,7 @@ import {
   type SreIntegrationBindingSetupOptions,
 } from "@/actions/sre-integration-bindings";
 import {
+  deleteSreConnector,
   disableSreConnector,
   getPrivateAgentConnectorJobResult,
   searchSreConnectorEvidence,
@@ -329,6 +330,8 @@ export function ConnectorAdminView({
     useState<SreConnectorListItem | null>(null);
   const [disablingConnector, setDisablingConnector] =
     useState<SreConnectorListItem | null>(null);
+  const [deletingConnector, setDeletingConnector] =
+    useState<SreConnectorListItem | null>(null);
   const [jobResult, setJobResult] = useState<
     Extract<SrePrivateAgentJobResult, { success: true }>["job"] | null
   >(null);
@@ -480,6 +483,31 @@ export function ConnectorAdminView({
 
       toast.success(result.message);
       setDisablingConnector(null);
+    });
+  };
+
+  const confirmDelete = () => {
+    if (!deletingConnector) return;
+
+    startDisableTransition(async () => {
+      const result = await deleteSreConnector({
+        id: deletingConnector.id,
+      }).catch(() => null);
+      if (!result) {
+        toast.error("Could not delete the connector. Try again.");
+        return;
+      }
+      if (!result.success) {
+        toast.error(result.error);
+        return;
+      }
+      const deletedId = deletingConnector.id;
+      setConnectors((current) => current.filter((connector) => connector.id !== deletedId));
+      // Its alert links are deleted with it.
+      setBindings((current) => current.filter((binding) => binding.externalConnector.id !== deletedId));
+      onSetupChanged?.();
+      toast.success(result.message);
+      setDeletingConnector(null);
     });
   };
 
@@ -708,6 +736,7 @@ export function ConnectorAdminView({
             onViewJob: viewLatestJobResult,
             onRotate: setRotatingCredentialConnector,
             onDisable: setDisablingConnector,
+            onDelete: setDeletingConnector,
             onManageMcpTools: setMcpToolsConnector,
             isValidating,
             isLoadingJobResult,
@@ -1528,6 +1557,36 @@ export function ConnectorAdminView({
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               )}
               Disable link
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={Boolean(deletingConnector)}
+        onOpenChange={(open) => !open && setDeletingConnector(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete connector?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deletingConnector?.name}, its credential, saved queries and alert
+              links are removed for good. Evidence already collected in
+              investigations is kept.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDisabling}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={(event) => {
+                event.preventDefault();
+                confirmDelete();
+              }}
+              disabled={isDisabling}
+            >
+              {isDisabling && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Delete connector
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -58,6 +58,7 @@ import {
   parseISO,
   startOfDay,
 } from "date-fns";
+import { formatTimestamp } from "@/lib/date-utils";
 import {
   Popover,
   PopoverContent,
@@ -1692,11 +1693,11 @@ export function MonitorDetailClient({
                           const locationMetadata = result.location
                             ? getMetadataForLocation(result.location)
                             : null;
-                          // For synthetic tests: show report only if test failed, otherwise show N/A
                           const syntheticTestHasFailed =
                             monitor.type === "synthetic_test" && !result.isUp;
+                          // The worker keeps a report for passing checks too, so every synthetic check links its run.
                           const syntheticReportAvailable =
-                            syntheticTestHasFailed &&
+                            monitor.type === "synthetic_test" &&
                             Boolean(
                               result.details?.reportUrl ||
                               result.testReportS3Url
@@ -1788,7 +1789,7 @@ export function MonitorDetailClient({
                               <td className="px-3 py-[11.5px] overflow-hidden text-sm text-muted-foreground">
                                 <span
                                   className="whitespace-nowrap"
-                                  title={toValidDate(result.checkedAt) ? format(toValidDate(result.checkedAt)!, "MMM d, yyyy HH:mm:ss") : undefined}
+                                  title={toValidDate(result.checkedAt) ? formatTimestamp(toValidDate(result.checkedAt), { seconds: true }) : undefined}
                                 >
                                   {formatDateTime(result.checkedAt)}
                                 </span>

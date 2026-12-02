@@ -37,7 +37,15 @@ jest.mock("@/utils/db", () => ({
 
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
-import { disablePrivateAgent, getPrivateAgents, registerPrivateAgent, rotatePrivateAgentToken } from "./private-agents";
+import { privateAgentJobs, privateAgents } from "@/db/schema";
+import { logAuditEvent } from "@/lib/audit-logger";
+import {
+  deletePrivateAgent,
+  disablePrivateAgent,
+  getPrivateAgents,
+  registerPrivateAgent,
+  rotatePrivateAgentToken,
+} from "./private-agents";
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -170,5 +178,123 @@ describe("Private Agent lifecycle hardening", () => {
     ];
     const result = await getPrivateAgents();
     expect(result.agents.map((a) => [a.id, a.status])).toEqual([["u", "disconnected"], ["p", "pending"]]);
+  });
+});
+
+describe("deletePrivateAgent", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+
+  // The agent SELECT runs first (it takes `.for("update")`), the connector COUNT second.
+  function deleteTx({ agent = { id, name: "edge-1" }, connectorCount = 0 }: {
+    agent?: { id: string; name: string } | null;
+    connectorCount?: number;
+  } = {}) {
+    const deleted: unknown[] = [];
+    const conditions: SQL[] = [];
+    let selects = 0;
+    const tx = {
+      select: () => {
+        selects += 1;
+        const isAgent = selects === 1;
+        return {
+          from: () => ({
+            where: (condition: SQL) => {
+              conditions.push(condition);
+              return isAgent
+                ? { for: async () => (agent ? [agent] : []) }
+                : Promise.resolve([{ value: connectorCount }]);
+            },
+          }),
+        };
+      },
+      delete: (table: unknown) => ({
+        where: async () => {
+          deleted.push(table);
+        },
+      }),
+    };
+    mockTransaction.mockImplementation(async (fn) => fn(tx));
+    return { deleted, conditions };
+  }
+
+  it("deletes the agent's jobs before the agent, then audits it", async () => {
+    const { deleted, conditions } = deleteTx();
+
+    const result = await deletePrivateAgent({ id });
+
+    expect(result).toEqual({ success: true, message: "Private Agent deleted" });
+    expect(deleted).toEqual([privateAgentJobs, privateAgents]);
+    // Org-wide agents stay in scope for an org admin (project match OR no project).
+    expect(/is null/i.test(new PgDialect().sqlToQuery(conditions[0]).sql)).toBe(true);
+    expect(logAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "private_agent_deleted",
+        resource: "private_agent",
+        resourceId: id,
+      }),
+    );
+  });
+
+  it("scopes an org-wide agent to the project for callers without org permission", async () => {
+    mockCan.mockImplementation((resource: string) => resource === "sre_connector");
+    const { conditions } = deleteTx();
+
+    await deletePrivateAgent({ id });
+
+    const sql = new PgDialect().sqlToQuery(conditions[0]).sql;
+    expect(/is null/i.test(sql)).toBe(false);
+    expect(sql).toMatch(/"project_id" = \$/);
+  });
+
+  it("refuses without the connector permission before opening a transaction", async () => {
+    mockCan.mockReturnValue(false);
+
+    const result = await deletePrivateAgent({ id });
+
+    expect(result).toMatchObject({ success: false, error: "Insufficient permissions to delete Private Agents" });
+    expect(mockTransaction).not.toHaveBeenCalled();
+    expect(logAuditEvent).not.toHaveBeenCalled();
+  });
+
+  // Security review: an editor may configure (and disable) agents, but not delete them for good.
+  it("refuses a caller who can configure connectors but not delete them", async () => {
+    mockCan.mockImplementation((_resource: string, action: string) => action !== "delete");
+
+    const result = await deletePrivateAgent({ id });
+
+    expect(result).toMatchObject({ success: false, error: "Insufficient permissions to delete Private Agents" });
+    expect(mockCan).toHaveBeenCalledWith("sre_connector", "delete", expect.anything());
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
+  it("rejects a malformed id before any permission check", async () => {
+    const result = await deletePrivateAgent({ id: "not-a-uuid" });
+
+    expect(result).toEqual({ success: false, error: "Invalid Private Agent ID" });
+    expect(mockCan).not.toHaveBeenCalled();
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
+  it("reports an agent outside the caller's scope as not found", async () => {
+    const { deleted } = deleteTx({ agent: null });
+
+    const result = await deletePrivateAgent({ id });
+
+    expect(result).toEqual({ success: false, error: "Private Agent not found or access denied" });
+    expect(deleted).toHaveLength(0);
+    expect(logAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it.each<[number, string]>([
+    [1, "1 connector in this organization uses this Private Agent. Delete it or move it to another agent first."],
+    [2, "2 connectors in this organization use this Private Agent. Delete them or move them to another agent first."],
+  ])("refuses to delete an agent that %i connector(s) use", async (connectorCount, error) => {
+    const { deleted } = deleteTx({ connectorCount });
+
+    const result = await deletePrivateAgent({ id });
+
+    expect(result).toEqual({ success: false, error });
+    expect(deleted).toHaveLength(0);
+    expect(logAuditEvent).not.toHaveBeenCalled();
   });
 });

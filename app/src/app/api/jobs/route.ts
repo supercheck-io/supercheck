@@ -1,4 +1,5 @@
 import { liveJob } from "@/lib/deletion/visibility";
+import { duplicateNameError } from "@/lib/name-conflict";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import {
@@ -433,6 +434,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const nameError = await duplicateNameError("job", targetProjectId, jobData.name);
+    if (nameError) return NextResponse.json({ success: false, error: nameError }, { status: 409 });
+
     // Validate alert configuration if enabled
     let validatedProviderIds: string[] = [];
     if (jobData.alertConfig?.enabled) {
@@ -734,6 +738,11 @@ export async function PUT(request: Request) {
         { status: 400 }
       );
     }
+    const parsedName = jobNameSchema.safeParse(jobData.name);
+    if (!parsedName.success) {
+      return NextResponse.json({ success: false, error: parsedName.error.issues[0].message }, { status: 400 });
+    }
+    jobData.name = parsedName.data;
 
     const cronError = validateJobCron(jobData.cronSchedule);
     const thresholdError = alertThresholdError(jobData.alertConfig);
@@ -776,6 +785,7 @@ export async function PUT(request: Request) {
         cronSchedule: jobs.cronSchedule,
         description: jobs.description,
         updatedAt: jobs.updatedAt,
+        name: jobs.name,
       })
       .from(jobs)
       .where(and(eq(jobs.id, targetJobId), liveJob()))
@@ -805,6 +815,12 @@ export async function PUT(request: Request) {
     if (!canEdit) {
       return await permissionDeniedResponse(organizationId, "Insufficient permissions to edit jobs");
     }
+
+    const nameError = await duplicateNameError("job", project.id, jobData.name, {
+      id: existingJob[0].id,
+      name: existingJob[0].name,
+    });
+    if (nameError) return NextResponse.json({ success: false, error: nameError }, { status: 409 });
 
     const requestedProviderIds = jobData.alertConfig?.notificationProviders ?? [];
     let validatedUpdateProviderIds: string[] = [];
