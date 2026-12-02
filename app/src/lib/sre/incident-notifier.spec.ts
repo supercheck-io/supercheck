@@ -500,6 +500,21 @@ describe("one message per event for alert-triggered incidents", () => {
     expect(fetchPublicEndpoint).toHaveBeenCalledTimes(1);
   });
 
+  it("an AI finding states the finding in email only, redacted and bounded; chat gets the confidence label", async () => {
+    renderIncidentUpdateEmail.mockResolvedValueOnce({ subject: "s", html: "h", text: "t" });
+    const email = { id: "p2", type: "email", projectId: "project-1", config: { envelope: { emails: "oncall@example.com" } } };
+    selectQueue.push([incident], people, source, [provider, email]);
+    const finding = `Bad deploy\n broke  auth via https://user:hunter2@db.example.com. ${"x".repeat(400)}`;
+    await notifyIncidentEvent({ ...base, assigneeUserId: null, event: "ai_finding", detail: "AI confidence: High", emailDetail: `AI confidence: High. ${finding}` });
+    const props = renderIncidentUpdateEmail.mock.calls[0][0];
+    expect(props.detail).toMatch(/^AI confidence: High\. Bad deploy broke auth via /);
+    expect(props.detail).not.toContain("hunter2");
+    expect(props.detail.length).toBeLessThanOrEqual(300);
+    const chat = JSON.stringify(fetchPublicEndpoint.mock.calls.map((call: unknown[]) => call[1]));
+    expect(chat).toContain("AI confidence: High");
+    expect(chat).not.toContain("Bad deploy");
+  });
+
   it("still emails the assignee when channels are skipped", async () => {
     selectQueue.push([incident], people, source);
     await notifyIncidentEvent({ ...base, event: "recovered", assigneeUserId: "assignee", actorUserId: null });
