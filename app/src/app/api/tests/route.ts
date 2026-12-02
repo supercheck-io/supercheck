@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { duplicateNameError } from "@/lib/name-conflict";
 import { isTestPriority, MAX_SCRIPT_BODY_BYTES, MAX_SCRIPT_LENGTH } from "@/lib/validations/common";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 import { db } from "@/utils/db";
@@ -298,6 +299,8 @@ export async function POST(request: NextRequest) {
 
     // Use current project context
     const targetProjectId = context.project.id;
+    const nameError = await duplicateNameError("test", targetProjectId, title);
+    if (nameError) return NextResponse.json({ error: nameError }, { status: 409 });
 
     // Create the test
     const [newTest] = await db

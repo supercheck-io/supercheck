@@ -14,11 +14,13 @@ const mockOrgs = jest.fn();
 const mockAccess = jest.fn();
 const mockTrial = jest.fn();
 let enabled = true;
+const mockActiveProjectId = jest.fn(async (_token: string): Promise<string | null> => null);
+jest.mock("@/lib/project-context", () => ({ getSessionActiveProjectId: (t: string) => mockActiveProjectId(t) }));
 jest.mock("@/lib/execution/trial-limits", () => ({ getActiveTrial: (...args: unknown[]) => mockTrial(...args) }));
 
 jest.mock("next/navigation", () => ({ redirect: (u: string) => mockRedirect(u), useRouter: () => ({ refresh: jest.fn() }) }));
 jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
-jest.mock("@/utils/auth", () => ({ auth: { api: { getSession: (...a: unknown[]) => mockGetSession(...a) } } }));
+jest.mock("@/utils/auth", () => ({ auth: { api: { getSession: async (...a: unknown[]) => { const found = await mockGetSession(...a); return found ? { session: { token: "tok" }, ...found } : found; } } } }));
 jest.mock("@/utils/db", () => ({
   db: { select: (cols: Record<string, unknown>) => ({ from: () => ({ where: () => ("name" in cols ? mockOrgs() : mockMemberships()) }) }) },
 }));

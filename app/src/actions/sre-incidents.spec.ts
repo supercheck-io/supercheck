@@ -120,6 +120,17 @@ describe("getSreIncidentDetails investigation summary", () => {
     if (result.success) expect(result.detail.latestInvestigation?.summary).toBe(summary);
   });
 
+  // SC-441: tab B loaded the old title, tab A saved a new one; B's save must not overwrite it.
+  it("refuses a save whose loaded values no longer match the incident", async () => {
+    const incidentId = "00000000-0000-4000-8000-000000000001";
+    (db.query.sreIncidents.findFirst as jest.Mock).mockResolvedValue({ id: incidentId, status: "investigating", title: "Saved by tab A", severity: "sev2", primaryServiceId: null });
+    await expect(updateSreIncident({
+      id: incidentId, title: "Saved by tab B", severity: "sev2", primaryServiceId: null,
+      expected: { title: "Original", severity: "sev2", primaryServiceId: null },
+    })).resolves.toEqual({ success: false, error: "This incident was changed by someone else. Refresh and try again.", stale: true });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
   it("reports a lost update race without adding timeline or audit events", async () => {
     const incidentId = "00000000-0000-4000-8000-000000000001";
     (db.query.sreIncidents.findFirst as jest.Mock).mockResolvedValue({ id: incidentId, status: "investigating" });
@@ -130,7 +141,7 @@ describe("getSreIncidentDetails investigation summary", () => {
     }));
     await expect(updateSreIncident({
       id: incidentId, title: "Updated title", severity: "sev2", status: "identified", primaryServiceId: null,
-    })).resolves.toEqual({ success: false, error: "This incident was changed by someone else. Refresh and try again." });
+    })).resolves.toEqual({ success: false, error: "This incident was changed by someone else. Refresh and try again.", stale: true });
     expect(insert).not.toHaveBeenCalled();
     expect(jest.requireMock("@/lib/audit-logger").logAuditEvent).not.toHaveBeenCalled();
   });

@@ -1,5 +1,7 @@
 /** @jest-environment node */
 // Permission denials ask whether the organization is pending deletion; these specs run without a database.
+const mockDuplicateNameError = jest.fn();
+jest.mock("@/lib/name-conflict", () => ({ duplicateNameError: (...a: unknown[]) => mockDuplicateNameError(...a) }));
 jest.mock("@/lib/deletion/org-state", () => {
   const overrides: Record<string, unknown> = {
     isOrgPendingDeletion: async () => false,
@@ -258,6 +260,16 @@ describe("input limits and concurrent edits", () => {
       const result = (await updateJob({ ...input, tests: ids.map((id) => ({ id })) }, context)) as { message?: string };
       expect(result.message ?? "").not.toContain("at most 50");
     });
+  });
+
+  it("refuses a rename to a name another job uses, and passes the job so its own name stays allowed", async () => {
+    // Only the job lookup runs before the name check.
+    mockSelect.mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ id: input.jobId, name: "Old", jobType: "playwright", alertConfig: null }] }) }) });
+    mockDuplicateNameError.mockResolvedValueOnce('A job named "x" already exists in this project. Choose a different name.');
+    const result = await updateJob(input, context);
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining("already exists") });
+    expect(mockDuplicateNameError).toHaveBeenCalledWith("job", expect.any(String), input.name, { id: input.jobId, name: "Old" });
+    expect(mockUpdatedRows).not.toHaveBeenCalled();
   });
 
   it("reports a conflict when the job changed since the editor loaded it", async () => {
