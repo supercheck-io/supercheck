@@ -435,7 +435,8 @@ export async function updateStatusPageIncident(
     if (!existingIncident) {
       return { success: false, message: "Incident not found or access denied" };
     }
-    if (validatedData.maintenanceNotifications !== undefined && !hasPendingMaintenanceNotices(existingIncident)) {
+    // The notices must still be to come before and after this update: moving out of maintenance drops them.
+    if (validatedData.maintenanceNotifications !== undefined && (!hasPendingMaintenanceNotices(existingIncident) || (validatedData.status !== "scheduled" && validatedData.status !== "monitoring"))) {
       return { success: false, message: "Only scheduled or in-progress maintenance has start and end notices to change" };
     }
 

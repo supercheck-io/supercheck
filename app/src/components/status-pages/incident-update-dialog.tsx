@@ -133,6 +133,8 @@ const statusOptions: { value: IncidentStatus; label: string; color: string }[] =
 // Mirrors hasPendingMaintenanceNotices on the server: only these still have a start or end notice to send.
 const hasPendingNotices = (incident: Incident) =>
   incident.status === "scheduled" || (incident.status === "monitoring" && incident.scheduledUntil != null);
+// A null column means its default: notify.
+const storedMaintenanceNotifications = (incident: Incident) => incident.autoTransitionDeliverNotificationsAtEnd !== false;
 
 const restoreByDefault = (status: IncidentStatus, affectedComponentsCount: number) =>
   status === "resolved" && affectedComponentsCount > 0;
@@ -168,6 +170,8 @@ export function IncidentUpdateDialog({
   });
 
   const status = watch("status");
+  // Only while the notices stay pending after this update: moving out of maintenance drops them.
+  const showMaintenanceNotices = !!incident && hasPendingNotices(incident) && (status === "scheduled" || status === "monitoring");
 
   // Reset form when dialog opens
   useEffect(() => {
@@ -177,8 +181,7 @@ export function IncidentUpdateDialog({
         body: "",
         deliverNotifications: false,
         restoreComponentStatus: false,
-        // A null column means its default: notify.
-        maintenanceNotifications: incident.autoTransitionDeliverNotificationsAtEnd !== false,
+        maintenanceNotifications: storedMaintenanceNotifications(incident),
         scheduledFor: toLocalDatetimeInput(incident.scheduledFor),
         scheduledUntil: toLocalDatetimeInput(incident.scheduledUntil),
       });
@@ -197,7 +200,8 @@ export function IncidentUpdateDialog({
         body: data.body,
         deliverNotifications: data.deliverNotifications,
         restoreComponentStatus: data.restoreComponentStatus,
-        maintenanceNotifications: hasPendingNotices(incident) ? data.maintenanceNotifications : undefined,
+        // Sent only when changed, so a dialog opened before another change cannot undo it.
+        maintenanceNotifications: showMaintenanceNotices && data.maintenanceNotifications !== storedMaintenanceNotifications(incident) ? data.maintenanceNotifications : undefined,
         scheduledFor:
           data.status === "scheduled" && data.scheduledFor
             ? new Date(data.scheduledFor)
@@ -250,7 +254,7 @@ export function IncidentUpdateDialog({
             />
             <Label htmlFor="update-notify">Notify subscribers</Label>
           </div>
-          {hasPendingNotices(incident) && (
+          {showMaintenanceNotices && (
             <div className="flex items-start gap-2">
               <Checkbox
                 id="update-maintenance-notify"

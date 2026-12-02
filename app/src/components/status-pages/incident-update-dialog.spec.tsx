@@ -201,6 +201,14 @@ describe("maintenance start and end notices", () => {
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ maintenanceNotifications: false })));
   });
 
+  it("sends nothing when the box is left as it was, so a stale dialog cannot undo a newer change", async () => {
+    mockUpdate.mockResolvedValue({ success: true });
+    renderDialog({ autoTransitionDeliverNotificationsAtEnd: true, scheduledFor: new Date(Date.now() + 3_600_000), scheduledUntil: new Date(Date.now() + 7_200_000) });
+    expect(screen.getByRole("checkbox", { name: label })).toBeChecked();
+    post();
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ maintenanceNotifications: undefined })));
+  });
+
   it("is absent, and not sent, for an incident with no notices to come", async () => {
     mockUpdate.mockResolvedValue({ success: true });
     renderDialog({ status: "monitoring", scheduledUntil: null });

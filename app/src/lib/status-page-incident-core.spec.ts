@@ -60,6 +60,12 @@ it.each([
   expect(db.transaction).not.toHaveBeenCalled();
 });
 
+it("refuses the choice on an update that moves the maintenance out of maintenance", async () => {
+  const result = await updateStatusPageIncident(actor, { ...input, status: "investigating", maintenanceNotifications: false } as never);
+  expect(result.success).toBe(false);
+  expect(db.transaction).not.toHaveBeenCalled();
+});
+
 it("still needs status page permission", async () => {
   const { checkPermissionWithContext } = jest.requireMock("@/lib/rbac/middleware") as { checkPermissionWithContext: jest.Mock };
   checkPermissionWithContext.mockReturnValueOnce(false);
