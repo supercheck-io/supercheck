@@ -15,7 +15,7 @@ import {
     SheetTitle,
 } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { UUIDField } from "@/components/ui/uuid-field";
 import {
@@ -355,7 +355,7 @@ export default function RequirementsPage() {
                                                         <AlertDialogCancel>Cancel</AlertDialogCancel>
                                                         <AlertDialogAction
                                                             onClick={() => handleDeleteClick(selectedRequirement.id)}
-                                                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                                            className={buttonVariants({ variant: "destructive" })}
                                                         >
                                                             Delete
                                                         </AlertDialogAction>
@@ -671,7 +671,7 @@ export default function RequirementsPage() {
                         <AlertDialogAction
                             onClick={handleConfirmDelete}
                             disabled={isDeleting}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            className={buttonVariants({ variant: "destructive" })}
                         >
                             {isDeleting ? "Deleting..." : "Delete"}
                         </AlertDialogAction>

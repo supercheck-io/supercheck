@@ -13,7 +13,7 @@ import {
 import { jobStatuses } from "./data";
 import { Job, Test } from "./schema";
 import { CalendarIcon, ClockIcon, TimerIcon, Edit, Trash2, Plus } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/shared/page-header";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { useJobPermissions } from "@/hooks/use-rbac-permissions";
@@ -493,7 +493,7 @@ export default function Jobs() {
                         <AlertDialogFooter>
                           <AlertDialogCancel>Cancel</AlertDialogCancel>
                           <AlertDialogAction
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            className={buttonVariants({ variant: "destructive" })}
                             onClick={() => handleDeleteJob(selectedJob.id)}
                           >
                             Delete
