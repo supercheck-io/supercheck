@@ -117,8 +117,8 @@ export function useSreServiceMap() {
     queryFn: () => getSreServiceMap(projectId ?? undefined),
     enabled: Boolean(projectId),
     staleTime: 60_000,
-    // Dependencies and incidents change on other pages; show the current map on every visit.
-    refetchOnMount: true,
+    // Dependencies and incidents change on other pages, and nothing invalidates this key; refetch on every visit.
+    refetchOnMount: "always",
     refetchOnWindowFocus: true,
     meta: MEMORY_ONLY_QUERY,
   });

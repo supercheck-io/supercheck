@@ -12,7 +12,7 @@ export const metadata = { title: "Services | Supercheck" };
 export default async function ServicesPage({ searchParams }: { searchParams: Promise<{ view?: string | string[] }> }) {
   const [context, { view }] = await Promise.all([requireProjectContext(), searchParams]);
   // The map fills the window on desktop instead of growing the page; the list keeps its fitted page size.
-  const isMap = view === "map";
+  const isMap = [view].flat()[0] === "map";
   const [result, setup] = await Promise.all([getSreServices(), getSreOnboardingStatus(context)]);
   const permissions = {
     canCreate: checkPermissionWithContext("sre_service", "create", context),

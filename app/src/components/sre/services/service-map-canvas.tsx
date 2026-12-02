@@ -35,7 +35,7 @@ import {
 } from "@/lib/sre/service-map-layout";
 import { cn } from "@/lib/utils";
 
-type ServiceNodeData = ServiceMapNode & { direction: ServiceMapDirection };
+type ServiceNodeData = ServiceMapNode & { direction: ServiceMapDirection; dependsOn: string[] };
 type ServiceFlowNode = Node<ServiceNodeData, "service">;
 
 const HIDDEN_HANDLE = "!pointer-events-none !opacity-0";
@@ -65,7 +65,7 @@ const ServiceNode = memo(function ServiceNode({ data }: NodeProps<ServiceFlowNod
       <Link
         href={`/services/${data.id}`}
         onFocus={revealOnFocus}
-        aria-label={[data.name, `tier ${data.tier}`, data.ownerTeam && `owned by ${data.ownerTeam}`, data.incident && incidentLabel(data.incident)]
+        aria-label={[data.name, `tier ${data.tier}`, data.ownerTeam && `owned by ${data.ownerTeam}`, data.incident && incidentLabel(data.incident), data.dependsOn.length > 0 && `depends on ${data.dependsOn.join(", ")}`]
           .filter(Boolean)
           .join(", ")}
         title={data.incident ? incidentLabel(data.incident) : undefined}
@@ -82,7 +82,7 @@ const ServiceNode = memo(function ServiceNode({ data }: NodeProps<ServiceFlowNod
           <span className="truncate text-sm font-medium">{data.name}</span>
           {data.incident && tone && (
             <TableBadge tone={tone} compact className="h-5 shrink-0 px-1.5 tabular-nums">
-              #{data.incident.incidentNumber}
+              {data.incident.severity.toUpperCase()} #{data.incident.incidentNumber}
               {data.incident.openCount > 1 && ` +${data.incident.openCount - 1}`}
             </TableBadge>
           )}
@@ -136,12 +136,14 @@ export function ServiceMapCanvas({ graph }: { graph: ServiceMapGraph }) {
   const direction: ServiceMapDirection = useIsMobile() ? "TB" : "LR";
 
   const { nodes, edges } = useMemo(() => {
+    const names = new Map(graph.nodes.map((node) => [node.id, node.name]));
+    const dependsOn = (id: string) => graph.edges.filter((edge) => edge.source === id).map((edge) => names.get(edge.target) ?? "");
     const positions = layoutServiceMap(graph.nodes.map((node) => node.id), graph.edges, direction);
     const flowNodes: ServiceFlowNode[] = graph.nodes.map((node) => ({
       id: node.id,
       type: "service",
       position: positions.get(node.id) ?? { x: 0, y: 0 },
-      data: { ...node, direction },
+      data: { ...node, direction, dependsOn: dependsOn(node.id) },
       width: SERVICE_NODE_WIDTH,
       height: SERVICE_NODE_HEIGHT,
       // React Flow turns pointer events off on non-selectable nodes; the link inside needs them.

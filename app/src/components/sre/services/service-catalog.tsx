@@ -26,7 +26,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { DataTable } from "@/components/sre/data-table/data-table";
 import { columns } from "@/components/sre/data-table/services/columns";
@@ -223,40 +223,44 @@ export function ServiceCatalog({
           }
         />
       ) : view === "map" ? (
-        <ServiceMap canUpdate={permissions.canUpdate} />
+        <TabsContent value="map" className="mt-0 flex min-h-0 min-w-0 flex-1 flex-col">
+          <ServiceMap canUpdate={permissions.canUpdate} />
+        </TabsContent>
       ) : (
-        <DataTable
-          columns={columns}
-          data={services}
-          // Archived services are reachable through the Status filter, not shown by default.
-          initialColumnFilters={ACTIVE_ONLY}
-          onRowClick={handleRowClick}
-          renderToolbar={(table) => (
-            <ServicesToolbar table={table} />
-          )}
-          entityLabel="services"
-          meta={{
-            globalFilterColumns: [
-              "id",
-              "name",
-              "description",
-              "ownerTeam",
-              "tags",
-              "environment",
-              "tier",
-              "status",
-            ],
-            canUpdate: permissions.canUpdate,
-            canArchive: permissions.canArchive,
-            onEdit: (service: SreServiceListItem) => {
-              setEditingService(service);
-              setIsFormOpen(true);
-            },
-            onDelete: (service: SreServiceListItem) => {
-              setArchivingService(service);
-            },
-          }}
-        />
+        <TabsContent value="list" className="mt-0">
+          <DataTable
+            columns={columns}
+            data={services}
+            // Archived services are reachable through the Status filter, not shown by default.
+            initialColumnFilters={ACTIVE_ONLY}
+            onRowClick={handleRowClick}
+            renderToolbar={(table) => (
+              <ServicesToolbar table={table} />
+            )}
+            entityLabel="services"
+            meta={{
+              globalFilterColumns: [
+                "id",
+                "name",
+                "description",
+                "ownerTeam",
+                "tags",
+                "environment",
+                "tier",
+                "status",
+              ],
+              canUpdate: permissions.canUpdate,
+              canArchive: permissions.canArchive,
+              onEdit: (service: SreServiceListItem) => {
+                setEditingService(service);
+                setIsFormOpen(true);
+              },
+              onDelete: (service: SreServiceListItem) => {
+                setArchivingService(service);
+              },
+            }}
+          />
+        </TabsContent>
       )}
 
       {isFormOpen && (
