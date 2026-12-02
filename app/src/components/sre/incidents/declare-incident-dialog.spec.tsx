@@ -62,6 +62,13 @@ describe("DeclareIncidentDialog", () => {
     expect(createManualSreIncident).not.toHaveBeenCalled();
   });
 
+  it("says the title is required instead of leaving Declare disabled", () => {
+    render(<DeclareIncidentDialog open onOpenChange={jest.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Declare incident" }));
+    expect(mockToast.error).toHaveBeenCalledWith("Incident title is required");
+    expect(createManualSreIncident).not.toHaveBeenCalled();
+  });
+
   it("shows the server's error and stays open", async () => {
     jest.mocked(createManualSreIncident).mockResolvedValue({ success: false, error: "Too many incidents declared. Try again shortly." });
     render(<DeclareIncidentDialog open onOpenChange={jest.fn()} />);

@@ -24,7 +24,7 @@ test.describe("AI SRE service catalog @aisre @critical", () => {
     };
     const originalProjectId = projectsBody.currentProject.id;
     const createProject = await page.request.post("/api/projects", {
-      data: { name: `E2E AI SRE ${Date.now()}` },
+      data: { name: `E2E as ${Date.now()}` },
     });
     expect(createProject.status(), await createProject.text()).toBe(201);
     const isolatedProject = (await createProject.json()) as {
