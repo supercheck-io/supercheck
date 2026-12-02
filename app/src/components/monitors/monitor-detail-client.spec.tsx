@@ -125,6 +125,17 @@ it("shows the report button in the Result cell and the error in the Error column
   }
 });
 
+it("links the report of a passing synthetic check too", async () => {
+  mockResults = [{ id: "r8", monitorId: "m9", checkedAt: new Date().toISOString(), isUp: true, responseTimeMs: 40, location: null, testExecutionId: "run2", testReportS3Url: "s3://r" }];
+  try {
+    render(<MonitorDetailClient monitor={{ id: "m9", name: "Bot", type: "synthetic_test", target: "t1", status: "up", frequencyMinutes: 5, config: { testId: "t1" }, recentResults: [] } as never} />);
+    expect(await screen.findByRole("button", { name: "View test report" })).toBeInTheDocument();
+    expect(screen.getByTestId("result-error")).toHaveTextContent("N/A");
+  } finally {
+    mockResults = [];
+  }
+});
+
 it("shows a dash for an invalid check time and accepts a Date or a number", async () => {
   const row = (id: string, checkedAt: unknown) => ({ id, monitorId: "m1", checkedAt, isUp: true, responseTimeMs: 10, location: null, details: null });
   mockResults = [row("a", "not a date"), row("b", new Date(Date.now() - 3 * 3_600_000)), row("c", Date.now() - 2 * 86_400_000)];
