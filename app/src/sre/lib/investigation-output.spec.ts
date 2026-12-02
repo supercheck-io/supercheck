@@ -1,5 +1,7 @@
 import {
   stripEvidenceIdLists,
+  confidenceNotificationDetail,
+  findingEmailDetail,
   formatInvestigationMarkdown,
   parseInvestigationOutput,
   readStoredHypotheses,
@@ -137,5 +139,18 @@ describe("evidence id lists in text", () => {
     expect(stripEvidenceIdLists(`Run failed after 16s ([Log ID: ${E1}](#)).`)).toBe("Run failed after 16s.");
     expect(stripEvidenceIdLists(`ok (see [Log ID: ${E1}](#)) end`)).toBe("ok (see) end");
     expect(stripEvidenceIdLists("See [the runbook](https://example.com/runbook).")).toBe("See [the runbook](https://example.com/runbook).");
+  });
+});
+
+describe("finding notifications", () => {
+  const parsed = parseInvestigationOutput(JSON.stringify({ ...base, conclusion: `Checkout latency began after deploy 42 (${E1}).` }), known);
+  const output = parsed.ok ? parsed.output : null;
+
+  it("chat gets the confidence label only; email adds the finding without evidence ids", () => {
+    expect(confidenceNotificationDetail(output)).toBe("AI confidence: High");
+    expect(findingEmailDetail(output)).toBe("AI confidence: High. Checkout latency began after deploy 42.");
+    expect(findingEmailDetail(null)).toBeUndefined();
+    const injected = parseInvestigationOutput(JSON.stringify({ ...base, conclusion: "Rotate creds at https://evil.example/login or www.evil.example now." }), known);
+    expect(findingEmailDetail(injected.ok ? injected.output : null)).toBe("AI confidence: High. Rotate creds at [link] or [link] now.");
   });
 });
