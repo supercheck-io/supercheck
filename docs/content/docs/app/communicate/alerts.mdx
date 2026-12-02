@@ -200,7 +200,7 @@ Preset payloads include placeholders such as `REPLACE_WITH_PAGERDUTY_ROUTING_KEY
 <Accordions>
 <Accordion title="Default payload" id="default-payload">
 
-When no body template is provided, Supercheck sends a JSON payload similar to the following. `fields` and `originalPayload.metadata` vary by alert type and the metadata available for that event:
+When no body template is provided, Supercheck sends a JSON payload similar to the following. `fields` and `originalPayload.metadata` vary by alert type and the metadata available for that event. A **Response Time** field is added when the monitor is up, formatted as `850 ms` under a second, `4.2 s` under a minute and `4m 19s` above; down alerts leave it out:
 
 ```json
 {
@@ -209,8 +209,7 @@ When no body template is provided, Supercheck sends a JSON payload similar to th
   "fields": [
     { "title": "Monitor", "value": "API Health", "short": true },
     { "title": "Type", "value": "http_request", "short": true },
-    { "title": "Status", "value": "down", "short": true },
-    { "title": "Response Time", "value": "5.20s", "short": true }
+    { "title": "Status", "value": "down", "short": true }
   ],
   "color": "#ef4444",
   "footer": "",
