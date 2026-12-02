@@ -294,6 +294,16 @@ export async function reconcileStatusPages(): Promise<boolean> {
       const affected = await tx.query.incidentComponents.findMany({
         where: eq(incidentComponents.incidentId, incident.id),
       });
+      // Components first, then the post: the order manual status updates lock in, so the two cannot deadlock.
+      if (affected.length > 0) {
+        await tx.select({ id: statusPageComponents.id }).from(statusPageComponents)
+          .where(inArray(statusPageComponents.id, affected.map((link) => link.componentId)))
+          .orderBy(statusPageComponents.id).for("update");
+      }
+      // Re-check the post under its lock: a cancel or window delete may have resolved it since the list above.
+      const [locked] = await tx.select({ id: incidents.id }).from(incidents)
+        .where(and(eq(incidents.id, incident.id), eq(incidents.status, incident.status))).for("update");
+      if (!locked) continue;
       for (const link of affected) {
         if (starting && !ending && incident.autoTransitionToMaintenanceState) {
           const component = await tx.query.statusPageComponents.findFirst({ where: eq(statusPageComponents.id, link.componentId) });

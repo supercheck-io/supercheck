@@ -566,15 +566,16 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Resolves a window's open status-page posts with a final update, notifying subscribers where the post does. */
 async function resolveLinkedPosts(tx: Tx, windowId: string, userId: string, now: Date, body: string, notify = true) {
-  const linked = await tx.select({ id: statusPageIncidents.id, deliver: statusPageIncidents.deliverNotifications })
+  const linked = await tx.select({ id: statusPageIncidents.id })
     .from(statusPageIncidents)
     .where(and(eq(statusPageIncidents.maintenanceWindowId, windowId), sql`${statusPageIncidents.status} <> 'resolved'`));
   for (const incident of linked) {
     // Skip a post someone else resolved meanwhile, so it gets no second update or notice.
     const [resolved] = await tx.update(statusPageIncidents).set({ status: "resolved", resolvedAt: now, updatedAt: now })
-      .where(and(eq(statusPageIncidents.id, incident.id), sql`${statusPageIncidents.status} <> 'resolved'`)).returning({ id: statusPageIncidents.id });
+      .where(and(eq(statusPageIncidents.id, incident.id), sql`${statusPageIncidents.status} <> 'resolved'`)).returning({ deliver: statusPageIncidents.deliverNotifications });
     if (!resolved) continue;
-    const deliver = notify && incident.deliver === true;
+    // The notify choice from the row this update locked, not the earlier read.
+    const deliver = notify && resolved.deliver === true;
     const [update] = await tx.insert(incidentUpdates).values({
       incidentId: incident.id,
       createdByUserId: userId,
@@ -601,8 +602,12 @@ export async function deleteMaintenanceWindow(actor: StatusPageIncidentActor, id
       sql`date_trunc('milliseconds', ${maintenanceWindows.updatedAt}) = ${row.updatedAt.toISOString()}::timestamptz`,
     )).for("update");
     if (!locked) return "changed" as const;
-    const [posted] = await tx.select({ id: statusPageIncidents.id }).from(statusPageIncidents)
-      .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`)).limit(1);
+    // Nothing writes the row when an occurrence starts: re-check the clock under the lock.
+    if (windowState(row, new Date()) === "active") return "active" as const;
+    // Lock every linked post: one reopened before commit would otherwise be left open and unlinked.
+    const linkedPosts = await tx.select({ id: statusPageIncidents.id, status: statusPageIncidents.status }).from(statusPageIncidents)
+      .where(eq(statusPageIncidents.maintenanceWindowId, row.id)).orderBy(statusPageIncidents.id).for("update");
+    const posted = linkedPosts.some((post) => post.status !== "resolved");
     if (posted) {
       if (state === "scheduled") return "on_status_page" as const;
       // A post reopened after the read skipped loadForWrite's status-page permission checks.
@@ -615,6 +620,7 @@ export async function deleteMaintenanceWindow(actor: StatusPageIncidentActor, id
     return "deleted" as const;
   });
   if (outcome === "changed") return CHANGED;
+  if (outcome === "active") return { ok: false, code: "conflict", error: "End the window before deleting it" };
   if (outcome === "on_status_page") return { ok: false, code: "conflict", error: "This window is on a status page. Cancel it first." };
   await audit(actor, "maintenance_window_deleted", row.id, { source });
   return { ok: true };

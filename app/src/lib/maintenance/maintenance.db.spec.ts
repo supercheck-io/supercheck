@@ -16,6 +16,13 @@ jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkMaintenanceWriteRateLimit:
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 // Permission checks stay real; only the auth module, which reads the database at import, is stubbed.
 jest.mock("@/utils/auth", () => ({ auth: {} }));
+// Lets one test deny only status_page rights, which no built-in role does while allowing monitor deletes.
+let mockDenyStatusPage = false;
+jest.mock("@/lib/rbac/middleware", () => {
+  const actual = jest.requireActual("@/lib/rbac/middleware");
+  return { ...actual, checkPermissionWithContext: (...args: Parameters<typeof actual.checkPermissionWithContext>) =>
+    mockDenyStatusPage && args[0] === "status_page" ? false : actual.checkPermissionWithContext(...args) };
+});
 
 import { isIncidentPagingSuppressed, isMonitorInMaintenance, monitorsInMaintenance } from "./predicate";
 import {
@@ -332,10 +339,33 @@ describe("window lifecycle (M10, AC12)", () => {
     const [post] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until, maintenance_window_id)
       VALUES (uuidv7(), ${page!.id}, 'm', 'identified', 'minor', now(), now() + interval '1 hour', ${created.window.id}) RETURNING id`;
     expect(await deleteMaintenanceWindow(admin, created.window.id, "mcp")).toMatchObject({ ok: false, code: "conflict" });
-    const noStatusPage = { ...admin, project: { id: project, userRole: "project_viewer" } };
-    expect(await deleteMaintenanceWindow(noStatusPage, created.window.id)).toMatchObject({ ok: false, code: "forbidden" });
+    mockDenyStatusPage = true;
+    try {
+      expect(await deleteMaintenanceWindow(admin, created.window.id)).toMatchObject({ ok: false, code: "forbidden", error: "Insufficient permissions to change the status page post" });
+    } finally {
+      mockDenyStatusPage = false;
+    }
     const [row] = await client`SELECT status FROM incidents WHERE id = ${post!.id}`;
     expect(row!.status).toBe("identified");
+  });
+
+  it("refuses to delete a window that started between the read and the lock", async () => {
+    const created = await createMaintenanceWindow(actor, oneOff(120), "api");
+    if (!created.ok) throw new Error(created.error);
+    await client`UPDATE maintenance_windows SET occurrence_starts_at = ${new Date(Date.now() + 1000).toISOString()}::timestamptz, occurrence_ends_at = ${new Date(Date.now() + 3600_000).toISOString()}::timestamptz WHERE id = ${created.window.id}`;
+    // The read sees it scheduled (the app's clock decides, so the start is set from it); by the time the delete takes the lock, it has started.
+    const original = mockDatabase.transaction.bind(mockDatabase);
+    const spy = jest.spyOn(mockDatabase, "transaction").mockImplementationOnce((async (...args: Parameters<typeof original>) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return original(...args);
+    }) as typeof mockDatabase.transaction);
+    try {
+      expect(await deleteMaintenanceWindow(admin, created.window.id)).toMatchObject({ ok: false, code: "conflict", error: "End the window before deleting it" });
+    } finally {
+      spy.mockRestore();
+    }
+    const [{ n }] = await client`SELECT count(*)::int AS n FROM maintenance_windows WHERE id = ${created.window.id}`;
+    expect(n).toBe(1);
   });
 
   it("a post reopened between the read and the lock blocks the delete (SC-461)", async () => {

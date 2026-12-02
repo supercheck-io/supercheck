@@ -94,6 +94,15 @@ describe("MaintenanceWindowsPanel", () => {
     await waitFor(() => expect(mockAction).toHaveBeenCalledWith("w-1", "cancel", undefined));
   });
 
+  it("warns before a delete closes a status page post and tells subscribers (SC-461)", async () => {
+    mockRole = "project_admin";
+    mockWindows = { data: [win({ state: "completed", statusPageIncidentIds: ["i-1"] })] };
+    render(<MaintenanceWindowsPanel />);
+    await openMenu("DB upgrade");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(await screen.findByText(/subscribers it notifies are told the maintenance is complete/)).toBeTruthy();
+  });
+
   it("hides write actions from viewers and delete from editors", async () => {
     mockWindows = { data: [win({ state: "scheduled" })] };
     const { unmount } = render(<MaintenanceWindowsPanel />);
