@@ -12,12 +12,12 @@ test.describe('Info popovers @core', () => {
     const projects = await page.request.get('/api/projects');
     expect(projects.ok(), await projects.text()).toBe(true);
     const originalProjectId = ((await projects.json()) as { currentProject: { id: string } }).currentProject.id;
-    const created = await page.request.post('/api/projects', { data: { name: `E2E info popover ${Date.now()}` } });
+    const created = await page.request.post('/api/projects', { data: { name: `E2E ip ${Date.now()}` } });
     expect(created.status(), await created.text()).toBe(201);
     const projectId = ((await created.json()) as { data: { id: string } }).data.id;
     try {
       expect((await page.request.post('/api/projects/switch', { data: { projectId } })).status()).toBe(200);
-      const incident = await page.request.post('/api/sre/incidents', { data: { title: `E2E info popover ${Date.now()}`, severity: 'sev4' } });
+      const incident = await page.request.post('/api/sre/incidents', { data: { title: `E2E ip ${Date.now()}`, severity: 'sev4' } });
       expect(incident.status(), await incident.text()).toBe(201);
 
       await page.goto('/incidents');
@@ -40,7 +40,7 @@ test.describe('Info popovers @core', () => {
   test('the alert settings incident icon opens a popover @medium @positive', async ({ projectAdminPage: page, cleanup }) => {
     const request = page.request;
     const { id } = await createMonitor(request, {
-      name: `E2E info popover ${Date.now()}`,
+      name: `E2E ip ${Date.now()}`,
       enabled: false,
       alertConfig: {
         enabled: true,
