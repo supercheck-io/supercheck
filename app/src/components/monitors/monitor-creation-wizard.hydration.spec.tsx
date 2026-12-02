@@ -41,11 +41,13 @@ it("hydrates without a mismatch when the browser has a saved draft and saved loc
   container.innerHTML = html;
   document.body.appendChild(container);
   const onRecoverableError = jest.fn();
+  let root: ReturnType<typeof hydrateRoot> | undefined;
   await act(async () => {
-    hydrateRoot(container, ui(browserClient), { onRecoverableError });
+    root = hydrateRoot(container, ui(browserClient), { onRecoverableError });
   });
 
   expect(onRecoverableError).not.toHaveBeenCalled();
   expect(container.textContent).toContain("Next: Location Settings");
+  act(() => root?.unmount());
   container.remove();
 });

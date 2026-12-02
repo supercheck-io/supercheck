@@ -53,13 +53,15 @@ it("hydrates without a mismatch when the browser's clock and saved cache differ 
   container.innerHTML = html;
   document.body.appendChild(container);
   const onRecoverableError = jest.fn();
+  let root: ReturnType<typeof hydrateRoot> | undefined;
   await act(async () => {
-    hydrateRoot(container, ui(browserClient), { onRecoverableError });
+    root = hydrateRoot(container, ui(browserClient), { onRecoverableError });
   });
 
   expect(onRecoverableError).not.toHaveBeenCalled();
   // After hydration the browser's values are shown.
   expect(container.textContent).toContain("1 minute ago");
   expect(container.textContent).toContain("US East");
+  act(() => root?.unmount());
   container.remove();
 });
