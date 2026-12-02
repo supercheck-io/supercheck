@@ -15,7 +15,7 @@ export function layoutServiceMap(
   direction: ServiceMapDirection = "LR",
 ): Map<string, { x: number; y: number }> {
   const graph = new dagre.graphlib.Graph();
-  graph.setGraph({ rankdir: direction, nodesep: 32, ranksep: direction === "LR" ? 96 : 64, marginx: 16, marginy: 16 });
+  graph.setGraph({ rankdir: direction, nodesep: direction === "LR" ? 32 : 16, ranksep: direction === "LR" ? 96 : 56, marginx: 16, marginy: 16 });
   graph.setDefaultEdgeLabel(() => ({}));
   for (const id of nodeIds) graph.setNode(id, { width: SERVICE_NODE_WIDTH, height: SERVICE_NODE_HEIGHT });
   for (const edge of edges) graph.setEdge(edge.source, edge.target);

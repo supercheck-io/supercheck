@@ -72,7 +72,7 @@ const ServiceNode = memo(function ServiceNode({ data }: NodeProps<ServiceFlowNod
         style={{ width: SERVICE_NODE_WIDTH, height: SERVICE_NODE_HEIGHT }}
         className={cn(
           "flex flex-col justify-center gap-1.5 rounded-lg border bg-card px-3 text-card-foreground shadow-sm transition-colors hover:bg-accent",
-          "outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:border-ring",
+          "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           tone === "danger" && "border-failure ring-1 ring-failure/40",
           tone === "warning" && "border-warning ring-1 ring-warning/40",
         )}
@@ -144,6 +144,8 @@ export function ServiceMapCanvas({ graph }: { graph: ServiceMapGraph }) {
       data: { ...node, direction },
       width: SERVICE_NODE_WIDTH,
       height: SERVICE_NODE_HEIGHT,
+      // React Flow turns pointer events off on non-selectable nodes; the link inside needs them.
+      style: { pointerEvents: "all" },
     }));
     const flowEdges: Edge[] = graph.edges.map((edge) => ({
       ...edge,
@@ -163,7 +165,8 @@ export function ServiceMapCanvas({ graph }: { graph: ServiceMapGraph }) {
         nodeTypes={NODE_TYPES}
         colorMode={resolvedTheme === "dark" ? "dark" : "light"}
         fitView
-        fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
+        // The first view shows the whole map so every incident outline is visible; zoom in to read labels.
+        fitViewOptions={{ padding: 0.1, maxZoom: 1 }}
         minZoom={0.2}
         maxZoom={2}
         nodesDraggable={false}

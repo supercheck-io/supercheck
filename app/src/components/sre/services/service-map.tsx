@@ -18,6 +18,8 @@ const ServiceMapCanvas = dynamic(
 /** Fills the space left in the page on desktop; a fixed share of the screen on phones, so the page still scrolls. */
 const FRAME = "relative h-[65dvh] min-h-[420px] w-full min-w-0 overflow-hidden rounded-lg border bg-muted/20 lg:h-auto lg:flex-1";
 
+const EMPTY = "min-h-[420px] lg:flex-1";
+
 export function ServiceMap({ canUpdate }: { canUpdate: boolean }) {
   const query = useSreServiceMap();
 
@@ -33,11 +35,10 @@ export function ServiceMap({ canUpdate }: { canUpdate: boolean }) {
   if (graph.nodes.length === 0) {
     return (
       <DashboardEmptyState
-        className="min-h-[420px]"
+        className={EMPTY}
         title="No active services"
         description="The map shows active services and how they depend on each other. Archived services are left out."
         icon={<Boxes className="h-10 w-10" />}
-        action={<ListLink label="Back to the list" />}
       />
     );
   }
@@ -46,7 +47,7 @@ export function ServiceMap({ canUpdate }: { canUpdate: boolean }) {
     const first = graph.nodes[0];
     return (
       <DashboardEmptyState
-        className="min-h-[420px]"
+        className={EMPTY}
         title="No dependencies yet"
         description={
           canUpdate
@@ -55,14 +56,11 @@ export function ServiceMap({ canUpdate }: { canUpdate: boolean }) {
         }
         icon={<Network className="h-10 w-10" />}
         action={
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Button asChild>
-              <Link href={`/services/${first.id}?tab=dependencies`}>
-                {canUpdate ? `Add dependencies to ${first.name}` : `View ${first.name} dependencies`}
-              </Link>
-            </Button>
-            <ListLink label="Back to the list" />
-          </div>
+          <Button asChild>
+            <Link href={`/services/${first.id}?tab=dependencies`}>
+              {canUpdate ? `Add dependencies to ${first.name}` : `View ${first.name} dependencies`}
+            </Link>
+          </Button>
         }
       />
     );
@@ -97,18 +95,10 @@ export function ServiceMap({ canUpdate }: { canUpdate: boolean }) {
   );
 }
 
-function ListLink({ label }: { label: string }) {
-  return (
-    <Button asChild variant="outline">
-      <Link href="/services">{label}</Link>
-    </Button>
-  );
-}
-
 function MapUnavailable({ message, onRetry, retrying }: { message: string; onRetry: () => void; retrying: boolean }) {
   return (
     <DashboardEmptyState
-      className="min-h-[420px]"
+      className={EMPTY}
       title="Service map unavailable"
       description={message}
       icon={<Network className="h-10 w-10" />}

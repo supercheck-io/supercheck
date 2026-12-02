@@ -39,11 +39,16 @@ describe("ServiceMap", () => {
     expect(mockRefetch).toHaveBeenCalled();
   });
 
+  it("shows the unavailable state when the request itself fails", () => {
+    mockQuery = { isPending: false, isFetching: false, data: undefined, error: new Error("network") };
+    render(<ServiceMap canUpdate={false} />);
+    expect(screen.getByText("Failed to load the service map")).toBeInTheDocument();
+  });
+
   it("shows an empty state when there are no active services", () => {
     mockQuery = loaded({ nodes: [], edges: [] });
     render(<ServiceMap canUpdate />);
     expect(screen.getByText("No active services")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to the list" })).toHaveAttribute("href", "/services");
   });
 
   it("links editors to a service's Dependencies tab when there are no dependencies", () => {
