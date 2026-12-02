@@ -252,19 +252,23 @@ const MAX_PATTERN_INPUT_LENGTH = 1000;
 // admin can save a pattern, so every test of a saved pattern runs in a VM context with a time limit:
 // a backtracking regex would otherwise block the event loop for every tenant on this process.
 const REGEX_TIMEOUT_MS = 50;
+// Save-time canaries run up to 26 tests per parameter, so each gets less time.
+const CANARY_TIMEOUT_MS = 10;
 const regexContext = vm.createContext(Object.create(null));
 
 /** Throws RegexTimeoutError when the pattern takes longer than REGEX_TIMEOUT_MS on this input. */
-export function boundedRegexTest(pattern: string, value: string): boolean {
+export function boundedRegexTest(pattern: string, value: string, timeoutMs = REGEX_TIMEOUT_MS): boolean {
   regexContext.p = pattern;
   regexContext.s = value;
   try {
-    return vm.runInContext("new RegExp(p).test(s)", regexContext, { timeout: REGEX_TIMEOUT_MS }) === true;
+    return vm.runInContext("new RegExp(p).test(s)", regexContext, { timeout: timeoutMs }) === true;
   } catch (error) {
     if ((error as { code?: string }).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") throw new RegexTimeoutError();
-    throw error;
+    // Errors from the context fail `instanceof Error` here; rethrow as one of ours.
+    throw new Error(String((error as { message?: unknown }).message ?? error));
   } finally {
     regexContext.p = regexContext.s = undefined;
+    vm.runInContext('/(?:)/.test("")', regexContext); // clear RegExp.input / lastMatch from the last value
   }
 }
 
@@ -415,7 +419,7 @@ const SYNTAX_LITERAL = /["'`#;]|\\[{}\\nrxu0]/;
 /** Save-time check: true when the pattern accepts values with query-syntax characters. */
 export function isOverBroadPattern(pattern: string): boolean {
   try {
-    return BROAD_PATTERN_CANARIES.some((canary) => boundedRegexTest(pattern, canary)) || SYNTAX_LITERAL.test(pattern.replace(NEGATED_CLASS, ""));
+    return BROAD_PATTERN_CANARIES.some((canary) => boundedRegexTest(pattern, canary, CANARY_TIMEOUT_MS)) || SYNTAX_LITERAL.test(pattern.replace(NEGATED_CLASS, ""));
   } catch (error) {
     // Too slow to evaluate counts as broad, so the save is refused.
     return error instanceof RegexTimeoutError;
@@ -426,7 +430,7 @@ const NON_TOKEN_CANARIES = [" ", "(", ")", "|", "=", "!", "<", ">", ",", "+", "*
 
 function acceptsNonToken(pattern: string, allowParens = false): boolean {
   try {
-    return NON_TOKEN_CANARIES.filter((c) => !(allowParens && /[()]/.test(c))).some((canary) => boundedRegexTest(pattern, canary));
+    return NON_TOKEN_CANARIES.filter((c) => !(allowParens && /[()]/.test(c))).some((canary) => boundedRegexTest(pattern, canary, CANARY_TIMEOUT_MS));
   } catch {
     return true;
   }
