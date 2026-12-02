@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { toast } from "sonner";
 import { RunDetails } from "./run-details";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
+import { formatTimestamp } from "@/lib/date-utils";
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() } }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }) }));
@@ -164,7 +165,7 @@ describe("RunDetails cancel run", () => {
       />
     );
     expect(await screen.findByText("Cancelled")).toBeInTheDocument();
-    expect(screen.getByText("about 2 hours ago")).toBeInTheDocument();
+    expect(screen.getByText("about 2 hours ago")).toHaveAttribute("title", formatTimestamp(completedAt));
     expect(screen.queryByText("Error")).not.toBeInTheDocument();
   });
 

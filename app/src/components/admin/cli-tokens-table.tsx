@@ -765,7 +765,7 @@ export function CliTokensTable() {
                           </Button>
                           <Button
                             type="submit"
-                            disabled={isCreating || !createName.trim()}
+                            disabled={isCreating}
                             className="flex-1"
                           >
                             {isCreating ? (

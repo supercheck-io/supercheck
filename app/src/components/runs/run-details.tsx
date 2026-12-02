@@ -6,6 +6,7 @@ import { runStatuses, triggerTypes } from "./data";
 import { toast } from "sonner";
 import { ReportViewer } from "@/components/shared/report-viewer";
 import { formatDistanceToNow } from "date-fns";
+import { formatTimestamp } from "@/lib/date-utils";
 import {
   ClockIcon,
   ChevronLeft,
@@ -628,7 +629,7 @@ export function RunDetails({
               <div className="text-xs font-medium text-muted-foreground">
                 Completed
               </div>
-              <div className="text-sm font-semibold truncate">
+              <div className="text-sm font-semibold truncate" title={completedAt ? formatTimestamp(completedAt) : undefined}>
                 {completedAt
                   ? formatDistanceToNow(new Date(completedAt), {
                     addSuffix: true,

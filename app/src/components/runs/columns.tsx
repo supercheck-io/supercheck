@@ -5,6 +5,7 @@ import { runStatuses, triggerTypes } from "./data";
 import type { TestRun } from "./schema";
 import { DataTableColumnHeader } from "../jobs/data-table-column-header";
 import { formatDistanceToNow } from "date-fns";
+import { formatTimestamp } from "@/lib/date-utils";
 import { UUIDField } from "@/components/ui/uuid-field";
 import { toast } from "sonner";
 import { JobStatus } from "./job-status";
@@ -347,7 +348,7 @@ export const createColumns = (
         return (
           <div className="flex items-center gap-1 w-[150px]">
             <CalendarIcon className="h-4 w-4 text-muted-foreground mr-1" />
-            <span title={new Date(startedAt).toLocaleString()}>
+            <span title={formatTimestamp(startedAt)}>
               {formatDistanceToNow(new Date(startedAt), { addSuffix: true })}
             </span>
           </div>
