@@ -479,6 +479,9 @@ export function TestForm({
     if (isRunning) return "Script is running, please wait";
     if (!formChanged) return "No changes detected, nothing to save";
     if (isSubmitting) return "Saving...";
+    // Save validates on click; say up front which required field would make it fail.
+    if (!testCase.title.trim()) return "Add a title before saving";
+    if (!testCase.description?.trim()) return "Add a description before saving";
 
     // For existing tests with only form changes, no message needed
     if (testId && onlyFormFieldsChanged) {
@@ -1065,8 +1068,14 @@ export function TestForm({
 
                 // Priority 2: Show validation/execution requirements
                 if (saveButtonMessage && !isRunning && !isSubmitting) {
-                  const isValidationIssue = !isCurrentScriptValidated;
+                  // A missing title or description outranks the script state, as in getSaveButtonMessage.
+                  const isFieldIssue =
+                    formChanged &&
+                    (!testCase.title.trim() || !testCase.description?.trim());
+                  const isValidationIssue =
+                    !isFieldIssue && !isCurrentScriptValidated;
                   const isExecutionIssue =
+                    !isFieldIssue &&
                     isCurrentScriptValidated &&
                     testExecutionStatus !== "passed";
 

@@ -64,11 +64,19 @@ export function SetupPage() {
 
   // The create runner and every route act on the active project, so switch before loading.
   const needsSwitch = Boolean(projectParam && currentProject && currentProject.id !== projectParam);
+  // A successful switch reloads the page, but sets the new project first: without this the old page
+  // could mount the wizard and take the setup lock, so the reloaded page found it "open in another tab".
+  const [switching, setSwitching] = useState(false);
   useEffect(() => {
     if (!needsSwitch || !projectParam) return;
+    setSwitching(true);
+    const failed = () => {
+      setSwitching(false);
+      setSwitchFailed(true);
+    };
     void switchProject(projectParam, `/setup?project=${encodeURIComponent(projectParam)}`)
-      .then((ok) => !ok && setSwitchFailed(true))
-      .catch(() => setSwitchFailed(true));
+      .then((ok) => !ok && failed())
+      .catch(failed);
   }, [needsSwitch, projectParam, switchProject, switchAttempt]);
 
   // Sign-up provisions the default project asynchronously, so a fresh account can land here before it exists:
@@ -84,7 +92,7 @@ export function SetupPage() {
     return () => clearInterval(timer);
   }, [noProject, refreshProjects]);
 
-  const projectId = needsSwitch ? null : (projectParam ?? currentProject?.id ?? null);
+  const projectId = needsSwitch || switching ? null : (projectParam ?? currentProject?.id ?? null);
   const setup = useProjectSetup(projectId);
   const prefs = useUserPreferences();
 

@@ -216,6 +216,8 @@ export function useSetupSession(projectId: string, initial: SetupStateDto, lockT
 export function useSetupLock(projectId: string, enabled: boolean, initialHolder: SetupLockInfo | null, lockToken: string) {
   const [holder, setHolder] = useState<SetupLockInfo | null>(initialHolder && !initialHolder.mine ? initialHolder : null);
   const held = useRef(false);
+  // Claims in flight, from the heartbeat and from Use here / Take over: pagehide must release any of them.
+  const pendingClaims = useRef(0);
   // The other tab only notices a forced reclaim at its next throttled ownership check (30 s in create-runner).
   const [reclaimUntil, setReclaimUntil] = useState(0);
   const [now, setNow] = useState(() => Date.now());
@@ -244,16 +246,21 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
 
   const claim = useCallback(
     async (takeover: boolean) => {
-      const res = await fetch(url, takeover ? post(true) : post(false, true, true));
-      if (res.ok) {
-        held.current = true;
-        setHolder(null);
-        if (!takeover) {
-          setNow(Date.now());
-          setReclaimUntil(Date.now() + RECLAIM_WAIT_MS);
+      pendingClaims.current += 1;
+      try {
+        const res = await fetch(url, takeover ? post(true) : post(false, true, true));
+        if (res.ok) {
+          held.current = true;
+          setHolder(null);
+          if (!takeover) {
+            setNow(Date.now());
+            setReclaimUntil(Date.now() + RECLAIM_WAIT_MS);
+          }
         }
+        return res.ok;
+      } finally {
+        pendingClaims.current -= 1;
       }
-      return res.ok;
     },
     [url, post],
   );
@@ -265,7 +272,14 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
       if (held.current) void fetch(url, drop).catch(() => undefined);
       held.current = false;
     };
+    // An unmount releases an in-flight claim when it answers (below); a page that goes away never sees the answer,
+    // so release it now, or the reloaded page reads it as another tab.
+    const onPageHide = () => {
+      if (pendingClaims.current > 0 && !held.current) void fetch(url, drop).catch(() => undefined);
+      release();
+    };
     const take = async (first = false) => {
+      pendingClaims.current += 1;
       try {
         const res = await fetch(url, post(false, first));
         if (cancelled) {
@@ -283,16 +297,18 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
         }
       } catch {
         // A missed heartbeat is retried on the next tick; the lock expires only after 15 minutes.
+      } finally {
+        pendingClaims.current -= 1;
       }
     };
     void take(true);
     const interval = setInterval(() => void take(), 60_000);
     // Closing the tab never runs the unmount cleanup reliably, so release on pagehide too.
-    window.addEventListener("pagehide", release);
+    window.addEventListener("pagehide", onPageHide);
     return () => {
       cancelled = true;
       clearInterval(interval);
-      window.removeEventListener("pagehide", release);
+      window.removeEventListener("pagehide", onPageHide);
       release();
     };
   }, [url, enabled, post, drop]);

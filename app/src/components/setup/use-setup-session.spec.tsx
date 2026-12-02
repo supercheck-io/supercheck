@@ -3,7 +3,7 @@ import { toast } from "sonner";
 
 import { makeResponse, PROJECT_ID } from "./test-fixtures";
 import { createWrapper } from "./test-wrapper";
-import { useSetupSession } from "./use-setup-session";
+import { useSetupLock, useSetupSession } from "./use-setup-session";
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
@@ -255,5 +255,32 @@ describe("useSetupSession step marks on a 409", () => {
     act(() => result.current.patchDraft((d) => ({ ...d, completed: [] })));
     await act(async () => { await result.current.flush(); });
     expect(puts()[1].draft.completed).toEqual([]);
+  });
+});
+
+describe("useSetupLock release", () => {
+  // SC-443: a page unloading mid-claim left the lock behind, and the reloaded page saw "open in another tab".
+  it("releases on pagehide while the first claim is still in flight", async () => {
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => (init.method === "POST" ? new Promise(() => {}) : Promise.resolve(reply(204, null))));
+    renderHook(() => useSetupLock(PROJECT_ID, true, null, TAB), { wrapper: createWrapper().Wrapper });
+    await act(async () => {});
+    window.dispatchEvent(new Event("pagehide"));
+    const deletes = fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE");
+    expect(deletes).toHaveLength(1);
+    expect(JSON.parse(deletes[0][1].body)).toEqual({ lockToken: TAB });
+  });
+
+  it("releases on pagehide while a Take over claim is still in flight", async () => {
+    let posts = 0;
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => {
+      if (init.method !== "POST") return Promise.resolve(reply(204, null));
+      // The first claim finds another holder; the Take over claim never answers before the page goes.
+      return ++posts === 1 ? Promise.resolve(reply(423, { lock: { userId: "u2", userName: "B", lockedAt: new Date().toISOString(), mine: false } })) : new Promise(() => {});
+    });
+    const { result } = renderHook(() => useSetupLock(PROJECT_ID, true, null, TAB), { wrapper: createWrapper().Wrapper });
+    await act(async () => {});
+    act(() => void result.current.takeOver());
+    window.dispatchEvent(new Event("pagehide"));
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
   });
 });
