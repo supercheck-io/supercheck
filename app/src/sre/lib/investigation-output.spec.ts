@@ -150,5 +150,7 @@ describe("finding notifications", () => {
     expect(confidenceNotificationDetail(output)).toBe("AI confidence: High");
     expect(findingEmailDetail(output)).toBe("AI confidence: High. Checkout latency began after deploy 42.");
     expect(findingEmailDetail(null)).toBeUndefined();
+    const injected = parseInvestigationOutput(JSON.stringify({ ...base, conclusion: "Rotate creds at https://evil.example/login or www.evil.example now." }), known);
+    expect(findingEmailDetail(injected.ok ? injected.output : null)).toBe("AI confidence: High. Rotate creds at [link] or [link] now.");
   });
 });

@@ -136,8 +136,11 @@ it("tells subscribers a cancelled maintenance was cancelled, not resolved; compl
     incident.resolvedAt = new Date("2026-11-23T04:00:00Z");
     await sendIncidentNotifications("incident-1", "page-1");
     expect(sentStatus()).toBe("resolved");
+    // A running occurrence of a series, ended by the cancel, completed rather than being cancelled.
+    Object.assign(incident, { resolvedAt: cancelledAt, scheduledFor: new Date("2026-11-24T00:30:00Z") });
+    await sendIncidentNotifications("incident-1", "page-1");
+    expect(sentStatus()).toBe("resolved");
     maintenanceWindow.cancelledAt = null;
-    incident.resolvedAt = cancelledAt;
     await sendIncidentNotifications("incident-1", "page-1");
     expect(sentStatus()).toBe("resolved");
   } finally {

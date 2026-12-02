@@ -287,5 +287,6 @@ describe("email shell rules", () => {
     expect(clipPreview("word ".repeat(40))).toBe(`${"word ".repeat(28).trim()}…`);
     expect(clipPreview("x".repeat(200))).toHaveLength(140);
     expect(clipPreview("short  text")).toBe("short text");
+    expect(clipPreview(`Down: https://${"a".repeat(200)}`)).toHaveLength(140);
   });
 });

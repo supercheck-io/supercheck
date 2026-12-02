@@ -150,8 +150,8 @@ export async function sendIncidentNotifications(
     };
 
     const incidentStatus = update?.status ?? incident.status;
-    // A cancelled maintenance window resolves its post (there is no cancelled status) at the same instant
-    // it sets cancelledAt; subscribers are told it was cancelled, not that an incident was resolved.
+    // A cancelled maintenance window resolves its post (there is no cancelled status) with resolvedAt equal to
+    // its cancelledAt; subscribers are told it was cancelled, not that an incident was resolved.
     const cancelledAt =
       incidentStatus === "resolved" && incident.maintenanceWindowId && incident.resolvedAt
         ? (
@@ -161,7 +161,14 @@ export async function sendIncidentNotifications(
             })
           )?.cancelledAt
         : null;
-    const cancelled = Boolean(cancelledAt && incident.resolvedAt && incident.resolvedAt >= cancelledAt);
+    // Resolved by the cancel itself (same timestamp) before the occurrence started; cancelling a running
+    // occurrence of a series ends it, which is the completed wording.
+    const cancelled = Boolean(
+      cancelledAt &&
+        incident.resolvedAt?.getTime() === cancelledAt.getTime() &&
+        incident.scheduledFor &&
+        incident.scheduledFor > cancelledAt,
+    );
     const timeZone = statusPageTimeZone(statusPage.timezone);
     const emailParamsTemplate = {
       statusPageName: statusPage.name,

@@ -214,11 +214,12 @@ export function confidenceNotificationDetail(output: SreStructuredInvestigation 
 }
 
 /**
- * Email-only detail for an AI finding: the confidence label, then the conclusion with evidence-id lists removed.
+ * Email-only detail for an AI finding: the confidence label, then the conclusion with evidence-id lists and links removed.
  * The notifier redacts credentials and bounds its length; chat channels and webhooks keep the label alone.
  */
 export function findingEmailDetail(output: SreStructuredInvestigation | null): string | undefined {
   const label = confidenceNotificationDetail(output);
-  const conclusion = output ? stripEvidenceIdLists(output.conclusion) : "";
+  // The conclusion is written from evidence an attacker may control: no clickable links in mail sent from our domain.
+  const conclusion = output ? stripEvidenceIdLists(output.conclusion).replace(/\b(?:https?|ftp):\/\/\S+|\bwww\.\S+/gi, "[link]") : "";
   return label && conclusion ? `${label}. ${conclusion}` : label;
 }
