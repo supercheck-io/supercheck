@@ -19,7 +19,7 @@ jest.mock("recharts", () => {
   };
 });
 
-import { SreIncidentAnalytics, formatTrendDate } from "./sre-incident-analytics";
+import { SreIncidentAnalytics, formatTrendDate, truncateAxisLabel } from "./sre-incident-analytics";
 
 describe("SreIncidentAnalytics", () => {
   it("renders bounded incident trends and service impact", () => {
@@ -37,7 +37,7 @@ describe("SreIncidentAnalytics", () => {
     }} />);
 
     expect(screen.getByText("Trends")).toBeInTheDocument();
-    expect(screen.getByText("Of incidents created in the last 30 days")).toBeInTheDocument();
+    expect(screen.getByText("Of those created")).toBeInTheDocument();
     expect(screen.getByText("75%")).toBeInTheDocument();
     expect(screen.getByText("1h 35m")).toBeInTheDocument();
     expect(screen.getByText("Most affected services")).toBeInTheDocument();
@@ -48,5 +48,12 @@ describe("SreIncidentAnalytics", () => {
     expect(formatTrendDate("2026-09-27")).toBe("Sep 27");
     expect(formatTrendDate("2026-10-01")).toBe("Oct 1");
     expect(formatTrendDate("not-a-date")).toBe("not-a-date");
+  });
+
+  it("shortens long axis labels to 14 characters and keeps short ones", () => {
+    expect(truncateAxisLabel("checkout-api")).toBe("checkout-api");
+    expect(truncateAxisLabel("payments-service")).toBe("payments-serv…");
+    expect(truncateAxisLabel("abcdefghijklmn")).toBe("abcdefghijklmn");
+    expect(truncateAxisLabel("abcdefghijklmno")).toBe("abcdefghijklm…");
   });
 });

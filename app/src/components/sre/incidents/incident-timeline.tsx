@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { formatAgo, useNow } from "@/components/sre/incidents/incident-age";
+import { formatTimestamp } from "@/lib/date-utils";
 import { IconTile, SectionTitle, toneButton, type IconTone } from "@/components/sre/incidents/incident-ui";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -81,10 +82,6 @@ export function timelineEventVisual(event: Pick<SreIncidentTimelineItem, "eventT
 const TIMELINE_COLLAPSED = 20;
 // getSreIncidentTimeline returns at most this many of the newest events.
 const TIMELINE_FETCH_LIMIT = 500;
-
-function formatTime(value: Date | string) {
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
-}
 
 type PublicStatus = "investigating" | "identified" | "monitoring" | "resolved";
 const KEEP_STATUS = "keep";
@@ -258,7 +255,7 @@ export function IncidentTimeline({
                           <span aria-hidden="true">·</span>
                           <time
                             dateTime={new Date(event.createdAt).toISOString()}
-                            title={formatTime(event.createdAt)}
+                            title={formatTimestamp(event.createdAt)}
                             suppressHydrationWarning
                           >
                             {formatAgo(event.createdAt, now)}
