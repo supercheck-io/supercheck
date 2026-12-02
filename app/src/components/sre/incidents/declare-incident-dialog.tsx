@@ -11,7 +11,7 @@ import { getSreServices } from "@/actions/sre-services";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FormSheet, FormSheetBody, FormSheetContent, FormSheetDescription, FormSheetFooter, FormSheetHeader, FormSheetTitle } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -76,6 +76,18 @@ export function DeclareIncidentDialog({
   const pageDetail = useStatusPageDetail(open && postPublicly ? statusPageId : null);
 
   const monitorItems = monitors.data ?? [];
+  // Why the public post cannot be sent yet; shown beside the disabled submit so it is never a silent no-op.
+  const postBlocker = !postPublicly
+    ? null
+    : !statusPageId
+      ? "Choose a status page, or turn off Post to a status page."
+      : pageDetail.isLoading
+        ? null
+        : !pageDetail.error && pageDetail.components.length === 0
+          ? "This status page has no components. Add one, or turn off Post to a status page."
+          : componentIds.length === 0
+            ? "Choose at least one affected component."
+            : null;
   // The server caps services and monitors together at 50 (lib/sre/incident-resources.ts); the service counts as one.
   const monitorLimit = 50 - (serviceId === NONE ? 0 : 1);
   const monitorName = (id: string) => monitorItems.find((item) => item.id === id)?.name ?? "Monitor";
@@ -106,7 +118,7 @@ export function DeclareIncidentDialog({
       return;
     }
     if (postPublicly && (!statusPageId || componentIds.length === 0)) {
-      toast.error("Pick a status page and at least one component, or turn off the public post");
+      toast.error(postBlocker ?? "Choose a status page and at least one component, or turn off Post to a status page.");
       return;
     }
     startTransition(async () => {
@@ -143,16 +155,16 @@ export function DeclareIncidentDialog({
   };
 
   return (
-    // While declaring, the dialog stays open: a stale success must not close a newer draft.
-    <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : !isPending && close())}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Declare incident</DialogTitle>
-          <DialogDescription>
+    // While declaring, the sheet stays open: a stale success must not close a newer draft.
+    <FormSheet open={open} onOpenChange={(next) => (next ? onOpenChange(true) : !isPending && close())}>
+      <FormSheetContent>
+        <FormSheetHeader>
+          <FormSheetTitle>Declare incident</FormSheetTitle>
+          <FormSheetDescription>
             For problems no alert caught, such as a customer report. Failing monitors and jobs open incidents automatically.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4 py-2">
+          </FormSheetDescription>
+        </FormSheetHeader>
+        <FormSheetBody className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="manual-incident-title">Title</Label>
             <Input id="manual-incident-title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Checkout API failures" maxLength={500} />
@@ -301,14 +313,15 @@ export function DeclareIncidentDialog({
               )}
             </div>
           )}
-        </div>
-        <DialogFooter className="gap-2">
+        </FormSheetBody>
+        <FormSheetFooter>
+          {postBlocker && !isPending && <p id="manual-incident-blocker" className="text-xs text-muted-foreground sm:mr-auto">{postBlocker}</p>}
           <Button type="button" variant="outline" onClick={close} disabled={isPending}>Cancel</Button>
-          <Button type="button" onClick={submit} disabled={isPending}>
+          <Button type="button" onClick={submit} disabled={isPending || postBlocker !== null} aria-describedby={postBlocker ? "manual-incident-blocker" : undefined}>
             {isPending ? (<><Loader2 className="h-4 w-4 animate-spin" />Declaring...</>) : "Declare incident"}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </FormSheetFooter>
+      </FormSheetContent>
+    </FormSheet>
   );
 }

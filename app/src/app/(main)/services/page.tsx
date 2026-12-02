@@ -5,11 +5,14 @@ import { ServiceCatalog } from "@/components/sre/services/service-catalog";
 import { requireProjectContext } from "@/lib/project-context";
 import { getSreOnboardingStatus } from "@/lib/server-actions/sre-onboarding";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
+import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Services | Supercheck" };
 
-export default async function ServicesPage() {
-  const context = await requireProjectContext();
+export default async function ServicesPage({ searchParams }: { searchParams: Promise<{ view?: string | string[] }> }) {
+  const [context, { view }] = await Promise.all([requireProjectContext(), searchParams]);
+  // The map fills the window on desktop instead of growing the page; the list keeps its fitted page size.
+  const isMap = [view].flat()[0] === "map";
   const [result, setup] = await Promise.all([getSreServices(), getSreOnboardingStatus(context)]);
   const permissions = {
     canCreate: checkPermissionWithContext("sre_service", "create", context),
@@ -18,15 +21,18 @@ export default async function ServicesPage() {
   };
 
   return (
-    <div data-fit-fill className="flex flex-1 flex-col">
+    <div {...(isMap ? { "data-fit-viewport": "" } : { "data-fit-fill": "" })} className={cn("flex flex-1 flex-col", isMap && "min-h-0")}>
       <PageBreadcrumbs
         items={[
           { label: "Home", href: "/" },
           { label: "Services", isCurrentPage: true },
         ]}
       />
-      <Card data-fit-fill className="m-4 min-w-0 overflow-hidden shadow-sm flex-1">
-        <CardContent className="p-6">
+      <Card
+        {...(isMap ? {} : { "data-fit-fill": "" })}
+        className={cn("m-4 min-w-0 flex-1 overflow-hidden shadow-sm", isMap && "flex min-h-0 flex-col")}
+      >
+        <CardContent className={cn("p-6", isMap && "flex min-h-0 flex-1 flex-col")}>
           <ServiceCatalog
             key={context.project.id}
             projectId={context.project.id}

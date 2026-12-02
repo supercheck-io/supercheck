@@ -6,13 +6,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  FormSheet,
+  FormSheetBody,
+  FormSheetContent,
+  FormSheetDescription,
+  FormSheetFooter,
+  FormSheetForm,
+  FormSheetHeader,
+  FormSheetTitle,
+} from "@/components/ui/form-sheet";
 import {
   Select,
   SelectContent,
@@ -351,24 +353,21 @@ export function ComponentFormDialog({
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90vh] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl lg:max-w-5xl">
-        <DialogHeader className="border-b px-6 py-4">
-          <DialogTitle>
+    <FormSheet open={open} onOpenChange={onOpenChange}>
+      <FormSheetContent size="xl">
+        <FormSheetHeader>
+          <FormSheetTitle>
             {component ? "Edit Component" : "Add Component"}
-          </DialogTitle>
-          <DialogDescription>
+          </FormSheetTitle>
+          <FormSheetDescription>
             {component
               ? "Update what visitors see and how health is calculated."
               : "Track the health of a service or feature on your status page."}
-          </DialogDescription>
-        </DialogHeader>
+          </FormSheetDescription>
+        </FormSheetHeader>
 
-        <form
-          onSubmit={handleSubmit(onSubmit)}
-          className="flex min-h-0 flex-1 flex-col"
-        >
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <FormSheetForm onSubmit={handleSubmit(onSubmit)}>
+          <FormSheetBody>
             <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
             <div className="min-w-0 space-y-6">
             {/* Basics */}
@@ -836,28 +835,27 @@ export function ComponentFormDialog({
 
             </div>
             </div>
-          </div>
+          </FormSheetBody>
 
-          <DialogFooter className="border-t bg-muted/30 px-6 py-3">
+          <FormSheetFooter>
             <Button
               type="button"
               variant="outline"
-              size="sm"
               onClick={() => onOpenChange(false)}
               disabled={isSubmitting}
             >
               Cancel
             </Button>
-            <Button type="submit" size="sm" disabled={isSubmitting}>
+            <Button type="submit" disabled={isSubmitting}>
               {isSubmitting && (
-                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               )}
               {component ? "Update" : "Add"} Component
             </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+          </FormSheetFooter>
+        </FormSheetForm>
+      </FormSheetContent>
+    </FormSheet>
   );
 }
 
