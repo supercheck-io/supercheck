@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Row } from "@tanstack/react-table";
-import { Boxes, Loader2, Network, Plus } from "lucide-react";
+import { Boxes, List, Loader2, Network, Plus, Waypoints } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -14,6 +14,7 @@ import type { SreOnboardingStatus } from "@/actions/sre-onboarding";
 import { PageHeader } from "@/components/shared/page-header";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { ServiceFormDialog } from "@/components/sre/services/service-form-dialog";
+import { ServiceMap } from "@/components/sre/services/service-map";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,6 +26,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { DataTable } from "@/components/sre/data-table/data-table";
 import { columns } from "@/components/sre/data-table/services/columns";
@@ -73,6 +75,17 @@ export function ServiceCatalog({
   permissions = { canCreate: false, canUpdate: false, canArchive: false },
 }: ServiceCatalogProps) {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // The view lives in the URL (`?view=map`) so it survives a reload and the back button.
+  const view = searchParams.get("view") === "map" ? "map" : "list";
+  const handleViewChange = (value: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (value === "map") params.set("view", "map");
+    else params.delete("view");
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
   const [localSaves, setLocalSaves] = useState(() => pendingSaves(projectId));
   const services = useMemo(() => {
     const merged = new Map(initialServices.map((service) => [service.id, service]));
@@ -153,7 +166,11 @@ export function ServiceCatalog({
   }
 
   return (
-    <div className="min-w-0 space-y-4">
+    <Tabs
+      value={view}
+      onValueChange={handleViewChange}
+      className={view === "map" ? "flex min-h-0 min-w-0 flex-1 flex-col gap-4" : "min-w-0 space-y-4"}
+    >
       <PageHeader
         title="Services"
         icon={NAV.services.icon}
@@ -162,6 +179,16 @@ export function ServiceCatalog({
         actions={
           services.length > 0 ? (
             <>
+              <TabsList aria-label="Services view">
+                <TabsTrigger value="list" className="gap-2" data-testid="services-view-list">
+                  <List className="h-4 w-4" aria-hidden="true" />
+                  List
+                </TabsTrigger>
+                <TabsTrigger value="map" className="gap-2" data-testid="services-view-map">
+                  <Waypoints className="h-4 w-4" aria-hidden="true" />
+                  Map
+                </TabsTrigger>
+              </TabsList>
               {setupStatus && <SreSetupGuideDialog status={setupStatus} />}
               {permissions.canCreate && (
                 <Button onClick={handleAdd} data-testid="add-service-btn">
@@ -195,6 +222,8 @@ export function ServiceCatalog({
             </div>
           }
         />
+      ) : view === "map" ? (
+        <ServiceMap canUpdate={permissions.canUpdate} />
       ) : (
         <DataTable
           columns={columns}
@@ -269,6 +298,6 @@ export function ServiceCatalog({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </Tabs>
   );
 }

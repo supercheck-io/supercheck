@@ -5,7 +5,7 @@ import { PageErrorState } from "@/components/shared/page-error-state";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
 import { useSreServiceDetail } from "@/hooks/use-sre";
 
-export function ServiceDetailPageClient({ serviceId }: { serviceId: string }) {
+export function ServiceDetailPageClient({ serviceId, initialTab }: { serviceId: string; initialTab?: "dependencies" }) {
   const query = useSreServiceDetail(serviceId);
 
   if (!query.data) {
@@ -25,7 +25,7 @@ export function ServiceDetailPageClient({ serviceId }: { serviceId: string }) {
   }
 
   return query.data.success ? (
-    <ServiceDetailView initialDetail={query.data.detail} />
+    <ServiceDetailView initialDetail={query.data.detail} initialTab={initialTab} />
   ) : (
     <Unavailable message={query.data.error} onRetry={() => void query.refetch()} retrying={query.isFetching} />
   );

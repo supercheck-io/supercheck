@@ -13,7 +13,7 @@ import {
   getSreIncidentTimeline,
 } from "@/actions/sre-incident-lifecycle";
 import { getSreSimilarIncidents } from "@/actions/sre-similar-incidents";
-import { getSreServiceDetail, getSreServices } from "@/actions/sre-services";
+import { getSreServiceDetail, getSreServiceMap, getSreServices } from "@/actions/sre-services";
 import { useProjectContext } from "@/hooks/use-project-context";
 import {
   getSreCopilotHistoriesQueryKey,
@@ -24,6 +24,7 @@ import {
   getSreIncidentsQueryKey,
   getSreSimilarIncidentsQueryKey,
   getSreServiceDetailQueryKey,
+  getSreServiceMapQueryKey,
 } from "@/lib/sre/query-keys";
 
 const MEMORY_ONLY_QUERY = { persist: false } as const;
@@ -105,6 +106,20 @@ export function useSreIncidentAssignees(enabled = true) {
     queryFn: getSreIncidentAssignees,
     enabled: Boolean(projectId) && enabled,
     staleTime: 60_000,
+    meta: MEMORY_ONLY_QUERY,
+  });
+}
+
+export function useSreServiceMap() {
+  const { projectId } = useProjectContext();
+  return useQuery({
+    queryKey: getSreServiceMapQueryKey(projectId),
+    queryFn: () => getSreServiceMap(projectId ?? undefined),
+    enabled: Boolean(projectId),
+    staleTime: 60_000,
+    // Dependencies and incidents change on other pages; show the current map on every visit.
+    refetchOnMount: true,
+    refetchOnWindowFocus: true,
     meta: MEMORY_ONLY_QUERY,
   });
 }
