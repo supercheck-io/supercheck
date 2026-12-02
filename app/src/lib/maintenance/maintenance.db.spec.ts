@@ -324,14 +324,31 @@ describe("window lifecycle (M10, AC12)", () => {
     expect(events).toBe(1);
   });
 
+  it("deleting an ended window with an open post still needs status-page rights and is refused over MCP (SC-461)", async () => {
+    const created = await createMaintenanceWindow(actor, oneOff(120), "api");
+    if (!created.ok) throw new Error(created.error);
+    await client`UPDATE maintenance_windows SET cancelled_at = now() WHERE id = ${created.window.id}`;
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S10', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [post] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until, maintenance_window_id)
+      VALUES (uuidv7(), ${page!.id}, 'm', 'identified', 'minor', now(), now() + interval '1 hour', ${created.window.id}) RETURNING id`;
+    expect(await deleteMaintenanceWindow(admin, created.window.id, "mcp")).toMatchObject({ ok: false, code: "conflict" });
+    const noStatusPage = { ...admin, project: { id: project, userRole: "project_viewer" } };
+    expect(await deleteMaintenanceWindow(noStatusPage, created.window.id)).toMatchObject({ ok: false, code: "forbidden" });
+    const [row] = await client`SELECT status FROM incidents WHERE id = ${post!.id}`;
+    expect(row!.status).toBe("identified");
+  });
+
   it("deleting a cancelled window closes a post still open as cancelled (SC-461)", async () => {
     const created = await createMaintenanceWindow(actor, oneOff(120), "api");
     if (!created.ok) throw new Error(created.error);
     await client`UPDATE maintenance_windows SET cancelled_at = now() WHERE id = ${created.window.id}`;
     const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S9', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
     const [post] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until, maintenance_window_id, deliver_notifications)
-      VALUES (uuidv7(), ${page!.id}, 'm', 'scheduled', 'minor', now() + interval '2 hours', now() + interval '3 hours', ${created.window.id}, false) RETURNING id`;
+      VALUES (uuidv7(), ${page!.id}, 'm', 'scheduled', 'minor', now() + interval '2 hours', now() + interval '3 hours', ${created.window.id}, true) RETURNING id`;
     expect(await deleteMaintenanceWindow(admin, created.window.id)).toMatchObject({ ok: true });
+    const [row] = await client`SELECT status, maintenance_window_id FROM incidents WHERE id = ${post!.id}`;
+    expect(row).toMatchObject({ status: "resolved", maintenance_window_id: null });
+    // Subscribers were told at cancel time: no second notice, even when the post delivers.
     const updates = await client`SELECT body, deliver_notifications FROM incident_updates WHERE incident_id = ${post!.id}`;
     expect(updates).toEqual([{ body: "This maintenance was cancelled.", deliver_notifications: false }]);
     const [{ events }] = await client`SELECT count(*)::int AS events FROM status_page_notification_events WHERE incident_id = ${post!.id}`;

@@ -565,28 +565,32 @@ export async function cancelMaintenanceWindow(actor: StatusPageIncidentActor, id
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Resolves a window's open status-page posts with a final update, notifying subscribers where the post does. */
-async function resolveLinkedPosts(tx: Tx, windowId: string, userId: string, now: Date, body: string) {
+async function resolveLinkedPosts(tx: Tx, windowId: string, userId: string, now: Date, body: string, notify = true) {
   const linked = await tx.select({ id: statusPageIncidents.id, deliver: statusPageIncidents.deliverNotifications })
     .from(statusPageIncidents)
     .where(and(eq(statusPageIncidents.maintenanceWindowId, windowId), sql`${statusPageIncidents.status} <> 'resolved'`));
   for (const incident of linked) {
-    await tx.update(statusPageIncidents).set({ status: "resolved", resolvedAt: now, updatedAt: now }).where(eq(statusPageIncidents.id, incident.id));
+    // Skip a post someone else resolved meanwhile, so it gets no second update or notice.
+    const [resolved] = await tx.update(statusPageIncidents).set({ status: "resolved", resolvedAt: now, updatedAt: now })
+      .where(and(eq(statusPageIncidents.id, incident.id), sql`${statusPageIncidents.status} <> 'resolved'`)).returning({ id: statusPageIncidents.id });
+    if (!resolved) continue;
+    const deliver = notify && incident.deliver === true;
     const [update] = await tx.insert(incidentUpdates).values({
       incidentId: incident.id,
       createdByUserId: userId,
       body,
       status: "resolved",
-      deliverNotifications: incident.deliver === true,
+      deliverNotifications: deliver,
       displayAt: now,
     }).returning();
-    if (incident.deliver === true) await tx.insert(statusPageNotificationEvents).values({ incidentId: incident.id, updateId: update!.id });
+    if (deliver) await tx.insert(statusPageNotificationEvents).values({ incidentId: incident.id, updateId: update!.id });
   }
 }
 
 export async function deleteMaintenanceWindow(actor: StatusPageIncidentActor, id: string, source: WindowSource = "api"): Promise<WindowResult<object>> {
   const loaded = await loadForWrite(actor, id, "delete", source);
   if ("error" in loaded) return loaded.error!;
-  const { row } = loaded;
+  const { row, onStatusPage } = loaded;
   const state = windowState(row);
   if (state === "active") return { ok: false, code: "conflict", error: "End the window before deleting it" };
   // Under the row lock that linking a status-page post also takes: a post linked meanwhile blocks the delete.
@@ -601,7 +605,11 @@ export async function deleteMaintenanceWindow(actor: StatusPageIncidentActor, id
       .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`)).limit(1);
     if (posted) {
       if (state === "scheduled") return "on_status_page" as const;
-      await resolveLinkedPosts(tx, row.id, actor.userId, new Date(), state === "cancelled" ? "This maintenance was cancelled." : "This maintenance is complete.");
+      // A post reopened after the read skipped loadForWrite's status-page permission checks.
+      if (!onStatusPage) return "changed" as const;
+      // Subscribers of a cancelled window were told when it was cancelled; a completed one's were never told it ended.
+      if (state === "cancelled") await resolveLinkedPosts(tx, row.id, actor.userId, new Date(), "This maintenance was cancelled.", false);
+      else await resolveLinkedPosts(tx, row.id, actor.userId, new Date(), "This maintenance is complete.");
     }
     await tx.delete(maintenanceWindows).where(eq(maintenanceWindows.id, row.id));
     return "deleted" as const;
