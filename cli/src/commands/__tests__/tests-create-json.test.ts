@@ -65,5 +65,8 @@ describe('test create table output', () => {
     expect(text).toContain('Success')
     expect(text).toContain('Test')
     expect(text).not.toContain(pw)
+    // The summary counts the decoded source, not the longer base64 that was sent.
+    expect(text).toContain(`[script: ${pw.length} chars`)
+    expect(text).not.toContain(`[script: ${Buffer.from(pw).toString('base64').length} chars`)
   })
 })

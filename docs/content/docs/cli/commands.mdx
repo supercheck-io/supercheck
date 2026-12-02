@@ -98,6 +98,8 @@ An operation that needs confirmation exits `3` when declined or when input close
 
 `validate` exits `3` when the config lists no tests or resources at all, and `test run --all` exits `3` when it finds no local tests.
 
+A missing required flag is a usage error from the CLI parser: it exits `1` and prints the command's usage (`INVALID_ARGUMENT` under `--json`).
+
 ## Agent-first operation
 
 | Command | What it does | Key flags |
@@ -127,6 +129,10 @@ JSON errors on stderr carry a stable `code` to branch on, plus `retryable` and s
 | `SPENDING_LIMIT_REACHED` | The organization's spending limit blocks execution |
 | `RATE_LIMITED` / `SERVICE_UNAVAILABLE` | Retryable |
 | `VALIDATION_FAILED` | The request was rejected as invalid |
+| `CONFIG_INVALID` | The local config, flags or environment failed validation before a request (exit `3`) |
+| `INVALID_ARGUMENT` | The CLI parser rejected a flag or argument, such as a missing required one (exit `1`) |
+| `NOT_FOUND` | The resource does not exist or is outside the credential's project |
+| `CONFLICT` | The write collided with an existing resource, such as a duplicate tag name |
 | `CONFIRMATION_REQUIRED` | A write needs `--force` |
 | `PAYMENT_REQUIRED` | The server answered 402 without a recognised reason; run `supercheck plan` |
 | `AUTHORIZATION_PENDING` | `login` without `--json` or a terminal started a browser login that is not approved yet (exit `2`); approve it, then run `login` again |
@@ -449,6 +455,8 @@ supercheck heartbeat ping "$PING_URL"
 
 `--secret` encrypts the value. Prefer `--value-stdin` for secrets so they stay out of shell history and process arguments:
 
+A variable key is 4–20 characters, starts with an uppercase letter, and uses only `A`–`Z`, `0`–`9` and `_`. Keys starting with `SUPERCHECK_`, and the system names `PATH`, `HOME`, `USER`, `NODE_ENV` and `PORT` are rejected.
+
 ```bash
 printf '%s' "$API_KEY" | supercheck var set API_KEY --secret --value-stdin
 supercheck var upload TEST_DATA ./users.csv
@@ -461,6 +469,8 @@ supercheck var upload TEST_DATA ./users.csv
 | `tag list` | List tags | — |
 | `tag create <name>` | Create a tag (3-20 characters of letters, numbers, underscores and hyphens) | `--color` (for example `"#3B82F6"`) |
 | `tag delete <id>` | Delete a tag | `--force` |
+
+Without `--color`, the server assigns one from its palette, which includes `#3B82F6`, `#10B981` and `#F59E0B`.
 
 ## Notification providers
 

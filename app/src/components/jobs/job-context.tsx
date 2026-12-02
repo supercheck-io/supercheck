@@ -14,6 +14,7 @@ import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { jobStatuses } from "./data";
 import { RUNS_QUERY_KEY } from "@/hooks/use-runs";
+import { JOBS_QUERY_KEY } from "@/hooks/use-jobs";
 import { getExecutionsData } from "@/hooks/use-executions";
 import { useProjectContext } from "@/hooks/use-project-context";
 import {
@@ -254,6 +255,10 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
         ["completed", "passed", "failed", "error", "blocked"].includes(status)
       ) {
         setJobStatus(jobId, payload.status);
+        // The list row's status updates from this event, but its lastRunAt only exists in the API
+        // row, so a finished run must refetch the jobs list too.
+        // Playground and single-test runs come through this stream too; only job runs change the list.
+        if (payload.hasJobId === true) void queryClient.invalidateQueries({ queryKey: JOBS_QUERY_KEY });
         if (activeRunsRef.current[jobId]?.runId === runId) {
           const jobName = activeRunsRef.current[jobId]?.jobName || jobId;
 	          const passed = status === "completed" || status === "passed";

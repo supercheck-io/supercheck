@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { RunsViewTabs } from "./runs-view-tabs";
 
 let mockProjectId = "project-a";
@@ -36,7 +36,7 @@ jest.mock("./analytics/playwright-analytics-tab", () => ({
 }));
 
 describe("RunsViewTabs", () => {
-  it("scrolls the tab strip instead of clipping the last tab on narrow screens", () => {
+  it("gives each tab an equal share on a phone with a short label, so none is clipped", () => {
     mockView = "all";
     render(<RunsViewTabs />);
 
@@ -46,11 +46,14 @@ describe("RunsViewTabs", () => {
     expect(wrapper).toHaveClass("basis-full");
     expect(wrapper).toHaveClass("grid-cols-[minmax(0,1fr)]");
     expect(wrapper).toHaveClass("lg:basis-auto");
-    expect(list).toHaveClass("w-full");
-    expect(list).toHaveClass("overflow-x-auto");
-    for (const tab of screen.getAllByRole("tab")) {
-      expect(tab).toHaveClass("shrink-0");
-    }
+    expect(list).toHaveClass("grid");
+    expect(list).toHaveClass("grid-cols-3");
+    expect(list).toHaveClass("lg:inline-flex");
+    expect(list).not.toHaveClass("overflow-x-auto");
+    // Full labels on wider screens keep the accessible name regardless of the visible span.
+    expect(within(screen.getByRole("tab", { name: "All runs" })).getByText("All")).toBeInTheDocument();
+    expect(within(screen.getByRole("tab", { name: "Performance (k6)" })).getByText("Performance")).toBeInTheDocument();
+    expect(within(screen.getByRole("tab", { name: "Browser (Playwright)" })).getByText("Browser")).toBeInTheDocument();
   });
 });
 

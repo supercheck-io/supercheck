@@ -168,10 +168,26 @@ runCommand
   .description('Cancel a running execution')
   .action(async (id: string) => {
     const client = createAuthenticatedClient()
-    const { data } = await withSpinner(
-      'Cancelling run',
-      () => client.post<Record<string, unknown>>(`/api/runs/${encodeURIComponent(id)}/cancel`),
-    )
+    let data: Record<string, unknown>
+    try {
+      ;({ data } = await withSpinner(
+        'Cancelling run',
+        () => client.post<Record<string, unknown>>(`/api/runs/${encodeURIComponent(id)}/cancel`),
+      ))
+    } catch (error) {
+      // The API answers 400 only when the run is already finished; name that state instead of dumping its body.
+      if (error instanceof ApiRequestError && error.statusCode === 400) {
+        const statusResult = await client
+          .get<{ status?: string }>(`/api/runs/${encodeURIComponent(id)}/status`)
+          .catch(() => ({ data: {} as { status?: string } }))
+        const status = typeof statusResult.data.status === 'string' ? ` (status: ${statusResult.data.status})` : ''
+        throw new CLIError(`Run ${id} already finished${status}; nothing to cancel.`, ExitCode.ApiError, {
+          status: 400,
+          ...(error.responseBody && typeof error.responseBody === 'object' ? error.responseBody : {}),
+        })
+      }
+      throw error
+    }
     outputDetail(data)
     // Marked, but the stop signal could not be sent (Redis down): a run already executing keeps going, so scripts must retry.
     if (data.signalSent === false)
