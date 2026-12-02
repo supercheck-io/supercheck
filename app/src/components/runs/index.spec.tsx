@@ -4,8 +4,20 @@ import { Runs } from "./index";
 let mockState: Record<string, unknown>;
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: { userRole: "project_admin" } }) }));
-jest.mock("@/hooks/use-runs", () => ({ useRuns: () => mockState }));
-jest.mock("./data-table", () => ({ DataTable: () => <div>table</div> }));
+const mockUseRuns = jest.fn();
+const mockDataTable = jest.fn();
+jest.mock("@/hooks/use-runs", () => ({
+  useRuns: (options: unknown) => {
+    mockUseRuns(options);
+    return mockState;
+  },
+}));
+jest.mock("./data-table", () => ({
+  DataTable: (props: unknown) => {
+    mockDataTable(props);
+    return <div>table</div>;
+  },
+}));
 jest.mock("./columns", () => ({ createColumns: () => [] }));
 
 const base = { runs: [], isLoading: false, isRestoring: false, error: null, invalidate: jest.fn() };
@@ -16,6 +28,38 @@ describe("Runs list", () => {
     render(<Runs />);
     expect(screen.getByText("Failed to fetch runs")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("filters to one job, hides the Job column and uses a fixed page size", () => {
+    mockState = { ...base, runs: [{ id: "r1", status: "passed" }] };
+    render(<Runs jobId="job-1" pageSize={20} />);
+    expect(mockUseRuns).toHaveBeenLastCalledWith({ jobId: "job-1" });
+    expect(mockDataTable).toHaveBeenLastCalledWith(
+      expect.objectContaining({ initialColumnVisibility: { jobName: false }, fixedPageSize: 20 }),
+    );
+  });
+
+  it("lists every run with no fixed page size when no job is given", () => {
+    mockState = { ...base, runs: [{ id: "r1", status: "passed" }] };
+    render(<Runs />);
+    expect(mockUseRuns).toHaveBeenLastCalledWith({});
+    expect(mockDataTable).toHaveBeenLastCalledWith(
+      expect.objectContaining({ initialColumnVisibility: {}, fixedPageSize: undefined }),
+    );
+  });
+
+  it("shows the empty state instead of the table when there are no runs", () => {
+    mockState = { ...base };
+    render(<Runs jobId="job-1" emptyState={<p>No runs yet</p>} />);
+    expect(screen.getByText("No runs yet")).toBeInTheDocument();
+    expect(screen.queryByText("table")).toBeNull();
+  });
+
+  it("keeps the table while loading even with an empty state", () => {
+    mockState = { ...base, isLoading: true };
+    render(<Runs jobId="job-1" emptyState={<p>No runs yet</p>} />);
+    expect(screen.queryByText("No runs yet")).toBeNull();
+    expect(screen.getByText("table")).toBeInTheDocument();
   });
 
   it("notes the cap when the list is full", () => {

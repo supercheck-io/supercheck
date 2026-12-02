@@ -1,6 +1,6 @@
 "use client";
 
-import type { ColumnDef, Row } from "@tanstack/react-table";
+import type { ColumnDef, Row, VisibilityState } from "@tanstack/react-table";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { DataTable as GenericDataTable } from "@/components/sre/data-table/data-table";
@@ -13,20 +13,22 @@ interface DataTableProps<TData, TValue> {
   data: TData[];
   isLoading?: boolean;
   onRowClick?: (row: Row<TData>) => void;
+  initialColumnVisibility?: VisibilityState;
+  fixedPageSize?: number;
   meta?: {
     globalFilterColumns?: string[];
     onDelete?: () => void;
   };
 }
 
-export function DataTable<TData, TValue>(props: DataTableProps<TData, TValue>) {
+export function DataTable<TData, TValue>({ initialColumnVisibility = {}, ...props }: DataTableProps<TData, TValue>) {
   const queryClient = useQueryClient();
 
   return (
     <GenericDataTable
       {...props}
       entityLabel="job runs"
-      initialColumnVisibility={{}}
+      initialColumnVisibility={initialColumnVisibility}
       skeletonColumns={6}
       meta={{
         globalFilterColumns: ["id", "jobName", "jobId"],

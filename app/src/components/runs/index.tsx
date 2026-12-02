@@ -50,7 +50,16 @@ function formatDuration(
   return typeof rawDuration === "string" ? rawDuration : null;
 }
 
-export function Runs() {
+interface RunsProps {
+  /** Only this job's runs (the job page); hides the Job column. */
+  jobId?: string;
+  /** Fixed rows per page instead of fitting the window. */
+  pageSize?: number;
+  /** Shown instead of the table when there are no runs at all. */
+  emptyState?: React.ReactNode;
+}
+
+export function Runs({ jobId, pageSize, emptyState }: RunsProps = {}) {
   const router = useRouter();
   const { currentProject } = useProjectContext();
   
@@ -69,7 +78,7 @@ export function Runs() {
 
   // Use React Query hook for runs data (cached, handles loading/error)
   // No pageSize specified = API returns all runs for client-side filtering
-  const { runs: rawRuns, isLoading, isRestoring, error, invalidate } = useRuns();
+  const { runs: rawRuns, isLoading, isRestoring, error, invalidate } = useRuns(jobId ? { jobId } : {});
 
   // Transform runs data with memoization
   const runs = useMemo<TestRun[]>(() => {
@@ -115,6 +124,10 @@ export function Runs() {
     return <ListErrorState title="Failed to fetch runs" error={error} onRetry={() => invalidate()} />;
   }
 
+  if (emptyState && !isLoading && runs.length === 0) {
+    return <>{emptyState}</>;
+  }
+
   return (
     <div className="flex h-full flex-col space-y-4 w-full max-w-full overflow-x-hidden">
       <ListCapNote count={runs.length} cap={RUNS_LIST_CAP} />
@@ -123,6 +136,8 @@ export function Runs() {
         data={runs}
         onRowClick={handleRowClick}
         isLoading={isLoading}
+        initialColumnVisibility={jobId ? { jobName: false } : {}}
+        fixedPageSize={pageSize}
       />
     </div>
   );

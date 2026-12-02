@@ -216,6 +216,22 @@ Follow progress in the execution dialog. Results appear when it completes.
 
 Select **Cancel run** on a running job and confirm with **Cancel Execution**. Partial results and the cancellation status are in the run details. See [Runs](/docs/app/automate/runs).
 
+## Job page
+
+Select a job in the **Jobs** list to see its details in a side panel, then select **Open job** for its page (`/jobs/<job id>`). The page shows:
+
+| Section | What it shows |
+|---|---|
+| Header | Name, type (Playwright or k6), schedule in words, next run, test count, and **Run** and **Edit** |
+| Summary | **Pass rate**, **Average duration**, **Last result** (hover the time for the full date and time zone) and **Runs, last 30 days** |
+| **Results, last 30 days** | One bar per finished run (the latest 100), green for passed and red for failed or error. Select a bar to open its report |
+| **Tests in this job** | The job's tests in run order, each linking to its editor |
+| **Run history** | This job's runs, 20 per page, with **Status** and **Trigger** filters. Select a run to open its report |
+
+Pass rate and average duration count finished runs of the last 30 days: passed, failed and error runs. Cancelled, blocked, queued and running runs are left out. **Runs, last 30 days** counts every run. Run history lists the latest 1,000 runs, the same limit as the **Runs** page.
+
+A job in another project, or one you cannot view, shows **Page Not Found**.
+
 ## Execution limits
 
 | Job type | Limit |
