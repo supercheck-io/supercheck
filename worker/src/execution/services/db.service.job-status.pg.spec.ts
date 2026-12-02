@@ -104,6 +104,38 @@ suite('DbService.syncJobStatusFromRuns (PostgreSQL)', () => {
     expect(await jobStatus()).toBe(before);
   });
 
+  const setJob = (status: string) =>
+    testDb.db
+      .update(schema.jobs)
+      .set({ status } as never)
+      .where(eq(schema.jobs.id, jobId));
+
+  it('settles the job and its lastRunAt when a run is failed because its execution state cannot be verified', async () => {
+    const id = await run('running', '2026-01-01T00:01:00Z');
+    await setJob('running');
+    await service.failRunUnlessCancelled(id, 'Kubernetes unreachable');
+    expect(await jobStatus()).toBe('failed');
+    const [job] = await testDb.db
+      .select({ lastRunAt: schema.jobs.lastRunAt })
+      .from(schema.jobs)
+      .where(eq(schema.jobs.id, jobId));
+    expect(job.lastRunAt).not.toBeNull();
+  });
+
+  it('settles a job left running with no active run, and leaves a job with an active run alone', async () => {
+    await run('failed', '2026-01-01T00:01:00Z');
+    await setJob('running');
+    expect(await service.settleJobsWithoutActiveRuns()).toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(await jobStatus()).toBe('failed');
+
+    await run('queued', '2026-01-01T00:02:00Z');
+    await setJob('running');
+    await service.settleJobsWithoutActiveRuns();
+    expect(await jobStatus()).toBe('running');
+  });
+
   it('hides a job being deleted from getJobById and reports it through isJobDeleting', async () => {
     expect(await service.isJobDeleting(jobId)).toBe(false);
     expect((await service.getJobById(jobId))?.id).toBe(jobId);

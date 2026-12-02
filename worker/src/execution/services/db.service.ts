@@ -8,7 +8,6 @@ import {
   reports,
   jobs,
   runs,
-  JobStatus,
   TestRunStatus,
   alertHistory,
   AlertDeliveryMetadata,
@@ -156,64 +155,6 @@ export class DbService implements OnModuleInit {
           });
       }
     });
-  }
-
-  /**
-   * Updates the status of a job in the jobs table
-   * @param jobId The ID of the job to update
-   * @param runStatuses Array of run statuses for the job
-   */
-  async updateJobStatus(
-    jobId: string,
-    runStatuses: (
-      | 'pending'
-      | 'running'
-      | 'passed'
-      | 'failed'
-      | 'error'
-      | 'queued'
-      | 'blocked'
-    )[],
-  ): Promise<void> {
-    try {
-      // Determine the aggregate job status
-      let jobStatus: JobStatus;
-      if (runStatuses.some((s) => s === 'error')) {
-        jobStatus = 'error';
-      } else if (runStatuses.some((s) => s === 'failed')) {
-        jobStatus = 'failed';
-      } else if (
-        runStatuses.some(
-          (s) =>
-            s === 'running' ||
-            s === 'pending' ||
-            s === 'queued' ||
-            s === 'blocked',
-        )
-      ) {
-        jobStatus = 'running';
-      } else if (
-        runStatuses.length > 0 &&
-        runStatuses.every((s) => s === 'passed')
-      ) {
-        jobStatus = 'passed';
-      } else {
-        // No runs or unrecognized statuses — treat as running to avoid premature resolution
-        jobStatus = 'running';
-      }
-
-      this.logger.log(
-        `Updating job ${jobId} status based on ${runStatuses.length} runs. Final status: ${jobStatus}`,
-      );
-      await this.db
-        .update(jobs)
-        .set({
-          status: jobStatus,
-        })
-        .where(eq(jobs.id, jobId));
-    } catch (error) {
-      this.logger.error(`Failed to update job status for ${jobId}:`, error);
-    }
   }
 
   /**
@@ -898,8 +839,22 @@ export class DbService implements OnModuleInit {
           ),
         ),
       )
-      .returning({ id: runs.id });
-    if (!failed) await this.finalizeCancelledRun(runId);
+      .returning({ id: runs.id, jobId: runs.jobId });
+    if (!failed) {
+      await this.finalizeCancelledRun(runId);
+      return;
+    }
+    if (failed.jobId) {
+      try {
+        await this.syncJobStatusFromRuns(failed.jobId);
+      } catch (error) {
+        // The run is already failed; the stalled-run sweep settles the job if this write was lost.
+        this.logger.error(
+          `Failed to update job status after failing run ${runId}:`,
+          error,
+        );
+      }
+    }
   }
 
   /** A committed terminal result makes a redelivered queue task a replay. */
@@ -943,12 +898,17 @@ export class DbService implements OnModuleInit {
   /**
    * Recompute a job's status from its runs in one statement: running while any run is queued or
    * running, otherwise the newest finished run's status (a blocked run counts as error, since jobs
-   * have no blocked status). Call after the run's own row is written. Throws on failure so callers
-   * can decide; with no runs the status is left unchanged.
+   * have no blocked status). lastRunAt moves forward to that run's completion time. Call after the
+   * run's own row is written. Throws on failure so callers can decide; with no runs the status is
+   * left unchanged.
    */
   async syncJobStatusFromRuns(jobId: string): Promise<void> {
     await this.db.execute(sql`
-      UPDATE jobs SET status = CASE
+      UPDATE jobs SET last_run_at = GREATEST(jobs.last_run_at,
+        (SELECT completed_at FROM runs
+          WHERE job_id = ${jobId} AND status IN ('passed', 'failed', 'error', 'blocked')
+          ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 1)),
+      status = CASE
         WHEN EXISTS (SELECT 1 FROM runs WHERE job_id = ${jobId} AND status IN ('queued', 'running')) THEN 'running'
         ELSE COALESCE(
           (SELECT CASE WHEN status = 'blocked' THEN 'error' ELSE status END
@@ -958,6 +918,27 @@ export class DbService implements OnModuleInit {
           jobs.status)
       END
       WHERE id = ${jobId}`);
+  }
+
+  /**
+   * Settle jobs left at running with no queued or running run, such as after a run ended on a path
+   * that missed the job update. Bounded per call and idempotent; returns how many jobs it settled.
+   */
+  async settleJobsWithoutActiveRuns(limit = 100): Promise<number> {
+    const stuck = await this.db
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(
+        and(
+          eq(jobs.status, 'running'),
+          sql`NOT EXISTS (SELECT 1 FROM runs WHERE runs.job_id = ${jobs.id} AND runs.status IN ('queued', 'running'))`,
+          sql`EXISTS (SELECT 1 FROM runs WHERE runs.job_id = ${jobs.id} AND runs.status IN ('passed', 'failed', 'error', 'blocked'))`,
+        ),
+      )
+      .limit(limit);
+    // The sync re-checks for active runs in its own statement, so a run started meanwhile keeps the job running.
+    for (const { id } of stuck) await this.syncJobStatusFromRuns(id);
+    return stuck.length;
   }
 
   // ===============================
