@@ -28,7 +28,7 @@ test.describe('Incident on several status pages @incidents @status-pages', () =>
     expect(projects.status()).toBe(200);
     const originalProjectId = ((await projects.json()) as { currentProject: { id: string } }).currentProject.id;
     // A fresh project: no Default policy channels and unpublished pages without subscribers, so nothing leaves the test.
-    const created = await request.post('/api/projects', { data: { name: `E2E linkage ${Date.now()}`.slice(0, 40) } });
+    const created = await request.post('/api/projects', { data: { name: `E2E lk ${Date.now()}` } });
     expect(created.status(), await created.text()).toBe(201);
     const projectId = ((await created.json()) as { data: { id: string } }).data.id;
     try {

@@ -2,6 +2,7 @@
 
 import { NextRequest } from "next/server";
 
+jest.mock("@/lib/name-conflict", () => ({ duplicateNameError: async () => null }));
 jest.mock("@/utils/db", () => ({
   db: {
     select: jest.fn(),

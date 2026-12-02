@@ -266,6 +266,15 @@ describe("DeviceApproval", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("preselects the project the user is working in over the default one", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+    render(<DeviceApproval userCode="BCDF-GHJK" userEmail="me@example.com" projects={projects} activeProjectId="p-1" client={client} />);
+    fireEvent.change(screen.getByLabelText(/code/i), { target: { value: "BCDF-GHJK" } });
+    fireEvent.click(screen.getByRole("button", { name: /approve/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ user_code: "BCDF-GHJK", project_id: "p-1" });
+  });
+
   it("preselects the default project and approves exactly that project", async () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
     const { approve, input } = setup();

@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { ilike } from "drizzle-orm";
 import { tests } from "@/db/schema";
 
+jest.mock("@/lib/name-conflict", () => ({ duplicateNameError: async () => null }));
 jest.mock("drizzle-orm", () => {
   const actual = jest.requireActual("drizzle-orm");
   return { ...actual, ilike: jest.fn(actual.ilike) };

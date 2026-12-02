@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { copyToClipboard } from "./copy-to-clipboard";
 
 import {
+  deletePrivateAgent,
   disablePrivateAgent,
   rotatePrivateAgentToken,
   type PrivateAgentListItem,
@@ -57,6 +58,8 @@ export function PrivateAgentsAdminView({
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [disablingAgent, setDisablingAgent] =
     useState<PrivateAgentListItem | null>(null);
+  const [deletingAgent, setDeletingAgent] =
+    useState<PrivateAgentListItem | null>(null);
   const [rotatedToken, setRotatedToken] = useState<{
     agent: PrivateAgentListItem;
     token: string;
@@ -93,6 +96,28 @@ export function PrivateAgentsAdminView({
       handleSaved(result.agent);
       toast.success(result.message);
       setDisablingAgent(null);
+    });
+  };
+
+  const confirmDelete = () => {
+    if (!deletingAgent) return;
+
+    startMutationTransition(async () => {
+      const result = await deletePrivateAgent({ id: deletingAgent.id }).catch(() => null);
+      if (!result) {
+        toast.error("Could not delete the Private Agent. Try again.");
+        return;
+      }
+      if (!result.success) {
+        toast.error(result.error);
+        return;
+      }
+      const deletedId = deletingAgent.id;
+      setAgents((current) => current.filter((agent) => agent.id !== deletedId));
+      if (selectedAgentId === deletedId) setSelectedAgentId(null);
+      onSetupChanged?.();
+      toast.success(result.message);
+      setDeletingAgent(null);
     });
   };
 
@@ -162,6 +187,7 @@ export function PrivateAgentsAdminView({
           meta={{
             onRotate: setRotatingAgent,
             onDisable: setDisablingAgent,
+            onDelete: setDeletingAgent,
             isMutating,
             globalFilterColumns: [
               "id",
@@ -242,6 +268,36 @@ export function PrivateAgentsAdminView({
             >
               {isMutating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Disable agent
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={Boolean(deletingAgent)}
+        onOpenChange={(open) => !open && setDeletingAgent(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Private Agent?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deletingAgent?.name} and its credentials and job history are
+              removed for good. Connectors that use this agent must be deleted
+              or moved to another agent first.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isMutating}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={(event) => {
+                event.preventDefault();
+                confirmDelete();
+              }}
+              disabled={isMutating}
+            >
+              {isMutating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Delete agent
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

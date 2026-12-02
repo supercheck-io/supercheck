@@ -18,3 +18,7 @@ export async function rotatePrivateAgentToken(input: Parameters<typeof service.r
 export async function disablePrivateAgent(input: Parameters<typeof service.disablePrivateAgent>[0]) {
   return service.disablePrivateAgent(input);
 }
+
+export async function deletePrivateAgent(input: Parameters<typeof service.deletePrivateAgent>[0]) {
+  return service.deletePrivateAgent(input);
+}

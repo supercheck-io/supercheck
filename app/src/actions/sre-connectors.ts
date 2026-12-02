@@ -34,3 +34,7 @@ export async function searchSreConnectorEvidence(input: Parameters<typeof servic
 export async function disableSreConnector(input: Parameters<typeof service.disableSreConnector>[0]) {
   return service.disableSreConnector(input);
 }
+
+export async function deleteSreConnector(input: Parameters<typeof service.deleteSreConnector>[0]) {
+  return service.deleteSreConnector(input);
+}

@@ -1,5 +1,6 @@
 "use server";
 
+import { duplicateNameError } from "@/lib/name-conflict";
 import { db } from "@/utils/db";
 import { jobs, jobTests, tests as testsTable } from "@/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
@@ -116,6 +117,9 @@ export async function createJob(data: CreateJobData) {
         };
       }
     }
+
+    const nameError = await duplicateNameError("job", project.id, validatedData.name);
+    if (nameError) return { success: false, message: nameError, error: nameError };
 
     // Generate a UUID for the job
     const jobId = crypto.randomUUID();
