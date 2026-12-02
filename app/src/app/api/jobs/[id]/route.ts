@@ -214,7 +214,7 @@ export async function PATCH(
     } else {
       return NextResponse.json(
         { error: result.message },
-        { status: result.message === JOB_CONFLICT_ERROR ? 409 : 400 }
+        { status: result.message === JOB_CONFLICT_ERROR || ("code" in result && result.code === "name_taken") ? 409 : 400 }
       );
     }
   } catch (error) {
@@ -283,7 +283,7 @@ export async function PUT(
     } else {
       return NextResponse.json(
         { error: result.message },
-        { status: result.message === JOB_CONFLICT_ERROR ? 409 : 400 }
+        { status: result.message === JOB_CONFLICT_ERROR || ("code" in result && result.code === "name_taken") ? 409 : 400 }
       );
     }
   } catch (error) {

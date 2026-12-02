@@ -71,6 +71,15 @@ it("includes a per-project membersCount in the browser and organization-scoped l
   const scoped = await (await GET(new NextRequest("https://app.supercheck.io/api/projects?organizationId=team&includeMemberCounts=1"))).json();
   expect(scoped.data).toEqual([{ id: "invited-project", organizationId: "team", membersCount: 3 }]);
 });
+it("refuses an emoji or < in a new project name with the rule, before any write", async () => {
+  for (const name of ["Shop 😀", "a<b"]) {
+    const response = await POST(new NextRequest("https://app.supercheck.io/api/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) }));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatch(/letters, numbers, spaces, hyphens and underscores/);
+  }
+  expect(insertWithinPlanLimit).not.toHaveBeenCalled();
+});
+
 it("maps a duplicate slug to 409, not 500", async () => {
   (subscriptionService.blockUntilSubscribed as jest.Mock).mockResolvedValue(undefined);
   (insertWithinPlanLimit as jest.Mock).mockRejectedValue(Object.assign(new Error("dup"), { cause: { code: "23505" } }));

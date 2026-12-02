@@ -40,7 +40,7 @@ test.describe("AI SRE incident, brief, and investigation lifecycle @aisre @criti
       (await viewerProjects.json()) as { currentProject: { id: string } }
     ).currentProject.id;
     const createProject = await page.request.post("/api/projects", {
-      data: { name: `E2E SRE incident lab ${Date.now()}` },
+      data: { name: `E2E il ${Date.now()}` },
     });
     expect(createProject.status(), await createProject.text()).toBe(201);
     const projectId = ((await createProject.json()) as { data: { id: string } })

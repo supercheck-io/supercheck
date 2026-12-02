@@ -24,6 +24,7 @@ type ConnectorTableMeta = {
   onViewJob?: (connector: SreConnectorListItem) => void;
   onRotate?: (connector: SreConnectorListItem) => void;
   onDisable?: (connector: SreConnectorListItem) => void;
+  onDelete?: (connector: SreConnectorListItem) => void;
   onManageMcpTools?: (connector: SreConnectorListItem) => void;
   isValidating?: boolean;
   isLoadingJobResult?: boolean;
@@ -236,6 +237,7 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
         onViewJob,
         onRotate,
         onDisable,
+        onDelete,
         onManageMcpTools,
       } = meta ?? {};
 
@@ -292,6 +294,12 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
                   Disable connector
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem
+                className="text-destructive focus:text-destructive"
+                onClick={() => onDelete?.(connector)}
+              >
+                Delete connector
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

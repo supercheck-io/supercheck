@@ -2,6 +2,8 @@
 
 import { NextRequest } from "next/server";
 
+const mockDuplicateNameError = jest.fn();
+jest.mock("@/lib/name-conflict", () => ({ duplicateNameError: (...a: unknown[]) => mockDuplicateNameError(...a) }));
 jest.mock("@/utils/db", () => ({
   db: {
     select: jest.fn(),
@@ -460,6 +462,14 @@ describe("Jobs route regressions", () => {
       const response = await post(extra);
       expect(response.status).toBe(400);
       expect(mockSubscriptionService.blockUntilSubscribed).not.toHaveBeenCalled();
+    });
+
+    it("answers 409 with the reason when the name is taken", async () => {
+      mockDuplicateNameError.mockResolvedValueOnce('A job named "J" already exists in this project. Choose a different name.');
+      const response = await post({});
+      expect(response.status).toBe(409);
+      expect((await response.json()).error).toMatch(/already exists/);
+      expect(mockDb.transaction).not.toHaveBeenCalled();
     });
 
     it("always inserts status pending, whatever the client sends", async () => {

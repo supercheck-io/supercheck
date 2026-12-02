@@ -84,3 +84,26 @@ export function formatDurationMinutes(minutes: number): string {
     return result;
   }
 } 
+/**
+ * The one absolute timestamp format: "Nov 23, 2026, 11:18 AM GMT+5:30" (12-hour, year, zone).
+ * Use it for every tooltip and every place that shows a full date and time.
+ * Returns `fallback` for a missing or invalid value.
+ */
+export function formatTimestamp(
+  value: Date | string | number | null | undefined,
+  { seconds = false, timeZone, fallback = "" }: { seconds?: boolean; timeZone?: string; fallback?: string } = {},
+): string {
+  if (value === null || value === undefined || value === "") return fallback;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return fallback;
+  return date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    ...(seconds ? { second: "2-digit" } : {}),
+    timeZoneName: "short",
+    ...(timeZone ? { timeZone } : {}),
+  });
+}

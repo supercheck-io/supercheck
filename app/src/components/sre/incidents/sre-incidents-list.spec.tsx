@@ -4,6 +4,7 @@ import type { SreIncidentListItem } from "@/actions/sre-incidents";
 
 import { NewIncidentAction } from "./new-incident-action";
 import { SreIncidentsList, formatAge, matchesQuickFilter } from "./sre-incidents-list";
+import { formatTimestamp } from "@/lib/date-utils";
 
 const mockIsMobile = jest.fn(() => false);
 jest.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mockIsMobile() }));
@@ -523,5 +524,13 @@ describe("SreIncidentsList display-status facet", () => {
     expect(screen.getByText("Total 3 incidents")).toBeInTheDocument();
     for (const title of ["Known", "Ready", "Applying"]) expect(screen.getByText(title)).toBeInTheDocument();
     expect(screen.queryByText("Looking")).not.toBeInTheDocument();
+  });
+});
+
+describe("SreIncidentsList absolute times", () => {
+  it("puts the full timestamp with the zone in the Age tooltip", () => {
+    const incident = incidentFixture(1);
+    render(<SreIncidentsList incidents={[incident]} loadError={null} />);
+    expect(screen.getByTitle(formatTimestamp(incident.createdAt))).toBeInTheDocument();
   });
 });

@@ -1,4 +1,5 @@
 import { isCredentialOwnerActive } from "@/lib/security/credential-owner";
+import { duplicateNameError } from "@/lib/name-conflict";
 import { NextRequest, NextResponse } from "next/server";
 import { defaultKeyHasher } from "@better-auth/api-key";
 import { z } from "zod";
@@ -268,6 +269,11 @@ export async function POST(request: NextRequest) {
           { status: 402 }
         );
       }
+    }
+
+    const nameError = await duplicateNameError("test", data.projectId, data.name);
+    if (nameError) {
+      return NextResponse.json({ success: false, error: nameError }, { status: 409 });
     }
 
     // ========================================

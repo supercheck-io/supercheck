@@ -28,7 +28,7 @@ test.describe("AI SRE service topology administration @aisre @topology @critical
       }
     ).currentProject.id;
     const projectResponse = await page.request.post("/api/projects", {
-      data: { name: `E2E topology ${Date.now()}` },
+      data: { name: `E2E tp ${Date.now()}` },
     });
     expect(projectResponse.status(), await projectResponse.text()).toBe(201);
     const projectId = (
