@@ -1,4 +1,4 @@
-import { agentSupportsJobClass, getPrivateAgentHealth, isPrivateAgentEligibleForJob, type PrivateAgentRecord } from "./agent-registry";
+import { agentSupportsJobClass, effectivePrivateAgentStatus, getPrivateAgentHealth, isPrivateAgentEligibleForJob, type PrivateAgentRecord } from "./agent-registry";
 
 const agent: PrivateAgentRecord = {
   id: "agent_1",
@@ -40,5 +40,18 @@ describe("private agent registry helpers", () => {
   it("only enables Step 5 connector jobs for connector-capable agents", () => {
     expect(agentSupportsJobClass(agent, "sre_connector_query")).toBe(true);
     expect(agentSupportsJobClass(agent, "playwright_run")).toBe(false);
+  });
+
+  it.each(["connected", "unhealthy"] as const)("reports a stale %s agent as disconnected", (status) => {
+    expect(
+      effectivePrivateAgentStatus({ status, lastHeartbeatAt: new Date("2026-06-21T10:00:00.000Z") }, {
+        now: new Date("2026-06-21T10:02:00.000Z"),
+      })
+    ).toBe("disconnected");
+  });
+
+  it("keeps the stored status for a fresh or never-connected agent", () => {
+    expect(effectivePrivateAgentStatus(agent, { now: new Date("2026-06-21T10:01:00.000Z") })).toBe("connected");
+    expect(effectivePrivateAgentStatus({ status: "pending", lastHeartbeatAt: null })).toBe("pending");
   });
 });

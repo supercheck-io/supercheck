@@ -406,6 +406,19 @@ export const formSchema = z
     }
   });
 
+// Some schema paths (heartbeat, MCP, synthetic test) render no FormMessage, so a failed submit would look like nothing happened.
+function firstErrorMessage(errors: unknown): string | undefined {
+  if (!errors || typeof errors !== "object") return undefined;
+  for (const [key, error] of Object.entries(errors as Record<string, unknown>)) {
+    // `ref` is the field's DOM element; walking it would follow React's circular fiber links.
+    if (key === "ref" || !error || typeof error !== "object") continue;
+    if ("message" in error && typeof error.message === "string") return error.message;
+    const nested = firstErrorMessage(error);
+    if (nested) return nested;
+  }
+  return undefined;
+}
+
 // Define the form values type
 export type FormValues = z.infer<typeof formSchema>;
 
@@ -598,6 +611,8 @@ export function MonitorForm({
 
   // Track previous selected test ID to prevent unnecessary updates
   const prevSelectedTestIdRef = React.useRef<string | null>(null);
+  const formRef = React.useRef<HTMLFormElement>(null);
+  const invalidSubmitMessageRef = React.useRef<string | null>(null);
 
   // Get current monitor type from URL params if not provided as prop
   // AI Endpoint is a UI type stored as an HTTP monitor with config.aiEndpoint
@@ -715,6 +730,19 @@ export function MonitorForm({
       type: currentMonitorType, // Ensure type is set correctly from URL
     },
   });
+
+  // react-hook-form calls the invalid handler before it publishes the errors, so wait for the
+  // submitCount render, where the inline messages are already in the DOM, and toast only if none shows.
+  // shortcut: if another field already shows an inline error, an error without one surfaces on the next click; map fields to message ids if users trip on it.
+  const submitCount = form.formState.submitCount;
+  useEffect(() => {
+    const message = invalidSubmitMessageRef.current;
+    if (!message) return;
+    invalidSubmitMessageRef.current = null;
+    if (!formRef.current?.querySelector('[id$="-form-item-message"]')) {
+      toast.error("Validation Error", { description: message });
+    }
+  }, [submitCount]);
 
   // Memoize the config change detection - must be after form initialization
   const hasAnyConfigChanged = useCallback((): boolean => {
@@ -1408,7 +1436,15 @@ export function MonitorForm({
         </CardHeader>
         <CardContent className="space-y-4">
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <form
+              onSubmit={form.handleSubmit(onSubmit, (errors) => {
+                invalidSubmitMessageRef.current =
+                  firstErrorMessage(errors) ??
+                  "Please fix the highlighted fields";
+              })}
+              ref={formRef}
+              className="space-y-4"
+            >
               {/* Monitor Name and Check Interval - aligned on same line */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Left column - Monitor Name */}

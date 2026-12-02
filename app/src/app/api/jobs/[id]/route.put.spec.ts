@@ -31,6 +31,18 @@ it("PUT answers 409 for a stale update and 400 for other failures", async () => 
   expect((await call()).status).toBe(400);
 });
 
+it("PUT and PATCH answer 409 with the reason when the new name is taken", async () => {
+  const urlId = "018f0000-0000-7000-8000-000000000001";
+  const taken = { success: false, message: 'A job named "x" already exists in this project. Choose a different name.', code: "name_taken" };
+  mockUpdateJob.mockResolvedValueOnce(taken);
+  const put = await PUT(new NextRequest(`http://localhost/api/jobs/${urlId}`, { method: "PUT", body: JSON.stringify({ name: "x" }) }), { params: Promise.resolve({ id: urlId }) });
+  expect(put.status).toBe(409);
+  expect((await put.json()).error).toMatch(/already exists/);
+  mockUpdateJob.mockResolvedValueOnce(taken);
+  const patch = await PATCH(new NextRequest(`http://localhost/api/jobs/${urlId}`, { method: "PATCH", body: JSON.stringify({ name: "x" }) }), { params: Promise.resolve({ id: urlId }) });
+  expect(patch.status).toBe(409);
+});
+
 it("PATCH forwards neither stored tests nor a stored description it was not given", async () => {
   mockUpdateJob.mockResolvedValue({ success: true, job: {} });
   const urlId = "018f0000-0000-7000-8000-000000000001";

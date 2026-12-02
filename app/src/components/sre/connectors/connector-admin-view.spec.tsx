@@ -1,7 +1,15 @@
 import { Profiler } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 import {
+  deleteSreConnector,
   getPrivateAgentConnectorJobResult,
   searchSreConnectorEvidence,
   validateSreConnector,
@@ -32,6 +40,7 @@ jest.mock("sonner", () => ({
 }));
 
 jest.mock("@/actions/sre-connectors", () => ({
+  deleteSreConnector: jest.fn(),
   disableSreConnector: jest.fn(),
   getPrivateAgentConnectorJobResult: jest.fn(),
   searchSreConnectorEvidence: jest.fn(),
@@ -883,6 +892,22 @@ describe("ConnectorAdminView", () => {
       );
     }
 
+    beforeEach(() => {
+      jest.clearAllMocks();
+    });
+
+    async function confirmDelete() {
+      await openRowMenu();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete connector" }));
+      const dialog = await screen.findByRole("alertdialog", {
+        name: "Delete connector?",
+      });
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Delete connector" }),
+      );
+      return dialog;
+    }
+
     it("refreshes the row after validating a connector", async () => {
       jest.mocked(validateSreConnector).mockResolvedValue({
         success: true,
@@ -927,6 +952,99 @@ describe("ConnectorAdminView", () => {
           "Could not validate the connector. Try again.",
         ),
       );
+    });
+
+    it("deletes a connector and its context link after confirmation", async () => {
+      jest.mocked(deleteSreConnector).mockResolvedValue({
+        success: true,
+        message: "Connector deleted",
+      });
+      render(
+        <ConnectorAdminView
+          loadError={null}
+          initialConnectors={[connector]}
+          setupOptions={{ services: [], privateAgents: [] }}
+          initialBindings={[
+            {
+              id: "018f0000-0000-7000-8000-000000000020",
+              integrationKey: "pagerduty",
+              correlationStrategy: "dedup_key",
+              enabled: true,
+              notificationProvider: {
+                id: "018f0000-0000-7000-8000-000000000021",
+                name: "PagerDuty primary",
+                type: "webhook",
+              },
+              externalConnector: {
+                id: connector.id,
+                name: "CloudWatch prod",
+                type: "aws_cloudwatch",
+                status: "valid",
+              },
+              services: [],
+              createdAt: new Date("2026-06-28T10:00:00.000Z"),
+              updatedAt: new Date("2026-06-28T10:00:00.000Z"),
+            },
+          ]}
+          bindingSetupOptions={{
+            notificationProviders: [],
+            connectors: [],
+            services: [],
+          }}
+        />,
+      );
+
+      await confirmDelete();
+
+      await waitFor(() =>
+        expect(deleteSreConnector).toHaveBeenCalledWith({ id: connector.id }),
+      );
+      // The dialog closes on success, so the page is no longer hidden behind it.
+      await waitFor(() =>
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+      );
+      expect(
+        screen.queryByRole("button", { name: "Open actions for CloudWatch prod" }),
+      ).not.toBeInTheDocument();
+      // The link routed through the deleted connector goes with it.
+      expect(
+        screen.queryByText("PagerDuty primary (webhook)"),
+      ).not.toBeInTheDocument();
+      expect(toast.success).toHaveBeenCalledWith("Connector deleted");
+    });
+
+    it("keeps the connector when the server refuses the delete", async () => {
+      jest.mocked(deleteSreConnector).mockResolvedValue({
+        success: false,
+        error: "Connector not found or access denied",
+      });
+      renderView();
+
+      await confirmDelete();
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "Connector not found or access denied",
+        ),
+      );
+      // Radix hides the page behind the modal, so assert on the row's text.
+      expect(screen.getByText("CloudWatch prod")).toBeInTheDocument();
+      expect(toast.success).not.toHaveBeenCalled();
+    });
+
+    it("reports a failed delete request instead of doing nothing", async () => {
+      jest.mocked(deleteSreConnector).mockRejectedValue(new Error("offline"));
+      renderView();
+
+      await confirmDelete();
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "Could not delete the connector. Try again.",
+        ),
+      );
+      // Radix hides the page behind the modal, so assert on the row's text.
+      expect(screen.getByText("CloudWatch prod")).toBeInTheDocument();
     });
   });
 });

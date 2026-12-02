@@ -20,6 +20,7 @@ import { UUIDField } from "@/components/ui/uuid-field";
 export type PrivateAgentTableMeta = {
   onRotate?: (agent: PrivateAgentListItem) => void;
   onDisable?: (agent: PrivateAgentListItem) => void;
+  onDelete?: (agent: PrivateAgentListItem) => void;
   isMutating?: boolean;
 };
 
@@ -166,9 +167,13 @@ export const columns: ColumnDef<PrivateAgentListItem>[] = [
                   Disable agent
                 </DropdownMenuItem>
               </>
-            ) : (
-              <DropdownMenuItem disabled>No actions available</DropdownMenuItem>
-            )}
+            ) : null}
+            <DropdownMenuItem
+              className="text-destructive focus:text-destructive"
+              onClick={() => meta?.onDelete?.(agent)}
+            >
+              Delete agent
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       );

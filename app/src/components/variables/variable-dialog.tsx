@@ -387,16 +387,6 @@ export function VariableDialog({
   const currentType = VARIABLE_TYPES[isFileType ? "file" : isSecretType ? "secret" : "variable"];
   const typeIcon = <currentType.icon className={`h-5 w-5 ${TYPE_TEXT[currentType.tone]}`} />;
 
-  const canSubmit = (() => {
-    if (loading || fetchingData || !formData.key.trim() || formData.key.length < 4 || formData.description.length > 300) {
-      return false;
-    }
-    if (isFileType) {
-      return isEditing || !!selectedFile;
-    }
-    return isEditing || !!formData.value.trim();
-  })();
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-4xl max-h-[90vh] min-w-2xl overflow-y-auto">
@@ -617,7 +607,7 @@ export function VariableDialog({
             </Button>
             <Button
               type="submit"
-              disabled={!canSubmit}
+              disabled={loading || fetchingData}
             >
               {loading
                 ? (isEditing ? 'Updating...' : 'Creating...')

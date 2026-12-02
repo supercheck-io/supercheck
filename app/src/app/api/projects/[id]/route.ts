@@ -1,4 +1,5 @@
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
+import { projectNameSchema } from "@/lib/validations/project";
 import { isUuid } from "@/lib/uuid";
 import { NextRequest, NextResponse } from 'next/server';
 import { hasPermissionForUser, getUserOrgRole, forbiddenOrNotFound, getImpersonationState } from '@/lib/rbac/middleware';
@@ -138,7 +139,7 @@ export async function PUT(
     // Get project to determine organization
     if (!isUuid((await params).id)) return NextResponse.json({ error: "Project not found" }, { status: 404 });
     const projectData = await db
-      .select({ organizationId: projects.organizationId, status: projects.status })
+      .select({ organizationId: projects.organizationId, status: projects.status, name: projects.name })
       .from(projects)
       .where(eq(projects.id, projectId))
       .limit(1);
@@ -166,6 +167,13 @@ export async function PUT(
       return NextResponse.json({ error: 'Invalid project data' }, { status: 400 });
     }
     const { name, slug, description } = parsed.data;
+    // A rename follows the create rule; keeping a legacy name stays allowed.
+    if (name !== undefined && name !== projectData[0].name.trim()) {
+      const parsedName = projectNameSchema.safeParse(name);
+      if (!parsedName.success) {
+        return NextResponse.json({ error: parsedName.error.issues[0].message }, { status: 400 });
+      }
+    }
 
     const [updatedProject] = await db
       .update(projects)
