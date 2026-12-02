@@ -17,6 +17,9 @@ export const updateIncidentStatusSchema = z
       .max(10000, "Update message too long"),
     deliverNotifications: z.boolean().default(false),
     restoreComponentStatus: z.boolean().default(false), // If true and status is resolved, restore components to operational
+    // Scheduled or in-progress maintenance only: whether its automatic start and end notices notify subscribers.
+    // No default: callers that leave it out (SRE fan-out, component delete) must not change the stored choice.
+    maintenanceNotifications: z.boolean().optional(),
     scheduledFor: z.coerce.date().optional(),
     scheduledUntil: z.coerce.date().optional(),
   })

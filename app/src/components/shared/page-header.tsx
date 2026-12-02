@@ -55,7 +55,8 @@ export function PageHeader({ title, description, titleAdornment, actions, icon, 
         text
       )}
       {actions ? (
-        <div className="flex flex-wrap items-center gap-2">{actions}</div>
+        // Full width once it wraps below the title on phones, so actions can share the row evenly.
+        <div className="flex flex-wrap items-center gap-2 max-sm:w-full">{actions}</div>
       ) : null}
     </div>
   );

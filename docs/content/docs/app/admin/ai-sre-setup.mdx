@@ -42,6 +42,10 @@ Beside the tabs, **Service health** shows the status with an explanation, counts
 
 To link a resource, open the service, then **Resources → Link resource**. Pick the **Resource type** (**Monitor**, **Job**, **Test**, **Status component** or **k6 run**), the **Resource**, and the **Relationship** (**Monitors service**, **Owned by service** or **Service depends on resource**), then **Link resource**. Alerts from a linked monitor or job open incidents on this service, so its owner is assigned and connectors scoped to it are searched.
 
+### Service map
+
+Choose **Map** beside **List** on the Services page (or open `/services?view=map`) to see active services and how they depend on each other. An arrow points from a service to the service it depends on. Only approved, active dependencies are drawn; pending or rejected suggestions and stale links are left out. A service with an open incident is outlined and shows its severity and number, in the same colours as incident badges: red for SEV1, amber for SEV2 and SEV3, grey for SEV4. On a phone the map opens on the service with the worst open incident (or the services nothing depends on); **Fit to view** shows the whole map. Select a service, or Tab to it and press Enter, to open it. Use the zoom and **Fit to view** buttons, or drag and pinch, to move around. The **List** view shows the same services as text. If no dependencies exist yet, the map links to a service's **Dependencies** tab (`/services/<id>?tab=dependencies`) to add one.
+
 ## Integrations
 
 In **Settings → Organization → Integrations**, select **Add connector**, choose the **Connector type** and set its service scope. Use the narrowest credential and scope your queries need, and validate after setup. See [Connectors](/docs/app/investigate/connectors) for providers. Connectors are optional.

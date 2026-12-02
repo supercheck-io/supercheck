@@ -15,6 +15,7 @@ import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lap
 import { resolveIncidentResources } from "@/lib/sre/incident-resources";
 import { checkMaintenanceWriteRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { createStatusPageIncident, findStatusPageTargetError, type StatusPageIncidentActor } from "@/lib/status-page-incident-core";
+import { maintenanceNotificationFields } from "@/lib/status-page-incident-update";
 import { db } from "@/utils/db";
 import { occurrenceAtOrAfter, validateSchedule, type Occurrence, type WindowSchedule } from "./occurrence";
 
@@ -60,6 +61,8 @@ export const windowUpdateSchema = z.object({
   ...Object.fromEntries(Object.entries(scheduleFields).map(([key, schema]) => [key, schema.optional()])) as {
     [K in keyof typeof scheduleFields]: z.ZodOptional<(typeof scheduleFields)[K]>;
   },
+  /** A window on a status page: whether its maintenance start, end and cancel notices notify subscribers. */
+  notifySubscribers: z.boolean().optional(),
 });
 export const extendSchema = z.union([
   z.object({ byMinutes: z.number().int().min(1).max(7 * 24 * 60) }),
@@ -417,6 +420,7 @@ export async function updateMaintenanceWindow(
   merged.monthDay = merged.recurrence === "monthly" ? merged.monthDay : null;
   const fieldErrors = validateSchedule(merged);
   if (Object.keys(fieldErrors).length) return { ok: false, code: "invalid", error: Object.values(fieldErrors)[0]!, fieldErrors };
+  if (data.notifySubscribers !== undefined && !loaded.onStatusPage) return { ok: false, code: "invalid", error: "notifySubscribers applies only to a window on a status page", fieldErrors: { notifySubscribers: "This window is not on a status page" } };
   if (merged.recurrence !== "once" && loaded.onStatusPage) return { ok: false, code: "invalid", error: "A window on a status page must stay one-off. Cancel it and schedule a recurring one." };
   const scope = data.scope ?? row.scope;
   const targets = data.targets || data.scope ? await resolveTargets(actor, scope, data.targets ?? { serviceIds: [], monitorIds: [] }) : undefined;
@@ -437,6 +441,10 @@ export async function updateMaintenanceWindow(
     if (state !== "active") {
       await tx.update(statusPageIncidents).set({ scheduledFor: occurrence.startsAt, scheduledUntil: occurrence.endsAt, updatedAt: now })
         .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), eq(statusPageIncidents.status, "scheduled")));
+    }
+    if (data.notifySubscribers !== undefined) {
+      await tx.update(statusPageIncidents).set({ ...maintenanceNotificationFields(data.notifySubscribers), updatedAt: now })
+        .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`));
     }
     return tx.update(maintenanceWindows).set({
       ...(data.title !== undefined ? { title: data.title } : {}),
@@ -460,6 +468,7 @@ export async function updateMaintenanceWindow(
     source,
     changed: Object.keys(data).filter((key) => data[key as keyof typeof data] !== undefined),
     ...(targets !== undefined ? { scopeBefore: row.scope, scope, targets: targets.length } : {}),
+    ...(data.notifySubscribers !== undefined ? { notifySubscribers: data.notifySubscribers } : {}),
   });
   return { ok: true, window: (await toViews([updated!]))[0]! };
 }
