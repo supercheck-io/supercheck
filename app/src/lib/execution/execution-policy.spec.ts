@@ -156,34 +156,34 @@ describe("local execution capacity", () => {
     if (originalQueued === undefined) Reflect.deleteProperty(process.env, "QUEUED_CAPACITY");
     else process.env.QUEUED_CAPACITY = originalQueued;
   });
-  it("uses existing plan capacity when no environment overrides exist", async () => {
-    await expect(getExecutionPolicy("org")).resolves.toMatchObject({
-      runningCapacity: 3,
-      queuedCapacity: 30,
+  it("defaults to one worker (1 running, 10 queued) without reading the unlimited plan", async () => {
+    jest.mocked(subscriptionService.getOrganizationPlan).mockResolvedValueOnce({ runningCapacity: 999, queuedCapacity: 9999 } as never);
+    await expect(getExecutionPolicy("org")).resolves.toEqual({
+      tier: "paid", priority: 0, runningCapacity: 1, queuedCapacity: 10,
     });
+    expect(subscriptionService.getOrganizationPlan).not.toHaveBeenCalled();
   });
-  it("uses established local defaults when the plan lookup fails", async () => {
-    jest
-      .mocked(subscriptionService.getOrganizationPlan)
-      .mockRejectedValueOnce(new Error("unconfigured"));
-    await expect(getExecutionPolicy("org")).resolves.toMatchObject({
-      runningCapacity: 5,
-      queuedCapacity: 50,
-    });
+  it("uses both environment overrides", async () => {
+    process.env.RUNNING_CAPACITY = "4";
+    process.env.QUEUED_CAPACITY = "40";
+    await expect(getExecutionPolicy("org")).resolves.toMatchObject({ runningCapacity: 4, queuedCapacity: 40 });
   });
-  it("uses the local default for the other capacity when only one override exists", async () => {
-    const previous = process.env.QUEUED_CAPACITY;
+  it("uses the default for the other capacity when only one override exists", async () => {
     process.env.QUEUED_CAPACITY = "80";
-    try {
-      await expect(getExecutionPolicy("org")).resolves.toMatchObject({
-        runningCapacity: 5,
-        queuedCapacity: 80,
-      });
-    } finally {
-      if (previous === undefined)
-        Reflect.deleteProperty(process.env, "QUEUED_CAPACITY");
-      else process.env.QUEUED_CAPACITY = previous;
-    }
+    await expect(getExecutionPolicy("org")).resolves.toMatchObject({ runningCapacity: 1, queuedCapacity: 80 });
+  });
+  it("falls back to the default when an override is not a number", async () => {
+    process.env.RUNNING_CAPACITY = "many";
+    await expect(getExecutionPolicy("org")).resolves.toMatchObject({ runningCapacity: 1, queuedCapacity: 10 });
+  });
+  it("falls back to the default for a running capacity below 1 and keeps a queue of 0", async () => {
+    process.env.RUNNING_CAPACITY = "0";
+    process.env.QUEUED_CAPACITY = "0";
+    await expect(getExecutionPolicy("org")).resolves.toMatchObject({ runningCapacity: 1, queuedCapacity: 0 });
+    clearExecutionPolicyCache();
+    process.env.RUNNING_CAPACITY = "-3";
+    process.env.QUEUED_CAPACITY = "-1";
+    await expect(getExecutionPolicy("org")).resolves.toMatchObject({ runningCapacity: 1, queuedCapacity: 10 });
   });
 });
 
