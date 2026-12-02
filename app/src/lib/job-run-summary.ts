@@ -1,6 +1,7 @@
 import { and, desc, eq, notInArray, sql } from "drizzle-orm";
 
 import { runs } from "@/db/schema";
+import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { db } from "@/utils/db";
 
@@ -36,7 +37,8 @@ const runTime = sql`coalesce(${runs.startedAt}, ${runs.createdAt})`;
 export async function loadJobRunSummary(jobId: string, projectId: string): Promise<JobRunSummary> {
   // An ISO string: a Date bound to a raw SQL expression (no column type to map it) is sent as Date.toString().
   const since = new Date(Date.now() - WINDOW_MS).toISOString();
-  const ofThisJob = and(eq(runs.jobId, jobId), eq(runs.projectId, projectId));
+  // liveRunOfLiveJob: a job whose deletion starts mid-request shows no runs, as in /api/runs.
+  const ofThisJob = and(eq(runs.jobId, jobId), eq(runs.projectId, projectId), liveRunOfLiveJob(runs.jobId));
   const inWindow = and(ofThisJob, sql`${runTime} >= ${since}::timestamptz`);
 
   const [[totals], chartRows, [last]] = await Promise.all([

@@ -5,6 +5,7 @@ import type { Job as ApiJob } from "@/hooks/use-jobs";
 const refresh = jest.fn();
 let mockRole: string | null = "project_admin";
 let mockRuns: Array<{ id: string; status: string }> = [];
+let mockRunsPending = false;
 const runsProps = jest.fn();
 
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn(), refresh }) }));
@@ -12,7 +13,7 @@ jest.mock("@/hooks/use-project-context", () => ({
   useProjectContext: () => ({ currentProject: mockRole ? { userRole: mockRole } : null }),
 }));
 jest.mock("@/hooks/use-jobs", () => ({ useJob: () => ({ data: undefined }) }));
-jest.mock("@/hooks/use-runs", () => ({ useRuns: () => ({ runs: mockRuns }) }));
+jest.mock("@/hooks/use-runs", () => ({ useRuns: () => ({ runs: mockRuns, isPending: mockRunsPending }) }));
 jest.mock("./columns", () => ({ RunButton: ({ job }: { job: { id: string } }) => <button>Run {job.id}</button> }));
 jest.mock("@/components/runs", () => ({
   Runs: (props: { jobId: string; pageSize: number; emptyState: React.ReactNode }) => {
@@ -62,6 +63,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockRole = "project_admin";
   mockRuns = [];
+  mockRunsPending = false;
 });
 
 describe("JobDetail header", () => {
@@ -149,6 +151,27 @@ describe("JobDetail tests and history", () => {
     const { rerender } = render(<JobDetail initialJob={job} summary={summary} />);
     expect(refresh).not.toHaveBeenCalled();
     mockRuns = [{ id: "r1", status: "passed" }];
+    rerender(<JobDetail initialJob={job} summary={summary} />);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("summary refresh on history changes", () => {
+  it("refreshes when the first run appears, but not while history is still loading", () => {
+    mockRunsPending = true;
+    const { rerender } = render(<JobDetail initialJob={job} summary={summary} />);
+    mockRunsPending = false;
+    rerender(<JobDetail initialJob={job} summary={summary} />);
+    expect(refresh).not.toHaveBeenCalled();
+    mockRuns = [{ id: "r1", status: "passed" }];
+    rerender(<JobDetail initialJob={job} summary={summary} />);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes when the last run is deleted", () => {
+    mockRuns = [{ id: "r1", status: "passed" }];
+    const { rerender } = render(<JobDetail initialJob={job} summary={summary} />);
+    mockRuns = [];
     rerender(<JobDetail initialJob={job} summary={summary} />);
     expect(refresh).toHaveBeenCalledTimes(1);
   });

@@ -42,7 +42,7 @@ import { toast } from "sonner";
 import { useJobContext } from "./job-context";
 import { formatDistanceToNow } from "date-fns";
 import { UUIDField } from "@/components/ui/uuid-field";
-import { Bell, BellOff, CheckCircle, XCircle, Clock, Copy, ExternalLink } from "lucide-react";
+import { Bell, BellOff, CheckCircle, Copy, ExternalLink } from "lucide-react";
 import { UrlTriggerTooltip } from "./url-trigger-tooltip";
 import { JobTestDataTable } from "./job-test-data-table";
 import { createJobTestColumns } from "./job-test-columns";

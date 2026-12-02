@@ -179,9 +179,10 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
   const canEdit = currentProject?.userRole ? canEditJobs(normalizeRole(currentProject.userRole)) : false;
 
   // The summary is computed on the server: refresh it when this job's latest run changes (a run started or finished).
-  const { runs } = useRuns({ jobId: initialJob.id });
-  const latestKey = runs?.[0] ? `${runs[0].id}:${runs[0].status}` : null;
-  const seenKey = useRef<string | null | undefined>(undefined);
+  // Settled empty history is a key too, so a first run or a deleted last run also refreshes it.
+  const { runs, isPending: runsPending } = useRuns({ jobId: initialJob.id });
+  const latestKey = runsPending ? null : runs?.[0] ? `${runs[0].id}:${runs[0].status}` : "empty";
+  const seenKey = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (latestKey === null) return;
     if (seenKey.current !== undefined && seenKey.current !== latestKey) router.refresh();

@@ -111,6 +111,16 @@ describe("loadJobRunSummary", () => {
     expect(lastRun).toMatchObject({ id: ids.cancelled, status: "cancelled" });
   });
 
+  it("hides the runs of a job being deleted", async () => {
+    await client`update jobs set deleting_at = now() where id = ${jobId}`;
+    try {
+      const summary = await loadJobRunSummary(jobId, projectId);
+      expect(summary).toEqual({ runs30d: 0, finished30d: 0, passed30d: 0, avgDurationMs: null, lastRun: null, chart: [] });
+    } finally {
+      await client`update jobs set deleting_at = null where id = ${jobId}`;
+    }
+  });
+
   it("sees nothing of this job from another project", async () => {
     const summary = await loadJobRunSummary(jobId, otherProjectId);
     // Only the run stored under that project (a stray row; real runs share the job's project).
