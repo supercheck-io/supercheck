@@ -41,6 +41,11 @@ describe("RunsViewTabs", () => {
     render(<RunsViewTabs />);
 
     const list = screen.getByRole("tablist");
+    const wrapper = list.parentElement;
+    expect(wrapper).toHaveClass("min-w-0");
+    expect(wrapper).toHaveClass("basis-full");
+    expect(wrapper).toHaveClass("grid-cols-[minmax(0,1fr)]");
+    expect(wrapper).toHaveClass("lg:basis-auto");
     expect(list).toHaveClass("w-full");
     expect(list).toHaveClass("overflow-x-auto");
     for (const tab of screen.getAllByRole("tab")) {

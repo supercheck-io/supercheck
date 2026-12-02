@@ -116,6 +116,7 @@ export const columns: ColumnDef<AlertHistory>[] = [
   },
   {
     accessorKey: "targetName",
+    meta: { label: "Title" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -220,6 +221,7 @@ export const columns: ColumnDef<AlertHistory>[] = [
   },
   {
     accessorKey: "notificationProvider",
+    meta: { label: "Provider" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Provider" />
     ),
@@ -245,6 +247,7 @@ export const columns: ColumnDef<AlertHistory>[] = [
   },
   {
     accessorKey: "timestamp",
+    meta: { label: "Sent At" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Sent At" />
     ),

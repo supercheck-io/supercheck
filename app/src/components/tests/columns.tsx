@@ -187,7 +187,7 @@ const TagsCell = ({
 export const columns: ColumnDef<Test>[] = [
   {
     accessorKey: "id",
-    meta: { label: "ID" },
+    meta: { label: "Test ID" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Test ID" />
     ),

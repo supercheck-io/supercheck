@@ -35,6 +35,7 @@ function safeHost(target: string | undefined): string | null {
 export const columns: ColumnDef<Monitor>[] = [
   {
     accessorKey: "id",
+    meta: { label: "Monitor ID" },
     header: ({ column }) => (
       <DataTableColumnHeader
         column={column}
@@ -57,6 +58,7 @@ export const columns: ColumnDef<Monitor>[] = [
   },
   {
     accessorKey: "name",
+    meta: { label: "Title" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -169,6 +171,7 @@ export const columns: ColumnDef<Monitor>[] = [
   },
   {
     accessorKey: "frequencyMinutes",
+    meta: { label: "Interval" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Interval" />
     ),
@@ -189,6 +192,7 @@ export const columns: ColumnDef<Monitor>[] = [
   createdByColumn<Monitor>(),
   {
     accessorKey: "createdAt",
+    meta: { label: "Created" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Created" />
     ),
@@ -196,6 +200,7 @@ export const columns: ColumnDef<Monitor>[] = [
   },
   {
     accessorKey: "updatedAt",
+    meta: { label: "Updated" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Updated" />
     ),

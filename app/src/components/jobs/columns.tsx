@@ -436,7 +436,7 @@ export const columns: ColumnDef<Job>[] = [
   },
   {
     accessorKey: "id",
-    meta: { label: "ID" },
+    meta: { label: "Job ID" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Job ID" />
     ),
@@ -552,7 +552,7 @@ export const columns: ColumnDef<Job>[] = [
   },
   {
     accessorKey: "lastRunAt",
-    meta: { label: "Last run" },
+    meta: { label: "Last Run" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Last Run" />
     ),
@@ -560,7 +560,7 @@ export const columns: ColumnDef<Job>[] = [
   },
   {
     accessorKey: "nextRunAt",
-    meta: { label: "Next run" },
+    meta: { label: "Next Run" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Next Run" />
     ),

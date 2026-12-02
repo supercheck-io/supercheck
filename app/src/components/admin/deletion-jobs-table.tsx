@@ -23,7 +23,7 @@ export function DeletionJobsTable() {
 
   const columns = React.useMemo<ColumnDef<DeletionJobRow>[]>(() => [
     { accessorKey: "scope", header: ({ column }) => <DataTableColumnHeader column={column} title="Scope" />, cell: ({ row }) => <span className="capitalize">{row.original.scope}</span> },
-    { accessorKey: "targetId", header: "Target", cell: ({ row }) => <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{row.original.targetId}</code> },
+    { accessorKey: "targetId", meta: { label: "Target" }, header: "Target", cell: ({ row }) => <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{row.original.targetId}</code> },
     {
       accessorKey: "state",
       header: ({ column }) => <DataTableColumnHeader column={column} title="State" />,
@@ -34,11 +34,13 @@ export function DeletionJobsTable() {
     { accessorKey: "attempts", header: ({ column }) => <DataTableColumnHeader column={column} title="Attempts" /> },
     {
       accessorKey: "lastError",
+      meta: { label: "Last error" },
       header: "Last error",
       cell: ({ row }) => <span className="block max-w-[320px] truncate text-xs text-muted-foreground" title={row.original.lastError ?? undefined}>{row.original.lastError ?? "-"}</span>,
     },
     {
       accessorKey: "createdAt",
+      meta: { label: "Age" },
       header: ({ column }) => <DataTableColumnHeader column={column} title="Age" />,
       cell: ({ row }) => <span className="whitespace-nowrap text-sm">{formatDistanceToNowStrict(new Date(row.original.createdAt))}</span>,
     },

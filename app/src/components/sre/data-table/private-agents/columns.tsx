@@ -52,6 +52,7 @@ export const columns: ColumnDef<PrivateAgentListItem>[] = [
   },
   {
     accessorKey: "name",
+    meta: { label: "Title" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -103,6 +104,7 @@ export const columns: ColumnDef<PrivateAgentListItem>[] = [
   },
   {
     accessorKey: "networkLabel",
+    meta: { label: "Network" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Network" />
     ),
@@ -115,6 +117,7 @@ export const columns: ColumnDef<PrivateAgentListItem>[] = [
   },
   {
     accessorKey: "lastHeartbeatAt",
+    meta: { label: "Last heartbeat" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Last heartbeat" />
     ),

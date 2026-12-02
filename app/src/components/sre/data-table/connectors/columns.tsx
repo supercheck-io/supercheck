@@ -75,6 +75,7 @@ function connectorCapabilityBadge(connectorType: SreConnectorListItem["type"]) {
 export const columns: ColumnDef<SreConnectorListItem>[] = [
   {
     accessorKey: "id",
+    meta: { label: "Connector ID" },
     header: () => "Connector ID",
     cell: ({ row }) => (
       <div className="w-[90px]">
@@ -85,6 +86,7 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
   },
   {
     accessorKey: "name",
+    meta: { label: "Title" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -121,6 +123,7 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
   },
   {
     accessorKey: "executionMode",
+    meta: { label: "Execution" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Execution" />
     ),
@@ -139,6 +142,7 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
   },
   {
     id: "privateAgent",
+    meta: { label: "Private agent" },
     accessorFn: (connector) => connector.privateAgent?.name ?? "",
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Private agent" />
@@ -157,6 +161,7 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
   },
   {
     id: "scope",
+    meta: { label: "Service scope" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Service scope" />
     ),
@@ -174,6 +179,7 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
   },
   {
     accessorKey: "riskLevel",
+    meta: { label: "Risk" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Risk" />
     ),
@@ -219,6 +225,7 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
   },
   {
     accessorKey: "lastValidatedAt",
+    meta: { label: "Last validated" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Last validated" />
     ),

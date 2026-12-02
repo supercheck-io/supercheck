@@ -158,6 +158,7 @@ export const createUserColumns = (
   },
   {
     id: "banned",
+    meta: { label: "Status" },
     accessorFn: (row) => {
       const banned = row.banned;
       return banned ? "banned" : "active";
@@ -265,6 +266,7 @@ export const createUserColumns = (
   },
   {
     accessorKey: "createdAt",
+    meta: { label: "Created" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Created" />
     ),

@@ -108,7 +108,7 @@ export const createColumns = (
 ): ColumnDef<TestRun>[] => [
     {
       accessorKey: "id",
-      meta: { label: "ID" },
+      meta: { label: "Run ID" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Run ID" />
       ),

@@ -102,6 +102,7 @@ export function LocationsTable() {
     () => [
       {
         accessorKey: "name",
+        meta: { label: "Location" },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title="Location" />
         ),
@@ -140,6 +141,7 @@ export function LocationsTable() {
       },
       {
         accessorKey: "workerCount",
+        meta: { label: "Workers" },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title="Workers" />
         ),
@@ -186,6 +188,7 @@ export function LocationsTable() {
       },
       {
         accessorKey: "isEnabled",
+        meta: { label: "Enabled" },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title="Enabled" />
         ),

@@ -22,8 +22,9 @@ const VISUAL: Record<LoadErrorKind, { icon: LucideIcon; tone: string }> = {
 };
 
 /**
- * Full-page state for a record that could not be loaded: what happened, what to do next, and the
- * server's own message as small print. `noun` is the lower-case record name ("incident", "service").
+ * Full-page state for a record that could not be loaded: what happened and what to do next. The
+ * server's own message is shown as small print except for not_found, where it is hidden. `noun` is
+ * the lower-case record name ("incident", "service").
  */
 export function PageErrorState({
   noun,
