@@ -1,3 +1,4 @@
+import { formatTimestamp } from "@/lib/date-utils";
 import { cn } from "@/lib/utils";
 
 /**
@@ -28,14 +29,7 @@ export function DateCell({
   return (
     <time
       dateTime={date.toISOString()}
-      title={date.toLocaleString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-        timeZoneName: "short",
-      })}
+      title={formatTimestamp(date)}
       className={cn("whitespace-nowrap text-sm tabular-nums", className)}
       suppressHydrationWarning
     >

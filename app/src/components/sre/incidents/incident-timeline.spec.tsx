@@ -5,6 +5,7 @@ import { addSreIncidentUpdate } from "@/actions/sre-incident-lifecycle";
 import { draftSreStatusUpdate } from "@/actions/sre-status-update-draft";
 
 import { aiFindingHeadline, describeTimelineEvent, IncidentTimeline, timelineEventVisual } from "./incident-timeline";
+import { formatTimestamp } from "@/lib/date-utils";
 
 const mockInvalidate = jest.fn().mockResolvedValue(undefined);
 let mockQuery: { isPending: boolean; isError?: boolean; data?: unknown; refetch?: () => void };
@@ -320,5 +321,13 @@ describe("notification events", () => {
     expect(screen.getByText("PagerDuty page failed (HTTP 503)")).toBeInTheDocument();
     expect(timelineEventVisual({ eventType: "notification", eventData: { kind: "page_failed" } }).tone).toBe("amber");
     expect(timelineEventVisual({ eventType: "notification", eventData: { kind: "reminder", channels: [{ ok: true }], emailed: 0 } }).tone).toBe("slate");
+  });
+});
+
+describe("IncidentTimeline absolute times", () => {
+  it("puts the full timestamp with the zone in a timeline entry's tooltip", async () => {
+    ready([ev("e1", "comment", { text: "note" })]);
+    render(<IncidentTimeline incidentId="inc-1" canUpdate={false} />);
+    expect(await screen.findByTitle(formatTimestamp(at))).toBeInTheDocument();
   });
 });
