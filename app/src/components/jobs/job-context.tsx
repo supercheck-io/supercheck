@@ -14,7 +14,7 @@ import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { jobStatuses } from "./data";
 import { RUNS_QUERY_KEY } from "@/hooks/use-runs";
-import { invalidateJobCaches, JOB_QUERY_KEY } from "@/hooks/use-jobs";
+import { JOB_QUERY_KEY, JOBS_QUERY_KEY } from "@/hooks/use-jobs";
 import { getExecutionsData } from "@/hooks/use-executions";
 import { useProjectContext } from "@/hooks/use-project-context";
 import {
@@ -256,9 +256,10 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
       ) {
         setJobStatus(jobId, payload.status);
         // Every finished job run (scheduled, other tab or this one) changes the list's Last Run and the job page.
-        if (payload.hasJobId === true || mapped) {
-          invalidateJobCaches(queryClient);
-          queryClient.invalidateQueries({ queryKey: [...JOB_QUERY_KEY, jobId], refetchType: "all" });
+        // Active queries only: every project run ends here, and hidden caches refetch when they mount.
+        if (payload.hasJobId === true) {
+          queryClient.invalidateQueries({ queryKey: JOBS_QUERY_KEY });
+          queryClient.invalidateQueries({ queryKey: [...JOB_QUERY_KEY, jobId] });
         }
         if (activeRunsRef.current[jobId]?.runId === runId) {
           const jobName = activeRunsRef.current[jobId]?.jobName || jobId;

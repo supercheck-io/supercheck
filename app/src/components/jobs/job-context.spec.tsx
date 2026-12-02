@@ -25,8 +25,8 @@ it("refreshes the jobs list and the job page when a job run ends, even one start
   const invalidate = jest.spyOn(client, "invalidateQueries");
   render(<QueryClientProvider client={client}><JobProvider><span /></JobProvider></QueryClientProvider>);
   send({ runId: "r-1", jobId: "j-1", status: "passed", hasJobId: true });
-  expect(invalidate).toHaveBeenCalledWith({ queryKey: JOBS_QUERY_KEY, refetchType: "all" });
-  expect(invalidate).toHaveBeenCalledWith({ queryKey: [...JOB_QUERY_KEY, "j-1"], refetchType: "all" });
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: JOBS_QUERY_KEY });
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: [...JOB_QUERY_KEY, "j-1"] });
   client.clear();
 });
 
@@ -34,6 +34,8 @@ it("leaves job caches alone for a playground run", () => {
   const client = new QueryClient();
   const invalidate = jest.spyOn(client, "invalidateQueries");
   render(<QueryClientProvider client={client}><JobProvider><span /></JobProvider></QueryClientProvider>);
-  send({ runId: "r-2", status: "passed", hasJobId: false });
-  expect(invalidate).not.toHaveBeenCalledWith({ queryKey: JOBS_QUERY_KEY, refetchType: "all" });
+  // A playground run is tracked from its running event too, so send that first.
+  send({ runId: "r-2", jobId: "t-1", status: "running", hasJobId: false });
+  send({ runId: "r-2", jobId: "t-1", status: "passed", hasJobId: false });
+  expect(invalidate).not.toHaveBeenCalledWith({ queryKey: JOBS_QUERY_KEY });
 });
