@@ -102,13 +102,14 @@ describe("FormSheet", () => {
     expect(sheet).not.toHaveClass("sm:max-w-xl");
   });
 
-  it("submits the form from the footer and with Enter in a field", () => {
+  it("keeps the fields and the footer submit button in one form", () => {
     const onSubmit = jest.fn();
     render(<Example onSubmit={onSubmit} />);
     openSheet();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    fireEvent.submit(screen.getByLabelText("Name"));
-    expect(onSubmit).toHaveBeenCalledTimes(2);
+    const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect((screen.getByLabelText("Name") as HTMLInputElement).form).toBe(save.form);
+    fireEvent.click(save);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
   it("closes with the X and with Escape, and returns focus to the button that opened it", async () => {
