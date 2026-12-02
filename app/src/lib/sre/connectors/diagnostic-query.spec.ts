@@ -1,4 +1,4 @@
-import { isOverBroadPattern, renderDiagnosticQueryTemplate, validateDiagnosticQueryParameterSchema, validateTemplateFreeTextPositions, validateTemplatePlaceholderCoverage } from "./diagnostic-query";
+import { boundedRegexTest, isOverBroadPattern, renderDiagnosticQueryTemplate, validateDiagnosticQueryParameterSchema, validateTemplateFreeTextPositions, validateTemplatePlaceholderCoverage } from "./diagnostic-query";
 
 const definition = {
   id: "018f0000-0000-7000-8000-000000000001",
@@ -304,5 +304,33 @@ describe("diagnostic query free-text and broad-pattern guards", () => {
     // `a\` closes at the second backtick, so $v after it is unquoted; in "..." the backslash would escape.
     expect(() => validateTemplateFreeTextPositions("`a\\` > $v", { v: "string" }, {})).toThrow("unquoted position");
     expect(() => validateTemplateFreeTextPositions('"a\\" > $v', { v: "string" }, {})).not.toThrow();
+  });
+});
+
+describe("diagnostic query patterns that backtrack", () => {
+  // Shapes the nested-quantifier heuristic misses; unbounded, each hangs Node for seconds or more.
+  it("matches normally within the time limit", () => {
+    expect(boundedRegexTest("^[a-z]+$", "checkout")).toBe(true);
+    expect(boundedRegexTest("^[a-z]+$", "Checkout")).toBe(false);
+  });
+
+  it("refuses to save a pattern too slow to test", () => {
+    const started = Date.now();
+    expect(() =>
+      validateDiagnosticQueryParameterSchema({ host: { type: "string", pattern: "^((.|.)|(.|.))*Z$" } }),
+    ).toThrow("too slow to evaluate");
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it("stops a saved slow pattern at render time instead of blocking the process", () => {
+    const legacy = {
+      ...definition,
+      template: 'sum(rate(http_requests_total{service="$service"}[5m]))',
+      parameterSchema: { service: { type: "string", pattern: "^(a|a)*$" } },
+      allowlist: {},
+    };
+    const started = Date.now();
+    expect(() => renderDiagnosticQueryTemplate(legacy, { service: `${"a".repeat(40)}b` })).toThrow("too complex to evaluate");
+    expect(Date.now() - started).toBeLessThan(2_000);
   });
 });

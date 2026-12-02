@@ -101,6 +101,15 @@ describe('ContainerExecutorService artifact archives', () => {
     expect(existsSync(path.join(dest, 'report'))).toBe(false);
   });
 
+  it('rejects a gzip stream', async () => {
+    const gz = execFileSync('gzip', ['-c'], {
+      input: archiveOf(path.join(work, 'src'), 'report'),
+    });
+    await expect(extract(gz, path.join(work, 'dest'))).rejects.toThrow(
+      'Compressed artifact archives are not accepted',
+    );
+  });
+
   it('ignores an empty archive', async () => {
     await expect(
       extract(Buffer.alloc(0), path.join(work, 'dest')),

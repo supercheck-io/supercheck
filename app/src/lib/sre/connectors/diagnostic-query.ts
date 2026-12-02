@@ -1,3 +1,4 @@
+import vm from "node:vm";
 import { hashConnectorPayload } from "./connector-base";
 import { redactConnectorText } from "./output-sanitizer";
 
@@ -247,6 +248,32 @@ function normalizeParameterSchemaEntry(name: string, schemaValue: unknown): Norm
 const NESTED_QUANTIFIER = /\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)\s*(?:[+*]|\{\d)/;
 const MAX_PATTERN_INPUT_LENGTH = 1000;
 
+// The heuristic misses overlapping alternation ((a|a)*) and polynomial shapes (.*.*.*), and any org
+// admin can save a pattern, so every test of a saved pattern runs in a VM context with a time limit:
+// a backtracking regex would otherwise block the event loop for every tenant on this process.
+const REGEX_TIMEOUT_MS = 50;
+const regexContext = vm.createContext(Object.create(null));
+
+/** Throws RegexTimeoutError when the pattern takes longer than REGEX_TIMEOUT_MS on this input. */
+export function boundedRegexTest(pattern: string, value: string): boolean {
+  regexContext.p = pattern;
+  regexContext.s = value;
+  try {
+    return vm.runInContext("new RegExp(p).test(s)", regexContext, { timeout: REGEX_TIMEOUT_MS }) === true;
+  } catch (error) {
+    if ((error as { code?: string }).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") throw new RegexTimeoutError();
+    throw error;
+  } finally {
+    regexContext.p = regexContext.s = undefined;
+  }
+}
+
+export class RegexTimeoutError extends Error {
+  constructor() {
+    super("Pattern took too long to evaluate");
+  }
+}
+
 /** Heuristic only: catches nested quantifiers, not every ReDoS shape (e.g. overlapping alternation). */
 function isUnsafePattern(pattern: string): boolean {
   return NESTED_QUANTIFIER.test(pattern);
@@ -265,7 +292,7 @@ export function validateDiagnosticQueryParameterSchema(parameterSchema: Record<s
     const schema = normalizeParameterSchemaEntry(name, parameterSchema[name]);
     // Write-time only: saved broad patterns still load; they never exempt a value from the render-time free-text checks.
     if (schema?.pattern && isOverBroadPattern(schema.pattern)) {
-      throw new Error(`Diagnostic query parameter schema for "${name}" pattern is too broad: it accepts quotes, braces, backslashes or newlines`);
+      throw new Error(`Diagnostic query parameter schema for "${name}" pattern is too broad (it accepts quotes, braces, backslashes or newlines) or too slow to evaluate`);
     }
     if (schema && "default" in schema) {
       validateParameterValue(name, schema.default ?? null, parameterSchema[name]);
@@ -324,8 +351,19 @@ function validateParameterValue(name: string, value: DiagnosticQueryParameterVal
     if (schema.pattern && isUnsafePattern(schema.pattern)) {
       throw new Error(`Diagnostic query parameter "${name}" has a pattern that is too complex to evaluate`);
     }
-    if (schema.pattern && !new RegExp(schema.pattern).test(value)) {
-      throw new Error(`Diagnostic query parameter "${name}" does not match its required pattern`);
+    if (schema.pattern) {
+      let matches: boolean;
+      try {
+        matches = boundedRegexTest(schema.pattern, value);
+      } catch (error) {
+        if (error instanceof RegexTimeoutError) {
+          throw new Error(`Diagnostic query parameter "${name}" has a pattern that is too complex to evaluate`);
+        }
+        throw error;
+      }
+      if (!matches) {
+        throw new Error(`Diagnostic query parameter "${name}" does not match its required pattern`);
+      }
     }
   }
 
@@ -377,10 +415,10 @@ const SYNTAX_LITERAL = /["'`#;]|\\[{}\\nrxu0]/;
 /** Save-time check: true when the pattern accepts values with query-syntax characters. */
 export function isOverBroadPattern(pattern: string): boolean {
   try {
-    const re = new RegExp(pattern);
-    return BROAD_PATTERN_CANARIES.some((canary) => re.test(canary)) || SYNTAX_LITERAL.test(pattern.replace(NEGATED_CLASS, ""));
-  } catch {
-    return false;
+    return BROAD_PATTERN_CANARIES.some((canary) => boundedRegexTest(pattern, canary)) || SYNTAX_LITERAL.test(pattern.replace(NEGATED_CLASS, ""));
+  } catch (error) {
+    // Too slow to evaluate counts as broad, so the save is refused.
+    return error instanceof RegexTimeoutError;
   }
 }
 
@@ -388,8 +426,7 @@ const NON_TOKEN_CANARIES = [" ", "(", ")", "|", "=", "!", "<", ">", ",", "+", "*
 
 function acceptsNonToken(pattern: string, allowParens = false): boolean {
   try {
-    const re = new RegExp(pattern);
-    return NON_TOKEN_CANARIES.filter((c) => !(allowParens && /[()]/.test(c))).some((canary) => re.test(canary));
+    return NON_TOKEN_CANARIES.filter((c) => !(allowParens && /[()]/.test(c))).some((canary) => boundedRegexTest(pattern, canary));
   } catch {
     return true;
   }

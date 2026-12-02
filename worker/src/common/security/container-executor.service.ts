@@ -2493,7 +2493,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    // The pod runs `tar cf`, which never compresses; tar 8 would gunzip silently (up to 1000x).
+    if (archive[0] === 0x1f && archive[1] === 0x8b) {
+      throw new Error('Compressed artifact archives are not accepted');
+    }
     await fs.mkdir(destPath, { recursive: true });
+    // Load-bearing: tar.x writes entries as it reads, so a bad entry late in the archive would
+    // leave earlier ones on disk. This full pass rejects the archive before anything is written.
     await this.validateTarArchive(archive);
     await tar.x({
       input: archive,
@@ -2583,19 +2589,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       throw new Error(`Unsafe path in artifact archive: ${entryPath}`);
     }
 
-    const disallowedTypes = new Set([
-      'SymbolicLink',
-      'Link',
-      'CharacterDevice',
-      'BlockDevice',
-      'FIFO',
-      'ContiguousFile',
-    ]);
+    // Allowlist, so a type a future tar version adds is refused by the pre-pass.
+    const allowedTypes = new Set(['File', 'OldFile', 'Directory']);
     const entryType =
       entry && typeof entry === 'object' && 'type' in entry
         ? (entry as { type?: string }).type
         : undefined;
-    if (entryType && disallowedTypes.has(entryType)) {
+    if (!entryType || !allowedTypes.has(entryType)) {
       throw new Error(`Unsupported artifact entry type: ${entryType}`);
     }
   }
