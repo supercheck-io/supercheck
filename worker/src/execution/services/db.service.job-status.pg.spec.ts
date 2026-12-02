@@ -151,6 +151,17 @@ suite('DbService.syncJobStatusFromRuns (PostgreSQL)', () => {
     expect(await jobStatus()).toBe('running');
   });
 
+  it('keeps an older failure under a newer blocked run, and leaves a non-running job with only blocked runs alone', async () => {
+    await run('blocked', '2026-01-01T00:02:00Z');
+    await setJob('failed');
+    await service.syncJobStatusFromRuns(jobId);
+    expect(await jobStatus()).toBe('failed');
+    await run('failed', '2026-01-01T00:01:00Z');
+    await setJob('passed');
+    await service.syncJobStatusFromRuns(jobId);
+    expect(await jobStatus()).toBe('failed');
+  });
+
   it('settles a stuck job with only blocked runs to pending once, and leaves a job with no runs alone', async () => {
     await setJob('running');
     await service.settleJobsWithoutActiveRuns();

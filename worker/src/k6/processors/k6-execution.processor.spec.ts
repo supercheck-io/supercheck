@@ -410,6 +410,35 @@ describe('k6 container-start metering', () => {
     expect(runK6Test).not.toHaveBeenCalled();
   });
 
+  it('marks a run blocked by usage, settles its job, and leaves lastRunAt alone', async () => {
+    const runK6Test = jest.fn();
+    const { processor, set, usage, dbService } = build(runK6Test);
+    usage.shouldBlockExecution.mockResolvedValue({
+      blocked: true,
+      reason: 'limit',
+    });
+    (
+      processor as unknown as {
+        hardStopNotificationService: { notify: jest.Mock };
+      }
+    ).hardStopNotificationService = {
+      notify: jest.fn().mockResolvedValue(undefined),
+    };
+    const blocked = job();
+    Object.assign(blocked.data, { jobId: 'job-id' });
+    await expect(processor.process(blocked)).resolves.toMatchObject({
+      success: false,
+    });
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'blocked' }),
+    );
+    expect(dbService.syncJobStatusFromRuns).toHaveBeenCalledWith('job-id');
+    expect(set.mock.calls.some(([values]) => 'lastRunAt' in values)).toBe(
+      false,
+    );
+    expect(runK6Test).not.toHaveBeenCalled();
+  });
+
   it('fails the run terminally when Kubernetes stays unreachable past the bounded wait', async () => {
     const runK6Test = jest.fn();
     const { processor, set, usage, dbService } = build(runK6Test);
