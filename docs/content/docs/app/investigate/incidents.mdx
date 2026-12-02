@@ -94,6 +94,8 @@ Alert-opened incidents are titled `<target>: <alert type>`, for example *Checkou
 
 The header shows the number, title, status and severity. One primary button follows the incident: **Acknowledge**, then **Resolve incident**. The **...** menu holds **Edit incident**, **Add commander**, **Resolve incident** (before acknowledging) and **Ask Copilot**, which opens [Copilot](/docs/app/investigate/copilot) with this incident in scope.
 
+An incident edit saved from a page loaded before someone else's change is refused with **This incident was changed by someone else. Refresh and try again.**, so it cannot overwrite their title, severity or service.
+
 ![Incident Workspace Overview](/screenshots/incident-workspace-overview.png)
 
 | Tab | Contents |
@@ -267,6 +269,8 @@ Resolving records your decision and summary on the incident and its **Activity**
 | **Resolution rate and average resolution time** | Percentage resolved and mean time to resolution |
 | **Severity mix** | Breakdown across SEV1 to SEV4 |
 | **Most affected services** | Hotspots that need deeper fixes |
+
+Long service names are shortened in the chart; hover a bar for the full name.
 
 ![Incident Trends](/screenshots/sre-incident-trends.png)
 

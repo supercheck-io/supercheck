@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { SreIncidentDetail } from "@/actions/sre-incidents";
 
 import { IncidentSidebar } from "./incident-sidebar";
+import { formatTimestamp } from "@/lib/date-utils";
 
 jest.mock("@/components/sre/incidents/incident-assignee-picker", () => ({
   IncidentAssigneePicker: ({ label, assigneeName }: { label: string; assigneeName: string | null }) => (
@@ -197,5 +198,11 @@ describe("IncidentSidebar", () => {
       expect(screen.queryByText(label)).not.toBeInTheDocument();
     }
     expect(screen.getByRole("button", { name: "Watch" })).toBeInTheDocument();
+  });
+
+  it("shows Started as the full timestamp with the zone", () => {
+    const detail = detailFixture();
+    render(<IncidentSidebar detail={detail} />);
+    expect(screen.getByText(formatTimestamp(detail.incident.createdAt))).toBeInTheDocument();
   });
 });
