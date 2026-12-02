@@ -269,4 +269,18 @@ describe("useSetupLock release", () => {
     expect(deletes).toHaveLength(1);
     expect(JSON.parse(deletes[0][1].body)).toEqual({ lockToken: TAB });
   });
+
+  it("releases on pagehide while a Take over claim is still in flight", async () => {
+    let posts = 0;
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => {
+      if (init.method !== "POST") return Promise.resolve(reply(204, null));
+      // The first claim finds another holder; the Take over claim never answers before the page goes.
+      return ++posts === 1 ? Promise.resolve(reply(423, { lock: { userId: "u2", userName: "B", lockedAt: new Date().toISOString(), mine: false } })) : new Promise(() => {});
+    });
+    const { result } = renderHook(() => useSetupLock(PROJECT_ID, true, null, TAB), { wrapper: createWrapper().Wrapper });
+    await act(async () => {});
+    act(() => void result.current.takeOver());
+    window.dispatchEvent(new Event("pagehide"));
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
+  });
 });
