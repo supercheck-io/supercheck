@@ -76,7 +76,7 @@ Delete commands (`job`, `test`, `monitor`, `run`, `requirement`, `var`, `tag`, `
 
 - Use `--wide` for unrestricted table values or `--json` for complete payloads. `--no-color` and `NO_COLOR` disable colors. Pipes get no colors or spinners, and closing a pipe early (`supercheck ... | head`) ends the command quietly.
 - `config print` prints indented JSON with secret variable values masked.
-- Test create and update summaries omit the script. `test get <id> --include-script` reads the decoded source, redacted unless you add `--show-secrets`.
+- In table output, test create and update summaries omit the script. With `--json`, `test create` prints the created test and `test update` returns its script as plain text. `test get <id> --include-script` reads the decoded source, redacted unless you add `--show-secrets`.
 - SRE output uses the same Field/Value tables as monitors, tests and jobs. Triage separates run metadata from the summary. Copilot answers and evidence briefs have report headings; `--quiet` suppresses their content. `--json` wins over `--quiet`.
 
 </Accordion>
@@ -382,7 +382,7 @@ supercheck monitor update <monitor-id> --interval-minutes 1 --active false
 | Flag | Required | Default | Description |
 |---|---|---|---|
 | `--name` | Yes | — | Monitor name |
-| `--url` | Except synthetic tests | — | HTTP(S) URL, or hostname/IP for ping and port checks. `mcp_server` needs an `https` URL with no credentials or fragment |
+| `--url` | Except synthetic tests and heartbeats | — | HTTP(S) URL, or hostname/IP for ping and port checks. A heartbeat uses its ping URL instead and refuses `--url`. `mcp_server` needs an `https` URL with no credentials or fragment |
 | `--type` | No | `http_request` | `http_request`, `website`, `ping_host`, `port_check`, `synthetic_test`, `heartbeat`, `mcp_server` |
 | `--test-id` | Synthetic tests | — | UUID of an existing test |
 | `--port` | Port checks | — | Port number (1-65535) |
@@ -442,7 +442,7 @@ supercheck heartbeat ping "$PING_URL"
 |---|---|---|
 | `var list` | List project variables | — |
 | `var get <key>` | Get a variable by key | — |
-| `var set <key> <value>` | Create or update a variable | `--secret`, `--value-stdin` (read the value from stdin, max 1 MB), `--description` |
+| `var set <key> [value]` | Create or update a variable | `--secret`, `--value-stdin` (read the value from stdin, max 1 MB; use it instead of `<value>`), `--description` |
 | `var upload <key> <file>` | Create a file variable (`.csv`, `.json`, `.txt`, `.tsv`, `.xml`, `.yaml`, `.yml`; max 5 MB) | `--description` |
 | `var download <key>` | Print a file variable's content, or save it to a new file (owner-only permissions on macOS and Linux) | `--out <path>`, `--force` (overwrite) |
 | `var delete <key>` | Delete a variable | `--force` |

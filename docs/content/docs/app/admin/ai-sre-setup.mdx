@@ -28,7 +28,7 @@ Providers inside your network
 
 ![Services Catalog](/screenshots/sre-services-catalog.png)
 
-![Add Service Dialog](/screenshots/sre-add-service-dialog.png)
+![Add a service](/screenshots/sre-add-service-dialog.png)
 
 Set name, tier, **Status** (**Active** or **Deprecated**), environment, owner team, **Owner**, OpenTelemetry service name, **Slack channel**, repository URL, **Tags** and **Description**. **Owner** is one project editor or admin: an alert incident for the service is assigned to them, and they are emailed when someone else opens a SEV1 or SEV2 if the project's incident policy has **Email the service owners for SEV1 and SEV2** on. The list opens on **Active** services; archiving marks a service deprecated, and the **Status** filter shows it again (it can also list merged services). The detail page has three sections.
 
@@ -58,7 +58,7 @@ Saved queries are named templates for read-only questions your team repeats, suc
 |---|---|
 | **Connector** | Each query is tied to one enabled connector |
 | **Validation** | Parameters and allowlist are validated |
-| **Limits** | Returned rows, output size, and runtime are limited |
+| **Limits** | **Max rows** (100, up to 1,000), **Max bytes** (1 MB, up to 5 MB) and **Max seconds** (10, up to 30) cap each run |
 | **Query types** | Depend on the connector, such as PromQL, LogQL, TraceQL and HTTP GET |
 | **Disabling** | Prevents future executions. Evidence already collected stays |
 
@@ -71,7 +71,7 @@ Query names must be unique per connector among active queries.
 
 - A template must use at least one parameter, such as `$service`. A template with no parameter is refused.
 - A parameter that can be free text must sit inside quotes in the template, such as `{service="$service"}`.
-- Outside quotes, constrain it with an **enum**, an **allowlist** or a **pattern** that admits only plain tokens (letters, digits and similar; no spaces or query syntax). Over-broad patterns such as `.*` are rejected on save.
+- Outside quotes, constrain it with an **enum**, an **allowlist** or a **pattern** that admits only plain tokens (letters, digits and similar; no spaces or query syntax). Over-broad patterns such as `.*` are rejected on save, and so is a pattern too slow to evaluate, such as one with nested quantifiers or overlapping alternatives. A stored pattern that is too slow rejects the value when the query runs.
 - `allowParens` works only on Azure Monitor connectors, in `metrics:` templates.
 - **Grafana** connectors need the service account token saved under `apiKey`, `api_key` or `secret`. Any other key name is rejected when you save.
 - A connector's **default time window** is 60 minutes unless you change it. A longer search is refused with a message naming the limit; raise the window or shorten the search.
