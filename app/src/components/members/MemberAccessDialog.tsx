@@ -314,15 +314,9 @@ export function MemberAccessDialog({
     }
   };
 
-  const hasRequiredEmail =
-    mode === "invite" ? formData.email.trim().length > 0 : true;
   const requiresProjectSelection = rolesRequiringProjectSelection.has(
     formData.role
   );
-  const hasRequiredProjectSelection =
-    !requiresProjectSelection || formData.selectedProjects.length > 0;
-  const isFormValid = hasRequiredEmail && hasRequiredProjectSelection;
-
   const selectedRole = accessLevels.find((l) => l.role === formData.role);
 
   return (
@@ -545,7 +539,7 @@ export function MemberAccessDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={handleSubmit} disabled={isLoading || !isFormValid}>
+          <Button onClick={handleSubmit} disabled={isLoading}>
             {isLoading ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />

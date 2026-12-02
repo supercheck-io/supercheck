@@ -241,4 +241,12 @@ describe("MaintenanceWindowDialog", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(JSON.parse((fetchMock.mock.calls[0]![1] as { body: string }).body)).not.toHaveProperty("durationMinutes");
   });
+
+  it("shows the server's title-limit message when the API rejects a long title", async () => {
+    fetchMock.mockResolvedValue({ ok: false, json: async () => ({ error: "Too big: expected string to have <=200 characters" }) });
+    render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} defaults={{ monitorId: "m-1" }} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "x".repeat(300) } });
+    fireEvent.click(screen.getByRole("button", { name: "Schedule maintenance" }));
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith("Too big: expected string to have <=200 characters"));
+  });
 });
