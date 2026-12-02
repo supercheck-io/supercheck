@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { externalConnectors, privateAgentCredentials, privateAgentJobs, privateAgents } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
-import { getPrivateAgentHealth } from "@/lib/private-agents/agent-registry";
+import { effectivePrivateAgentStatus } from "@/lib/private-agents/agent-registry";
 import { buildPrivateAgentRegistrationMetadata } from "@/lib/private-agents/registration-token";
 import { requireProjectContext, type ProjectAuthContext } from "@/lib/project-context";
 import { checkPermissionWithContext, isImpersonatedSession } from "@/lib/rbac/middleware";
@@ -71,11 +71,7 @@ function normalizeAgent(row: typeof privateAgents.$inferSelect): PrivateAgentLis
   return {
     id: row.id,
     name: row.name,
-    // Nothing writes "disconnected", so a silent agent would otherwise stay "connected" or "unhealthy" forever.
-    status:
-      (row.status === "connected" || row.status === "unhealthy") && getPrivateAgentHealth(row).stale
-        ? "disconnected"
-        : row.status,
+    status: effectivePrivateAgentStatus(row),
     version: row.version,
     agentMode: row.agentMode,
     supportsSreConnectors: row.supportsSreConnectors,

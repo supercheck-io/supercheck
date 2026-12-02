@@ -11,7 +11,8 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/incidents/inc-1",
 }));
-jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn(), refetchQueries: jest.fn() }) }));
+const mockRefetchQueries = jest.fn();
+jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn(), refetchQueries: mockRefetchQueries }) }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p1" }) }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
@@ -44,6 +45,25 @@ describe("EditSreIncidentDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: /Save/ }));
     await waitFor(() => expect(updateSreIncident).toHaveBeenCalled());
     expect(updateSreIncident.mock.calls[0]![0]).not.toHaveProperty("status");
+  });
+
+  it("sends the values it opened with, even if the incident refreshes while editing", async () => {
+    const view = render(<EditSreIncidentDialog incident={incident("investigating")} services={[]} canUpdate open onOpenChange={jest.fn()} />);
+    view.rerender(<EditSreIncidentDialog incident={{ ...(incident("investigating") as object), title: "Renamed in another tab" } as never} services={[]} canUpdate open onOpenChange={jest.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+    await waitFor(() => expect(updateSreIncident).toHaveBeenCalled());
+    expect(updateSreIncident.mock.calls[0]![0].expected).toEqual({ title: "Checkout down", severity: "sev2", primaryServiceId: null });
+  });
+
+  it("closes after a stale-edit refusal so reopening loads the latest values", async () => {
+    updateSreIncident.mockResolvedValue({ success: false, error: "changed", stale: true });
+    const onOpenChange = jest.fn();
+    render(<EditSreIncidentDialog incident={incident("investigating")} services={[]} canUpdate open onOpenChange={onOpenChange} />);
+    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(jest.requireMock("sonner").toast.error).toHaveBeenCalledWith(expect.stringMatching(/Reopen Edit/));
+    expect(mockRefetchQueries).toHaveBeenCalledWith(expect.objectContaining({ exact: true, queryKey: expect.arrayContaining(["00000000-0000-4000-8000-000000000001"]) }));
+    expect(mockRefetchQueries.mock.invocationCallOrder[0]).toBeLessThan(onOpenChange.mock.invocationCallOrder[0]);
   });
 
   it("shows an acknowledged incident as Acknowledged and saves other fields without a status", async () => {

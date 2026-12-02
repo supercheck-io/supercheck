@@ -304,7 +304,7 @@ export function DeclareIncidentDialog({
         </div>
         <DialogFooter className="gap-2">
           <Button type="button" variant="outline" onClick={close} disabled={isPending}>Cancel</Button>
-          <Button type="button" onClick={submit} disabled={isPending || !title.trim()}>
+          <Button type="button" onClick={submit} disabled={isPending}>
             {isPending ? (<><Loader2 className="h-4 w-4 animate-spin" />Declaring...</>) : "Declare incident"}
           </Button>
         </DialogFooter>
