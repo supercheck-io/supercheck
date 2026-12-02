@@ -338,6 +338,30 @@ describe("window lifecycle (M10, AC12)", () => {
     expect(row!.status).toBe("identified");
   });
 
+  it("a post reopened between the read and the lock blocks the delete (SC-461)", async () => {
+    const created = await createMaintenanceWindow(actor, oneOff(120), "api");
+    if (!created.ok) throw new Error(created.error);
+    await client`UPDATE maintenance_windows SET occurrence_starts_at = now() - interval '2 hours', occurrence_ends_at = now() - interval '1 hour' WHERE id = ${created.window.id}`;
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S11', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [post] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until, maintenance_window_id)
+      VALUES (uuidv7(), ${page!.id}, 'm', 'resolved', 'minor', now() - interval '2 hours', now() - interval '1 hour', ${created.window.id}) RETURNING id`;
+    // Reopen the post after loadForWrite saw it resolved, just before the delete transaction starts.
+    const original = mockDatabase.transaction.bind(mockDatabase);
+    const spy = jest.spyOn(mockDatabase, "transaction").mockImplementationOnce((async (...args: Parameters<typeof original>) => {
+      await client`UPDATE incidents SET status = 'identified' WHERE id = ${post!.id}`;
+      return original(...args);
+    }) as typeof mockDatabase.transaction);
+    try {
+      expect(await deleteMaintenanceWindow(admin, created.window.id, "mcp")).toMatchObject({ ok: false, code: "conflict" });
+    } finally {
+      spy.mockRestore();
+    }
+    const [row] = await client`SELECT status, maintenance_window_id FROM incidents WHERE id = ${post!.id}`;
+    expect(row).toMatchObject({ status: "identified", maintenance_window_id: created.window.id });
+    const [{ n }] = await client`SELECT count(*)::int AS n FROM maintenance_windows WHERE id = ${created.window.id}`;
+    expect(n).toBe(1);
+  });
+
   it("deleting a cancelled window closes a post still open as cancelled (SC-461)", async () => {
     const created = await createMaintenanceWindow(actor, oneOff(120), "api");
     if (!created.ok) throw new Error(created.error);
