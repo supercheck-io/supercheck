@@ -44,6 +44,27 @@ export { EXECUTION_QUOTA_ERROR };
 export const EXECUTION_QUOTA_UNCONFIRMED_ERROR =
   'Execution capacity was full and the run could not be confirmed as not started, so it was not retried';
 
+/**
+ * The worker could not reach the Kubernetes API (refused, timed out, credentials rejected, server error)
+ * before an execution Job existed. The run never started: a cluster fault, not the test's or the target's.
+ */
+export const CLUSTER_UNAVAILABLE_ERROR =
+  'The execution cluster could not be reached: the run did not start and waits to retry';
+
+const CLUSTER_NETWORK_ERROR =
+  /\b(ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|ENOTFOUND)\b|socket hang up/i;
+
+/** A Kubernetes API call failed for a reason that is the cluster's, not the run's. */
+export function isClusterUnavailable(error: unknown): boolean {
+  const { code, message } = (error ?? {}) as {
+    code?: unknown;
+    message?: unknown;
+  };
+  if (typeof code === 'number') return code === 401 || code >= 500;
+  if (typeof code === 'string' && CLUSTER_NETWORK_ERROR.test(code)) return true;
+  return typeof message === 'string' && CLUSTER_NETWORK_ERROR.test(message);
+}
+
 /** The pod never appeared because the namespace ResourceQuota stayed full. */
 class ExecutionQuotaError extends Error {}
 
@@ -172,6 +193,8 @@ export interface ContainerExecutionResult {
   interrupted?: boolean;
   /** The namespace ResourceQuota was full and no pod exists, so the run never started and can be re-queued. */
   capacityExhausted?: boolean;
+  /** The Kubernetes API was unreachable before the execution Job existed, so the run never started and can be re-queued. */
+  clusterUnavailable?: boolean;
   error?: string;
 }
 
@@ -949,6 +972,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     let podName: string | null = null;
     // Once the Secrets exist the container may start without us observing it.
     let secretsReady = false;
+    let jobCreated = false;
     let logAbort: AbortController | null = null;
     let cancellationInterval: NodeJS.Timeout | null = null;
     let killed = false;
@@ -980,6 +1004,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         namespace: this.executionNamespace,
         body: job,
       });
+      jobCreated = true;
       const jobUid = createdJob.metadata?.uid;
       if (!jobUid) {
         throw new Error(
@@ -1189,6 +1214,24 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           started: false,
           cancelled: true,
           error: 'Execution cancelled (exit code 137)',
+        };
+      }
+      // No Job exists, so nothing ran: re-queue instead of failing the run or a monitor check.
+      if (!deletedByShutdown && !jobCreated && isClusterUnavailable(error)) {
+        this.logger.error(
+          `[cluster-unavailable] [${jobName}] Kubernetes API unreachable before the execution Job was created: ${message.slice(0, 500)}`,
+        );
+        return {
+          success: false,
+          exitCode: 1,
+          stdout: '',
+          stderr: CLUSTER_UNAVAILABLE_ERROR,
+          duration: Date.now() - startTime,
+          billableMs: 0,
+          timedOut,
+          started: false,
+          clusterUnavailable: true,
+          error: CLUSTER_UNAVAILABLE_ERROR,
         };
       }
       if (

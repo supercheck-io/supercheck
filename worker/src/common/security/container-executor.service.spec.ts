@@ -13,6 +13,7 @@ import { PassThrough, Writable } from 'stream';
 import { registerIntakeStopper, trackInFlight } from '../shutdown-intake';
 import {
   EXECUTION_QUOTA_ERROR,
+  CLUSTER_UNAVAILABLE_ERROR,
   EXECUTION_QUOTA_UNCONFIRMED_ERROR,
   WORKER_INTERRUPTED_ERROR,
 } from './container-executor.service';
@@ -387,6 +388,74 @@ describe('ContainerExecutorService', () => {
           stderr: EXECUTION_QUOTA_ERROR,
         });
         expect(JSON.stringify(result)).not.toMatch(/exceeded quota|403/);
+      });
+
+      it.each([
+        [
+          'refused',
+          Object.assign(
+            new Error(
+              'request to https://10.43.0.1/apis/batch/v1/namespaces/x/jobs failed, reason: connect ECONNREFUSED 10.43.0.1:443',
+            ),
+            { code: 'ECONNREFUSED' },
+          ),
+        ],
+        [
+          'unauthorized',
+          new ApiException(
+            401,
+            'HTTP-Code: 401\nMessage: Unauthorized',
+            '',
+            {},
+          ),
+        ],
+        ['server error', new ApiException(503, 'HTTP-Code: 503', '', {})],
+      ])(
+        'reports a Kubernetes API that is %s before the Job exists as an unstarted cluster fault',
+        async (_label, failure) => {
+          service['batchApi'] = {
+            createNamespacedJob: jest.fn().mockRejectedValue(failure),
+          } as unknown as NonNullable<(typeof service)['batchApi']>;
+          service['deleteExecutionJob'] = jest
+            .fn()
+            .mockResolvedValue(undefined);
+          const result = await service.executeInContainer(null, ['node'], {
+            ...defaultOptions,
+            runId: 'run-c1',
+          });
+          expect(result).toMatchObject({
+            success: false,
+            clusterUnavailable: true,
+            started: false,
+            billableMs: 0,
+            error: CLUSTER_UNAVAILABLE_ERROR,
+          });
+        },
+      );
+
+      it('keeps an RBAC 403 or a bad request as a run failure, not a cluster fault', async () => {
+        for (const failure of [
+          new ApiException(
+            403,
+            'HTTP-Code: 403\nMessage: forbidden',
+            'jobs.batch is forbidden: User cannot create',
+            {},
+          ),
+          new ApiException(422, 'HTTP-Code: 422', 'invalid', {}),
+        ]) {
+          service['batchApi'] = {
+            createNamespacedJob: jest.fn().mockRejectedValue(failure),
+          } as unknown as NonNullable<(typeof service)['batchApi']>;
+          service['deleteExecutionJob'] = jest
+            .fn()
+            .mockResolvedValue(undefined);
+          const result = await service.executeInContainer(null, ['node'], {
+            ...defaultOptions,
+            runId: 'run-c2',
+          });
+          expect(result.clusterUnavailable).toBeUndefined();
+          expect(result.success).toBe(false);
+        }
       });
 
       it('does not re-queue when the quota-held Job cannot be deleted', async () => {
