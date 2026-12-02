@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bar, BarChart, Cell, Tooltip, XAxis, YAxis } from "recharts";
@@ -165,8 +165,12 @@ function TestsCard({ tests }: { tests: Array<{ id: string; name: string; type: s
   );
 }
 
+const noopSubscribe = () => () => {};
+
 export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary: JobRunSummary }) {
   const router = useRouter();
+  // Dates render after mount: on the server they would format in the server's time zone, not the viewer's.
+  const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const { currentProject } = useProjectContext();
   // The server copy renders first; the cached query keeps the header current after edits.
   const { data: liveJob } = useJob(initialJob.id);
@@ -209,12 +213,12 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
               <Timer className="h-3.5 w-3.5" aria-hidden="true" />
               {job.cronSchedule ? describeCron(job.cronSchedule) : "No schedule"}
             </span>
-            {job.cronSchedule && job.nextRunAt ? (
+            {mounted && job.cronSchedule && job.nextRunAt ? (
               <span className="flex items-center gap-1.5">
                 <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>
                   Next run{" "}
-                  <time dateTime={job.nextRunAt} suppressHydrationWarning>
+                  <time dateTime={job.nextRunAt}>
                     {formatTimestamp(job.nextRunAt)}
                   </time>
                 </span>
@@ -278,8 +282,8 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
           value={lastRun ? STATUS_LABEL[lastRun.status] ?? lastRun.status : undefined}
           emptyMessage="Not run yet"
           caption={
-            lastRun ? (
-              <time dateTime={lastRun.at} title={formatTimestamp(lastRun.at)} suppressHydrationWarning>
+            lastRun && mounted ? (
+              <time dateTime={lastRun.at} title={formatTimestamp(lastRun.at)}>
                 {formatDistanceToNow(new Date(lastRun.at), { addSuffix: true })}
               </time>
             ) : undefined
