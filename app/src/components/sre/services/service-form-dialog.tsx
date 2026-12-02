@@ -11,13 +11,15 @@ import {
 } from "@/actions/sre-services";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  FormSheet,
+  FormSheetBody,
+  FormSheetContent,
+  FormSheetDescription,
+  FormSheetFooter,
+  FormSheetForm,
+  FormSheetHeader,
+  FormSheetTitle,
+} from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -136,18 +138,18 @@ export function ServiceFormDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100svh-2rem)] w-[calc(100vw-2rem)] max-w-4xl gap-3 overflow-y-auto p-5 sm:w-full">
-        <DialogHeader>
-          <DialogTitle>{service ? "Edit service" : "Add service"}</DialogTitle>
-          <DialogDescription>
+    <FormSheet open={open} onOpenChange={onOpenChange}>
+      <FormSheetContent>
+        <FormSheetHeader>
+          <FormSheetTitle>{service ? "Edit service" : "Add service"}</FormSheetTitle>
+          <FormSheetDescription>
             Define ownership, runtime identity, and routing metadata for SRE investigations.
-          </DialogDescription>
-        </DialogHeader>
+          </FormSheetDescription>
+        </FormSheetHeader>
 
-        <form className="space-y-4" onSubmit={handleSubmit}>
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-1.5 md:col-span-2">
+        <FormSheetForm onSubmit={handleSubmit}>
+          <FormSheetBody className="grid content-start gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="service-name">Title *</Label>
               <Input
                 id="service-name"
@@ -260,7 +262,7 @@ export function ServiceFormDialog({
               />
             </div>
 
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="service-repo">Repository URL</Label>
               <Input
                 id="service-repo"
@@ -274,7 +276,7 @@ export function ServiceFormDialog({
               )}
             </div>
 
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="service-tags">Tags</Label>
               <Input
                 id="service-tags"
@@ -285,7 +287,7 @@ export function ServiceFormDialog({
               <p className="text-xs text-muted-foreground">Separate tags with commas.</p>
             </div>
 
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="service-description">Description</Label>
               <Textarea
                 id="service-description"
@@ -295,9 +297,9 @@ export function ServiceFormDialog({
                 rows={3}
               />
             </div>
-          </div>
+          </FormSheetBody>
 
-          <DialogFooter>
+          <FormSheetFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
@@ -305,9 +307,9 @@ export function ServiceFormDialog({
               {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {service ? "Save changes" : "Add service"}
             </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+          </FormSheetFooter>
+        </FormSheetForm>
+      </FormSheetContent>
+    </FormSheet>
   );
 }

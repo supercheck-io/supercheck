@@ -159,7 +159,7 @@ describe("Test connection result", () => {
   });
 });
 
-describe("dialog layout contract", () => {
+describe("sheet layout contract", () => {
   it("keeps one scroll region between a fixed header and footer", () => {
     const { container } = render(<NotificationProviderForm />);
     const form = container.querySelector("form")!;

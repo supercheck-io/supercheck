@@ -11,7 +11,7 @@ import { getSreServices } from "@/actions/sre-services";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FormSheet, FormSheetBody, FormSheetContent, FormSheetDescription, FormSheetFooter, FormSheetHeader, FormSheetTitle } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -143,16 +143,16 @@ export function DeclareIncidentDialog({
   };
 
   return (
-    // While declaring, the dialog stays open: a stale success must not close a newer draft.
-    <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : !isPending && close())}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Declare incident</DialogTitle>
-          <DialogDescription>
+    // While declaring, the sheet stays open: a stale success must not close a newer draft.
+    <FormSheet open={open} onOpenChange={(next) => (next ? onOpenChange(true) : !isPending && close())}>
+      <FormSheetContent>
+        <FormSheetHeader>
+          <FormSheetTitle>Declare incident</FormSheetTitle>
+          <FormSheetDescription>
             For problems no alert caught, such as a customer report. Failing monitors and jobs open incidents automatically.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4 py-2">
+          </FormSheetDescription>
+        </FormSheetHeader>
+        <FormSheetBody className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="manual-incident-title">Title</Label>
             <Input id="manual-incident-title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Checkout API failures" maxLength={500} />
@@ -301,14 +301,14 @@ export function DeclareIncidentDialog({
               )}
             </div>
           )}
-        </div>
-        <DialogFooter className="gap-2">
+        </FormSheetBody>
+        <FormSheetFooter>
           <Button type="button" variant="outline" onClick={close} disabled={isPending}>Cancel</Button>
           <Button type="button" onClick={submit} disabled={isPending}>
             {isPending ? (<><Loader2 className="h-4 w-4 animate-spin" />Declaring...</>) : "Declare incident"}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </FormSheetFooter>
+      </FormSheetContent>
+    </FormSheet>
   );
 }
