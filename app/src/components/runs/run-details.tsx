@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { ReportViewer } from "@/components/shared/report-viewer";
 import { formatDistanceToNow } from "date-fns";
 import { formatTimestamp } from "@/lib/date-utils";
+import { useHydrated } from "@/hooks/use-hydrated";
 import {
   ClockIcon,
   ChevronLeft,
@@ -91,6 +92,8 @@ export function RunDetails({
   isNotificationView?: boolean;
 }) {
   const router = useRouter();
+  // The relative time and zoned tooltip depend on the viewer's clock and zone: shown after hydration (#418).
+  const hydrated = useHydrated();
   const [reportUrl, setReportUrl] = useState("");
   const [duration, setDuration] = useState<string | undefined>(
     run.duration || undefined
@@ -629,9 +632,9 @@ export function RunDetails({
               <div className="text-xs font-medium text-muted-foreground">
                 Completed
               </div>
-              <div className="text-sm font-semibold truncate" title={completedAt ? formatTimestamp(completedAt) : undefined}>
+              <div className="text-sm font-semibold truncate" title={completedAt && hydrated ? formatTimestamp(completedAt) : undefined}>
                 {completedAt
-                  ? formatDistanceToNow(new Date(completedAt), {
+                  ? hydrated && formatDistanceToNow(new Date(completedAt), {
                     addSuffix: true,
                   })
                   : currentStatus === "running"

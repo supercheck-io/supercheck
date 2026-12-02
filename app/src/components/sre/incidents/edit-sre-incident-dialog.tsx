@@ -14,14 +14,15 @@ import {
 import type { SreServiceListItem } from "@/actions/sre-services";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+  FormSheet,
+  FormSheetBody,
+  FormSheetContent,
+  FormSheetDescription,
+  FormSheetFooter,
+  FormSheetHeader,
+  FormSheetTitle,
+  FormSheetTrigger,
+} from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toDisplayStatus } from "@/lib/sre/incident-status-display";
@@ -192,25 +193,25 @@ export function EditSreIncidentDialog({
   };
 
   return (
-    <Dialog open={open || mappingRequested} onOpenChange={handleOpenChange}>
+    <FormSheet open={open || mappingRequested} onOpenChange={handleOpenChange}>
       {controlledOpen === undefined && (
-        <DialogTrigger asChild>
+        <FormSheetTrigger asChild>
           <Button type="button" variant="outline" size="sm">
             <Pencil className="h-4 w-4" />
             Edit incident
           </Button>
-        </DialogTrigger>
+        </FormSheetTrigger>
       )}
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Edit incident</DialogTitle>
-          <DialogDescription>
+      <FormSheetContent>
+        <FormSheetHeader>
+          <FormSheetTitle>Edit incident</FormSheetTitle>
+          <FormSheetDescription>
             Update incident ownership and response state without changing
             evidence or investigation history.
-          </DialogDescription>
-        </DialogHeader>
+          </FormSheetDescription>
+        </FormSheetHeader>
 
-        <div className="space-y-4 py-2">
+        <FormSheetBody className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="incident-title">Title</Label>
             <Input
@@ -316,9 +317,9 @@ export function EditSreIncidentDialog({
               </p>
             )}
           </div>
-        </div>
+        </FormSheetBody>
 
-        <DialogFooter className="gap-2">
+        <FormSheetFooter>
           <Button
             type="button"
             variant="outline"
@@ -335,8 +336,8 @@ export function EditSreIncidentDialog({
             {isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             Save changes
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </FormSheetFooter>
+      </FormSheetContent>
+    </FormSheet>
   );
 }

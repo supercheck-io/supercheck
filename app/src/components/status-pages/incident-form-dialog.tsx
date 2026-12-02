@@ -6,12 +6,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  FormSheet,
+  FormSheetBody,
+  FormSheetContent,
+  FormSheetDescription,
+  FormSheetFooter,
+  FormSheetForm,
+  FormSheetHeader,
+  FormSheetTitle,
+} from "@/components/ui/form-sheet";
 import {
   Select,
   SelectContent,
@@ -310,22 +313,19 @@ export function IncidentFormDialog({
     sreIncidents.find((incident) => incident.id === watch("sreIncidentId"));
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90vh] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
-        <DialogHeader className="border-b px-6 py-4">
-          <DialogTitle>New status update</DialogTitle>
-          <DialogDescription>
+    <FormSheet open={open} onOpenChange={onOpenChange}>
+      <FormSheetContent>
+        <FormSheetHeader>
+          <FormSheetTitle>New status update</FormSheetTitle>
+          <FormSheetDescription>
             {status === "scheduled"
               ? "Announce planned maintenance to your users."
               : "Report a service disruption to your users."}
-          </DialogDescription>
-        </DialogHeader>
+          </FormSheetDescription>
+        </FormSheetHeader>
 
-        <form
-          onSubmit={handleSubmit(onSubmit)}
-          className="flex min-h-0 flex-1 flex-col"
-        >
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+        <FormSheetForm onSubmit={handleSubmit(onSubmit)}>
+          <FormSheetBody className="space-y-5">
             {sreIncident && (
               <div className="space-y-1.5">
                 <Label htmlFor="incident-status-page">Status page *</Label>
@@ -538,7 +538,7 @@ export function IncidentFormDialog({
                         ? "affected-components-error"
                         : undefined
                     }
-                    className="max-h-44 overflow-y-auto rounded-lg border"
+                    className="rounded-lg border"
                   >
                     {sreIncident && pickedStatusPageId && pickedPage.error ? (
                       <div role="alert" className="flex items-center justify-center gap-2 px-3 py-6 text-xs text-failure">
@@ -702,9 +702,9 @@ export function IncidentFormDialog({
               </CollapsibleContent>
             </Collapsible>
             )}
-          </div>
+          </FormSheetBody>
 
-          <div className="flex flex-col gap-3 border-t bg-muted/30 px-6 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <FormSheetFooter className="flex-col gap-3 sm:justify-between">
             <div className="flex items-start gap-2">
               <Checkbox
                 id="incident-notify"
@@ -724,16 +724,14 @@ export function IncidentFormDialog({
                 <p className="text-xs text-muted-foreground">
                   Sends updates through the channels enabled for this page.
                   {status === "scheduled" &&
-                    " Also applies to the automatic start and end notices, and cannot be changed after scheduling."}
+                    " Also applies to the automatic start and end notices; change it later with Edit."}
                 </p>
               </div>
             </div>
-
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 onClick={() => onOpenChange(false)}
                 disabled={isSubmitting}
               >
@@ -741,7 +739,6 @@ export function IncidentFormDialog({
               </Button>
               <Button
                 type="submit"
-                size="sm"
                 disabled={isSubmitting || components.length === 0}
                 title={
                   components.length === 0
@@ -750,14 +747,14 @@ export function IncidentFormDialog({
                 }
               >
                 {isSubmitting && (
-                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 )}
                 Post status update
               </Button>
             </div>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+          </FormSheetFooter>
+        </FormSheetForm>
+      </FormSheetContent>
+    </FormSheet>
   );
 }

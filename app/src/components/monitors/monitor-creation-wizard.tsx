@@ -29,6 +29,8 @@ import { Loader2, SaveIcon } from "lucide-react";
 import { presetFailureThreshold } from "./ai-endpoint-fields";
 import { rememberCreatedPingUrl } from "./heartbeat-ping-url-panel";
 import { hasWarningOn } from "@/lib/alerts/warning-kinds";
+import { useHydrated } from "@/hooks/use-hydrated";
+import { SupercheckLoading } from "@/components/shared/supercheck-loading";
 
 type WizardStep = "monitor" | "location" | "alerts";
 
@@ -40,7 +42,23 @@ const STORAGE_KEYS = {
   ALERT: "monitor-draft-alert",
 } as const;
 
+/**
+ * The wizard starts from a draft in sessionStorage and from saved locations, neither of which the server has,
+ * so it renders only after hydration; the server HTML and the first client render show the same loader (#418).
+ */
 export function MonitorCreationWizard() {
+  const hydrated = useHydrated();
+  if (!hydrated) {
+    return (
+      <div className="flex min-h-[400px] items-center justify-center">
+        <SupercheckLoading size="md" message="Loading monitor wizard..." />
+      </div>
+    );
+  }
+  return <MonitorCreationWizardContent />;
+}
+
+function MonitorCreationWizardContent() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();

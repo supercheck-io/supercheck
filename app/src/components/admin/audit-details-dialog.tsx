@@ -11,13 +11,14 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+  FormSheet,
+  FormSheetBody,
+  FormSheetContent,
+  FormSheetDescription,
+  FormSheetHeader,
+  FormSheetTitle,
+  FormSheetTrigger,
+} from "@/components/ui/form-sheet";
 import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
 import {
   Tooltip,
@@ -181,10 +182,10 @@ export function AuditDetailsDialog({ log }: { log: AuditLog }) {
   };
 
   return (
-    <Dialog>
+    <FormSheet>
       <Tooltip>
         <TooltipTrigger asChild>
-          <DialogTrigger asChild>
+          <FormSheetTrigger asChild>
             <Button
               variant="ghost"
               size="icon"
@@ -193,16 +194,16 @@ export function AuditDetailsDialog({ log }: { log: AuditLog }) {
             >
               <Eye className="h-4 w-4" />
             </Button>
-          </DialogTrigger>
+          </FormSheetTrigger>
         </TooltipTrigger>
         <TooltipContent side="bottom">View details</TooltipContent>
       </Tooltip>
-      <DialogContent className="max-h-[calc(100svh-2rem)] w-[calc(100vw-2rem)] max-w-2xl gap-4 overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <div className="flex flex-wrap items-center gap-2 pr-6">
-            <DialogTitle className="text-lg">
+      <FormSheetContent>
+        <FormSheetHeader>
+          <div className="flex flex-wrap items-center gap-2">
+            <FormSheetTitle>
               {formatAuditAction(log.action)}
-            </DialogTitle>
+            </FormSheetTitle>
             <TableBadge tone={getActionBadgeTone(log.action)} compact>
               <Activity className="mr-1 h-3 w-3" />
               {log.action}
@@ -213,74 +214,76 @@ export function AuditDetailsDialog({ log }: { log: AuditLog }) {
               </TableBadge>
             )}
           </div>
-          <DialogDescription>
+          <FormSheetDescription>
             Recorded on {formattedDate} at {formattedTime}
-          </DialogDescription>
-        </DialogHeader>
+          </FormSheetDescription>
+        </FormSheetHeader>
+        <FormSheetBody className="space-y-4">
 
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-4 rounded-lg border bg-muted/20 p-4 sm:grid-cols-2">
-          <Field label="User">{log.user.name || "System"}</Field>
-          <Field label="Email">{log.user.email || "—"}</Field>
-          <Field label="Resource">
-            {resource ? (
-              <span className="font-mono text-xs">
-                {resource}
-                {resourceId ? ` · ${resourceId}` : ""}
-              </span>
-            ) : (
-              "—"
-            )}
-          </Field>
-          <Field label="IP address">
-            {ipAddress ? <span className="font-mono text-xs">{ipAddress}</span> : "—"}
-          </Field>
-          <Field label="User agent">
-            {userAgent ? (
-              <span title={userAgent} className="block truncate text-xs">
-                {userAgent}
-              </span>
-            ) : (
-              "—"
-            )}
-          </Field>
-          <Field label="Log ID">
-            <UUIDField
-              value={log.id}
-              maxLength={8}
-              onCopy={() => toast.success("Log ID copied to clipboard")}
-            />
-          </Field>
-        </dl>
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-4 rounded-lg border bg-muted/20 p-4 sm:grid-cols-2">
+            <Field label="User">{log.user.name || "System"}</Field>
+            <Field label="Email">{log.user.email || "—"}</Field>
+            <Field label="Resource">
+              {resource ? (
+                <span className="font-mono text-xs">
+                  {resource}
+                  {resourceId ? ` · ${resourceId}` : ""}
+                </span>
+              ) : (
+                "—"
+              )}
+            </Field>
+            <Field label="IP address">
+              {ipAddress ? <span className="font-mono text-xs">{ipAddress}</span> : "—"}
+            </Field>
+            <Field label="User agent">
+              {userAgent ? (
+                <span title={userAgent} className="block truncate text-xs">
+                  {userAgent}
+                </span>
+              ) : (
+                "—"
+              )}
+            </Field>
+            <Field label="Log ID">
+              <UUIDField
+                value={log.id}
+                maxLength={8}
+                onCopy={() => toast.success("Log ID copied to clipboard")}
+              />
+            </Field>
+          </dl>
 
-        {hasDetails && (
-          <Collapsible open={jsonOpen} onOpenChange={setJsonOpen}>
-            <div className="flex items-center justify-between gap-2">
-              <CollapsibleTrigger asChild>
-                <Button variant="ghost" size="sm" className="-ml-2 gap-1.5">
-                  <ChevronRight
-                    className={`h-4 w-4 transition-transform ${jsonOpen ? "rotate-90" : ""}`}
-                  />
-                  Event details
+          {hasDetails && (
+            <Collapsible open={jsonOpen} onOpenChange={setJsonOpen}>
+              <div className="flex items-center justify-between gap-2">
+                <CollapsibleTrigger asChild>
+                  <Button variant="ghost" size="sm" className="-ml-2 gap-1.5">
+                    <ChevronRight
+                      className={`h-4 w-4 transition-transform ${jsonOpen ? "rotate-90" : ""}`}
+                    />
+                    Event details
+                  </Button>
+                </CollapsibleTrigger>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={copyJson}
+                  className="h-7 gap-1.5 text-xs"
+                >
+                  {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  {copied ? "Copied!" : "Copy JSON"}
                 </Button>
-              </CollapsibleTrigger>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={copyJson}
-                className="h-7 gap-1.5 text-xs"
-              >
-                {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                {copied ? "Copied!" : "Copy JSON"}
-              </Button>
-            </div>
-            <CollapsibleContent>
-              <div className="mt-2 max-h-64 overflow-auto rounded-lg border bg-muted/50 p-3 dark:bg-muted/20">
-                <SyntaxHighlightedJSON data={log.details} />
               </div>
-            </CollapsibleContent>
-          </Collapsible>
-        )}
-      </DialogContent>
-    </Dialog>
+              <CollapsibleContent>
+                <div className="mt-2 rounded-lg border bg-muted/50 p-3 dark:bg-muted/20">
+                  <SyntaxHighlightedJSON data={log.details} />
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+          )}
+        </FormSheetBody>
+      </FormSheetContent>
+    </FormSheet>
   );
 }
