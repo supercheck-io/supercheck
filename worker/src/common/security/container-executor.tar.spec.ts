@@ -96,8 +96,13 @@ describe('ContainerExecutorService artifact archives', () => {
 
   it('rejects a truncated archive before writing anything', async () => {
     const dest = path.join(work, 'dest');
+    const body = 'x'.repeat(4000);
+    writeFileSync(path.join(work, 'src', 'report', 'big.txt'), body);
     const archive = archiveOf(path.join(work, 'src'), 'report');
-    await expect(extract(archive.subarray(0, 700), dest)).rejects.toThrow();
+    // Cut inside big.txt's contents, which is a truncation with any tar implementation.
+    const cut = archive.indexOf(body.slice(0, 64)) + 1000;
+    expect(cut).toBeGreaterThan(1000);
+    await expect(extract(archive.subarray(0, cut), dest)).rejects.toThrow();
     expect(existsSync(path.join(dest, 'report'))).toBe(false);
   });
 
