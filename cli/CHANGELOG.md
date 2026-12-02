@@ -20,6 +20,8 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
+- `pull` no longer writes a config that every later `pull` and `deploy` rejects when the project has a tag named before the 3-character rule (for example `ai`). Existing tags keep their names; new tags still need 3 to 20 characters.
+- `pull` now warns, naming the test, when it skips a test that has no script, instead of only counting it as skipped.
 - `diff --delete` and `deploy --delete` no longer plan to delete a remote test that has no script. `pull` skips such a test (it counts it as skipped, but does not list it under `skippedResources`), so it is never in the config; `--delete` now keeps it with a warning.
 - **`pull` never writes a resource this CLI cannot read back.** A monitor (or job, notification provider, requirement or status page) whose type, alert severity, status or priority this CLI version does not know is skipped with a warning naming it, and `pull --json` lists it under `skippedResources` with the rejected `field` and `value`, so `diff` and `deploy` still load the written config. The skipped resource is left untouched remotely, and `diff --delete` and `deploy --delete` keep it too instead of planning to delete it.
 - `link` and `discover` look for `supercheck.config.ts`, then `.js`, then `.mjs`, the same order as the config loader. Before, `link` checked `.mjs` before `.js`, so a project with both files could be linked to a file the CLI then ignored.
