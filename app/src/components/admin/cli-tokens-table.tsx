@@ -393,6 +393,7 @@ export function CliTokensTable() {
       },
       {
         accessorKey: "start",
+        meta: { label: "Token" },
         header: "Token",
         cell: ({ row }) => (
           <code className="rounded-sm bg-muted/60 px-2 py-1 font-mono text-xs dark:bg-muted">
@@ -419,6 +420,7 @@ export function CliTokensTable() {
       },
       {
         accessorKey: "createdAt",
+        meta: { label: "Created" },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title="Created" />
         ),
@@ -426,6 +428,7 @@ export function CliTokensTable() {
       },
       {
         accessorKey: "expiresAt",
+        meta: { label: "Expires" },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title="Expires" />
         ),
@@ -435,6 +438,7 @@ export function CliTokensTable() {
       },
       {
         accessorKey: "createdByName",
+        meta: { label: "Created by" },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title="Created by" />
         ),
@@ -449,6 +453,7 @@ export function CliTokensTable() {
       },
       {
         accessorKey: "lastRequest",
+        meta: { label: "Last used" },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title="Last used" />
         ),

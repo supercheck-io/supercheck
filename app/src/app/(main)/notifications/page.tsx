@@ -4,12 +4,12 @@ import React, { useState, useEffect, Suspense } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  FormSheet,
+  FormSheetContent,
+  FormSheetDescription,
+  FormSheetHeader,
+  FormSheetTitle,
+} from "@/components/ui/form-sheet";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertDialog,
@@ -21,7 +21,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { NotificationProviderForm, NOTIFICATION_PROVIDER_DIALOG_CLASS } from "@/components/alerts/notification-provider-form";
+import { NotificationProviderForm } from "@/components/alerts/notification-provider-form";
 import { Plus, BellRing, History, Users } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DeliveryHistory } from "@/components/alerts/delivery-history";
@@ -326,33 +326,33 @@ function NotificationsPage() {
               </Tabs>
             </div>
 
-            <Dialog
+            <FormSheet
               open={isCreateDialogOpen}
               onOpenChange={handleCreateDialogChange}
             >
-              <DialogContent className={NOTIFICATION_PROVIDER_DIALOG_CLASS}>
-                <DialogHeader className="shrink-0 border-b px-6 py-4 pr-14">
-                  <DialogTitle>Create channel</DialogTitle>
-                  <DialogDescription>
+              <FormSheetContent>
+                <FormSheetHeader>
+                  <FormSheetTitle>Create channel</FormSheetTitle>
+                  <FormSheetDescription>
                     Add a new way to receive alert notifications
-                  </DialogDescription>
-                </DialogHeader>
+                  </FormSheetDescription>
+                </FormSheetHeader>
                 <NotificationProviderForm
                   onSuccess={handleCreateProvider}
                   onCancel={() => handleCreateDialogChange(false)}
                   defaultType={preselectedType}
                 />
-              </DialogContent>
-            </Dialog>
+              </FormSheetContent>
+            </FormSheet>
 
-            <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-              <DialogContent className={NOTIFICATION_PROVIDER_DIALOG_CLASS}>
-                <DialogHeader className="shrink-0 border-b px-6 py-4 pr-14">
-                  <DialogTitle>Edit notification channel</DialogTitle>
-                  <DialogDescription>
+            <FormSheet open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+              <FormSheetContent>
+                <FormSheetHeader>
+                  <FormSheetTitle>Edit notification channel</FormSheetTitle>
+                  <FormSheetDescription>
                     Update your notification channel settings
-                  </DialogDescription>
-                </DialogHeader>
+                  </FormSheetDescription>
+                </FormSheetHeader>
                 {editingProvider && (
                   <NotificationProviderForm
                     initialData={editingProvider}
@@ -363,8 +363,8 @@ function NotificationsPage() {
                     }}
                   />
                 )}
-              </DialogContent>
-            </Dialog>
+              </FormSheetContent>
+            </FormSheet>
 
             <AlertDialog
               open={isDeleteDialogOpen}

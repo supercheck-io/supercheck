@@ -305,7 +305,7 @@ describe('k6 container-start metering', () => {
       isJobDeleting: jest.fn().mockResolvedValue(false),
       finalizeCancelledRun: jest.fn().mockResolvedValue(false),
       getRunStatusesForJob: jest.fn(),
-      updateJobStatus: jest.fn(),
+      syncJobStatusFromRuns: jest.fn().mockResolvedValue(undefined),
       updateRunStatus: jest.fn().mockResolvedValue(undefined),
       failRunUnlessCancelled: jest.fn().mockResolvedValue(undefined),
     };
@@ -388,6 +388,55 @@ describe('k6 container-start metering', () => {
         /capacity stayed occupied/,
       );
     });
+  });
+
+  it('settles the job when a run is cancelled before processing', async () => {
+    const runK6Test = jest.fn();
+    const { processor, set, dbService } = build(runK6Test);
+    (
+      processor as unknown as {
+        cancellationService: { isCancelled: jest.Mock };
+      }
+    ).cancellationService.isCancelled = jest.fn().mockResolvedValue(true);
+    const cancelled = job();
+    Object.assign(cancelled.data, { jobId: 'job-id' });
+    await expect(processor.process(cancelled)).resolves.toMatchObject({
+      success: false,
+    });
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'error' }),
+    );
+    expect(dbService.syncJobStatusFromRuns).toHaveBeenCalledWith('job-id');
+    expect(runK6Test).not.toHaveBeenCalled();
+  });
+
+  it('marks a run blocked by usage, settles its job, and leaves lastRunAt alone', async () => {
+    const runK6Test = jest.fn();
+    const { processor, set, usage, dbService } = build(runK6Test);
+    usage.shouldBlockExecution.mockResolvedValue({
+      blocked: true,
+      reason: 'limit',
+    });
+    (
+      processor as unknown as {
+        hardStopNotificationService: { notify: jest.Mock };
+      }
+    ).hardStopNotificationService = {
+      notify: jest.fn().mockResolvedValue(undefined),
+    };
+    const blocked = job();
+    Object.assign(blocked.data, { jobId: 'job-id' });
+    await expect(processor.process(blocked)).resolves.toMatchObject({
+      success: false,
+    });
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'blocked' }),
+    );
+    expect(dbService.syncJobStatusFromRuns).toHaveBeenCalledWith('job-id');
+    expect(set.mock.calls.some(([values]) => 'lastRunAt' in values)).toBe(
+      false,
+    );
+    expect(runK6Test).not.toHaveBeenCalled();
   });
 
   it('fails the run terminally when Kubernetes stays unreachable past the bounded wait', async () => {

@@ -49,20 +49,25 @@ export function RunsViewTabs() {
         tone={NAV.runs.tone}
         description="Job run history, with k6 and Playwright analytics."
         actions={
-          <TabsList>
-            <TabsTrigger value="all" className="gap-2">
-              <ClipboardList className="h-4 w-4" />
-              All runs
-            </TabsTrigger>
-            <TabsTrigger value="k6" className="gap-2">
-              <K6Logo className="h-4 w-4" />
-              Performance (k6)
-            </TabsTrigger>
-            <TabsTrigger value="playwright" className="gap-2">
-              <PlaywrightLogo className="h-4 w-4" />
-              Browser (Playwright)
-            </TabsTrigger>
-          </TabsList>
+          // The header's actions wrapper is a flex item without min-w-0, so this wrapper needs a
+          // zero-minimum grid track: it takes the full width below lg and never forces the strip
+          // wider than the header, which lets the tab list scroll.
+          <div className="grid min-w-0 basis-full grid-cols-[minmax(0,1fr)] lg:block lg:basis-auto">
+            <TabsList className="flex w-full justify-start overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:w-auto lg:inline-flex">
+              <TabsTrigger value="all" className="shrink-0 gap-2">
+                <ClipboardList className="h-4 w-4" />
+                All runs
+              </TabsTrigger>
+              <TabsTrigger value="k6" className="shrink-0 gap-2">
+                <K6Logo className="h-4 w-4" />
+                Performance (k6)
+              </TabsTrigger>
+              <TabsTrigger value="playwright" className="shrink-0 gap-2">
+                <PlaywrightLogo className="h-4 w-4" />
+                Browser (Playwright)
+              </TabsTrigger>
+            </TabsList>
+          </div>
         }
       />
       <TabsContent value="all">

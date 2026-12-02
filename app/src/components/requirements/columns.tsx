@@ -216,6 +216,7 @@ export const columns: ColumnDef<Requirement>[] = [
     // ID column (first, matching tests)
     {
         accessorKey: "id",
+        meta: { label: "Req ID" },
         header: ({ column }) => (
             <DataTableColumnHeader column={column} title="Req ID" />
         ),
@@ -262,6 +263,7 @@ export const columns: ColumnDef<Requirement>[] = [
     // Coverage Status column
     {
         accessorKey: "coverageStatus",
+        meta: { label: "Status" },
         header: ({ column }) => (
             <DataTableColumnHeader column={column} title="Status" />
         ),
@@ -344,6 +346,7 @@ export const columns: ColumnDef<Requirement>[] = [
     // External Link column
     {
         accessorKey: "externalId",
+        meta: { label: "External" },
         header: ({ column }) => (
             <DataTableColumnHeader column={column} title="External" />
         ),
@@ -378,6 +381,7 @@ export const columns: ColumnDef<Requirement>[] = [
     createdByColumn<Requirement>(),
     {
         accessorKey: "createdAt",
+        meta: { label: "Created" },
         header: ({ column }) => (
             <DataTableColumnHeader column={column} title="Created" />
         ),

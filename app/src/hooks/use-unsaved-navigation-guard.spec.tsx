@@ -8,8 +8,8 @@ function Harness({ active }: { active: boolean }) {
   const { pending, stay, leave } = useUnsavedNavigationGuard(active);
   return (
     <div>
-      <a href="/jobs">Jobs</a>
-      <a href="/jobs" target="_blank">New tab</a>
+      <a href="/internal/page">Jobs</a>
+      <a href="/internal/page" target="_blank">New tab</a>
       <a href="https://example.com/x">External</a>
       <a href={window.location.pathname}>Here</a>
       {pending && (
@@ -34,7 +34,7 @@ describe("useUnsavedNavigationGuard", () => {
     expect(push).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByText("Leave"));
-    expect(push).toHaveBeenCalledWith("/jobs");
+    expect(push).toHaveBeenCalledWith("/internal/page");
     expect(screen.queryByText("Confirm leaving")).not.toBeInTheDocument();
   });
 

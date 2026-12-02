@@ -8,7 +8,7 @@ import {
 } from "@/hooks/use-locations";
 import { TableBadge } from "@/components/ui/table-badge";
 import { IconTile } from "@/components/sre/incidents/incident-ui";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -102,6 +102,7 @@ export function LocationsTable() {
     () => [
       {
         accessorKey: "name",
+        meta: { label: "Location" },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title="Location" />
         ),
@@ -140,6 +141,7 @@ export function LocationsTable() {
       },
       {
         accessorKey: "workerCount",
+        meta: { label: "Workers" },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title="Workers" />
         ),
@@ -186,6 +188,7 @@ export function LocationsTable() {
       },
       {
         accessorKey: "isEnabled",
+        meta: { label: "Enabled" },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title="Enabled" />
         ),
@@ -353,7 +356,7 @@ export function LocationsTable() {
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleDelete}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className={buttonVariants({ variant: "destructive" })}
             >
               {deleteLocation.isPending ? "Deleting…" : "Delete"}
             </AlertDialogAction>

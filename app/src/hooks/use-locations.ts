@@ -2,6 +2,7 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { LocationWithStatus } from "@/app/api/admin/locations/route";
+import { useHydrated } from "@/hooks/use-hydrated";
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -97,7 +98,9 @@ export function useLocationMetadata() {
     staleTime: 5 * 60 * 1000,
     refetchOnMount: "always",
   });
-  return { locations: query.data ?? [], isLoading: query.isPending && query.isFetching, error: query.error };
+  // Locations are restored from the saved cache, which the server HTML never has: shown only after hydration (#418).
+  const hydrated = useHydrated();
+  return { locations: hydrated ? query.data ?? [] : [], isLoading: hydrated && query.isPending && query.isFetching, error: query.error };
 }
 
 // ── Hooks ──────────────────────────────────────────────────────
@@ -150,11 +153,14 @@ export function useAvailableLocations(projectId?: string) {
     refetchOnMount: "always",
     refetchOnReconnect: false,
   });
+  // Same as useLocationMetadata: the saved cache is not in the server HTML.
+  const hydrated = useHydrated();
+  const data = hydrated ? query.data : undefined;
 
   return {
-    locations: query.data?.locations ?? [],
-    hasRestrictions: query.data?.hasRestrictions ?? false,
-    isLoading: query.isPending && query.isFetching,
+    locations: data?.locations ?? [],
+    hasRestrictions: data?.hasRestrictions ?? false,
+    isLoading: hydrated && query.isPending && query.isFetching,
     error: query.error as Error | null,
     refetch: query.refetch,
   };

@@ -77,6 +77,12 @@ suite('DbService.syncJobStatusFromRuns (PostgreSQL)', () => {
       .set({ status } as never)
       .where(eq(schema.runs.id, id));
 
+  const setJob = (status: string) =>
+    testDb.db
+      .update(schema.jobs)
+      .set({ status } as never)
+      .where(eq(schema.jobs.id, jobId));
+
   it('newer run finishing first, then the older one, leaves the newest run status and does not stick on running', async () => {
     const a = await run('running', '2026-01-01T00:01:00Z');
     const b = await run('running', '2026-01-01T00:02:00Z');
@@ -88,20 +94,101 @@ suite('DbService.syncJobStatusFromRuns (PostgreSQL)', () => {
     expect(await jobStatus()).toBe('passed'); // B is the newest run
   });
 
-  it('maps a blocked newest run to error and ignores an older failure once a newer run passed', async () => {
+  it('keeps the last real result when a newer run is blocked, and ignores an older failure once a newer run passed', async () => {
     await run('failed', '2026-01-01T00:01:00Z');
-    await run('passed', '2026-01-01T00:02:00Z');
+    const passed = await run('passed', '2026-01-01T00:02:00Z');
+    const passedAt = new Date('2026-01-01T00:02:30Z');
+    await testDb.db
+      .update(schema.runs)
+      .set({ completedAt: passedAt })
+      .where(eq(schema.runs.id, passed));
     await service.syncJobStatusFromRuns(jobId);
     expect(await jobStatus()).toBe('passed');
-    await run('blocked', '2026-01-01T00:03:00Z');
+    const blocked = await run('blocked', '2026-01-01T00:03:00Z');
+    await testDb.db
+      .update(schema.runs)
+      .set({ completedAt: new Date('2026-01-01T00:03:00Z') })
+      .where(eq(schema.runs.id, blocked));
+    await setJob('running');
     await service.syncJobStatusFromRuns(jobId);
-    expect(await jobStatus()).toBe('error');
+    expect(await jobStatus()).toBe('passed');
+    const [job] = await testDb.db
+      .select({ lastRunAt: schema.jobs.lastRunAt })
+      .from(schema.jobs)
+      .where(eq(schema.jobs.id, jobId));
+    expect(job.lastRunAt?.toISOString()).toBe(passedAt.toISOString());
   });
 
   it('leaves the status unchanged when the job has no runs', async () => {
     const before = await jobStatus();
     await service.syncJobStatusFromRuns(jobId);
     expect(await jobStatus()).toBe(before);
+  });
+
+  it('settles the job and its lastRunAt when a run is failed because its execution state cannot be verified', async () => {
+    const id = await run('running', '2026-01-01T00:01:00Z');
+    await setJob('running');
+    await service.failRunUnlessCancelled(id, 'Kubernetes unreachable');
+    expect(await jobStatus()).toBe('failed');
+    const [job] = await testDb.db
+      .select({ lastRunAt: schema.jobs.lastRunAt })
+      .from(schema.jobs)
+      .where(eq(schema.jobs.id, jobId));
+    expect(job.lastRunAt).not.toBeNull();
+  });
+
+  it('settles a job left running with no active run, and leaves a job with an active run alone', async () => {
+    await run('failed', '2026-01-01T00:01:00Z');
+    await setJob('running');
+    expect(await service.settleJobsWithoutActiveRuns()).toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(await jobStatus()).toBe('failed');
+
+    await run('queued', '2026-01-01T00:02:00Z');
+    await setJob('running');
+    await service.settleJobsWithoutActiveRuns();
+    expect(await jobStatus()).toBe('running');
+  });
+
+  it('keeps an older failure under a newer blocked run, and leaves a non-running job with only blocked runs alone', async () => {
+    await run('blocked', '2026-01-01T00:02:00Z');
+    await setJob('failed');
+    await service.syncJobStatusFromRuns(jobId);
+    expect(await jobStatus()).toBe('failed');
+    await run('failed', '2026-01-01T00:01:00Z');
+    await setJob('passed');
+    await service.syncJobStatusFromRuns(jobId);
+    expect(await jobStatus()).toBe('failed');
+  });
+
+  it('settles a stuck job with only blocked runs to pending once, and leaves a job with no runs alone', async () => {
+    await setJob('running');
+    await service.settleJobsWithoutActiveRuns();
+    expect(await jobStatus()).toBe('running');
+    await run('blocked', '2026-01-01T00:01:00Z');
+    expect(await service.settleJobsWithoutActiveRuns()).toBe(1);
+    expect(await jobStatus()).toBe('pending');
+    expect(await service.settleJobsWithoutActiveRuns()).toBe(0);
+  });
+
+  it('never moves lastRunAt backwards', async () => {
+    const id = await run('failed', '2026-01-01T00:01:00Z');
+    await testDb.db
+      .update(schema.runs)
+      .set({ completedAt: new Date('2026-01-01T00:05:00Z') })
+      .where(eq(schema.runs.id, id));
+    const later = new Date('2026-02-01T00:00:00Z');
+    await testDb.db
+      .update(schema.jobs)
+      .set({ lastRunAt: later })
+      .where(eq(schema.jobs.id, jobId));
+    await service.syncJobStatusFromRuns(jobId);
+    const [job] = await testDb.db
+      .select({ lastRunAt: schema.jobs.lastRunAt })
+      .from(schema.jobs)
+      .where(eq(schema.jobs.id, jobId));
+    expect(job.lastRunAt?.toISOString()).toBe(later.toISOString());
   });
 
   it('hides a job being deleted from getJobById and reports it through isJobDeleting', async () => {

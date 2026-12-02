@@ -634,6 +634,7 @@ export const createMemberColumns = (
   },
   {
     accessorKey: "name",
+    meta: { label: "Member" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Member" />
     ),
@@ -748,6 +749,7 @@ export const createMemberColumns = (
   },
   {
     accessorKey: "joinedAt",
+    meta: { label: "Joined" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Joined" />
     ),

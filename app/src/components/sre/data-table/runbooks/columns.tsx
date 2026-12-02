@@ -31,6 +31,7 @@ function formatBytes(value: number) {
 export const columns: ColumnDef<SreDiagnosticQueryListItem>[] = [
   {
     accessorKey: "id",
+    meta: { label: "Query ID" },
     header: () => "Query ID",
     cell: ({ row }) => (
       <div className="w-[90px]">
@@ -41,6 +42,7 @@ export const columns: ColumnDef<SreDiagnosticQueryListItem>[] = [
   },
   {
     accessorKey: "name",
+    meta: { label: "Title" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -69,6 +71,7 @@ export const columns: ColumnDef<SreDiagnosticQueryListItem>[] = [
   },
   {
     accessorKey: "connectorName",
+    meta: { label: "Connector" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Connector" />
     ),
@@ -83,6 +86,7 @@ export const columns: ColumnDef<SreDiagnosticQueryListItem>[] = [
   },
   {
     id: "connectorType",
+    meta: { label: "Connector type" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Connector type" />
     ),
@@ -92,6 +96,7 @@ export const columns: ColumnDef<SreDiagnosticQueryListItem>[] = [
   },
   {
     accessorKey: "queryType",
+    meta: { label: "Type" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Type" />
     ),

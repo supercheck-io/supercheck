@@ -4,7 +4,7 @@ import { CalendarClock, CalendarIcon, ClockIcon, KeyRound } from "lucide-react";
 import { runStatuses, triggerTypes } from "./data";
 import type { TestRun } from "./schema";
 import { DataTableColumnHeader } from "../jobs/data-table-column-header";
-import { formatDistanceToNow } from "date-fns";
+import { formatDistanceToNow, formatDistanceToNowStrict } from "date-fns";
 import { formatTimestamp } from "@/lib/date-utils";
 import { UUIDField } from "@/components/ui/uuid-field";
 import { toast } from "sonner";
@@ -104,10 +104,13 @@ function JobNameWithPopover({ jobName }: { jobName: string | undefined }) {
 export const createColumns = (
   onRefresh?: () => void,
   canDelete?: boolean,
-  canCancel?: boolean
+  canCancel?: boolean,
+  /** Phone layout: no copy button, and Started also shows the duration (the Duration column is hidden). */
+  compact?: boolean
 ): ColumnDef<TestRun>[] => [
     {
       accessorKey: "id",
+      meta: { label: "Run ID" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Run ID" />
       ),
@@ -117,6 +120,7 @@ export const createColumns = (
         return (
           <div className="w-[90px]">
             <UUIDField
+              className={compact ? "[&>button]:hidden" : undefined}
               value={id}
               maxLength={8}
               onCopy={() => toast.success("Run ID copied to clipboard")}
@@ -149,6 +153,7 @@ export const createColumns = (
     // },
     {
       accessorKey: "jobName",
+      meta: { label: "Job" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Job" />
       ),
@@ -160,6 +165,7 @@ export const createColumns = (
     },
     {
       accessorKey: "jobType",
+      meta: { label: "Type" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Type" />
       ),
@@ -180,6 +186,7 @@ export const createColumns = (
     },
     {
       accessorKey: "trigger",
+      meta: { label: "Trigger" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Trigger" />
       ),
@@ -207,6 +214,7 @@ export const createColumns = (
     },
     {
       id: "triggeredBy",
+      meta: { label: "Triggered by" },
       accessorFn: (row) =>
         row.trigger === "schedule"
           ? (row.cronSchedule ? describeCron(row.cronSchedule) : "Scheduler")
@@ -245,6 +253,7 @@ export const createColumns = (
       id: "status",
       // Use accessorFn to return the mapped status (including cancelled)
       // This ensures facet counts are correct
+      meta: { label: "Status" },
       accessorFn: (row) =>
         mapDbStatusToDisplayStatus(row.status, row.errorDetails, row.cancelled),
       header: ({ column }) => (
@@ -259,7 +268,7 @@ export const createColumns = (
 	            : statusInfo?.label;
 
 	        return (
-	          <div className="flex items-center w-[100px]" title={title}>
+	          <div className={cn("flex items-center", !compact && "w-[100px]")} title={title}>
             {statusInfo ? (
               <div className="flex items-center">
                 {statusInfo.icon && (
@@ -282,6 +291,7 @@ export const createColumns = (
 
     {
       accessorKey: "duration",
+      meta: { label: "Duration" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Duration" />
       ),
@@ -337,6 +347,7 @@ export const createColumns = (
 
     {
       accessorKey: "startedAt",
+      meta: { label: "Started" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Started" />
       ),
@@ -344,6 +355,17 @@ export const createColumns = (
         const startedAt = row.getValue("startedAt") as string | undefined;
         if (!startedAt) {
           return <div className="text-muted-foreground">-</div>;
+        }
+        if (compact) {
+          const duration = row.getValue("duration") as string | number | undefined;
+          return (
+            <div className="flex flex-col">
+              <span title={formatTimestamp(startedAt)}>
+                {formatDistanceToNowStrict(new Date(startedAt), { addSuffix: true })}
+              </span>
+              {duration ? <span className="text-xs text-muted-foreground">{duration}</span> : null}
+            </div>
+          );
         }
         return (
           <div className="flex items-center gap-1 w-[150px]">

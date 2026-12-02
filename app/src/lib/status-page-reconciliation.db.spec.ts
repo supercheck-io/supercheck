@@ -290,6 +290,20 @@ it("writes a combined daily aggregate for a single-location monitor", async () =
   ))).toHaveLength(2);
 });
 
+// SC-448: the start and end notices follow the stored choice, which can change after scheduling.
+it("sends the automatic start and end notices with each one's stored subscriber choice", async () => {
+  const [incident] = await mockDatabase.insert(schema.incidents).values({
+    statusPageId: pageId, name: "Notices", status: "scheduled",
+    scheduledFor: new Date(Date.now() - 10000), scheduledUntil: new Date(Date.now() + 60000),
+    autoTransitionDeliverNotificationsAtStart: false, autoTransitionDeliverNotificationsAtEnd: true,
+  }).returning();
+  await reconcileStatusPages();
+  await mockDatabase.update(schema.incidents).set({ scheduledUntil: new Date(Date.now() - 1000) }).where(eq(schema.incidents.id, incident.id));
+  await reconcileStatusPages();
+  const updates = await mockDatabase.query.incidentUpdates.findMany({ where: eq(schema.incidentUpdates.incidentId, incident.id), orderBy: (u, { asc }) => [asc(u.createdAt)] });
+  expect(updates.map((u) => [u.status, u.deliverNotifications])).toEqual([["monitoring", false], ["resolved", true]]);
+});
+
 it("starts and completes maintenance, and catches up an expired window without a false start", async () => {
   const [incident] = await mockDatabase
     .insert(schema.incidents)

@@ -425,7 +425,7 @@ export function StatusPageDetail({
         </AlertDialog>
 
         {/* Labels stay visible on small screens; the strip scrolls instead of collapsing to bare icons. */}
-        <TabsList className="flex w-full justify-start overflow-x-auto lg:w-auto lg:inline-flex">
+        <TabsList className="flex w-full justify-start overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:w-auto lg:inline-flex">
           <TabsTrigger value="overview" aria-label="Overview" className="flex shrink-0 items-center gap-2">
             <LayoutDashboard className="h-4 w-4" />
             <span>Overview</span>

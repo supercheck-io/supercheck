@@ -35,6 +35,25 @@ jest.mock("./analytics/playwright-analytics-tab", () => ({
   ),
 }));
 
+describe("RunsViewTabs", () => {
+  it("scrolls the tab strip instead of clipping the last tab on narrow screens", () => {
+    mockView = "all";
+    render(<RunsViewTabs />);
+
+    const list = screen.getByRole("tablist");
+    const wrapper = list.parentElement;
+    expect(wrapper).toHaveClass("min-w-0");
+    expect(wrapper).toHaveClass("basis-full");
+    expect(wrapper).toHaveClass("grid-cols-[minmax(0,1fr)]");
+    expect(wrapper).toHaveClass("lg:basis-auto");
+    expect(list).toHaveClass("w-full");
+    expect(list).toHaveClass("overflow-x-auto");
+    for (const tab of screen.getAllByRole("tab")) {
+      expect(tab).toHaveClass("shrink-0");
+    }
+  });
+});
+
 describe.each(["k6", "playwright"])("%s project switching", (view) => {
   beforeEach(() => { mockView = view; mockProjectId = "project-a"; });
   it("clears old jobs, selection and comparison before accepting the new project's jobs", async () => {

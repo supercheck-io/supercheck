@@ -11,6 +11,7 @@ import { useProjectContext } from "@/hooks/use-project-context";
 import { canCancelRuns, canDeleteRuns } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { useRuns } from "@/hooks/use-runs";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { ListCapNote, ListErrorState } from "@/components/shared/list-states";
 
 // GET /api/runs returns at most this many rows and the list has no pagination.
@@ -50,7 +51,21 @@ function formatDuration(
   return typeof rawDuration === "string" ? rawDuration : null;
 }
 
-export function Runs() {
+// The job page shows one job, so Job and Type repeat the header.
+const JOB_PAGE_HIDDEN_COLUMNS = { jobName: false, jobType: false };
+// On a phone the job page shows Run ID, Status and Started, with the duration under Started, so nothing scrolls sideways.
+const JOB_PAGE_PHONE_HIDDEN_COLUMNS = { ...JOB_PAGE_HIDDEN_COLUMNS, trigger: false, triggeredBy: false, duration: false, actions: false };
+
+interface RunsProps {
+  /** Only this job's runs (the job page); hides the Job column. */
+  jobId?: string;
+  /** Fixed rows per page instead of fitting the window. */
+  pageSize?: number;
+  /** Shown instead of the table when there are no runs at all. */
+  emptyState?: React.ReactNode;
+}
+
+export function Runs({ jobId, pageSize, emptyState }: RunsProps = {}) {
   const router = useRouter();
   const { currentProject } = useProjectContext();
   
@@ -69,7 +84,8 @@ export function Runs() {
 
   // Use React Query hook for runs data (cached, handles loading/error)
   // No pageSize specified = API returns all runs for client-side filtering
-  const { runs: rawRuns, isLoading, isRestoring, error, invalidate } = useRuns();
+  const { runs: rawRuns, isLoading, isPending, isRestoring, error, invalidate } = useRuns(jobId ? { jobId } : {});
+  const isMobile = useIsMobile();
 
   // Transform runs data with memoization
   const runs = useMemo<TestRun[]>(() => {
@@ -100,7 +116,8 @@ export function Runs() {
   }, [invalidate]);
 
   // Create columns with the refresh handler and permissions
-  const columns = createColumns(handleRunsChanged, canDelete, canCancel);
+  const compact = Boolean(jobId) && isMobile;
+  const columns = createColumns(handleRunsChanged, canDelete, canCancel, compact);
 
   // Don't render until mounted and cache is restored
   if (!isMounted || isRestoring) {
@@ -115,6 +132,11 @@ export function Runs() {
     return <ListErrorState title="Failed to fetch runs" error={error} onRetry={() => invalidate()} />;
   }
 
+  // isPending, not isLoading: before the project loads the query is disabled and isLoading is false.
+  if (emptyState && !isPending && runs.length === 0) {
+    return <>{emptyState}</>;
+  }
+
   return (
     <div className="flex h-full flex-col space-y-4 w-full max-w-full overflow-x-hidden">
       <ListCapNote count={runs.length} cap={RUNS_LIST_CAP} />
@@ -123,6 +145,9 @@ export function Runs() {
         data={runs}
         onRowClick={handleRowClick}
         isLoading={isLoading}
+        initialColumnVisibility={jobId ? (compact ? JOB_PAGE_PHONE_HIDDEN_COLUMNS : JOB_PAGE_HIDDEN_COLUMNS) : {}}
+        minWidthClassName={compact ? "min-w-0" : undefined}
+        fixedPageSize={pageSize}
       />
     </div>
   );

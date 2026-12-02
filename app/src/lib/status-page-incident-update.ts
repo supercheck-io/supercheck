@@ -9,6 +9,20 @@ import type { db } from "@/utils/db";
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
+ * The subscriber choice of a scheduled maintenance, set at creation from one value: the automatic start and end
+ * notices read the two auto-transition flags, an early end or cancel of its maintenance window reads deliverNotifications.
+ */
+export const maintenanceNotificationFields = (notify: boolean) => ({
+  deliverNotifications: notify,
+  autoTransitionDeliverNotificationsAtStart: notify,
+  autoTransitionDeliverNotificationsAtEnd: notify,
+});
+
+/** Maintenance whose start or end notice is still to come: scheduled, or started (monitoring) with its window kept. */
+export const hasPendingMaintenanceNotices = (incident: Pick<typeof incidents.$inferSelect, "status" | "scheduledUntil">) =>
+  incident.status === "scheduled" || (incident.status === "monitoring" && incident.scheduledUntil != null);
+
+/**
  * Writes one public status change and its update inside `tx`: the step every status change shares (manual update,
  * SRE resolve fan-out, component delete). Returns null when `expectedStatus` is set and no longer matches.
  */
@@ -63,6 +77,7 @@ export async function writeStatusPageIncidentUpdate(
       resolvedAt: data.status === "resolved" ? sql`coalesce(${incidents.resolvedAt}, now())` : null,
       ...(data.status === "monitoring" ? { monitoringAt: new Date() } : {}),
       ...incidentScheduleFields(data.status, data.scheduledFor, data.scheduledUntil, existing.status),
+      ...(data.maintenanceNotifications !== undefined ? maintenanceNotificationFields(data.maintenanceNotifications) : {}),
     })
     .where(and(eq(incidents.id, existing.id), eq(incidents.statusPageId, existing.statusPageId)))
     .returning();
