@@ -109,5 +109,26 @@ describe("GET /api/runs lists job runs only", () => {
       expect(sql).toContain('"runs"."job_id" = $');
       expect(params).toContain(jobId);
     });
+
+    it("keeps project and organization scoping on both queries, so another project's job id returns nothing", async () => {
+      const jobId = "00000000-0000-4000-8000-0000000000b1";
+      const response = await GET(new NextRequest(`http://localhost/api/runs?jobId=${jobId}`));
+      expect(response.status).toBe(200);
+      expect(wheres).toHaveLength(2);
+      for (const condition of wheres) {
+        const { sql, params } = new PgDialect().sqlToQuery(condition);
+        expect(sql).toContain('"runs"."job_id" = $');
+        expect(sql).toContain('"runs"."project_id" = $');
+        expect(sql).toContain('"jobs"."organization_id" = $');
+        expect(params).toEqual(expect.arrayContaining([jobId, "project-1", "org-1"]));
+      }
+    });
+
+    it("checks permission before filtering by job", async () => {
+      jest.mocked(checkPermissionWithContext).mockReturnValue(false);
+      const response = await GET(new NextRequest("http://localhost/api/runs?jobId=00000000-0000-4000-8000-0000000000b1"));
+      expect(response.status).toBe(403);
+      expect(db.select).not.toHaveBeenCalled();
+    });
   });
 });

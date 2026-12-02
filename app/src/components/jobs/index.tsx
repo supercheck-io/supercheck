@@ -42,14 +42,16 @@ import { toast } from "sonner";
 import { useJobContext } from "./job-context";
 import { formatDistanceToNow } from "date-fns";
 import { UUIDField } from "@/components/ui/uuid-field";
-import { Bell, BellOff, CheckCircle, XCircle, Clock, Copy } from "lucide-react";
+import { Bell, BellOff, CheckCircle, Copy, ExternalLink } from "lucide-react";
 import { UrlTriggerTooltip } from "./url-trigger-tooltip";
 import { JobTestDataTable } from "./job-test-data-table";
 import { createJobTestColumns } from "./job-test-columns";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { canDeleteJobs, canEditJobs } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
-import { useJobs, useJob, useJobMutations, type Job as ApiJob } from "@/hooks/use-jobs";
+import { useJobs, useJob, useJobMutations } from "@/hooks/use-jobs";
+import { mapToTestType, toLocalJob } from "./to-local-job";
+import Link from "next/link";
 import { ListCapNote, ListErrorState } from "@/components/shared/list-states";
 import {
   AlertDialog,
@@ -65,66 +67,6 @@ import {
 
 // GET /api/jobs returns at most this many rows and the list has no pagination.
 const JOBS_LIST_CAP = 100;
-
-// Helper function to map incoming types to the valid Test["type"]
-function mapToTestType(type: string | undefined): Test["type"] {
-  switch (type) {
-    case "browser":
-    case "api":
-    case "custom":
-    case "database":
-    case "agent":
-    case "performance":
-      return type; // Already valid
-    default:
-      return "browser"; // Default to api
-  }
-}
-
-// Map an API job to the local Job schema.
-function toLocalJob(job: ApiJob): Job {
-  // Map tests from API format to local Test schema
-  const tests: Test[] = Array.isArray(job.tests)
-    ? job.tests.map((test) => ({
-      id: test.id,
-      name: test.title || test.name || "",
-      description: test.description || null,
-      type: mapToTestType(test.type),
-      status: undefined, // API doesn't return test status in job context
-      lastRunAt: test.updatedAt || null,
-      duration: null,
-      tags: test.tags?.map(t => ({ ...t, color: t.color || null })),
-    }))
-    : [];
-
-  // Map lastRun to match local schema
-  const lastRun = job.lastRun ? {
-    id: job.lastRun.id,
-    status: job.lastRun.status,
-    startedAt: job.lastRun.startedAt ?? null,
-    completedAt: job.lastRun.completedAt ?? null,
-    duration: null,
-    errorDetails: job.lastRun.errorDetails ?? null,
-  } : undefined;
-
-  return {
-    id: job.id,
-    name: job.name,
-    description: job.description || null,
-    cronSchedule: job.cronSchedule || null,
-    status: job.status as Job["status"],
-    jobType: (job.jobType || "playwright") as Job["jobType"],
-    lastRunAt: job.lastRunAt || null,
-    nextRunAt: job.nextRunAt || null,
-    createdAt: job.createdAt || undefined,
-    updatedAt: job.updatedAt || undefined,
-    tests,
-    alertConfig: job.alertConfig as Job["alertConfig"],
-    lastRun,
-    createdByName: job.createdByName ?? null,
-    createdByImage: job.createdByImage ?? null,
-  };
-}
 
 export default function Jobs() {
   const router = useRouter();
@@ -420,11 +362,11 @@ export default function Jobs() {
           {selectedJob && (
             <>
               <SheetHeader>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
                   <SheetTitle className="text-2xl font-semibold">
                     Job Details
                   </SheetTitle>
-                  <div className="flex items-center space-x-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {/* Alert Status Icon */}
                     <div className="relative group">
                       <div
@@ -456,6 +398,13 @@ export default function Jobs() {
                       </div>
                     )}
 
+                    <Button variant="outline" size="sm" asChild data-testid="open-job-page">
+                      <Link href={`/jobs/${selectedJob.id}`}>
+                        <ExternalLink className="h-4 w-4 mr-2" />
+                        Open job
+                      </Link>
+                    </Button>
+
                     <Button
                       variant="outline"
                       size="sm"
@@ -463,7 +412,7 @@ export default function Jobs() {
                         router.push(`/jobs/edit/${selectedJob.id}`)
                         : undefined}
                       disabled={!hasEditPermission}
-                      className={`mr-2 ${!hasEditPermission ? "opacity-50 cursor-not-allowed" : ""}`}
+                      className={`${!hasEditPermission ? "opacity-50 cursor-not-allowed" : ""}`}
                     >
                       <Edit className="h-4 w-4 mr-2 " />
                       Edit

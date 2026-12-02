@@ -51,7 +51,7 @@ export default async function RunPage({ params }: Params) {
     { label: "Runs", href: "/runs" },
     {
       label: jobLabel,
-      href: run.jobId ? `/jobs?job=${run.jobId}` : "/runs",
+      href: run.jobId ? `/jobs/${run.jobId}` : "/runs",
     },
     { label: "Report", isCurrentPage: true },
   ];
