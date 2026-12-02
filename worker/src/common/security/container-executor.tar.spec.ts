@@ -7,6 +7,7 @@ import {
   symlinkSync,
   writeFileSync,
   existsSync,
+  linkSync,
 } from 'fs';
 import { tmpdir } from 'os';
 import * as path from 'path';
@@ -78,6 +79,26 @@ describe('ContainerExecutorService artifact archives', () => {
     await expect(extract(archive, dest)).rejects.toThrow(
       'Unsafe path in artifact archive',
     );
+  });
+
+  it('rejects a hard link, which tar 8 would otherwise extract', async () => {
+    linkSync(
+      path.join(work, 'src', 'report', 'index.html'),
+      path.join(work, 'src', 'report', 'hl'),
+    );
+    await expect(
+      extract(
+        archiveOf(path.join(work, 'src'), 'report'),
+        path.join(work, 'dest'),
+      ),
+    ).rejects.toThrow('Unsupported artifact entry type: Link');
+  });
+
+  it('rejects a truncated archive before writing anything', async () => {
+    const dest = path.join(work, 'dest');
+    const archive = archiveOf(path.join(work, 'src'), 'report');
+    await expect(extract(archive.subarray(0, 700), dest)).rejects.toThrow();
+    expect(existsSync(path.join(dest, 'report'))).toBe(false);
   });
 
   it('ignores an empty archive', async () => {
