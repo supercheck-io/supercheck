@@ -88,6 +88,7 @@ import {
 
 type ServiceDetailViewProps = {
   initialDetail: SreServiceDetail;
+  initialTab?: "context" | "dependencies";
 };
 
 type Health = SreServiceDetail["health"]["health"];
@@ -202,7 +203,7 @@ function EmptySection({
   );
 }
 
-export function ServiceDetailView({ initialDetail }: ServiceDetailViewProps) {
+export function ServiceDetailView({ initialDetail, initialTab = "context" }: ServiceDetailViewProps) {
   const queryClient = useQueryClient();
   const { projectId } = useProjectContext();
   const [detail, setDetail] = useState(initialDetail);
@@ -428,7 +429,7 @@ export function ServiceDetailView({ initialDetail }: ServiceDetailViewProps) {
       </header>
 
       {/* Tabs sit above both columns so the first card on each side starts on the same line. */}
-      <Tabs defaultValue="context" className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+      <Tabs defaultValue={initialTab} className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
         <TabsList className="h-auto w-full shrink-0 flex-wrap justify-start self-start sm:w-auto">
           <TabsTrigger value="context" className={TAB_TRIGGER}>
             <Activity aria-hidden="true" />

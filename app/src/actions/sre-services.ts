@@ -2,7 +2,7 @@
 
 import { liveJob, liveMonitor, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { revalidatePath } from "next/cache";
-import { and, count, desc, eq, inArray, ne, or } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/utils/db";
@@ -28,6 +28,7 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { createLogger } from "@/lib/logger/index";
 import { isAssignableUser } from "@/lib/sre/incident-lifecycle";
 import { describeServiceSignals } from "@/lib/sre/service-health-explanation";
+import { buildServiceMapGraph, type ServiceMapGraph } from "@/lib/sre/service-map-graph";
 import { listServiceDependencySuggestions } from "@/lib/sre/service-dependency-suggestions";
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
@@ -344,6 +345,55 @@ export async function getSreServices(expectedProjectId?: string): Promise<{
   } catch (error) {
     logger.error({ error }, "Failed to fetch SRE services");
     return { success: false, error: "Failed to fetch services", services: [] };
+  }
+}
+
+/** Project service map: active services, their approved dependencies and open incidents. Same gate as the list. */
+export async function getSreServiceMap(expectedProjectId?: string): Promise<
+  { success: true; graph: ServiceMapGraph } | { success: false; error: string; graph: null }
+> {
+  try {
+    const context = await requireProjectContext();
+    if (expectedProjectId && expectedProjectId !== context.project.id) {
+      return { success: false, error: PROJECT_MISMATCH_MESSAGE, graph: null };
+    }
+    if (!hasServicePermission(context, "view")) {
+      return { success: false, error: "Insufficient permissions to view services", graph: null };
+    }
+
+    const scope = (table: typeof sreServices | typeof sreServiceDependencies | typeof sreIncidents) =>
+      and(eq(table.organizationId, context.organizationId), eq(table.projectId, context.project.id));
+    const [services, dependencies, openIncidents] = await Promise.all([
+      db
+        .select({ id: sreServices.id, name: sreServices.name, tier: sreServices.tier, ownerTeam: sreServices.ownerTeam })
+        .from(sreServices)
+        .where(and(scope(sreServices), eq(sreServices.status, "active")))
+        .orderBy(sreServices.name),
+      db
+        .select({
+          id: sreServiceDependencies.id,
+          sourceServiceId: sreServiceDependencies.sourceServiceId,
+          targetServiceId: sreServiceDependencies.targetServiceId,
+          status: sreServiceDependencies.status,
+          approvedAt: sreServiceDependencies.approvedAt,
+        })
+        .from(sreServiceDependencies)
+        .where(and(scope(sreServiceDependencies), eq(sreServiceDependencies.status, "active"), isNotNull(sreServiceDependencies.approvedAt))),
+      db
+        .select({
+          id: sreIncidents.id,
+          incidentNumber: sreIncidents.incidentNumber,
+          severity: sreIncidents.severity,
+          primaryServiceId: sreIncidents.primaryServiceId,
+        })
+        .from(sreIncidents)
+        .where(and(scope(sreIncidents), ne(sreIncidents.status, "resolved"), isNotNull(sreIncidents.primaryServiceId))),
+    ]);
+
+    return { success: true, graph: buildServiceMapGraph({ services, dependencies, openIncidents }) };
+  } catch (error) {
+    logger.error({ error }, "Failed to load SRE service map");
+    return { success: false, error: "Failed to load the service map", graph: null };
   }
 }
 
