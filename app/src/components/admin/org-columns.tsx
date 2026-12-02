@@ -56,6 +56,7 @@ export const createOrgColumns = (): ColumnDef<AdminOrganization>[] => [
   },
   {
     accessorKey: "ownerEmail",
+    meta: { label: "Owner" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Owner" />
     ),
@@ -75,6 +76,7 @@ export const createOrgColumns = (): ColumnDef<AdminOrganization>[] => [
   },
   {
     accessorKey: "memberCount",
+    meta: { label: "Members" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Members" />
     ),
@@ -93,6 +95,7 @@ export const createOrgColumns = (): ColumnDef<AdminOrganization>[] => [
   },
   {
     accessorKey: "projectCount",
+    meta: { label: "Projects" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Projects" />
     ),
@@ -111,6 +114,7 @@ export const createOrgColumns = (): ColumnDef<AdminOrganization>[] => [
   },
   {
     accessorKey: "createdAt",
+    meta: { label: "Created" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Created" />
     ),

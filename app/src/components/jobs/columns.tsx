@@ -436,6 +436,7 @@ export const columns: ColumnDef<Job>[] = [
   },
   {
     accessorKey: "id",
+    meta: { label: "Job ID" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Job ID" />
     ),
@@ -456,6 +457,7 @@ export const columns: ColumnDef<Job>[] = [
   },
   {
     accessorKey: "name",
+    meta: { label: "Title" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -467,6 +469,7 @@ export const columns: ColumnDef<Job>[] = [
   },
   {
     accessorKey: "jobType",
+    meta: { label: "Type" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Type" />
     ),
@@ -487,6 +490,7 @@ export const columns: ColumnDef<Job>[] = [
   },
   {
     accessorKey: "description",
+    meta: { label: "Description" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Description" />
     ),
@@ -498,6 +502,7 @@ export const columns: ColumnDef<Job>[] = [
   },
   {
     accessorKey: "cronSchedule",
+    meta: { label: "Schedule" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Schedule" />
     ),
@@ -522,6 +527,7 @@ export const columns: ColumnDef<Job>[] = [
   {
     id: "status",
     accessorFn: getEffectiveJobStatus,
+    meta: { label: "Status" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Status" />
     ),
@@ -546,6 +552,7 @@ export const columns: ColumnDef<Job>[] = [
   },
   {
     accessorKey: "lastRunAt",
+    meta: { label: "Last Run" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Last Run" />
     ),
@@ -553,6 +560,7 @@ export const columns: ColumnDef<Job>[] = [
   },
   {
     accessorKey: "nextRunAt",
+    meta: { label: "Next Run" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Next Run" />
     ),
@@ -563,6 +571,7 @@ export const columns: ColumnDef<Job>[] = [
   createdByColumn<Job>(),
   {
     accessorKey: "createdAt",
+    meta: { label: "Created" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Created" />
     ),
@@ -570,6 +579,7 @@ export const columns: ColumnDef<Job>[] = [
   },
   {
     accessorKey: "updatedAt",
+    meta: { label: "Updated" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Updated" />
     ),

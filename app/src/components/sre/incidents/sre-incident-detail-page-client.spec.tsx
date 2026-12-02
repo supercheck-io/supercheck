@@ -39,6 +39,8 @@ describe("SreIncidentDetailPageClient", () => {
     mockQuery = { isPending: false, isFetching: false, refetch: jest.fn(), data: { incidentResult: { success: false, error: "Incident not found or access denied" }, servicesResult: { success: true, services: [] } } };
     render(<SreIncidentDetailPageClient incidentId="i1" initialTab="overview" />);
     expect(screen.getByRole("heading", { name: "This incident could not be found" })).toBeInTheDocument();
+    expect(screen.getByText(/pick an incident from the list/)).toBeInTheDocument();
+    expect(screen.queryByText("Incident not found or access denied")).not.toBeInTheDocument();
   });
 
   it("shows the error state when the request itself throws", () => {

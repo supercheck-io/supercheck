@@ -1,6 +1,4 @@
-import * as React from "react";
-import { DropdownMenuTrigger } from "@radix-ui/react-dropdown-menu";
-import type { Table } from "@tanstack/react-table";
+import type { Column, Table } from "@tanstack/react-table";
 import { SlidersHorizontal } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -10,10 +8,22 @@ import {
   DropdownMenuContent,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
 interface DataTableViewOptionsProps<TData> {
   table: Table<TData>;
+}
+
+/** The column header's label when set, otherwise a readable version of the column id. */
+function columnLabel<TData>(column: Column<TData, unknown>): string {
+  const label = (column.columnDef.meta as { label?: string } | undefined)?.label;
+  if (label) return label;
+
+  return column.id
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/\bId\b/gi, "ID")
+    .replace(/^./, (character) => character.toUpperCase());
 }
 
 export function DataTableViewOptions<TData>({
@@ -44,11 +54,10 @@ export function DataTableViewOptions<TData>({
             return (
               <DropdownMenuCheckboxItem
                 key={column.id}
-                className="capitalize"
                 checked={column.getIsVisible()}
                 onCheckedChange={(value) => column.toggleVisibility(!!value)}
               >
-                {column.id}
+                {columnLabel(column)}
               </DropdownMenuCheckboxItem>
             );
           })}

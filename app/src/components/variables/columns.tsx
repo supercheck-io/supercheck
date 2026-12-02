@@ -299,6 +299,7 @@ const typeBadgeKey = (type: unknown) =>
 export const columns: ColumnDef<Variable>[] = [
   {
     accessorKey: "key",
+    meta: { label: "Name" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Name" />
     ),
@@ -393,6 +394,7 @@ export const columns: ColumnDef<Variable>[] = [
   createdByColumn<Variable>(),
   {
     accessorKey: "createdAt",
+    meta: { label: "Created" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Created" />
     ),
@@ -400,6 +402,7 @@ export const columns: ColumnDef<Variable>[] = [
   },
   {
     accessorKey: "updatedAt",
+    meta: { label: "Updated" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Updated" />
     ),
