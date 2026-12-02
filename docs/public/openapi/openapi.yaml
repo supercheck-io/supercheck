@@ -8094,6 +8094,10 @@ paths:
                 monthDay:
                   type: integer
                   description: "Monthly: 1-28, or -1 for the last day"
+                notifySubscribers:
+                  type: boolean
+                  description: "Only for a window on a status page: whether its maintenance start,
+                    end and cancel notices notify subscribers"
       responses:
         "200":
           description: Updated

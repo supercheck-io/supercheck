@@ -38,6 +38,10 @@ export function getSreIncidentAssigneesQueryKey(projectId: string | null) {
   return [...SRE_QUERY_KEYS.incidentAssignees, projectId] as const;
 }
 
+export function getSreServiceMapQueryKey(projectId: string | null) {
+  return [...SRE_QUERY_KEYS.services, "map", projectId] as const;
+}
+
 export function getSreServiceDetailQueryKey(
   projectId: string | null,
   serviceId: string,

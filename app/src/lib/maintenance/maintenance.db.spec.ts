@@ -247,6 +247,23 @@ describe("window lifecycle (M10, AC12)", () => {
     expect(await cancelMaintenanceWindow(admin, created.window.id, "mcp")).toMatchObject({ ok: false, code: "conflict" });
   });
 
+  // SC-448: the notify choice made at creation could not be changed afterwards.
+  it("changes the start and end notice choice of a window on a status page, only there and never through MCP", async () => {
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S448', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${page!.id}, 'C') RETURNING id`;
+    const created = await createMaintenanceWindow(admin, oneOff(120, 60, { statusPages: [{ statusPageId: page!.id, componentIds: [component!.id] }] }), "api");
+    if (!created.ok) throw new Error(created.error);
+    const flags = async () => (await client`SELECT deliver_notifications, auto_transition_deliver_notifications_at_start, auto_transition_deliver_notifications_at_end FROM incidents WHERE maintenance_window_id = ${created.window.id}`)[0];
+    expect(await flags()).toEqual({ deliver_notifications: false, auto_transition_deliver_notifications_at_start: false, auto_transition_deliver_notifications_at_end: false });
+    expect(await updateMaintenanceWindow(admin, created.window.id, { notifySubscribers: true }, "mcp")).toMatchObject({ ok: false, code: "conflict" });
+    expect(await updateMaintenanceWindow(admin, created.window.id, { notifySubscribers: true }, "api")).toMatchObject({ ok: true });
+    expect(await flags()).toEqual({ deliver_notifications: true, auto_transition_deliver_notifications_at_start: true, auto_transition_deliver_notifications_at_end: true });
+    // A window on no status page has no notices to change.
+    const plain = await createMaintenanceWindow(admin, oneOff(120), "api");
+    if (!plain.ok) throw new Error(plain.error);
+    expect(await updateMaintenanceWindow(admin, plain.window.id, { notifySubscribers: true }, "api")).toMatchObject({ ok: false, code: "invalid" });
+  });
+
   it("an MCP cancel that read the window before its post was linked gets a conflict and leaves the post alone", async () => {
     const created = await createMaintenanceWindow(admin, oneOff(120), "api");
     if (!created.ok) throw new Error(created.error);

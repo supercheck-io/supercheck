@@ -19,14 +19,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { NotificationProviderForm, NOTIFICATION_PROVIDER_DIALOG_CLASS } from "@/components/alerts/notification-provider-form";
+  FormSheet,
+  FormSheetContent,
+  FormSheetDescription,
+  FormSheetHeader,
+  FormSheetTitle,
+  FormSheetTrigger,
+} from "@/components/ui/form-sheet";
+import { NotificationProviderForm } from "@/components/alerts/notification-provider-form";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Label } from "@/components/ui/label";
@@ -540,23 +540,23 @@ export function AlertSettings({
                 <Label className="text-sm font-medium">
                   Notification Channels
                 </Label>
-                <Dialog
+                <FormSheet
                   open={isProviderDialogOpen}
                   onOpenChange={setIsProviderDialogOpen}
                 >
-                  <DialogTrigger asChild>
+                  <FormSheetTrigger asChild>
                     <Button variant="outline" size="sm" disabled={!canCreate}>
                       <Plus className="h-4 w-4 mr-2" />
                       Add Channel
                     </Button>
-                  </DialogTrigger>
-                  <DialogContent className={NOTIFICATION_PROVIDER_DIALOG_CLASS}>
-                    <DialogHeader className="shrink-0 border-b px-6 py-4 pr-14">
-                      <DialogTitle>Add notification channel</DialogTitle>
-                      <DialogDescription>
+                  </FormSheetTrigger>
+                  <FormSheetContent>
+                    <FormSheetHeader>
+                      <FormSheetTitle>Add notification channel</FormSheetTitle>
+                      <FormSheetDescription>
                         Configure a new notification channel for alerts
-                      </DialogDescription>
-                    </DialogHeader>
+                      </FormSheetDescription>
+                    </FormSheetHeader>
                     <NotificationProviderForm
                       onSuccess={async (newProvider) => {
                         try {
@@ -599,8 +599,8 @@ export function AlertSettings({
                       }}
                       onCancel={() => setIsProviderDialogOpen(false)}
                     />
-                  </DialogContent>
-                </Dialog>
+                  </FormSheetContent>
+                </FormSheet>
               </div>
 
               {loading ? (

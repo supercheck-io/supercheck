@@ -13,13 +13,15 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  FormSheet,
+  FormSheetBody,
+  FormSheetContent,
+  FormSheetDescription,
+  FormSheetFooter,
+  FormSheetForm,
+  FormSheetHeader,
+  FormSheetTitle,
+} from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -246,18 +248,18 @@ export function ConnectorFormDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100svh-1rem)] w-[calc(100vw-1rem)] max-w-none grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-h-[min(92svh,920px)] sm:w-[calc(100vw-2rem)] sm:max-w-3xl">
-        <DialogHeader className="border-b px-5 py-5 sm:px-8">
-          <DialogTitle className="text-xl">Add connector</DialogTitle>
-          <DialogDescription>
+    <FormSheet open={open} onOpenChange={onOpenChange}>
+      <FormSheetContent size="lg">
+        <FormSheetHeader>
+          <FormSheetTitle>Add connector</FormSheetTitle>
+          <FormSheetDescription>
             Connect a read-only evidence source. Credentials stay encrypted and
             are never included in AI prompts or responses.
-          </DialogDescription>
-        </DialogHeader>
+          </FormSheetDescription>
+        </FormSheetHeader>
 
-        <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 [scrollbar-width:thin] sm:px-8">
+        <FormSheetForm onSubmit={handleSubmit}>
+          <FormSheetBody>
             <div className="grid gap-6">
               <section className="space-y-5">
                 <div className="flex items-start gap-3">
@@ -706,7 +708,7 @@ export function ConnectorFormDialog({
                     applying connector scope.
                   </div>
                 ) : (
-                  <div className="grid max-h-44 gap-1 overflow-y-auto rounded-md border bg-muted/10 p-2 sm:grid-cols-2 xl:grid-cols-3">
+                  <div className="grid gap-1 rounded-md border bg-muted/10 p-2 sm:grid-cols-2">
                     {setupOptions.services.map((service) => (
                       <label
                         key={service.id}
@@ -739,9 +741,9 @@ export function ConnectorFormDialog({
                 </p>
               )}
             </div>
-          </div>
+          </FormSheetBody>
 
-          <DialogFooter className="!flex-col gap-3 border-t px-5 py-4 sm:!flex-row sm:!items-center sm:!justify-between sm:px-8">
+          <FormSheetFooter className="flex-col gap-3 sm:justify-between">
             <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
               <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <span>
@@ -762,9 +764,9 @@ export function ConnectorFormDialog({
                 Add connector
               </Button>
             </div>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+          </FormSheetFooter>
+        </FormSheetForm>
+      </FormSheetContent>
+    </FormSheet>
   );
 }
