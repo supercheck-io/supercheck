@@ -231,9 +231,9 @@
     "lodash": ">=4.17.24",
     "minimatch@^3.0.0": "3.1.4",
     "minimatch@^5.0.0": "5.1.8",
-    "minimatch@^7.0.0": "^11.0.1",
-    "minimatch@^9.0.0": "^11.0.1",
-    "minimatch@^10.0.0": "^11.0.1",
+    "minimatch@^7.0.0": "^11.0.10",
+    "minimatch@^9.0.0": "^11.0.10",
+    "minimatch@^10.0.0": "^11.0.10",
     "qs": "6.16.1",
     "underscore": "1.13.8",
     "handlebars": ">=4.7.10",
@@ -247,7 +247,7 @@
     "kysely": "0.28.17",
     "@azure/identity": "4.13.1",
     "postcss": "8.5.23",
-    "ws": "8.21.0",
+    "ws": "8.23.1",
     "axios": "^1.20.0",
     "engine.io": "^6.6.10",
     "sharp": "0.35.5",
@@ -255,7 +255,7 @@
     "proxy-addr": "2.0.8",
     "fast-copy@^3.0.0": "3.1.0",
     "@azure/msal-node": "7.1.1",
-    "glob": "14.0.2",
+    "glob": "14.0.7",
     "@react-email/render": "$@react-email/render"
   }
 }

@@ -2495,16 +2495,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
 
     await fs.mkdir(destPath, { recursive: true });
     await this.validateTarArchive(archive);
-    const extractor = tar.x({
+    await tar.x({
+      input: archive,
       cwd: destPath,
       preservePaths: false,
       strict: true,
-      filter: (entryPath, entry) => {
-        this.validateTarEntry(entryPath, entry);
-        return true;
-      },
+      onEntry: (entry) => this.validateTarEntry(entry.path, entry),
     });
-    await finished(Readable.from(archive).pipe(extractor));
   }
 
   private async capturePodTarStream(
@@ -2570,13 +2567,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async validateTarArchive(archive: Buffer): Promise<void> {
-    const parser = tar.t({
-      onReadEntry: (entry) => {
-        this.validateTarEntry(entry.path, entry);
-        entry.resume();
-      },
+    await tar.t({
+      input: archive,
+      strict: true,
+      onEntry: (entry) => this.validateTarEntry(entry.path, entry),
     });
-    await finished(Readable.from(archive).pipe(parser));
   }
 
   private validateTarEntry(entryPath: string, entry: unknown): void {
