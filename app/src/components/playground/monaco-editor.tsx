@@ -5,6 +5,7 @@ import {
   useRef,
   memo,
   useState,
+  useId,
 } from "react";
 import { Editor, useMonaco } from "@monaco-editor/react";
 import type { editor } from "monaco-editor";
@@ -36,6 +37,9 @@ export const MonacoEditorClient = memo(
       const styleSheetRef = useRef<HTMLStyleElement | null>(null);
       const isInitialized = useRef(false);
       const [showFullscreen, setShowFullscreen] = useState(false);
+      // A file:/// model path lets imports resolve against the types registered under file:///node_modules
+      // (an inmemory:// model never walks up to it). Unique per editor so neither disposes the other's model.
+      const modelPath = `file:///playground/editor-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
       // Store the editor instance in state to safely pass to hooks without reading refs during render
       const [editorInstance, setEditorInstance] =
         useState<editor.IStandaloneCodeEditor | null>(null);
@@ -500,6 +504,7 @@ export const MonacoEditorClient = memo(
               wrapperProps={{ "data-sentry-block": "" }}
               height="100%"
               defaultLanguage="typescript"
+              path={`${modelPath}.ts`}
               value={value}
               onChange={handleEditorChange}
               theme={getMonacoTheme(resolvedTheme)}
@@ -609,6 +614,7 @@ export const MonacoEditorClient = memo(
                     wrapperProps={{ "data-sentry-block": "" }}
                     height="100%"
                     defaultLanguage="typescript"
+                    path={`${modelPath}-fullscreen.ts`}
                     value={value}
                     onChange={handleEditorChange}
                     theme={getMonacoTheme(resolvedTheme)}

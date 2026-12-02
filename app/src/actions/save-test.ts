@@ -12,6 +12,7 @@ import {
   testRequirements,
 } from "@/db/schema";
 import { db } from "@/utils/db";
+import { duplicateNameError } from "@/lib/name-conflict";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import crypto from "crypto";
@@ -85,7 +86,7 @@ export async function saveTest(
 
     const existingTests = validatedData.id
       ? await db
-          .select({ script: tests.script, type: tests.type })
+          .select({ script: tests.script, type: tests.type, title: tests.title })
           .from(tests)
           .where(
             and(
@@ -104,6 +105,13 @@ export async function saveTest(
         error: "Test not found or access denied",
       };
     }
+    const nameError = await duplicateNameError(
+      "test",
+      project.id,
+      validatedData.title,
+      existingTest && validatedData.id ? { id: validatedData.id, name: existingTest.title } : undefined,
+    );
+    if (nameError) return { id: "", success: false, error: nameError };
     const resolvedType =
       validatedData.type !== undefined
         ? normalizeTestType(validatedData.type)

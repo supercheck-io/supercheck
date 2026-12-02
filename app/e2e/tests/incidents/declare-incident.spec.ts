@@ -13,7 +13,7 @@ test.describe('Declare an incident @incidents', () => {
     expect(projects.status()).toBe(200);
     const originalProjectId = ((await projects.json()) as { currentProject: { id: string } }).currentProject.id;
     // A fresh project has no Default policy channels, so declaring sends nothing outside the test.
-    const created = await page.request.post('/api/projects', { data: { name: `E2E declare ${Date.now()}`.slice(0, 40) } });
+    const created = await page.request.post('/api/projects', { data: { name: `E2E dc ${Date.now()}` } });
     expect(created.status(), await created.text()).toBe(201);
     const projectId = ((await created.json()) as { data: { id: string } }).data.id;
     try {

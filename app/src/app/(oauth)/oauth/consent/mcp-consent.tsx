@@ -15,6 +15,7 @@ export interface McpConsentProject {
 }
 
 interface Props {
+  activeProjectId?: string | null;
   oauthQuery: string;
   userEmail: string;
   projects: McpConsentProject[];
@@ -48,10 +49,13 @@ const ERROR_COPY: Record<string, string> = {
   consent_scopes_not_restored: "The connection was saved with fewer permissions than before. Disconnect it in Connected apps, then connect again and approve every permission.",
 };
 
-export function McpConsent({ oauthQuery, userEmail, projects, canWriteIncidents = false, canRunSre = false, keepsEarlierAccessProjectIds = [], client, navigate = (url) => window.location.assign(url) }: Props) {
+export function McpConsent({ oauthQuery, userEmail, projects, activeProjectId = null, canWriteIncidents = false, canRunSre = false, keepsEarlierAccessProjectIds = [], client, navigate = (url) => window.location.assign(url) }: Props) {
   const { isCloudHosted, isFetched, error: configError } = useAppConfig();
   const legal = isFetched && !configError && isCloudHosted ? <AuthLegal /> : undefined;
-  const [projectId, setProjectId] = useState((projects.find((p) => p.isDefault) ?? projects[0]).id);
+  const [projectId, setProjectId] = useState(
+    // The project the user is working in, so approving without looking grants the expected one.
+    (projects.find((p) => p.id === activeProjectId) ?? projects.find((p) => p.isDefault) ?? projects[0]).id,
+  );
   const [initialProjectId] = useState(projectId);
   const orderedProjects = [...projects].sort((a, b) => Number(b.id === initialProjectId) - Number(a.id === initialProjectId));
   const [phase, setPhase] = useState<Phase>("idle");
