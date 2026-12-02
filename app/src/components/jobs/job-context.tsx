@@ -14,6 +14,7 @@ import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { jobStatuses } from "./data";
 import { RUNS_QUERY_KEY } from "@/hooks/use-runs";
+import { invalidateJobCaches, JOB_QUERY_KEY } from "@/hooks/use-jobs";
 import { getExecutionsData } from "@/hooks/use-executions";
 import { useProjectContext } from "@/hooks/use-project-context";
 import {
@@ -254,6 +255,11 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
         ["completed", "passed", "failed", "error", "blocked"].includes(status)
       ) {
         setJobStatus(jobId, payload.status);
+        // Every finished job run (scheduled, other tab or this one) changes the list's Last Run and the job page.
+        if (payload.hasJobId === true || mapped) {
+          invalidateJobCaches(queryClient);
+          queryClient.invalidateQueries({ queryKey: [...JOB_QUERY_KEY, jobId], refetchType: "all" });
+        }
         if (activeRunsRef.current[jobId]?.runId === runId) {
           const jobName = activeRunsRef.current[jobId]?.jobName || jobId;
 	          const passed = status === "completed" || status === "passed";
