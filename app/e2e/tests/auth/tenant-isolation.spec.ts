@@ -36,7 +36,7 @@ test.describe("Tenant and project isolation @auth @rbac @security", () => {
     let testId: string | undefined;
 
     try {
-      const projectName = `E2E isolated project ${Date.now()}`;
+      const projectName = `E2E ti ${Date.now()}`;
       const createProject = await owner.post("/api/projects", {
         data: { name: projectName },
       });

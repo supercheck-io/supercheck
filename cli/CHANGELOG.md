@@ -13,12 +13,15 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Changed
 
+- **`test create --json` prints the test itself, and `test update --json` returns its script as plain text.** It is the created object with `script` as plain text, like other create commands, instead of a `success`/`test` envelope; scripts that read `.test.id` should read `.id`. Table output is unchanged.
 - **Breaking for scripts:** `monitor create --type heartbeat` and `deploy` no longer put a new heartbeat's ping URL in `--json` or `--quiet` output, which often lands in CI logs, so `heartbeat.pingUrl` and `results[].pingUrl` are gone (a deploy result has `pingUrlHidden: true` instead). They say on stderr how to show it: `supercheck monitor heartbeat-url <id>`. Table output still prints it once.
 - **`run cancel` exits 4 when the run may still be executing.** If the server could not send the stop signal (it answers `signalSent: false`), the command prints the response and exits with code 4 so scripts retry.
 - A `402` from the server (for example `incident create` or `maintenance create` on an organization with no plan or trial) now shows the server's own message instead of the generic request failure.
 
 ### Fixed
 
+- `pull` no longer writes a config that every later `pull` and `deploy` rejects when the project has a tag named before the 3-character rule (for example `ai`). Existing tags keep their names; new tags still need 3 to 20 characters.
+- `pull` now warns, naming the test, when it skips a test that has no script, instead of only counting it as skipped.
 - `diff --delete` and `deploy --delete` no longer plan to delete a remote test that has no script. `pull` skips such a test (it counts it as skipped, but does not list it under `skippedResources`), so it is never in the config; `--delete` now keeps it with a warning.
 - **`pull` never writes a resource this CLI cannot read back.** A monitor (or job, notification provider, requirement or status page) whose type, alert severity, status or priority this CLI version does not know is skipped with a warning naming it, and `pull --json` lists it under `skippedResources` with the rejected `field` and `value`, so `diff` and `deploy` still load the written config. The skipped resource is left untouched remotely, and `diff --delete` and `deploy --delete` keep it too instead of planning to delete it.
 - `link` and `discover` look for `supercheck.config.ts`, then `.js`, then `.mjs`, the same order as the config loader. Before, `link` checked `.mjs` before `.js`, so a project with both files could be linked to a file the CLI then ignored.

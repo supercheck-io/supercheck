@@ -298,11 +298,18 @@ testCommand
       'Creating test',
       () => client.post<Record<string, unknown>>('/api/tests', body),
     )
-    const createdId =
-      (data as { test?: { id?: string } }).test?.id ??
-      (data as { id?: string }).id
+    const created = (data as { test?: Record<string, unknown> }).test ?? data
+    const createdId = (created as { id?: string }).id
     logger.success(`Test "${options.title}" created${createdId ? ` (${createdId})` : ''}`)
-    outputDetail(data)
+    // Machine output prints the test itself, the same shape as monitor/job create, so `.test.id` is not needed.
+    if (getOutputFormat() !== 'json') {
+      outputDetail(data)
+      return
+    }
+    if (typeof created.script === 'string') {
+      created.script = decodeStoredTestScript(created.script) ?? created.script
+    }
+    outputDetail(created)
   })
 
 testCommand
@@ -386,6 +393,10 @@ testCommand
       () => client.patch<Record<string, unknown>>(`/api/tests/${encodeURIComponent(id)}`, body),
     )
     logger.success(`Test ${id} updated`)
+    // Same as create: machine output carries the script as plain text.
+    if (getOutputFormat() === 'json' && typeof data.script === 'string') {
+      data.script = decodeStoredTestScript(data.script) ?? data.script
+    }
     outputDetail(data)
   })
 

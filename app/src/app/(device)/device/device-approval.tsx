@@ -20,6 +20,7 @@ export interface DeviceProjectOption {
 }
 
 interface Props {
+  activeProjectId?: string | null;
   userCode: string;
   userEmail: string;
   projects: DeviceProjectOption[];
@@ -50,9 +51,9 @@ function normalizeConfirmation(value: string): string {
   return fromUrl ? fromUrl[1] : value;
 }
 
-export function DeviceApproval({ userCode, userEmail, projects, client }: Props) {
+export function DeviceApproval({ userCode, userEmail, projects, activeProjectId = null, client }: Props) {
   const [projectId, setProjectId] = useState(
-    (projects.find((p) => p.isDefault) ?? projects[0]).id,
+    (projects.find((p) => p.id === activeProjectId) ?? projects.find((p) => p.isDefault) ?? projects[0]).id,
   );
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
