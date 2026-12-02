@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { projectNameSchema } from "@/lib/validations/project";
 import { hasPermissionForUser, getUserRole, forbiddenOrNotFound } from "@/lib/rbac/middleware";
 import { requireUserAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { getSelectableProjects, getUserProjects } from "@/lib/session";
@@ -142,6 +143,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Same rule as the create dialog, so API callers cannot store names the UI refuses.
+    const parsedName = projectNameSchema.safeParse(name);
+    if (!parsedName.success) {
+      return NextResponse.json({ error: parsedName.error.issues[0].message }, { status: 400 });
+    }
+    const projectName = parsedName.data;
+
     let targetOrgId = organizationId;
     if (!targetOrgId) {
       if (!authOrgId) {
@@ -186,7 +194,7 @@ export async function POST(request: NextRequest) {
           .insert(projects)
           .values({
             organizationId: targetOrgId,
-            name,
+            name: projectName,
             slug: slug || null,
             description: description || null,
             isDefault: false,

@@ -14,13 +14,13 @@ import { Metric, PANEL_CARD, PANEL_CONTENT, PANEL_HEADER, SectionTitle } from "@
 import { WatchSreIncidentButton } from "@/components/sre/incidents/watch-sre-incident-button";
 import { IncidentFormDialog } from "@/components/status-pages/incident-form-dialog";
 import { useProjectContext } from "@/hooks/use-project-context";
+import { formatTimestamp } from "@/lib/date-utils";
 import { getSreIncidentDetailQueryKey, getSreIncidentTimelineQueryKey } from "@/lib/sre/query-keys";
 
 const ALERTS_COLLAPSED = 3;
 
 function formatDate(value: Date | string | null) {
-  if (!value) return "—";
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
+  return formatTimestamp(value, { fallback: "—" });
 }
 
 export function formatDuration(from: Date | string | null, to: Date | string | null) {

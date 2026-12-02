@@ -103,7 +103,7 @@ test.describe("Organization project administration @admin @projects @critical", 
   }) => {
     const createResponse = await viewerPage.request.post("/api/projects", {
       data: {
-        name: `Forbidden ${Date.now()}`,
+        name: `Forbidden ${Date.now() % 1e9}`,
         description: "must not persist",
       },
     });

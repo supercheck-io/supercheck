@@ -1,5 +1,7 @@
 /** @jest-environment node */
 // Permission denials ask whether the organization is pending deletion; these specs run without a database.
+const mockDuplicateNameError = jest.fn();
+jest.mock("@/lib/name-conflict", () => ({ duplicateNameError: (...a: unknown[]) => mockDuplicateNameError(...a) }));
 jest.mock("@/lib/deletion/org-state", () => {
   const overrides: Record<string, unknown> = {
     isOrgPendingDeletion: async () => false,
@@ -242,6 +244,15 @@ it("ignores ownership columns supplied to the save action", async () => {
   expect(set).not.toHaveProperty("organizationId");
 });
 
+it("refuses a name another test in the project already uses", async () => {
+  const message = 'A test named "Renamed" already exists in this project. Choose a different name.';
+  mockDuplicateNameError.mockResolvedValueOnce(message);
+  const result = await saveTest({ id: "00000000-0000-4000-8000-000000000001", title: "Renamed" } as Parameters<typeof saveTest>[0]);
+  expect(result).toEqual({ id: "", success: false, error: message });
+  expect(mockDuplicateNameError).toHaveBeenCalledWith("test", expect.any(String), "Renamed", expect.objectContaining({ id: "00000000-0000-4000-8000-000000000001" }));
+  expect(mockSet).not.toHaveBeenCalled();
+});
+
 describe("PUT /api/tests/[id] request hardening", () => {
   const id = "00000000-0000-4000-8000-000000000001";
   const put = (body: string, headers: Record<string, string> = { origin: "http://localhost" }) =>
@@ -271,6 +282,20 @@ describe("PUT /api/tests/[id] request hardening", () => {
 
   it("counts a supplementary-plane title character once, like the database column", async () => {
     expect((await put(JSON.stringify({ title: "😀".repeat(255) }))).status).toBe(200);
+  });
+
+  it("answers 409 with the reason when the new title is taken", async () => {
+    mockDuplicateNameError.mockResolvedValueOnce("A test named \"Hi\" already exists in this project. Choose a different name.");
+    const res = await put(JSON.stringify({ title: "Hi" }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatch(/already exists/);
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it("skips the name check when the title is not sent, so a legacy duplicate stays editable", async () => {
+    mockDuplicateNameError.mockClear();
+    expect((await put(JSON.stringify({ description: "only this" }))).status).toBe(200);
+    expect(mockDuplicateNameError).not.toHaveBeenCalled();
   });
 
   it("trims the title and accepts a null description", async () => {

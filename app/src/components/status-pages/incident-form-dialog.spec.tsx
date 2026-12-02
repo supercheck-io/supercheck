@@ -71,3 +71,12 @@ it("shows a failed component load with a retry, not as a page without components
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(mockRefetch).toHaveBeenCalled();
 });
+
+it("says why an empty title cannot be posted", async () => {
+  render(<IncidentFormDialog open onOpenChange={jest.fn()} onSuccess={jest.fn()} statusPageId="sp-1" components={[{ id: "c-1", name: "API" }]} />);
+  fireEvent.change(screen.getByLabelText("Initial Message *"), { target: { value: "Investigating" } });
+  fireEvent.click(screen.getByLabelText("API"));
+  fireEvent.click(screen.getByRole("button", { name: "Post status update" }));
+  expect(await screen.findByText("Title is required")).toBeInTheDocument();
+  expect(createIncident).not.toHaveBeenCalled();
+});
