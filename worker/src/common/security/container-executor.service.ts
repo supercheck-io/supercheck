@@ -2493,18 +2493,21 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    // The pod runs `tar cf`, which never compresses; tar 8 would gunzip silently (up to 1000x).
+    if (archive[0] === 0x1f && archive[1] === 0x8b) {
+      throw new Error('Compressed artifact archives are not accepted');
+    }
     await fs.mkdir(destPath, { recursive: true });
+    // Load-bearing: tar.x writes entries as it reads, so a bad entry late in the archive would
+    // leave earlier ones on disk. This full pass rejects the archive before anything is written.
     await this.validateTarArchive(archive);
-    const extractor = tar.x({
+    await tar.x({
+      input: archive,
       cwd: destPath,
       preservePaths: false,
       strict: true,
-      filter: (entryPath, entry) => {
-        this.validateTarEntry(entryPath, entry);
-        return true;
-      },
+      onEntry: (entry) => this.validateTarEntry(entry.path, entry),
     });
-    await finished(Readable.from(archive).pipe(extractor));
   }
 
   private async capturePodTarStream(
@@ -2570,13 +2573,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async validateTarArchive(archive: Buffer): Promise<void> {
-    const parser = tar.t({
-      onReadEntry: (entry) => {
-        this.validateTarEntry(entry.path, entry);
-        entry.resume();
-      },
+    await tar.t({
+      input: archive,
+      strict: true,
+      onEntry: (entry) => this.validateTarEntry(entry.path, entry),
     });
-    await finished(Readable.from(archive).pipe(parser));
   }
 
   private validateTarEntry(entryPath: string, entry: unknown): void {
@@ -2588,19 +2589,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       throw new Error(`Unsafe path in artifact archive: ${entryPath}`);
     }
 
-    const disallowedTypes = new Set([
-      'SymbolicLink',
-      'Link',
-      'CharacterDevice',
-      'BlockDevice',
-      'FIFO',
-      'ContiguousFile',
-    ]);
+    // Allowlist, so a type a future tar version adds is refused by the pre-pass.
+    const allowedTypes = new Set(['File', 'OldFile', 'Directory']);
     const entryType =
       entry && typeof entry === 'object' && 'type' in entry
         ? (entry as { type?: string }).type
         : undefined;
-    if (entryType && disallowedTypes.has(entryType)) {
+    if (!entryType || !allowedTypes.has(entryType)) {
       throw new Error(`Unsupported artifact entry type: ${entryType}`);
     }
   }
