@@ -136,6 +136,34 @@ suite('DbService.syncJobStatusFromRuns (PostgreSQL)', () => {
     expect(await jobStatus()).toBe('running');
   });
 
+  it('settles a stuck job whose newest run was blocked to error, and leaves a job with no runs alone', async () => {
+    await setJob('running');
+    await service.settleJobsWithoutActiveRuns();
+    expect(await jobStatus()).toBe('running');
+    await run('blocked', '2026-01-01T00:01:00Z');
+    await service.settleJobsWithoutActiveRuns();
+    expect(await jobStatus()).toBe('error');
+  });
+
+  it('never moves lastRunAt backwards', async () => {
+    const id = await run('failed', '2026-01-01T00:01:00Z');
+    await testDb.db
+      .update(schema.runs)
+      .set({ completedAt: new Date('2026-01-01T00:05:00Z') })
+      .where(eq(schema.runs.id, id));
+    const later = new Date('2026-02-01T00:00:00Z');
+    await testDb.db
+      .update(schema.jobs)
+      .set({ lastRunAt: later })
+      .where(eq(schema.jobs.id, jobId));
+    await service.syncJobStatusFromRuns(jobId);
+    const [job] = await testDb.db
+      .select({ lastRunAt: schema.jobs.lastRunAt })
+      .from(schema.jobs)
+      .where(eq(schema.jobs.id, jobId));
+    expect(job.lastRunAt?.toISOString()).toBe(later.toISOString());
+  });
+
   it('hides a job being deleted from getJobById and reports it through isJobDeleting', async () => {
     expect(await service.isJobDeleting(jobId)).toBe(false);
     expect((await service.getJobById(jobId))?.id).toBe(jobId);

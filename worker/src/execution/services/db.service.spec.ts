@@ -186,4 +186,19 @@ describe('settleJobsWithoutActiveRuns', () => {
     expect(query.sql).toContain('NOT EXISTS');
     expect(query.params).toEqual(['running']);
   });
+
+  it('keeps settling the batch when one job fails', async () => {
+    const limit = jest.fn(async () => [{ id: 'job-a' }, { id: 'job-b' }]);
+    const database = {
+      select: () => ({ from: () => ({ where: () => ({ limit }) }) }),
+    };
+    const service = new DbService(database as never, {} as never);
+    jest.spyOn(service['logger'], 'error').mockImplementation(() => undefined);
+    const sync = jest
+      .spyOn(service, 'syncJobStatusFromRuns')
+      .mockRejectedValueOnce(new Error('db down'))
+      .mockResolvedValueOnce(undefined);
+    expect(await service.settleJobsWithoutActiveRuns()).toBe(1);
+    expect(sync.mock.calls).toEqual([['job-a'], ['job-b']]);
+  });
 });

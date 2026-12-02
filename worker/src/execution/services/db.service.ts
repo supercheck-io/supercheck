@@ -904,17 +904,15 @@ export class DbService implements OnModuleInit {
    */
   async syncJobStatusFromRuns(jobId: string): Promise<void> {
     await this.db.execute(sql`
-      UPDATE jobs SET last_run_at = GREATEST(jobs.last_run_at,
-        (SELECT completed_at FROM runs
-          WHERE job_id = ${jobId} AND status IN ('passed', 'failed', 'error', 'blocked')
-          ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 1)),
+      WITH latest AS (
+        SELECT status, completed_at FROM runs
+         WHERE job_id = ${jobId} AND status IN ('passed', 'failed', 'error', 'blocked')
+         ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 1)
+      UPDATE jobs SET last_run_at = GREATEST(jobs.last_run_at, (SELECT completed_at FROM latest)),
       status = CASE
         WHEN EXISTS (SELECT 1 FROM runs WHERE job_id = ${jobId} AND status IN ('queued', 'running')) THEN 'running'
         ELSE COALESCE(
-          (SELECT CASE WHEN status = 'blocked' THEN 'error' ELSE status END
-             FROM runs
-            WHERE job_id = ${jobId} AND status IN ('passed', 'failed', 'error', 'blocked')
-            ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 1),
+          (SELECT CASE WHEN status = 'blocked' THEN 'error' ELSE status END FROM latest),
           jobs.status)
       END
       WHERE id = ${jobId}`);
@@ -937,8 +935,17 @@ export class DbService implements OnModuleInit {
       )
       .limit(limit);
     // The sync re-checks for active runs in its own statement, so a run started meanwhile keeps the job running.
-    for (const { id } of stuck) await this.syncJobStatusFromRuns(id);
-    return stuck.length;
+    let settled = 0;
+    for (const { id } of stuck) {
+      try {
+        await this.syncJobStatusFromRuns(id);
+        settled++;
+      } catch (error) {
+        // One failing job must not hold back the rest of the batch.
+        this.logger.error(`Failed to settle job ${id}:`, error);
+      }
+    }
+    return settled;
   }
 
   // ===============================
