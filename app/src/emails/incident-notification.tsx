@@ -39,6 +39,7 @@ interface IncidentNotificationEmailProps {
 const getIncidentTone = (status: string, impact: string): PaletteTone => {
   if (status.toLowerCase() === "resolved") return "success";
   if (status.toLowerCase() === "scheduled") return "info";
+  if (status.toLowerCase() === "cancelled") return "neutral";
   switch (impact.toLowerCase()) {
     case "critical":
       return "failure";
@@ -62,6 +63,8 @@ const introFor = (status: string, t: TranslationKeys) => {
       return t.emailIncidentResolvedIntro;
     case "scheduled":
       return t.emailIncidentScheduledIntro;
+    case "cancelled":
+      return t.emailMaintenanceCancelledIntro;
     default:
       return t.emailIncidentReportedIntro;
   }
@@ -88,6 +91,7 @@ export const IncidentNotificationEmail = ({
   const tone = getIncidentTone(incidentStatus, incidentImpact);
   const statusLabel = getStatusLabel(incidentStatus, t);
   const impactLabel = getImpactLabel(incidentImpact, t);
+  const cancelled = incidentStatus.toLowerCase() === "cancelled";
   const supportContact = getStatusPageSupportContact(supportUrl);
   const supportCtaLabel = getStatusPageSupportCtaLabel(language);
 
@@ -133,10 +137,15 @@ export const IncidentNotificationEmail = ({
                         <Text style={infoLabel}>{t.status}</Text>
                         <Text style={infoValue}>{statusLabel}</Text>
                       </td>
-                      <td style={{ width: "50%", verticalAlign: "top" }}>
-                        <Text style={infoLabel}>{t.impact}</Text>
-                        <Text style={infoValue}>{impactLabel}</Text>
-                      </td>
+                      {/* A cancelled maintenance had no impact to report. */}
+                      {cancelled ? (
+                        <td style={{ width: "50%" }} />
+                      ) : (
+                        <td style={{ width: "50%", verticalAlign: "top" }}>
+                          <Text style={infoLabel}>{t.impact}</Text>
+                          <Text style={infoValue}>{impactLabel}</Text>
+                        </td>
+                      )}
                     </tr>
                     {scheduledWindow && (
                       <tr>

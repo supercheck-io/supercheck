@@ -69,6 +69,22 @@ export const formatEmailTime = (date: Date): string =>
 
 const RTL_LANGUAGES = new Set(["ar", "he", "fa", "ur"]);
 
+/** react-email pads a preview shorter than 150 characters and cuts a longer one with no padding. */
+const PREVIEW_MAX = 140;
+
+/**
+ * Inbox preview text kept under react-email's 150-character limit, so its whitespace padding is always
+ * rendered and the body (the header title) never runs on after the preview. Cut at a word when there is one.
+ */
+export function clipPreview(text: string): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (normalized.length <= PREVIEW_MAX) return normalized;
+  const head = normalized.slice(0, PREVIEW_MAX - 1);
+  const boundary = normalized[head.length] === " " ? head.length : head.lastIndexOf(" ");
+  // A word cut only when it keeps most of the text (a long URL after an early space would leave one word).
+  return `${(boundary > PREVIEW_MAX / 2 ? head.slice(0, boundary) : head).replace(/[\s:;,.!?-]+$/u, "")}…`;
+}
+
 export const BaseLayout = ({
   preview,
   title,
@@ -95,7 +111,7 @@ export const BaseLayout = ({
         <meta name="supported-color-schemes" content="light only" />
         <style>{`@media only screen and (max-width: 620px) { .sc-container { width: 100% !important; border-radius: 0 !important; } }`}</style>
       </Head>
-      <Preview>{preview}</Preview>
+      <Preview>{clipPreview(preview)}</Preview>
       <Body style={main}>
         <Container className="sc-container" style={container}>
           {/* Header */}

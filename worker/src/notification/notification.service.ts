@@ -284,6 +284,14 @@ const TYPE_LABELS = new Map<string, string>([
 export const formatAlertType = (type: string) =>
   TYPE_LABELS.get(type) ?? sentenceCase(type.replace(/_/g, ' '));
 
+/** 850 ms, 4.2 s, then 4m 19s from a minute up. */
+export function formatResponseTime(ms: number): string {
+  // Bounds sit where rounding would print "1000 ms" or "60.0 s".
+  if (ms < 999.5) return `${Math.max(0, Math.round(ms))} ms`;
+  if (ms < 59_950) return `${(ms / 1000).toFixed(1)} s`;
+  return formatDuration(ms / 1000);
+}
+
 /** The monitor or run page for the email's main button (the other channels show it as a field). */
 export function emailResourceLink(
   payload: NotificationPayload,
@@ -710,14 +718,16 @@ export class NotificationService implements OnApplicationShutdown {
       short: true,
     });
 
-    // Response Time
-    if (payload.metadata?.responseTime !== undefined) {
-      const responseTimeSeconds = (
-        payload.metadata.responseTime / 1000
-      ).toFixed(2);
+    // Response Time. A failed check's time is time to failure, not a response time: the Error row explains it.
+    const responseTime = payload.metadata?.responseTime;
+    if (
+      typeof responseTime === 'number' &&
+      Number.isFinite(responseTime) &&
+      payload.metadata?.status?.toLowerCase() !== 'down'
+    ) {
       fields.push({
         title: 'Response Time',
-        value: `${responseTimeSeconds}s`,
+        value: formatResponseTime(responseTime),
         short: true,
       });
     }

@@ -91,7 +91,7 @@ export const MonitorAlertEmail = ({
       preview={alertEmailPreview(message, displayTitle)}
       appUrl={appUrl}
       reason="You received this alert because this address is set as a recipient on a Supercheck notification channel."
-      manage={manageUrl ? { href: manageUrl, label: "Manage notification channels" } : undefined}
+      manage={manageUrl ? { href: manageUrl, label: "Manage notifications" } : undefined}
       title={HEADER_TITLE[type] ?? "Alert"}
       footer={
         footer &&

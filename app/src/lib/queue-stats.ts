@@ -1,19 +1,9 @@
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { checkCapacityLimits } from "@/lib/middleware/plan-enforcement";
+import { selfHostedCapacity } from "@/lib/execution/execution-policy";
 import { db } from "@/utils/db";
 import { runs, projects } from "@/db/schema";
 import { eq, and, or, sql } from "drizzle-orm";
-
-// Default capacity limits - fallback when no env vars or plan limits available
-// These match the Plus plan defaults (5 running, 50 queued)
-// Self-hosted mode: uses RUNNING_CAPACITY/QUEUED_CAPACITY env vars
-// Cloud mode: uses plan limits from database (Plus=5/50, Pro=10/100)
-export const DEFAULT_RUNNING_CAPACITY = parseInt(
-  process.env.RUNNING_CAPACITY || "5"
-);
-export const DEFAULT_QUEUED_CAPACITY = parseInt(
-  process.env.QUEUED_CAPACITY || "50"
-);
 
 export interface QueueStats {
   running: number;
@@ -41,10 +31,7 @@ export async function getCapacityLimitsForOrg(
 ): Promise<CapacityLimits> {
   if (!organizationId) {
     // No org context - use defaults (self-hosted or unauthenticated)
-    return {
-      runningCapacity: DEFAULT_RUNNING_CAPACITY,
-      queuedCapacity: DEFAULT_QUEUED_CAPACITY,
-    };
+    return selfHostedCapacity();
   }
 
   try {
@@ -59,10 +46,7 @@ export async function getCapacityLimitsForOrg(
         `[queue-stats] Using default capacity for org ${organizationId.substring(0, 8)}...`
       );
     }
-    return {
-      runningCapacity: DEFAULT_RUNNING_CAPACITY,
-      queuedCapacity: DEFAULT_QUEUED_CAPACITY,
-    };
+    return selfHostedCapacity();
   }
 }
 
@@ -163,46 +147,6 @@ export async function fetchQueueStats(
     );
     throw error;
   }
-}
-
-/**
- * Generate mock queue statistics for development or when Redis is unavailable
- */
-export function generateMockQueueStats(): QueueStats {
-  // Generate semi-realistic mock data
-  const timestamp = Date.now();
-
-  // Make running jobs fluctuate over time but with realistic distribution
-  const timeOfDay = Math.floor((timestamp % 86400000) / 3600000); // 0-23 based on hour of day
-
-  // More threads during business hours (8-18), fewer at night
-  let loadFactor = 0.3;
-  if (timeOfDay >= 8 && timeOfDay <= 18) {
-    loadFactor = 0.6 + Math.sin(((timeOfDay - 8) / 10) * Math.PI) * 0.3; // Peak at ~1pm
-  }
-
-  // Calculate running threads based on load factor
-  const runningBase = Math.floor(DEFAULT_RUNNING_CAPACITY * loadFactor);
-  const runningNoise = Math.floor(Math.random() * 10) - 5; // -5 to +5 noise
-  const running = Math.min(
-    DEFAULT_RUNNING_CAPACITY,
-    Math.max(1, runningBase + runningNoise)
-  ); // Ensure at least 1
-
-  // Only show queued if we're at capacity
-  let queued = 0;
-  if (running >= DEFAULT_RUNNING_CAPACITY * 0.95) {
-    // Near capacity, some queuing
-    const queuedBase = Math.floor(Math.random() * 20); // 0-20 range for queued
-    queued = queuedBase;
-  }
-
-  return {
-    running,
-    runningCapacity: DEFAULT_RUNNING_CAPACITY,
-    queued,
-    queuedCapacity: DEFAULT_QUEUED_CAPACITY,
-  };
 }
 
 /**

@@ -118,3 +118,14 @@ it("resets the job to pending when its last run is deleted", async () => {
   await syncJobStatusFromRuns(mockDatabase, jobId);
   expect(await jobStatus()).toBe("pending");
 });
+
+it("keeps the last real result when a newer run is blocked, and a job left running with only blocked runs goes to pending", async () => {
+  await addRun("failed", "2026-01-01T00:01:00Z");
+  await addRun("blocked", "2026-01-01T00:02:00Z");
+  await syncJobStatusFromRuns(mockDatabase, jobId);
+  expect(await jobStatus()).toBe("failed");
+  await client`DELETE FROM runs WHERE job_id = ${jobId} AND status = 'failed'`;
+  await client`UPDATE jobs SET status = 'running' WHERE id = ${jobId}`;
+  await syncJobStatusFromRuns(mockDatabase, jobId);
+  expect(await jobStatus()).toBe("pending");
+});

@@ -224,6 +224,14 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
           ),
         );
 
+      if (taskData.jobId) {
+        try {
+          await this.dbService.syncJobStatusFromRuns(taskData.jobId);
+        } catch {
+          // The stalled-run sweep settles the job if this write was lost.
+        }
+      }
+
       return {
         success: false,
         timedOut: false,
@@ -262,11 +270,7 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
         } catch {
           // Unknown sibling state: leave the job status for the next run.
         }
-        await this.dbService.db
-          .update(schema.jobs)
-          .set({ lastRunAt: new Date() })
-          .where(eq(schema.jobs.id, taskData.jobId))
-          .catch(() => {});
+        // A blocked run never ran, so lastRunAt stays at the last run that did.
       }
 
       // Send notification (non-blocking)
