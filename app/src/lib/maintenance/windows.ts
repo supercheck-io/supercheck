@@ -319,7 +319,9 @@ async function loadForWrite(actor: StatusPageIncidentActor, id: string, permissi
   const [onStatusPage] = await db.select({ id: statusPageIncidents.id }).from(statusPageIncidents)
     .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`)).limit(1);
   if (onStatusPage) {
-    if (permission === "delete") return { error: { ok: false as const, code: "conflict" as const, error: "This window is on a status page. Cancel it first." } };
+    // A window that is over can be deleted: the delete closes its leftover post (SC-461). A scheduled one is cancelled first.
+    const over = ["completed", "cancelled"].includes(windowState(row));
+    if (permission === "delete" && !over) return { error: { ok: false as const, code: "conflict" as const, error: "This window is on a status page. Cancel it first." } };
     if (source === "mcp") return { error: { ok: false as const, code: "conflict" as const, error: "This window is on a status page. Change it in Supercheck, not through MCP." } };
     if (!can(actor, "status_page", "update")) return { error: { ok: false as const, code: "forbidden" as const, error: "Insufficient permissions to change the status page post" } };
   }
@@ -547,21 +549,7 @@ export async function cancelMaintenanceWindow(actor: StatusPageIncidentActor, id
   const [updated] = await db.transaction(async (tx) => {
     const [claimed] = await tx.update(maintenanceWindows).set({ updatedAt: nextVersion }).where(unchanged(row)).returning({ id: maintenanceWindows.id });
     if (!claimed) return [];
-    const linked = await tx.select({ id: statusPageIncidents.id, deliver: statusPageIncidents.deliverNotifications })
-      .from(statusPageIncidents)
-      .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`));
-    for (const incident of linked) {
-      await tx.update(statusPageIncidents).set({ status: "resolved", resolvedAt: now, updatedAt: now }).where(eq(statusPageIncidents.id, incident.id));
-      const [update] = await tx.insert(incidentUpdates).values({
-        incidentId: incident.id,
-        createdByUserId: actor.userId,
-        body: "This maintenance was cancelled.",
-        status: "resolved",
-        deliverNotifications: incident.deliver === true,
-        displayAt: now,
-      }).returning();
-      if (incident.deliver === true) await tx.insert(statusPageNotificationEvents).values({ incidentId: incident.id, updateId: update!.id });
-    }
+    await resolveLinkedPosts(tx, row.id, actor.userId, now, "This maintenance was cancelled.");
     return tx.update(maintenanceWindows).set({
       cancelledAt: now,
       // An active occurrence of a series stops now, so nothing stays muted.
@@ -574,11 +562,33 @@ export async function cancelMaintenanceWindow(actor: StatusPageIncidentActor, id
   return { ok: true, window: (await toViews([updated!]))[0]! };
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Resolves a window's open status-page posts with a final update, notifying subscribers where the post does. */
+async function resolveLinkedPosts(tx: Tx, windowId: string, userId: string, now: Date, body: string) {
+  const linked = await tx.select({ id: statusPageIncidents.id, deliver: statusPageIncidents.deliverNotifications })
+    .from(statusPageIncidents)
+    .where(and(eq(statusPageIncidents.maintenanceWindowId, windowId), sql`${statusPageIncidents.status} <> 'resolved'`));
+  for (const incident of linked) {
+    await tx.update(statusPageIncidents).set({ status: "resolved", resolvedAt: now, updatedAt: now }).where(eq(statusPageIncidents.id, incident.id));
+    const [update] = await tx.insert(incidentUpdates).values({
+      incidentId: incident.id,
+      createdByUserId: userId,
+      body,
+      status: "resolved",
+      deliverNotifications: incident.deliver === true,
+      displayAt: now,
+    }).returning();
+    if (incident.deliver === true) await tx.insert(statusPageNotificationEvents).values({ incidentId: incident.id, updateId: update!.id });
+  }
+}
+
 export async function deleteMaintenanceWindow(actor: StatusPageIncidentActor, id: string, source: WindowSource = "api"): Promise<WindowResult<object>> {
   const loaded = await loadForWrite(actor, id, "delete", source);
   if ("error" in loaded) return loaded.error!;
   const { row } = loaded;
-  if (windowState(row) === "active") return { ok: false, code: "conflict", error: "End the window before deleting it" };
+  const state = windowState(row);
+  if (state === "active") return { ok: false, code: "conflict", error: "End the window before deleting it" };
   // Under the row lock that linking a status-page post also takes: a post linked meanwhile blocks the delete.
   const outcome = await db.transaction(async (tx) => {
     // Same row as read (any state: past and cancelled windows can be deleted), nothing written since.
@@ -589,7 +599,10 @@ export async function deleteMaintenanceWindow(actor: StatusPageIncidentActor, id
     if (!locked) return "changed" as const;
     const [posted] = await tx.select({ id: statusPageIncidents.id }).from(statusPageIncidents)
       .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`)).limit(1);
-    if (posted) return "on_status_page" as const;
+    if (posted) {
+      if (state === "scheduled") return "on_status_page" as const;
+      await resolveLinkedPosts(tx, row.id, actor.userId, new Date(), state === "cancelled" ? "This maintenance was cancelled." : "This maintenance is complete.");
+    }
     await tx.delete(maintenanceWindows).where(eq(maintenanceWindows.id, row.id));
     return "deleted" as const;
   });
