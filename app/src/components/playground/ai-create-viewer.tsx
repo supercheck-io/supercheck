@@ -32,56 +32,24 @@ export function AICreateViewer({
   isStreaming = false,
   streamingContent = "",
 }: AICreateViewerProps) {
-  const [currentGeneratedScript, setCurrentGeneratedScript] =
-    useState(generatedScript);
+  // The text has one writer: the `value` prop below, which the library applies with executeEdits.
+  // Writing the model directly raced the library's own edit and left Monaco laying out stale line
+  // numbers ("Illegal value for lineNumber"). Edits are kept against the generation they belong to.
+  const [edit, setEdit] = useState<{ base: string; value: string } | null>(
+    null
+  );
+  const currentGeneratedScript = isStreaming
+    ? streamingContent
+    : edit?.base === generatedScript
+      ? edit.value
+      : generatedScript;
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const monaco = useMonaco();
-  const isMountedRef = useRef(true);
   const { resolvedTheme } = useTheme();
   const editorTheme = getMonacoTheme(resolvedTheme);
 
-  // Update editor during streaming - avoid setState to prevent re-renders
-  useEffect(() => {
-    if (!isStreaming || !streamingContent) return;
-
-    try {
-      const model = editorRef.current?.getModel();
-      if (model && !model.isDisposed?.()) {
-        model.setValue(streamingContent);
-      }
-    } catch {
-      // Silently ignore model errors during streaming
-    }
-
-    // Return cleanup function to suppress promise rejection warnings
-    return () => {
-      // Cleanup
-    };
-  }, [streamingContent, isStreaming]);
-
-  // Update editor when streaming ends
-  useEffect(() => {
-    if (isStreaming) return;
-
-    if (generatedScript) {
-      try {
-        const model = editorRef.current?.getModel();
-        if (model && !model.isDisposed?.()) {
-          model.setValue(generatedScript);
-        } else {
-          // Defer state update to avoid synchronous setState in effect
-          setTimeout(() => setCurrentGeneratedScript(generatedScript), 0);
-        }
-      } catch {
-        // Defer state update to avoid synchronous setState in effect
-        setTimeout(() => setCurrentGeneratedScript(generatedScript), 0);
-      }
-    }
-  }, [generatedScript, isStreaming]);
-
   useEffect(() => {
     return () => {
-      isMountedRef.current = false;
       // Let Monaco handle its own cleanup
       try {
         if (
@@ -212,7 +180,7 @@ export function AICreateViewer({
             value={currentGeneratedScript}
             onChange={(value) => {
               if (value !== undefined && !isStreaming) {
-                setCurrentGeneratedScript(value);
+                setEdit({ base: generatedScript, value });
               }
             }}
             onMount={(instance) => {
