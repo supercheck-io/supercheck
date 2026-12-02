@@ -83,11 +83,13 @@ export function DeclareIncidentDialog({
       ? "Choose a status page, or turn off Post to a status page."
       : pageDetail.isLoading
         ? null
-        : !pageDetail.error && pageDetail.components.length === 0
-          ? "This status page has no components. Add one, or turn off Post to a status page."
-          : componentIds.length === 0
-            ? "Choose at least one affected component."
-            : null;
+        : pageDetail.error
+          ? "Components could not be loaded. Try again, or turn off Post to a status page."
+          : pageDetail.components.length === 0
+            ? "This status page has no components. Add one, or turn off Post to a status page."
+            : componentIds.length === 0
+              ? "Choose at least one affected component."
+              : null;
   // The server caps services and monitors together at 50 (lib/sre/incident-resources.ts); the service counts as one.
   const monitorLimit = 50 - (serviceId === NONE ? 0 : 1);
   const monitorName = (id: string) => monitorItems.find((item) => item.id === id)?.name ?? "Monitor";

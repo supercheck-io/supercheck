@@ -27,12 +27,14 @@ jest.mock("@/hooks/use-project-context", () => ({
 jest.mock("@/hooks/use-all-monitors", () => ({ useAllMonitors: () => ({ data: [{ id: "m-1", name: "Checkout monitor" }], isLoading: false, error: null }) }));
 jest.mock("@/hooks/use-sre", () => ({ useSreIncidentAssignees: () => ({ data: { assignees: [{ id: "u-2", name: "Priya", image: null }] } }) }));
 let mockComponents: Array<{ id: string; name: string }> = [{ id: "c-1", name: "API" }];
+let mockDetailError: Error | null = null;
 beforeEach(() => {
   mockComponents = [{ id: "c-1", name: "API" }];
+  mockDetailError = null;
 });
 jest.mock("@/hooks/use-status-pages", () => ({
   useStatusPages: () => ({ statusPages: [{ id: "sp-1", name: "Public" }], loading: false }),
-  useStatusPageDetail: () => ({ components: mockComponents, isLoading: false, error: null }),
+  useStatusPageDetail: () => ({ components: mockComponents, isLoading: false, error: mockDetailError }),
 }));
 const mockToast = { success: jest.fn(), error: jest.fn(), warning: jest.fn() };
 jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => mockToast.success(...a), error: (...a: unknown[]) => mockToast.error(...a), warning: (...a: unknown[]) => mockToast.warning(...a) } }));
@@ -71,6 +73,19 @@ describe("DeclareIncidentDialog", () => {
     expect(declare).toBeEnabled();
     expect(declare).not.toHaveAccessibleDescription();
     expect(createManualSreIncident).not.toHaveBeenCalled();
+  });
+
+  it("says the components failed to load instead of asking for a selection", async () => {
+    mockComponents = [];
+    mockDetailError = new Error("boom");
+    render(<DeclareIncidentDialog open onOpenChange={jest.fn()} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Down" } });
+    fireEvent.click(screen.getByRole("switch", { name: /post to a status page/i }));
+    fireEvent.click(screen.getByRole("combobox", { name: /status page/i }));
+    fireEvent.click(await screen.findByRole("option", { name: "Public" }));
+    const declare = screen.getByRole("button", { name: "Declare incident" });
+    expect(declare).toBeDisabled();
+    expect(declare).toHaveAccessibleDescription("Components could not be loaded. Try again, or turn off Post to a status page.");
   });
 
   it("says why it cannot declare when the chosen status page has no components", async () => {

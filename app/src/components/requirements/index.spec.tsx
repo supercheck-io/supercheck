@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import Requirements from "./index";
 
 const useRequirementsMock = jest.fn();
@@ -9,7 +9,11 @@ jest.mock("@/hooks/use-requirements", () => ({
 }));
 jest.mock("@/hooks/use-tags", () => ({ useTags: () => ({ tags: [] }) }));
 jest.mock("@/hooks/use-rbac-permissions", () => ({
-  useRequirementPermissions: () => ({ canEdit: true, canDelete: true, canCreate: true }),
+  useRequirementPermissions: () => ({
+    canCreateRequirement: true,
+    canEditRequirement: true,
+    canDeleteRequirement: true,
+  }),
 }));
 jest.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: [], isPending: false, isFetching: false }),
@@ -37,6 +41,50 @@ it("shows an error with Retry instead of an empty table when the load fails", ()
   expect(screen.queryByTestId("table")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(refetch).toHaveBeenCalled();
+});
+
+it("gives the delete confirm action a legible destructive variant, not red text on red", async () => {
+  search = "id=req-1";
+  useRequirementsMock.mockReturnValue({
+    ...base,
+    requirements: [
+      {
+        id: "req-1",
+        title: "Checkout",
+        description: null,
+        priority: "high",
+        tags: [],
+        externalId: null,
+        externalUrl: null,
+        externalProvider: null,
+        createdAt: new Date(2026, 10, 24).toISOString(),
+        updatedAt: null,
+        coverageStatus: "covered",
+        linkedTestCount: 0,
+        passedTestCount: 0,
+        failedTestCount: 0,
+      },
+    ],
+  });
+  render(<Requirements />);
+
+  // Sheet header Delete opens the first confirmation, whose Delete opens the real one.
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  fireEvent.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: "Delete",
+    }),
+  );
+
+  const confirmDialog = (
+    await screen.findByText(/unlink all associated tests/)
+  ).closest('[role="alertdialog"]') as HTMLElement;
+  const confirm = within(confirmDialog).getByRole("button", { name: "Delete" });
+  expect(confirm.className).not.toContain("text-destructive-foreground");
+  expect(confirm.className).toContain("bg-destructive");
+  expect(confirm.className).toContain("text-white");
+
+  search = "";
 });
 
 describe("date and time", () => {

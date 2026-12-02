@@ -94,7 +94,7 @@ function DescriptionWithPopover({
 }
 
 // Create a proper React component for the run button
-function RunButton({ job }: { job: Job }) {
+export function RunButton({ job }: { job: Job }) {
   const { isJobRunning, setJobRunning, startJobRun, activeRuns } =
     useJobContext();
   const { currentProject } = useProjectContext();
