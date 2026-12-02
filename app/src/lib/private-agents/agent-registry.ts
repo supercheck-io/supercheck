@@ -54,6 +54,17 @@ export function getPrivateAgentHealth(
   };
 }
 
+/** Nothing writes "disconnected", so a silent agent must be reported as disconnected rather than from its stored status. */
+export function effectivePrivateAgentStatus(
+  agent: Pick<PrivateAgentRecord, "status" | "lastHeartbeatAt">,
+  options: { now?: Date; staleAfterMs?: number } = {}
+): PrivateAgentStatus {
+  const { status } = agent;
+  return (status === "connected" || status === "unhealthy") && getPrivateAgentHealth(agent, options).stale
+    ? "disconnected"
+    : status;
+}
+
 export function agentSupportsJobClass(agent: PrivateAgentCapabilities, jobClass: PrivateAgentJobClass): boolean {
   switch (jobClass) {
     case "sre_connector_query":

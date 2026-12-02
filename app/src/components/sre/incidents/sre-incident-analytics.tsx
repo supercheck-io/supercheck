@@ -39,6 +39,18 @@ const DAY_AXIS = {
 const mutedIcon = "h-4 w-4 text-muted-foreground";
 const chartClass = "h-44 w-full lg:h-full lg:min-h-20";
 
+const AXIS_LABEL_MAX = 14;
+
+type BarDatum = { name: string; count: number; fill: string };
+
+/** Axis ticks are shortened; the tooltip still shows the full name. */
+export function truncateAxisLabel(value: string) {
+  const chars = Array.from(value);
+  return chars.length > AXIS_LABEL_MAX
+    ? `${chars.slice(0, AXIS_LABEL_MAX - 1).join("")}…`
+    : value;
+}
+
 function formatResolutionTime(minutes: number | null) {
   if (minutes === null) return "-";
   if (minutes < 60) return `${minutes}m`;
@@ -91,7 +103,7 @@ function ChartEmpty({ message }: { message: string }) {
   );
 }
 
-function StatusBars({ data, empty }: { data: Array<{ name: string; count: number; fill: string }>; empty: string }) {
+function StatusBars({ data, empty }: { data: BarDatum[]; empty: string }) {
   if (data.length === 0) return <ChartEmpty message={empty} />;
   return (
     <ChartContainer config={chartConfig} className={chartClass}>
@@ -100,6 +112,33 @@ function StatusBars({ data, empty }: { data: Array<{ name: string; count: number
         <YAxis fontSize={11} allowDecimals={false} />
         <ChartTooltip content={<ChartTooltipContent />} />
         <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+          {data.map((entry) => (
+            <Cell key={entry.name} fill={entry.fill} />
+          ))}
+        </Bar>
+      </BarChart>
+    </ChartContainer>
+  );
+}
+
+/** Horizontal bars so long service names get a full row each instead of colliding on the x axis. */
+function ServiceBars({ data, empty }: { data: BarDatum[]; empty: string }) {
+  if (data.length === 0) return <ChartEmpty message={empty} />;
+  return (
+    <ChartContainer config={chartConfig} className={chartClass}>
+      <BarChart data={data} layout="vertical" accessibilityLayer>
+        <XAxis type="number" fontSize={11} tickLine={false} allowDecimals={false} />
+        <YAxis
+          type="category"
+          dataKey="name"
+          width={96}
+          fontSize={11}
+          tickLine={false}
+          interval={0}
+          tickFormatter={(value) => truncateAxisLabel(String(value))}
+        />
+        <ChartTooltip content={<ChartTooltipContent />} />
+        <Bar dataKey="count" radius={[0, 6, 6, 0]}>
           {data.map((entry) => (
             <Cell key={entry.name} fill={entry.fill} />
           ))}
@@ -134,7 +173,7 @@ export function SreIncidentAnalytics({ analytics }: { analytics: Analytics }) {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard title="Created" value={String(summary.created)} caption={`Last ${windowDays} days`} href="/incidents" />
-        <MetricCard title="Resolved" value={String(summary.resolved)} caption={`Of incidents created in the last ${windowDays} days`} />
+        <MetricCard title="Resolved" value={String(summary.resolved)} caption="Of those created" />
         <MetricCard title="Resolution rate" value={`${summary.resolutionRate}%`} caption="Resolved of created" />
         <MetricCard
           title="Average resolution"
@@ -166,7 +205,7 @@ export function SreIncidentAnalytics({ analytics }: { analytics: Analytics }) {
           <StatusBars data={severityData} empty="No incidents in this window" />
         </ChartCard>
         <ChartCard title="Most affected services" description="Incidents per service" icon={<Boxes className={mutedIcon} />}>
-          <StatusBars data={serviceData} empty="No service impact recorded" />
+          <ServiceBars data={serviceData} empty="No service impact recorded" />
         </ChartCard>
       </div>
     </div>

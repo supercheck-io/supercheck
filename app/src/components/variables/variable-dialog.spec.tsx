@@ -207,4 +207,20 @@ describe('VariableDialog', () => {
       expect(valueInput.value).toBe('https://example.com');
     });
   });
+
+  it('says why an empty variable name cannot be created', async () => {
+    render(
+      <VariableDialog
+        open
+        onOpenChange={jest.fn()}
+        projectId="project-1"
+        onSuccess={jest.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Variable' }));
+
+    expect(await screen.findByText('Variable name is required')).toBeTruthy();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
 });
