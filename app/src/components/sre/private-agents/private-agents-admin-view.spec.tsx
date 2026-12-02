@@ -1,12 +1,18 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { registerPrivateAgent } from "@/actions/private-agents";
+import { deletePrivateAgent, registerPrivateAgent } from "@/actions/private-agents";
+import { toast } from "sonner";
 
 import { PrivateAgentsAdminView } from "./private-agents-admin-view";
 
 jest.mock("@/actions/private-agents", () => ({
+  deletePrivateAgent: jest.fn(),
   disablePrivateAgent: jest.fn(),
   registerPrivateAgent: jest.fn(),
   rotatePrivateAgentToken: jest.fn(),
+}));
+
+jest.mock("sonner", () => ({
+  toast: { success: jest.fn(), error: jest.fn() },
 }));
 
 if (!globalThis.ResizeObserver) {
@@ -93,4 +99,98 @@ await waitFor(() => expect(screen.getByRole("dialog", { name: "Register Private 
 fireEvent.click(screen.getByRole("button", { name: "Done" }));
 await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
+});
+
+describe("PrivateAgentsAdminView delete", () => {
+  const agent = {
+    id: "018f0000-0000-7000-8000-000000000002",
+    name: "prod-vpc-agent",
+    status: "disconnected" as const,
+    version: "1.4.0",
+    agentMode: "connector_proxy" as const,
+    supportsSreConnectors: true,
+    region: "local",
+    networkLabel: "seed-vpn",
+    lastHeartbeatAt: new Date("2026-06-27T10:00:00.000Z"),
+    lastError: null,
+    projectScoped: true,
+    createdAt: new Date("2026-06-27T09:00:00.000Z"),
+    updatedAt: new Date("2026-06-27T10:00:00.000Z"),
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  async function confirmDelete() {
+    fireEvent.keyDown(
+      screen.getByRole("button", { name: `Open actions for ${agent.name}` }),
+      { key: "Enter" },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete agent" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete Private Agent?",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete agent" }),
+    );
+    return dialog;
+  }
+
+  it("removes the agent from the list after confirmation", async () => {
+    jest.mocked(deletePrivateAgent).mockResolvedValue({
+      success: true,
+      message: "Private Agent deleted",
+    });
+    render(<PrivateAgentsAdminView initialAgents={[agent]} loadError={null} />);
+
+    await confirmDelete();
+
+    await waitFor(() =>
+      expect(deletePrivateAgent).toHaveBeenCalledWith({ id: agent.id }),
+    );
+    // The dialog closes on success, so the page is no longer hidden behind it.
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByRole("button", { name: `Open actions for ${agent.name}` }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("No private agents registered")).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith("Private Agent deleted");
+  });
+
+  it("keeps the agent and shows the server message when a connector still uses it", async () => {
+    jest.mocked(deletePrivateAgent).mockResolvedValue({
+      success: false,
+      error:
+        "2 connectors in this organization use this Private Agent. Delete them or move them to another agent first.",
+    });
+    render(<PrivateAgentsAdminView initialAgents={[agent]} loadError={null} />);
+
+    await confirmDelete();
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "2 connectors in this organization use this Private Agent. Delete them or move them to another agent first.",
+      ),
+    );
+    // Radix hides the page behind the modal, so assert on the row's text.
+    expect(screen.getByText(agent.name)).toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed delete request instead of doing nothing", async () => {
+    jest.mocked(deletePrivateAgent).mockRejectedValue(new Error("offline"));
+    render(<PrivateAgentsAdminView initialAgents={[agent]} loadError={null} />);
+
+    await confirmDelete();
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Could not delete the Private Agent. Try again.",
+      ),
+    );
+    expect(screen.getByText(agent.name)).toBeInTheDocument();
+  });
 });
