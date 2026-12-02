@@ -39,6 +39,13 @@ beforeEach(() => {
 });
 
 describe("EditSreIncidentDialog", () => {
+  it("opens in the same side sheet as Declare incident", () => {
+    render(<EditSreIncidentDialog incident={incident("investigating")} services={[]} canUpdate open onOpenChange={jest.fn()} />);
+    const sheet = screen.getByRole("dialog", { name: "Edit incident" });
+    expect(sheet).toHaveAttribute("data-size", "default");
+    expect(sheet.querySelector('[data-slot="form-sheet-footer"]')).toHaveTextContent("Save changes");
+  });
+
   it("shows a stored fixing sub-state as Fixing and does not post a status it did not change", async () => {
     render(<EditSreIncidentDialog incident={incident("recommendations_ready")} services={[]} canUpdate open onOpenChange={jest.fn()} />);
     expect(screen.getByLabelText("Status")).toHaveTextContent("Fixing");

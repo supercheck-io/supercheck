@@ -160,7 +160,7 @@ describe("ConnectorAdminView", () => {
     );
 
     const dialog = screen.getByRole("dialog", { name: "Add connector" });
-    expect(dialog).toHaveClass("w-[calc(100vw-1rem)]");
+    expect(dialog).toHaveClass("w-full");
     expect(dialog).toHaveClass("sm:max-w-3xl");
     expect(screen.getByText("Connection")).toBeInTheDocument();
     // No source is preselected; the later stages appear once one is chosen.

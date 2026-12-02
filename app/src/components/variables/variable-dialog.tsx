@@ -3,13 +3,15 @@
 import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  FormSheet,
+  FormSheetBody,
+  FormSheetContent,
+  FormSheetDescription,
+  FormSheetFooter,
+  FormSheetForm,
+  FormSheetHeader,
+  FormSheetTitle,
+} from "@/components/ui/form-sheet";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -388,23 +390,23 @@ export function VariableDialog({
   const typeIcon = <currentType.icon className={`h-5 w-5 ${TYPE_TEXT[currentType.tone]}`} />;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[90vh] min-w-2xl overflow-y-auto">
-        <form onSubmit={handleSubmit}>
-          <DialogHeader className="space-y-3">
-            <DialogTitle className="flex items-center gap-2">
+    <FormSheet open={open} onOpenChange={onOpenChange}>
+      <FormSheetContent>
+        <FormSheetForm onSubmit={handleSubmit}>
+          <FormSheetHeader>
+            <FormSheetTitle className="flex items-center gap-2">
               {typeIcon}
               {isEditing ? 'Edit Variable' : 'Add Variable'}
-            </DialogTitle>
-            <DialogDescription className="text-left">
+            </FormSheetTitle>
+            <FormSheetDescription>
               {isEditing
                 ? 'Update the variable details below.'
                 : 'Variables store configuration values for your tests. Regular variables use getVariable(), secrets use getSecret(), and file variables use framework-specific file helpers.'
               }
-            </DialogDescription>
-          </DialogHeader>
+            </FormSheetDescription>
+          </FormSheetHeader>
 
-          <div className="space-y-5 py-4">
+          <FormSheetBody className="space-y-5">
             {/* Type selector - disabled when editing */}
             <div className="space-y-2">
               <Label className="text-sm font-medium">Type</Label>
@@ -594,9 +596,9 @@ export function VariableDialog({
                 )}
               </AlertDescription>
             </Alert>
-          </div>
+          </FormSheetBody>
 
-          <DialogFooter>
+          <FormSheetFooter>
             <Button
               type="button"
               variant="outline"
@@ -616,9 +618,9 @@ export function VariableDialog({
                   : (isEditing ? 'Update Variable' : 'Add Variable')
               }
             </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+          </FormSheetFooter>
+        </FormSheetForm>
+      </FormSheetContent>
+    </FormSheet>
   );
 }
