@@ -115,7 +115,7 @@ export const createColumns = (
         const id = row.getValue("id") as string;
 
         return (
-          <div className="w-[90px]">
+          <div className="sm:w-[90px]">
             <UUIDField
               value={id}
               maxLength={8}
@@ -259,7 +259,7 @@ export const createColumns = (
 	            : statusInfo?.label;
 
 	        return (
-	          <div className="flex items-center w-[100px]" title={title}>
+	          <div className="flex items-center sm:w-[100px]" title={title}>
             {statusInfo ? (
               <div className="flex items-center">
                 {statusInfo.icon && (
@@ -290,8 +290,8 @@ export const createColumns = (
 
         if (!duration) {
           return (
-            <div className="flex items-center gap-1 w-[100px]">
-              <ClockIcon className="h-4 w-4 text-muted-foreground mr-1" />
+            <div className="flex items-center gap-1 sm:w-[100px]">
+              <ClockIcon className="hidden sm:block h-4 w-4 text-muted-foreground mr-1" />
               <span className="text-muted-foreground">-</span>
             </div>
           );
@@ -327,8 +327,8 @@ export const createColumns = (
         }
 
         return (
-          <div className="flex items-center gap-1 w-[100px]">
-            <ClockIcon className="h-4 w-4 text-muted-foreground mr-1" />
+          <div className="flex items-center gap-1 sm:w-[100px]">
+            <ClockIcon className="hidden sm:block h-4 w-4 text-muted-foreground mr-1" />
             <span>{formattedDuration}</span>
           </div>
         );
@@ -346,8 +346,8 @@ export const createColumns = (
           return <div className="text-muted-foreground">-</div>;
         }
         return (
-          <div className="flex items-center gap-1 w-[150px]">
-            <CalendarIcon className="h-4 w-4 text-muted-foreground mr-1" />
+          <div className="flex items-center gap-1 sm:w-[150px]">
+            <CalendarIcon className="hidden sm:block h-4 w-4 text-muted-foreground mr-1" />
             <span title={formatTimestamp(startedAt)}>
               {formatDistanceToNow(new Date(startedAt), { addSuffix: true })}
             </span>

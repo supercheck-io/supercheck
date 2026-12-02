@@ -19,6 +19,8 @@ jest.mock("./data-table", () => ({
   },
 }));
 jest.mock("./columns", () => ({ createColumns: () => [] }));
+let mockIsMobile = false;
+jest.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mockIsMobile }));
 
 const base = { runs: [], isLoading: false, isPending: false, isRestoring: false, error: null, invalidate: jest.fn() };
 
@@ -30,13 +32,41 @@ describe("Runs list", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
-  it("filters to one job, hides the Job column and uses a fixed page size", () => {
+  it("filters to one job, hides the Job and Type columns and uses a fixed page size", () => {
+    mockIsMobile = false;
     mockState = { ...base, runs: [{ id: "r1", status: "passed" }] };
     render(<Runs jobId="job-1" pageSize={20} />);
     expect(mockUseRuns).toHaveBeenLastCalledWith({ jobId: "job-1" });
     expect(mockDataTable).toHaveBeenLastCalledWith(
-      expect.objectContaining({ initialColumnVisibility: { jobName: false }, fixedPageSize: 20 }),
+      expect.objectContaining({
+        initialColumnVisibility: { jobName: false, jobType: false },
+        minWidthClassName: undefined,
+        fixedPageSize: 20,
+      }),
     );
+  });
+
+  it("keeps only Run ID, Status, Duration and Started on a phone, without a minimum width", () => {
+    mockIsMobile = true;
+    mockState = { ...base, runs: [{ id: "r1", status: "passed" }] };
+    render(<Runs jobId="job-1" pageSize={20} />);
+    expect(mockDataTable).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        initialColumnVisibility: { jobName: false, jobType: false, trigger: false, triggeredBy: false, actions: false },
+        minWidthClassName: "min-w-0",
+      }),
+    );
+    mockIsMobile = false;
+  });
+
+  it("leaves the /runs list unchanged on a phone", () => {
+    mockIsMobile = true;
+    mockState = { ...base, runs: [{ id: "r1", status: "passed" }] };
+    render(<Runs />);
+    expect(mockDataTable).toHaveBeenLastCalledWith(
+      expect.objectContaining({ initialColumnVisibility: {}, minWidthClassName: undefined }),
+    );
+    mockIsMobile = false;
   });
 
   it("lists every run with no fixed page size when no job is given", () => {

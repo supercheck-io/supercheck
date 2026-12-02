@@ -15,6 +15,7 @@ interface DataTableProps<TData, TValue> {
   onRowClick?: (row: Row<TData>) => void;
   initialColumnVisibility?: VisibilityState;
   fixedPageSize?: number;
+  minWidthClassName?: string;
   meta?: {
     globalFilterColumns?: string[];
     onDelete?: () => void;

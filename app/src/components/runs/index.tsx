@@ -11,6 +11,7 @@ import { useProjectContext } from "@/hooks/use-project-context";
 import { canCancelRuns, canDeleteRuns } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { useRuns } from "@/hooks/use-runs";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { ListCapNote, ListErrorState } from "@/components/shared/list-states";
 
 // GET /api/runs returns at most this many rows and the list has no pagination.
@@ -50,6 +51,11 @@ function formatDuration(
   return typeof rawDuration === "string" ? rawDuration : null;
 }
 
+// The job page shows one job, so Job and Type repeat the header.
+const JOB_PAGE_HIDDEN_COLUMNS = { jobName: false, jobType: false };
+// On a phone the job page keeps Run ID, Status, Duration and Started, so nothing scrolls sideways.
+const JOB_PAGE_PHONE_HIDDEN_COLUMNS = { ...JOB_PAGE_HIDDEN_COLUMNS, trigger: false, triggeredBy: false, actions: false };
+
 interface RunsProps {
   /** Only this job's runs (the job page); hides the Job column. */
   jobId?: string;
@@ -79,6 +85,7 @@ export function Runs({ jobId, pageSize, emptyState }: RunsProps = {}) {
   // Use React Query hook for runs data (cached, handles loading/error)
   // No pageSize specified = API returns all runs for client-side filtering
   const { runs: rawRuns, isLoading, isPending, isRestoring, error, invalidate } = useRuns(jobId ? { jobId } : {});
+  const isMobile = useIsMobile();
 
   // Transform runs data with memoization
   const runs = useMemo<TestRun[]>(() => {
@@ -137,7 +144,8 @@ export function Runs({ jobId, pageSize, emptyState }: RunsProps = {}) {
         data={runs}
         onRowClick={handleRowClick}
         isLoading={isLoading}
-        initialColumnVisibility={jobId ? { jobName: false } : {}}
+        initialColumnVisibility={jobId ? (isMobile ? JOB_PAGE_PHONE_HIDDEN_COLUMNS : JOB_PAGE_HIDDEN_COLUMNS) : {}}
+        minWidthClassName={jobId && isMobile ? "min-w-0" : undefined}
         fixedPageSize={pageSize}
       />
     </div>
