@@ -1,5 +1,6 @@
 /** @jest-environment node */
 // Permission denials ask whether the organization is pending deletion; these specs run without a database.
+jest.mock("@/lib/name-conflict", () => ({ duplicateNameError: async () => null }));
 jest.mock("@/lib/deletion/org-state", () => {
   const overrides: Record<string, unknown> = {
     isOrgPendingDeletion: async () => false,

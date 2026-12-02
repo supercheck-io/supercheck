@@ -1,4 +1,5 @@
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
+import { duplicateNameError } from "@/lib/name-conflict";
 import { NextRequest, NextResponse } from "next/server";
 import { isInvalidUuidError, isUuid } from "@/lib/uuid";
 import { isTestPriority, MAX_SCRIPT_BODY_BYTES, MAX_SCRIPT_LENGTH, MAX_DESCRIPTION_LENGTH } from "@/lib/validations/common";
@@ -173,6 +174,13 @@ export async function PUT(
 
     if (!existingTest) {
       return NextResponse.json({ error: "Test not found" }, { status: 404 });
+    }
+    if (body.title !== undefined) {
+      const nameError = await duplicateNameError("test", context.project.id, body.title, {
+        id: existingTest.id,
+        name: existingTest.title,
+      });
+      if (nameError) return NextResponse.json({ error: nameError }, { status: 409 });
     }
 
     if (
