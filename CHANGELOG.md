@@ -120,6 +120,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - `NEXT_PUBLIC_BASE_URL` (use `NEXT_PUBLIC_APP_URL`), `NEXTAUTH_SECRET` and `AUTH_SECRET` (use `BETTER_AUTH_SECRET`), `PRIVATE_AGENT_POLL_INTERVAL_MS` (use `PRIVATE_AGENT_RETRY_INTERVAL_MS`) and `STATUS_PAGE_CNAME_TARGET` (derived from `STATUS_PAGE_DOMAIN`) still work but log a warning once and will be removed in a future release. `NEXT_PUBLIC_APP_URL` now takes precedence over `NEXT_PUBLIC_BASE_URL` for the job trigger URL. `app/.env.example` and `worker/.env.example` now list the advanced tunables.
 
 ### Fixed
+- **Playground editor.** `import { test } from '@playwright/test'` no longer shows "Cannot find module". The editor now resolves the bundled Playwright types, so the default templates show no false errors.
 - **Reports still being generated.** The report view shows **Generating report…** and waits up to about two minutes instead of saying "Report Not Found". **Reload Report** then checks again in place, so the Playground keeps its run.
 - **Dashboard requirements coverage.** The card shows the active project's current counts. Before, a cached value could show "No requirements" or another project's numbers.
 - **Maintenance windows.** A one-off window that starts in the past is refused in the dialog with a clear message, instead of being sent and refused by the server.
