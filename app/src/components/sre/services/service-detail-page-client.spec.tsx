@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 let mockQuery: unknown;
 jest.mock("@/hooks/use-sre", () => ({ useSreServiceDetail: () => mockQuery }));
 jest.mock("@/components/sre/services/service-detail-view", () => ({
-  ServiceDetailView: () => <div data-testid="view" />,
+  ServiceDetailView: ({ initialTab }: { initialTab?: string }) => <div data-testid="view">{initialTab ?? "default"}</div>,
 }));
 
 import { ServiceDetailPageClient } from "./service-detail-page-client";
@@ -13,6 +13,12 @@ describe("ServiceDetailPageClient", () => {
     mockQuery = { isPending: false, data: { success: true, detail: {} } };
     render(<ServiceDetailPageClient serviceId="s1" />);
     expect(screen.getByTestId("view")).toBeInTheDocument();
+  });
+
+  it("passes the requested tab through, so the map can open the Dependencies tab", () => {
+    mockQuery = { isPending: false, data: { success: true, detail: {} } };
+    render(<ServiceDetailPageClient serviceId="s1" initialTab="dependencies" />);
+    expect(screen.getByTestId("view")).toHaveTextContent("dependencies");
   });
 
   it("shows a not-found page, linking back to services, when the service does not exist", () => {

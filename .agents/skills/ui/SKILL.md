@@ -45,6 +45,7 @@ Any change to layout, spacing, a form or dialog, a table, a chart, a state (empt
 - List tables fit the window: use `useFitPagination` / `useFitPageSize` and `pageSizeOptions` from `hooks/use-fit-page-size.ts` (rows per page follow the viewport; a manual choice overrides). Pass a fixed size for tables embedded in sheets. Pages that must fill the viewport without scrolling put `data-fit-viewport` on their root (the layout reads it).
 - Forms: react-hook-form with `zodResolver` and the shared Zod schemas; use `ui/form.tsx` or `ui/field.tsx` as the neighboring form does.
 - Destructive actions confirm with `ui/alert-dialog.tsx` and name the object being deleted.
+- Long forms and detail views open in `ui/form-sheet.tsx` (`FormSheet`, right side, one scroll area, pinned footer); short forms and confirmations stay dialogs. Rule and sizes: `DESIGN.md`.
 - Feedback: `toast` from `sonner` (the `<Toaster>` is `ui/sonner.tsx`).
 - Long values: `ui/truncated-text-with-tooltip.tsx`; ids: `ui/uuid-field.tsx`; copy: `ui/copy-button.tsx`.
 - People: `UserCell` (avatar, name, email in a tooltip, "Unassigned"/"System" empty state) and `UserAvatar` from `ui/user-cell.tsx`. Never render "Name (email)" inline or hand-roll initials; select `user.image` in the query so the photo shows.

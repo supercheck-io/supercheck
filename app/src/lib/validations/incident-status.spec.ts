@@ -15,3 +15,10 @@ it("new status page incident does not notify subscribers unless asked", () => {
   expect(shape.parse(undefined)).toBe(false);
   expect(shape.parse(true)).toBe(true);
 });
+
+// SC-448: left out, the stored start and end notice choice must stay as it is.
+it("status update leaves the maintenance notice choice unset unless given", () => {
+  const input = { incidentId: id, statusPageId: id, status: "investigating", body: "Looking" } as const;
+  expect(updateIncidentStatusSchema.parse(input).maintenanceNotifications).toBeUndefined();
+  expect(updateIncidentStatusSchema.parse({ ...input, maintenanceNotifications: false }).maintenanceNotifications).toBe(false);
+});

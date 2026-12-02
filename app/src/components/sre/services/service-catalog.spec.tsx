@@ -16,8 +16,16 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = jest.fn();
 });
 
+const mockReplace = jest.fn();
+let mockSearch = "";
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mockPush }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
+  usePathname: () => "/services",
+  useSearchParams: () => new URLSearchParams(mockSearch),
+}));
+
+jest.mock("@/components/sre/services/service-map", () => ({
+  ServiceMap: ({ canUpdate }: { canUpdate: boolean }) => <div data-testid="service-map">map canUpdate={String(canUpdate)}</div>,
 }));
 
 jest.mock("@/actions/sre-services", () => ({
@@ -48,6 +56,34 @@ const service: SreServiceListItem = {
 describe("ServiceCatalog", () => {
   beforeEach(() => {
     mockPush.mockClear();
+    mockReplace.mockClear();
+    mockSearch = "";
+  });
+
+  it("switches between list and map through the URL", () => {
+    const { rerender } = render(<ServiceCatalog initialServices={[service]} loadError={null} />);
+    expect(screen.getByRole("tab", { name: "List" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByTestId("service-map")).not.toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Map" }));
+    expect(mockReplace).toHaveBeenCalledWith("/services?view=map", { scroll: false });
+
+    mockSearch = "view=map";
+    rerender(<ServiceCatalog initialServices={[service]} loadError={null} permissions={{ canCreate: false, canUpdate: true, canArchive: false }} />);
+    expect(screen.getByRole("tab", { name: "Map" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("service-map")).toHaveTextContent("canUpdate=true");
+    expect(screen.queryByText("checkout-api")).not.toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "List" }));
+    expect(mockReplace).toHaveBeenLastCalledWith("/services", { scroll: false });
+  });
+
+  it("keeps the no-services empty state, without the view toggle, in map view", () => {
+    mockSearch = "view=map";
+    render(<ServiceCatalog initialServices={[]} loadError={null} />);
+    expect(screen.getByText("No services registered")).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Map" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("service-map")).not.toBeInTheDocument();
   });
 
   it("hides archived services by default and shows them through the Status filter", async () => {

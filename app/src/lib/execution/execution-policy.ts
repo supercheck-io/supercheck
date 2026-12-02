@@ -19,6 +19,20 @@ export type ExecutionPolicy = ExecutionCapacity & (
   | { tier: "trial"; priority: 1; expiresAt: Date; k6MaxVus: number; k6RemainingVuMs: number; playwrightRemainingMs: number }
 );
 
+/**
+ * Self-hosted capacity: RUNNING_CAPACITY / QUEUED_CAPACITY, defaulting to one worker (1 running, 10 queued),
+ * the same defaults the Compose files and .env.example document. The plan row is not read here: the
+ * self-hosted plan is unlimited and would show 999/9999 for a stack that runs one worker.
+ */
+export function selfHostedCapacity(): ExecutionCapacity {
+  // Running must be at least 1 or no run ever starts; a queue of 0 is valid (reject instead of queueing).
+  const read = (value: string | undefined, fallback: number, min: number) => {
+    const parsed = /^\d+$/.test(value?.trim() ?? "") ? Number(value) : Number.NaN;
+    return Number.isSafeInteger(parsed) && parsed >= min ? parsed : fallback;
+  };
+  return { runningCapacity: read(process.env.RUNNING_CAPACITY, 1, 1), queuedCapacity: read(process.env.QUEUED_CAPACITY, 10, 0) };
+}
+
 // One request resolves the policy several times (route, enqueue, slot reservation, promotion), and each
 // resolution runs several queries and can call the billing provider. The queue processor promotes every
 // 5 seconds for every organization with waiting runs, so the TTL has to outlast that interval or the cache
@@ -41,17 +55,7 @@ export async function getExecutionPolicy(organizationId: string): Promise<Execut
 }
 
 async function resolveExecutionPolicy(organizationId: string): Promise<ExecutionPolicy> {
-  if (!isCloudHosted()) {
-    let capacity: ExecutionCapacity = { runningCapacity: 5, queuedCapacity: 50 };
-    if (!process.env.RUNNING_CAPACITY && !process.env.QUEUED_CAPACITY) {
-      try { capacity = await subscriptionService.getOrganizationPlan(organizationId); } catch { /* Preserve local defaults when no plan is configured. */ }
-    }
-    return {
-      tier: "paid", priority: 0,
-      runningCapacity: process.env.RUNNING_CAPACITY ? Number.parseInt(process.env.RUNNING_CAPACITY, 10) : capacity.runningCapacity,
-      queuedCapacity: process.env.QUEUED_CAPACITY ? Number.parseInt(process.env.QUEUED_CAPACITY, 10) : capacity.queuedCapacity,
-    };
-  }
+  if (!isCloudHosted()) return { tier: "paid", priority: 0, ...selfHostedCapacity() };
   if (isPolarEnabled()) {
     try {
       // Paid access only: a trial is resolved separately below.

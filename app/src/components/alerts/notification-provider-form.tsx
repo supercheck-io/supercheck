@@ -398,10 +398,6 @@ function getHeadersError(text: string): string | null {
 
 const MASKED_PLACEHOLDER = "Unchanged — leave blank to keep";
 
-/** The one dialog size for this form, so it does not jump between channel types; the form body is the only scroll area. */
-export const NOTIFICATION_PROVIDER_DIALOG_CLASS =
-  "flex h-[min(90vh,46rem)] max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl";
-
 type PresetCredential = {
   label: string;
   placeholder: string;

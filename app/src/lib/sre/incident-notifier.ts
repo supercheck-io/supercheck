@@ -72,8 +72,10 @@ type IncidentNotifyInput = {
   assigneeUserId?: string | null;
   /** The assignee being replaced on `assigned`; told the incident moved. */
   previousAssigneeUserId?: string | null;
-  /** Short, already-safe text (for example an AI conclusion headline). */
+  /** Short, already-safe text (for example an AI confidence label). */
   detail?: string;
+  /** Email-only detail (an AI finding's conclusion): redacted and bounded here; chat channels and webhooks never get it. */
+  emailDetail?: string;
   /** Distinguishes repeats of one event, such as the investigation run id. */
   dedupeDiscriminator?: string;
   /** `resolved` or `reopened` by the alert flow rather than a person (channels already got the alert). */
@@ -598,6 +600,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     // Leaves room for safeText's "… [truncated]" marker within MAX_DETAIL_LENGTH.
     const triggerDetail = created ? safeText(incident.triggerDescription || incident.triggerTitle, MAX_DETAIL_LENGTH - 15) : null;
     const detail = (input.detail ?? triggerDetail ?? undefined)?.replace(/\s+/g, " ").trim().slice(0, MAX_DETAIL_LENGTH);
+    const emailDetail = safeText(input.emailDetail?.replace(/\s+/g, " ").trim(), MAX_DETAIL_LENGTH - 15) ?? detail;
 
     // Participants (owner, commander, and the owner being replaced) get a direct email for
     // every lifecycle change, like ticket watchers; never the person who made the change.
@@ -675,7 +678,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
         title,
         statusLabel,
         serviceName,
-        detail,
+        detail: emailDetail,
         actorName,
         assigneeName,
       },

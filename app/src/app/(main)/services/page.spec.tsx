@@ -9,8 +9,11 @@ jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: jest.fn(
 jest.mock("@/components/page-breadcrumbs", () => ({ PageBreadcrumbs: () => null }));
 jest.mock("@/components/sre/services/service-catalog", () => ({ ServiceCatalog: () => null }));
 
+type Tree = { props: Record<string, unknown> & { children: unknown } };
+const render = async (view?: string) => (await ServicesPage({ searchParams: Promise.resolve({ view }) })) as Tree;
+
 const catalogProps = async () => {
-  const tree = (await ServicesPage()) as { props: { children: unknown } };
+  const tree = await render();
   // Card > CardContent > ServiceCatalog
   const card = (tree.props.children as unknown[])[1] as { props: { children: { props: { children: { props: Record<string, unknown> } } } } };
   return card.props.children.props.children.props;
@@ -24,4 +27,12 @@ it("passes the setup status so the setup guide is reachable from /services", asy
 it("omits the setup guide when the status cannot be read", async () => {
   mockOnboarding.mockResolvedValue({ success: false, error: "denied", status: null });
   expect(await catalogProps()).toMatchObject({ setupStatus: null });
+});
+
+it("fits the page to the window only in map view", async () => {
+  mockOnboarding.mockResolvedValue({ success: true, status });
+  expect((await render("map")).props).toHaveProperty("data-fit-viewport");
+  const list = await render();
+  expect(list.props).toHaveProperty("data-fit-fill");
+  expect(list.props).not.toHaveProperty("data-fit-viewport");
 });
