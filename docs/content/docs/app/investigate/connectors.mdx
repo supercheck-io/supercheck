@@ -100,6 +100,8 @@ Save, validate, then run one known-result query and one no-result query before r
 
 Connectors belong to one project; the toolbar has a **Switch project** button. To check what AI SRE can see, choose **Preview data** in a connector's row menu. The **Preview connector data** dialog fills in the query for the selected service with a 1-hour window. Results list time, type and message; select a row for the full text, source link and hash. If nothing matches, widen the window to 24 hours when the connector allows it. A connector that failed validation shows the reason under its status.
 
+Choose **Delete connector** in the row menu to remove a connector for good, after confirming; its credential, saved queries and alert links go with it, evidence already collected in investigations stays, and any search already queued or running through it fails.
+
 Use the smallest service scope and time window that answer your question. If a search returns nothing, check the service scope, provider permissions and time range.
 
 ## MCP servers (Private Agent only)

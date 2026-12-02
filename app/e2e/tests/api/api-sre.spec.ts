@@ -122,7 +122,7 @@ test.describe('SRE API authenticated contracts @api @sre @critical', () => {
     const projects = await request.get('/api/projects');
     expect(projects.status(), await projects.text()).toBe(200);
     const originalProjectId = ((await projects.json()) as { currentProject: { id: string } }).currentProject.id;
-    const created = await request.post('/api/projects', { data: { name: `E2E SRE API ${Date.now()}` } });
+    const created = await request.post('/api/projects', { data: { name: `E2E sa ${Date.now()}` } });
     expect(created.status(), await created.text()).toBe(201);
     const projectId = ((await created.json()) as { data: { id: string } }).data.id;
     try {

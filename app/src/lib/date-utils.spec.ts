@@ -1,4 +1,4 @@
-import { formatDistanceToNow, formatDurationMinutes } from './date-utils';
+import { formatDistanceToNow, formatDurationMinutes, formatTimestamp } from './date-utils';
 
 describe('DateUtils', () => {
   describe('formatDistanceToNow', () => {
@@ -213,5 +213,20 @@ describe('DateUtils', () => {
         expect(formatDurationMinutes(1441)).toBe('1d 1m');
       });
     });
+  });
+});
+
+describe("formatTimestamp", () => {
+  const at = "2026-11-28T18:00:01.171Z";
+  it("shows date, 12-hour time and the zone", () => {
+    expect(formatTimestamp(at, { timeZone: "UTC" })).toBe("Nov 28, 2026, 6:00 PM UTC");
+    expect(formatTimestamp(at, { timeZone: "Asia/Kolkata" })).toBe("Nov 28, 2026, 11:30 PM GMT+5:30");
+  });
+  it("adds seconds on request", () => {
+    expect(formatTimestamp(at, { timeZone: "UTC", seconds: true })).toBe("Nov 28, 2026, 6:00:01 PM UTC");
+  });
+  it("returns the fallback for a missing or invalid value", () => {
+    expect(formatTimestamp(null)).toBe("");
+    expect(formatTimestamp("not a date", { fallback: "—" })).toBe("—");
   });
 });

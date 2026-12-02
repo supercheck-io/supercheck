@@ -178,6 +178,22 @@ describe("SetupPage project switching", () => {
     expect(switchProject).not.toHaveBeenCalled();
   });
 
+  // SC-443: the switch sets the new project before the reload; the old page must not open the wizard and take the lock.
+  it("keeps the skeleton until the switch reloads the page", async () => {
+    const target = "22222222-2222-4222-8222-222222222222";
+    search = `project=${target}`;
+    switchProject.mockImplementation(async () => {
+      useProjectContext.mockReturnValue(project("org_owner", target));
+      return true; // the real switch now replaces the document
+    });
+    const view = renderPage();
+    await waitFor(() => expect(switchProject).toHaveBeenCalled());
+    view.rerender(<SetupPage />);
+    await act(async () => {});
+    expect(screen.queryByTestId("setup-wizard")).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/setup"))).toBe(false);
+  });
+
   it("shows an error when the switch fails", async () => {
     switchProject.mockResolvedValue(false);
     search = "project=22222222-2222-4222-8222-222222222222";

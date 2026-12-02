@@ -358,7 +358,7 @@ export function pullTests(tests: RemoteTest[], cwd: string, summary: PullSummary
 
       let script = decodeScript(test.script)
       if (!script) {
-        logger.debug(`Skipping test "${test.title}" — no script content`)
+        logger.warn(`Skipped test "${test.title}" (${test.id}): it has no script content, so no file is written. It is left untouched remotely, and \`supercheck deploy --delete\` keeps it too.`)
         summary.skipped++
         continue
       }

@@ -147,6 +147,20 @@ describe("McpConsent", () => {
     expect(radios[0]).toBeChecked();
   });
 
+  it("preselects the project the user is working in over the default one", () => {
+    render(
+      <McpConsent oauthQuery="client_id=c&sig=s&exp=1" userEmail="me@example.com" projects={projects} activeProjectId="p-1" client={unverified} navigate={navigate} />,
+    );
+    expect(screen.getByRole("radio", { name: /alpha/i })).toBeChecked();
+  });
+
+  it("falls back to the default project when the active one is not connectable", () => {
+    render(
+      <McpConsent oauthQuery="client_id=c&sig=s&exp=1" userEmail="me@example.com" projects={projects} activeProjectId="p-gone" client={unverified} navigate={navigate} />,
+    );
+    expect(screen.getByRole("radio", { name: /default project/i })).toBeChecked();
+  });
+
   it("preselects the default project and approves the chosen one", async () => {
     reply(200, { url: "http://127.0.0.1:8765/callback?code=abc" });
     setup();

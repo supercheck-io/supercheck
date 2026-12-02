@@ -102,9 +102,12 @@ export function EditSreIncidentDialog({
   // so re-seed the form whenever it transitions to open to avoid saving stale values.
   const isDialogOpen = open || mappingRequested;
   const [wasDialogOpen, setWasDialogOpen] = useState(false);
+  // The values this edit started from, so the server can refuse it if someone else changed them meanwhile.
+  const [loaded, setLoaded] = useState({ title: incident.title, severity: incident.severity, primaryServiceId: incident.primaryServiceId ?? null });
   if (isDialogOpen !== wasDialogOpen) {
     setWasDialogOpen(isDialogOpen);
     if (isDialogOpen) {
+      setLoaded({ title: incident.title, severity: incident.severity, primaryServiceId: incident.primaryServiceId ?? null });
       setTitle(incident.title);
       setSeverity(incident.severity);
       setStatus(null);
@@ -140,8 +143,17 @@ export function EditSreIncidentDialog({
         ...(status ? { status } : {}),
         primaryServiceId:
           primaryServiceId === noServiceValue ? null : primaryServiceId,
+        expected: loaded,
       });
 
+      if (!result.success && result.stale) {
+        // Reopening reseeds the form from the latest incident; keeping it open would refuse every save.
+        toast.error("This incident was changed by someone else. Reopen Edit to see their changes.");
+        // Refetch first, so reopening right away already seeds from the latest incident.
+        await queryClient.refetchQueries({ queryKey: getSreIncidentDetailQueryKey(projectId, incident.id), exact: true });
+        closeDialog();
+        return;
+      }
       if (!result.success) {
         setFieldErrors(result.fieldErrors);
         toast.error(result.fieldErrors?.title?.[0] ?? result.error);
