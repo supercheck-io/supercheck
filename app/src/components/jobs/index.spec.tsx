@@ -94,6 +94,13 @@ describe("?job= deep link", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it("keeps the quick-view sheet and links it to the job page", () => {
+    useJobsMock.mockReturnValue({ ...base, jobs: [{ id: "old-job", name: "listed", tests: [] }] });
+    useJobMock.mockReturnValue({ data: undefined, error: null });
+    render(<Jobs />);
+    expect(screen.getByRole("link", { name: "Open job" })).toHaveAttribute("href", "/jobs/old-job");
+  });
+
   it("does not fetch a job that is already in the list", () => {
     useJobsMock.mockReturnValue({ ...base, jobs: [{ id: "old-job", name: "listed", tests: [] }] });
     useJobMock.mockReturnValue({ data: undefined, error: null });

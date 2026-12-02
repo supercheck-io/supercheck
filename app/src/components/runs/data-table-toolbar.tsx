@@ -17,14 +17,14 @@ export function DataTableToolbar<TData>({
 }: DataTableToolbarProps<TData>) {
   return (
     <div className="flex items-center justify-between mb-4">
-      <div className="flex items-center space-x-2">
-        <div className="relative">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-full sm:w-[400px]">
           <Search className="absolute left-2 top-2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Filter by all available fields..."
             value={(table.getState().globalFilter as string) ?? ""}
             onChange={(event) => table.setGlobalFilter(event.target.value)}
-            className="h-8 w-[400px] pr-8 pl-8"
+            className="h-8 w-full pr-8 pl-8"
           />
           {(table.getState().globalFilter as string)?.length > 0 && (
             <button

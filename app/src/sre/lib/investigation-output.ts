@@ -205,10 +205,21 @@ export function readStoredHypotheses(value: unknown): SreInvestigationHypothesis
   });
 }
 
-/** Label used in notifications: reveals confidence only, never evidence or conclusion text. */
+/** Label used in chat and webhook notifications: reveals confidence only, never evidence or conclusion text. */
 export function confidenceNotificationDetail(output: SreStructuredInvestigation | null): string | undefined {
   if (!output) return undefined;
   if (output.outcome === "inconclusive") return "AI result: inconclusive";
   const label = output.confidence >= 0.75 ? "High" : output.confidence >= 0.5 ? "Medium" : "Low";
   return `AI confidence: ${label}`;
+}
+
+/**
+ * Email-only detail for an AI finding: the confidence label, then the conclusion with evidence-id lists and links removed.
+ * The notifier redacts credentials and bounds its length; chat channels and webhooks keep the label alone.
+ */
+export function findingEmailDetail(output: SreStructuredInvestigation | null): string | undefined {
+  const label = confidenceNotificationDetail(output);
+  // The conclusion is written from evidence an attacker may control: no clickable links in mail sent from our domain.
+  const conclusion = output ? stripEvidenceIdLists(output.conclusion).replace(/\b(?:https?|ftp):\/\/\S+|\bwww\.\S+/gi, "[link]") : "";
+  return label && conclusion ? `${label}. ${conclusion}` : label;
 }

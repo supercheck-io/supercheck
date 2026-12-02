@@ -15,6 +15,7 @@ import {
 import { runSreAgent, SreAgentEmptyResponseError, SreAgentIncompleteResponseError } from "@/sre/lib/agent-runner";
 import {
   confidenceNotificationDetail,
+  findingEmailDetail,
   formatInvestigationMarkdown,
   parseInvestigationOutput,
   toStoredHypotheses,
@@ -496,8 +497,9 @@ export async function executeSreIncidentInvestigation(
       projectId: input.projectId,
       incidentId: incident.id,
       event: "ai_finding",
-      // Confidence label only; conclusion and evidence text stay out of notifications.
+      // Chat channels and webhooks get the confidence label only; the email also states the finding.
       detail: confidenceNotificationDetail(structured),
+      emailDetail: findingEmailDetail(structured),
       dedupeDiscriminator: investigationRunId,
     });
 

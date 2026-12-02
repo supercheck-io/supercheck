@@ -82,6 +82,7 @@ export function createProjectColumns(): ColumnDef<Project>[] {
     },
     {
       accessorKey: "name",
+      meta: { label: "Project" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Project" />
       ),
@@ -136,6 +137,7 @@ export function createProjectColumns(): ColumnDef<Project>[] {
     },
     {
       accessorKey: "membersCount",
+      meta: { label: "Members" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Members" />
       ),
@@ -192,6 +194,7 @@ export function createProjectColumns(): ColumnDef<Project>[] {
     },
     {
       accessorKey: "createdAt",
+      meta: { label: "Created" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Created" />
       ),

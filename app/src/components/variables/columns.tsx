@@ -3,7 +3,7 @@
 import { type ColumnDef, type Row, type Table } from "@tanstack/react-table";
 import { TableBadge } from "@/components/ui/table-badge";
 import { TYPE_CHIP, VARIABLE_TYPES, typeText } from "@/lib/type-tones";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { 
   DropdownMenu, 
   DropdownMenuContent, 
@@ -262,7 +262,7 @@ function VariableActionsCell({ row, table }: { row: Row<Variable>; table: Table<
               <AlertDialogCancel>Cancel</AlertDialogCancel>
               <AlertDialogAction
                 onClick={handleDelete}
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                className={buttonVariants({ variant: "destructive" })}
               >
                 Delete Variable
               </AlertDialogAction>
@@ -299,6 +299,7 @@ const typeBadgeKey = (type: unknown) =>
 export const columns: ColumnDef<Variable>[] = [
   {
     accessorKey: "key",
+    meta: { label: "Name" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Name" />
     ),
@@ -393,6 +394,7 @@ export const columns: ColumnDef<Variable>[] = [
   createdByColumn<Variable>(),
   {
     accessorKey: "createdAt",
+    meta: { label: "Created" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Created" />
     ),
@@ -400,6 +402,7 @@ export const columns: ColumnDef<Variable>[] = [
   },
   {
     accessorKey: "updatedAt",
+    meta: { label: "Updated" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Updated" />
     ),

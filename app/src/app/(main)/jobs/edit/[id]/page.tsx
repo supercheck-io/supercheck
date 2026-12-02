@@ -35,7 +35,7 @@ export default function EditJobPage() {
   const breadcrumbs = [
     { label: "Home", href: "/" },
     { label: "Jobs", href: "/jobs" },
-    { label: jobName.length > 20 ? `${jobName.substring(0, 20)}...` : jobName, href: `/jobs?job=${jobId}` },
+    { label: jobName.length > 20 ? `${jobName.substring(0, 20)}...` : jobName, href: `/jobs/${jobId}` },
     { label: "Edit", isCurrentPage: true },
   ];
 

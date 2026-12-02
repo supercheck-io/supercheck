@@ -17,7 +17,7 @@ import {
   OrganizationDeletionEmail,
   alertEmailSubject,
 } from "./index";
-import { emailLogoUrl, formatEmailTime } from "./base-layout";
+import { clipPreview, emailLogoUrl, formatEmailTime } from "./base-layout";
 
 // @react-email/render needs a dynamic import Jest cannot run here; static markup is
 // enough to check content. Every email must share the BaseLayout chrome.
@@ -249,6 +249,8 @@ describe("email shell rules", () => {
     );
     expect(html).toContain("You received this alert");
     expect(html).toContain('href="https://app.io/notifications"');
+    // Same label as the incident emails' footer link.
+    expect(html).toContain("Manage notifications<");
   });
 
   it("formats times in UTC with an explicit zone", () => {
@@ -274,5 +276,17 @@ describe("email shell rules", () => {
     expect(ok).toContain('href="https://app.io/notifications"');
     expect(render(<IncidentUpdateEmail event="created" incidentNumber={1} title="t" severity="sev2" statusLabel="Open" incidentUrl="not a url" />)).not.toContain("Manage notifications");
     expect(render(<IncidentUpdateEmail event="created" incidentNumber={1} title="t" severity="sev2" statusLabel="Open" incidentUrl="mailto:ops@example.test" />)).not.toContain("null/notifications");
+  });
+
+  it("keeps a long preheader padded so the header title does not run on after it", () => {
+    const html = render(
+      <IncidentUpdateEmail event="escalated" incidentNumber={15} title="Checkout API is failing for customers in every region" severity="sev2" statusLabel="Open" incidentUrl="https://app.io/incidents/15" />,
+    );
+    // react-email adds its whitespace padding (zero-width non-joiners) only to previews under 150 characters.
+    expect(html).toContain("\u200C");
+    expect(clipPreview("word ".repeat(40))).toBe(`${"word ".repeat(28).trim()}…`);
+    expect(clipPreview("x".repeat(200))).toHaveLength(140);
+    expect(clipPreview("short  text")).toBe("short text");
+    expect(clipPreview(`Down: https://${"a".repeat(200)}`)).toHaveLength(140);
   });
 });

@@ -44,6 +44,7 @@ function ActionIcon({ action }: { action: string }) {
 export const auditLogColumns: ColumnDef<AuditLog>[] = [
   {
     accessorKey: "createdAt",
+    meta: { label: "Timestamp" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Timestamp" />
     ),

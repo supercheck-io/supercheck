@@ -18,7 +18,6 @@ import {
   lt,
   inArray,
   sql,
-  desc,
   type SQL,
 } from 'drizzle-orm';
 import * as schema from '../../db/schema';
@@ -165,6 +164,20 @@ export class StalledJobHandlerService implements OnModuleInit, OnModuleDestroy {
     if (!this.redisClient) {
       this.logger.warn('Redis client not ready, skipping stalled job check');
       return;
+    }
+
+    // Before the run scan, which returns early when nothing is active: that is exactly when a job can be left at running.
+    try {
+      const settled = await this.dbService.settleJobsWithoutActiveRuns();
+      if (settled > 0) {
+        this.logger.warn(
+          `Settled ${settled} jobs left running with no active run`,
+        );
+      }
+    } catch (error) {
+      this.logger.error(
+        `Failed to settle jobs left running: ${(error as Error).message}`,
+      );
     }
 
     try {
@@ -402,56 +415,15 @@ export class StalledJobHandlerService implements OnModuleInit, OnModuleDestroy {
                 .filter((id): id is string => id !== null),
             ),
           ];
-
-          if (uniqueJobIds.length > 0) {
-            // Batch fetch all run statuses for affected jobs
-            // Newest first: a job reflects its latest run, or running while any run is still active.
-            const allJobRuns = await this.dbService.db.query.runs.findMany({
-              where: inArray(schema.runs.jobId, uniqueJobIds),
-              columns: {
-                id: true,
-                jobId: true,
-                status: true,
-              },
-              orderBy: [desc(schema.runs.createdAt)],
-            });
-
-            // Group runs by job ID
-            const runsByJob = new Map<
-              string,
-              Array<
-                | 'pending'
-                | 'running'
-                | 'passed'
-                | 'failed'
-                | 'error'
-                | 'queued'
-                | 'blocked'
-              >
-            >();
-            for (const jobRun of allJobRuns) {
-              if (jobRun.jobId) {
-                if (!runsByJob.has(jobRun.jobId)) {
-                  runsByJob.set(jobRun.jobId, []);
-                }
-                runsByJob.get(jobRun.jobId)!.push(jobRun.status);
-              }
-            }
-
-            for (const [jobId, runStatuses] of runsByJob.entries()) {
-              const active = runStatuses.find(
-                (status) => status === 'running' || status === 'queued',
+          // The same recompute as a normal completion: running while any run is active, else the newest run.
+          for (const jobId of uniqueJobIds) {
+            await this.dbService
+              .syncJobStatusFromRuns(jobId)
+              .catch((err: Error) =>
+                this.logger.error(
+                  `Failed to update job ${jobId} status after stalled runs: ${err.message}`,
+                ),
               );
-              // Jobs have no blocked status; a policy-blocked tick never ran, so use the last real run.
-              const latestExecuted =
-                runStatuses.find((status) => status !== 'blocked') ??
-                runStatuses[0];
-              await this.dbService.updateJobStatus(jobId, [
-                active ?? latestExecuted,
-              ]);
-            }
-
-            this.logger.log(`Updated status for ${uniqueJobIds.length} jobs`);
           }
         } finally {
           // A stalled sweep is a job failure too; the per-run alert claim dedupes repeats. Sent after
