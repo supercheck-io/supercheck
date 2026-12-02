@@ -9,7 +9,7 @@ import { getSreServices } from "@/actions/sre-services";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FormSheet, FormSheetBody, FormSheetContent, FormSheetDescription, FormSheetFooter, FormSheetHeader, FormSheetTitle } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -216,13 +216,13 @@ export function MaintenanceWindowDialog({
           : `${names(serviceIds, serviceItems)}, with every monitor mapped to them`;
 
   return (
-    <Dialog open={open} onOpenChange={(next) => (next || !pending) && onOpenChange(next)}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{isEdit ? "Edit maintenance" : "Schedule maintenance"}</DialogTitle>
-          <DialogDescription>Monitors keep running. Alerts, new incidents and reminders are muted, and uptime leaves the window out.</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4 py-2">
+    <FormSheet open={open} onOpenChange={(next) => (next || !pending) && onOpenChange(next)}>
+      <FormSheetContent>
+        <FormSheetHeader>
+          <FormSheetTitle>{isEdit ? "Edit maintenance" : "Schedule maintenance"}</FormSheetTitle>
+          <FormSheetDescription>Monitors keep running. Alerts, new incidents and reminders are muted, and uptime leaves the window out.</FormSheetDescription>
+        </FormSheetHeader>
+        <FormSheetBody className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="mw-title">Title</Label>
             <Input id="mw-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Database upgrade" maxLength={200} />
@@ -421,15 +421,15 @@ export function MaintenanceWindowDialog({
               )}
             </div>
           )}
-        </div>
-        <DialogFooter className="gap-2 sm:items-center">
+        </FormSheetBody>
+        <FormSheetFooter>
           {blocker && !pending && <p id="mw-blocker" className="mr-auto text-xs text-muted-foreground">{blocker}</p>}
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>Cancel</Button>
           <Button type="button" onClick={submit} disabled={pending || invalid} aria-describedby={blocker ? "mw-blocker" : undefined}>
             {pending ? (<><Loader2 className="h-4 w-4 animate-spin" />{isEdit ? "Saving..." : "Scheduling..."}</>) : isEdit ? "Save changes" : "Schedule maintenance"}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </FormSheetFooter>
+      </FormSheetContent>
+    </FormSheet>
   );
 }

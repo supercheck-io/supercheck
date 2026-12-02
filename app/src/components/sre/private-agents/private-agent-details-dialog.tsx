@@ -6,12 +6,13 @@ import type { PrivateAgentListItem } from "@/actions/private-agents";
 import type { SreConnectorListItem } from "@/actions/sre-connectors";
 import { privateAgentScope, privateAgentStatusTones } from "@/components/sre/data-table/private-agents/columns";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  FormSheet,
+  FormSheetBody,
+  FormSheetContent,
+  FormSheetDescription,
+  FormSheetHeader,
+  FormSheetTitle,
+} from "@/components/ui/form-sheet";
 import { TableBadge } from "@/components/ui/table-badge";
 import { DateCell } from "@/components/ui/table-cells";
 import { UUIDField } from "@/components/ui/uuid-field";
@@ -49,65 +50,67 @@ export function PrivateAgentDetailsDialog({
     : [];
 
   return (
-    <Dialog open={Boolean(agent)} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100vw-1rem)] max-w-xl sm:w-full">
-        <DialogHeader>
-          <DialogTitle>{agent?.name}</DialogTitle>
-          <DialogDescription>Private Agent details</DialogDescription>
-        </DialogHeader>
-        {agent && (
-          <dl className="space-y-3">
-            <Field label="Agent ID">
-              <UUIDField value={agent.id} />
-            </Field>
-            <Field label="Status">
-              <TableBadge
-                tone={privateAgentStatusTones[agent.status]}
-                compact
-                className="capitalize"
-              >
-                {agent.status}
-              </TableBadge>
-            </Field>
-            <Field label="Version">{agent.version ?? "Not reported"}</Field>
-            <Field label="Region">{agent.region ?? "No region"}</Field>
-            <Field label="Network">{agent.networkLabel ?? "No network label"}</Field>
-            <Field label="Scope">{privateAgentScope(agent)}</Field>
-            <Field label="Last heartbeat">
-              <div className="flex items-center gap-2">
-                <DateCell value={agent.lastHeartbeatAt} />
-                {state && (
-                  <TableBadge tone={state.tone} compact>
-                    {state.label}
-                  </TableBadge>
-                )}
-              </div>
-            </Field>
-            {agent.lastError && (
-              <Field label="Last error">
-                <span className="break-words text-destructive">{agent.lastError}</span>
+    <FormSheet open={Boolean(agent)} onOpenChange={onOpenChange}>
+      <FormSheetContent>
+        <FormSheetHeader>
+          <FormSheetTitle>{agent?.name}</FormSheetTitle>
+          <FormSheetDescription>Private Agent details</FormSheetDescription>
+        </FormSheetHeader>
+        <FormSheetBody>
+          {agent && (
+            <dl className="space-y-3">
+              <Field label="Agent ID">
+                <UUIDField value={agent.id} />
               </Field>
-            )}
-            <Field label="Connectors">
-              {connectors === undefined ? (
-                <span className="text-muted-foreground">
-                  Open the Integrations tab to load connectors.
-                </span>
-              ) : usedBy.length === 0 ? (
-                <span className="text-muted-foreground">No connectors use this agent.</span>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {usedBy.map((connector) => (
-                    <TableBadge key={connector.id} compact>
-                      {connector.name}
+              <Field label="Status">
+                <TableBadge
+                  tone={privateAgentStatusTones[agent.status]}
+                  compact
+                  className="capitalize"
+                >
+                  {agent.status}
+                </TableBadge>
+              </Field>
+              <Field label="Version">{agent.version ?? "Not reported"}</Field>
+              <Field label="Region">{agent.region ?? "No region"}</Field>
+              <Field label="Network">{agent.networkLabel ?? "No network label"}</Field>
+              <Field label="Scope">{privateAgentScope(agent)}</Field>
+              <Field label="Last heartbeat">
+                <div className="flex items-center gap-2">
+                  <DateCell value={agent.lastHeartbeatAt} />
+                  {state && (
+                    <TableBadge tone={state.tone} compact>
+                      {state.label}
                     </TableBadge>
-                  ))}
+                  )}
                 </div>
+              </Field>
+              {agent.lastError && (
+                <Field label="Last error">
+                  <span className="break-words text-destructive">{agent.lastError}</span>
+                </Field>
               )}
-            </Field>
-          </dl>
-        )}
-      </DialogContent>
-    </Dialog>
+              <Field label="Connectors">
+                {connectors === undefined ? (
+                  <span className="text-muted-foreground">
+                    Open the Integrations tab to load connectors.
+                  </span>
+                ) : usedBy.length === 0 ? (
+                  <span className="text-muted-foreground">No connectors use this agent.</span>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {usedBy.map((connector) => (
+                      <TableBadge key={connector.id} compact>
+                        {connector.name}
+                      </TableBadge>
+                    ))}
+                  </div>
+                )}
+              </Field>
+            </dl>
+          )}
+        </FormSheetBody>
+      </FormSheetContent>
+    </FormSheet>
   );
 }

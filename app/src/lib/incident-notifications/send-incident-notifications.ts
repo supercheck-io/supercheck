@@ -2,7 +2,7 @@ import { resolveSubscribers } from "./resolve-subscribers";
 import { signUnsubscribeToken } from "@/lib/subscriber-tokens";
 import type { NotificationUpdate } from "./notification-update";
 import { db } from "@/utils/db";
-import { incidents, statusPages, incidentComponents } from "@/db/schema";
+import { incidents, statusPages, incidentComponents, maintenanceWindows } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { EmailService } from "@/lib/email-service";
 import { renderIncidentNotificationEmail } from "@/lib/email-renderer";
@@ -150,6 +150,25 @@ export async function sendIncidentNotifications(
     };
 
     const incidentStatus = update?.status ?? incident.status;
+    // A cancelled maintenance window resolves its post (there is no cancelled status) with resolvedAt equal to
+    // its cancelledAt; subscribers are told it was cancelled, not that an incident was resolved.
+    const cancelledAt =
+      incidentStatus === "resolved" && incident.maintenanceWindowId && incident.resolvedAt
+        ? (
+            await db.query.maintenanceWindows.findFirst({
+              where: eq(maintenanceWindows.id, incident.maintenanceWindowId),
+              columns: { cancelledAt: true },
+            })
+          )?.cancelledAt
+        : null;
+    // Resolved by the cancel itself (same timestamp) before the occurrence started; cancelling a running
+    // occurrence of a series ends it, which is the completed wording.
+    const cancelled = Boolean(
+      cancelledAt &&
+        incident.resolvedAt?.getTime() === cancelledAt.getTime() &&
+        incident.scheduledFor &&
+        incident.scheduledFor > cancelledAt,
+    );
     const timeZone = statusPageTimeZone(statusPage.timezone);
     const emailParamsTemplate = {
       statusPageName: statusPage.name,
@@ -161,7 +180,7 @@ export async function sendIncidentNotifications(
           ? formatMaintenanceWindow(getLocaleForLanguage(language), incident.scheduledFor, incident.scheduledUntil, timeZone)
           : undefined,
       incidentName: incident.name,
-      incidentStatus,
+      incidentStatus: cancelled ? "cancelled" : incidentStatus,
       // A window survives the scheduled -> monitoring -> resolved transitions, so it also marks maintenance in
       // progress and completed maintenance as maintenance, not an incident.
       maintenance: Boolean(incident.scheduledFor),

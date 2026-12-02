@@ -9,13 +9,15 @@ import { DataTable } from "./data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import {
-    Sheet,
-    SheetContent,
-    SheetHeader,
-    SheetTitle,
-} from "@/components/ui/sheet";
+    FormSheet,
+    FormSheetBody,
+    FormSheetContent,
+    FormSheetDescription,
+    FormSheetHeader,
+    FormSheetTitle,
+} from "@/components/ui/form-sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { UUIDField } from "@/components/ui/uuid-field";
 import {
@@ -296,16 +298,19 @@ export default function RequirementsPage() {
             </Tabs>
 
             {/* Requirement Detail Sheet */}
-            <Sheet open={isSheetOpen} onOpenChange={(open) => !open && handleSheetClose()}>
-                <SheetContent className="xl:max-w-[950px] lg:max-w-[800px] md:max-w-[700px] sm:max-w-[600px] overflow-y-auto p-8">
+            <FormSheet open={isSheetOpen} onOpenChange={(open) => !open && handleSheetClose()}>
+                <FormSheetContent size="xl">
                     {selectedRequirement && (
                         <>
-                            <SheetHeader>
-                                <div className="flex items-center justify-between">
-                                    <SheetTitle className="text-2xl font-semibold truncate max-w-[600px]" title={selectedRequirement.title}>
-                                        {selectedRequirement.title}
-                                    </SheetTitle>
-                                    <div className="flex items-center space-x-2">
+                            <FormSheetHeader>
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <div className="min-w-48 flex-1 space-y-1.5">
+                                        <FormSheetTitle>
+                                            {selectedRequirement.title}
+                                        </FormSheetTitle>
+                                        <FormSheetDescription>Requirement details, coverage and linked tests</FormSheetDescription>
+                                    </div>
+                                    <div className="flex items-center gap-2">
                                         {/* External Link */}
                                         {(selectedRequirement.externalUrl || selectedRequirement.externalId) && (
                                             <a
@@ -314,7 +319,6 @@ export default function RequirementsPage() {
                                                 rel="noopener noreferrer"
                                                 onClick={(e) => e.stopPropagation()}
                                                 title={selectedRequirement.externalProvider ? `Open in ${selectedRequirement.externalProvider}` : "Open external link"}
-                                                className="mr-2"
                                             >
                                                 <Badge
                                                     variant="outline"
@@ -355,7 +359,7 @@ export default function RequirementsPage() {
                                                         <AlertDialogCancel>Cancel</AlertDialogCancel>
                                                         <AlertDialogAction
                                                             onClick={() => handleDeleteClick(selectedRequirement.id)}
-                                                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                                            className={buttonVariants({ variant: "destructive" })}
                                                         >
                                                             Delete
                                                         </AlertDialogAction>
@@ -365,9 +369,9 @@ export default function RequirementsPage() {
                                         )}
                                     </div>
                                 </div>
-                            </SheetHeader>
+                            </FormSheetHeader>
 
-                            <div className="space-y-2 mt-2">
+                            <FormSheetBody className="space-y-2">
                                 {/* ID and Title Card */}
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-card p-4 rounded-lg border border-border/40">
                                     <div className="space-y-1">
@@ -647,12 +651,11 @@ export default function RequirementsPage() {
                                         )}
                                     </TabsContent>
                                 </Tabs>
-                            </div>
-
+                            </FormSheetBody>
                         </>
                     )}
-                </SheetContent>
-            </Sheet>
+                </FormSheetContent>
+            </FormSheet>
 
             {/* Link Tests Dialog Removed from here */}
 
@@ -671,7 +674,7 @@ export default function RequirementsPage() {
                         <AlertDialogAction
                             onClick={handleConfirmDelete}
                             disabled={isDeleting}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            className={buttonVariants({ variant: "destructive" })}
                         >
                             {isDeleting ? "Deleting..." : "Delete"}
                         </AlertDialogAction>
