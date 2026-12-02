@@ -431,6 +431,30 @@ describe('K6ExecutionService', () => {
         'Trial load tests are limited to 5 virtual users',
       );
     });
+    it('passes the cluster-unavailable flag from the container executor through', async () => {
+      mockContainerExecutorService.executeInContainer.mockResolvedValueOnce({
+        success: false,
+        exitCode: 1,
+        stdout: '',
+        stderr: CLUSTER_UNAVAILABLE_ERROR,
+        duration: 5,
+        billableMs: 0,
+        timedOut: false,
+        started: false,
+        clusterUnavailable: true,
+        error: CLUSTER_UNAVAILABLE_ERROR,
+      });
+      const result = await service['executeK6Binary'](
+        ['run', 'test.js'],
+        'export default function() {}',
+        '/tmp/k6-test',
+        'run-cu',
+        'run-cu-abc',
+        {},
+        60000,
+      );
+      expect(result.clusterUnavailable).toBe(true);
+    });
     it('stops a run whose load outlasts its reserved time and never reports it as passed', async () => {
       jest.useFakeTimers();
       try {
