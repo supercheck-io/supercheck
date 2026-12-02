@@ -49,6 +49,7 @@ const PAGES: Array<{ route: string; name: string; path?: (s: Seed, api: APIReque
   { route: '/jobs/create', name: 'job-create' },
   { route: '/jobs/create/k6', name: 'job-create-k6' },
   { route: '/jobs/create/playwright', name: 'job-create-playwright' },
+  { route: '/jobs/[id]', name: 'job-detail', path: (s) => `/jobs/${s.job}`, dark: true },
   { route: '/jobs/edit/[id]', name: 'job-edit', path: (s) => `/jobs/edit/${s.job}` },
   { route: '/monitors', name: 'monitors-list', dark: true },
   { route: '/monitors/create', name: 'monitor-create' },
