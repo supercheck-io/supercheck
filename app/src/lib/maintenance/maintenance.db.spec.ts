@@ -6,6 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
+import { sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { v7 as uuidv7 } from "uuid";
 
@@ -262,6 +263,24 @@ describe("window lifecycle (M10, AC12)", () => {
     const plain = await createMaintenanceWindow(admin, oneOff(120), "api");
     if (!plain.ok) throw new Error(plain.error);
     expect(await updateMaintenanceWindow(admin, plain.window.id, { notifySubscribers: true }, "api")).toMatchObject({ ok: false, code: "invalid" });
+  });
+
+  it("a notifySubscribers change whose post was resolved meanwhile gets a conflict and changes nothing (SC-458)", async () => {
+    const created = await createMaintenanceWindow(admin, oneOff(120), "api");
+    if (!created.ok) throw new Error(created.error);
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S7', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [post] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until, maintenance_window_id)
+      VALUES (uuidv7(), ${page!.id}, 'm', 'scheduled', 'minor', now() + interval '2 hours', now() + interval '3 hours', ${created.window.id}) RETURNING id`;
+    let update: ReturnType<typeof updateMaintenanceWindow> | undefined;
+    await mockDatabase.transaction(async (tx) => {
+      await tx.execute(sql`UPDATE incidents SET status = 'resolved' WHERE id = ${post!.id}`);
+      // Not committed yet: the update reads the window as on a status page, then waits on the post's row lock.
+      update = updateMaintenanceWindow(admin, created.window.id, { notifySubscribers: true, targets: { monitorIds: [monB] } }, "api");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    expect(await update).toMatchObject({ ok: false, code: "conflict" });
+    const targets = await client`SELECT target_id FROM maintenance_window_targets WHERE window_id = ${created.window.id}`;
+    expect(targets.map((t) => t.target_id)).toEqual([monA]);
   });
 
   it("an MCP cancel that read the window before its post was linked gets a conflict and leaves the post alone", async () => {
