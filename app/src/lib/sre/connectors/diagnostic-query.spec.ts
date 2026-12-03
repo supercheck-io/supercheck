@@ -1,5 +1,5 @@
 import vm from "node:vm";
-import { boundedRegexTest, isOverBroadPattern, renderDiagnosticQueryTemplate, validateDiagnosticQueryParameterSchema, validateTemplateFreeTextPositions, validateTemplatePlaceholderCoverage } from "./diagnostic-query";
+import { boundedRegexTest, diagnosticQueryPatternDeadline, isOverBroadPattern, PatternBudgetError, renderDiagnosticQueryTemplate, validateDiagnosticQueryParameterSchema, validateTemplateFreeTextPositions, validateTemplatePlaceholderCoverage } from "./diagnostic-query";
 
 const definition = {
   id: "018f0000-0000-7000-8000-000000000001",
@@ -348,5 +348,61 @@ describe("diagnostic query patterns that backtrack", () => {
     const started = Date.now();
     expect(() => renderDiagnosticQueryTemplate(legacy, { service: `${"a".repeat(40)}b` })).toThrow("too complex to evaluate");
     expect(Date.now() - started).toBeLessThan(2_000);
+  });
+});
+
+describe("diagnostic query pattern time budget", () => {
+  const BUDGET_ERROR = "Diagnostic query patterns took too long to check";
+  const spent = () => Date.now() - 1;
+  const patterned = { service: { type: "string", pattern: "^[a-z]+$" } };
+
+  it("fails a save once the shared budget is spent", () => {
+    expect(() => validateDiagnosticQueryParameterSchema(patterned, spent())).toThrow(BUDGET_ERROR);
+    expect(() => validateTemplateFreeTextPositions("up > $service", patterned, {}, "promql", spent())).toThrow(BUDGET_ERROR);
+    // Must not read as "not broad", which would let the save through.
+    expect(() => isOverBroadPattern("^[a-z]+$", spent())).toThrow(BUDGET_ERROR);
+  });
+
+  it("fails a render once the shared budget is spent", () => {
+    expect(() => renderDiagnosticQueryTemplate({ ...definition, parameterSchema: patterned, allowlist: {} }, { service: "checkout" }, spent())).toThrow(BUDGET_ERROR);
+  });
+
+  it("counts every check against one budget, so many fast patterns still add up", () => {
+    let now = 0;
+    const clock = jest.spyOn(Date, "now").mockImplementation(() => (now += 20));
+    try {
+      expect(() => validateDiagnosticQueryParameterSchema(patterned, diagnosticQueryPatternDeadline())).not.toThrow();
+      const many = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`p${i}`, { type: "string", pattern: "^[a-z]+$" }]));
+      expect(() => validateDiagnosticQueryParameterSchema(many, diagnosticQueryPatternDeadline())).toThrow(BUDGET_ERROR);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("fails the unquoted-position check when the budget runs out between canaries", () => {
+    let now = 0;
+    const clock = jest.spyOn(Date, "now").mockImplementation(() => (now += 100));
+    try {
+      // The syntax check fits; the second token canary does not.
+      expect(() => validateTemplateFreeTextPositions("up > $service", patterned, {}, "promql", 250)).toThrow(BUDGET_ERROR);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("reports a check cut short by the budget as the budget, not as a slow pattern", () => {
+    const spy = jest.spyOn(vm, "runInContext").mockImplementationOnce(() => {
+      throw Object.assign(new Error("timed out"), { code: "ERR_SCRIPT_EXECUTION_TIMEOUT" });
+    });
+    try {
+      expect(() => boundedRegexTest("^[a-z]+$", "checkout", 50, Date.now() + 5)).toThrow(PatternBudgetError);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("leaves ordinary schemas and renders within budget", () => {
+    expect(() => validateDiagnosticQueryParameterSchema(patterned)).not.toThrow();
+    expect(renderDiagnosticQueryTemplate({ ...definition, parameterSchema: patterned, allowlist: {} }, { service: "checkout" }).query).toContain("checkout");
   });
 });
