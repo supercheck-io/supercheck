@@ -71,6 +71,8 @@ export function monitorConfigForRead(
   return visible;
 }
 
+// A number under a measurement or limit name ("first_token_ms=800", "max_tokens=64") is not a credential.
+const MEASUREMENT_QUERY_PARAM = /(?:^|[-_.])(?:ms|seconds|count|limit|max|min|timeout|len|length|size)$|^max[-_]?tokens?$/i;
 const SENSITIVE_QUERY_PARAM = /token|secret|passw|pwd|^pass$|api[-_]?key|app[-_]?key|access[-_]?key|private[-_]?key|client[-_]?key|[-_]key$|^key$|auth(?!or\b|ors\b|ority)|signature|^sig$|credential|session|jwt|^otp$|^sid$|ticket|^hash$|^code$|^pw$|^sk$/i;
 
 /**
@@ -92,7 +94,11 @@ export function monitorTargetForRead(target: string | null | undefined, canUpdat
     return target;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return target;
-  const sensitiveParams = [...new Set(parsed.searchParams.keys())].filter((name) => SENSITIVE_QUERY_PARAM.test(name));
+  const sensitiveParams = [...new Set(parsed.searchParams.keys())].filter(
+    (name) =>
+      SENSITIVE_QUERY_PARAM.test(name) &&
+      !(MEASUREMENT_QUERY_PARAM.test(name) && parsed.searchParams.getAll(name).every((value) => /^\d+(?:\.\d+)?$/.test(value))),
+  );
   const sensitiveFragment = parsed.hash.includes("=");
   if (!parsed.username && !parsed.password && sensitiveParams.length === 0 && !sensitiveFragment) return target;
   // Keep a marker so a masked target is recognizable (the CLI warns on it)

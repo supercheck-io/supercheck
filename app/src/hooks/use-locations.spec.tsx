@@ -1,7 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { ADMIN_LOCATIONS_QUERY_KEY, useCreateLocation, useDeleteLocation, useUpdateLocation } from "./use-locations";
+import { renderToString } from "react-dom/server";
+import { ADMIN_LOCATIONS_QUERY_KEY, useAvailableLocations, useCreateLocation, useDeleteLocation, useUpdateLocation } from "./use-locations";
 
 it("reports a failed delete with its status when the error body is not JSON", async () => {
   global.fetch = jest.fn(async () => ({
@@ -55,5 +56,12 @@ it("reports create and update failures with their status when the error body is 
     await expect(create.current.mutateAsync({ code: "x", name: "X" } as never)).rejects.toThrow("Failed to create location (HTTP 502)");
     await expect(update.current.mutateAsync({ id: "loc-1", name: "X" })).rejects.toThrow("Failed to update location (HTTP 502)");
   });
+  client.clear();
+});
+
+it("reports loading in the server render, so location settings don't flash before hydration (SC-458)", () => {
+  const client = new QueryClient();
+  const Probe = () => <span>{String(useAvailableLocations().isLoading)}</span>;
+  expect(renderToString(<QueryClientProvider client={client}><Probe /></QueryClientProvider>)).toContain("true");
   client.clear();
 });
