@@ -43,7 +43,14 @@ jest.mock("@/hooks/use-monitor-details", () => ({
   useMonitorStats: () => ({ stats: mockStats }),
   useMonitorResults: () => ({ results: mockResults, pagination: mockPagination, isFetching: mockFetching, isPlaceholderData: mockPlaceholder }),
   useMonitorPermissions: () => ({ canEdit: true, canDelete: true, canToggle: true, isLoading: false }),
+  useMonitorHistory: (...args: unknown[]) => {
+    historyArgs = args;
+    return { history: mockHistory, isLoading: false, isPlaceholderData: mockHistoryStale, error: null, refetch: jest.fn() };
+  },
 }));
+let mockHistory: unknown = undefined;
+let mockHistoryStale = false;
+let historyArgs: unknown[] = [];
 jest.mock("@/components/shared/report-viewer", () => ({ ReportViewer: () => null }));
 jest.mock("@/components/monitors/ai-monitor-analyze-button", () => ({ AIMonitorAnalyzeButton: () => null }));
 let mockStats: unknown = null;
@@ -56,8 +63,13 @@ jest.mock("@/components/monitors/response-time-line-chart", () => ({
     return null;
   },
 }));
+let availabilityProps: { data: { t: number; outside?: string }[]; description?: string } | null = null;
 jest.mock("./AvailabilityBarChart", () => ({
-  AvailabilityBarChart: ({ headerActions, footer }: { headerActions?: React.ReactNode; footer?: React.ReactNode }) => <>{headerActions}{footer}</>,
+  formatPointTime: ({ t }: { t: number }) => new Date(t).toISOString(),
+  AvailabilityBarChart: (props: { headerActions?: React.ReactNode; footer?: React.ReactNode; data: { t: number; outside?: string }[]; description?: string }) => {
+    availabilityProps = props;
+    return <>{props.headerActions}{props.footer}</>;
+  },
 }));
 jest.mock("./location-filter-dropdown", () => ({
   LocationFilterDropdown: (props: { availableLocations: string[] }) => {
@@ -67,6 +79,19 @@ jest.mock("./location-filter-dropdown", () => ({
 }));
 jest.mock("@/components/nav-user", () => ({ NavUser: () => null }));
 jest.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
+
+const HOUR = 3_600_000;
+/** A /history response; bucket times are relative to now. */
+const history = (extra: object = {}) => ({
+  range: "24h",
+  bucketMs: 15 * 60_000,
+  from: Date.now() - 24 * HOUR,
+  to: Date.now(),
+  buckets: [],
+  summary: { totalChecks: 0, upChecks: 0, uptimePercentage: null, avgResponseTimeMs: null, p95ResponseTimeMs: null },
+  retainedFrom: null,
+  ...extra,
+});
 
 const monitor = {
   id: "m1",
@@ -185,7 +210,7 @@ describe("MCP server monitor detail", () => {
       render(<MonitorDetailClient monitor={{ ...(mcpMonitor as object), recentResults: [mcpRow] } as never} />);
       expect(screen.queryByText("MCP server")).toBeNull();
       expect(screen.queryByTestId("mcp-tools-panel")).toBeNull();
-      expect(screen.getAllByText(/^(Current|Last 24 hours|Last 30 days)$/)).toHaveLength(3);
+      expect(screen.getAllByText(/^(Current|Last 24 hours)$/)).toHaveLength(2);
       fireEvent.click(screen.getByTestId("mcp-tools-button"));
       expect(await screen.findByTestId("mcp-server-meta")).toHaveTextContent("lumen-freight-mcp 1.8.2 · MCP 2025-06-18");
       expect(screen.getByTestId("mcp-tool-list")).toHaveTextContent("track");
@@ -295,6 +320,7 @@ describe("AI endpoint monitor", () => {
 
   it("keeps first token, tokens and models in the AI details popover, with host and model as the subtitle", async () => {
     mockResults = [result({ ai })];
+    mockHistory = history({ buckets: [{ t: Date.now() - 900_000, total: 1, up: 1, avgMs: 900, firstTokenMs: 420 }] });
     try {
       render(<MonitorDetailClient monitor={aiMonitor()} />);
       expect(screen.queryByTestId("ai-endpoint-panel")).toBeNull();
@@ -317,6 +343,7 @@ describe("AI endpoint monitor", () => {
       expect(chartProps?.data[0].firstToken).toBe(420);
     } finally {
       mockResults = [];
+      mockHistory = undefined;
     }
   });
 
@@ -328,7 +355,6 @@ describe("AI endpoint monitor", () => {
       fireEvent.click(screen.getByTestId("ai-endpoint-button"));
       expect(screen.getByTestId("ai-stat-first-token")).toHaveTextContent("823 ms");
       expect(screen.getByTestId("ai-stat-first-token")).not.toHaveTextContent("823.4");
-      expect(chartProps?.data[0].firstToken).toBe(823);
     } finally {
       mockResults = [];
     }
@@ -682,5 +708,97 @@ describe("detail header and results table", () => {
     render(<MonitorDetailClient monitor={monitor} />);
     expect(screen.getByText("Page 1 of 1")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+  });
+});
+
+describe("time range", () => {
+  afterEach(() => {
+    mockHistory = undefined;
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("shows the range's totals under its name and switches range, keeping it in the URL", () => {
+    mockHistory = history({
+      summary: { totalChecks: 96, upChecks: 95, uptimePercentage: (95 / 96) * 100, avgResponseTimeMs: 240, p95ResponseTimeMs: 1500 },
+    });
+    render(<MonitorDetailClient monitor={monitor} />);
+    expect(screen.getByText("Last 24 hours")).toBeInTheDocument();
+    expect(screen.queryByText("Last 30 days")).toBeNull();
+    expect(screen.getByTestId("range-stat-uptime")).toHaveTextContent("98.95%");
+    expect(screen.getByText("240 ms")).toBeInTheDocument();
+    expect(screen.getByText("1.50 s")).toBeInTheDocument();
+    expect(historyArgs).toEqual(["m1", "24h", "all", true]);
+
+    fireEvent.click(screen.getByRole("button", { name: "7d" }));
+    expect(historyArgs).toEqual(["m1", "7d", "all", true]);
+    expect(screen.getByRole("button", { name: "7d" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Last 7 days")).toBeInTheDocument();
+    expect(window.location.search).toBe("?range=7d");
+
+    fireEvent.click(screen.getByRole("button", { name: "24h" }));
+    expect(window.location.search).toBe("");
+  });
+
+  it("starts on the range from the URL", () => {
+    mockHistory = history({ range: "30d", bucketMs: 6 * HOUR });
+    render(<MonitorDetailClient monitor={monitor} initialRange="30d" />);
+    expect(historyArgs[1]).toBe("30d");
+    expect(screen.getByText("Last 30 days")).toBeInTheDocument();
+    expect(availabilityProps?.description).toBe("Uptime per 6 hours, last 30 days");
+  });
+
+  it("marks empty buckets before the monitor existed or past retention, never as down", () => {
+    const now = Date.now();
+    const bucketMs = 2 * HOUR;
+    const start = Math.floor((now - 7 * 24 * HOUR) / bucketMs) * bucketMs;
+    mockHistory = history({
+      range: "7d",
+      bucketMs,
+      retainedFrom: start + 2 * bucketMs,
+      buckets: [0, 1, 2, 3, 4].map((i) => ({ t: start + i * bucketMs, total: i === 4 ? 3 : 0, up: i === 4 ? 2 : 0, avgMs: null })),
+    });
+    render(<MonitorDetailClient monitor={{ ...(monitor as object), createdAt: new Date(start + bucketMs).toISOString() } as never} initialRange="7d" />);
+    expect(availabilityProps?.data.map((point) => point.outside)).toEqual(["created", "retention", undefined, undefined, undefined]);
+    expect(screen.getByText(/are no longer kept/)).toBeInTheDocument();
+  });
+
+  it("keeps the notification view on the latest checks, without the range switch", () => {
+    mockHistory = history({ buckets: [{ t: Date.now() - HOUR, total: 4, up: 4, avgMs: 100 }] });
+    const row = { id: "r1", monitorId: "m1", checkedAt: new Date().toISOString(), isUp: false, status: "down", responseTimeMs: 50, location: null };
+    render(<MonitorDetailClient monitor={{ ...(monitor as object), recentResults: [row] } as never} isNotificationView />);
+    expect(screen.queryByRole("group", { name: "Time range" })).toBeNull();
+    expect(availabilityProps?.data).toEqual([expect.objectContaining({ total: 1, up: 0 })]);
+    expect(availabilityProps?.description).toBe("Latest 1 checks");
+    expect(historyArgs[3]).toBe(false);
+    expect(chartProps?.data[0]).toEqual(expect.objectContaining({ time: 50 }));
+  });
+
+  it("hides totals of a previous range or location while the next loads", () => {
+    mockHistory = history({ summary: { totalChecks: 4, upChecks: 4, uptimePercentage: 100, avgResponseTimeMs: 100, p95ResponseTimeMs: null } });
+    mockHistoryStale = true;
+    try {
+      render(<MonitorDetailClient monitor={monitor} />);
+      expect(screen.getByTestId("range-stat-uptime")).toHaveTextContent("—");
+    } finally {
+      mockHistoryStale = false;
+    }
+  });
+
+  it("labels the bars with the range they show while another range loads", () => {
+    mockHistory = history({ range: "24h" });
+    mockHistoryStale = true;
+    window.history.replaceState(null, "", "/?range=7d");
+    try {
+      render(<MonitorDetailClient monitor={monitor} />);
+      expect(availabilityProps?.description).toMatch(/last 24 hours/i);
+    } finally {
+      mockHistoryStale = false;
+    }
+  });
+
+  it("keeps the heartbeat on its latest pings, without the range switch", () => {
+    render(<MonitorDetailClient monitor={{ ...(monitor as object), type: "heartbeat", recentResults: [] } as never} />);
+    expect(historyArgs[3]).toBe(false);
+    expect(screen.queryByRole("group", { name: "Time range" })).toBeNull();
   });
 });

@@ -311,17 +311,15 @@ Self-hosted: an administrator must [configure an AI provider](/docs/app/deployme
 <Accordions>
 <Accordion title="Key metrics" id="key-metrics">
 
-Nine key metrics sit below the header. Response times show in ms below 1 s (`360 ms`) and in seconds above (`1.25 s`). **P95 Resp** shows N/A until the window has at least 5 successful checks.
+Six key metrics sit below the header. Response times show in ms below 1 s (`360 ms`) and in seconds above (`1.25 s`). **P95 Resp** shows N/A until the window has at least 5 successful checks.
 
 | Metric | Description |
 |--------|-------------|
 | **Status** | Current monitor status (Up, Down, Paused, Pending, Error). A **Maintenance** badge appears next to it while a maintenance window covers the monitor |
 | **Interval** | How often checks run |
 | **Resp Time** | Response time of the latest check |
-| **Uptime** (Last 24 hours) | Percentage of successful checks in the last 24 hours. A multi-location check counts once, as up or down by the monitor's location rule, not once per region |
-| **Avg Resp** and **P95 Resp** (Last 24 hours) | Average and 95th percentile response time |
-| **Uptime** (Last 30 days) | Percentage of successful checks in the last 30 days, counted the same way. The per-location breakdown counts each region on its own |
-| **Avg Resp** and **P95 Resp** (Last 30 days) | Average and 95th percentile response time |
+| **Uptime** (selected range) | Percentage of successful checks in the range picked above the charts. A multi-location check counts once, as up or down by the monitor's location rule, not once per region; checks in a maintenance window are left out |
+| **Avg Resp** and **P95 Resp** (selected range) | Average and 95th percentile response time of the same range |
 
 **P95** is the response time that 95% of checks complete within, which exposes tail latency that averages hide.
 
@@ -330,8 +328,10 @@ Nine key metrics sit below the header. Response times show in ms below 1 s (`360
 
 | Chart | What it shows |
 |-------|---------------|
-| **Availability Overview** | Bar chart of the last 100 checks: green for up, red for down |
-| **Response Time** | Line chart of the most recent 100 check results. Hover for the exact response time and timestamp |
+| **Availability Overview** | One bar per time slice of the range: up, some failed, down, or a short grey tick where no check counted (paused or in maintenance); slices before the monitor existed stay blank |
+| **Response Time** | Average response time of the up checks in each slice. Hover either chart for the slice's uptime, check count and times |
+
+Pick **24h**, **7d** or **30d** above the charts; the range drives both charts and the range metrics, and stays in the page URL (`?range=7d`) so a reload or a shared link keeps it. Slices follow your browser's time zone, so 7d and 30d bars start at your local midnight. Where retention has removed older checks, the chart says from when it has them. Heartbeat monitors keep their latest pings.
 
 </Accordion>
 <Accordion title="Recent check results table" id="check-results">

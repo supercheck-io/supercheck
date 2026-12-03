@@ -35,6 +35,7 @@ let mockError: Error | null = null;
 let mockPlaceholder = false;
 jest.mock("@/hooks/use-monitor-details", () => ({
   useMonitorStats: () => ({ stats: null }),
+  useMonitorHistory: () => ({ history: undefined, isLoading: false, isPlaceholderData: false, error: null, refetch: jest.fn() }),
   useMonitorResults: (_id: string, options: ResultsOptions) => {
     resultsCalls.push(options);
     return { results: mockResults, pagination: mockPagination, isFetching: false, isPlaceholderData: mockPlaceholder, error: mockError };
@@ -45,6 +46,7 @@ jest.mock("@/components/shared/report-viewer", () => ({ ReportViewer: () => null
 jest.mock("@/components/monitors/ai-monitor-analyze-button", () => ({ AIMonitorAnalyzeButton: () => null }));
 jest.mock("@/components/monitors/response-time-line-chart", () => ({ ResponseTimeBarChart: () => null }));
 jest.mock("./AvailabilityBarChart", () => ({
+  formatPointTime: () => "",
   AvailabilityBarChart: ({ headerActions }: { headerActions?: React.ReactNode }) => <>{headerActions}</>,
 }));
 jest.mock("./location-filter-dropdown", () => ({
