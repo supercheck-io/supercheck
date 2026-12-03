@@ -29,6 +29,8 @@ export type ProviderSearchParams = {
   maxRows: number;
   maxBytes: number;
   maxSeconds: number;
+  /** Raw log lines to fetch; the app sets it and compacts repeats after the search. The worker leaves it unset. */
+  logFetchRows?: number;
 };
 
 export type ProviderResult = { records: ProviderRecord[]; truncated: boolean };
@@ -76,6 +78,8 @@ export const PROVIDER_VENDOR_HOSTS: ReadonlySet<string> = new Set([
 
 export const PROVIDER_MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 export const PROVIDER_MAX_ROWS = 100;
+// Log over-fetch ceiling: 300 fat entries (GCP audit, ES documents) stay under the 4 MB response cap.
+export const PROVIDER_MAX_LOG_ROWS = 300;
 
 export function assertVendorUrl(input: string): URL {
   const url = new URL(input);
@@ -102,6 +106,13 @@ export function clampInt(value: number, min: number, max: number) {
 
 export function rowLimit(params: ProviderSearchParams) {
   return clampInt(params.maxRows, 1, PROVIDER_MAX_ROWS);
+}
+
+/** Row limit for a log search: the over-fetch size when the caller asks for one. */
+export function logRowLimit(params: ProviderSearchParams) {
+  return params.logFetchRows
+    ? clampInt(params.logFetchRows, 1, PROVIDER_MAX_LOG_ROWS)
+    : rowLimit(params);
 }
 
 /** Replaces control characters (except tab, LF, CR) with spaces. */

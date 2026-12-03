@@ -10,8 +10,7 @@ import { requireSameOriginRequest } from "@/lib/security/same-origin";
 import { OrgPendingDeletionError, pendingDeletionResponse } from "@/lib/deletion/org-state";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { createLogger } from "@/lib/logger/pino-config";
-import { MCP_READ_SCOPE } from "@/lib/mcp/config";
-import { McpConsentScopeRestoreError, withMergedConsentScopes } from "@/lib/mcp/connections";
+import { MCP_READ_SCOPE, MCP_SCOPES } from "@/lib/mcp/config";
 import { guardMcpEnabled, mcpJson, readJsonBody } from "@/lib/mcp/http";
 import {
   McpProjectAccessError,
@@ -26,6 +25,8 @@ export const dynamic = "force-dynamic";
 const bodySchema = z.object({
   accept: z.boolean(),
   projectId: z.string().uuid().optional(),
+  // The scopes the user ticked. Required to approve; never taken from the request, which offers every scope.
+  scopes: z.array(z.enum(MCP_SCOPES)).max(MCP_SCOPES.length).optional(),
   // The signed authorization request Better Auth put on the consent page URL.
   oauth_query: z.string().min(1).max(8192),
 });
@@ -33,9 +34,10 @@ const bodySchema = z.object({
 /**
  * POST /api/oauth/mcp/consent — the user's decision on the connect screen.
  *
- * Approving records which project the agent may read, then lets Better Auth
- * issue the authorization code; the redirect URL it returns goes back to the
- * client. Denying returns the client to its redirect URI with an error.
+ * Approving records which project the agent may use and which scopes the user ticked
+ * (replacing any earlier grant for that project), then lets Better Auth issue the
+ * authorization code for exactly those scopes; the redirect URL it returns goes back
+ * to the client. Denying returns the client to its redirect URI with an error.
  */
 export async function POST(request: NextRequest) {
   const disabled = guardMcpEnabled();
@@ -57,7 +59,7 @@ export async function POST(request: NextRequest) {
   const raw = await readJsonBody(request);
   const parsed = raw ? bodySchema.safeParse(raw) : null;
   if (!parsed?.success) return mcpJson({ error: "invalid_request" }, 400);
-  const { accept, projectId, oauth_query: oauthQuery } = parsed.data;
+  const { accept, projectId, scopes, oauth_query: oauthQuery } = parsed.data;
 
   // The code and the denial both go back to this URI. Refuse an unusable one now: once
   // consent is recorded, an undeliverable code would leave a connection the client never got.
@@ -68,11 +70,16 @@ export async function POST(request: NextRequest) {
   const userId = session.user.id;
   const params = new URLSearchParams(oauthQuery);
   const clientId = params.get("client_id");
-  const approvedScopes = (params.get("scope") ?? "").split(" ").filter(Boolean);
+  const requestedScopes = (params.get("scope") ?? "").split(" ").filter(Boolean);
+  // offline_access is not a permission the user ticks: it keeps the session alive and follows the request.
+  const grantedScopes = [...new Set([...(scopes ?? []), ...(requestedScopes.includes("offline_access") ? ["offline_access"] : [])])];
 
   if (accept) {
     // A token without mcp:read fails every call (insufficient_scope); never record such a connection.
-    if (!approvedScopes.includes(MCP_READ_SCOPE)) return mcpJson({ error: "invalid_scope" }, 400);
+    // Read cannot be unticked, and nothing the request did not offer can be granted.
+    if (!scopes || !grantedScopes.includes(MCP_READ_SCOPE) || !grantedScopes.every((s) => requestedScopes.includes(s))) {
+      return mcpJson({ error: "invalid_scope" }, 400);
+    }
     if (!clientId) return mcpJson({ error: "invalid_request" }, 400);
     if (!projectId) return mcpJson({ error: "project_required" }, 400);
     try {
@@ -85,12 +92,11 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const consent = () => submitConsent({ headers: requestHeaders, accept, oauthQuery });
     // The chosen project reaches Better Auth through this call's own context, not shared
     // storage, so two approvals in flight (two tabs, one session) cannot read each other's.
-    const result = accept && projectId && clientId
-      ? await withMergedConsentScopes({ userId, clientId, projectId }, approvedScopes, () => runWithConsentProject({ userId, projectId }, consent))
-      : await consent();
+    const result = accept && projectId
+      ? await runWithConsentProject({ userId, projectId }, () => submitConsent({ headers: requestHeaders, accept: true, scope: grantedScopes.join(" "), oauthQuery }))
+      : await submitConsent({ headers: requestHeaders, accept: false, oauthQuery });
     const url = result.url;
     if (!isSafeRedirectTarget(url)) return mcpJson({ error: "consent_failed" }, 502);
 
@@ -99,14 +105,12 @@ export async function POST(request: NextRequest) {
       action: accept ? "mcp_connection_approved" : "mcp_connection_denied",
       resource: "mcp_connection",
       resourceId: projectId,
-      metadata: { projectId: projectId ?? null },
+      metadata: { projectId: projectId ?? null, ...(accept ? { scopes: grantedScopes } : {}) },
       success: true,
     });
     return mcpJson({ url });
   } catch (error) {
     logger.warn({ error: error instanceof Error ? error.name : "unknown" }, "MCP consent failed");
-    // Approved, but with fewer scopes than before: say so, since approving the same narrow set again cannot fix it.
-    if (error instanceof McpConsentScopeRestoreError) return mcpJson({ error: "consent_scopes_not_restored" }, 500);
     // A rejected session is not an expired request: tell the screen to ask the user to sign in again.
     if (error instanceof ConsentRejectedError && error.status === 401) {
       return mcpJson({ error: "authentication_required" }, 401);

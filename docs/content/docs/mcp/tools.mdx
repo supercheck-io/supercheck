@@ -4,23 +4,23 @@ description: Reference for the tools the Supercheck MCP server exposes
 icon: Wrench
 ---
 
-The MCP server exposes project-scoped read tools to every connection, plus incident, maintenance and AI SRE tools when the connection holds that scope.
+The MCP server lists every tool on every connection. Read tools work for all. Incident, maintenance and AI SRE tools work only when you granted their permission on the approval screen ([Choosing permissions](/docs/mcp/connect#choosing-permissions)).
 
 Read tools are marked `readOnlyHint: true`. Optional tools are not, and `delete_maintenance_window` also carries `destructiveHint: true`. Every tool is limited to the connection's project. Returned text (titles, error excerpts, summaries, findings) is **untrusted data**: tool descriptions tell the AI never to follow instructions in it.
 
 ## Scopes and tools
 
-| Scope | Granted | Tools | Your role must also allow |
+| Scope | Permission on the approval screen | Tools | Your role must also allow |
 |---|---|---|---|
-| `mcp:read` | Always | The read tools below | Viewing that resource type |
-| `mcp:incidents:write` | Optional | `create_incident`, `assign_incident`, `acknowledge_incident`, `resolve_incident`, `update_incident_resources`, and the maintenance window tools | Creating or updating incidents; updating monitors for maintenance windows (deleting monitors for `delete_maintenance_window`) |
-| `mcp:sre` | Optional | `triage_incident`, `investigate_incident`, `generate_incident_brief` | Investigating incidents (completed full investigations count toward the AI SRE investigation allowance) |
+| `mcp:read` | Read (always on) | The read tools below | Viewing that resource type |
+| `mcp:incidents:write` | Manage incidents (optional) | `create_incident`, `assign_incident`, `acknowledge_incident`, `resolve_incident`, `update_incident_resources`, and the maintenance window tools | Creating or updating incidents; updating monitors for maintenance windows (deleting monitors for `delete_maintenance_window`) |
+| `mcp:sre` | AI SRE (optional) | `triage_incident`, `investigate_incident`, `generate_incident_brief` | Investigating incidents (completed full investigations count toward the AI SRE investigation allowance) |
 
 ## Read tools
 
 | Tool | Needs permission to view | Arguments | Returns |
 |---|---|---|---|
-| `get_context` | project | none | The connected project, your role, the scopes this connection holds, and `organization.pendingDeletion` (when `true` the organization is scheduled for deletion: reads work, writes return `org_pending_deletion`) |
+| `get_context` | project | none | The connected project, your role, the scopes this connection holds, `missingScopes` (optional scopes it lacks) with `howToEnable` when any are missing, and `organization.pendingDeletion` (when `true` the organization is scheduled for deletion: reads work, writes return `org_pending_deletion`) |
 | `list_tests` | tests | `limit`, `cursor`, `type`, `priority`, `search` | `id`, `title`, `type`, `priority`, `updatedAt` (no scripts) |
 | `get_test` | tests | `id` | Metadata and description for one test (no script) |
 | `list_jobs` | jobs | `limit`, `cursor` | `id`, `name`, `jobType`, `status`, `cronSchedule`, `lastRunAt`, `nextRunAt` (no alert settings) |
@@ -50,7 +50,7 @@ Read tools are marked `readOnlyHint: true`. Optional tools are not, and `delete_
 
 ## Optional tools
 
-Registered only when the connection holds the scope. Calls are recorded in the audit log (ids and timing, never arguments).
+Listed on every connection. A call without the scope returns `scope_required`, with `requiredScope` and `howToEnable`, before anything runs or any AI credit is used. Your role is checked first: a role that cannot do the action gets `forbidden` instead. Calls are recorded in the audit log (ids and timing, never arguments).
 
 | Tool | Scope | Needs permission | Arguments | Does |
 |---|---|---|---|---|

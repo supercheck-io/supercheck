@@ -98,16 +98,31 @@ describe("mcpAuthorizeRequiresResource scope", () => {
     const error = await refusal(run(plugin, { query: { resource: RESOURCE, scope: "mcp:read" }, body: { scope: "mcp:sre" } }));
     expect(error?.body?.error).toBe("invalid_scope");
   });
-  it("narrows an omitted scope to mcp:read, in the part of the request the provider reads", async () => {
+  it("offers the optional scopes with an omitted scope, in the part of the request the provider reads", async () => {
     await expect(run(plugin, { method: "GET", query: { resource: RESOURCE, state: "s" } })).resolves.toEqual({
-      context: { query: { resource: RESOURCE, state: "s", scope: "mcp:read" } },
+      context: { query: { resource: RESOURCE, state: "s", scope: "mcp:read mcp:incidents:write mcp:sre" } },
     });
     await expect(run(plugin, { method: "POST", body: { resource: RESOURCE } })).resolves.toEqual({
-      context: { body: { resource: RESOURCE, scope: "mcp:read" } },
+      context: { body: { resource: RESOURCE, scope: "mcp:read mcp:incidents:write mcp:sre" } },
     });
   });
-  it("leaves an explicit scope untouched", async () => {
-    await expect(run(plugin, { query: { resource: RESOURCE, scope: "mcp:read mcp:sre" } })).resolves.toBeUndefined();
+  it("adds the optional scopes to an explicit scope and keeps offline_access as sent", async () => {
+    await expect(run(plugin, { query: { resource: RESOURCE, scope: "mcp:read offline_access" } })).resolves.toEqual({
+      context: { query: { resource: RESOURCE, scope: "mcp:read offline_access mcp:incidents:write mcp:sre" } },
+    });
+    await expect(run(plugin, { query: { resource: RESOURCE, scope: "mcp:read mcp:sre" } })).resolves.toEqual({
+      context: { query: { resource: RESOURCE, scope: "mcp:read mcp:sre mcp:incidents:write" } },
+    });
+  });
+  it("leaves the scope alone when approval re-runs authorize in-process, so unticked scopes are not offered again", async () => {
+    const request = new Request("https://app.example.com/api/auth/oauth2/consent", { method: "POST" });
+    await expect(run(plugin, { request, method: "POST", query: { resource: RESOURCE, scope: "mcp:read" }, body: { scope: "mcp:read" } })).resolves.toBeUndefined();
+  });
+  it("still widens a real authorize request", async () => {
+    const request = new Request(`https://app.example.com/api/auth/oauth2/authorize?resource=${RESOURCE}`);
+    await expect(run(plugin, { request, method: "GET", query: { resource: RESOURCE, scope: "mcp:read" } })).resolves.toEqual({
+      context: { query: { resource: RESOURCE, scope: "mcp:read mcp:incidents:write mcp:sre" } },
+    });
   });
   it.each([["mcp:read"], ["mcp:read mcp:sre"], [undefined]])("accepts scope %p", async (scope) => {
     await expect(run(plugin, { query: { resource: RESOURCE, scope } })).resolves.not.toThrow();

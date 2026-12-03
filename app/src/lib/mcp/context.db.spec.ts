@@ -71,5 +71,16 @@ describe("a ban is read from the user row on every call", () => {
     await client`UPDATE "user" SET banned=true, ban_expires=NULL WHERE id=${userId}`;
     await expect(resolveMcpCallContext(claims)).rejects.toMatchObject({ reason: "user_unavailable" });
   });
-});
 
+  it("drops a permission from a live token once the user re-approves without it (consent ∩ token)", async () => {
+    const live = { ...claims, scope: "mcp:read mcp:incidents:write mcp:sre offline_access" };
+    await client`UPDATE oauth_consent SET scopes=ARRAY['mcp:read','mcp:incidents:write','mcp:sre','offline_access'] WHERE user_id=${userId}`;
+    expect((await resolveMcpCallContext(live)).scopes).toEqual(["mcp:read", "mcp:incidents:write", "mcp:sre"]);
+    // Re-approval with AI SRE unticked overwrites the consent row; the same token loses it on its next call.
+    await client`UPDATE oauth_consent SET scopes=ARRAY['mcp:read','mcp:incidents:write','offline_access'] WHERE user_id=${userId}`;
+    expect((await resolveMcpCallContext(live)).scopes).toEqual(["mcp:read", "mcp:incidents:write"]);
+    // A token never gains a scope it was not issued, even if the consent later grants it.
+    await client`UPDATE oauth_consent SET scopes=ARRAY['mcp:read','mcp:sre'] WHERE user_id=${userId}`;
+    expect((await resolveMcpCallContext({ ...claims, scope: "mcp:read" })).scopes).toEqual(["mcp:read"]);
+  });
+});
