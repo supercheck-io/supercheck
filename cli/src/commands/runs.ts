@@ -175,8 +175,10 @@ runCommand
         () => client.post<Record<string, unknown>>(`/api/runs/${encodeURIComponent(id)}/cancel`),
       ))
     } catch (error) {
-      // The API answers 400 only when the run is already finished; name that state instead of dumping its body.
-      if (error instanceof ApiRequestError && error.statusCode === 400) {
+      // A finished run gets 400 "Run cannot be cancelled..."; name that state. Any other 400 (proxy, bad id) passes through.
+      const body = error instanceof ApiRequestError ? error.responseBody as { error?: unknown } | undefined : undefined
+      if (error instanceof ApiRequestError && error.statusCode === 400
+        && typeof body?.error === 'string' && /cannot be cancelled/i.test(body.error)) {
         const statusResult = await client
           .get<{ status?: string }>(`/api/runs/${encodeURIComponent(id)}/status`)
           .catch(() => ({ data: {} as { status?: string } }))

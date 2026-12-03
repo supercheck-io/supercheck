@@ -470,6 +470,15 @@ describe('read-only and operational commands', () => {
       expect(mockOutputDetail).not.toHaveBeenCalled()
     })
 
+    it('passes any other 400 through with its own message', async () => {
+      const original = new ApiRequestError('API request failed: POST /api/runs/run-1/cancel → 400', 400, { error: 'Bad Request' })
+      mockPost.mockRejectedValueOnce(original)
+
+      const failure = await runCommand.parseAsync(['node', 'run', 'cancel', 'run-1']).catch((error: unknown) => error)
+      expect(failure).toBe(original)
+      expect(mockGet).not.toHaveBeenCalled()
+    })
+
     it('deletes a run after confirmation, and skips the prompt with --force', async () => {
       mockDelete.mockResolvedValue({ data: { success: true } })
       mockConfirmPrompt.mockResolvedValueOnce(undefined)
