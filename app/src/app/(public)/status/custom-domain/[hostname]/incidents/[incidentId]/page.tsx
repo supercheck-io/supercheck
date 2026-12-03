@@ -2,6 +2,7 @@ import { getPublicIncidentDetail } from "@/actions/get-public-incident-detail";
 import { decodeHostnameParam, requestHostname } from "@/lib/status-page-domain";
 import { getPublicStatusPageByCustomDomain } from "@/actions/get-public-status-page-by-custom-domain";
 import { PublicIncidentDetail } from "@/components/status-pages/public-incident-detail";
+import { pickPublicStatusPage } from "@/lib/status-pages/public-status-page-props";
 import { isStatusPageBrandingHidden } from "@/lib/feature-flags";
 import { notFound } from "next/navigation";
 import { Metadata } from "next";
@@ -91,7 +92,7 @@ export default async function CustomDomainIncidentDetailPage({
   return (
     <PublicIncidentDetail
       incident={result.incident}
-      subscription={statusPage}
+      subscription={pickPublicStatusPage(statusPage)}
       idOrSubdomain={hostname}
       faviconLogo={statusPage.faviconLogo}
       transactionalLogo={statusPage.transactionalLogo}

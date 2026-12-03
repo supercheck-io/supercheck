@@ -2,337 +2,287 @@
 
 import * as React from "react";
 import { format } from "date-fns";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  XAxis,
-  YAxis,
-  ResponsiveContainer,
-  Cell,
-  Tooltip,
-} from "recharts";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-} from "@/components/ui/card";
+import { Bar, BarChart, XAxis, YAxis, ResponsiveContainer, Cell, Tooltip } from "recharts";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ChartContainer } from "@/components/ui/chart";
+import { formatUptime } from "./monitor-actions";
 
-interface AvailabilityDataPoint {
-  timestamp: number;
-  status: 0 | 1; // 0 for down, 1 for up
-  label?: string;
+/** One bar: a single check (no `end`) or a time bucket of checks. */
+export interface AvailabilityPoint {
+  t: number;
+  /** End of the bucket; absent for a single check. */
+  end?: number;
+  total: number;
+  up: number;
   locationCode?: string | null;
   locationName?: string | null;
   locationFlag?: string | null;
+  /** Before the monitor was created, or past retention: drawn empty, never as down. */
+  outside?: "created" | "retention";
 }
 
+export type AvailabilityState = "up" | "partial" | "down" | "none" | "outside";
+
+export function availabilityState(point: Pick<AvailabilityPoint, "total" | "up" | "outside">): AvailabilityState {
+  if (point.outside) return "outside";
+  if (point.total === 0) return "none";
+  if (point.up === point.total) return "up";
+  return point.up === 0 ? "down" : "partial";
+}
+
+// Status fills with a word beside each (legend and tooltip), as DESIGN.md asks of charts.
+const STATES = {
+  up: { label: "Up", fill: "var(--success)", text: "text-success" },
+  partial: { label: "Some failed", fill: "var(--warning)", text: "text-warning" },
+  down: { label: "Down", fill: "var(--failure)", text: "text-failure" },
+  none: { label: "No checks", fill: "var(--muted-foreground)", text: "text-muted-foreground" },
+} as const;
+
+const chartConfig = {
+  up: { label: "Up", color: "var(--success)" },
+  down: { label: "Down", color: "var(--failure)" },
+};
+
 interface AvailabilityBarChartProps {
-  data: AvailabilityDataPoint[];
+  data: AvailabilityPoint[];
+  /** Line under the title; says what one bar is. */
+  description?: string;
+  /** Label under the first bar (the last one reads "Now"). Defaults to the first bar's time. */
+  startLabel?: string;
   headerActions?: React.ReactNode;
   /** Muted note under the chart, inside the card. */
   footer?: React.ReactNode;
   /** Fill the parent's height (the bars grow) instead of the fixed chart height. */
   fill?: boolean;
+  loading?: boolean;
+  /** Older data shown while the next range loads. */
+  stale?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  empty?: { heading: string; hint: string };
 }
 
-type ProcessedAvailabilityPoint = {
-  name: string;
-  status: "up" | "down";
-  fill: string;
-  value: number;
-  locationCode: string | null;
-  locationName: string | null;
-  locationFlag: string | null;
-  timestamp: number;
-  formattedDate: string;
-};
+type Row = AvailabilityPoint & { key: string; state: AvailabilityState; value: number };
 
 type ChartMouseState = {
-  isTooltipActive?: boolean;
-  activePayload?: Array<{ payload?: ProcessedAvailabilityPoint } | undefined>;
+  activePayload?: Array<{ payload?: Row } | undefined>;
   activeCoordinate?: { x: number; y: number };
-  chartX?: number;
-  chartY?: number;
 };
 
-const chartConfig = {
-  up: {
-    label: "Up",
-    color: "var(--success)",
-  },
-  down: {
-    label: "Down",
-    color: "var(--destructive)",
-  },
-};
+export function formatPointTime(point: Pick<AvailabilityPoint, "t" | "end">): string {
+  if (point.end === undefined) return format(new Date(point.t), "MMM d, HH:mm");
+  const sameDay = new Date(point.t).toDateString() === new Date(point.end).toDateString();
+  return `${format(new Date(point.t), "MMM d, HH:mm")} – ${format(new Date(point.end), sameDay ? "HH:mm" : "MMM d, HH:mm")}`;
+}
+
+export function AvailabilityTooltip({ point }: { point: AvailabilityPoint }) {
+  const state = availabilityState(point);
+  return (
+    <div className="min-w-[200px] max-w-[260px] rounded-lg border border-border bg-background/95 p-3 text-sm shadow-xl backdrop-blur">
+      <p className="mb-2 text-center font-medium text-foreground">{formatPointTime(point)}</p>
+      {state === "outside" ? (
+        <p className="text-muted-foreground">
+          {point.outside === "created" ? "Before this monitor was created." : "Past retention: no longer kept."}
+        </p>
+      ) : (
+        <div className="space-y-1">
+          {(point.locationName || point.locationCode) && (
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">Location</span>
+              <span className="ml-3 text-right font-medium text-foreground">
+                {point.locationFlag ? `${point.locationFlag} ` : ""}
+                {point.locationName || point.locationCode}
+              </span>
+            </div>
+          )}
+          <div className="flex items-center justify-between">
+            <span className="text-muted-foreground">Status</span>
+            <span className={`ml-3 flex items-center font-medium ${STATES[state].text}`}>
+              <span className="mr-2 inline-flex h-2 w-2 rounded-full" style={{ background: STATES[state].fill }} />
+              {STATES[state].label}
+            </span>
+          </div>
+          {point.end !== undefined && point.total > 0 && (
+            <>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Uptime</span>
+                <span className="ml-3 font-medium text-foreground">{formatUptime((point.up / point.total) * 100)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Checks up</span>
+                <span className="ml-3 font-medium text-foreground tabular-nums">
+                  {point.up} of {point.total}
+                </span>
+              </div>
+            </>
+          )}
+          {state === "none" && <p className="text-xs text-muted-foreground">No counted checks: paused, in maintenance, or none due.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What the bars show, in words, for screen readers. */
+export function summaryText(rows: { state: AvailabilityState }[]): string {
+  const count = (state: AvailabilityState) => rows.filter((row) => row.state === state).length;
+  const outside = count("outside");
+  const parts = (["up", "partial", "down", "none"] as const)
+    .filter((state) => count(state) > 0)
+    .map((state) => `${count(state)} ${STATES[state].label.toLowerCase()}`);
+  // Outside buckets draw no bar: count them apart, so the bar total matches what is on screen.
+  return `${rows.length - outside} bars: ${parts.join(", ")}.${outside > 0 ? ` ${outside} earlier ${outside === 1 ? "period has" : "periods have"} no data.` : ""}`;
+}
 
 export function AvailabilityBarChart({
   data,
+  description,
+  startLabel,
   headerActions,
   footer,
   fill = false,
+  loading = false,
+  stale = false,
+  error,
+  onRetry,
+  empty,
 }: AvailabilityBarChartProps) {
-  const [tooltipState, setTooltipState] = React.useState<{
-    left: number;
-    top: number;
-    payload: ProcessedAvailabilityPoint;
-  } | null>(null);
+  const [tooltip, setTooltip] = React.useState<{ left: number; top: number; key: string } | null>(null);
   const chartRef = React.useRef<HTMLDivElement>(null);
-  const [visibleBars, setVisibleBars] = React.useState(0);
 
-  React.useEffect(() => {
-    if (!data || data.length === 0) return;
-
-    let currentBar = 0;
-    // Speed up animation: 10ms interval, increment by 4 bars at a time
-    // This makes 100 bars load in ~250ms instead of 2000ms
-    const interval = setInterval(() => {
-      currentBar += 4;
-      setVisibleBars(Math.min(currentBar, data.length));
-
-      if (currentBar >= data.length) {
-        clearInterval(interval);
-      }
-    }, 10);
-
-    return () => clearInterval(interval);
-  }, [data]);
+  const rows: Row[] = React.useMemo(
+    () =>
+      data.map((point) => {
+        const state = availabilityState(point);
+        // No checks: a short grey tick, so a gap reads as missing data, not as a status.
+        return { ...point, key: String(point.t), state, value: state === "outside" ? 0 : state === "none" ? 0.2 : 1 };
+      }),
+    [data],
+  );
+  const present = new Set(rows.map((row) => row.state));
+  const hasChecks = rows.some((row) => row.total > 0);
+  // Resolved from the current rows, so a refresh updates a tooltip the pointer is still over.
+  const hovered = tooltip ? rows.find((row) => row.key === tooltip.key) : undefined;
 
   const handleMouseMove = React.useCallback((state: ChartMouseState) => {
-    if (!chartRef.current) {
+    const point = state?.activePayload?.[0]?.payload;
+    const at = state?.activeCoordinate;
+    if (!chartRef.current || !point || !at) {
+      setTooltip(null);
       return;
     }
-
-    const activePayload = state?.activePayload?.[0]?.payload as
-      | ProcessedAvailabilityPoint
-      | undefined;
-    const activeCoordinate = state?.activeCoordinate;
-
-    if (!activePayload || !activeCoordinate) {
-      setTooltipState(null);
-      return;
-    }
-
-    let left = activeCoordinate.x ?? state?.chartX ?? 0;
-    let top = (activeCoordinate.y ?? state?.chartY ?? 0) + 12;
-
-    // Clamp tooltip position to chart boundaries
-    if (chartRef.current) {
-      const chartWidth = chartRef.current.clientWidth;
-      const chartHeight = chartRef.current.clientHeight;
-
-      // Keep tooltip within horizontal bounds (padding 20px)
-      left = Math.min(Math.max(left, 20), chartWidth - 20);
-
-      // Keep tooltip within vertical bounds (padding 12px)
-      top = Math.min(Math.max(top, 12), chartHeight - 12);
-    }
-
-    setTooltipState({
-      left,
-      top,
-      payload: activePayload,
-    });
+    // Keep the whole tooltip (at most 260px wide, centred on left) inside the chart.
+    const width = chartRef.current.clientWidth;
+    const half = Math.min(130, width / 2);
+    const left = Math.min(Math.max(at.x, half), width - half);
+    const top = Math.min(Math.max(at.y + 12, 12), chartRef.current.clientHeight - 12);
+    setTooltip({ left, top, key: point.key });
   }, []);
 
-  if (!data || data.length === 0) {
-    return (
-      <Card className={fill ? "flex h-full flex-col shadow-sm" : "shadow-sm"}>
-        <CardHeader className="pb-4">
-          <CardTitle className="text-lg font-semibold">
-            Availability Overview
-          </CardTitle>
-          <CardDescription className="text-sm">
-            Availability status for monitor checks.
-          </CardDescription>
-          {headerActions ? <div className="pt-2">{headerActions}</div> : null}
-        </CardHeader>
-        <CardContent
-          className={fill ? "min-h-[120px] flex-1 p-4 pt-2" : "h-[200px] p-4 pt-2"}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <div className="text-center space-y-3">
-            <div className="w-12 h-12 mx-auto rounded-full bg-muted/50 flex items-center justify-center">
-              <svg
-                className="w-6 h-6 text-muted-foreground"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-            </div>
-            <div>
-              <p className="text-muted-foreground  font-medium">
-                No Availability Data
-              </p>
-              <p className="text-sm text-muted-foreground mt-1">
-                Availability status will appear here after the first check.
-              </p>
-            </div>
+  const header = (
+    <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 p-4 pb-2">
+      <div className="min-w-0">
+        <CardTitle className="mb-1 whitespace-nowrap text-base font-semibold">Availability Overview</CardTitle>
+        {/* Short windows drop the caption so the bars keep their height. */}
+        {description && (
+          <CardDescription className="[@media(min-width:1024px)_and_(max-height:760px)]:hidden">{description}</CardDescription>
+        )}
+      </div>
+      {/* min-w-0 lets the controls wrap inside the card at 390px instead of overflowing it. */}
+      {headerActions ? <div className="min-w-0 max-w-full">{headerActions}</div> : null}
+    </CardHeader>
+  );
+  const bodyClass = fill ? "relative min-h-[72px] flex-1 p-3 pt-0" : "relative h-[120px] p-3";
+
+  let body: React.ReactNode;
+  if (error && !hasChecks) {
+    body = (
+      <div className="flex h-full flex-col items-center justify-center gap-2 text-center" role="alert">
+        <p className="text-sm text-muted-foreground">{error}</p>
+        {onRetry && (
+          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+            Try again
+          </Button>
+        )}
+      </div>
+    );
+  } else if (loading && rows.length === 0) {
+    body = <Skeleton className="h-full w-full" role="status" aria-label="Loading availability" />;
+  } else if (!hasChecks) {
+    body = (
+      <div className="flex h-full flex-col items-center justify-center text-center">
+        <p className="font-medium text-muted-foreground">{empty?.heading ?? "No availability data"}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{empty?.hint ?? "Availability will appear here after the first check."}</p>
+      </div>
+    );
+  } else {
+    body = (
+      <div
+        className={`relative h-full w-full transition-opacity ${stale ? "opacity-60" : ""}`}
+        ref={chartRef}
+        aria-busy={stale || undefined}
+        onMouseLeave={() => setTooltip(null)}
+      >
+        <p className="sr-only">{summaryText(rows)}</p>
+        <ChartContainer config={chartConfig} className="h-full w-full" aria-hidden>
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              data={rows}
+              margin={{ top: 5, right: 5, left: 5, bottom: 0 }}
+              maxBarSize={24}
+              barCategoryGap="10%"
+              onMouseMove={handleMouseMove}
+              onMouseLeave={() => setTooltip(null)}
+            >
+              <XAxis dataKey="key" type="category" hide />
+              <YAxis type="number" hide domain={[0, 1]} />
+              <Tooltip cursor={false} content={() => null} />
+              <Bar dataKey="value" radius={1} isAnimationActive={false}>
+                {rows.map((row) => (
+                  <Cell
+                    key={row.key}
+                    fill={row.state === "outside" ? "transparent" : STATES[row.state].fill}
+                  />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </ChartContainer>
+        {tooltip && hovered ? (
+          <div className="pointer-events-none absolute z-20 -translate-x-1/2" style={{ left: tooltip.left, top: tooltip.top }}>
+            <AvailabilityTooltip point={hovered} />
           </div>
-        </CardContent>
-        {footer ? <div className="px-6 pb-4 text-xs text-muted-foreground">{footer}</div> : null}
-      </Card>
+        ) : null}
+      </div>
     );
   }
 
-  const processedData: ProcessedAvailabilityPoint[] = data
-    .slice(0, visibleBars)
-    .map((item, index) => {
-      const timestamp = item.timestamp;
-      const formattedDate = Number.isFinite(timestamp)
-        ? format(new Date(timestamp), "MMM dd, HH:mm")
-        : "";
-      return {
-        name: `Run ${index + 1}`,
-        status: item.status === 1 ? "up" : "down",
-        fill: item.status === 1 ? chartConfig.up.color : chartConfig.down.color,
-        value: 1,
-        locationCode: item.locationCode ?? null,
-        locationName: item.locationName ?? null,
-        locationFlag: item.locationFlag ?? null,
-        timestamp,
-        formattedDate,
-      };
-    });
-
-  const getDescription = () => {
-    return `Status of latest individual checks (${data.length} data points)`;
-  };
-
   return (
     <Card className={fill ? "flex h-full flex-col shadow-sm" : "shadow-sm"}>
-      {/* The actions wrap under the title when the card is narrow. */}
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 p-4 pb-2">
-        <div className="min-w-0">
-          <CardTitle className="mb-1 whitespace-nowrap text-base font-semibold">
-            Availability Overview
-          </CardTitle>
-          {/* Short windows drop the caption so the bars keep their height. */}
-          <CardDescription className="[@media(min-width:1024px)_and_(max-height:760px)]:hidden">{getDescription()}</CardDescription>
+      {header}
+      <CardContent className={bodyClass}>{body}</CardContent>
+      {hasChecks && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 pb-3 text-[11px] text-muted-foreground">
+          <span className="tabular-nums">{startLabel ?? format(new Date(rows[0].t), "MMM d, HH:mm")}</span>
+          <ul className="order-last flex w-full flex-wrap items-center gap-x-3 gap-y-1 sm:order-none sm:w-auto" aria-label="Legend">
+            {(["up", "partial", "down", "none"] as const)
+              .filter((state) => present.has(state))
+              .map((state) => (
+                <li key={state} className="flex items-center gap-1">
+                  <span
+                    className="inline-block h-2 w-2 rounded-[2px]"
+                    style={{ background: STATES[state].fill }}
+                  />
+                  {STATES[state].label}
+                </li>
+              ))}
+          </ul>
+          <span className="ml-auto">Now</span>
         </div>
-        {headerActions ? (
-          <div className="flex-shrink-0">{headerActions}</div>
-        ) : null}
-      </CardHeader>
-      <CardContent className={fill ? "relative min-h-[72px] flex-1 p-3 pt-0" : "relative h-[120px] p-3"}>
-        <div
-          className="relative h-full w-full"
-          ref={chartRef}
-          onMouseLeave={() => setTooltipState(null)}
-        >
-          <ChartContainer config={chartConfig} className="w-full h-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={processedData}
-                margin={{
-                  top: 5,
-                  right: 5,
-                  left: 5,
-                  bottom: 5,
-                }}
-                maxBarSize={24}
-                barCategoryGap="10%" // Percentage gap ensures constant relative spacing
-                onMouseMove={handleMouseMove}
-                onMouseLeave={() => setTooltipState(null)}
-              >
-                <CartesianGrid
-                  vertical={false}
-                  horizontal={false}
-                  strokeDasharray="3 3"
-                />
-                <XAxis dataKey="name" type="category" hide />
-                <YAxis type="number" hide />
-                <Tooltip
-                  cursor={false}
-                  content={() => null}
-                  allowEscapeViewBox={{ x: true, y: true }}
-                />
-                <Bar dataKey="value" radius={1}>
-                  {processedData.map((entry, index) => (
-                    <Cell
-                      key={`cell-${index}`}
-                      fill={entry.fill}
-                      style={{
-                        transition: "fill 0.2s ease",
-                      }}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </ChartContainer>
-          {tooltipState ? (
-            <div
-              className="pointer-events-none absolute z-20 -translate-x-1/2"
-              style={{
-                left: tooltipState.left,
-                top: tooltipState.top,
-              }}
-            >
-              <div className="min-w-[200px] max-w-[260px] rounded-lg border border-border bg-background/95 p-3 text-sm shadow-xl backdrop-blur">
-                <p className="mb-2 text-center font-medium text-foreground">
-                  {tooltipState.payload.formattedDate ||
-                    format(
-                      new Date(tooltipState.payload.timestamp),
-                      "MMM dd, HH:mm"
-                    )}
-                </p>
-                <div className="space-y-1">
-                  {(tooltipState.payload.locationName ||
-                    tooltipState.payload.locationCode) && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Location:</span>
-                        <span className="ml-3 font-medium text-right text-foreground">
-                          {tooltipState.payload.locationFlag
-                            ? `${tooltipState.payload.locationFlag} `
-                            : ""}
-                          {tooltipState.payload.locationName ||
-                            tooltipState.payload.locationCode ||
-                            "Check"}
-                        </span>
-                      </div>
-                    )}
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Status:</span>
-                    <div className="ml-3 flex items-center">
-                      <span
-                        className={`mr-2 inline-flex h-2 w-2 rounded-full ${tooltipState.payload.status === "up"
-                          ? "bg-green-500"
-                          : "bg-red-500"
-                          }`}
-                      />
-                      <span
-                        className={`font-medium ${tooltipState.payload.status === "up"
-                          ? "text-green-500"
-                          : "text-red-500"
-                          }`}
-                      >
-                        {tooltipState.payload.status === "up" ? "Up" : "Down"}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : null}
-        </div>
-      </CardContent>
-      {footer ? <div className="px-6 pb-4 text-xs text-muted-foreground">{footer}</div> : null}
+      )}
+      {footer ? <div className="px-4 pb-3 text-xs text-muted-foreground">{footer}</div> : null}
     </Card>
   );
 }

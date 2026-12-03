@@ -160,7 +160,8 @@ export function useAvailableLocations(projectId?: string) {
   return {
     locations: data?.locations ?? [],
     hasRestrictions: data?.hasRestrictions ?? false,
-    isLoading: hydrated && query.isPending && query.isFetching,
+    // Loading until hydrated: an empty list would hide location settings, then pop them in.
+    isLoading: !hydrated || (query.isPending && query.isFetching),
     error: query.error as Error | null,
     refetch: query.refetch,
   };

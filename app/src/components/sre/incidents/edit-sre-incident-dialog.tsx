@@ -39,6 +39,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 type EditSreIncidentDialogProps = {
   incident: SreIncidentDetail["incident"];
@@ -197,7 +198,7 @@ export function EditSreIncidentDialog({
       {controlledOpen === undefined && (
         <FormSheetTrigger asChild>
           <Button type="button" variant="outline" size="sm">
-            <Pencil className="h-4 w-4" />
+            <Pencil className={`h-4 w-4 ${ACTION_ICON.edit}`} />
             Edit incident
           </Button>
         </FormSheetTrigger>

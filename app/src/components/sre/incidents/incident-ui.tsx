@@ -7,7 +7,7 @@ export type { IconTone };
 
 // Violet is kept for AI identity only. AI actions are plain outline buttons whose icon alone carries the colour.
 const BUTTON_TONE = {
-  violet: "[&_svg]:text-violet-600 dark:[&_svg]:text-violet-400",
+  violet: "[&_svg]:text-ai",
 } as const;
 
 /** Classes for an outline button that marks an AI action by its icon colour. */

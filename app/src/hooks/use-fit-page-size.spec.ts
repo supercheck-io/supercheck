@@ -12,6 +12,15 @@ describe("fitRows", () => {
     expect(fitRows({ viewportBottom: 9000, bodyTop: 0, contentBelowBody: 0, rowHeight: 49 })).toBe(50);
     expect(fitRows({ viewportBottom: 900, bodyTop: 0, contentBelowBody: 0, rowHeight: 0 })).toBe(5);
   });
+
+  it("lets a caller lower the minimum", () => {
+    // Room for 3 rows of 49px: the default floor still shows 5, a minimum of 3 shows 3.
+    const tight = { viewportBottom: 600, bodyTop: 380, contentBelowBody: 70, rowHeight: 49 };
+    expect(fitRows(tight)).toBe(5);
+    expect(fitRows({ ...tight, minRows: 3 })).toBe(3);
+    expect(fitRows({ viewportBottom: 400, bodyTop: 380, contentBelowBody: 80, rowHeight: 49, minRows: 3 })).toBe(3);
+    expect(fitRows({ viewportBottom: 900, bodyTop: 0, contentBelowBody: 0, rowHeight: 0, minRows: 3 })).toBe(3);
+  });
 });
 
 describe("pageSizeOptions", () => {

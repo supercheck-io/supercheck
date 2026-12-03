@@ -4,37 +4,9 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
-### Added
+## [0.6.0] - 2026-12-03
 
-- `notification create --type pagerduty` creates a PagerDuty Events API v2 channel (a webhook with the `pagerduty` preset). The routing key comes from `PAGERDUTY_ROUTING_KEY` or `--routing-key-stdin`, is never an argument, and is masked in output unless `--show-secrets`. `notification update --type pagerduty` rotates it, `notification list` shows a Preset column, and `deploy` fills the template of a PagerDuty provider it creates from `PAGERDUTY_ROUTING_KEY` (an update keeps the saved key).
-- `pull` no longer writes a webhook body template that holds a credential (a PagerDuty routing key) into `supercheck.config.ts`; it says which providers were left out, and `deploy` keeps the saved template. Output redaction masks credential values inside a body template by field name.
-- `monitor update` takes the AI endpoint options of `monitor create` (`--model`, `--secret`, `--key-header`, `--prompt`, `--expect`, `--max-tokens`, `--first-token-timeout`, `--warn-first-token-ms`, `--warn-tokens`) and the MCP monitor options (`--secret`, `--header`, `--protocol`, `--require-tool`, `--call-tool`, `--call-args`, `--expect`, `--slow-ms`). Only the options you pass change; an option that does not fit the monitor is refused.
-- `skills safety` explains `ORG_PENDING_DELETION` and that organization and project deletion need a browser session.
-
-### Changed
-
-- **`test create --json` prints the test itself, and `test update --json` returns its script as plain text.** It is the created object with `script` as plain text, like other create commands, instead of a `success`/`test` envelope; scripts that read `.test.id` should read `.id`. Table output is unchanged.
-- **Breaking for scripts:** `monitor create --type heartbeat` and `deploy` no longer put a new heartbeat's ping URL in `--json` or `--quiet` output, which often lands in CI logs, so `heartbeat.pingUrl` and `results[].pingUrl` are gone (a deploy result has `pingUrlHidden: true` instead). They say on stderr how to show it: `supercheck monitor heartbeat-url <id>`. Table output still prints it once.
-- **`run cancel` exits 4 when the run may still be executing.** If the server could not send the stop signal (it answers `signalSent: false`), the command prints the response and exits with code 4 so scripts retry.
-- A `402` from the server (for example `incident create` or `maintenance create` on an organization with no plan or trial) now shows the server's own message instead of the generic request failure.
-
-### Fixed
-
-- `pull` no longer writes a config that every later `pull` and `deploy` rejects when the project has a tag named before the 3-character rule (for example `ai`). Existing tags keep their names; new tags still need 3 to 20 characters.
-- `pull` now warns, naming the test, when it skips a test that has no script, instead of only counting it as skipped.
-- `diff --delete` and `deploy --delete` no longer plan to delete a remote test that has no script. `pull` skips such a test (it counts it as skipped, but does not list it under `skippedResources`), so it is never in the config; `--delete` now keeps it with a warning.
-- **`pull` never writes a resource this CLI cannot read back.** A monitor (or job, notification provider, requirement or status page) whose type, alert severity, status or priority this CLI version does not know is skipped with a warning naming it, and `pull --json` lists it under `skippedResources` with the rejected `field` and `value`, so `diff` and `deploy` still load the written config. The skipped resource is left untouched remotely, and `diff --delete` and `deploy --delete` keep it too instead of planning to delete it.
-- `link` and `discover` look for `supercheck.config.ts`, then `.js`, then `.mjs`, the same order as the config loader. Before, `link` checked `.mjs` before `.js`, so a project with both files could be linked to a file the CLI then ignored.
-- **`deploy` failures say what the server rejected.** A rejected create or update now shows the server's validation message after the status code (for example `config.url must be https`), instead of only `API request failed: POST /api/monitors → 400`.
-- **`deploy --verify` reports in table output.** It prints one line per test (`✓ verified`, `✗ failed` or `– skipped` with the reason) instead of nothing; `--json` output is unchanged.
-- **`deploy` shows readable field errors.** Field errors read `field: message; field2: message`, cut at a whole item instead of mid-text.
-- **`diff` and `deploy` no longer report a synthetic monitor as changed when it is not.** The server adds the test's title to the monitor config; it is now ignored when the config does not set it.
-- **`link` and `onboard` show names.** They print the organization and project name (falling back to the id) instead of the slug, and `onboard --json` `context.organization` and `context.project` now hold only `id` and `name`.
-- **The `Target:` line shows names.** `deploy`, `diff` and `destroy` print `organization <name> · project <name>` (falling back to the id) instead of the random organization slug, which matched neither the config nor `whoami`.
-
-## [0.6.0] - 2026-11-16
-
-This release adds heartbeat and MCP monitors, the AI endpoint preset, agent tests, incident declaration, reminders and escalation, maintenance windows and post-mortems.
+This release adds heartbeat and MCP monitors, the AI endpoint preset, agent tests, incident declaration, reminders and escalation, maintenance windows and post-mortems, and PagerDuty notification channels.
 
 ### Upgrade notes
 
@@ -50,7 +22,7 @@ This release adds heartbeat and MCP monitors, the AI endpoint preset, agent test
 - `incident postmortem <id>` prints the post-mortem as Markdown, or as JSON with `--json`.
 - `maintenance update <id>` (`--until none` removes a series' end date), `maintenance list --service <id>` and `maintenance extend <id> --to <time>`.
 - Agent tests: `test create --type agent`, and a `*.pw.ts` file with `// @type agent` deploys as an agent test. `test run --local` and `job run --local` refuse them (agent tests run in the cloud). `agent_run_failed` joins the default-on warnings. `skills authoring` covers `@supercheck/agent-test`.
-- Heartbeat monitors: `monitor create --type heartbeat --every <dur> [--grace <dur>]` (durations like `5m`, `1h`, `1d`) prints the ping URL once (`heartbeat.pingUrl` in `--json`); `monitor update` takes `--every` and `--grace`; `monitor heartbeat-url <id> [--rotate]` reveals or replaces the URL; `heartbeat ping <url> [--start|--fail]` sends a ping with no login, retries 429, 503 and network errors up to 3 times (honouring `Retry-After`, within about 60 s), accepts apps served under a sub-path, and exits 0 on 2xx. `monitor list` shows the heartbeat state (including `late`), interval with grace, and last ping.
+- Heartbeat monitors: `monitor create --type heartbeat --every <dur> [--grace <dur>]` (durations like `5m`, `1h`, `1d`) prints the ping URL once in table output (never in `--json`; see Changed); `monitor update` takes `--every` and `--grace`; `monitor heartbeat-url <id> [--rotate]` reveals or replaces the URL; `heartbeat ping <url> [--start|--fail]` sends a ping with no login, retries 429, 503 and network errors up to 3 times (honouring `Retry-After`, within about 60 s), accepts apps served under a sub-path, and exits 0 on 2xx. `monitor list` shows the heartbeat state (including `late`), interval with grace, and last ping.
 - Monitors-as-code: `type: 'heartbeat'`, `config.heartbeat.graceMinutes` and `alertConfig.warnings` (for example `{ heartbeat_late: true }`). Deploy prints a new heartbeat's ping URL once; pull never writes the URL or runtime state, and diff ignores them. Heartbeat tokens (`hb_…`) are masked in all other CLI output.
 - `maintenance list|get|create|end|extend|cancel|delete`: schedule maintenance windows from scripts, for example before a deploy.
 - `incident create` (alias `declare`): declare an incident with `--title`, `--severity`, `--summary`, `--service` (UUID or name), `--affected-service`, `--monitor`, `--commander` and an optional status page post (`--status-page`, `--component`, `--impact`, `--message`, `--notify`).
@@ -58,11 +30,20 @@ This release adds heartbeat and MCP monitors, the AI endpoint preset, agent test
 - `skills ship`: a guide for coding agents to run a job after every deploy and stop on failure.
 - `monitor create --preset ai-endpoint` with `--model`, `--secret`, `--key-header`, `--prompt`, `--expect`, `--max-tokens` and `--first-token-timeout`.
 - `pull` keeps monitor `auth` that only names a project secret, so it deploys back unchanged; pull and diff drop the worker-owned `aiEndpointState`.
+- `notification create --type pagerduty` creates a PagerDuty Events API v2 channel (a webhook with the `pagerduty` preset). The routing key comes from `PAGERDUTY_ROUTING_KEY` or `--routing-key-stdin`, is never an argument, and is masked in output unless `--show-secrets`. `notification update --type pagerduty` rotates it, `notification list` shows a Preset column, and `deploy` fills the template of a PagerDuty provider it creates from `PAGERDUTY_ROUTING_KEY` (an update keeps the saved key).
+- `pull` no longer writes a webhook body template that holds a credential (a PagerDuty routing key) into `supercheck.config.ts`; it says which providers were left out, and `deploy` keeps the saved template. Output redaction masks credential values inside a body template by field name.
+- `monitor update` takes the AI endpoint options of `monitor create` (`--model`, `--secret`, `--key-header`, `--prompt`, `--expect`, `--max-tokens`, `--first-token-timeout`, `--warn-first-token-ms`, `--warn-tokens`) and the MCP monitor options (`--secret`, `--header`, `--protocol`, `--require-tool`, `--call-tool`, `--call-args`, `--expect`, `--slow-ms`). Only the options you pass change; an option that does not fit the monitor is refused.
+- `skills safety` explains `ORG_PENDING_DELETION` and that organization and project deletion need a browser session.
 
 ### Changed
 
+- `logout` now asks the server to revoke the stored key before removing it locally. `--keep-key` keeps the old local-only behaviour. Logout still succeeds offline or when revocation fails, and warns that the key may still be valid, naming where to revoke it.
 - `ci init --github` caches `supercheck.state.json` in the workflow, and `SUPERCHECK_URL` is only needed for self-hosted instances.
 - Resource IDs are URL-encoded in API paths, `test execute` and `run get` show the right test count for single-test runs, and `pull` adds its backup pattern to an existing `.gitignore`.
+- **`test create --json` prints the test itself, and `test update --json` returns its script as plain text.** It is the created object with `script` as plain text, like other create commands, instead of a `success`/`test` envelope; scripts that read `.test.id` should read `.id`. Table output is unchanged.
+- **Breaking for scripts:** `monitor create --type heartbeat` and `deploy` no longer put a new heartbeat's ping URL in `--json` or `--quiet` output, which often lands in CI logs, so `heartbeat.pingUrl` and `results[].pingUrl` are gone (a deploy result has `pingUrlHidden: true` instead). They say on stderr how to show it: `supercheck monitor heartbeat-url <id>`. Table output still prints it once.
+- **`run cancel` exits 4 when the run may still be executing.** If the server could not send the stop signal (it answers `signalSent: false`), the command prints the response and exits with code 4 so scripts retry.
+- A `402` from the server (for example `incident create` or `maintenance create` on an organization with no plan or trial) now shows the server's own message instead of the generic request failure.
 
 ### Fixed
 
@@ -70,6 +51,20 @@ This release adds heartbeat and MCP monitors, the AI endpoint preset, agent test
 - `pull` writes a `// @type` line for API, database, custom and agent tests, and `deploy` and `diff` read it. Before, these tests came back as browser tests on the next deploy.
 - `npx` works on Windows, and a blank `SUPERCHECK_URL` is ignored instead of breaking the CLI.
 - A rejected `SUPERCHECK_TOKEN` no longer suggests browser login.
+- `pull` no longer writes a config that every later `pull` and `deploy` rejects when the project has a tag named before the 3-character rule (for example `ai`). Existing tags keep their names; new tags still need 3 to 20 characters.
+- `pull` now warns, naming the test, when it skips a test that has no script, instead of only counting it as skipped.
+- `diff --delete` and `deploy --delete` no longer plan to delete a remote test that has no script. `pull` skips such a test (it counts it as skipped, but does not list it under `skippedResources`), so it is never in the config; `--delete` now keeps it with a warning.
+- **`pull` never writes a resource this CLI cannot read back.** A monitor (or job, notification provider, requirement or status page) whose type, alert severity, status or priority this CLI version does not know is skipped with a warning naming it, and `pull --json` lists it under `skippedResources` with the rejected `field` and `value`, so `diff` and `deploy` still load the written config. The skipped resource is left untouched remotely, and `diff --delete` and `deploy --delete` keep it too instead of planning to delete it.
+- `link` and `discover` look for `supercheck.config.ts`, then `.js`, then `.mjs`, the same order as the config loader. Before, `link` checked `.mjs` before `.js`, so a project with both files could be linked to a file the CLI then ignored.
+- **`deploy` failures say what the server rejected.** A rejected create or update now shows the server's validation message after the status code (for example `config.url must be https`), instead of only `API request failed: POST /api/monitors → 400`.
+- **`deploy --verify` reports in table output.** It prints one line per test (`✓ verified`, `✗ failed` or `– skipped` with the reason) instead of nothing; `--json` output is unchanged.
+- **`deploy` shows readable field errors.** Field errors read `field: message; field2: message`, cut at a whole item instead of mid-text.
+- **`diff` and `deploy` no longer report a synthetic monitor as changed when it is not.** The server adds the test's title to the monitor config; it is now ignored when the config does not set it.
+- **`link` and `onboard` show names.** They print the organization and project name (falling back to the id) instead of the slug, and `onboard --json` `context.organization` and `context.project` now hold only `id` and `name`.
+- **The `Target:` line shows names.** `deploy`, `diff` and `destroy` print `organization <name> · project <name>` (falling back to the id) instead of the random organization slug, which matched neither the config nor `whoami`.
+- `diff` and `deploy` no longer report a notification channel that uses a preset (for example PagerDuty) as changed because the server filled in the vendor's default body template that the config does not set.
+- `monitor create` refuses an empty `--name` and a `--timeout` longer than the check interval before sending anything, instead of failing on the server's 400.
+- A job's `alertConfig` no longer accepts `alertOnRecovery`, which the server ignores; `pull` does not write it and `deploy` shows no diff for a job that has it stored.
 
 ## [0.5.0] - 2026-11-05
 

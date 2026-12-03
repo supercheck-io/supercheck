@@ -98,7 +98,7 @@ export const CREATE_ACTIONS: CreateAction[] = [
   { id: "job-playwright", group: "jobs", title: "Playwright Job", url: "/jobs/create/playwright", icon: PlaywrightLogo, text: "", force: "" },
   { id: "job-k6", group: "jobs", title: "k6 Performance Job", url: "/jobs/create/k6", icon: K6Logo, text: "", force: "" },
 
-  { id: "sre-service", group: "sre", title: "Service", url: "/services", icon: NAV.services.icon, ...typed(typeTone("sre", "service")), gate: "sreServices" },
+  { id: "sre-service", group: "sre", title: "Service", url: "/services?create=true", icon: NAV.services.icon, ...typed(typeTone("sre", "service")), gate: "sreServices" },
   { id: "sre-integration", group: "sre", title: "Integration", url: "/org-admin?tab=integrations", icon: NAV.integrations.icon, ...typed(typeTone("sre", "integration")), gate: "sreConnectors" },
   { id: "sre-private-agent", group: "sre", title: "Private Agent", url: "/org-admin?tab=private-agents", icon: NAV.privateAgents.icon, ...typed(typeTone("sre", "privateAgent")), gate: "sreConnectors" },
 

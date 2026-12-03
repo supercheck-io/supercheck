@@ -23,6 +23,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { TESTS_QUERY_KEY, TEST_QUERY_KEY } from "@/hooks/use-tests";
 import { REQUIREMENTS_QUERY_KEY } from "@/hooks/use-requirements";
 import { DASHBOARD_QUERY_KEY } from "@/hooks/use-dashboard";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { useTags, useTestTags, useTagMutations, useSaveTestTags } from "@/hooks/use-tags";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { getRequirementDetailsPath } from "@/lib/requirements/url";
@@ -45,6 +46,7 @@ import {
 import { TagSelector, type Tag } from "@/components/ui/tag-selector";
 import { priorities, types } from "@/components/tests/data";
 import { type PerformanceLocation } from "./performance-locations";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 
 /** "Nov 18, 10:28 AM" in the current year, "Nov 18, 2025" before it: short enough for the narrow details panel. */
@@ -182,6 +184,7 @@ export function TestForm({
 }: TestFormProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const openedProjectId = useOpenedProjectId();
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [formChanged, setFormChanged] = useState(false);
@@ -593,7 +596,7 @@ export function TestForm({
             id: testId,
             ...updatedTestCase,
             // Note: requirementId is not passed for updates - the link is already established
-          });
+          }, openedProjectId);
 
           if (result.success) {
             // Save tags only when changed to avoid unnecessary API/DB work
@@ -627,7 +630,7 @@ export function TestForm({
           const result = await saveTest({
             ...updatedTestCase,
             requirementId: initialLinkedRequirement?.id,
-          });
+          }, openedProjectId);
 
           if (result.success && result.id) {
             // Save tags only when changed to avoid unnecessary API/DB work
@@ -807,7 +810,7 @@ export function TestForm({
               className="text-muted-foreground hover:text-primary transition-colors shrink-0 flex items-center"
               title={linkedReq.externalUrl ? "Open External Link" : "Open Requirement Details"}
             >
-              <ExternalLink className="h-4 w-4" />
+              <ExternalLink className={cn("h-4 w-4", ACTION_ICON.open)} />
             </a>
           </div>
         ) : (
@@ -1013,9 +1016,9 @@ export function TestForm({
                 variant="outline"
                 onClick={() => setShowDeleteDialog(true)}
                 disabled={isRunning || !canUserDeleteTests}
-                className="h-9 px-3 flex items-center text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-900/50"
+                className="h-9 px-3 flex items-center"
               >
-                <Trash2 className="h-4 w-4 mr-2" />
+                <Trash2 className={cn("h-4 w-4 mr-2", ACTION_ICON.delete)} />
                 Delete
               </Button>
             )}

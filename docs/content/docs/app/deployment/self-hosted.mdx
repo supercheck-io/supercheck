@@ -195,9 +195,13 @@ Edit `.env` in `deploy/docker`, then run `sudo docker compose up -d --force-recr
 | `SRE_DAILY_TOKEN_LIMIT_PER_ORG` | `2000000` | Daily AI token limit per organization for AI SRE (UTC day). `0` disables |
 | `ALLOW_INTERNAL_TARGETS` | `false` | `true` lets monitors target private, loopback and reserved addresses (cloud metadata and link-local addresses stay blocked) |
 | `WORKER_SHUTDOWN_DRAIN_MS` | `20000` | How long a stopping worker waits for in-flight runs before deleting their execution Jobs (max `3900000`, enough for a 60-minute run). During the wait it takes no new jobs and reports not-ready on `/health/ready`. A run that had started and is deleted at the end is recorded with "Interrupted by worker restart" (status `failed` for Playwright, `error` for k6), is not re-run and sends no failure alert; a run that had not started is delayed and run by another worker. Keep it below the orchestrator grace period: the bundled Compose files set `stop_grace_period: 30s`; on Kubernetes raise `terminationGracePeriodSeconds` first |
+| `RUNNING_CAPACITY` | `1` | Maximum runs executing at once. Set it to the number of worker replicas (`WORKER_REPLICAS`) |
+| `QUEUED_CAPACITY` | `10` | Maximum runs waiting in the queue |
 | `DEVICE_AUTH_ENABLED` | `false` | Browser sign-in for `supercheck login`. Needs HTTPS (or localhost) |
 | `TRUSTED_PROXY_HOPS` | `0` | Extra trusted proxies in front of Traefik, such as a CDN. Sign-in and other auth rate limits key on the client IP this resolves |
 | `TRUST_CF_CONNECTING_IP` | `false` | `true` only if the server is reachable exclusively through Cloudflare |
+
+To run more tests at once, raise `WORKER_REPLICAS` and set `RUNNING_CAPACITY` to the same value. An unset or invalid value falls back to the default.
 
 Advanced tunables are commented in [`app/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/app/.env.example) and [`worker/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/worker/.env.example).
 </Accordion>

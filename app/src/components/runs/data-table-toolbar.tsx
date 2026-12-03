@@ -16,9 +16,9 @@ export function DataTableToolbar<TData>({
   table,
 }: DataTableToolbarProps<TData>) {
   return (
-    <div className="flex items-center justify-between mb-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:w-[400px]">
+    <div className="flex items-start justify-between gap-2 mb-4">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        <div className="relative w-full sm:w-[400px] sm:max-w-full">
           <Search className="absolute left-2 top-2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Filter by all available fields..."

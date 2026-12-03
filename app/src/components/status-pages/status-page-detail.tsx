@@ -51,6 +51,7 @@ import { statusPageColumns } from "@/components/monitors/status-page-columns";
 import { toOverviewMonitor } from "./overview-monitor";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { StatusPageMonitor } from "@/hooks/use-status-pages";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 // At phone width only the name and status fit without scrolling sideways.
 const mobileMonitorColumns = statusPageColumns.filter((column) =>
@@ -324,7 +325,7 @@ export function StatusPageDetail({
                   className="h-6 w-6 p-0 flex-shrink-0"
                   onClick={handleCopyUrl}
                 >
-                  <Copy className="h-3 w-3" />
+                  <Copy className={`h-3 w-3 ${ACTION_ICON.copy}`} />
                 </Button>
               </div>
             ) : null}

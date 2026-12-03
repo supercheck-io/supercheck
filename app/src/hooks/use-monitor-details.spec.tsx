@@ -4,7 +4,7 @@
 import { renderToString } from "react-dom/server";
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MONITOR_RESULTS_KEY, MONITOR_STATS_KEY, useMonitorResults, useMonitorStats } from "./use-monitor-details";
+import { MONITOR_HISTORY_KEY, MONITOR_RESULTS_KEY, MONITOR_STATS_KEY, useMonitorHistory, useMonitorResults, useMonitorStats } from "./use-monitor-details";
 
 function Probe() {
   const { stats } = useMonitorStats("m1");
@@ -100,5 +100,28 @@ describe("useMonitorResults failures-only filter", () => {
     expect(fetchMock.mock.calls[1][0]).toContain("status=failed");
     expect(client.getQueryData([...MONITOR_RESULTS_KEY, "m1", 1, 10, undefined, "all", true])).toBeDefined();
     expect(client.getQueryData([...MONITOR_RESULTS_KEY, "m1", 1, 10, undefined, "all", false])).toBeDefined();
+  });
+});
+
+describe("useMonitorHistory", () => {
+  it("sends the viewer's time zone and keys the cache by it", async () => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const fetchMock = jest.fn(async () => ({ ok: true, json: async () => ({ data: { range: "7d" } }) }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const client = new QueryClient();
+    function HistoryProbe() {
+      const { history } = useMonitorHistory("m1", "7d", "eu-central");
+      return <span data-testid="history">{history ? history.range : "none"}</span>;
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <HistoryProbe />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("history")).toHaveTextContent("7d"));
+    const url = new URL(String((fetchMock.mock.calls[0] as unknown[])[0]), "http://localhost");
+    expect(url.pathname).toBe("/api/monitors/m1/history");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ range: "7d", tz: zone, location: "eu-central" });
+    expect(client.getQueryData([...MONITOR_HISTORY_KEY, "m1", "7d", "eu-central", zone])).toEqual({ range: "7d" });
   });
 });

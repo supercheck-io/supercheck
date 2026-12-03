@@ -40,6 +40,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { TableBadge } from "@/components/ui/table-badge";
 import { cn } from "@/lib/utils";
 import { NAV } from "@/lib/nav-areas";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 type SreAiConsoleProps = {
   initialHistories?: SreCopilotChatHistory[];
@@ -331,7 +332,7 @@ export function SreAiConsole({
                 {isArchiving ? (
                   <Spinner className="h-4 w-4" />
                 ) : (
-                  <Archive className="hidden h-4 w-4 sm:block" />
+                  <Archive className={`hidden h-4 w-4 sm:block ${ACTION_ICON.archive}`} />
                 )}
                 <span className="inline">Archive</span>
               </Button>

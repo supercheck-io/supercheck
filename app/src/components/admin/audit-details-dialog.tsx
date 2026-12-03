@@ -28,6 +28,7 @@ import {
 import { UUIDField } from "@/components/ui/uuid-field";
 import { formatAuditAction } from "./audit-action-labels";
 import type { AuditLog } from "./audit-columns";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 // Format JSON with syntax highlighting
 function SyntaxHighlightedJSON({ data }: { data: unknown }) {
@@ -189,10 +190,10 @@ export function AuditDetailsDialog({ log }: { log: AuditLog }) {
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="h-8 w-8 bg-muted/50 hover:bg-muted"
               aria-label={`View details for ${formatAuditAction(log.action)}`}
             >
-              <Eye className="h-4 w-4" />
+              <Eye className={`h-4 w-4 ${ACTION_ICON.open}`} />
             </Button>
           </FormSheetTrigger>
         </TooltipTrigger>
@@ -271,7 +272,7 @@ export function AuditDetailsDialog({ log }: { log: AuditLog }) {
                   onClick={copyJson}
                   className="h-7 gap-1.5 text-xs"
                 >
-                  {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  {copied ? <Check className="h-3 w-3" /> : <Copy className={`h-3 w-3 ${ACTION_ICON.copy}`} />}
                   {copied ? "Copied!" : "Copy JSON"}
                 </Button>
               </div>

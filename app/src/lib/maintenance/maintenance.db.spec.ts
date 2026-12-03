@@ -6,6 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
+import { sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { v7 as uuidv7 } from "uuid";
 
@@ -16,6 +17,13 @@ jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkMaintenanceWriteRateLimit:
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 // Permission checks stay real; only the auth module, which reads the database at import, is stubbed.
 jest.mock("@/utils/auth", () => ({ auth: {} }));
+// Lets one test deny only status_page rights, which no built-in role does while allowing monitor deletes.
+let mockDenyStatusPage = false;
+jest.mock("@/lib/rbac/middleware", () => {
+  const actual = jest.requireActual("@/lib/rbac/middleware");
+  return { ...actual, checkPermissionWithContext: (...args: Parameters<typeof actual.checkPermissionWithContext>) =>
+    mockDenyStatusPage && args[0] === "status_page" ? false : actual.checkPermissionWithContext(...args) };
+});
 
 import { isIncidentPagingSuppressed, isMonitorInMaintenance, monitorsInMaintenance } from "./predicate";
 import {
@@ -55,6 +63,18 @@ const oneOff = (offsetMin: number, duration = 60, extra: Record<string, unknown>
   const start = new Date(Math.ceil((Date.now() + offsetMin * MIN) / MIN) * MIN);
   return { title: "Deploy", scope: "monitors" as const, targets: { monitorIds: [monA] }, recurrence: "once" as const, timezone: "UTC", localStartTime: hm(start), durationMinutes: duration, startsOn: ymd(start), ...extra };
 };
+/** A UTC weekly series starting at 02:00 on `startsOn`. */
+const weekly = (weekdays: number[], startsOn: string, extra: Record<string, unknown> = {}) => ({
+  title: "Deploy", scope: "monitors" as const, targets: { monitorIds: [monA] }, recurrence: "weekly" as const, timezone: "UTC",
+  localStartTime: "02:00", durationMinutes: 60, startsOn, weekdays, ...extra,
+});
+/** Next Monday's date, and the Monday a week before it: both series' next occurrence is the same Monday. */
+function mondays() {
+  const today = new Date();
+  const add = (8 - today.getUTCDay()) % 7 || 7;
+  const next = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + add));
+  return { next: ymd(next), before: ymd(new Date(next.getTime() - 7 * 24 * 60 * MIN)) };
+}
 
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL required");
@@ -259,9 +279,34 @@ describe("window lifecycle (M10, AC12)", () => {
     expect(await updateMaintenanceWindow(admin, created.window.id, { notifySubscribers: true }, "api")).toMatchObject({ ok: true });
     expect(await flags()).toEqual({ deliver_notifications: true, auto_transition_deliver_notifications_at_start: true, auto_transition_deliver_notifications_at_end: true });
     // A window on no status page has no notices to change.
-    const plain = await createMaintenanceWindow(admin, oneOff(120), "api");
+    const plain = await createMaintenanceWindow(admin, oneOff(180), "api");
     if (!plain.ok) throw new Error(plain.error);
     expect(await updateMaintenanceWindow(admin, plain.window.id, { notifySubscribers: true }, "api")).toMatchObject({ ok: false, code: "invalid" });
+  });
+
+  it("a notifySubscribers change whose post was resolved meanwhile gets a conflict and changes nothing (SC-458)", async () => {
+    const created = await createMaintenanceWindow(admin, oneOff(120), "api");
+    if (!created.ok) throw new Error(created.error);
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S7', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [post] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until, maintenance_window_id)
+      VALUES (uuidv7(), ${page!.id}, 'm', 'scheduled', 'minor', now() + interval '2 hours', now() + interval '3 hours', ${created.window.id}) RETURNING id`;
+    let update: ReturnType<typeof updateMaintenanceWindow> | undefined;
+    await mockDatabase.transaction(async (tx) => {
+      await tx.execute(sql`UPDATE incidents SET status = 'resolved' WHERE id = ${post!.id}`);
+      // Not committed yet: the update reads the window as on a status page, then waits on the post's row lock.
+      update = updateMaintenanceWindow(admin, created.window.id, { notifySubscribers: true, targets: { monitorIds: [monB] } }, "api");
+      // Commit only once the edit is blocked on the post's row lock, so it has already read the post as live.
+      for (let waited = 0; ; waited += 20) {
+        // Through tx: the pool's other connection is the blocked edit, waiting on this transaction's lock.
+        const [row] = (await tx.execute(sql`SELECT count(*)::int AS blocked FROM pg_stat_activity WHERE pg_blocking_pids(pid) @> ARRAY[pg_backend_pid()]`)) as unknown as Array<{ blocked: number }>;
+        if (row!.blocked > 0) break;
+        if (waited > 10_000) throw new Error("the edit never waited on the post's row lock");
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    });
+    expect(await update).toMatchObject({ ok: false, code: "conflict" });
+    const targets = await client`SELECT target_id FROM maintenance_window_targets WHERE window_id = ${created.window.id}`;
+    expect(targets.map((t) => t.target_id)).toEqual([monA]);
   });
 
   it("an MCP cancel that read the window before its post was linked gets a conflict and leaves the post alone", async () => {
@@ -304,6 +349,118 @@ describe("window lifecycle (M10, AC12)", () => {
     expect(await deleteMaintenanceWindow(admin, created.window.id)).toMatchObject({ ok: false, code: "conflict" });
     await client`UPDATE incidents SET status = 'resolved' WHERE maintenance_window_id = ${created.window.id}`;
     expect(await deleteMaintenanceWindow(admin, created.window.id)).toMatchObject({ ok: true });
+  });
+
+  it("deletes a window that is over and closes its leftover status-page post (SC-461)", async () => {
+    const created = await createMaintenanceWindow(actor, oneOff(120), "api");
+    if (!created.ok) throw new Error(created.error);
+    // Ended an hour ago, but its post was moved on by hand and never closed.
+    await client`UPDATE maintenance_windows SET occurrence_starts_at = now() - interval '2 hours', occurrence_ends_at = now() - interval '1 hour' WHERE id = ${created.window.id}`;
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S8', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [post] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until, maintenance_window_id, deliver_notifications)
+      VALUES (uuidv7(), ${page!.id}, 'm', 'identified', 'minor', now() - interval '2 hours', now() - interval '1 hour', ${created.window.id}, true) RETURNING id`;
+    expect(await deleteMaintenanceWindow(admin, created.window.id)).toMatchObject({ ok: true });
+    const [row] = await client`SELECT status, resolved_at, maintenance_window_id FROM incidents WHERE id = ${post!.id}`;
+    expect(row).toMatchObject({ status: "resolved", maintenance_window_id: null });
+    expect(row!.resolved_at).not.toBeNull();
+    const updates = await client`SELECT body, status, deliver_notifications FROM incident_updates WHERE incident_id = ${post!.id}`;
+    expect(updates).toEqual([{ body: "This maintenance is complete.", status: "resolved", deliver_notifications: true }]);
+    const [{ events }] = await client`SELECT count(*)::int AS events FROM status_page_notification_events WHERE incident_id = ${post!.id}`;
+    expect(events).toBe(1);
+  });
+
+  it("closes the leftover post of an ended window without a notice when its notices are off (SC-461)", async () => {
+    const created = await createMaintenanceWindow(actor, oneOff(120), "api");
+    if (!created.ok) throw new Error(created.error);
+    await client`UPDATE maintenance_windows SET occurrence_starts_at = now() - interval '2 hours', occurrence_ends_at = now() - interval '1 hour' WHERE id = ${created.window.id}`;
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S8b', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    // Notify off, as every writer stores it: the post's notice flag and both auto-transition flags together.
+    const [post] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until, maintenance_window_id,
+        deliver_notifications, auto_transition_deliver_notifications_at_start, auto_transition_deliver_notifications_at_end)
+      VALUES (uuidv7(), ${page!.id}, 'm', 'identified', 'minor', now() - interval '2 hours', now() - interval '1 hour', ${created.window.id}, false, false, false) RETURNING id`;
+    expect(await deleteMaintenanceWindow(admin, created.window.id)).toMatchObject({ ok: true });
+    const updates = await client`SELECT body, status, deliver_notifications FROM incident_updates WHERE incident_id = ${post!.id}`;
+    expect(updates).toEqual([{ body: "This maintenance is complete.", status: "resolved", deliver_notifications: false }]);
+    const [{ events }] = await client`SELECT count(*)::int AS events FROM status_page_notification_events WHERE incident_id = ${post!.id}`;
+    expect(events).toBe(0);
+  });
+
+  it("deleting an ended window with an open post still needs status-page rights and is refused over MCP (SC-461)", async () => {
+    const created = await createMaintenanceWindow(actor, oneOff(120), "api");
+    if (!created.ok) throw new Error(created.error);
+    await client`UPDATE maintenance_windows SET cancelled_at = now() WHERE id = ${created.window.id}`;
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S10', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [post] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until, maintenance_window_id)
+      VALUES (uuidv7(), ${page!.id}, 'm', 'identified', 'minor', now(), now() + interval '1 hour', ${created.window.id}) RETURNING id`;
+    expect(await deleteMaintenanceWindow(admin, created.window.id, "mcp")).toMatchObject({ ok: false, code: "conflict" });
+    mockDenyStatusPage = true;
+    try {
+      expect(await deleteMaintenanceWindow(admin, created.window.id)).toMatchObject({ ok: false, code: "forbidden", error: "Insufficient permissions to change the status page post" });
+    } finally {
+      mockDenyStatusPage = false;
+    }
+    const [row] = await client`SELECT status FROM incidents WHERE id = ${post!.id}`;
+    expect(row!.status).toBe("identified");
+  });
+
+  it("refuses to delete a window that started between the read and the lock", async () => {
+    const created = await createMaintenanceWindow(actor, oneOff(120), "api");
+    if (!created.ok) throw new Error(created.error);
+    await client`UPDATE maintenance_windows SET occurrence_starts_at = ${new Date(Date.now() + 1000).toISOString()}::timestamptz, occurrence_ends_at = ${new Date(Date.now() + 3600_000).toISOString()}::timestamptz WHERE id = ${created.window.id}`;
+    // The read sees it scheduled (the app's clock decides, so the start is set from it); by the time the delete takes the lock, it has started.
+    const original = mockDatabase.transaction.bind(mockDatabase);
+    const spy = jest.spyOn(mockDatabase, "transaction").mockImplementationOnce((async (...args: Parameters<typeof original>) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return original(...args);
+    }) as typeof mockDatabase.transaction);
+    try {
+      expect(await deleteMaintenanceWindow(admin, created.window.id)).toMatchObject({ ok: false, code: "conflict", error: "End the window before deleting it" });
+    } finally {
+      spy.mockRestore();
+    }
+    const [{ n }] = await client`SELECT count(*)::int AS n FROM maintenance_windows WHERE id = ${created.window.id}`;
+    expect(n).toBe(1);
+  });
+
+  it("a post reopened between the read and the lock blocks the delete (SC-461)", async () => {
+    const created = await createMaintenanceWindow(actor, oneOff(120), "api");
+    if (!created.ok) throw new Error(created.error);
+    await client`UPDATE maintenance_windows SET occurrence_starts_at = now() - interval '2 hours', occurrence_ends_at = now() - interval '1 hour' WHERE id = ${created.window.id}`;
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S11', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [post] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until, maintenance_window_id)
+      VALUES (uuidv7(), ${page!.id}, 'm', 'resolved', 'minor', now() - interval '2 hours', now() - interval '1 hour', ${created.window.id}) RETURNING id`;
+    // Reopen the post after loadForWrite saw it resolved, just before the delete transaction starts.
+    const original = mockDatabase.transaction.bind(mockDatabase);
+    const spy = jest.spyOn(mockDatabase, "transaction").mockImplementationOnce((async (...args: Parameters<typeof original>) => {
+      await client`UPDATE incidents SET status = 'identified' WHERE id = ${post!.id}`;
+      return original(...args);
+    }) as typeof mockDatabase.transaction);
+    try {
+      expect(await deleteMaintenanceWindow(admin, created.window.id, "mcp")).toMatchObject({ ok: false, code: "conflict" });
+    } finally {
+      spy.mockRestore();
+    }
+    const [row] = await client`SELECT status, maintenance_window_id FROM incidents WHERE id = ${post!.id}`;
+    expect(row).toMatchObject({ status: "identified", maintenance_window_id: created.window.id });
+    const [{ n }] = await client`SELECT count(*)::int AS n FROM maintenance_windows WHERE id = ${created.window.id}`;
+    expect(n).toBe(1);
+  });
+
+  it("deleting a cancelled window closes a post still open as cancelled (SC-461)", async () => {
+    const created = await createMaintenanceWindow(actor, oneOff(120), "api");
+    if (!created.ok) throw new Error(created.error);
+    await client`UPDATE maintenance_windows SET cancelled_at = now() WHERE id = ${created.window.id}`;
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S9', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [post] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until, maintenance_window_id, deliver_notifications)
+      VALUES (uuidv7(), ${page!.id}, 'm', 'scheduled', 'minor', now() + interval '2 hours', now() + interval '3 hours', ${created.window.id}, true) RETURNING id`;
+    expect(await deleteMaintenanceWindow(admin, created.window.id)).toMatchObject({ ok: true });
+    const [row] = await client`SELECT status, maintenance_window_id FROM incidents WHERE id = ${post!.id}`;
+    expect(row).toMatchObject({ status: "resolved", maintenance_window_id: null });
+    // Subscribers were told at cancel time: no second notice, even when the post delivers.
+    const updates = await client`SELECT body, deliver_notifications FROM incident_updates WHERE incident_id = ${post!.id}`;
+    expect(updates).toEqual([{ body: "This maintenance was cancelled.", deliver_notifications: false }]);
+    const [{ events }] = await client`SELECT count(*)::int AS events FROM status_page_notification_events WHERE incident_id = ${post!.id}`;
+    expect(events).toBe(0);
   });
 
   it("cancels a scheduled one-off and resolves its linked status-page maintenance", async () => {
@@ -411,5 +568,132 @@ describe("validation, caps and tenant isolation (AC7)", () => {
     const forB = await listMaintenanceWindows(actor, { monitorId: monB });
     expect(active.ok && active.windows.map((w) => w.state)).toEqual(["active"]);
     expect(forB.ok && forB.windows).toHaveLength(1);
+  });
+});
+
+describe("overlaps and identical windows (SC-392)", () => {
+  it("refuses an identical window with 409 and keeps the first", async () => {
+    const input = oneOff(120, 60);
+    const first = await createMaintenanceWindow(actor, input, "api");
+    if (!first.ok) throw new Error(first.error);
+    expect(await createMaintenanceWindow(actor, input, "api")).toEqual({
+      ok: false, code: "conflict", error: "An identical maintenance window already exists",
+    });
+    const [row] = await client`SELECT count(*)::int AS n FROM maintenance_windows`;
+    expect(row!.n).toBe(1);
+  });
+
+  it("allows an overlap and returns it as overlapsWith", async () => {
+    const first = await createMaintenanceWindow(actor, oneOff(120, 60), "api");
+    if (!first.ok) throw new Error(first.error);
+    // Starts inside the first's occurrence: alerts stay muted until the last of the two ends.
+    const second = await createMaintenanceWindow(actor, oneOff(150, 60, { title: "Overlapping" }), "api");
+    expect(second).toMatchObject({ ok: true, window: { title: "Overlapping" }, overlapsWith: [{ id: first.window.id, title: "Deploy" }] });
+  });
+
+  it("returns no overlapsWith for a window that does not intersect or share a target", async () => {
+    const first = await createMaintenanceWindow(actor, oneOff(120, 60), "api");
+    if (!first.ok) throw new Error(first.error);
+    expect(await createMaintenanceWindow(actor, oneOff(300, 60), "api")).not.toHaveProperty("overlapsWith");
+    expect(await createMaintenanceWindow(actor, oneOff(120, 60, { targets: { monitorIds: [monB] } }), "api")).not.toHaveProperty("overlapsWith");
+  });
+
+  it("reports the windows an edit or an extension newly overlaps", async () => {
+    const first = await createMaintenanceWindow(actor, oneOff(120, 60), "api");
+    if (!first.ok) throw new Error(first.error);
+    const later = await createMaintenanceWindow(actor, oneOff(300, 90), "api");
+    if (!later.ok) throw new Error(later.error);
+    const moved = await updateMaintenanceWindow(actor, later.window.id, {
+      startsOn: ymd(first.window.occurrenceStartsAt!), localStartTime: hm(first.window.occurrenceStartsAt!),
+    });
+    expect(moved).toMatchObject({ ok: true, overlapsWith: [{ id: first.window.id, title: "Deploy" }] });
+
+    const active = await createMaintenanceWindow(actor, oneOff(-5, 60), "api");
+    const next = await createMaintenanceWindow(actor, oneOff(60, 60), "api");
+    if (!active.ok || !next.ok) throw new Error("create failed");
+    // Ends 5 minutes before the next one starts; extending by 10 runs into it.
+    const extended = await extendMaintenanceWindow(actor, active.window.id, { byMinutes: 10 });
+    expect(extended).toMatchObject({ ok: true, overlapsWith: [{ id: next.window.id, title: "Deploy" }] });
+  });
+
+  it("keeps a weekly series that only shares its next occurrence with another", async () => {
+    const { next } = mondays();
+    const monday = await createMaintenanceWindow(actor, weekly([1], next), "api");
+    if (!monday.ok) throw new Error(monday.error);
+    // Same next Monday, but Thursday joins the series: not the same schedule, so not a duplicate.
+    const mondayAndThursday = await createMaintenanceWindow(actor, weekly([1, 4], next), "api");
+    expect(mondayAndThursday).toMatchObject({ ok: true, overlapsWith: [{ id: monday.window.id, title: "Deploy" }] });
+  });
+
+  it("keeps a series that only shares its next occurrence, and a title edit neither refuses nor warns", async () => {
+    const { next, before } = mondays();
+    const first = await createMaintenanceWindow(actor, weekly([1], next), "api");
+    if (!first.ok) throw new Error(first.error);
+    // Started a week earlier, so the stored schedule differs although the next occurrence is the same Monday.
+    const second = await createMaintenanceWindow(actor, weekly([1], before), "api");
+    expect(second).toMatchObject({ ok: true, overlapsWith: [{ id: first.window.id, title: "Deploy" }] });
+    if (!second.ok) return;
+    const renamed = await updateMaintenanceWindow(actor, second.window.id, { title: "Renamed" });
+    expect(renamed).toMatchObject({ ok: true, window: { title: "Renamed" } });
+    expect(renamed).not.toHaveProperty("overlapsWith");
+  });
+
+  it("refuses an edit that makes a window identical to another", async () => {
+    const first = await createMaintenanceWindow(actor, oneOff(120, 60), "api");
+    const later = await createMaintenanceWindow(actor, oneOff(300, 90), "api");
+    if (!first.ok || !later.ok) throw new Error("create failed");
+    const duplicate = await updateMaintenanceWindow(actor, later.window.id, {
+      startsOn: ymd(first.window.occurrenceStartsAt!), localStartTime: hm(first.window.occurrenceStartsAt!), durationMinutes: 60,
+    });
+    expect(duplicate).toEqual({ ok: false, code: "conflict", error: "An identical maintenance window already exists" });
+  });
+
+  it("keeps a same-schedule window that posts to a status page the other is not on, and refuses one that adds none", async () => {
+    const page = async (name: string) => {
+      const [row] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, ${name}, ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+      const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${row!.id}, 'C') RETURNING id`;
+      return { statusPageId: row!.id as string, componentIds: [component!.id as string] };
+    };
+    const [pageA, pageB] = [await page("A"), await page("B")];
+    const onA = await createMaintenanceWindow(admin, oneOff(120, 60, { statusPages: [pageA] }), "api");
+    if (!onA.ok) throw new Error(onA.error);
+    // Windows cannot gain a status page after creation, so posting the same maintenance elsewhere needs a second window.
+    expect(await createMaintenanceWindow(admin, oneOff(120, 60, { statusPages: [pageB] }), "api"))
+      .toMatchObject({ ok: true, overlapsWith: [{ id: onA.window.id, title: "Deploy" }] });
+    const identical = { ok: false, code: "conflict", error: "An identical maintenance window already exists" };
+    expect(await createMaintenanceWindow(admin, oneOff(120, 60, { statusPages: [pageA] }), "api")).toEqual(identical);
+    expect(await createMaintenanceWindow(admin, oneOff(120, 60), "api")).toEqual(identical);
+
+    // An edit compares the pages the edited window is posted on.
+    const plain = await createMaintenanceWindow(admin, oneOff(600, 60, { targets: { monitorIds: [monB] } }), "api");
+    const posted = await createMaintenanceWindow(admin, oneOff(900, 90, { targets: { monitorIds: [monB] }, statusPages: [await page("C")] }), "api");
+    if (!plain.ok || !posted.ok) throw new Error("create failed");
+    const moved = await updateMaintenanceWindow(admin, posted.window.id, {
+      startsOn: ymd(plain.window.occurrenceStartsAt!), localStartTime: hm(plain.window.occurrenceStartsAt!), durationMinutes: 60,
+    });
+    expect(moved).toMatchObject({ ok: true, overlapsWith: [{ id: plain.window.id, title: "Deploy" }] });
+  });
+
+  it("ignores cancelled and completed windows for both overlaps and duplicates", async () => {
+    const cancelled = await createMaintenanceWindow(actor, oneOff(120, 60), "api");
+    if (!cancelled.ok) throw new Error(cancelled.error);
+    expect(await cancelMaintenanceWindow(actor, cancelled.window.id)).toMatchObject({ ok: true });
+    const replacement = await createMaintenanceWindow(actor, oneOff(120, 60), "api");
+    expect(replacement).toMatchObject({ ok: true });
+    expect(replacement).not.toHaveProperty("overlapsWith");
+
+    const completed = await createMaintenanceWindow(actor, oneOff(400, 60, { targets: { monitorIds: [monB] } }), "api");
+    if (!completed.ok) throw new Error(completed.error);
+    await client`UPDATE maintenance_windows SET completed_at = now() WHERE id = ${completed.window.id}`;
+    const afterCompleted = await createMaintenanceWindow(actor, oneOff(400, 60, { targets: { monitorIds: [monB] } }), "api");
+    expect(afterCompleted).toMatchObject({ ok: true });
+    expect(afterCompleted).not.toHaveProperty("overlapsWith");
+  });
+
+  it("overlaps a project-scoped window with a monitor-scoped one", async () => {
+    const projectWindow = await createMaintenanceWindow(actor, oneOff(120, 60, { scope: "project", targets: {} }), "api");
+    if (!projectWindow.ok) throw new Error(projectWindow.error);
+    const monitorWindow = await createMaintenanceWindow(actor, oneOff(150, 60, { targets: { monitorIds: [monB] } }), "api");
+    expect(monitorWindow).toMatchObject({ ok: true, overlapsWith: [{ id: projectWindow.window.id, title: "Deploy" }] });
   });
 });

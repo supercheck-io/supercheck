@@ -22,6 +22,7 @@ import { STALE_RUN_AFTER_MS } from "@/sre/lib/stale-run-recovery";
 import { db } from "@/utils/db";
 import { assertCan, type McpCallContext } from "./context";
 import { MCP_INCIDENTS_WRITE_SCOPE, MCP_SRE_SCOPE, UNTRUSTED } from "./config";
+import { safeText } from "./redact";
 
 const logger = createLogger({ module: "mcp-sre-tools" }) as { error: (data: unknown, message?: string) => void };
 
@@ -135,9 +136,15 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       });
     const windowWrite = { resource: "monitor", action: "update", scope: MCP_INCIDENTS_WRITE_SCOPE } as const;
     const windowActor = () => ({ userId: ctx.userId, organizationId: ctx.organizationId, orgPendingDeletion: ctx.orgPendingDeletion, project: { id: ctx.projectId, userRole: ctx.role } });
-    const windowOut = (result: Awaited<ReturnType<typeof endMaintenanceWindow>>) => {
+    const windowOut = (result: { ok: true; window: { id: string; state: string; occurrenceStartsAt: Date | null; occurrenceEndsAt: Date | null }; overlapsWith?: Array<{ id: string; title: string }> } | { ok: false; code: string; error: string }) => {
       if (!result.ok) throw new McpToolFailure(result.code, result.error);
-      return { id: result.window.id, state: result.window.state, occurrenceStartsAt: result.window.occurrenceStartsAt?.toISOString() ?? null, occurrenceEndsAt: result.window.occurrenceEndsAt?.toISOString() ?? null };
+      return {
+        id: result.window.id,
+        state: result.window.state,
+        occurrenceStartsAt: result.window.occurrenceStartsAt?.toISOString() ?? null,
+        occurrenceEndsAt: result.window.occurrenceEndsAt?.toISOString() ?? null,
+        ...(result.overlapsWith?.length ? { overlapsWith: result.overlapsWith.map((window) => ({ id: window.id, title: safeText(window.title, 200) })) } : {}),
+      };
     };
     tool("create_maintenance_window", "Schedule maintenance, for example before a planned deploy. Covered monitors keep running but send no alerts, open no incidents and are left out of uptime. Scope: the whole project, services or monitors. Times are wall-clock in an IANA time zone. Never posts to a status page." + UNTRUSTED, windowWrite,
       {
@@ -183,7 +190,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
         const targets = serviceIds || monitorIds ? { serviceIds: serviceIds ?? [], monitorIds: monitorIds ?? [] } : undefined;
         return windowOut(await updateMaintenanceWindow(windowActor(), id, { ...input, ...(targets ? { targets } : {}) }, "mcp"));
       });
-    tool("delete_maintenance_window", "Delete a maintenance window that is not active. Needs the mcp:incidents:write scope, like the other maintenance tools, and permission to delete monitors. Refused while it is posted on a status page: cancel it first." + UNTRUSTED,
+    tool("delete_maintenance_window", "Delete a maintenance window that is not active. Needs the mcp:incidents:write scope, like the other maintenance tools, and permission to delete monitors. Refused while the window has an open status page post: delete or cancel it in Supercheck instead." + UNTRUSTED,
       { resource: "monitor", action: "delete", scope: MCP_INCIDENTS_WRITE_SCOPE, destructive: true },
       { id: idArg },
       async ({ id }) => {

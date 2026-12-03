@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { act } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { hydrateRoot } from "react-dom/client";
@@ -61,3 +64,48 @@ it("renders the page-zone days in the server HTML and hydrates them without a mi
   expect(container.textContent).not.toContain("Nov 23, 2026");
   container.remove();
 });
+
+// The production server renders in its own zone; the viewer hydrates in theirs. Render the server HTML in a
+// child Jest in the other zone, then hydrate it here, so the zone split is exercised in a single test run.
+const SERVER_ZONE =
+  Intl.DateTimeFormat().resolvedOptions().timeZone === "UTC" ? VIEWER_ZONE : "UTC";
+
+it("emits the status page HTML on the server", () => {
+  const file = process.env.HYDRATION_HTML_FILE;
+  if (!file) return;
+  writeFileSync(file, renderToString(ui));
+});
+
+it("hydrates server HTML from another time zone without a mismatch", async () => {
+  if (IN_CHILD) return;
+  const dir = mkdtempSync(join(tmpdir(), "status-hydration-"));
+  const file = join(dir, "page.html");
+  execFileSync(
+    process.execPath,
+    [
+      require.resolve("jest/bin/jest"),
+      __filename,
+      "--runInBand",
+      "--coverage=false",
+      "-t",
+      "emits the status page HTML on the server",
+    ],
+    {
+      cwd: process.cwd(),
+      env: { ...process.env, TZ: SERVER_ZONE, HYDRATION_HTML_FILE: file },
+      stdio: "pipe",
+    },
+  );
+  const container = document.createElement("div");
+  const html = readFileSync(file, "utf8");
+  // The same render in this zone must produce byte-identical HTML: server output may not depend on the runner's zone.
+  expect(html).toBe(renderToString(ui));
+  container.innerHTML = html;
+  document.body.appendChild(container);
+  const onRecoverableError = jest.fn();
+  await act(async () => {
+    hydrateRoot(container, ui, { onRecoverableError });
+  });
+  expect(onRecoverableError).not.toHaveBeenCalled();
+  container.remove();
+}, 120_000);

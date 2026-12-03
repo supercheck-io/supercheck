@@ -40,6 +40,7 @@ import { LocationsTable } from "@/components/admin/locations-table";
 import { DeletionPanel } from "@/components/admin/deletion-panel";
 import { DeletionJobsTable } from "@/components/admin/deletion-jobs-table";
 import { NAV } from "@/lib/nav-areas";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 const TABS: SectionTab[] = [
   { value: "overview", label: "Overview", icon: LayoutDashboard },
@@ -345,7 +346,7 @@ export default function AdminDashboard() {
                     </p>
                   </div>
                   <Button variant="outline" onClick={handleIframeRefresh}>
-                    <RefreshCw className="mr-2 h-4 w-4" />
+                    <RefreshCw className={cn("mr-2 h-4 w-4", ACTION_ICON.refresh)} />
                     Try Again
                   </Button>
                 </div>

@@ -2,6 +2,7 @@ import { expect } from '@playwright/test';
 
 import { test } from '../../fixtures';
 import { createJob, deleteJob, deleteTest } from '../../utils/test-data';
+import { waitForHydration } from '../../utils/hydration';
 
 test.describe('Jobs UI lifecycle @jobs', () => {
   test('renders and opens the exact API-seeded job @critical @positive', async ({ projectAdminPage: page, cleanup }) => {
@@ -13,13 +14,23 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     cleanup.add(`job ${created.id}`, () => deleteJob(request, created.id));
 
     await page.goto('/jobs');
+    await waitForHydration(page);
     await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
     const row = page.getByRole('row').filter({ hasText: created.name });
     await expect(row).toHaveCount(1);
+    // The row menu's Summary opens the job summary sheet on the list.
+    await row.getByRole('button', { name: 'Open menu', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Summary', exact: true }).click();
+    const summary = page.getByRole('dialog');
+    await expect(summary).toBeVisible();
+    await expect(summary.getByText(created.name, { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(summary).toBeHidden();
+
+    // Like the Runs table, clicking the row opens the job's page.
     await row.getByText(created.name, { exact: true }).click();
-    const detail = page.getByRole('dialog');
-    await expect(detail).toBeVisible();
-    await expect(detail.getByText(created.name, { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/jobs/${created.id}$`));
+    await expect(page.getByRole('heading', { level: 1, name: created.name })).toBeVisible();
 
     const persisted = await request.get(`/api/jobs/${created.id}`);
     expect(persisted.status(), await persisted.text()).toBe(200);
@@ -41,13 +52,17 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     });
     cleanup.add(`job ${created.id}`, () => deleteJob(request, created.id));
     await page.goto('/jobs');
+    await waitForHydration(page);
     const row = page.getByRole('row').filter({ hasText: created.name });
     await expect(row).toHaveCount(1);
     await row.getByRole('button', { name: 'Open menu', exact: true }).click();
-    await page.getByRole('menuitem', { name: /delete/i }).click();
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
     const dialog = page.getByRole('alertdialog');
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(dialog).toBeHidden();
+    // Clicks in the menu and dialog must not reach the row and open the job.
+    await expect(page).toHaveURL(/\/jobs$/);
+    await expect(page.getByRole('dialog')).toBeHidden();
     const persisted = await request.get(`/api/jobs/${created.id}`);
     expect(persisted.status()).toBe(200);
   });

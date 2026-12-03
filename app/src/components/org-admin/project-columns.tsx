@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { DataTableColumnHeader } from "@/components/tests/data-table-column-header";
 import { UUIDField } from "@/components/ui/uuid-field";
 import { UserAvatar } from "@/components/ui/user-cell";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 export interface ProjectMember {
   id: string;
@@ -220,7 +221,7 @@ export function createProjectColumns(): ColumnDef<Project>[] {
               disabled={restoringIds?.has(project.id)}
               onClick={() => onRestoreProject(project)}
             >
-              <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+              <RotateCcw className={`mr-1.5 h-3.5 w-3.5 ${ACTION_ICON.refresh}`} />
               Restore
             </Button>
           );
@@ -246,7 +247,7 @@ export function createProjectColumns(): ColumnDef<Project>[] {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onClick={() => onEditProject?.(project)}>
-                <Edit3 className="mr-2 h-3.5 w-3.5" />
+                <Edit3 className={`mr-2 h-3.5 w-3.5 ${ACTION_ICON.edit}`} />
                 Edit project
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
@@ -269,7 +270,7 @@ export function createProjectColumns(): ColumnDef<Project>[] {
               )}
               {onDeleteProject && !project.isDefault && (
                 <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
+                  variant="destructive"
                   onClick={() => onDeleteProject(project)}
                 >
                   <Trash2 className="mr-2 h-3.5 w-3.5" />

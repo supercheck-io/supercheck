@@ -23,6 +23,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 const tierLabels: Record<SreServiceListItem["tier"], string> = {
   "1": "Tier 1",
@@ -211,19 +212,19 @@ export const columns: ColumnDef<SreServiceListItem>[] = [
           <DropdownMenuContent align="end" className="w-44">
             <DropdownMenuItem asChild>
               <Link href={`/services/${service.id}`}>
-                <Eye className="mr-2 h-4 w-4" />
+                <Eye className={`mr-2 h-4 w-4 ${ACTION_ICON.open}`} />
                 View details
               </Link>
             </DropdownMenuItem>
             {meta?.canUpdate && (
               <DropdownMenuItem onClick={() => meta?.onEdit?.(service)}>
-                <Pencil className="mr-2 h-4 w-4" />
+                <Pencil className={`mr-2 h-4 w-4 ${ACTION_ICON.edit}`} />
                 Edit service
               </DropdownMenuItem>
             )}
             {meta?.canArchive && service.status !== "deprecated" && (
               <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
+                variant="destructive"
                 onClick={() => meta?.onDelete?.(service)}
               >
                 <Archive className="mr-2 h-4 w-4" />
