@@ -454,8 +454,7 @@ export function scrubEvent<T extends ErrorEvent>(event: T): T {
     event.logentry = { message: scrubString(event.logentry.message ?? '') };
 
   for (const exception of event.exception?.values ?? []) {
-    // Exception text can quote customer run output: send the type name only.
-    if (exception.value) exception.value = exception.type || 'Error';
+    if (exception.value) exception.value = scrubString(exception.value);
     for (const frame of exception.stacktrace?.frames ?? []) {
       delete frame.vars;
       delete frame.pre_context;

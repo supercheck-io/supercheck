@@ -227,13 +227,19 @@ describe('ExecutionService unreadable customer reports', () => {
     'logs the %s parse text only on a [run-output] line',
     async (_name, run, summary) => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
-      await run(createService());
-      const lines = warnSpy.mock.calls.map(([m]) => String(m));
-      expect(lines).toContainEqual(expect.stringMatching(summary));
-      const quoting = lines.filter((l) => l.includes('John'));
-      expect(quoting).toHaveLength(1);
-      expect(quoting[0].startsWith('[run-output]')).toBe(true);
-      warnSpy.mockRestore();
+      const service = createService();
+      try {
+        await run(service);
+        const lines = warnSpy.mock.calls.map(([m]) => String(m));
+        expect(lines).toContainEqual(expect.stringMatching(summary));
+        const quoting = lines.filter((l) => l.includes('John'));
+        expect(quoting).toHaveLength(1);
+        expect(quoting[0].startsWith('[run-output]')).toBe(true);
+      } finally {
+        // The service starts a memory-monitor interval; leaving it open fails CI's leaked-handle gate.
+        service.onModuleDestroy();
+        warnSpy.mockRestore();
+      }
     },
   );
 });

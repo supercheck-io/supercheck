@@ -18,7 +18,7 @@ import {
   redactErrorMessage,
   getSentryOptions,
   initSentry,
-  scrubEvent,
+  scrubWorkerEvent,
   scrubString,
 } from './sentry';
 import { scrubLog } from './sentry-scrub';
@@ -159,9 +159,9 @@ describe('scrubString', () => {
   });
 });
 
-describe('scrubEvent', () => {
+describe('scrubWorkerEvent', () => {
   it('drops request, extra, breadcrumbs and unsafe context, keeps allowed fields', () => {
-    const event = scrubEvent<Sentry.ErrorEvent>({
+    const event = scrubWorkerEvent<Sentry.ErrorEvent>({
       type: undefined,
       request: { url: 'https://x.test/a?b=1', headers: { cookie: 's' } },
       extra: { script: 'secret' },
@@ -219,7 +219,7 @@ describe('reportJobFailure', () => {
   });
 
   it('sends only the exception type as its value', () => {
-    const event = scrubEvent<Sentry.ErrorEvent>({
+    const event = scrubWorkerEvent<Sentry.ErrorEvent>({
       type: undefined,
       exception: {
         values: [{ type: 'SyntaxError', value: 'Unexpected token "John"' }],

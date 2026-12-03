@@ -62,7 +62,7 @@ export function getSentryOptions(
     maxBreadcrumbs: 0,
     beforeBreadcrumb: () => null,
     initialScope: { tags: { service: 'worker' } },
-    beforeSend: scrubEvent,
+    beforeSend: scrubWorkerEvent,
     beforeSendTransaction: scrubTransaction,
     // Without a rate, tracing stays fully off (no sampler means no span instrumentation).
     tracesSampler:
@@ -105,6 +105,18 @@ export function getSentryOptions(
         : []),
     ],
   };
+}
+
+/**
+ * The shared scrub (kept identical to the app's copy), then the worker-only rule: exception text can
+ * quote customer run output, so every exception value becomes its type name.
+ */
+export function scrubWorkerEvent<T extends Sentry.ErrorEvent>(event: T): T {
+  scrubEvent(event);
+  for (const exception of event.exception?.values ?? []) {
+    if (exception.value) exception.value = exception.type || 'Error';
+  }
+  return event;
 }
 
 export function initSentry(): boolean {
