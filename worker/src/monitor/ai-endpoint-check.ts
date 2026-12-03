@@ -214,8 +214,10 @@ async function consume(
   } catch {
     // Destroyed by our own timers (timedOut set) or the connection dropped mid-reply.
     out.cutOff = true;
-    // The request's own abort signal can beat our timer to the deadline.
-    if (elapsed() >= limits.totalMs) out.timedOut ??= 'total';
+    // The request's own deadline signal can fire a moment before our timer (timer clocks lag hrtime by up to 1 ms).
+    const aborted = (response.config?.signal as AbortSignal | undefined)
+      ?.aborted;
+    if (aborted || elapsed() >= limits.totalMs) out.timedOut ??= 'total';
   } finally {
     timers.forEach(clearTimeout);
   }

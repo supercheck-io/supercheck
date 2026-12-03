@@ -396,6 +396,28 @@ describe('executeAiEndpointCheck', () => {
     expect(r.responseTimeMs).toBeLessThan(1500);
   });
 
+  it('reports a timeout when the request deadline signal ends the stream before our timer', async () => {
+    handler = (res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(chunk('O'));
+    };
+    const r = await executeAiEndpointCheck(
+      `${base}/v1/chat`,
+      { aiEndpoint: { model: 'gpt-x' } },
+      {
+        // Stands in for AbortSignal.timeout firing a moment before the check's own total timer.
+        execute: async (cfg) => {
+          const deadline = new AbortController();
+          const res = await axios.request({ ...cfg, signal: deadline.signal });
+          setTimeout(() => deadline.abort(), 50);
+          return res;
+        },
+        resolveSecret,
+      },
+    );
+    expect(r.status).toBe('timeout');
+  });
+
   it('times the first token on streamed reasoning and explains a reply cut by the token limit', async () => {
     handler = sse(
       `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: 'thinking' } }] })}\n\n` +
