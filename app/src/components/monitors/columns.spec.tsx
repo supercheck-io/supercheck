@@ -64,3 +64,16 @@ it("the Tags filter keeps monitors with any picked tag, by exact name", () => {
   expect(visible(["api", "prod"])).toEqual(["a", "b"]);
   expect(visible(undefined)).toEqual(["a", "b", "c"]);
 });
+
+it("the search box still matches by name with the Tags column present, and never searches the tag array", () => {
+  const monitor = (id: string, names: string[]) =>
+    ({ id, name: id, type: "website", target: "", status: "up", tags: names.map((name) => ({ id: name, name, color: null })) }) as unknown as Monitor;
+  // First row has tags, so TanStack sees the array value when it decides which columns are searchable.
+  const data = [monitor("checkout", ["api"]), monitor("billing", [])];
+  const { result } = renderHook(() =>
+    useReactTable({ data, columns, globalFilterFn: "auto", getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel() }),
+  );
+  expect(result.current.getColumn("tags")!.getCanGlobalFilter()).toBe(false);
+  act(() => result.current.setGlobalFilter("bill"));
+  expect(result.current.getRowModel().rows.map((row) => row.original.id)).toEqual(["billing"]);
+});
