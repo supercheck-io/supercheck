@@ -83,6 +83,8 @@ async function hydrateLater(monitor: never, clientDelayMs: number) {
     await act(async () => {
       root = hydrateRoot(container, page(monitor, restoredCache(monitor as never)), { onRecoverableError });
     });
+    // The restored tag shows once hydrated: proves the seeded cache keys match what the page reads.
+    expect(container.textContent).toContain("prod");
     return onRecoverableError.mock.calls.map((c) => String(c[0]));
   } finally {
     act(() => root?.unmount());
