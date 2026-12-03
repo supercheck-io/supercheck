@@ -758,7 +758,7 @@ describe("time range", () => {
     });
     render(<MonitorDetailClient monitor={{ ...(monitor as object), createdAt: new Date(start + bucketMs).toISOString() } as never} initialRange="7d" />);
     expect(availabilityProps?.data.map((point) => point.outside)).toEqual(["created", "retention", undefined, undefined, undefined]);
-    expect(screen.getByText(/are past your plan's retention/)).toBeInTheDocument();
+    expect(screen.getByText(/are no longer kept/)).toBeInTheDocument();
   });
 
   it("keeps the notification view on the latest checks, without the range switch", () => {

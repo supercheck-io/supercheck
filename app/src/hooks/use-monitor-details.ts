@@ -181,8 +181,8 @@ export function useMonitorStats(monitorId: string, location: string = "all") {
   };
 }
 
-async function fetchMonitorHistory(monitorId: string, range: MonitorHistoryRange, location: string): Promise<MonitorHistory> {
-  const params = new URLSearchParams({ range });
+async function fetchMonitorHistory(monitorId: string, range: MonitorHistoryRange, location: string, timeZone: string): Promise<MonitorHistory> {
+  const params = new URLSearchParams({ range, tz: timeZone });
   if (location !== "all") params.append("location", location);
   const response = await fetch(`/api/monitors/${monitorId}/history?${params}`);
   if (!response.ok) throw new Error(`Failed to fetch monitor history: ${response.status}`);
@@ -191,9 +191,11 @@ async function fetchMonitorHistory(monitorId: string, range: MonitorHistoryRange
 
 export function useMonitorHistory(monitorId: string, range: MonitorHistoryRange, location: string = "all", enabled = true) {
   const hydrated = useHydrated();
+  // Bucket edges follow the viewer's wall clock (2h and 6h buckets start at local midnight multiples).
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const query = useQuery({
-    queryKey: [...MONITOR_HISTORY_KEY, monitorId, range, location],
-    queryFn: () => fetchMonitorHistory(monitorId, range, location),
+    queryKey: [...MONITOR_HISTORY_KEY, monitorId, range, location, timeZone],
+    queryFn: () => fetchMonitorHistory(monitorId, range, location, timeZone),
     enabled: enabled && !!monitorId,
     staleTime: 30 * 1000,
     refetchOnWindowFocus: false,

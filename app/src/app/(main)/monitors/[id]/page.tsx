@@ -8,7 +8,7 @@ import { Metadata } from "next";
 import { cache } from "react";
 import { MonitorDetailClient, MonitorWithResults, MonitorResultItem } from "@/components/monitors/monitor-detail-client";
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
-import { parseMonitorRange } from "@/components/monitors/monitor-range-switch";
+import { parseMonitorRange } from "@/components/monitors/monitor-range";
 import { notFound } from "next/navigation";
 import { db } from "@/utils/db";
 import { isUuid } from "@/lib/uuid";

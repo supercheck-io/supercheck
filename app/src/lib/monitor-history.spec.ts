@@ -3,7 +3,7 @@
 // against PostgreSQL in monitor-history.db.spec.ts.
 jest.mock("@/utils/db", () => ({ db: {} }));
 import catalog from "@/lib/billing/plan-catalog.json";
-import { countChecksBy, HISTORY_RANGES, pickBucketMs, type CheckRow } from "./monitor-aggregation-service";
+import { countChecksBy, HISTORY_RANGES, localBucketStarts, pickBucketMs, validTimeZone, type CheckRow } from "./monitor-aggregation-service";
 
 const MIN = 60_000;
 const at = (minutes: number) => new Date(Date.UTC(2026, 10, 1) + minutes * MIN);
@@ -86,10 +86,99 @@ describe("countChecksBy", () => {
 });
 
 describe("plan retention", () => {
-  // The 7d and 30d charts read hourly aggregates and never show a retention cut for them: every plan must keep
-  // them for the longest range. If a plan drops below, the history route has to read the org's window.
+  // The 7d and 30d charts read hourly aggregates. The route marks a cut from the organization's effective plan row
+  // (a self-hosted row may be short); on cloud no plan should cut the longest range at all.
   it("keeps hourly aggregates for at least the 30-day chart on every plan", () => {
     const days = [catalog.plus.limits, catalog.pro.limits, catalog.trial.retention].map((p) => p.aggregatedDataRetentionDays);
     expect(Math.min(...days) * 86_400_000).toBeGreaterThanOrEqual(HISTORY_RANGES["30d"]);
+  });
+});
+
+describe("localBucketStarts", () => {
+  const H = 3_600_000;
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  it("matches plain UTC flooring in UTC", () => {
+    const end = Date.UTC(2026, 10, 20, 13, 7);
+    const from = end - 7 * 24 * H;
+    const starts = localBucketStarts(from, end, 2 * H, "UTC");
+    expect(starts[0]).toBe(Math.floor(from / (2 * H)) * 2 * H);
+    expect(starts).toHaveLength(85);
+    starts.forEach((t, i) => i > 0 && expect(t - starts[i - 1]).toBe(2 * H));
+  });
+
+  it("aligns 2h and 6h buckets to local midnight in a half-hour zone", () => {
+    const end = Date.UTC(2026, 10, 20, 13, 7);
+    // 00:30Z is 06:00 in Kolkata (+05:30).
+    expect(localBucketStarts(end - 24 * H, end, 2 * H, "Asia/Kolkata").every((t) => new Date(t).getUTCMinutes() === 30)).toBe(true);
+    const six = localBucketStarts(end - 30 * 24 * H, end, 6 * H, "Asia/Kolkata");
+    expect(six.map((t) => (new Date(t).getUTCHours() * 60 + new Date(t).getUTCMinutes() + 330) % 360)).toEqual(six.map(() => 0));
+  });
+
+  it("follows the wall clock across a DST change", () => {
+    // New York leaves DST on 2026-11-01 at 02:00 local (06:00Z): that day has 25 hours.
+    const from = Date.UTC(2026, 9, 31, 4);
+    const starts = localBucketStarts(from, Date.UTC(2026, 10, 2, 5), 6 * H, "America/New_York");
+    expect(starts.map(iso)).toEqual([
+      "2026-10-31T04:00:00.000Z", // 00:00 EDT
+      "2026-10-31T10:00:00.000Z",
+      "2026-10-31T16:00:00.000Z",
+      "2026-10-31T22:00:00.000Z",
+      "2026-11-01T04:00:00.000Z", // 00:00 EDT, the 25-hour day
+      "2026-11-01T11:00:00.000Z", // 06:00 EST: this bucket is 7 hours
+      "2026-11-01T17:00:00.000Z",
+      "2026-11-01T23:00:00.000Z", // the next bucket starts at 00:00 EST (05:00Z), the exclusive end
+    ]);
+  });
+
+  it("skips the wall hour a spring-forward change removes", () => {
+    // New York enters DST on 2026-03-08 at 02:00 local: the 02:00 edge maps to 03:00 EDT (07:00Z), same as 03:00.
+    const starts = localBucketStarts(Date.UTC(2026, 2, 8, 5), Date.UTC(2026, 2, 8, 10), H, "America/New_York");
+    expect(new Set(starts).size).toBe(starts.length);
+    expect(starts.map(iso)).toEqual([
+      "2026-03-08T05:00:00.000Z",
+      "2026-03-08T06:00:00.000Z",
+      "2026-03-08T07:00:00.000Z",
+      "2026-03-08T08:00:00.000Z",
+      "2026-03-08T09:00:00.000Z",
+    ]);
+  });
+});
+
+it("starts the bucket after a spring-forward gap at the first real instant", () => {
+  // 2h buckets on 2026-03-08 in New York: 00:00 EST, then 02:00 does not exist and maps to 03:00 EDT, then 04:00.
+  const starts = localBucketStarts(Date.UTC(2026, 2, 8, 5), Date.UTC(2026, 2, 8, 9), 2 * 3_600_000, "America/New_York");
+  expect(starts.map((t) => new Date(t).toISOString())).toEqual([
+    "2026-03-08T05:00:00.000Z",
+    "2026-03-08T07:00:00.000Z",
+    "2026-03-08T08:00:00.000Z",
+  ]);
+});
+
+it("starts the day after a midnight spring-forward at the first real instant", () => {
+  // Santiago moves 00:00 to 01:00 on 2026-09-06 (-04 to -03): that day's first 6h bucket starts 01:00 -03 (04:00Z).
+  const starts = localBucketStarts(Date.UTC(2026, 8, 5, 22), Date.UTC(2026, 8, 6, 10), 6 * 3_600_000, "America/Santiago");
+  expect(starts.map((t) => new Date(t).toISOString())).toEqual([
+    "2026-09-05T22:00:00.000Z",
+    "2026-09-06T04:00:00.000Z",
+    "2026-09-06T09:00:00.000Z",
+  ]);
+});
+
+describe("validTimeZone", () => {
+  it("collapses casing variants to one name", () => {
+    expect(validTimeZone("ASIA/KOLKATA")).toBe(validTimeZone("Asia/Kolkata"));
+  });
+
+  it.each([
+    ["Europe/Berlin", "Europe/Berlin"],
+    ["+05:07", "UTC"],
+    ["UTC", "UTC"],
+    ["Mars/Olympus", "UTC"],
+    ["", "UTC"],
+    [null, "UTC"],
+    ["x".repeat(65), "UTC"],
+  ])("%p -> %p", (zone, expected) => {
+    expect(validTimeZone(zone)).toBe(expected);
   });
 });

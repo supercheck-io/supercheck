@@ -9,7 +9,9 @@ jest.mock("@/lib/auth-context", () => ({
 }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: jest.fn() }));
 jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ error: jest.fn() }) }));
+jest.mock("@/lib/monitor-result-retention", () => ({ getAggregateRetentionDays: jest.fn() }));
 jest.mock("@/lib/monitor-aggregation-service", () => ({
+  validTimeZone: (zone: string | null) => (zone === "Asia/Kolkata" ? zone : "UTC"),
   HISTORY_RANGES: { "24h": 86_400_000, "7d": 7 * 86_400_000, "30d": 30 * 86_400_000 },
   monitorAggregationService: {
     getHistory: jest.fn(),
@@ -20,6 +22,8 @@ jest.mock("@/lib/monitor-aggregation-service", () => ({
 }));
 
 import { GET } from "./route";
+
+const { getAggregateRetentionDays } = jest.requireMock("@/lib/monitor-result-retention") as { getAggregateRetentionDays: jest.Mock };
 
 const { db } = jest.requireMock("@/utils/db") as { db: { query: { monitors: { findFirst: jest.Mock } } } };
 const { requireAuthContext } = jest.requireMock("@/lib/auth-context") as { requireAuthContext: jest.Mock };
@@ -50,6 +54,7 @@ beforeEach(() => {
   service.getWindowMetrics.mockResolvedValue(window);
   service.getRawP95.mockResolvedValue(250);
   service.monitorHasLocation.mockResolvedValue(true);
+  getAggregateRetentionDays.mockResolvedValue(90);
 });
 
 describe("GET /api/monitors/[id]/history", () => {
@@ -60,7 +65,8 @@ describe("GET /api/monitors/[id]/history", () => {
     expect(data.range).toBe("24h");
     expect(data.summary).toEqual({ totalChecks: 10, upChecks: 9, uptimePercentage: 90, avgResponseTimeMs: 120, p95ResponseTimeMs: 250 });
     expect(service.getWindowMetrics.mock.calls[0][1]).toBe("hourly");
-    expect(service.getHistory).toHaveBeenCalledWith(ID, "24h", expect.any(Date), { intervalMinutes: 5, location: null, firstToken: true });
+    expect(service.getHistory).toHaveBeenCalledWith(ID, "24h", expect.any(Date), { intervalMinutes: 5, location: null, firstToken: true, timeZone: "UTC" });
+    expect(getAggregateRetentionDays).not.toHaveBeenCalled();
     // Same instant for the chart and the cards.
     expect(service.getWindowMetrics.mock.calls[0][3]).toBe(service.getHistory.mock.calls[0][2]);
   });
@@ -126,5 +132,29 @@ describe("GET /api/monitors/[id]/history", () => {
     const response = await call();
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: "Failed to fetch monitor history" });
+  });
+});
+
+describe("GET /api/monitors/[id]/history time zone and retention", () => {
+  it("passes a known zone through and falls back to UTC", async () => {
+    await call("?tz=Asia/Kolkata");
+    expect(service.getHistory.mock.calls[0][3].timeZone).toBe("Asia/Kolkata");
+    await call("?tz=Mars/Olympus");
+    expect(service.getHistory.mock.calls[1][3].timeZone).toBe("UTC");
+  });
+
+  it("marks a 30d range cut by a short aggregate window (a self-hosted unlimited row of 14 days)", async () => {
+    getAggregateRetentionDays.mockResolvedValue(14);
+    service.getHistory.mockImplementation(async (_id, _range, now: Date) => ({ bucketMs: 6 * 3_600_000, from: now.getTime() - 30 * 86_400_000, buckets: [] }));
+    const { data } = await (await call("?range=30d")).json();
+    expect(getAggregateRetentionDays).toHaveBeenCalledWith("org-1");
+    expect(data.to - data.retainedFrom).toBe(14 * 86_400_000);
+  });
+
+  it("leaves the range whole when the window covers it or is unknown", async () => {
+    getAggregateRetentionDays.mockResolvedValue(30);
+    expect((await (await call("?range=7d")).json()).data.retainedFrom).toBeNull();
+    getAggregateRetentionDays.mockResolvedValue(undefined);
+    expect((await (await call("?range=30d")).json()).data.retainedFrom).toBeNull();
   });
 });

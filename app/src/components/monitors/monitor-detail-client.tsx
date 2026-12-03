@@ -762,15 +762,17 @@ export function MonitorDetailClient({
     if (!history) return null;
     const created = monitor.createdAt ? Date.parse(monitor.createdAt) : NaN;
     const retained = history.retainedFrom ?? -Infinity;
-    const availability: AvailabilityPoint[] = history.buckets.map((b) => {
-      const end = b.t + history.bucketMs;
+    // A bucket ends where the next starts: across a DST change local buckets are an hour shorter or longer.
+    const endOf = (i: number) => history.buckets[i + 1]?.t ?? history.buckets[i].t + history.bucketMs;
+    const availability: AvailabilityPoint[] = history.buckets.map((b, i) => {
+      const end = endOf(i);
       const outside = b.total > 0 ? undefined : end <= created ? "created" as const : end <= retained ? "retention" as const : undefined;
       return { t: b.t, end, total: b.total, up: b.up, outside };
     });
     const label = history.range === "24h" ? "HH:mm" : history.range === "7d" ? "MMM d, HH:mm" : "MMM d";
-    const response = history.buckets.map((b) => ({
+    const response = history.buckets.map((b, i) => ({
       name: format(new Date(b.t), label),
-      fullDate: formatPointTime({ t: b.t, end: b.t + history.bucketMs }),
+      fullDate: formatPointTime({ t: b.t, end: endOf(i) }),
       time: b.avgMs,
       firstToken: b.firstTokenMs ?? null,
       total: b.total,
@@ -1574,7 +1576,7 @@ export function MonitorDetailClient({
                 }}
                 footer={
                   rangeCharts?.purged
-                    ? `Checks before ${format(new Date(rangeCharts.purged), "MMM d, HH:mm")} are past your plan's retention.`
+                    ? `Checks before ${format(new Date(rangeCharts.purged), "MMM d, HH:mm")} are no longer kept.`
                     : undefined
                 }
                 headerActions={

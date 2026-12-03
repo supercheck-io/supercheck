@@ -94,7 +94,7 @@ describe("AvailabilityTooltip", () => {
     rerender(<AvailabilityTooltip point={{ t, end: t + 60_000, total: 0, up: 0, outside: "created" }} />);
     expect(screen.getByText("Before this monitor was created.")).toBeInTheDocument();
     rerender(<AvailabilityTooltip point={{ t, end: t + 60_000, total: 0, up: 0, outside: "retention" }} />);
-    expect(screen.getByText("Past your plan's retention.")).toBeInTheDocument();
+    expect(screen.getByText("Past retention: no longer kept.")).toBeInTheDocument();
   });
 
   it("shows a single ping with its location and no bucket counts", () => {

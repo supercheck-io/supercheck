@@ -84,7 +84,7 @@ export function AvailabilityTooltip({ point }: { point: AvailabilityPoint }) {
       <p className="mb-2 text-center font-medium text-foreground">{formatPointTime(point)}</p>
       {state === "outside" ? (
         <p className="text-muted-foreground">
-          {point.outside === "created" ? "Before this monitor was created." : "Past your plan's retention."}
+          {point.outside === "created" ? "Before this monitor was created." : "Past retention: no longer kept."}
         </p>
       ) : (
         <div className="space-y-1">
@@ -260,7 +260,7 @@ export function AvailabilityBarChart({
       {hasChecks && (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 pb-3 text-[11px] text-muted-foreground">
           <span className="tabular-nums">{startLabel ?? format(new Date(rows[0].t), "MMM d, HH:mm")}</span>
-          <ul className="flex flex-wrap items-center gap-x-3 gap-y-1" aria-label="Legend">
+          <ul className="order-last flex w-full flex-wrap items-center gap-x-3 gap-y-1 sm:order-none sm:w-auto" aria-label="Legend">
             {(["up", "partial", "down", "none"] as const)
               .filter((state) => present.has(state))
               .map((state) => (

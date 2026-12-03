@@ -113,19 +113,19 @@ beforeAll(async () => {
 const sum = (buckets: { total: number; up: number }[]) =>
   buckets.reduce((acc, b) => ({ total: acc.total + b.total, up: acc.up + b.up }), { total: 0, up: 0 });
 
-describe.each<[HistoryRange, "hourly"]>([
-  ["24h", "hourly"],
-  ["7d", "hourly"],
-  ["30d", "hourly"],
-])("%s buckets", (range, period) => {
-  it(`add up to the ${period} window totals the stat cards show`, async () => {
+// Local edges in a half-hour zone and a DST zone must neither drop nor double-count checks at the range ends.
+describe.each<[HistoryRange, string]>(
+  (["24h", "7d", "30d"] as const).flatMap((range) => ["UTC", "Asia/Kolkata", "America/New_York"].map((zone): [HistoryRange, string] => [range, zone])),
+)("%s buckets in %s", (range, timeZone) => {
+  const period = "hourly";
+  it("add up to the hourly window totals the stat cards show", async () => {
     const at = new Date();
-    const history = await monitorAggregationService.getHistory(monitorId, range, at, { intervalMinutes: 10 });
+    const history = await monitorAggregationService.getHistory(monitorId, range, at, { intervalMinutes: 10, timeZone });
     const window = await monitorAggregationService.getWindowMetrics(monitorId, period, new Date(history.from), at);
     expect(window.totalChecks).toBeGreaterThan(0);
     expect(sum(history.buckets)).toEqual({ total: window.totalChecks, up: window.successfulChecks });
     for (const location of ["a", "b"] as MonitoringLocation[]) {
-      const regional = await monitorAggregationService.getHistory(monitorId, range, at, { intervalMinutes: 10, location });
+      const regional = await monitorAggregationService.getHistory(monitorId, range, at, { intervalMinutes: 10, location, timeZone });
       const regionalWindow = await monitorAggregationService.getWindowMetrics(monitorId, period, new Date(history.from), at, location);
       expect(sum(regional.buckets)).toEqual({ total: regionalWindow.totalChecks, up: regionalWindow.successfulChecks });
     }
@@ -140,6 +140,9 @@ it("covers the range with contiguous buckets, empty (not down) through the pause
     expect(buckets[0].t + bucketMs).toBeGreaterThan(from);
     expect(buckets[buckets.length - 1].t + bucketMs).toBeGreaterThan(at.getTime());
     buckets.forEach((b, i) => i > 0 && expect(b.t - buckets[i - 1].t).toBe(bucketMs));
+    // In +05:30 the same buckets start at local midnight multiples, half past a UTC hour.
+    const local = await monitorAggregationService.getHistory(monitorId, range, at, { intervalMinutes: 10, timeZone: "Asia/Kolkata" });
+    if (bucketMs >= HOUR) expect(local.buckets.every((b) => ((b.t + 330 * MIN) % bucketMs) === 0)).toBe(true);
     for (const b of buckets) {
       expect(b.up).toBeLessThanOrEqual(b.total);
       // A bucket of maintenance-only checks counts none but keeps their response times, as the aggregates do.
@@ -206,6 +209,8 @@ it("keys the 24h first-token averages to the same buckets", async () => {
   const withChecks = day.buckets.filter((b) => b.avgMs !== null);
   expect(withChecks.length).toBeGreaterThan(20);
   expect(withChecks.every((b) => b.firstTokenMs === 50)).toBe(true);
+  const local = await monitorAggregationService.getHistory(monitorId, "24h", new Date(), { intervalMinutes: 10, firstToken: true, timeZone: "Asia/Kolkata" });
+  expect(local.buckets.filter((b) => b.avgMs !== null).every((b) => b.firstTokenMs === 50)).toBe(true);
   expect(day.buckets.filter((b) => b.total === 0 && b.avgMs === null).every((b) => b.firstTokenMs === null)).toBe(true);
   const week = await monitorAggregationService.getHistory(monitorId, "7d", new Date(), { intervalMinutes: 10, firstToken: true });
   expect(week.buckets.every((b) => b.firstTokenMs === undefined)).toBe(true);

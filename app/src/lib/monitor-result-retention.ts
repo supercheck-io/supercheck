@@ -2,6 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { organization, planLimits } from "@/db/schema";
 import { isPolarEnabled } from "@/lib/feature-flags";
+import catalog from "@/lib/billing/plan-catalog.json";
 import { resolveRawRetention, type RawRetentionDecision } from "@/lib/raw-retention";
 
 /** How many days of raw check results the organization keeps, and whether the window comes from a paid plan. */
@@ -47,6 +48,43 @@ export async function getRawResultRetention(organizationId: string): Promise<Raw
       });
     }
     return "skip" in decision ? undefined : decision;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Days of hourly and daily aggregates the aggregate cleanup keeps for one organization, by the rule of
+ * getOrganizationAggregatedRetentionSettings (data-lifecycle-service): the plan row's aggregatedDataRetentionDays
+ * (self-hosted: the `unlimited` row), 365 without a row or while a paid plan is not set yet, and the shortest
+ * plan's window without a plan. Undefined when that cleanup is off or the lookup fails. Never throws.
+ */
+export async function getAggregateRetentionDays(organizationId: string): Promise<number | undefined> {
+  if (/^(false|0|no)$/.test((process.env.MONITOR_AGGREGATES_CLEANUP_ENABLED ?? "").trim().toLowerCase())) return undefined;
+  const NO_ROW_DAYS = 365;
+  try {
+    // A row with an invalid count (not a whole number of days >= 1) makes the cleanup skip the org: nothing is cut.
+    const planDays = async (plan: string): Promise<number | null | undefined> => {
+      const row = (
+        await db
+          .select({ days: planLimits.aggregatedDataRetentionDays })
+          .from(planLimits)
+          .where(eq(planLimits.plan, plan as "plus"))
+          .limit(1)
+      )[0];
+      if (!row) return undefined;
+      return Number.isInteger(row.days) && row.days >= 1 ? row.days : null;
+    };
+    const orKeep = (days: number | null | undefined) => (days === null ? undefined : (days ?? NO_ROW_DAYS));
+    if (!isPolarEnabled()) return orKeep(await planDays("unlimited"));
+    const org = await db.query.organization.findFirst({
+      columns: { subscriptionPlan: true, subscriptionStatus: true },
+      where: eq(organization.id, organizationId),
+    });
+    if (!org) return undefined;
+    if (org.subscriptionPlan) return orKeep(await planDays(org.subscriptionPlan));
+    if (org.subscriptionStatus === "active" || org.subscriptionStatus === "past_due") return NO_ROW_DAYS;
+    return Math.min(catalog.plus.limits.aggregatedDataRetentionDays, catalog.pro.limits.aggregatedDataRetentionDays, catalog.trial.retention.aggregatedDataRetentionDays);
   } catch {
     return undefined;
   }
