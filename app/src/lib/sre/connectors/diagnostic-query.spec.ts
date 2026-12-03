@@ -1,5 +1,5 @@
 import vm from "node:vm";
-import { boundedRegexTest, isOverBroadPattern, renderDiagnosticQueryTemplate, validateDiagnosticQueryParameterSchema, validateTemplateFreeTextPositions, validateTemplatePlaceholderCoverage } from "./diagnostic-query";
+import { boundedRegexTest, createRunPatternBudget, diagnosticQueryPatternDeadline, isOverBroadPattern, PatternBudgetError, renderDiagnosticQueryTemplate, validateDiagnosticQueryParameterSchema, validateTemplateFreeTextPositions, validateTemplatePlaceholderCoverage } from "./diagnostic-query";
 
 const definition = {
   id: "018f0000-0000-7000-8000-000000000001",
@@ -192,6 +192,15 @@ describe("diagnostic query free-text and broad-pattern guards", () => {
     expect(() => render("/api/$v", { v: "string" }, "a?x=1&y=2")).toThrow("unquoted free text");
   });
 
+  it("checks every occurrence of a parameter, so a quoted first use does not cover a later unquoted one", () => {
+    expect(() => render('up{a="$v"} > $v', { v: "string" }, "a b")).toThrow("unquoted free text");
+    expect(() => validateTemplateFreeTextPositions('up{a="$v"} > $v', { v: "string" }, {}, "promql")).toThrow();
+  });
+
+  it("ignores inherited object keys when looking up a parameter value", () => {
+    expect(() => render("up > $constructor", { constructor: "string" }, "x")).toThrow("Missing diagnostic query parameter");
+  });
+
   it("still renders a plain token in an unquoted position (saved definitions keep working)", () => {
     expect(render("/api/$v", { v: "string" }, "checkout-api").query).toBe("/api/checkout-api");
   });
@@ -330,6 +339,22 @@ describe("diagnostic query patterns that backtrack", () => {
     expect(boundedRegexTest("^[a-z]+$", "Checkout")).toBe(false);
   });
 
+  it("confirms a timed-out canary at the full limit instead of failing on one slow tick", () => {
+    const real = vm.runInContext;
+    let timedOut = 0;
+    const spy = jest.spyOn(vm, "runInContext").mockImplementation(((code: string, context: vm.Context, options?: vm.RunningCodeOptions) => {
+      if (options?.timeout === 10 && timedOut++ === 0) throw Object.assign(new Error("timed out"), { code: "ERR_SCRIPT_EXECUTION_TIMEOUT" });
+      return real(code, context, options);
+    }) as typeof vm.runInContext);
+    try {
+      expect(boundedRegexTest("^[a-z]+$", "a a", 10)).toBe(false);
+      expect(timedOut).toBe(1);
+      expect(spy).toHaveBeenCalledWith(expect.any(String), expect.anything(), { timeout: 50 });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("refuses to save a pattern too slow to test", () => {
     const started = Date.now();
     expect(() =>
@@ -348,5 +373,130 @@ describe("diagnostic query patterns that backtrack", () => {
     const started = Date.now();
     expect(() => renderDiagnosticQueryTemplate(legacy, { service: `${"a".repeat(40)}b` })).toThrow("too complex to evaluate");
     expect(Date.now() - started).toBeLessThan(2_000);
+  });
+});
+
+describe("diagnostic query pattern time budget", () => {
+  const BUDGET_ERROR = "Diagnostic query patterns took too long to check";
+  const spent = () => performance.now() - 1;
+  const patterned = { service: { type: "string", pattern: "^[a-z]+$" } };
+  // Each call to the monotonic clock advances it by stepMs.
+  const steppingClock = (stepMs: number) => {
+    let now = 0;
+    return jest.spyOn(performance, "now").mockImplementation(() => (now += stepMs));
+  };
+  const vmCalls = (fn: () => unknown) => {
+    const spy = jest.spyOn(vm, "runInContext");
+    try {
+      fn();
+      return spy.mock.calls.length;
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  it("fails a save once the shared budget is spent", () => {
+    expect(() => validateDiagnosticQueryParameterSchema(patterned, spent())).toThrow(BUDGET_ERROR);
+    expect(() => validateTemplateFreeTextPositions("up > $service", patterned, {}, "promql", spent())).toThrow(BUDGET_ERROR);
+    // Must not read as "not broad", which would let the save through.
+    expect(() => isOverBroadPattern("^[a-z]+$", spent())).toThrow(BUDGET_ERROR);
+  });
+
+  it("fails a render once the shared budget is spent", () => {
+    expect(() => renderDiagnosticQueryTemplate({ ...definition, parameterSchema: patterned, allowlist: {} }, { service: "checkout" }, spent())).toThrow(BUDGET_ERROR);
+  });
+
+  it("fails a render when the budget runs out at the value match, after the syntax check", () => {
+    const clock = steppingClock(100);
+    try {
+      expect(() => renderDiagnosticQueryTemplate({ ...definition, parameterSchema: patterned, allowlist: {} }, { service: "checkout" }, 150)).toThrow(BUDGET_ERROR);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("counts every check against one budget, so many fast patterns still add up", () => {
+    const clock = steppingClock(20);
+    try {
+      expect(() => validateDiagnosticQueryParameterSchema(patterned, diagnosticQueryPatternDeadline())).not.toThrow();
+      const many = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`p${i}`, { type: "string", pattern: "^[a-z]+$" }]));
+      expect(() => validateDiagnosticQueryParameterSchema(many, diagnosticQueryPatternDeadline())).toThrow(BUDGET_ERROR);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("fails the unquoted-position check when the budget runs out between canaries", () => {
+    const clock = steppingClock(100);
+    try {
+      // The syntax check fits; the second token canary does not.
+      expect(() => validateTemplateFreeTextPositions("up > $service", patterned, {}, "promql", 250)).toThrow(BUDGET_ERROR);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("runs the pattern checks once per parameter, however often the template uses it", () => {
+    const unquoted = (n: number) => Array.from({ length: n }, () => "up > $service").join(" or ");
+    expect(vmCalls(() => validateTemplateFreeTextPositions(unquoted(50), patterned, {}, "promql"))).toBe(
+      vmCalls(() => validateTemplateFreeTextPositions(unquoted(1), patterned, {}, "promql")),
+    );
+    const quoted = (n: number) => Array.from({ length: n }, (_, i) => `up{a${i}="$service"}`).join(" or ");
+    const render = (n: number) => renderDiagnosticQueryTemplate({ ...definition, template: quoted(n), parameterSchema: patterned, allowlist: {} }, { service: "checkout" });
+    expect(vmCalls(() => render(50))).toBe(vmCalls(() => render(1)));
+    expect(render(3).query).toBe('up{a0="checkout"} or up{a1="checkout"} or up{a2="checkout"}');
+  });
+
+  it("counts a pattern that fails to evaluate as broad", () => {
+    const spy = jest.spyOn(vm, "runInContext").mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
+    try {
+      expect(isOverBroadPattern("^[a-z]+$")).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("reports a check cut short by the budget as the budget, not as a slow pattern", () => {
+    const spy = jest.spyOn(vm, "runInContext").mockImplementationOnce(() => {
+      throw Object.assign(new Error("timed out"), { code: "ERR_SCRIPT_EXECUTION_TIMEOUT" });
+    });
+    try {
+      expect(() => boundedRegexTest("^[a-z]+$", "checkout", 50, performance.now() + 5)).toThrow(PatternBudgetError);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("shares one run budget across renders, counting failed renders too", () => {
+    const clock = steppingClock(100);
+    try {
+      const budget = createRunPatternBudget(450);
+      const render = () => budget.run((deadline) => renderDiagnosticQueryTemplate({ ...definition, parameterSchema: patterned, allowlist: {} }, { service: "checkout" }, deadline));
+      // Each render reads the clock a few times, so the run budget, not the 500 ms per-render cap, runs out.
+      expect(render().query).toContain("checkout");
+      expect(budget.exhausted).toBe(false);
+      expect(render).toThrow(BUDGET_ERROR);
+      expect(budget.exhausted).toBe(true);
+      expect(render).toThrow(BUDGET_ERROR);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("caps one render at the per-render budget even when the run has more left", () => {
+    const clock = jest.spyOn(performance, "now").mockReturnValue(1_000);
+    try {
+      expect(createRunPatternBudget(60_000).run((deadline) => deadline)).toBe(1_500);
+      expect(createRunPatternBudget(200).run((deadline) => deadline)).toBe(1_200);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("leaves ordinary schemas and renders within budget", () => {
+    expect(() => validateDiagnosticQueryParameterSchema(patterned)).not.toThrow();
+    expect(renderDiagnosticQueryTemplate({ ...definition, parameterSchema: patterned, allowlist: {} }, { service: "checkout" }).query).toContain("checkout");
   });
 });

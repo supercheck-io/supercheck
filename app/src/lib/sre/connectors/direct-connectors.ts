@@ -3,6 +3,7 @@ import { describeConnectionError } from "./connection-error";
 
 import { fetchConnectorEndpoint } from "./pinned-fetch";
 import { redactConnectorText } from "./output-sanitizer";
+import { logFetchRows, withLogFetchFallback } from "./log-compaction";
 import {
   ObservabilityProviderConnector,
   isObservabilityProviderType,
@@ -141,7 +142,9 @@ function dateFromUnixNs(value: string | number | undefined, fallback: Date) {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return fallback;
 
-  return new Date(Math.floor(numeric / 1_000_000));
+  // A finite value beyond the Date range (about ±8.64e15 ms) is still invalid.
+  const date = new Date(Math.floor(numeric / 1_000_000));
+  return Number.isNaN(date.getTime()) ? fallback : date;
 }
 
 function dateFromValue(value: unknown, fallback: Date) {
@@ -1600,7 +1603,7 @@ export class LokiConnector extends BaseDirectConnector {
 
     const url = new URL(`${this.endpointUrl}/loki/api/v1/query_range`);
     const isMetricQuery =
-      /\b(?:count_over_time|rate|bytes_rate|bytes_over_time)\s*\(/i.test(
+      /\b(?:[a-z_]+_over_time|rate|rate_counter|bytes_rate)\s*\(/i.test(
         params.query,
       );
     url.searchParams.set("query", params.query);
@@ -1612,14 +1615,17 @@ export class LokiConnector extends BaseDirectConnector {
       "end",
       String(params.timeWindow.end.getTime() * 1_000_000),
     );
-    url.searchParams.set("limit", String(Math.min(params.budget.maxRows, 100)));
     url.searchParams.set("direction", "backward");
-
-    const payload = await fetchJson({
-      url: url.toString(),
-      secret: this.secret(),
-      timeoutMs: this.timeoutMs(params),
-    });
+    // Log queries over-fetch; sanitizeConnectorEvidence compacts repeats and applies maxRows.
+    const { result: payload, rows: rowCap } = await withLogFetchFallback(
+      isMetricQuery ? Math.min(params.budget.maxRows, 100) : logFetchRows(params.budget.maxRows),
+      params.budget.maxRows,
+      this.timeoutMs(params),
+      (rows, timeoutMs) => {
+        url.searchParams.set("limit", String(rows));
+        return fetchJson({ url: url.toString(), secret: this.secret(), timeoutMs });
+      },
+    );
     const streams = Array.isArray(
       (payload as { data?: { result?: unknown[] } }).data?.result,
     )
@@ -1639,7 +1645,7 @@ export class LokiConnector extends BaseDirectConnector {
         .join(", ");
 
       for (const [timestampNs, line] of item.values ?? []) {
-        if (entries.length >= params.budget.maxRows) return entries;
+        if (entries.length >= rowCap) return entries;
 
         const observedAt = dateFromUnixNs(timestampNs, params.timeWindow.end);
         const titleLine = clipRedacted(line.trim(), 160) || "Loki log line";
@@ -1744,22 +1750,25 @@ export class ElasticsearchConnector extends BaseDirectConnector {
       "q",
       `(${params.query}) AND ${timestampField}:[${params.timeWindow.start.toISOString()} TO ${params.timeWindow.end.toISOString()}]`,
     );
-    url.searchParams.set("size", String(Math.min(params.budget.maxRows, 100)));
     url.searchParams.set("ignore_unavailable", "true");
     url.searchParams.set("allow_no_indices", "true");
-
-    const payload = await fetchJson({
-      url: url.toString(),
-      secret: this.secret(),
-      timeoutMs: this.timeoutMs(params),
-    });
+    // Over-fetch; sanitizeConnectorEvidence compacts repeats and applies maxRows.
+    const { result: payload, rows: fetchRows } = await withLogFetchFallback(
+      logFetchRows(params.budget.maxRows),
+      params.budget.maxRows,
+      this.timeoutMs(params),
+      (rows, timeoutMs) => {
+        url.searchParams.set("size", String(rows));
+        return fetchJson({ url: url.toString(), secret: this.secret(), timeoutMs });
+      },
+    );
     const hits = Array.isArray(
       (payload as { hits?: { hits?: unknown[] } }).hits?.hits,
     )
       ? (payload as { hits: { hits: unknown[] } }).hits.hits
       : [];
 
-    return hits.slice(0, params.budget.maxRows).map((hit) => {
+    return hits.slice(0, fetchRows).map((hit) => {
       const item = hit as {
         _id?: string;
         _index?: string;

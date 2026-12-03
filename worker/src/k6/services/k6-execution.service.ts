@@ -601,8 +601,12 @@ export class K6ExecutionService {
         const summaryContent = await fs.readFile(summaryPath, 'utf8');
         summary = JSON.parse(summaryContent) as Record<string, unknown>;
       } catch (error) {
+        // A JSON parse error quotes the customer-produced summary.
         this.logger.warn(
-          `[${runId}] ${timedOut ? 'Summary not available before timeout' : 'Failed to read summary.json'}: ${getErrorMessage(error)}`,
+          `[${runId}] ${timedOut ? 'Summary not available before timeout' : 'Failed to read summary.json'} (${error instanceof Error ? error.name : typeof error})`,
+        );
+        this.logger.warn(
+          `[run-output] [${runId}] summary.json read error: ${getErrorMessage(error)}`,
         );
       }
 
@@ -1173,8 +1177,12 @@ export class K6ExecutionService {
     } catch (error) {
       if (workloadTimer) clearTimeout(workloadTimer);
       this.activeK6Runs.delete(uniqueRunId);
+      // The message is returned to the run as stderr, so it stays off untagged lines.
       this.logger.error(
-        `[${runId}] k6 container execution error: ${getErrorMessage(error)}`,
+        `[${runId}] k6 container execution error (${error instanceof Error ? error.name : typeof error})`,
+      );
+      this.logger.error(
+        `[run-output] [${runId}] k6 container execution error: ${getErrorMessage(error)}`,
       );
 
       return {

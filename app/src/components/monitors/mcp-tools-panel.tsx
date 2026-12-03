@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TableBadge } from "@/components/ui/table-badge";
 import { DetailPopoverHeader } from "@/components/shared/detail-popover";
+import { useHydrated } from "@/hooks/use-hydrated";
 import type { McpMonitorState, McpToolChange } from "@/db/schema/types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -97,7 +98,9 @@ function ChangeRow({ change, index }: { change: McpToolChange; index: number }) 
 function useRecentChange(changes: McpToolChange[] | undefined, now: number | undefined) {
   const [clock, setClock] = useState(() => Date.now());
   const newest = changes?.length ? new Date(changes[changes.length - 1].at).getTime() : NaN;
-  const recent = Number.isFinite(newest) && (now ?? clock) - newest < DAY_MS;
+  // Without a fixed `now`, the server's clock can disagree with the browser's at hydration (#418).
+  const hydrated = useHydrated();
+  const recent = Number.isFinite(newest) && (now !== undefined || hydrated) && (now ?? clock) - newest < DAY_MS;
   // Re-render when the "Changed" flag expires, so a long-open page does not keep showing it.
   useEffect(() => {
     if (now !== undefined || !recent) return;

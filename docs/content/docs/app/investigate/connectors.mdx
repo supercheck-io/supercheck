@@ -176,6 +176,22 @@ Queries are read-only. Supercheck rejects Splunk commands that write, notify, ru
 Kubernetes searches require a namespace. Grant the service account read-only access to those namespaces only; never cluster-admin or write permissions.
 
 </Accordion>
+<Accordion title="How log evidence is grouped" id="log-grouping">
+
+A burst of one repeated error can fill a search. Log searches therefore fetch more lines than they keep, and group repeated lines, so an older, different error still reaches the investigation.
+
+- Loki, Elasticsearch/OpenSearch, Splunk, Google Cloud Logging, Azure Log Analytics and New Relic `FROM Log` queries fetch 5 times the row limit, at least 100 and at most 300 lines. The size and time limits still apply.
+- Lines are grouped when they have the same connector, level, source labels and message. IDs, timestamps, IP addresses, long hex values, durations and sizes are ignored when comparing messages. A different port, error code, status or word keeps lines apart. For JSON lines, the message and the level, status, code and error fields are compared.
+- A group becomes one evidence item: the newest line, with its own link and citation. Its summary starts with the count and when the line was first and last seen, such as `×90 · first 10:02:11 · last 10:14:55 UTC`. Times are UTC.
+- Errors come first, then warnings, then other lines. Within each level, the most repeated line comes first, then lines seen once, then other repeats. The row limit applies after grouping.
+- A line seen once is kept as it is. Secrets are redacted from every kept line.
+- The tool trace shows both counts, such as `Returned 4 evidence item(s) from 93 raw row(s)`. A search that filled its fetch size is marked truncated, because older lines may be missing.
+- For a JSON line, other fields such as the request path may differ between occurrences. The group then shows the oldest line, and its summary adds `other fields may differ`.
+- If the larger response is over the size limit, the search is retried once at the row limit, within the same time limit.
+
+Searches through a Private Agent are not grouped yet.
+
+</Accordion>
 <Accordion title="Credential best practices" id="credentials">
 
 Use dedicated, read-only credentials limited to the service scope.

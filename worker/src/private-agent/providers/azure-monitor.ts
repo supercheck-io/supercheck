@@ -10,6 +10,7 @@ import {
   readAccessToken,
   readCachedToken,
   requestJson,
+  logRowLimit,
   rowLimit,
   severityFromText,
   sha256Hex,
@@ -344,7 +345,7 @@ async function searchLogs(
     );
   }
   const token = await accessToken(ctx, credential, LOGS_SCOPE);
-  const limit = rowLimit(params);
+  const limit = logRowLimit(params);
   const kql = `${query.kql.replace(/[\s;]+$/, '')}\n| take ${limit + 1}`;
   const payload = await requestJson(ctx, PROVIDER, {
     url: `https://api.loganalytics.azure.com/v1/workspaces/${credential.workspaceId}/query`,
