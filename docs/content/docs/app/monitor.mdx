@@ -391,6 +391,8 @@ During a window:
 
 If the app is down when an occurrence would start, it starts late. Alerting is never muted past a window's end.
 
+Overlapping windows on the same monitors are allowed: alerts stay muted until the last of them ends, and saving one warns which windows it overlaps. A window identical to a live one (same targets, start, duration, recurrence and time zone, and no status page that the live one is not posted on) is refused with `409`.
+
 Also available through `supercheck maintenance`, `/api/maintenance-windows` and the MCP tools `list_maintenance_windows`, `create_maintenance_window`, `end_maintenance_window`, `extend_maintenance_window` and `cancel_maintenance_window`.
 
 ## Monitor status

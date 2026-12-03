@@ -10,6 +10,7 @@ interface AIJobAnalyzeViewerProps {
   runId: string;
   jobName: string;
   jobType: string;
+  error?: string;
 }
 
 export function AIJobAnalyzeViewer({
@@ -20,6 +21,7 @@ export function AIJobAnalyzeViewer({
   runId,
   jobName,
   jobType,
+  error,
 }: AIJobAnalyzeViewerProps) {
   const formatJobType = (type: string) => {
     const labels: Record<string, string> = {
@@ -39,6 +41,7 @@ export function AIJobAnalyzeViewer({
       description={`${jobName} • ${formatJobType(jobType)} • Run: ${runId.substring(0, 8)}`}
       downloadFilename={`job-analysis-${runId.substring(0, 8)}.md`}
       loadingMessage="Generating analysis..."
+      error={error}
     />
   );
 }

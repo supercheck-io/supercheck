@@ -278,6 +278,16 @@ export async function reconcileStatusPages(): Promise<boolean> {
         ),
       ),
     });
+    // Components first, then posts: the order manual status updates lock in. One query for every due post keeps
+    // the whole tick in a single ID order, so it cannot deadlock with a manual update.
+    // The loop uses these same links, so it never touches a component it has not locked.
+    const links = scheduled.length === 0 ? [] : await tx.select().from(incidentComponents)
+      .where(inArray(incidentComponents.incidentId, scheduled.map((incident) => incident.id)));
+    if (links.length > 0) {
+      await tx.select({ id: statusPageComponents.id }).from(statusPageComponents)
+        .where(inArray(statusPageComponents.id, links.map((link) => link.componentId)))
+        .orderBy(statusPageComponents.id).for("update");
+    }
     for (const incident of scheduled) {
       const now = new Date();
       const starting =
@@ -291,9 +301,11 @@ export async function reconcileStatusPages(): Promise<boolean> {
         incident.scheduledUntil &&
         incident.scheduledUntil <= now;
       if (!starting && !ending) continue;
-      const affected = await tx.query.incidentComponents.findMany({
-        where: eq(incidentComponents.incidentId, incident.id),
-      });
+      const affected = links.filter((link) => link.incidentId === incident.id);
+      // Re-check the post under its lock: a cancel or window delete may have resolved it since the list above.
+      const [locked] = await tx.select({ id: incidents.id }).from(incidents)
+        .where(and(eq(incidents.id, incident.id), eq(incidents.status, incident.status))).for("update");
+      if (!locked) continue;
       for (const link of affected) {
         if (starting && !ending && incident.autoTransitionToMaintenanceState) {
           const component = await tx.query.statusPageComponents.findFirst({ where: eq(statusPageComponents.id, link.componentId) });

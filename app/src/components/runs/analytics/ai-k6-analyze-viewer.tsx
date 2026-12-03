@@ -10,6 +10,7 @@ interface AIK6AnalyzeViewerProps {
   baselineRunId: string;
   compareRunId: string;
   jobName?: string;
+  error?: string;
 }
 
 export function AIK6AnalyzeViewer({
@@ -20,6 +21,7 @@ export function AIK6AnalyzeViewer({
   baselineRunId,
   compareRunId,
   jobName,
+  error,
 }: AIK6AnalyzeViewerProps) {
   return (
     <MarkdownReportDialog
@@ -31,6 +33,7 @@ export function AIK6AnalyzeViewer({
       description={`${jobName ? `${jobName} • ` : ""}Baseline: ${baselineRunId.substring(0, 8)} → Compare: ${compareRunId.substring(0, 8)}`}
       downloadFilename={`k6-comparison-${baselineRunId.substring(0, 8)}-vs-${compareRunId.substring(0, 8)}.md`}
       loadingMessage="Generating analysis..."
+      error={error}
     />
   );
 }

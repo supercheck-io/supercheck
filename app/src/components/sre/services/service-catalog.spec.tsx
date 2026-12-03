@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import type { SreServiceListItem } from "@/actions/sre-services";
 
@@ -33,7 +33,8 @@ jest.mock("@/actions/sre-services", () => ({
 }));
 
 jest.mock("@/components/sre/services/service-form-dialog", () => ({
-  ServiceFormDialog: () => null,
+  ServiceFormDialog: ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) =>
+    open ? <button data-testid="service-form" onClick={() => onOpenChange(false)}>close</button> : null,
 }));
 
 const service: SreServiceListItem = {
@@ -56,7 +57,7 @@ const service: SreServiceListItem = {
 describe("ServiceCatalog", () => {
   beforeEach(() => {
     mockPush.mockClear();
-    mockReplace.mockClear();
+    mockReplace.mockReset();
     mockSearch = "";
   });
 
@@ -201,6 +202,38 @@ describe("ServiceCatalog", () => {
     expect(
       screen.getByRole("button", { name: "Add service" }),
     ).toBeInTheDocument();
+  });
+
+  it("opens the Add service form from ?create=true for a permitted user", async () => {
+    mockSearch = "create=true";
+    render(
+      <ServiceCatalog
+        initialServices={[service]}
+        loadError={null}
+        permissions={{ canCreate: true, canUpdate: true, canArchive: false }}
+      />,
+    );
+    expect(await screen.findByTestId("service-form")).toBeInTheDocument();
+  });
+
+  it("drops ?create=true on close, keeping other params, and reopens on the next deep link", async () => {
+    mockSearch = "view=map&create=true";
+    mockReplace.mockImplementation(() => { mockSearch = "view=map"; });
+    const props = { initialServices: [service], loadError: null, permissions: { canCreate: true, canUpdate: true, canArchive: false } };
+    const { rerender } = render(<ServiceCatalog {...props} />);
+    fireEvent.click(await screen.findByTestId("service-form"));
+    await waitFor(() => expect(screen.queryByTestId("service-form")).not.toBeInTheDocument());
+    expect(mockReplace).toHaveBeenCalledWith(expect.stringMatching(/\?view=map$/), { scroll: false });
+
+    mockSearch = "create=true";
+    rerender(<ServiceCatalog {...props} />);
+    expect(await screen.findByTestId("service-form")).toBeInTheDocument();
+  });
+
+  it("ignores ?create=true when the user cannot create services", () => {
+    mockSearch = "create=true";
+    render(<ServiceCatalog initialServices={[service]} loadError={null} />);
+    expect(screen.queryByTestId("service-form")).not.toBeInTheDocument();
   });
 
   it("opens the service detail page from pointer and keyboard row selection", async () => {

@@ -16,7 +16,7 @@ import { duplicateNameError } from "@/lib/name-conflict";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import crypto from "crypto";
-import { requireProjectContext } from "@/lib/project-context";
+import { PROJECT_MISMATCH_MESSAGE, requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { updateCoverageSnapshot } from "@/lib/requirements-internal";
@@ -56,10 +56,12 @@ export type SaveTestInput = z.infer<typeof saveTestWithIdSchema>;
  */
 export async function saveTest(
   data: SaveTestInput,
+  expectedProjectId?: string,
 ): Promise<{ id: string; success: boolean; error?: string }> {
   try {
     // Get user and project context
     const { userId, project, organizationId, orgPendingDeletion } = await requireProjectContext();
+    if (expectedProjectId && expectedProjectId !== project.id) return { id: "", success: false, error: PROJECT_MISMATCH_MESSAGE };
 
     const validatedData = saveTestWithIdSchema.parse(data);
 

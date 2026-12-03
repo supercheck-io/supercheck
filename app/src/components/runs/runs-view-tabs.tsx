@@ -50,21 +50,24 @@ export function RunsViewTabs() {
         description="Job run history, with k6 and Playwright analytics."
         actions={
           // The header's actions wrapper is a flex item without min-w-0, so this wrapper needs a
-          // zero-minimum grid track: it takes the full width below lg and never forces the strip
-          // wider than the header, which lets the tab list scroll.
+          // zero-minimum grid track: it takes the full width below lg, where the tabs share it
+          // equally with short labels and no icons so all three fit without scrolling.
           <div className="grid min-w-0 basis-full grid-cols-[minmax(0,1fr)] lg:block lg:basis-auto">
-            <TabsList className="flex w-full justify-start overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:w-auto lg:inline-flex">
-              <TabsTrigger value="all" className="shrink-0 gap-2">
-                <ClipboardList className="h-4 w-4" />
-                All runs
+            <TabsList className="grid w-full grid-cols-3 lg:inline-flex lg:w-auto">
+              <TabsTrigger value="all" className="gap-2" aria-label="All runs">
+                <ClipboardList className="hidden h-4 w-4 sm:block" />
+                <span className="hidden sm:inline">All runs</span>
+                <span className="sm:hidden">All</span>
               </TabsTrigger>
-              <TabsTrigger value="k6" className="shrink-0 gap-2">
-                <K6Logo className="h-4 w-4" />
-                Performance (k6)
+              <TabsTrigger value="k6" className="gap-2" aria-label="Performance (k6)">
+                <K6Logo className="hidden h-4 w-4 sm:block" />
+                <span className="hidden sm:inline">Performance (k6)</span>
+                <span className="sm:hidden">Performance</span>
               </TabsTrigger>
-              <TabsTrigger value="playwright" className="shrink-0 gap-2">
-                <PlaywrightLogo className="h-4 w-4" />
-                Browser (Playwright)
+              <TabsTrigger value="playwright" className="gap-2" aria-label="Browser (Playwright)">
+                <PlaywrightLogo className="hidden h-4 w-4 sm:block" />
+                <span className="hidden sm:inline">Browser (Playwright)</span>
+                <span className="sm:hidden">Browser</span>
               </TabsTrigger>
             </TabsList>
           </div>

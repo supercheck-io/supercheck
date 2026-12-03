@@ -4,7 +4,7 @@ import { db } from "@/utils/db";
 import { statusPages } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { z } from "zod";
-import { requireProjectContext } from "@/lib/project-context";
+import { PROJECT_MISMATCH_MESSAGE, requireProjectContext } from "@/lib/project-context";
 import { requirePermissions } from "@/lib/rbac/middleware";
 import { revalidatePath } from "next/cache";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -19,9 +19,10 @@ const updateSettingsSchema = statusPageSettingsFieldsSchema.extend({
 
 type UpdateSettingsInput = z.input<typeof updateSettingsSchema>;
 
-export async function updateStatusPageSettings(data: UpdateSettingsInput) {
+export async function updateStatusPageSettings(data: UpdateSettingsInput, expectedProjectId?: string) {
   try {
     const { userId, organizationId, project } = await requireProjectContext();
+    if (expectedProjectId && expectedProjectId !== project.id) return { success: false, message: PROJECT_MISMATCH_MESSAGE };
     await requirePermissions(
       { status_page: ["update"] },
       { organizationId, projectId: project.id }

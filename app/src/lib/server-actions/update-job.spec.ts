@@ -41,7 +41,7 @@ jest.mock("@/utils/db", () => ({
     transaction: (fn: never) => mockTransaction(fn),
   },
 }));
-jest.mock("@/lib/project-context", () => ({ requireProjectContext: jest.fn() }));
+jest.mock("@/lib/project-context", () => ({ PROJECT_MISMATCH_MESSAGE: "Project changed in another tab", requireProjectContext: jest.fn() }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: jest.fn(() => true) }));
 jest.mock("@/lib/job-scheduler", () => ({ scheduleJob: jest.fn(), deleteScheduledJob: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
@@ -93,6 +93,22 @@ it("proceeds to the job lookup once both subscription checks pass", async () => 
   expect(subscriptionService.requireValidPolarCustomer).toHaveBeenCalledWith("org");
   expect(mockSelect).toHaveBeenCalled();
   expect(result).toEqual(expect.objectContaining({ success: false }));
+});
+
+it("refuses the edit before any database access when another tab switched the project", async () => {
+  expect(await updateJob(input, context, "other-project")).toEqual({
+    success: false,
+    message: "Project changed in another tab",
+    error: "Project changed in another tab",
+  });
+  expect(checkPermissionWithContext).not.toHaveBeenCalled();
+  expect(mockSelect).not.toHaveBeenCalled();
+});
+
+it("goes on to the job lookup when the expected project is the active one", async () => {
+  mockSelect.mockImplementation(() => { throw new Error("lookup reached"); });
+  await updateJob(input, context, "project");
+  expect(mockSelect).toHaveBeenCalled();
 });
 
 describe("saving a job", () => {
