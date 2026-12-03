@@ -38,6 +38,14 @@ export function AICreateViewer({
   const [edit, setEdit] = useState<{ base: string; value: string } | null>(
     null
   );
+  // A new generation starts streaming: the previous generation's edit no longer applies, and its base
+  // can equal the next result, which would otherwise resurface the old edit. Adjusted during render
+  // (React's prop-change pattern) rather than in an effect, so there is no cascading render.
+  const [streamingNow, setStreamingNow] = useState(isStreaming);
+  if (streamingNow !== isStreaming) {
+    setStreamingNow(isStreaming);
+    if (isStreaming) setEdit(null);
+  }
   const currentGeneratedScript = isStreaming
     ? streamingContent
     : edit?.base === generatedScript

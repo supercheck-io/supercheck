@@ -18,14 +18,15 @@ type MockModel = {
 };
 
 const mockModels: MockModel[] = [];
+let mockEditorOnChange: ((value: string | undefined) => void) | undefined;
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 jest.mock("next-themes", () => ({ useTheme: () => ({ resolvedTheme: "dark" }) }));
 jest.mock("@monaco-editor/react", () => ({
   useMonaco: () => null,
-  Editor: (props: { value: string; onMount?: (editor: unknown) => void }) => {
+  Editor: (props: { value: string; onChange?: (value: string | undefined) => void; onMount?: (editor: unknown) => void }) => {
     const { useEffect, useRef } = jest.requireActual("react") as typeof import("react");
-    const { value, onMount } = props;
+    const { value, onChange, onMount } = props;
     const editorRef = useRef<{ getModel: () => MockModel; getValue: () => string; executeEdits: (source: string, edits: Array<{ range: unknown; text: string }>) => void } | null>(null);
 
     useEffect(() => {
@@ -57,6 +58,10 @@ jest.mock("@monaco-editor/react", () => ({
     }, []);
 
     useEffect(() => {
+      mockEditorOnChange = onChange;
+    });
+
+    useEffect(() => {
       const editor = editorRef.current;
       if (!editor) return;
       if (value === editor.getValue()) return;
@@ -67,7 +72,7 @@ jest.mock("@monaco-editor/react", () => ({
   },
 }));
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { AICreateViewer } from "./ai-create-viewer";
 
 const props = {
@@ -81,6 +86,7 @@ const props = {
 
 beforeEach(() => {
   mockModels.length = 0;
+  mockEditorOnChange = undefined;
   jest.clearAllMocks();
 });
 
@@ -107,5 +113,18 @@ describe("AICreateViewer editor sync", () => {
     expect(mockModels[0].text).toBe("final script");
     fireEvent.click(screen.getByRole("button", { name: "Apply to Editor" }));
     expect(props.onAccept).toHaveBeenCalledWith("final script");
+  });
+
+  it("drops an edit when a new generation starts, even if the result matches the old base", () => {
+    const { rerender } = render(<AICreateViewer {...props} generatedScript="const a = 1;" />);
+    act(() => mockEditorOnChange?.("const edited = 2;"));
+    expect(screen.getByTestId("editor-value")).toHaveTextContent("const edited = 2;");
+
+    rerender(<AICreateViewer {...props} generatedScript="" isStreaming streamingContent="const a = 1;" />);
+    rerender(<AICreateViewer {...props} generatedScript="const a = 1;" />);
+
+    expect(screen.getByTestId("editor-value")).toHaveTextContent("const a = 1;");
+    fireEvent.click(screen.getByRole("button", { name: "Apply to Editor" }));
+    expect(props.onAccept).toHaveBeenCalledWith("const a = 1;");
   });
 });

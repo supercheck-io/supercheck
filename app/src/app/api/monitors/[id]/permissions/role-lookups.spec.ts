@@ -1,12 +1,13 @@
 /** @jest-environment node */
 /**
  * SC-96: GET /api/monitors/[id]/permissions must read the caller's global role (user.role) at most
- * once per request. Route handlers get no React render scope, so `cache()`d helpers such as
- * isSuperAdmin/getUserRole still execute on every call; passing the already-resolved standing down
- * is what keeps the read at one.
+ * twice per request: once when the session is loaded (joined to the user row) and once when
+ * permission resolution checks super admin. Route handlers get no React render scope, so `cache()`d
+ * helpers such as isSuperAdmin/getUserRole still execute on every call; passing the already-resolved
+ * standing down is what keeps the permission-side read at one.
  *
- * Real middleware, real route, fake `db`: every select is answered per source table and the reads of
- * the `user` table (the table behind `select "role" from "user" ... limit $2`) are counted.
+ * Real middleware, real route, fake `db`: every select is answered per source table and every
+ * selection that reads the `user` table's `role` column is counted, standalone or joined.
  */
 
 type Row = Record<string, unknown>;
@@ -27,12 +28,13 @@ jest.mock("@/utils/db", () => {
   function rowsFor(selection: Selection): Row[] {
     const table = (Object.values(selection)[0] as { table?: unknown } | undefined)?.table;
     if (table === schema.user) {
-      userRoleReads.push("user.role");
+      userRoleReads.push("user.role (standalone)");
       return [{ role: fixture.userRole }];
     }
     if (table === schema.session) {
       // Unified auth selects the user row alongside the session.
       if ("email" in selection) {
+        userRoleReads.push("user.role (session join)");
         return [{
           userId: "u1",
           activeProjectId: "p1",
@@ -119,14 +121,14 @@ beforeEach(() => {
 });
 
 describe("GET /api/monitors/[id]/permissions global role reads", () => {
-  it("reads user.role once for an allowed request", async () => {
+  it("reads user.role twice for an allowed request", async () => {
     const response = await call();
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ data: { userRole: "project_editor" } });
-    expect(userRoleReads).toHaveLength(1);
+    expect(userRoleReads).toEqual(["user.role (session join)", "user.role (standalone)"]);
   });
 
-  it("reads user.role once for a super admin, for every flag it reports", async () => {
+  it("reads user.role twice for a super admin, for every flag it reports", async () => {
     fixture.userRole = "super_admin";
     fixture.memberRole = null;
     const response = await call();
@@ -134,6 +136,6 @@ describe("GET /api/monitors/[id]/permissions global role reads", () => {
     expect(await response.json()).toMatchObject({
       data: { userRole: "super_admin", canEdit: true, canDelete: true, canToggle: true },
     });
-    expect(userRoleReads).toHaveLength(1);
+    expect(userRoleReads).toEqual(["user.role (session join)", "user.role (standalone)"]);
   });
 });
