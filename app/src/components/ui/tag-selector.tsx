@@ -275,7 +275,7 @@ export function TagSelector({
             <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
           </div>
         </PopoverTrigger>
-        <PopoverContent className="w-full p-0" align="start">
+        <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
           <Command>
             <CommandInput
               placeholder="Search or create tags..."
@@ -357,12 +357,12 @@ export function TagSelector({
                     onSelect={() => handleSelect(tag)}
                     className="flex items-center justify-between group"
                   >
-                    <div className="flex items-center flex-1">
+                    <div className="flex min-w-0 items-center flex-1">
                       <div
-                        className="w-3 h-3 rounded-full mr-2"
+                        className="w-3 h-3 shrink-0 rounded-full mr-2"
                         style={{ backgroundColor: tag.color || "#64748b" }}
                       />
-                      <span className="flex-1">{tag.name}</span>
+                      <span className="flex-1 truncate" title={tag.name}>{tag.name}</span>
                     </div>
                     <div className="flex items-center gap-1">
                       {selectedIds.has(tag.id) && (
