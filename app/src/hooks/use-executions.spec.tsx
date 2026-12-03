@@ -90,4 +90,12 @@ describe("useExecutions", () => {
     view.unmount();
     errorLog.mockRestore();
   });
+
+  it("keeps a capacity of 0 (no plan) instead of falling back to the default", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ running: [], queued: [], runningCapacity: 0, queuedCapacity: 0 }) });
+    act(() => notifyExecutionsChanged());
+    const view = render(<Probe id="zero" />);
+    await waitFor(() => expect(view.getByTestId("zero")).toHaveTextContent("0/0"));
+    view.unmount();
+  });
 });

@@ -9,8 +9,9 @@ jest.mock("@/hooks/use-hydrated", () => ({ useHydrated: () => mockHydrated }));
 jest.mock("@/hooks/use-open-incidents", () => ({ useOpenIncidents: () => ({ data: mockIncidents }) }));
 jest.mock("@/hooks/use-executions", () => ({
   useExecutions: () => ({
-    running: [{ jobId: "j1" }, { jobId: null }],
-    queued: [{ jobId: "j2" }, { jobId: "j3" }, { jobId: null }],
+    running: [{ jobId: "j1", projectId: "p1" }, { jobId: null }],
+    // j4 runs in another project: an org admin's feed includes it, the badge must not.
+    queued: [{ jobId: "j2" }, { jobId: "j3", projectId: "p1" }, { jobId: null }, { jobId: "j4", projectId: "p2" }],
   }),
 }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContextSafe: () => ({ currentProject: { id: "p1" } }) }));
@@ -29,7 +30,7 @@ const wrapper = ({ children }: { children: React.ReactNode }) => (
 );
 
 describe("useSidebarBadges", () => {
-  it("counts monitors down, open incidents and active job runs (not playground runs) for the current project", async () => {
+  it("counts monitors down, open incidents and active job runs (not playground runs, not other projects) for the current project", async () => {
     const { result } = renderHook(() => useSidebarBadges(), { wrapper });
     await waitFor(() => expect(result.current.monitorsDown).toBe(3));
     expect(result.current).toEqual({ monitorsDown: 3, openIncidents: 2, activeRuns: 3 });

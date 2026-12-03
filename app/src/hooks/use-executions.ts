@@ -23,6 +23,7 @@ export interface ExecutionItem {
   startedAt: Date | null;
   queuePosition?: number;
   source?: "job" | "playground";
+  projectId?: string;
   projectName?: string;
 }
 
@@ -275,8 +276,8 @@ export function useExecutions(): UseExecutionsReturn {
     queued: entry?.queued ?? EMPTY,
     runningCount: entry?.running.length ?? 0,
     queuedCount: entry?.queued.length ?? 0,
-    runningCapacity: entry?.runningCapacity || DEFAULT_RUNNING_CAPACITY,
-    queuedCapacity: entry?.queuedCapacity || DEFAULT_QUEUED_CAPACITY,
+    runningCapacity: entry?.runningCapacity ?? DEFAULT_RUNNING_CAPACITY,
+    queuedCapacity: entry?.queuedCapacity ?? DEFAULT_QUEUED_CAPACITY,
     loading: !entry,
     refresh,
   };

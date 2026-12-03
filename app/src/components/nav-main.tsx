@@ -170,7 +170,7 @@ export function NavMain({
               )}
               {!item.items && (
                 <SidebarMenuButton
-                  tooltip={item.count ? `${item.title}: ${item.count.label}` : item.title}
+                  tooltip={item.count && item.count.value > 0 ? `${item.title}: ${item.count.label}` : item.title}
                   asChild
                   isActive={!item.url.startsWith("http") && isCurrentRoute(pathname, item.url)}
                   className={activeIcon(item.tone ?? GROUP_TONE[groupLabel])}
@@ -285,7 +285,7 @@ export function NavMain({
     <SidebarGroup className="py-1">
       <Collapsible open={open} onOpenChange={setUserOpen} className="group/group-collapsible">
         <SidebarGroupLabel asChild>
-          <CollapsibleTrigger aria-label={`Toggle ${groupLabel}`} className="w-full cursor-pointer">
+          <CollapsibleTrigger aria-label={!open && foldedAlerts > 0 ? `Toggle ${groupLabel}, ${foldedAlerts} need attention` : `Toggle ${groupLabel}`} className="w-full cursor-pointer">
             <span>{groupLabel}</span>
             {!open && foldedAlerts > 0 && (
               // A folded group still says something needs attention (a group with live counts may be folded).

@@ -207,8 +207,8 @@ export const columns: ColumnDef<SreServiceListItem>[] = [
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() =>
-                navigator.clipboard
-                  .writeText(service.id)
+                // No clipboard API on plain-HTTP self-hosted instances: say so instead of throwing.
+                (navigator.clipboard?.writeText(service.id) ?? Promise.reject(new Error("no clipboard")))
                   .then(() => toast.success("Service ID copied"), () => toast.error("Could not copy the ID"))
               }
             >
