@@ -55,6 +55,29 @@ const createPrettyStream = () => {
 export const pinoConfig = {
   level: getLogLevel(),
 
+  // Sentry's pino integration only reads `err`, so move an Error logged as `error` across.
+  hooks: {
+    logMethod(args: Parameters<pino.LogFn>, method: pino.LogFn) {
+      const [first, ...rest] = args;
+      if (
+        typeof first === 'object' &&
+        first !== null &&
+        !Array.isArray(first) &&
+        'error' in first &&
+        first.error instanceof Error &&
+        !('err' in first)
+      ) {
+        const { error, ...fields } = first as Record<string, unknown>;
+        method.apply(this as unknown as PinoLogger, [
+          { ...fields, err: error },
+          ...rest,
+        ] as unknown as Parameters<pino.LogFn>);
+        return;
+      }
+      method.apply(this as unknown as PinoLogger, args);
+    },
+  },
+
   // Serialize errors, minus a failed query's parameter values (they can be session tokens or PII).
   serializers: {
     err: (e: Error) => scrubSerializedError(pino.stdSerializers.err(e)),
