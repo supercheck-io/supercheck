@@ -94,6 +94,24 @@ describe("MaintenanceWindowsPanel", () => {
     await waitFor(() => expect(mockAction).toHaveBeenCalledWith("w-1", "cancel", undefined));
   });
 
+  it("warns before a delete closes a status page post and tells subscribers (SC-461)", async () => {
+    mockRole = "project_admin";
+    mockWindows = { data: [win({ state: "completed", statusPageIncidentIds: ["i-1"] })] };
+    render(<MaintenanceWindowsPanel />);
+    await openMenu("DB upgrade");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(await screen.findByText(/stays on the page, and is resolved if still open\. If the post notifies subscribers, they are told the maintenance is complete/)).toBeTruthy();
+  });
+
+  it("tells the user to cancel a scheduled window with a status page post before deleting it", async () => {
+    mockRole = "project_admin";
+    mockWindows = { data: [win({ state: "scheduled", statusPageIncidentIds: ["i-1"] })] };
+    render(<MaintenanceWindowsPanel />);
+    await openMenu("DB upgrade");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(await screen.findByText(/If its status page post is still open, cancel the window first/)).toBeTruthy();
+  });
+
   it("hides write actions from viewers and delete from editors", async () => {
     mockWindows = { data: [win({ state: "scheduled" })] };
     const { unmount } = render(<MaintenanceWindowsPanel />);
@@ -132,6 +150,13 @@ describe("monitor and service actions", () => {
     expect(screen.getByTestId("maintenance-banner")).toHaveTextContent("In maintenance until");
     fireEvent.click(screen.getByRole("button", { name: /schedule maintenance/i }));
     expect(screen.getByRole("dialog")).toHaveAttribute("data-defaults", JSON.stringify({ monitorId: "m-1" }));
+  });
+
+  it("renders the panel's server markup without cached windows, so hydration matches (SC-458)", () => {
+    mockWindows = { data: [] };
+    expect(renderToString(<MaintenanceWindowsPanel />)).not.toContain("No maintenance scheduled");
+    mockWindows = { data: [win({})] };
+    expect(renderToString(<MaintenanceWindowsPanel />)).not.toContain("maintenance-row");
   });
 
   it("does not render cached windows in the server markup, so hydration matches (#418)", () => {

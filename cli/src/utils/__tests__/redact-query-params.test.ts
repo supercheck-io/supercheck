@@ -1,0 +1,12 @@
+import { describe, it, expect } from '@jest/globals'
+import { redactText } from '../redact.js'
+
+describe('redactText query parameters', () => {
+  it('masks credential parameters but keeps measurements and limits that mention a token', () => {
+    const out = redactText('target https://example.com/stream?first_token_ms=800&max_tokens=64&access_token=xyz&api_key=k1&token_max=s3cr3t&auth_sec=abc')
+    expect(out).toContain('first_token_ms=800')
+    expect(out).toContain('max_tokens=64')
+    expect(out).not.toContain('xyz')
+    for (const secret of ['k1', 's3cr3t', 'abc']) expect(out).not.toContain(secret)
+  })
+})

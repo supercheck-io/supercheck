@@ -10,6 +10,7 @@ type AIMonitorAnalyzeViewerProps = {
   monitorId: string;
   monitorName: string;
   monitorType: string;
+  error?: string;
 };
 
 function formatMonitorType(type: string) {
@@ -32,6 +33,7 @@ export function AIMonitorAnalyzeViewer({
   monitorId,
   monitorName,
   monitorType,
+  error,
 }: AIMonitorAnalyzeViewerProps) {
   return (
     <MarkdownReportDialog
@@ -43,6 +45,7 @@ export function AIMonitorAnalyzeViewer({
       description={`${monitorName} • ${formatMonitorType(monitorType)}`}
       downloadFilename={`monitor-analysis-${monitorId.substring(0, 8)}.md`}
       loadingMessage="Generating analysis..."
+      error={error}
     />
   );
 }
