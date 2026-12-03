@@ -548,6 +548,25 @@ describe('QueueAlertingService', () => {
       expect(result.stalledActiveJobs).toBe(0);
     });
 
+    it('alerts when a job rerun while watched is first sampled later', async () => {
+      jest.useFakeTimers({ now: NOW });
+      const service = createService();
+      let jobs = [job('b', 0, MINUTE)];
+      const queue = activeQueue(() => jobs);
+      await service['collectQueueMetrics']('q', queue);
+      // 'a' stalled and reran 3 minutes in, outside the sample; it is first
+      // seen 10 minutes in, long after the last check interval.
+      jest.setSystemTime(NOW + 10 * MINUTE);
+      jobs = [job('a', 1, 7 * MINUTE), job('b', 0, 11 * MINUTE)];
+      expect(
+        (await service['collectQueueMetrics']('q', queue)).stalledActiveJobs,
+      ).toBe(1);
+      // Seen now: no repeat alert while its counter stays at 1.
+      expect(
+        (await service['collectQueueMetrics']('q', queue)).stalledActiveJobs,
+      ).toBe(0);
+    });
+
     it('still alerts for a recovered job running past the queue limit', async () => {
       const service = createService();
       const queue = activeQueue(() => [job('a', 1, 71 * MINUTE)]);

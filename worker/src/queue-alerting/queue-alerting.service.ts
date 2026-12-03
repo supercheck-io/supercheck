@@ -125,6 +125,9 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     string,
     Map<string, { counter: number; seenAt: number }>
   >();
+  // Per queue: since when this process has watched it. A rerun after this
+  // (processedOn resets on rerun) is a stall that happened while watching.
+  private readonly watchingSince = new Map<string, number>();
   private readonly metricsHistoryLimit = 60; // Keep 60 samples (1 hour at 1-minute intervals)
 
   constructor(private readonly configService: ConfigService) {
@@ -301,6 +304,8 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       });
       this.queues.delete(queueName);
       this.state.metricsHistory.delete(queueName);
+      this.seenStalledCounters.delete(queueName);
+      this.watchingSince.delete(queueName);
     }
 
     for (const queueName of monitoredQueues) {
@@ -475,12 +480,15 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     const oldestActiveStartedAt = sampledActive.length
       ? Math.min(...sampledActive.map((job) => job.processedOn as number))
       : null;
-    // A job seen for the first time (e.g. after a worker restart) with a
-    // counter above 0 counts only if it was rerun within the last check
-    // interval (processedOn resets on rerun); older ones are recorded silently.
+    // A job seen for the first time with a counter above 0 counts only if it
+    // was rerun while this process watched the queue (from one interval before
+    // the first check). Older reruns (e.g. before a worker restart) are
+    // recorded silently. Not tied to the last interval: a job rerun outside the
+    // sample, or across a skipped check, must still alert when first seen.
     const checkedAt = Date.now();
     const seen = new Map(this.seenStalledCounters.get(name));
-    const rerunCutoff = checkedAt - this.config.checkIntervalMs;
+    const rerunCutoff =
+      this.watchingSince.get(name) ?? checkedAt - this.config.checkIntervalMs;
     const stalledActiveJobs = sampledActive.filter((job) => {
       const counter = job.stalledCounter ?? 0;
       const last = seen.get(String(job.id))?.counter;
@@ -560,6 +568,8 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     // Commit the baselines only once every read above succeeded; a failed
     // check must not hide a stall from the next one.
     this.seenStalledCounters.set(name, seen);
+    if (!this.watchingSince.has(name))
+      this.watchingSince.set(name, rerunCutoff);
 
     return {
       name,
