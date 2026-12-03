@@ -23,7 +23,7 @@ test('should play in incognito', async ({ configureRecorder, attachRecorder, pag
   const recorderPage = await attachRecorder(page);
   await recorderPage.getByTitle('Record', { exact: true }).click();
 
-  editCode(recorderPage, `import { test, expect } from '@playwright/test';
+  await editCode(recorderPage, `import { test, expect } from '@playwright/test';
 
 test('test', async ({ page }) => {
   await page.goto('${baseURL}/input/textarea.html');
@@ -53,24 +53,32 @@ test('should close and reopen incognito window on replay', async ({ configureRec
   const recorderPage = await attachRecorder(page);
   await recorderPage.getByTitle('Record', { exact: true }).click();
 
-  editCode(recorderPage, `import { test, expect } from '@playwright/test';
+  await editCode(recorderPage, `import { test, expect } from '@playwright/test';
 
 test('test', async ({ page }) => {
   await page.goto('${baseURL}/input/textarea.html');
   await page.locator('textarea').fill('some test');
 });`);
 
-  await recorderPage.getByTitle('Resume (F8)').click();
-  await expect(recorderPage.getByTitle('Resume (F8)')).not.toBeDisabled();
-
   const getIncognitoTabIds = async () => await extensionServiceWorker.evaluate(() => chrome.tabs.query({}).then(ts => ts.filter(t => t.incognito).map(t => t.id!)));
-  const tabIds = await getIncognitoTabIds();
-  expect(tabIds).toHaveLength(1);
+  const expectedLog = [
+    `► Navigate to "/input/textarea.html"( ${baseURL}/input/textarea.html ) ✅ — XXms`,
+    `► Fill \"some test\"( page.locator('textarea') ) ✅ — XXms`,
+  ];
+
+  // Resume stays enabled until the click reaches the player, so wait for the
+  // incognito tab before waiting for the replay to finish.
+  await recorderPage.getByTitle('Resume (F8)').click();
+  await expect.poll(getIncognitoTabIds).toHaveLength(1);
+  await expect(recorderPage.getByTitle('Resume (F8)')).not.toBeDisabled();
+  await expect.poll(dumpLogHeaders(recorderPage)).toEqual(expectedLog);
+  const [tabId] = await getIncognitoTabIds();
 
   await recorderPage.getByTitle('Resume (F8)').click();
+  await expect.poll(async () => {
+    const tabIds = await getIncognitoTabIds();
+    return tabIds.length === 1 && tabIds[0] !== tabId;
+  }).toBe(true);
   await expect(recorderPage.getByTitle('Resume (F8)')).not.toBeDisabled();
-
-  const newTabIds = await getIncognitoTabIds();
-  expect(newTabIds).toHaveLength(1);
-  expect(newTabIds[0]).not.toEqual(tabIds[0]);
+  await expect.poll(dumpLogHeaders(recorderPage)).toEqual(expectedLog);
 });
