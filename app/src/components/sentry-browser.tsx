@@ -84,6 +84,8 @@ async function loadSentry(initialConfig?: SentryBrowserConfig): Promise<SentryRe
   const replayError = config.replaysOnErrorSampleRate ?? 0;
   Sentry.init({
     dsn: config.dsn,
+    // Same-origin route, so reports don't depend on CORS headers from the ingest host.
+    tunnel: "/api/client-events",
     environment: config.environment,
     release: config.release,
     sendDefaultPii: false,

@@ -75,7 +75,7 @@ describe("SentryBrowser", () => {
     render(<SentryBrowser />);
     await waitFor(() => expect(setUser).toHaveBeenCalledWith({ id: "u1" }));
     const opts = init.mock.calls[0][0];
-    expect(opts).toMatchObject({ dsn: CONFIG.dsn, sendDefaultPii: false, maxBreadcrumbs: 0, tracePropagationTargets: [/^\//] });
+    expect(opts).toMatchObject({ dsn: CONFIG.dsn, tunnel: "/api/client-events", sendDefaultPii: false, maxBreadcrumbs: 0, tracePropagationTargets: [/^\//] });
     expect(opts.integrations.map((i: { name: string }) => i.name)).toEqual(["BrowserTracing", "Replay"]);
     const replayOpts = opts.integrations[1].o;
     expect(replayOpts).toMatchObject({ maskAllText: true, maskAllInputs: true, blockAllMedia: true, networkDetailAllowUrls: [] });
