@@ -379,7 +379,10 @@ export function MaintenanceWindowDialog({
               <p className="font-medium">Alerts muted for</p>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {targetsLoading ? (
-                  <span data-testid="mw-mute-loading" className="inline-block h-3 w-24 animate-pulse rounded bg-muted" aria-hidden />
+                  <span role="status" data-testid="mw-mute-loading">
+                    <span className="sr-only">Loading monitor names…</span>
+                    <span className="inline-block h-3 w-24 animate-pulse rounded bg-muted" aria-hidden />
+                  </span>
                 ) : (
                   <>
                     {muted}

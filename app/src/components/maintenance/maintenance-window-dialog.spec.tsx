@@ -257,7 +257,9 @@ describe("MaintenanceWindowDialog", () => {
   it("shows a placeholder, never Unknown, while the monitor name is still loading", () => {
     mockUseAllMonitors.mockReturnValueOnce({ data: undefined, isLoading: true, error: null });
     render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} defaults={{ monitorId: "m-1" }} />);
-    expect(screen.getByTestId("mw-mute-loading")).toBeInTheDocument();
+    const loading = screen.getByTestId("mw-mute-loading");
+    expect(loading).toHaveAttribute("role", "status");
+    expect(loading).toHaveTextContent("Loading monitor names");
     expect(screen.getByTestId("mw-mute-preview")).not.toHaveTextContent("Unknown");
   });
 

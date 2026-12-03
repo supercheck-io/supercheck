@@ -120,6 +120,26 @@ describe("MarkdownReportDialog", () => {
     );
   });
 
+  it("shows the stream's error above a partial report instead of hiding it", () => {
+    render(
+      <MarkdownReportDialog
+        open
+        onClose={() => {}}
+        content={md}
+        isStreaming={false}
+        title="t"
+        description="d"
+        downloadFilename="r.md"
+        loadingMessage="loading"
+        error="AI generation failed. Try again."
+      />,
+    );
+    expect(screen.getByTestId("report-rendered")).toBeTruthy();
+    expect(screen.getByTestId("report-error")).toHaveTextContent(
+      "The analysis stopped early, so this report is incomplete: AI generation failed. Try again.",
+    );
+  });
+
   it("says a finished stream returned no content instead of 'No report available'", () => {
     renderDialog("");
     expect(screen.getByText("The analysis returned no content. Try again.")).toBeTruthy();

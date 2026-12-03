@@ -182,6 +182,12 @@ export function MarkdownReportDialog({
           </div>
         </DialogHeader>
 
+        {content && error ? (
+          <p role="alert" data-testid="report-error" className="mb-2 text-sm text-muted-foreground">
+            The analysis stopped early, so this report is incomplete: {error}
+          </p>
+        ) : null}
+
         <div className="min-h-0 flex-1 overflow-hidden rounded-md border">
           {content && view === "report" ? (
             <div
