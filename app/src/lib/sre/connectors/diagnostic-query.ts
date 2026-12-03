@@ -117,7 +117,7 @@ function validateDurationParameter(name: string, value: string) {
   }
 }
 
-function normalizeParameterSchemaEntry(name: string, schemaValue: unknown): NormalizedParameterSchema | null {
+function normalizeParameterSchemaEntry(name: string, schemaValue: unknown, deadline: number): NormalizedParameterSchema | null {
   if (schemaValue === undefined || schemaValue === null) {
     return null;
   }
@@ -222,8 +222,9 @@ function normalizeParameterSchemaEntry(name: string, schemaValue: unknown): Norm
 
     try {
       // Compile inside the VM, never in host code. Looser limit: this also runs on render, and a throttled pod must not reject a stored pattern.
-      boundedRegexTest(schemaValue.pattern, "", 200);
+      boundedRegexTest(schemaValue.pattern, "", 200, deadline);
     } catch (error) {
+      if (error instanceof PatternBudgetError) throw error;
       if (error instanceof RegexTimeoutError) {
         throw new Error(`Diagnostic query parameter schema for "${name}" pattern is too complex (took too long to compile)`);
       }
@@ -258,16 +259,33 @@ const MAX_PATTERN_INPUT_LENGTH = 1000;
 const REGEX_TIMEOUT_MS = 50;
 // Save-time canaries run up to 26 tests per parameter, so each gets less time.
 const CANARY_TIMEOUT_MS = 10;
+// A save or render checks up to 25 patterns, each with many tests; cap their total so near-limit patterns cannot add up to seconds.
+const PATTERN_BUDGET_MS = 500;
 const regexContext = vm.createContext(Object.create(null));
 
-/** Throws RegexTimeoutError when the pattern takes longer than REGEX_TIMEOUT_MS on this input. */
-export function boundedRegexTest(pattern: string, value: string, timeoutMs = REGEX_TIMEOUT_MS): boolean {
+/** Deadline for one save or render; pass the same value to every check it runs. */
+export const diagnosticQueryPatternDeadline = () => performance.now() + PATTERN_BUDGET_MS;
+
+/**
+ * Throws RegexTimeoutError when the pattern takes longer than timeoutMs on this input, and
+ * PatternBudgetError when the shared deadline runs out first.
+ */
+export function boundedRegexTest(pattern: string, value: string, timeoutMs = REGEX_TIMEOUT_MS, deadline?: number): boolean {
+  const remaining = deadline === undefined ? timeoutMs : deadline - performance.now();
+  if (remaining <= 0) throw new PatternBudgetError();
+  // vm needs a whole number of milliseconds.
+  const timeout = Math.min(timeoutMs, Math.ceil(remaining));
   regexContext.p = pattern;
   regexContext.s = value;
   try {
-    return vm.runInContext("new RegExp(p).test(s)", regexContext, { timeout: timeoutMs }) === true;
+    return vm.runInContext("new RegExp(p).test(s)", regexContext, { timeout }) === true;
   } catch (error) {
-    if ((error as { code?: string }).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") throw new RegexTimeoutError();
+    if ((error as { code?: string }).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") {
+      if (timeout < timeoutMs) throw new PatternBudgetError();
+      // A 10 ms canary can time out on a GC pause or a busy host; confirm at the full limit before calling the pattern slow.
+      if (timeoutMs < REGEX_TIMEOUT_MS) return boundedRegexTest(pattern, value, REGEX_TIMEOUT_MS, deadline);
+      throw new RegexTimeoutError();
+    }
     // Errors from the context fail `instanceof Error` here; rethrow as one of ours.
     throw new Error(String((error as { message?: unknown }).message ?? error));
   } finally {
@@ -282,12 +300,19 @@ export class RegexTimeoutError extends Error {
   }
 }
 
+// Not a RegexTimeoutError: callers turn those into per-pattern verdicts, and this must fail the whole save or render.
+export class PatternBudgetError extends Error {
+  constructor() {
+    super("Diagnostic query patterns took too long to check");
+  }
+}
+
 /** Heuristic only: catches nested quantifiers, not every ReDoS shape (e.g. overlapping alternation). */
 function isUnsafePattern(pattern: string): boolean {
   return NESTED_QUANTIFIER.test(pattern);
 }
 
-export function validateDiagnosticQueryParameterSchema(parameterSchema: Record<string, unknown>): void {
+export function validateDiagnosticQueryParameterSchema(parameterSchema: Record<string, unknown>, deadline = diagnosticQueryPatternDeadline()): void {
   const keys = Object.keys(parameterSchema);
   if (keys.length > 25) {
     throw new Error("Diagnostic query parameter schema cannot define more than 25 parameters");
@@ -297,19 +322,18 @@ export function validateDiagnosticQueryParameterSchema(parameterSchema: Record<s
     if (!PARAMETER_NAME_PATTERN.test(name)) {
       throw new Error(`Diagnostic query parameter schema contains invalid parameter name "${name}"`);
     }
-    const schema = normalizeParameterSchemaEntry(name, parameterSchema[name]);
+    const schema = normalizeParameterSchemaEntry(name, parameterSchema[name], deadline);
     // Write-time only: saved broad patterns still load; they never exempt a value from the render-time free-text checks.
-    if (schema?.pattern && isOverBroadPattern(schema.pattern)) {
+    if (schema?.pattern && isOverBroadPattern(schema.pattern, deadline)) {
       throw new Error(`Diagnostic query parameter schema for "${name}" pattern is too broad (it accepts quotes, braces, backslashes or newlines) or too slow to evaluate`);
     }
     if (schema && "default" in schema) {
-      validateParameterValue(name, schema.default ?? null, parameterSchema[name]);
+      validateParameterValue(name, schema.default ?? null, schema, deadline);
     }
   }
 }
 
-function validateParameterValue(name: string, value: DiagnosticQueryParameterValue, schemaValue: unknown) {
-  const schema = normalizeParameterSchemaEntry(name, schemaValue);
+function validateParameterValue(name: string, value: DiagnosticQueryParameterValue, schema: NormalizedParameterSchema | null, deadline: number) {
 
   if (schema && value === null) {
     if (schema.required === false) {
@@ -362,7 +386,7 @@ function validateParameterValue(name: string, value: DiagnosticQueryParameterVal
     if (schema.pattern) {
       let matches: boolean;
       try {
-        matches = boundedRegexTest(schema.pattern, value);
+        matches = boundedRegexTest(schema.pattern, value, REGEX_TIMEOUT_MS, deadline);
       } catch (error) {
         if (error instanceof RegexTimeoutError) {
           throw new Error(`Diagnostic query parameter "${name}" has a pattern that is too complex to evaluate`);
@@ -421,21 +445,23 @@ const NEGATED_CLASS = /\[\^(?:[^\]\\]|\\.)*\]/g;
 const SYNTAX_LITERAL = /["'`#;]|\\[{}\\nrxu0]/;
 
 /** Save-time check: true when the pattern accepts values with query-syntax characters. */
-export function isOverBroadPattern(pattern: string): boolean {
+export function isOverBroadPattern(pattern: string, deadline = diagnosticQueryPatternDeadline()): boolean {
   try {
-    return BROAD_PATTERN_CANARIES.some((canary) => boundedRegexTest(pattern, canary, CANARY_TIMEOUT_MS)) || SYNTAX_LITERAL.test(pattern.replace(NEGATED_CLASS, ""));
+    return BROAD_PATTERN_CANARIES.some((canary) => boundedRegexTest(pattern, canary, CANARY_TIMEOUT_MS, deadline)) || SYNTAX_LITERAL.test(pattern.replace(NEGATED_CLASS, ""));
   } catch (error) {
-    // Too slow to evaluate counts as broad, so the save is refused.
-    return error instanceof RegexTimeoutError;
+    if (error instanceof PatternBudgetError) throw error;
+    // Too slow, or any other failure to evaluate, counts as broad, so the save is refused.
+    return true;
   }
 }
 
 const NON_TOKEN_CANARIES = [" ", "(", ")", "|", "=", "!", "<", ">", ",", "+", "*", "?", "&", "$", "%", "~", "[", "]"].map((c) => `a${c}a`);
 
-function acceptsNonToken(pattern: string, allowParens = false): boolean {
+function acceptsNonToken(pattern: string, allowParens: boolean, deadline: number): boolean {
   try {
-    return NON_TOKEN_CANARIES.filter((c) => !(allowParens && /[()]/.test(c))).some((canary) => boundedRegexTest(pattern, canary, CANARY_TIMEOUT_MS));
-  } catch {
+    return NON_TOKEN_CANARIES.filter((c) => !(allowParens && /[()]/.test(c))).some((canary) => boundedRegexTest(pattern, canary, CANARY_TIMEOUT_MS, deadline));
+  } catch (error) {
+    if (error instanceof PatternBudgetError) throw error;
     return true;
   }
 }
@@ -472,14 +498,13 @@ function isConstrainedFreeText(schema: NormalizedParameterSchema | null, allowli
 function rejectUnsafeFreeText(
   name: string,
   value: DiagnosticQueryParameterValue,
-  schemaValue: unknown,
+  schema: NormalizedParameterSchema | null,
   allowlistValue: unknown,
   quoted: boolean,
   queryType?: DiagnosticQueryType,
   template = "",
 ) {
   if (typeof value !== "string") return;
-  const schema = normalizeParameterSchemaEntry(name, schemaValue);
   if (isConstrainedFreeText(schema, allowlistValue)) return;
   if (UNSAFE_FREE_TEXT.test(value)) {
     throw new Error(`Diagnostic query parameter "${name}" contains disallowed characters`);
@@ -499,33 +524,30 @@ export function validateTemplateFreeTextPositions(
   parameterSchema: Record<string, unknown>,
   allowlist: Record<string, unknown>,
   queryType?: DiagnosticQueryType,
+  deadline = diagnosticQueryPatternDeadline(),
 ): void {
   const hashComments = hasHashComments(queryType);
   const pattern = new RegExp(TEMPLATE_PARAM_PATTERN.source, TEMPLATE_PARAM_PATTERN.flags);
+  // Pattern checks run once per parameter, not once per placeholder occurrence.
+  const schemas = new Map<string, NormalizedParameterSchema | null>();
+  const tokenOnly = new Map<string, boolean>();
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(template)) !== null) {
     const name = match[1] ?? match[2];
     if (!name) continue;
-    const schema = normalizeParameterSchemaEntry(name, parameterSchema[name]);
+    if (!schemas.has(name)) schemas.set(name, normalizeParameterSchemaEntry(name, parameterSchema[name], deadline));
+    const schema = schemas.get(name) ?? null;
     if (schema && schema.type !== "string") continue;
     if (isConstrainedFreeText(schema, allowlist[name])) continue;
     if (!isInsideQuotes(template, match.index, hashComments)) {
       // A pattern that only admits plain tokens is consistent with the render-time token rule.
-      if (schema?.pattern && !acceptsNonToken(schema.pattern, parensAllowed(schema, queryType, template))) continue;
+      if (!tokenOnly.has(name)) tokenOnly.set(name, schema?.pattern ? !acceptsNonToken(schema.pattern, parensAllowed(schema, queryType, template), deadline) : false);
+      if (tokenOnly.get(name)) continue;
       throw new Error(
         `Diagnostic query parameter "${name}" is free text in an unquoted position; add an enum or allowlist, a pattern that admits only plain tokens, or put the placeholder inside quotes`,
       );
     }
   }
-}
-
-function parameterDefault(name: string, schemaValue: unknown): DiagnosticQueryParameterValue | undefined {
-  const schema = normalizeParameterSchemaEntry(name, schemaValue);
-  if (!schema || !("default" in schema)) {
-    return undefined;
-  }
-
-  return schema.default;
 }
 
 const SUPPORTED_QUERY_TYPES: ReadonlySet<string> = new Set<DiagnosticQueryType>(["promql", "logql", "traceql", "http_get"]);
@@ -542,27 +564,38 @@ export function assertReadOnlyDiagnosticQuery(queryType: DiagnosticQueryType, re
   }
 }
 
-export function renderDiagnosticQueryTemplate(definition: DiagnosticQueryDefinition, parameters: DiagnosticQueryParameters): RenderedDiagnosticQuery {
-  const referencedParameters = new Set<string>();
+export function renderDiagnosticQueryTemplate(
+  definition: DiagnosticQueryDefinition,
+  parameters: DiagnosticQueryParameters,
+  deadline = diagnosticQueryPatternDeadline(),
+): RenderedDiagnosticQuery {
+  // A name has one value, so its schema and value are checked once, however often the template uses it.
+  const checked = new Map<string, { schema: NormalizedParameterSchema | null; value: DiagnosticQueryParameterValue }>();
   const renderedQuery = definition.template.replace(TEMPLATE_PARAM_PATTERN, (_match, braceName: string | undefined, dollarName: string | undefined, offset: number) => {
     const name = braceName ?? dollarName;
     if (!name) {
       throw new Error("Invalid diagnostic query placeholder");
     }
 
-    const value = name in parameters ? parameters[name] : parameterDefault(name, definition.parameterSchema[name]);
-    if (value === undefined) {
-      throw new Error(`Missing diagnostic query parameter "${name}"`);
+    let entry = checked.get(name);
+    if (!entry) {
+      const schema = normalizeParameterSchemaEntry(name, definition.parameterSchema[name], deadline);
+      const value = Object.hasOwn(parameters, name) ? parameters[name] : schema?.default;
+      if (value === undefined) {
+        throw new Error(`Missing diagnostic query parameter "${name}"`);
+      }
+      validateParameterValue(name, value, schema, deadline);
+      validateAllowlist(name, value, definition.allowlist[name]);
+      entry = { schema, value };
+      checked.set(name, entry);
     }
-    validateParameterValue(name, value, definition.parameterSchema[name]);
-    validateAllowlist(name, value, definition.allowlist[name]);
-    rejectUnsafeFreeText(name, value, definition.parameterSchema[name], definition.allowlist[name], isInsideQuotes(definition.template, offset, hasHashComments(definition.queryType)), definition.queryType, definition.template);
-    referencedParameters.add(name);
-    return formatParameterValue(value);
+    // Quoting differs per occurrence, so this cheap check stays per occurrence.
+    rejectUnsafeFreeText(name, entry.value, entry.schema, definition.allowlist[name], isInsideQuotes(definition.template, offset, hasHashComments(definition.queryType)), definition.queryType, definition.template);
+    return formatParameterValue(entry.value);
   });
 
   for (const name of Object.keys(parameters)) {
-    if (!referencedParameters.has(name)) {
+    if (!checked.has(name)) {
       throw new Error(`Unexpected diagnostic query parameter "${name}"`);
     }
   }
