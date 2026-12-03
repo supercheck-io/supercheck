@@ -79,10 +79,10 @@ async function main(): Promise<void> {
   });
   const client = (await registered.json()) as { client_id: string };
 
-  async function approveRoute(oauthQuery: string, projectId?: string): Promise<{ url: string }> {
+  async function approveRoute(oauthQuery: string, projectId?: string, scopes: string[] = ["mcp:read"]): Promise<{ url: string }> {
     const request = new NextRequest(`${BASE}/api/oauth/mcp/consent`, {
       method: "POST", headers: { ...json, origin: BASE, cookie },
-      body: JSON.stringify({ accept: true, projectId, oauth_query: oauthQuery }),
+      body: JSON.stringify({ accept: true, projectId, scopes, oauth_query: oauthQuery }),
     });
     const store = createRequestStoreForAPI(request, request.nextUrl, { tags: [], expirationsByCacheKind: new Map() }, undefined, undefined, undefined);
     const experimental = { authInterrupts: false, useCacheTimeout: 60_000, durableUseCacheEntries: false };
@@ -202,7 +202,7 @@ async function main(): Promise<void> {
   const foreignProject = await approveRoute(consentUrl.search.slice(1), randomUUID()).then(() => false, (error: Error) => error.message.startsWith("consent route rejected approval: 403"));
   check("the consent route refuses an inaccessible project", foreignProject);
   const noProject = await submitConsent({
-    headers: new Headers({ cookie, origin: BASE }), accept: true, oauthQuery: consentUrl.search.slice(1),
+    headers: new Headers({ cookie, origin: BASE }), accept: true, scope: "mcp:read", oauthQuery: consentUrl.search.slice(1),
   }).then(() => "approved", (error: { status?: number }) => `refused ${error.status}`);
   check("approving without choosing a project is refused", noProject === "refused 400", noProject);
   const [{ orphan }] = await sql<{ orphan: number }[]>`

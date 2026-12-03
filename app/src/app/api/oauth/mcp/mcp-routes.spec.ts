@@ -10,7 +10,6 @@ const mockRunWith = jest.fn();
 const mockList = jest.fn();
 const mockRevoke = jest.fn();
 const mockAudit = jest.fn();
-const mockMerge = jest.fn();
 let mockEnabled = true;
 
 jest.mock("next/headers", () => ({ headers: async () => new Headers({ cookie: "session=1" }) }));
@@ -26,7 +25,11 @@ jest.mock("@/lib/mcp/auth-api", () => {
 jest.mock("@/lib/rbac/middleware", () => ({ isImpersonatedSession: (...a: unknown[]) => mockImpersonated(...a) }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => mockAudit(...a) }));
 jest.mock("@/lib/logger/pino-config", () => ({ createLogger: () => ({ warn: jest.fn(), error: jest.fn(), info: jest.fn() }) }));
-jest.mock("@/lib/mcp/config", () => ({ isMcpServerEnabled: () => mockEnabled, MCP_READ_SCOPE: "mcp:read" }));
+jest.mock("@/lib/mcp/config", () => ({
+  isMcpServerEnabled: () => mockEnabled,
+  MCP_READ_SCOPE: "mcp:read",
+  MCP_SCOPES: ["mcp:read", "mcp:incidents:write", "mcp:sre", "offline_access"],
+}));
 jest.mock("@/lib/mcp/connect-project", () => {
   class McpProjectAccessError extends Error {}
   return {
@@ -38,13 +41,10 @@ jest.mock("@/lib/mcp/connect-project", () => {
 });
 jest.mock("@/lib/mcp/connections", () => {
   class McpConnectionNotFoundError extends Error {}
-  class McpConsentScopeRestoreError extends Error {}
   return {
     McpConnectionNotFoundError,
-    McpConsentScopeRestoreError,
     listMcpConnections: (...a: unknown[]) => mockList(...a),
     revokeMcpConnection: (...a: unknown[]) => mockRevoke(...a),
-    withMergedConsentScopes: (...a: unknown[]) => mockMerge(...a),
   };
 });
 
@@ -67,10 +67,12 @@ function consentRequest(body: unknown, headers: Record<string, string> = { origi
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 }
+// Authorize offers every optional scope, so the signed request names them all.
 const approve = {
   accept: true,
   projectId: PROJECT,
-  oauth_query: "client_id=c&scope=mcp%3Aread+mcp%3Asre&sig=s&exp=1&redirect_uri=http%3A%2F%2F127.0.0.1%3A8765%2Fcallback",
+  scopes: ["mcp:read"],
+  oauth_query: "client_id=c&scope=mcp%3Aread+offline_access+mcp%3Aincidents%3Awrite+mcp%3Asre&sig=s&exp=1&redirect_uri=http%3A%2F%2F127.0.0.1%3A8765%2Fcallback",
 };
 
 beforeEach(() => {
@@ -82,7 +84,6 @@ beforeEach(() => {
   mockRunWith.mockImplementation(async (_selection: unknown, fn: () => Promise<unknown>) => fn());
   mockConsent.mockResolvedValue({ url: "http://127.0.0.1:8765/callback?code=abc&state=xyz" });
   mockRevoke.mockResolvedValue(undefined);
-  mockMerge.mockImplementation(async (_key: unknown, _scopes: unknown, fn: () => Promise<unknown>) => fn());
 });
 
 describe("POST /api/oauth/mcp/consent", () => {
@@ -99,9 +100,43 @@ describe("POST /api/oauth/mcp/consent", () => {
     expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "mcp_connection_approved", userId: "user-1", success: true }));
   });
 
-  it("approves through the scope merge so a narrower re-approval cannot revoke a broader grant", async () => {
+  it("grants exactly the ticked scopes plus the requested offline_access, never the rest of the request", async () => {
     await consentPost(consentRequest(approve));
-    expect(mockMerge).toHaveBeenCalledWith({ userId: "user-1", clientId: "c", projectId: PROJECT }, ["mcp:read", "mcp:sre"], expect.any(Function));
+    expect(mockConsent).toHaveBeenCalledWith(expect.objectContaining({ accept: true, scope: "mcp:read offline_access" }));
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ metadata: { projectId: PROJECT, scopes: ["mcp:read", "offline_access"] } }));
+    mockConsent.mockClear();
+    await consentPost(consentRequest({ ...approve, scopes: ["mcp:read", "mcp:sre", "mcp:sre"] }));
+    expect(mockConsent).toHaveBeenCalledWith(expect.objectContaining({ scope: "mcp:read mcp:sre offline_access" }));
+  });
+
+  it("does not add offline_access the client did not ask for", async () => {
+    await consentPost(consentRequest({ ...approve, oauth_query: "client_id=c&scope=mcp%3Aread+mcp%3Asre&redirect_uri=http%3A%2F%2F127.0.0.1%3A8765%2Fcallback" }));
+    expect(mockConsent).toHaveBeenCalledWith(expect.objectContaining({ scope: "mcp:read" }));
+  });
+
+  it.each([
+    ["no scopes at all (would otherwise grant everything offered)", { scopes: undefined }],
+    ["read unticked", { scopes: ["mcp:sre"] }],
+    ["an empty list", { scopes: [] }],
+  ])("refuses an approval with %s", async (_name, over) => {
+    const response = await consentPost(consentRequest({ ...approve, ...over }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "invalid_scope" });
+    expect(mockConsent).not.toHaveBeenCalled();
+  });
+
+  it("refuses a scope the signed request did not offer", async () => {
+    const response = await consentPost(consentRequest({ ...approve, scopes: ["mcp:read", "mcp:sre"], oauth_query: "client_id=c&scope=mcp%3Aread&redirect_uri=http%3A%2F%2F127.0.0.1%3A8765%2Fcallback" }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "invalid_scope" });
+    expect(mockConsent).not.toHaveBeenCalled();
+  });
+
+  it("refuses a forged scope that is not an MCP scope at all", async () => {
+    const response = await consentPost(consentRequest({ ...approve, scopes: ["mcp:read", "openid"] }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "invalid_request" });
+    expect(mockConsent).not.toHaveBeenCalled();
   });
 
   it.each(["scope=mcp%3Asre", ""])("refuses to approve a scope set without mcp:read (%p)", async (scope) => {
@@ -162,7 +197,7 @@ describe("POST /api/oauth/mcp/consent", () => {
   });
 
   it("requires a project to approve", async () => {
-    const response = await consentPost(consentRequest({ accept: true, oauth_query: approve.oauth_query }));
+    const response = await consentPost(consentRequest({ accept: true, scopes: ["mcp:read"], oauth_query: approve.oauth_query }));
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "project_required" });
     expect(mockConsent).not.toHaveBeenCalled();
@@ -208,14 +243,6 @@ describe("POST /api/oauth/mcp/consent", () => {
     const response = await consentPost(consentRequest(approve));
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "consent_failed" });
-  });
-
-  it("reports a failed scope restore as its own error, not as an expired request", async () => {
-    const { McpConsentScopeRestoreError } = jest.requireMock("@/lib/mcp/connections");
-    mockMerge.mockRejectedValue(new McpConsentScopeRestoreError());
-    const response = await consentPost(consentRequest(approve));
-    expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: "consent_scopes_not_restored" });
   });
 
   it("rejects a valid JSON body over the size cap", async () => {

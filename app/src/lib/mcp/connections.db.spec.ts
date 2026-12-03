@@ -27,7 +27,7 @@ import {
   listMcpConnections,
   revokeMcpConnection,
   verifiedHostForClientId,
-  withMergedConsentScopes,
+  grantedScopesByProject,
 } from "./connections";
 import { cleanupMcpOAuthRows } from "./cleanup";
 
@@ -102,27 +102,13 @@ afterAll(async () => {
 });
 
 describe("MCP connections", () => {
-  it("re-approving a narrower scope set keeps the broader grant; disconnect still revokes it", async () => {
+  it("reads the scopes each project granted to one client, for that user only", async () => {
     const id = await seedConnection({ userId: aliceId, clientId: dcrClient, projectId: projectA });
-    await client`UPDATE oauth_consent SET scopes = ARRAY['mcp:read','mcp:incidents:write','mcp:sre'] WHERE id = ${id}`;
-    // Better Auth's own upsert replaces the scopes with the new request's.
-    await withMergedConsentScopes({ userId: aliceId, clientId: dcrClient, projectId: projectA }, ["mcp:read"], async () => {
-      await client`UPDATE oauth_consent SET scopes = ARRAY['mcp:read'] WHERE id = ${id}`;
-    });
-    const [row] = await client<{ scopes: string[] }[]>`SELECT scopes FROM oauth_consent WHERE id = ${id}`;
-    expect([...row.scopes].sort()).toEqual(["mcp:incidents:write", "mcp:read", "mcp:sre"]);
-    await revokeMcpConnection({ userId: aliceId, consentId: id });
-    expect(await client`SELECT 1 FROM oauth_consent WHERE id = ${id}`).toHaveLength(0);
-  });
-
-  it("keeps a scope that a racing approval wrote while this one was in flight", async () => {
-    const id = await seedConnection({ userId: aliceId, clientId: dcrClient, projectId: projectA });
-    await client`UPDATE oauth_consent SET scopes = ARRAY['mcp:read'] WHERE id = ${id}`;
-    await withMergedConsentScopes({ userId: aliceId, clientId: dcrClient, projectId: projectA }, ["mcp:read"], async () => {
-      await client`UPDATE oauth_consent SET scopes = ARRAY['mcp:read','mcp:sre'] WHERE id = ${id}`;
-    });
-    const [row] = await client<{ scopes: string[] }[]>`SELECT scopes FROM oauth_consent WHERE id = ${id}`;
-    expect(row.scopes).toEqual(["mcp:read", "mcp:sre"]);
+    await client`UPDATE oauth_consent SET scopes = ARRAY['mcp:read','mcp:sre'] WHERE id = ${id}`;
+    await seedConnection({ userId: aliceId, clientId: dcrClient, projectId: projectB });
+    await seedConnection({ userId: bobId, clientId: dcrClient, projectId: projectA });
+    await seedConnection({ userId: aliceId, clientId: cimdClient, projectId: projectA });
+    expect(await grantedScopesByProject(aliceId, dcrClient)).toEqual({ [projectA]: ["mcp:read", "mcp:sre"], [projectB]: ["mcp:read"] });
   });
 
   afterEach(async () => {

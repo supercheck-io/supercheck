@@ -20,7 +20,7 @@ describe("submitConsent", () => {
 
   it("posts the decision to the consent endpoint as a real request, and returns the redirect", async () => {
     mockHandler.mockResolvedValue(json(200, { redirect: true, url: "http://127.0.0.1:8765/cb?code=abc" }));
-    const result = await submitConsent({ headers: headers({ cookie: "s=1", origin: "https://app.example.com" }), accept: true, oauthQuery: "client_id=c&sig=s" });
+    const result = await submitConsent({ headers: headers({ cookie: "s=1", origin: "https://app.example.com" }), accept: true, scope: "mcp:read mcp:sre", oauthQuery: "client_id=c&sig=s" });
 
     expect(result).toEqual({ url: "http://127.0.0.1:8765/cb?code=abc" });
     const request = mockHandler.mock.calls[0][0] as Request;
@@ -28,7 +28,8 @@ describe("submitConsent", () => {
     expect(request.method).toBe("POST");
     expect(request.url).toBe("https://app.example.com/api/auth/oauth2/consent");
     expect(request.headers.get("content-type")).toBe("application/json");
-    expect(await request.json()).toEqual({ accept: true, oauth_query: "client_id=c&sig=s" });
+    // The ticked scopes always travel with an approval: without them Better Auth would grant every offered scope.
+    expect(await request.json()).toEqual({ accept: true, oauth_query: "client_id=c&sig=s", scope: "mcp:read mcp:sre" });
   });
 
   it("forwards only the headers that identify the caller", async () => {
@@ -57,6 +58,7 @@ describe("submitConsent", () => {
     await expect(submitConsent({ headers: headers({}), accept: false, oauthQuery: "q" })).resolves.toEqual({
       url: "http://127.0.0.1/cb?error=access_denied",
     });
+    expect(await (mockHandler.mock.calls[0][0] as Request).json()).toEqual({ accept: false, oauth_query: "q" });
   });
 
   it.each([
@@ -66,14 +68,14 @@ describe("submitConsent", () => {
     ["a non-JSON failure", new Response("oops", { status: 502 }), 502, "consent_failed"],
   ])("throws ConsentRejectedError for %s", async (_name, response, status, reason) => {
     mockHandler.mockResolvedValue(response);
-    const error = await submitConsent({ headers: headers({}), accept: true, oauthQuery: "q" }).catch((e) => e);
+    const error = await submitConsent({ headers: headers({}), accept: true, scope: "mcp:read", oauthQuery: "q" }).catch((e) => e);
     expect(error).toBeInstanceOf(ConsentRejectedError);
     expect(error).toMatchObject({ status, reason });
   });
 
   it("refuses to run without BETTER_AUTH_URL rather than guessing a host", async () => {
     delete process.env.BETTER_AUTH_URL;
-    await expect(submitConsent({ headers: headers({}), accept: true, oauthQuery: "q" })).rejects.toThrow("BETTER_AUTH_URL");
+    await expect(submitConsent({ headers: headers({}), accept: true, scope: "mcp:read", oauthQuery: "q" })).rejects.toThrow("BETTER_AUTH_URL");
     expect(mockHandler).not.toHaveBeenCalled();
   });
 });

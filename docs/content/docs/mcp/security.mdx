@@ -7,9 +7,9 @@ icon: ShieldCheck
 ## You stay in control
 
 - **You approve each connection** and choose the single project it can read.
-- **Read-only by default.** Incident and maintenance window tools (`mcp:incidents:write`; declaring sends your project's incident notifications, and no MCP tool posts to a public status page) and AI SRE tools (`mcp:sre`) exist only when the app asked for the scope and you approved it. Nothing creates, edits or deletes tests, monitors, jobs or variables, and nothing triggers runs.
+- **Read-only by default.** Incident and maintenance window tools (`mcp:incidents:write`; declaring sends your project's incident notifications, and no MCP tool posts to a public status page) and AI SRE tools (`mcp:sre`) work only when you ticked that permission on the approval screen. They are listed on every connection, so an agent can see them, but without the scope a call returns `scope_required` before anything runs. Nothing creates, edits or deletes tests, monitors, jobs or variables, and nothing triggers runs.
 - **Disconnect works immediately.** Remove an app under **Connected apps** in the user menu. `/oauth2/revoke` revokes refresh tokens only. An access token stays valid for up to 15 minutes, but every call re-checks your approval, so Disconnect refuses it at once.
-- **Approvals add up.** Approving the same app and project again keeps every earlier scope; only Disconnect removes scopes. `mcp:read` is always required: a request without it is refused, and a request naming no scope is treated as `mcp:read` only.
+- **You choose each permission.** Every request offers the optional scopes, and the approval screen shows each with the tools it unlocks. A new connection starts with read only, and the app gets only what you tick: the server checks the ticked set against the request and never takes it from the app. Approving the same app and project again replaces the earlier choice, so unticking removes a scope from live tokens at their next call. `mcp:read` is always required and cannot be unticked.
 - **Your role applies on every call.** Access is re-checked per request, so these take effect at once:
   - you disconnect the app
   - you are removed from the organization (removed only from the project, you keep viewer access while you remain in the organization)

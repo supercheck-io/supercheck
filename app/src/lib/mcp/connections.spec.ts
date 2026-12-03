@@ -13,8 +13,6 @@ let mockRows: unknown[] = [];
 let mockConsentRow: unknown[] = [];
 const mockDeleted: unknown[] = [];
 const mockListProjects = jest.fn();
-const mockUpdateWhere = jest.fn();
-const mockUpdateSet = jest.fn();
 
 const mockTx = {
   select: () => chain(mockConsentRow),
@@ -23,14 +21,12 @@ const mockTx = {
 jest.mock("@/utils/db", () => ({
   db: {
     select: () => chain(mockRows),
-    update: () => ({ set: (values: unknown) => { mockUpdateSet(values); return { where: (condition: unknown) => mockUpdateWhere(condition) }; } }),
     transaction: async (fn: (tx: typeof mockTx) => Promise<void>) => fn(mockTx),
   },
 }));
 jest.mock("./connect-project", () => ({ listConnectableProjects: (...a: unknown[]) => mockListProjects(...a) }));
 
-import { PgDialect } from "drizzle-orm/pg-core";
-import { McpConnectionNotFoundError, McpConsentScopeRestoreError, listMcpConnections, projectsKeepingBroaderGrant, revokeMcpConnection, verifiedHostForClientId, withMergedConsentScopes } from "./connections";
+import { McpConnectionNotFoundError, grantedScopesByProject, listMcpConnections, revokeMcpConnection, verifiedHostForClientId } from "./connections";
 
 const row = (over: Record<string, unknown> = {}) => ({
   id: "c1", clientId: "dcr-client", clientName: "My Agent", redirectUris: ["http://127.0.0.1:9000/cb"],
@@ -43,7 +39,6 @@ beforeEach(() => {
   mockRows = [];
   mockConsentRow = [];
   mockDeleted.length = 0;
-  mockUpdateWhere.mockResolvedValue(undefined);
   mockListProjects.mockResolvedValue([{ id: "p1" }]);
 });
 
@@ -99,14 +94,13 @@ describe("listMcpConnections", () => {
   });
 });
 
-describe("projectsKeepingBroaderGrant", () => {
-  it("lists only projects whose stored scopes exceed the request", async () => {
+describe("grantedScopesByProject", () => {
+  it("maps each connected project to the scopes it holds", async () => {
     mockRows = [
       { projectId: "p1", scopes: ["mcp:read", "mcp:sre"] },
       { projectId: "p2", scopes: ["mcp:read"] },
-      { projectId: null, scopes: ["mcp:sre"] },
     ];
-    expect(await projectsKeepingBroaderGrant("u1", "c", ["mcp:read"])).toEqual(["p1"]);
+    expect(await grantedScopesByProject("u1", "c")).toEqual({ p1: ["mcp:read", "mcp:sre"], p2: ["mcp:read"] });
   });
 });
 
@@ -134,41 +128,5 @@ describe("revokeMcpConnection", () => {
     const error = new McpConnectionNotFoundError();
     expect(error.name).toBe("McpConnectionNotFoundError");
     expect(error.message).toBe("Connection not found");
-  });
-});
-
-describe("withMergedConsentScopes", () => {
-  const key = { userId: "u1", clientId: "c", projectId: "p1" };
-
-  it("writes the union of the earlier and approved scopes back onto the row it read", async () => {
-    mockRows = [{ id: "consent-1", scopes: ["mcp:read", "mcp:sre"] }];
-    const approve = jest.fn().mockResolvedValue({ url: "x" });
-    await expect(withMergedConsentScopes(key, ["mcp:read", "mcp:incidents:write"], approve)).resolves.toEqual({ url: "x" });
-    // The union is computed in SQL against the live row; the statement carries the earlier and approved scopes.
-    const { scopes } = mockUpdateSet.mock.calls[0][0] as { scopes: never };
-    const query = new PgDialect().sqlToQuery(scopes);
-    expect(query.sql).toContain("unnest");
-    expect(query.params).toEqual(["mcp:read", "mcp:sre", "mcp:incidents:write"]);
-    expect(mockUpdateWhere).toHaveBeenCalledTimes(1);
-  });
-
-  it("leaves a first approval alone, since there is nothing to merge", async () => {
-    mockRows = [];
-    await expect(withMergedConsentScopes(key, ["mcp:read"], async () => "ok")).resolves.toBe("ok");
-    expect(mockUpdateSet).not.toHaveBeenCalled();
-  });
-
-  it("does not touch the row when the approval itself fails", async () => {
-    mockRows = [{ id: "consent-1", scopes: ["mcp:read", "mcp:sre"] }];
-    await expect(withMergedConsentScopes(key, ["mcp:read"], async () => { throw new Error("rejected"); })).rejects.toThrow("rejected");
-    expect(mockUpdateSet).not.toHaveBeenCalled();
-  });
-
-  it("reports a failed restore as a distinct error", async () => {
-    mockRows = [{ id: "consent-1", scopes: ["mcp:read", "mcp:sre"] }];
-    mockUpdateWhere.mockRejectedValue(new Error("db down"));
-    const error = await withMergedConsentScopes(key, ["mcp:read"], async () => "ok").catch((e) => e);
-    expect(error).toBeInstanceOf(McpConsentScopeRestoreError);
-    expect(error.name).toBe("McpConsentScopeRestoreError");
   });
 });

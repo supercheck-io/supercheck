@@ -7,6 +7,8 @@ const projects: McpConsentProject[] = [
 ];
 type ClientProp = React.ComponentProps<typeof McpConsent>["client"];
 const unverified: ClientProp = { name: "My Agent", verifiedHost: null, redirectHost: "127.0.0.1:8765" };
+// Authorize offers every optional scope; offline_access is never a box.
+const OFFERED = ["mcp:read", "offline_access", "mcp:incidents:write", "mcp:sre"];
 const fetchMock = jest.fn();
 const navigate = jest.fn();
 
@@ -18,7 +20,7 @@ beforeEach(() => {
 
 function setup(client: ClientProp = unverified, list = projects) {
   render(
-    <McpConsent oauthQuery="client_id=c&sig=s&exp=1" userEmail="me@example.com" projects={list} client={client} navigate={navigate} />,
+    <McpConsent offeredScopes={OFFERED} oauthQuery="client_id=c&sig=s&exp=1" userEmail="me@example.com" projects={list} client={client} navigate={navigate} />,
   );
 }
 const reply = (status: number, body: unknown) =>
@@ -30,11 +32,11 @@ describe("McpConsent", () => {
   beforeEach(() => { mockConfig.isCloudHosted = true; });
   it("shows the terms and privacy line on cloud only", () => {
     mockConfig.isCloudHosted = true;
-    const { unmount } = render(<McpConsent oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate} />);
+    const { unmount } = render(<McpConsent offeredScopes={OFFERED} oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate} />);
     expect(screen.getByRole("link", { name: /privacy policy/i })).toBeInTheDocument();
     unmount();
     mockConfig.isCloudHosted = false;
-    render(<McpConsent oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate} />);
+    render(<McpConsent offeredScopes={OFFERED} oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate} />);
     expect(screen.queryByRole("link", { name: /privacy policy/i })).not.toBeInTheDocument();
     mockConfig.isCloudHosted = true;
   });
@@ -42,34 +44,84 @@ describe("McpConsent", () => {
   it("says what the app can and cannot do", () => {
     setup();
     expect(screen.getByRole("heading", { name: /connect my agent/i })).toBeInTheDocument();
-    expect(screen.getByText(/read tests, jobs, runs, monitors, requirements, status pages, services, incidents and investigations/i)).toBeInTheDocument();
-    expect(screen.getByText(/cannot change anything, run tests, or read secrets/i)).toBeInTheDocument();
+    expect(screen.getByText(/tests, runs, monitors, incidents, investigations and more/i)).toBeInTheDocument();
+    expect(screen.getByText(/cannot run tests or read secrets/i)).toBeInTheDocument();
     expect(screen.getByText(/signed in as me@example.com/i)).toBeInTheDocument();
     expect(screen.getByText(/127\.0\.0\.1:8765/)).toBeInTheDocument();
   });
 
-  it("tells the user a narrower approval keeps the earlier access, only for the chosen project", () => {
-    const { unmount } = render(<McpConsent oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate} keepsEarlierAccessProjectIds={[projects[1].id]} />);
-    expect(screen.getByText(/keeps the access you approved earlier\. Disconnect it in Connected apps to reduce access/i)).toBeInTheDocument();
-    unmount();
-    render(<McpConsent oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate} keepsEarlierAccessProjectIds={["other"]} />);
-    expect(screen.queryByText(/keeps the access you approved earlier/i)).toBeNull();
+  it("shows every permission even when the app asked only to read: read locked on, the others unticked", () => {
+    setup();
+    const read = screen.getByRole("checkbox", { name: /^read/i });
+    expect(read).toBeChecked();
+    expect(read).toBeDisabled();
+    expect(screen.getByText("Always on")).toBeInTheDocument();
+    for (const name of [/manage incidents/i, /ai sre/i]) {
+      const box = screen.getByRole("checkbox", { name });
+      expect(box).not.toBeChecked();
+      expect(box).toBeEnabled();
+    }
+    // The description is tied to the box, so a screen reader hears what it allows; credits are said in words.
+    expect(screen.getByRole("checkbox", { name: /ai sre/i })).toHaveAccessibleDescription(/uses ai credits/i);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(3);
   });
 
-  it("lists the optional write and AI SRE access only when requested", () => {
-    render(<McpConsent oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate} canWriteIncidents canRunSre />);
-    expect(screen.getByText(/assign, acknowledge and resolve incidents/i)).toBeInTheDocument();
-    expect(screen.getByText(/start ai sre triage/i)).toBeInTheDocument();
-    expect(screen.getByText(/cannot change anything else/i)).toBeInTheDocument();
+  it("lists the tools each permission unlocks, grouped by permission", () => {
+    setup();
+    expect(screen.getByText("26 tools")).toBeInTheDocument();
+    expect(screen.getByText("11 tools")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("3 tools"));
+    const sre = screen.getByRole("list", { name: "AI SRE tools" });
+    expect(sre).toHaveTextContent(/triage_incident.*investigate_incident.*generate_incident_brief/);
+    expect(screen.getByRole("list", { name: "Manage incidents tools" })).toHaveTextContent(/resolve_incident/);
+    expect(screen.getByRole("list", { name: "Read tools" })).toHaveTextContent(/get_context/);
   });
 
-  it.each([
-    ["write only", { canWriteIncidents: true }, /assign, acknowledge and resolve incidents/i, /start ai sre triage/i],
-    ["SRE only", { canRunSre: true }, /start ai sre triage/i, /assign, acknowledge and resolve incidents/i],
-  ])("discloses only the requested optional access (%s)", (_n, flags, present, absent) => {
-    render(<McpConsent oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate} {...flags} />);
-    expect(screen.getByText(present)).toBeInTheDocument();
-    expect(screen.queryByText(absent)).not.toBeInTheDocument();
+  it("approves exactly the ticked permissions, and drops one that is unticked again", async () => {
+    reply(200, { url: "http://127.0.0.1:8765/callback?code=abc" });
+    setup();
+    fireEvent.click(screen.getByRole("checkbox", { name: /ai sre/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /manage incidents/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /manage incidents/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).scopes).toEqual(["mcp:read", "mcp:sre"]);
+  });
+
+  it("clicking the locked read box changes nothing", async () => {
+    reply(200, { url: "http://127.0.0.1:8765/callback?code=abc" });
+    setup();
+    fireEvent.click(screen.getByRole("checkbox", { name: /^read/i }));
+    expect(screen.getByRole("checkbox", { name: /^read/i })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).scopes).toEqual(["mcp:read"]);
+  });
+
+  it("starts from the chosen project's current grant and follows the project picker", () => {
+    render(<McpConsent offeredScopes={OFFERED} oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate}
+      grantedScopesByProject={{ "p-2": ["mcp:read", "mcp:sre", "offline_access"] }} />);
+    expect(screen.getByRole("checkbox", { name: /ai sre/i })).toBeChecked();
+    expect(screen.getByText(/already connected to this project\. Approving replaces its permissions/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /alpha/i }));
+    expect(screen.getByRole("checkbox", { name: /ai sre/i })).not.toBeChecked();
+    expect(screen.queryByText(/already connected to this project/i)).toBeNull();
+  });
+
+  it("cannot tick a permission the request does not offer, and says why", () => {
+    render(<McpConsent offeredScopes={["mcp:read"]} oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate}
+      grantedScopesByProject={{ "p-2": ["mcp:read", "mcp:sre"] }} />);
+    const sre = screen.getByRole("checkbox", { name: /ai sre/i });
+    expect(sre).toBeDisabled();
+    expect(sre).not.toBeChecked();
+    expect(sre).toHaveAccessibleDescription(/request does not include it/i);
+  });
+
+  it("locks every box while a decision is in flight", () => {
+    fetchMock.mockReturnValue(new Promise(() => undefined));
+    setup();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    for (const box of screen.getAllByRole("checkbox")) expect(box).toBeDisabled();
   });
 
   it("warns about an app that registered itself, and names the publisher of a verified one", () => {
@@ -116,7 +168,7 @@ describe("McpConsent", () => {
   });
 
   it("shows the organization in the legend for a single project, and nothing when it is blank", () => {
-    const one = render(<McpConsent oauthQuery="q" userEmail="a@b.c" projects={[projects[0]]} client={unverified} navigate={navigate} />);
+    const one = render(<McpConsent offeredScopes={OFFERED} oauthQuery="q" userEmail="a@b.c" projects={[projects[0]]} client={unverified} navigate={navigate} />);
     expect(screen.getByText(/^Project/, { selector: "legend" })).toHaveTextContent("Project · Org");
     one.unmount();
     setup(unverified, [{ id: "p-9", name: "Solo", organizationName: "", isDefault: true }]);
@@ -149,14 +201,14 @@ describe("McpConsent", () => {
 
   it("preselects the project the user is working in over the default one", () => {
     render(
-      <McpConsent oauthQuery="client_id=c&sig=s&exp=1" userEmail="me@example.com" projects={projects} activeProjectId="p-1" client={unverified} navigate={navigate} />,
+      <McpConsent offeredScopes={OFFERED} oauthQuery="client_id=c&sig=s&exp=1" userEmail="me@example.com" projects={projects} activeProjectId="p-1" client={unverified} navigate={navigate} />,
     );
     expect(screen.getByRole("radio", { name: /alpha/i })).toBeChecked();
   });
 
   it("falls back to the default project when the active one is not connectable", () => {
     render(
-      <McpConsent oauthQuery="client_id=c&sig=s&exp=1" userEmail="me@example.com" projects={projects} activeProjectId="p-gone" client={unverified} navigate={navigate} />,
+      <McpConsent offeredScopes={OFFERED} oauthQuery="client_id=c&sig=s&exp=1" userEmail="me@example.com" projects={projects} activeProjectId="p-gone" client={unverified} navigate={navigate} />,
     );
     expect(screen.getByRole("radio", { name: /default project/i })).toBeChecked();
   });
@@ -172,7 +224,7 @@ describe("McpConsent", () => {
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("http://127.0.0.1:8765/callback?code=abc"));
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/oauth/mcp/consent");
-    expect(JSON.parse(init.body)).toEqual({ accept: true, oauth_query: "client_id=c&sig=s&exp=1", projectId: "p-1" });
+    expect(JSON.parse(init.body)).toEqual({ accept: true, oauth_query: "client_id=c&sig=s&exp=1", projectId: "p-1", scopes: ["mcp:read"] });
   });
 
   it("denies without sending a project", async () => {
@@ -187,7 +239,7 @@ describe("McpConsent", () => {
     ["forbidden", /no longer have access/i],
     ["impersonation_not_allowed", /impersonating/i],
     ["consent_failed", /expired or was already used/i],
-    ["consent_scopes_not_restored", /fewer permissions/i],
+    ["invalid_scope", /cannot be granted/i],
     ["something_new", /something went wrong/i],
   ])("explains %s and lets the user try again", async (error, message) => {
     reply(error === "forbidden" ? 403 : 400, { error });

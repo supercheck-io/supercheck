@@ -35,14 +35,6 @@ export class McpConnectionNotFoundError extends Error {
   }
 }
 
-/** The approval went through but the earlier, broader grant could not be written back onto the consent row. */
-export class McpConsentScopeRestoreError extends Error {
-  constructor() {
-    super("Consent scopes could not be restored");
-    this.name = "McpConsentScopeRestoreError";
-  }
-}
-
 function hostOf(value: string): string | null {
   try {
     return new URL(value).host;
@@ -166,45 +158,11 @@ export async function revokeMcpConnection(input: {
   });
 }
 
-/**
- * Runs an approval and leaves the consent row holding every scope the user has approved for this
- * client and project. Better Auth's consent upsert overwrites the scopes with the new request's, so
- * re-approving a narrower set would silently revoke a broader grant (and 403 its live tokens).
- * Revocation stays explicit: disconnecting deletes the row.
- */
-export async function withMergedConsentScopes<T>(
-  key: { userId: string; clientId: string; projectId: string },
-  approved: string[],
-  approve: () => Promise<T>,
-): Promise<T> {
-  const where = and(
-    eq(oauthConsent.userId, key.userId),
-    eq(oauthConsent.clientId, key.clientId),
-    eq(oauthConsent.referenceId, key.projectId),
-  );
-  const [previous] = await db.select({ id: oauthConsent.id, scopes: oauthConsent.scopes }).from(oauthConsent).where(where).limit(1);
-  const result = await approve();
-  if (previous) {
-    // Updated by the id read above, so a row created after a concurrent Disconnect is never overwritten with old scopes.
-    // The union is taken in SQL against the row's current scopes.
-    // shortcut: approve() overwrites scopes before this runs, so racing approvals can still lose a scope; the user can re-approve.
-    const wanted = sql.join([...new Set([...previous.scopes, ...approved])].map((scope) => sql`${scope}`), sql`, `);
-    try {
-      await db.update(oauthConsent).set({
-        scopes: sql`ARRAY(SELECT s FROM unnest(${oauthConsent.scopes} || ARRAY[${wanted}]::text[]) WITH ORDINALITY AS t(s, n) GROUP BY s ORDER BY min(n))`,
-      }).where(eq(oauthConsent.id, previous.id));
-    } catch {
-      throw new McpConsentScopeRestoreError();
-    }
-  }
-  return result;
-}
-
-/** Projects where this client already holds scopes beyond `requested`; a narrower approval will not reduce them. */
-export async function projectsKeepingBroaderGrant(userId: string, clientId: string, requested: string[]): Promise<string[]> {
+/** Scopes already granted to this client per project, so the consent screen can start from the current grant. */
+export async function grantedScopesByProject(userId: string, clientId: string): Promise<Record<string, string[]>> {
   const rows = await db
     .select({ projectId: oauthConsent.referenceId, scopes: oauthConsent.scopes })
     .from(oauthConsent)
-    .where(and(eq(oauthConsent.userId, userId), eq(oauthConsent.clientId, clientId)));
-  return rows.filter((row) => row.projectId && row.scopes.some((scope) => !requested.includes(scope))).map((row) => row.projectId as string);
+    .where(and(eq(oauthConsent.userId, userId), eq(oauthConsent.clientId, clientId), isNotNull(oauthConsent.referenceId)));
+  return Object.fromEntries(rows.map((row) => [row.projectId as string, row.scopes]));
 }

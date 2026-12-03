@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { Eye, Siren, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { AuthCallout, AuthCard, AuthHeader, AuthLegal } from "@/components/auth/auth-shell";
+import { MCP_PERMISSIONS, MCP_READ_SCOPE, MCP_SRE_SCOPE } from "@/lib/mcp/config";
 
 export interface McpConsentProject {
   id: string;
@@ -19,10 +22,10 @@ interface Props {
   oauthQuery: string;
   userEmail: string;
   projects: McpConsentProject[];
-  /** The app also asked to declare, assign, acknowledge and resolve incidents (mcp:incidents:write). */
-  canWriteIncidents?: boolean;
-  /** The app also asked to start AI SRE work (mcp:sre). */
-  canRunSre?: boolean;
+  /** Scopes the signed request offers; only these can be ticked. */
+  offeredScopes: string[];
+  /** Scopes this app already holds per project; the boxes start from the chosen project's grant. */
+  grantedScopesByProject?: Record<string, string[]>;
   client: {
     name: string;
     /** Host that controls this client's metadata document; null when it registered itself. */
@@ -31,8 +34,6 @@ interface Props {
     clientIdUrl?: string | null;
     redirectHost: string | null;
   };
-  /** Projects where the app already holds broader access than this request; approving cannot narrow it. */
-  keepsEarlierAccessProjectIds?: string[];
   /** Leaves the page for the client's redirect URI. Replaceable so tests need not navigate. */
   navigate?: (url: string) => void;
 }
@@ -46,10 +47,12 @@ const ERROR_COPY: Record<string, string> = {
   invalid_request: "Something is wrong with this request. Go back to the app and try again.",
   consent_failed: "This request expired or was already used. Go back to the app and start again.",
   project_required: "Choose a project first.",
-  consent_scopes_not_restored: "The connection was saved with fewer permissions than before. Disconnect it in Connected apps, then connect again and approve every permission.",
+  invalid_scope: "Those permissions cannot be granted for this request. Go back to the app and try again.",
 };
 
-export function McpConsent({ oauthQuery, userEmail, projects, activeProjectId = null, canWriteIncidents = false, canRunSre = false, keepsEarlierAccessProjectIds = [], client, navigate = (url) => window.location.assign(url) }: Props) {
+const PERMISSION_ICONS: Record<string, typeof Eye> = { [MCP_READ_SCOPE]: Eye, [MCP_SRE_SCOPE]: Sparkles };
+
+export function McpConsent({ oauthQuery, userEmail, projects, activeProjectId = null, offeredScopes, grantedScopesByProject = {}, client, navigate = (url) => window.location.assign(url) }: Props) {
   const { isCloudHosted, isFetched, error: configError } = useAppConfig();
   const legal = isFetched && !configError && isCloudHosted ? <AuthLegal /> : undefined;
   const [projectId, setProjectId] = useState(
@@ -57,6 +60,15 @@ export function McpConsent({ oauthQuery, userEmail, projects, activeProjectId = 
     (projects.find((p) => p.id === activeProjectId) ?? projects.find((p) => p.isDefault) ?? projects[0]).id,
   );
   const [initialProjectId] = useState(projectId);
+  // Optional scopes start from what this project already granted (nothing for a new connection), never from what the
+  // app asked for: a permission is granted only when the user sees it ticked.
+  const grantedFor = (id: string) => (grantedScopesByProject[id] ?? []).filter((s) => s !== MCP_READ_SCOPE && offeredScopes.includes(s));
+  const [ticked, setTicked] = useState<string[]>(() => grantedFor(projectId));
+  const alreadyConnected = projectId in grantedScopesByProject;
+  function chooseProject(id: string) {
+    setProjectId(id);
+    setTicked(grantedFor(id));
+  }
   const orderedProjects = [...projects].sort((a, b) => Number(b.id === initialProjectId) - Number(a.id === initialProjectId));
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +81,7 @@ export function McpConsent({ oauthQuery, userEmail, projects, activeProjectId = 
       const response = await fetch("/api/oauth/mcp/consent", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ accept, oauth_query: oauthQuery, ...(accept ? { projectId } : {}) }),
+        body: JSON.stringify({ accept, oauth_query: oauthQuery, ...(accept ? { projectId, scopes: [MCP_READ_SCOPE, ...ticked] } : {}) }),
       });
       const body = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
       if (!response.ok || !body.url) {
@@ -116,30 +128,12 @@ export function McpConsent({ oauthQuery, userEmail, projects, activeProjectId = 
         </AuthCallout>
       )}
 
-      <div className="min-h-32 flex-1 space-y-3 overflow-y-auto">
-        <div className="space-y-1.5 rounded-md border bg-muted/30 px-3 py-2 text-sm">
-          <p className="font-medium">{client.name} will be able to:</p>
-          <ul className="list-disc space-y-0.5 pl-5 text-muted-foreground">
-            <li>
-              Read tests, jobs, runs, monitors, requirements, status pages, services, incidents and investigations
-              in the project you choose
-            </li>
-            <li>See variable names and types, never their values</li>
-            {canWriteIncidents ? <li>Declare, assign, acknowledge and resolve incidents, as you (declaring notifies your team)</li> : null}
-            {canRunSre ? <li>Start AI SRE triage, investigations and evidence briefs, which use AI credits</li> : null}
-          </ul>
-          <p className="text-xs text-muted-foreground">
-            It cannot {canWriteIncidents || canRunSre ? "change anything else, " : "change anything, "}run tests, or read
-            secrets and variable values. It can only do what your role allows in that project, and you can
-            disconnect it at any time.
-          </p>
-        </div>
-
+      <div className="min-h-32 flex-1 space-y-4 overflow-y-auto">
         <fieldset className="min-w-0 space-y-1.5" disabled={busy}>
           <legend className="mb-1 break-words text-sm font-medium">
             Project{sharedOrg ? <span className="font-normal text-muted-foreground"> · {sharedOrg}</span> : null}
           </legend>
-          <RadioGroup value={projectId} onValueChange={setProjectId} className="max-h-56 gap-0 divide-y overflow-y-auto rounded-md border">
+          <RadioGroup value={projectId} onValueChange={chooseProject} className="max-h-56 gap-0 divide-y overflow-y-auto rounded-md border">
             {/* The preselected project comes first so it is never scrolled out of view. */}
             {orderedProjects.map((project) => (
               <Label
@@ -156,12 +150,63 @@ export function McpConsent({ oauthQuery, userEmail, projects, activeProjectId = 
             ))}
           </RadioGroup>
         </fieldset>
+
+        <fieldset className="min-w-0 space-y-1.5" disabled={busy}>
+          <legend className="mb-1 text-sm font-medium">Permissions</legend>
+          <ul className="divide-y rounded-md border">
+            {MCP_PERMISSIONS.map((permission) => {
+              const id = `permission-${permission.scope.replace(/:/g, "-")}`;
+              const locked = permission.scope === MCP_READ_SCOPE;
+              const offered = locked || offeredScopes.includes(permission.scope);
+              const Icon = PERMISSION_ICONS[permission.scope] ?? Siren;
+              return (
+                <li key={permission.scope} className="flex gap-2.5 px-3 py-2">
+                  <Checkbox
+                    id={id}
+                    className="mt-0.5 border-muted-foreground/50 disabled:opacity-100"
+                    checked={locked || ticked.includes(permission.scope)}
+                    disabled={locked || !offered}
+                    aria-describedby={`${id}-description`}
+                    onCheckedChange={(value) =>
+                      setTicked((current) => (value === true ? [...current, permission.scope] : current.filter((s) => s !== permission.scope)))
+                    }
+                  />
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <Label htmlFor={id} className={locked || !offered ? "flex items-center gap-1.5" : "flex cursor-pointer items-center gap-1.5"}>
+                      <Icon className={permission.scope === MCP_SRE_SCOPE ? "size-3.5 text-ai" : "size-3.5 text-muted-foreground"} aria-hidden="true" />
+                      {permission.label}
+                      {locked ? <span className="text-xs font-normal text-muted-foreground">Always on</span> : null}
+                    </Label>
+                    <p id={`${id}-description`} className="text-xs text-muted-foreground">
+                      {permission.description}
+                      {offered ? null : " This app's request does not include it."}
+                    </p>
+                    <details className="text-xs">
+                      <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                        {permission.tools.length} tools
+                      </summary>
+                      <ul className="mt-1.5 flex flex-wrap gap-1" aria-label={`${permission.label} tools`}>
+                        {permission.tools.map((tool) => (
+                          <li key={tool} className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">{tool}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="text-xs text-muted-foreground">
+            It cannot run tests or read secrets and variable values. It can only do what your role allows in that
+            project.
+          </p>
+        </fieldset>
       </div>
 
       <div className="flex flex-col gap-2">
-        {keepsEarlierAccessProjectIds.includes(projectId) ? (
+        {alreadyConnected ? (
           <p className="text-center text-xs text-muted-foreground">
-            This app keeps the access you approved earlier. Disconnect it in Connected apps to reduce access.
+            This app is already connected to this project. Approving replaces its permissions with the ones ticked here.
           </p>
         ) : null}
 

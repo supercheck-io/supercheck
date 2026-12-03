@@ -226,7 +226,7 @@ async function main(): Promise<void> {
 
   chosenProject = PROJECT;
   const cimdApproval = await send("/api/auth/oauth2/consent", {
-    method: "POST", cookie, headers: json, body: JSON.stringify({ accept: true, oauth_query: cimdConsent.search.slice(1) }),
+    method: "POST", cookie, headers: json, body: JSON.stringify({ accept: true, scope: "mcp:read", oauth_query: cimdConsent.search.slice(1) }),
   });
   chosenProject = undefined;
   const cimdCode = new URL(((await cimdApproval.json()) as { url?: string }).url ?? "http://x/?").searchParams.get("code");
@@ -240,9 +240,12 @@ async function main(): Promise<void> {
   check("the token for a metadata-document client names the chosen project and the client URL", cimdClaims[MCP_PROJECT_CLAIM] === PROJECT && (cimdClaims.azp === CIMD_URL || cimdClaims.client_id === CIMD_URL), `${cimdToken.status}`);
 
   // --- consent for the chosen project
+  // The client registered and asked for read only, yet the consent screen is offered every permission to choose from.
+  const offered = (consentUrl.searchParams.get("scope") ?? "").split(" ");
+  check("the authorization request offers every optional scope to the consent screen", ["mcp:read", "mcp:incidents:write", "mcp:sre", "offline_access"].every((s) => offered.includes(s)), offered.join(" "));
   chosenProject = PROJECT;
   const consent = await send("/api/auth/oauth2/consent", {
-    method: "POST", cookie, headers: json, body: JSON.stringify({ accept: true, oauth_query: consentUrl.search.slice(1) }),
+    method: "POST", cookie, headers: json, body: JSON.stringify({ accept: true, scope: "mcp:read offline_access", oauth_query: consentUrl.search.slice(1) }),
   });
   const consentBody = (await consent.json()) as { url?: string };
   const code = consentBody.url ? new URL(consentBody.url).searchParams.get("code") : null;
@@ -264,7 +267,7 @@ async function main(): Promise<void> {
   chosenProject = PROJECT;
   const secondConsent = await send("/api/auth/oauth2/consent", {
     method: "POST", cookie, headers: json,
-    body: JSON.stringify({ accept: true, oauth_query: new URL(second.headers.get("location") ?? "", BASE).search.slice(1) }),
+    body: JSON.stringify({ accept: true, scope: "mcp:read offline_access", oauth_query: new URL(second.headers.get("location") ?? "", BASE).search.slice(1) }),
   });
   const secondCode = new URL(((await secondConsent.json()) as { url: string }).url).searchParams.get("code") as string;
   const tokenResponse = await tokenRequest({ grant_type: "authorization_code", code: secondCode, redirect_uri: REDIRECT, code_verifier: verifier });
@@ -277,8 +280,42 @@ async function main(): Promise<void> {
   const verified = await jwtVerify(tokens.access_token as string, createLocalJWKSet(jwks), { issuer: `${BASE}/api/auth`, audience: RESOURCE }).catch(() => null);
   check("the access token verifies against the JWKS for this issuer and the MCP audience", verified !== null);
   check("the token is bound to the MCP URL", claims.aud === RESOURCE || (Array.isArray(claims.aud) && claims.aud.includes(RESOURCE)));
-  check("the token carries only the scopes that were requested (plus refresh)", (claims as { scope?: string }).scope === "mcp:read offline_access", String((claims as { scope?: string }).scope));
+  check("the token carries only the scopes the user ticked (plus refresh), not the unticked optional ones", (claims as { scope?: string }).scope === "mcp:read offline_access", String((claims as { scope?: string }).scope));
   check("the token names the project the user chose", (claims as Record<string, unknown>)[MCP_PROJECT_CLAIM] === PROJECT);
+
+  // --- choosing permissions: the consent records and the token carries exactly the ticked subset
+  const authContext = await auth.$context;
+  const storedConsentScopes = async () =>
+    ((await authContext.adapter.findOne<{ scopes: string[] | string }>({
+      model: "oauthConsent",
+      where: [{ field: "clientId", value: client.client_id as string }, { field: "referenceId", value: PROJECT }],
+    }))?.scopes ?? []).toString().split(/[ ,]/).filter(Boolean).sort().join(" ");
+  async function approveWith(body: Record<string, unknown>): Promise<{ status: number; scope?: string }> {
+    const v = base64url(randomBytes(32));
+    const q = new URLSearchParams(query);
+    q.set("code_challenge", base64url(createHash("sha256").update(v).digest()));
+    const location = (await send(`/api/auth/oauth2/authorize?${q}`, { cookie })).headers.get("location") ?? "";
+    chosenProject = PROJECT;
+    const approval = await send("/api/auth/oauth2/consent", {
+      method: "POST", cookie, headers: json, body: JSON.stringify({ accept: true, oauth_query: new URL(location, BASE).search.slice(1), ...body }),
+    });
+    chosenProject = undefined;
+    if (approval.status !== 200) return { status: approval.status };
+    const granted = new URL(((await approval.json()) as { url: string }).url).searchParams.get("code") as string;
+    const exchanged = await tokenRequest({ grant_type: "authorization_code", code: granted, redirect_uri: REDIRECT, code_verifier: v });
+    const access = ((await exchanged.json()) as { access_token?: string }).access_token;
+    return { status: exchanged.status, scope: access ? (decodeJwt(access) as { scope?: string }).scope : undefined };
+  }
+  const upgraded = await approveWith({ scope: "mcp:read mcp:sre offline_access" });
+  check("ticking AI SRE grants it, and only it, on top of read", upgraded.scope === "mcp:read mcp:sre offline_access", String(upgraded.scope));
+  check("the consent records the ticked set", (await storedConsentScopes()) === "mcp:read mcp:sre offline_access", await storedConsentScopes());
+  const downgraded = await approveWith({ scope: "mcp:read offline_access" });
+  check("re-approving with AI SRE unticked removes it from the consent and the token", downgraded.scope === "mcp:read offline_access" && (await storedConsentScopes()) === "mcp:read offline_access", `${downgraded.scope} / ${await storedConsentScopes()}`);
+  const forged = await approveWith({ scope: "mcp:read openid" });
+  check("a scope the request did not offer cannot be approved", forged.status === 400, `${forged.status}`);
+  // Pins the reason the consent route must always send the ticked scopes: without them Better Auth grants all offered.
+  const omitted = await approveWith({});
+  check("an approval that names no scope grants every offered scope (so the consent route always names them)", omitted.scope === "mcp:read offline_access mcp:incidents:write mcp:sre", String(omitted.scope));
   check("the token lives 15 minutes", (claims.exp ?? 0) - (claims.iat ?? 0) === 900, String((claims.exp ?? 0) - (claims.iat ?? 0)));
   const wrongAudience = await jwtVerify(tokens.access_token as string, createLocalJWKSet(jwks), { audience: "http://localhost:3000/api/other" }).catch(() => null);
   check("the token is refused for a different audience", wrongAudience === null);

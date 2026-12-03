@@ -23,10 +23,10 @@ jest.mock("@/lib/rbac/middleware", () => ({ isImpersonatedSession: (...a: unknow
 jest.mock("@/lib/mcp/config", () => ({ MCP_READ_SCOPE: "mcp:read", isMcpServerEnabled: () => mockEnabled }));
 jest.mock("@/lib/mcp/auth-api", () => ({ mcpAuthApi: () => ({ getOAuthClientPublic: (...a: unknown[]) => mockClient(...a) }) }));
 jest.mock("@/lib/mcp/connect-project", () => ({ listConnectableProjects: (...a: unknown[]) => mockProjects(...a) }));
-const mockBroader = jest.fn();
+const mockGranted = jest.fn();
 jest.mock("@/lib/mcp/connections", () => ({
   ...jest.requireActual("@/lib/mcp/connections"),
-  projectsKeepingBroaderGrant: (...a: unknown[]) => mockBroader(...a),
+  grantedScopesByProject: (...a: unknown[]) => mockGranted(...a),
 }));
 jest.mock("./mcp-consent", () => ({
   McpConsent: (props: unknown) => <pre data-testid="consent">{JSON.stringify(props)}</pre>,
@@ -54,7 +54,7 @@ beforeEach(() => {
   mockVerify.mockResolvedValue(true);
   mockGetSession.mockResolvedValue({ user: { id: "u1", email: "me@example.com" }, session: { id: "s1" } });
   mockImpersonated.mockResolvedValue(false);
-  mockBroader.mockResolvedValue([]);
+  mockGranted.mockResolvedValue({});
   mockClient.mockResolvedValue({ client_id: signed.client_id, client_name: "Agent Co" });
   mockProjects.mockResolvedValue([
     { id: "p1", name: "Alpha", organizationName: "Org", isDefault: true },
@@ -107,11 +107,13 @@ describe("MCP consent page", () => {
     expect(mockVerify).not.toHaveBeenCalled();
   });
 
-  it("passes the projects where the app keeps broader earlier access", async () => {
-    mockBroader.mockResolvedValue(["p1"]);
+  it("passes the scopes the request offers and what each project already granted this app", async () => {
+    mockGranted.mockResolvedValue({ p1: ["mcp:read", "mcp:sre"] });
     await renderPage();
-    expect(mockBroader).toHaveBeenCalledWith("u1", signed.client_id, ["mcp:read", "offline_access"]);
-    expect(JSON.parse(screen.getByTestId("consent").textContent!).keepsEarlierAccessProjectIds).toEqual(["p1"]);
+    expect(mockGranted).toHaveBeenCalledWith("u1", signed.client_id);
+    const props = JSON.parse(screen.getByTestId("consent").textContent!);
+    expect(props.offeredScopes).toEqual(["mcp:read", "offline_access"]);
+    expect(props.grantedScopesByProject).toEqual({ p1: ["mcp:read", "mcp:sre"] });
   });
 
   it("rejects a request whose signature does not verify, before looking anything up", async () => {

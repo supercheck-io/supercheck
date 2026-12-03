@@ -69,12 +69,31 @@ An app that proves its identity with a Client ID Metadata Document shows the hos
 The list shows only projects you can access. Each connection is tied to one project; connect again to share another.
 </Step>
 <Step>
+### Choose permissions
+Tick what the app may do. Each permission lists the tools it unlocks.
+</Step>
+<Step>
 ### Approve
 Select **Approve**. The tool returns to your editor, connected.
 </Step>
 </Steps>
 
-The approval screen lists what the app asked for, including the optional `mcp:incidents:write` or `mcp:sre` scopes. Approving grants every scope the app asked for; you cannot approve only `mcp:read`. If an app asks for more than you want to grant, deny it and connect a client that asks for read access only. Approving the same app and project again normally adds to what you approved before. Two approvals for the same app and project at the same moment can drop a scope; if a scope you approved is missing, approve the app again. To remove access, disconnect.
+## Choosing permissions
+
+The approval screen always shows three permissions, whatever the app asked for:
+
+| Permission | Scope | Lets the app | Starts |
+|---|---|---|---|
+| **Read** | `mcp:read` | Read tests, runs, monitors, incidents, investigations and more | Always on |
+| **Manage incidents** | `mcp:incidents:write` | Declare, assign, acknowledge and resolve incidents, and schedule maintenance windows | Off |
+| **AI SRE** | `mcp:sre` | Start AI triage, investigations and evidence briefs. Uses AI credits | Off |
+
+- A new connection starts with Read only. The app gets only the boxes you tick, even if it asked for more.
+- Reconnecting to a project the app already uses starts from what you granted before. Approving replaces it with what is ticked, so unticking a box removes that permission.
+- Your role still applies. A viewer who ticks **Manage incidents** still cannot resolve an incident.
+- Tools you did not grant still appear in the app. Calling one returns `scope_required`. See [a tool returns scope_required](/docs/mcp/troubleshooting#mcp-t14).
+
+To add a permission later, re-authenticate from the app (in Claude Code, `/mcp`, choose **supercheck**, then **Authenticate**) and tick it. If the app does not offer that, disconnect it under **Connected apps** and connect again.
 
 Then try: "Use Supercheck to list the failed runs from today", "Which monitors are down right now?" or "Summarize the most recent incident and its root cause."
 

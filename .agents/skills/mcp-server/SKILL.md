@@ -27,7 +27,7 @@ flowchart LR
 |---|---|
 | `app/src/app/api/mcp/route.ts` | Transport, `hasTrustedRequestOrigin`, admission, body read |
 | `app/src/lib/mcp/tools.ts` | Tool registry (`registerMcpTools`) and the tool helper every tool goes through |
-| `app/src/lib/mcp/sre-tools.ts` | Optional-scope tools; each call re-checks scope and live RBAC |
+| `app/src/lib/mcp/sre-tools.ts` | Optional-scope tools; always listed, each call checks live RBAC, then the scope (`scope_required`) |
 | `app/src/lib/mcp/context.ts` | `resolveMcpCallContext` from token claims, `assertCanView` |
 | `app/src/lib/mcp/call-limits.ts` | Per-client and per-user message rates, batch and concurrency caps, `readMcpBody` |
 | `app/src/lib/mcp/redact.ts`, `http-policy.ts`, `auth-plugins.ts` | Output redaction, OAuth endpoint deny list, OAuth plugin setup |
@@ -36,7 +36,8 @@ User docs: `docs/content/docs/mcp/` (`tools.mdx`, `security.mdx`, `connect.mdx`)
 
 ## Tool rules
 
-- Read tools use the shared annotations (`readOnlyHint: true`, `destructiveHint: false`). A new write or billable tool goes under an optional scope (granted only when both the stored consent and the token carry it), checks its RBAC action per call, reuses the REST route's rate limits and gates, and gets consent copy.
+- Read tools use the shared annotations (`readOnlyHint: true`, `destructiveHint: false`). A new write or billable tool goes under an optional scope (granted only when both the stored consent and the token carry it), checks its RBAC action per call, reuses the REST route's rate limits and gates, and is added to its permission's `tools` in `MCP_PERMISSIONS` (`config.ts`), which the consent screen lists; `tools.spec.ts` fails if the registry and that list drift.
+- Optional-scope tools are registered on every connection, so agents can see them. `gatedTool` checks the role, then the scope, before `run()`: a missing scope answers `scope_required` with `requiredScope` and `howToEnable`, with no side effect and no AI credit spent.
 - Register every tool through the `tool(...)` helper in `tools.ts` with an RBAC resource; it runs `assertCanView`, maps errors to `forbidden`/`not_found`/`internal_error`, and writes an `mcp_tool_call` audit event with ids and timing only (never arguments or results).
 - Scope every query with the call's `organizationId` and `projectId` (the `scope()` helper). A connection is bound to one project. Tables without an organization column (`runs`, `project_variables`) are scoped through the owning project (`exists` on `projects`), and child rows (job tests, requirement links, component monitors) through a project-scoped parent.
 - Validate arguments with Zod: ids are UUIDs, lists use the shared `page` shape (`limit` capped at `MAX_LIMIT`, cursor is the last id).
@@ -48,9 +49,9 @@ User docs: `docs/content/docs/mcp/` (`tools.mdx`, `security.mdx`, `connect.mdx`)
 ## Transport and auth rules
 
 - Request order in `route.ts`: `POST` checks the origin (`hasTrustedRequestOrigin`), then `requireMcpAuth` verifies the token; inside `handle`, a Content-Length precheck, admission (`admitMcpCall`, keyed on the verified `sub`/`azp` claims: rate and concurrency, with the one-message charge taken up front), then the bounded body read (`readMcpBody`, `MAX_BODY_BYTES` and a `MCP_BODY_READ_TIMEOUT_MS` deadline answered with 408; a batch is charged for its extra messages after parsing), then per-call context resolution. Admission cannot move ahead of token verification. Every new code path must stay behind the same checks, and the permit must be released on every exit.
-- Consent: `mcp:read` is always required (rejected at `/oauth2/authorize` with `invalid_scope`, re-checked in the consent route, which never records a read-less row). The consent row holds the union of scopes approved for (client, project): the consent route wraps approval in `withMergedConsentScopes` (`connections.ts`), since Better Auth's upsert overwrites. Only Disconnect removes scopes.
+- Consent: `mcp:read` is always required (rejected at `/oauth2/authorize` with `invalid_scope`, re-checked in the consent route, which never records a read-less row). The screen shows one box per permission. The consent route requires `scopes`, which must include `mcp:read` and be a subset of the signed request (a zod enum over `MCP_SCOPES`), adds `offline_access` only if requested, and always passes `scope` to Better Auth's consent endpoint: without it Better Auth grants every scope the request offered. Better Auth replaces the consent row with the ticked set, so unticking downgrades live tokens through the consent ∩ token check in `context.ts`. A new connection preselects read only; a reconnect preselects the project's current grant (`grantedScopesByProject`).
 - Auth refusals: a rejected token gets `error="invalid_token"` and `error.data.code: invalid_token`; an empty batch is `-32600`; non-POST methods are 405 with `Allow: POST`. `OPTIONS /api/mcp` answers 204 with `Allow: POST, OPTIONS` (an explicit handler, because Next would otherwise list every exported method).
-- Dynamic client registration stores `mcp:read` only for a registration that names no scope (`clientRegistrationDefaultScopes` in `auth-plugins.ts`); optional scopes must be requested explicitly.
+- Every authorization request offers the optional scopes: `mcpAuthorizeRequiresResource` adds them (an omitted scope means read only; `offline_access` stays as sent), except on the in-process re-run of authorize during approval. Better Auth stores every dynamic or CIMD client with the full allowed scope set, whatever `clientRegistrationDefaultScopes` says; `scripts/check-mcp-oauth.ts` pins the flow end to end.
 - Tokens come from the Better Auth OAuth provider; OAuth HTTP endpoints outside the supported flow are denied (`isOAuthEndpointDenied`) and pruned from discovery metadata.
 - `resolveMcpCallContext` re-checks the user on every call: banned or inactive owners are rejected (`isCredentialOwnerActive`), not only at connect time.
 
