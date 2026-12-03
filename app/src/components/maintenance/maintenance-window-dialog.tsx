@@ -404,7 +404,7 @@ export function MaintenanceWindowDialog({
               </div>
               {publish && (
                 <>
-                  <Select value={statusPageId ?? undefined} onValueChange={(value) => { setStatusPageId(value); setComponentIds([]); }}>
+                  <Select value={statusPageId ?? ""} onValueChange={(value) => { setStatusPageId(value); setComponentIds([]); }}>
                     <SelectTrigger aria-label="Status page"><SelectValue placeholder={statusPages.loading ? "Loading status pages..." : "Select a status page"} /></SelectTrigger>
                     <SelectContent>
                       {(statusPages.statusPages ?? []).map((page: { id: string; name: string }) => <SelectItem key={page.id} value={page.id}>{page.name}</SelectItem>)}
