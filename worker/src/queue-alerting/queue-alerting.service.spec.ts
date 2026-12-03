@@ -14,10 +14,7 @@ import { Redis } from 'ioredis';
 import {
   QueueAlertingService,
   finishedInWindow,
-<<<<<<< HEAD
   stallLimitMs,
-=======
->>>>>>> origin/main
 } from './queue-alerting.service';
 import type { QueueMetrics } from './queue-alerting.types';
 
@@ -345,7 +342,6 @@ describe('QueueAlertingService', () => {
           'waiting-children': 5,
         }),
         isPaused: jest.fn().mockResolvedValue(true),
-<<<<<<< HEAD
         getJobs: jest.fn(
           (types: string[], _start: number, _end: number, asc?: boolean) => {
             if (types[0] !== 'active') {
@@ -368,9 +364,6 @@ describe('QueueAlertingService', () => {
             );
           },
         ),
-=======
-        getJobs: jest.fn().mockResolvedValue([{ timestamp: oldest }]),
->>>>>>> origin/main
         getMetrics: jest.fn().mockResolvedValue(NO_METRICS),
       } as unknown as Queue;
 
@@ -398,7 +391,6 @@ describe('QueueAlertingService', () => {
         stalledActiveJobs: 1,
         failureRate: 0,
       });
-<<<<<<< HEAD
       // Oldest active jobs: ascending read from the tail of the active list.
       expect(queue.getJobs).toHaveBeenCalledWith(['active'], 0, 4, true);
       expect(queue.getJobs).toHaveBeenCalledWith(['active'], 0, 4);
@@ -431,64 +423,6 @@ describe('QueueAlertingService', () => {
         ),
         getMetrics: jest.fn().mockResolvedValue(NO_METRICS),
       } as unknown as Queue;
-=======
-      // Job counts alone (10 completed, 1 failed) never produce a rate.
-      expect(second.failureRate).toBe(0);
-      expect(second.recentlyFinished).toBeNull();
-    });
-
-    function serviceWithSamples() {
-      jest.useFakeTimers({ now: NOW });
-      const service = createService({
-        QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE: '2',
-        QUEUE_FAILURE_RATE_WINDOW_MS: String(15 * MINUTE),
-      });
-      service['state'].metricsHistory.set(
-        'q',
-        [2, 1].map((ago) =>
-          metrics({ name: 'q', timestamp: new Date(NOW - ago * MINUTE) }),
-        ),
-      );
-      return service;
-    }
-
-    it('reports ~0.1% for a removeOnComplete queue with 1000 completed and 1 failed', async () => {
-      const service = serviceWithSamples();
-      // Job counts show nothing completed and a retained failure backlog.
-      const queue = metricsQueue(
-        bullMetrics([200, 200, 200, 200, 200]),
-        bullMetrics([0, 0, 1, 0, 0]),
-        { completed: 0, failed: 100 },
-      );
-
-      const result = await service['collectQueueMetrics']('q', queue);
-
-      expect(result.failureRate).toBeCloseTo((1 / 1001) * 100, 5);
-      expect(service['evaluateThresholds'](result)).toEqual([]);
-    });
-
-    it('reports the true rate for a queue whose failed count sits at the removeOnFail cap', async () => {
-      const service = serviceWithSamples();
-      const queue = metricsQueue(bullMetrics([5, 5]), bullMetrics([5, 5]), {
-        completed: 0,
-        failed: 100,
-      });
-
-      const result = await service['collectQueueMetrics']('q', queue);
-
-      expect(result.failureRate).toBe(50);
-      expect(service['evaluateThresholds'](result)).toEqual([
-        expect.objectContaining({
-          alertType: 'FAILURE_RATE_HIGH',
-          severity: 'critical',
-        }),
-      ]);
-    });
-
-    it('reports 0% and no alert when the queue has no metrics data', async () => {
-      const service = serviceWithSamples();
-      const queue = metricsQueue(null, null, { completed: 0, failed: 100 });
->>>>>>> origin/main
 
       const result = await service['collectQueueMetrics']('q', queue);
 
@@ -555,10 +489,6 @@ describe('QueueAlertingService', () => {
       const result = await service['collectQueueMetrics']('q', queue);
 
       expect(result.failureRate).toBe(0);
-<<<<<<< HEAD
-=======
-      expect(result.recentlyFinished).toBeNull();
->>>>>>> origin/main
       expect(service['evaluateThresholds'](result)).toEqual([]);
     });
 
@@ -579,23 +509,10 @@ describe('QueueAlertingService', () => {
   });
 
   describe('failure-rate minimum volume', () => {
-<<<<<<< HEAD
     // No local samples: the first check after a restart already has a rate.
     function lowTrafficService() {
       jest.useFakeTimers({ now: NOW });
       return createService();
-=======
-    function lowTrafficService() {
-      jest.useFakeTimers({ now: NOW });
-      const service = createService({
-        QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE: '2',
-      });
-      service['state'].metricsHistory.set('q', [
-        metrics({ name: 'q', timestamp: new Date(NOW - 2 * MINUTE) }),
-        metrics({ name: 'q', timestamp: new Date(NOW - MINUTE) }),
-      ]);
-      return service;
->>>>>>> origin/main
     }
 
     it('does not alert on a single failed job', async () => {
@@ -693,10 +610,6 @@ describe('QueueAlertingService', () => {
     it('clamps a window wider than the stored points to 60 minutes', async () => {
       jest.useFakeTimers({ now: NOW });
       const service = createService({
-<<<<<<< HEAD
-=======
-        QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE: '2',
->>>>>>> origin/main
         QUEUE_FAILURE_RATE_WINDOW_MS: String(120 * MINUTE),
       });
       service['state'].metricsHistory.set('q', [
@@ -853,7 +766,6 @@ describe('QueueAlertingService', () => {
         ]);
       });
 
-<<<<<<< HEAD
       it('alerts when BullMQ reported an active job as stalled', () => {
         expect(
           stallAlerts({
@@ -867,68 +779,6 @@ describe('QueueAlertingService', () => {
           }),
         ]);
       });
-=======
-    it('uses metrics for stall detection when job counts cannot move', () => {
-      const service = createService(config);
-      for (let i = 0; i < 2; i += 1) {
-        service['updateMetricsHistory'](
-          'playwright-global',
-          metrics({ active: 1, completed: 0, failed: 100 }),
-        );
-      }
-
-      // removeOnComplete: counts are frozen but jobs are finishing.
-      expect(
-        service['evaluateThresholds'](
-          metrics({ active: 1, failed: 100, recentlyFinished: 4 }),
-        ),
-      ).toEqual([]);
-      expect(
-        service['evaluateThresholds'](
-          metrics({ active: 1, failed: 100, recentlyFinished: 0 }),
-        ),
-      ).toEqual([
-        expect.objectContaining({
-          alertType: 'QUEUE_STALLED',
-          message: expect.stringContaining(
-            'no job finished in the last 5 minutes',
-          ),
-        }),
-      ]);
-    });
-
-    it('ignores metrics the consumer stopped writing over an hour ago', async () => {
-      jest.useFakeTimers({ now: NOW });
-      const service = createService(config);
-      // Job counts keep moving, so the count fallback sees progress.
-      for (const completed of [10, 11]) {
-        service['updateMetricsHistory'](
-          'q',
-          metrics({ name: 'q', active: 2, completed }),
-        );
-      }
-      const stale = collectMetrics(finishedAt(61, 5));
-
-      const result = await service['collectQueueMetrics'](
-        'q',
-        metricsQueue(stale, stale, { active: 2, completed: 12 }),
-      );
-
-      expect(result.recentlyFinished).toBeNull();
-      expect(service['evaluateThresholds'](result)).toEqual([]);
-    });
-
-    it('does not call a queue stalled while completed work is still advancing', () => {
-      const service = createService(config);
-      service['updateMetricsHistory'](
-        'playwright-global',
-        metrics({ active: 3, completed: 10 }),
-      );
-      service['updateMetricsHistory'](
-        'playwright-global',
-        metrics({ active: 3, completed: 12 }),
-      );
->>>>>>> origin/main
 
       it('raises one alert when a job is both stalled and over the limit', () => {
         expect(
