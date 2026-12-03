@@ -81,7 +81,8 @@ import {
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { ResponseTimeBarChart } from "@/components/monitors/response-time-line-chart";
-import { AvailabilityBarChart } from "./AvailabilityBarChart";
+import { AvailabilityBarChart, formatPointTime, type AvailabilityPoint } from "./AvailabilityBarChart";
+import { MONITOR_RANGES, MonitorRangeSwitch } from "./monitor-range-switch";
 import { LocationFilterDropdown } from "./location-filter-dropdown";
 import {
   MonitorStatus as DBMoniotorStatusType,
@@ -107,6 +108,8 @@ import {
   useMonitorStats,
   useMonitorResults,
   useMonitorPermissions,
+  useMonitorHistory,
+  type MonitorHistoryRange,
 } from "@/hooks/use-monitor-details";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useQueryClient } from "@tanstack/react-query";
@@ -145,6 +148,8 @@ export type MonitorWithResults = Monitor & {
 interface MonitorDetailClientProps {
   monitor: MonitorWithResults;
   isNotificationView?: boolean;
+  /** Chart and stat range from `?range=`, read on the server so the first render matches. */
+  initialRange?: MonitorHistoryRange;
 }
 
 /** string, Date or epoch ms to a Date; null when it is none of those or not a valid date. */
@@ -337,6 +342,7 @@ function AiEndpointButton({ requestedModel, latest, pending }: { requestedModel?
 export function MonitorDetailClient({
   monitor: initialMonitor,
   isNotificationView = false,
+  initialRange = "24h",
 }: MonitorDetailClientProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -364,8 +370,27 @@ export function MonitorDetailClient({
   const fitResults = !isNotificationView;
   const resultsPanelRef = useFitPanelRows(fitResults ? setFitRows : undefined, '[data-testid="monitor-result-row"]');
 
-  // React Query hooks for data fetching with caching
-  const { stats: monitorStats } = useMonitorStats(monitor.id, selectedLocation);
+  const isHeartbeatMonitor = initialMonitor.type === "heartbeat";
+  const [range, setRange] = useState<MonitorHistoryRange>(initialRange);
+  // The URL keeps the range for reload and sharing; replaceState skips a server render (Next syncs its router to it).
+  const changeRange = useCallback((next: MonitorHistoryRange) => {
+    setRange(next);
+    const url = new URL(window.location.href);
+    if (next === "24h") url.searchParams.delete("range");
+    else url.searchParams.set("range", next);
+    window.history.replaceState(window.history.state, "", url);
+  }, []);
+
+  // React Query hooks for data fetching with caching. A heartbeat keeps the 24h/30d stats and its latest pings;
+  // other monitors read the selected range's buckets and totals.
+  const { stats: monitorStats } = useMonitorStats(isHeartbeatMonitor ? monitor.id : "", selectedLocation);
+  const {
+    history,
+    isLoading: historyLoading,
+    isPlaceholderData: historyStale,
+    error: historyError,
+    refetch: refetchHistory,
+  } = useMonitorHistory(monitor.id, range, selectedLocation, !isHeartbeatMonitor);
   const {
     results: paginatedTableResults,
     pagination: paginationMeta,
@@ -595,45 +620,12 @@ export function MonitorDetailClient({
 
     return chartData;
   }, [monitor.recentResults, selectedLocation, getMetadataForLocation]);
+  // Heartbeat uptime cards (other monitors show the selected range's totals).
   const calculatedMetrics = useMemo(() => {
-    if (!monitorStats) {
-      return {
-        uptime24h: "N/A",
-        uptime30d: "N/A",
-        avgResponse24h: "N/A",
-        p95Response24h: "N/A",
-        avgResponse30d: "N/A",
-        p95Response30d: "N/A",
-      };
-    }
-
-    const { period24h, period30d } = monitorStats;
-
+    const show = (value: number | null | undefined) => (value != null ? formatUptime(value) : "N/A");
     return {
-      uptime24h:
-        period24h.uptimePercentage !== null
-          ? formatUptime(period24h.uptimePercentage)
-          : "N/A",
-      uptime30d:
-        period30d.uptimePercentage !== null
-          ? formatUptime(period30d.uptimePercentage)
-          : "N/A",
-      avgResponse24h:
-        period24h.avgResponseTimeMs !== null
-          ? formatResponseTime(period24h.avgResponseTimeMs)
-          : "N/A",
-      p95Response24h:
-        period24h.p95ResponseTimeMs !== null
-          ? formatResponseTime(period24h.p95ResponseTimeMs)
-          : "N/A",
-      avgResponse30d:
-        period30d.avgResponseTimeMs !== null
-          ? formatResponseTime(period30d.avgResponseTimeMs)
-          : "N/A",
-      p95Response30d:
-        period30d.p95ResponseTimeMs !== null
-          ? formatResponseTime(period30d.p95ResponseTimeMs)
-          : "N/A",
+      uptime24h: show(monitorStats?.period24h.uptimePercentage),
+      uptime30d: show(monitorStats?.period30d.uptimePercentage),
     };
   }, [monitorStats]);
 
@@ -752,16 +744,53 @@ export function MonitorDetailClient({
           : undefined;
 
         return {
-          timestamp: timestamp.getTime(),
-          status: (r.isUp ? 1 : 0) as 0 | 1,
-          label: r.status,
+          t: timestamp.getTime(),
+          total: 1,
+          up: r.isUp ? 1 : 0,
           locationCode,
           locationName: locationMetadata?.name ?? null,
           locationFlag: locationMetadata?.flag ?? null,
-        };
+        } satisfies AvailabilityPoint;
       })
       .reverse();
   }, [monitor.recentResults, selectedLocation, getMetadataForLocation]);
+
+  // Range charts: one bar / point per server bucket. Buckets before the monitor existed or past retention are
+  // marked, so they are drawn empty and never as downtime.
+  const rangeInfo = MONITOR_RANGES.find((r) => r.value === range)!;
+  const rangeCharts = useMemo(() => {
+    if (!history) return null;
+    const created = monitor.createdAt ? Date.parse(monitor.createdAt) : NaN;
+    const retained = history.retainedFrom ?? -Infinity;
+    const availability: AvailabilityPoint[] = history.buckets.map((b) => {
+      const end = b.t + history.bucketMs;
+      const outside = b.total > 0 ? undefined : end <= created ? "created" as const : end <= retained ? "retention" as const : undefined;
+      return { t: b.t, end, total: b.total, up: b.up, outside };
+    });
+    const label = history.range === "24h" ? "HH:mm" : history.range === "7d" ? "MMM d, HH:mm" : "MMM d";
+    const response = history.buckets.map((b) => ({
+      name: format(new Date(b.t), label),
+      fullDate: formatPointTime({ t: b.t, end: b.t + history.bucketMs }),
+      time: b.avgMs,
+      firstToken: b.firstTokenMs ?? null,
+      total: b.total,
+      up: b.up,
+    }));
+    const minutes = history.bucketMs / 60_000;
+    const width = minutes < 60 ? `${minutes} minutes` : minutes === 60 ? "hour" : minutes === 1440 ? "day" : `${minutes / 60} hours`;
+    return {
+      availability,
+      response,
+      per: `per ${width}`,
+      purged: availability.some((p) => p.outside === "retention") ? history.retainedFrom : null,
+    };
+  }, [history, monitor.createdAt]);
+  const historyErrorText = historyError ? "Couldn't load this range." : null;
+  // Totals of the previous range or location stay hidden while the next loads, so a card never shows another's number.
+  const rangeSummary = history && !historyStale ? history.summary : undefined;
+  // The notification view can show a monitor of another project, which /history (scoped to the active project)
+  // refuses: it keeps the server-rendered latest checks, without the range switch.
+  const showRange = !isNotificationView;
 
   // Extract SSL certificate info for website monitors
   const sslCertificateInfo = useMemo(() => {
@@ -1416,39 +1445,24 @@ export function MonitorDetailClient({
               />
             </MetricGroup>
 
-            <MetricGroup title="Last 24 hours">
+            {/* Follows the range switch, from the same response as the charts (the totals of the range). */}
+            <MetricGroup title={rangeInfo.label}>
               <MetricStat
                 icon={<TrendingUp className="h-4 w-4 text-success" />}
                 label="Uptime"
-                value={naToNull(calculatedMetrics.uptime24h)}
+                valueTestId="range-stat-uptime"
+                value={rangeSummary?.uptimePercentage != null ? formatUptime(rangeSummary.uptimePercentage) : null}
+                tooltip={rangeSummary?.totalChecks ? `${rangeSummary.upChecks} of ${rangeSummary.totalChecks} checks up` : undefined}
               />
               <MetricStat
                 icon={<Zap className="h-4 w-4 text-sky-500" />}
                 label="Avg Resp"
-                value={naToNull(calculatedMetrics.avgResponse24h)}
+                value={rangeSummary?.avgResponseTimeMs != null ? formatResponseTime(rangeSummary.avgResponseTimeMs) : null}
               />
               <MetricStat
                 icon={<ChartNoAxesCombined className="h-4 w-4 text-orange-500" />}
                 label="P95 Resp"
-                value={naToNull(calculatedMetrics.p95Response24h)}
-              />
-            </MetricGroup>
-
-            <MetricGroup title="Last 30 days">
-              <MetricStat
-                icon={<TrendingUp className="h-4 w-4 text-success" />}
-                label="Uptime"
-                value={naToNull(calculatedMetrics.uptime30d)}
-              />
-              <MetricStat
-                icon={<Zap className="h-4 w-4 text-sky-500" />}
-                label="Avg Resp"
-                value={naToNull(calculatedMetrics.avgResponse30d)}
-              />
-              <MetricStat
-                icon={<ChartNoAxesCombined className="h-4 w-4 text-orange-500" />}
-                label="P95 Resp"
-                value={naToNull(calculatedMetrics.p95Response30d)}
+                value={rangeSummary?.p95ResponseTimeMs != null ? formatResponseTime(rangeSummary.p95ResponseTimeMs) : null}
               />
             </MetricGroup>
           </div>
@@ -1473,6 +1487,7 @@ export function MonitorDetailClient({
                   <ResponseTimeBarChart
                     data={responseTimeData}
                     title="Run duration"
+                    description={`Latest ${responseTimeData.length} runs, in milliseconds.`}
                     headerActions={heartbeatChartToggle}
                     empty={{
                       description: "Time between a /start ping and the ping that finishes the run.",
@@ -1483,6 +1498,7 @@ export function MonitorDetailClient({
                 ) : (
                   <AvailabilityBarChart
                     data={availabilityTimelineData}
+                    description={`Latest ${availabilityTimelineData.length} pings`}
                     fill={fitResults}
                     headerActions={
                       hasRunDurations || locationFilter ? (
@@ -1540,11 +1556,29 @@ export function MonitorDetailClient({
           <div className="flex min-h-0 min-w-0 flex-col gap-4">
             <div className="shrink-0">
               <AvailabilityBarChart
-                data={availabilityTimelineData}
+                data={showRange ? rangeCharts?.availability ?? [] : availabilityTimelineData}
+                description={
+                  !showRange
+                    ? `Latest ${availabilityTimelineData.length} checks`
+                    : rangeCharts ? `Uptime ${rangeCharts.per}, ${rangeInfo.label.toLowerCase()}` : undefined
+                }
+                startLabel={showRange ? `${rangeInfo.short} ago` : undefined}
                 fill={fitResults}
+                loading={showRange && historyLoading}
+                stale={showRange && historyStale}
+                error={showRange ? historyErrorText : null}
+                onRetry={() => void refetchHistory()}
+                empty={{
+                  heading: "No checks in this range",
+                  hint: monitor.status === "paused" ? "This monitor is paused." : "Bars appear after the first check.",
+                }}
+                footer={
+                  rangeCharts?.purged
+                    ? `Checks before ${format(new Date(rangeCharts.purged), "MMM d, HH:mm")} are past your plan's retention.`
+                    : undefined
+                }
                 headerActions={
-                  isMcp || aiEndpoint || locationFilter ? (
-                    <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
                       {aiEndpoint && (
                         <AiEndpointButton requestedModel={aiEndpoint.model} latest={latestAi} pending={!latestResult} />
                       )}
@@ -1558,16 +1592,28 @@ export function MonitorDetailClient({
                         />
                       )}
                       {locationFilter}
-                    </div>
-                  ) : undefined
+                      {showRange && <MonitorRangeSwitch value={range} onChange={changeRange} />}
+                  </div>
                 }
               />
             </div>
 
             <div className={fitResults ? "min-h-[10.5rem] flex-1" : "h-[400px]"}>
               <ResponseTimeBarChart
-                data={responseTimeData}
-                showFirstToken={Boolean(aiEndpoint)}
+                data={showRange ? rangeCharts?.response ?? [] : responseTimeData}
+                description={
+                  !showRange
+                    ? `Latest ${responseTimeData.length} checks, in milliseconds.`
+                    : rangeCharts
+                      ? `Average of up checks ${rangeCharts.per}, in milliseconds.${aiEndpoint && range !== "24h" ? " First token is charted on 24h only." : ""}`
+                      : undefined
+                }
+                showFirstToken={Boolean(aiEndpoint) && (!showRange || range === "24h")}
+                loading={showRange && historyLoading}
+                stale={showRange && historyStale}
+                error={showRange ? historyErrorText : null}
+                onRetry={() => void refetchHistory()}
+                empty={{ heading: "No response times in this range", hint: "Only checks that were up have a response time." }}
               />
             </div>
           </div>

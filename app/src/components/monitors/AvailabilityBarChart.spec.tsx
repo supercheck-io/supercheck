@@ -1,0 +1,107 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { AvailabilityBarChart, AvailabilityTooltip, availabilityState, formatPointTime } from "./AvailabilityBarChart";
+
+describe("availabilityState", () => {
+  it.each([
+    [{ total: 4, up: 4 }, "up"],
+    [{ total: 4, up: 3 }, "partial"],
+    [{ total: 4, up: 0 }, "down"],
+    [{ total: 0, up: 0 }, "none"],
+    [{ total: 0, up: 0, outside: "created" as const }, "outside"],
+  ])("%p is %p", (point, state) => {
+    expect(availabilityState(point)).toBe(state);
+  });
+});
+
+describe("formatPointTime", () => {
+  it("shows a bucket as a range and a single check as a time", () => {
+    const t = new Date(2026, 11, 3, 14, 0).getTime();
+    expect(formatPointTime({ t, end: t + 15 * 60_000 })).toBe("Dec 3, 14:00 – 14:15");
+    expect(formatPointTime({ t, end: t + 12 * 3_600_000 })).toBe("Dec 3, 14:00 – Dec 4, 02:00");
+    expect(formatPointTime({ t })).toBe("Dec 3, 14:00");
+  });
+});
+
+describe("AvailabilityBarChart", () => {
+  const t = Date.now() - 3_600_000;
+
+  it("shows a skeleton while the first range loads", () => {
+    render(<AvailabilityBarChart data={[]} loading />);
+    expect(screen.getByLabelText("Loading availability")).toBeInTheDocument();
+  });
+
+  it("offers a retry when loading fails", () => {
+    const onRetry = jest.fn();
+    render(<AvailabilityBarChart data={[]} error="Couldn't load this range." onRetry={onRetry} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load this range.");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalled();
+  });
+
+  it("treats a range of empty buckets as empty, not as downtime", () => {
+    render(
+      <AvailabilityBarChart
+        data={[{ t, end: t + 60_000, total: 0, up: 0 }]}
+        empty={{ heading: "No checks in this range", hint: "This monitor is paused." }}
+      />,
+    );
+    expect(screen.getByText("No checks in this range")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Legend")).toBeNull();
+  });
+
+  it("labels the states present, in words, with the start label and Now", () => {
+    render(
+      <AvailabilityBarChart
+        data={[
+          { t, end: t + 60_000, total: 2, up: 2 },
+          { t: t + 60_000, end: t + 120_000, total: 0, up: 0 },
+          { t: t + 120_000, end: t + 180_000, total: 2, up: 0 },
+        ]}
+        startLabel="24h ago"
+        description="Uptime per 15 minutes, last 24 hours"
+        stale
+      />,
+    );
+    const legend = screen.getByLabelText("Legend");
+    expect(legend).toHaveTextContent("Up");
+    expect(legend).toHaveTextContent("Down");
+    expect(legend).toHaveTextContent("No checks");
+    expect(legend).not.toHaveTextContent("Some failed");
+    expect(screen.getByText("24h ago")).toBeInTheDocument();
+    expect(screen.getByText("Now")).toBeInTheDocument();
+    expect(screen.getByText("Uptime per 15 minutes, last 24 hours")).toBeInTheDocument();
+    expect(document.querySelector("[aria-busy='true']")).not.toBeNull();
+    expect(screen.getByText("3 bars: 1 up, 1 down, 1 no checks.")).toHaveClass("sr-only");
+  });
+});
+
+describe("AvailabilityTooltip", () => {
+  const t = new Date(2026, 11, 3, 14, 0).getTime();
+
+  it("shows a bucket's range, status in words, uptime and checks", () => {
+    render(<AvailabilityTooltip point={{ t, end: t + 15 * 60_000, total: 3, up: 2 }} />);
+    expect(screen.getByText("Dec 3, 14:00 – 14:15")).toBeInTheDocument();
+    expect(screen.getByText("Some failed")).toBeInTheDocument();
+    expect(screen.getByText("66.66%")).toBeInTheDocument();
+    expect(screen.getByText("2 of 3")).toBeInTheDocument();
+  });
+
+  it("says why a bucket is empty instead of showing a status", () => {
+    const { rerender } = render(<AvailabilityTooltip point={{ t, end: t + 60_000, total: 0, up: 0 }} />);
+    expect(screen.getByText("No checks")).toBeInTheDocument();
+    expect(screen.getByText("No counted checks: paused, in maintenance, or none due.")).toBeInTheDocument();
+    expect(screen.queryByText("Uptime")).toBeNull();
+    rerender(<AvailabilityTooltip point={{ t, end: t + 60_000, total: 0, up: 0, outside: "created" }} />);
+    expect(screen.getByText("Before this monitor was created.")).toBeInTheDocument();
+    rerender(<AvailabilityTooltip point={{ t, end: t + 60_000, total: 0, up: 0, outside: "retention" }} />);
+    expect(screen.getByText("Past your plan's retention.")).toBeInTheDocument();
+  });
+
+  it("shows a single ping with its location and no bucket counts", () => {
+    render(<AvailabilityTooltip point={{ t, total: 1, up: 0, locationName: "Frankfurt", locationFlag: "🇩🇪" }} />);
+    expect(screen.getByText("Dec 3, 14:00")).toBeInTheDocument();
+    expect(screen.getByText("Down")).toBeInTheDocument();
+    expect(screen.getByText(/Frankfurt/)).toBeInTheDocument();
+    expect(screen.queryByText("Checks up")).toBeNull();
+  });
+});

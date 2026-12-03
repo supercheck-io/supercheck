@@ -8,6 +8,7 @@ import { Metadata } from "next";
 import { cache } from "react";
 import { MonitorDetailClient, MonitorWithResults, MonitorResultItem } from "@/components/monitors/monitor-detail-client";
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
+import { parseMonitorRange } from "@/components/monitors/monitor-range-switch";
 import { notFound } from "next/navigation";
 import { db } from "@/utils/db";
 import { isUuid } from "@/lib/uuid";
@@ -28,6 +29,7 @@ type MonitorDetailsPageProps = {
   params: Promise<{
     id: string;
   }>;
+  searchParams?: Promise<{ range?: string | string[] }>;
 };
 
 // Direct server-side data fetching function (replaces the old fetchMonitorWithResults that used HTTP fetch)
@@ -153,7 +155,7 @@ export async function generateMetadata({ params }: MonitorDetailsPageProps): Pro
 }
 
 
-export default async function MonitorDetailsPage({ params }: MonitorDetailsPageProps) {
+export default async function MonitorDetailsPage({ params, searchParams }: MonitorDetailsPageProps) {
   const { id } = await params; // Wait for params to resolve
   const monitorWithData = await getMonitorDetailsDirectly(id);
 
@@ -172,7 +174,7 @@ export default async function MonitorDetailsPage({ params }: MonitorDetailsPageP
     <div data-fit-viewport className="flex min-h-0 flex-1 flex-col lg:min-h-[600px]">
       <PageBreadcrumbs items={breadcrumbs} />
       <div className="m-4 flex min-h-0 flex-1 flex-col">
-        <MonitorDetailClient monitor={monitorWithData} />
+        <MonitorDetailClient monitor={monitorWithData} initialRange={parseMonitorRange((await searchParams)?.range)} />
       </div>
     </div>
   );

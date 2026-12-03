@@ -44,6 +44,21 @@ export interface MonitorPermissions {
 export const MONITOR_STATS_KEY = ["monitor-stats"] as const;
 export const MONITOR_RESULTS_KEY = ["monitor-results"] as const;
 export const MONITOR_PERMISSIONS_KEY = ["monitor-permissions"] as const;
+export const MONITOR_HISTORY_KEY = ["monitor-history"] as const;
+
+export type MonitorHistoryRange = "24h" | "7d" | "30d";
+
+/** /api/monitors/[id]/history: chart buckets and the range's totals, counted by the server. */
+export interface MonitorHistory {
+  range: MonitorHistoryRange;
+  bucketMs: number;
+  from: number;
+  to: number;
+  buckets: { t: number; total: number; up: number; avgMs: number | null; firstTokenMs?: number | null }[];
+  summary: MonitorStats["period24h"];
+  /** Raw rows before this instant were purged by retention; null when the whole range is kept. */
+  retainedFrom: number | null;
+}
 
 export function formatLocalDateParam(date: Date): string {
   const year = date.getFullYear();
@@ -163,6 +178,36 @@ export function useMonitorStats(monitorId: string, location: string = "all") {
     error: query.error as Error | null,
     refetch: query.refetch,
     invalidate,
+  };
+}
+
+async function fetchMonitorHistory(monitorId: string, range: MonitorHistoryRange, location: string): Promise<MonitorHistory> {
+  const params = new URLSearchParams({ range });
+  if (location !== "all") params.append("location", location);
+  const response = await fetch(`/api/monitors/${monitorId}/history?${params}`);
+  if (!response.ok) throw new Error(`Failed to fetch monitor history: ${response.status}`);
+  return (await response.json()).data;
+}
+
+export function useMonitorHistory(monitorId: string, range: MonitorHistoryRange, location: string = "all", enabled = true) {
+  const hydrated = useHydrated();
+  const query = useQuery({
+    queryKey: [...MONITOR_HISTORY_KEY, monitorId, range, location],
+    queryFn: () => fetchMonitorHistory(monitorId, range, location),
+    enabled: enabled && !!monitorId,
+    staleTime: 30 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnMount: "always",
+    refetchOnReconnect: false,
+    // The previous range stays on screen (dimmed) while the next one loads.
+    placeholderData: keepPreviousData,
+  });
+  return {
+    history: hydrated ? query.data : undefined,
+    isLoading: !hydrated || query.isPending,
+    isPlaceholderData: query.isPlaceholderData,
+    error: query.error as Error | null,
+    refetch: query.refetch,
   };
 }
 

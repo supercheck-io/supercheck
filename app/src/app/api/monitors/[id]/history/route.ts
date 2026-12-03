@@ -1,0 +1,114 @@
+import { liveMonitor } from "@/lib/deletion/visibility";
+import { isUuid } from "@/lib/uuid";
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { and, eq } from "drizzle-orm";
+import { db } from "@/utils/db";
+import { monitors, MonitoringLocation } from "@/db/schema";
+import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
+import { checkPermissionWithContext } from "@/lib/rbac/middleware";
+import { HISTORY_RANGES, monitorAggregationService } from "@/lib/monitor-aggregation-service";
+import { createLogger } from "@/lib/logger/index";
+
+const logger = createLogger({ module: "monitor-history-api" }) as {
+  error: (data: unknown, msg?: string) => void;
+};
+
+const rangeSchema = z.enum(["24h", "7d", "30d"]).default("24h");
+
+/**
+ * GET /api/monitors/[id]/history?range=24h|7d|30d&location=
+ * Chart buckets of the range plus the range's totals for the stat cards, counted like /stats:
+ * - buckets: see MonitorAggregationService.getHistory (24h from raw rows, 7d and 30d from hourly aggregates).
+ * - summary: getWindowMetrics over hourly aggregates, the bars' source; p95 is exact from raw rows on 24h and from
+ *   the daily histograms on 7d and 30d.
+ * - retainedFrom: when raw rows of a raw-read range were purged, the instant history starts; null otherwise.
+ *   Hourly aggregates outlive the 30-day range on every plan (guarded by a spec on the plan catalog).
+ */
+export async function GET(
+  request: NextRequest,
+  routeContext: { params: Promise<{ id: string }> }
+) {
+  const { id } = await routeContext.params;
+  const { searchParams } = new URL(request.url);
+  const parsedRange = rangeSchema.safeParse(searchParams.get("range") ?? undefined);
+  if (!parsedRange.success) {
+    return NextResponse.json({ error: "range must be 24h, 7d or 30d" }, { status: 400 });
+  }
+  const range = parsedRange.data;
+  const rawLocation = searchParams.get("location");
+  const locationFilter = rawLocation === null || rawLocation === "" || rawLocation === "all" ? null : rawLocation;
+
+  try {
+    const authContext = await requireAuthContext();
+    if (!checkPermissionWithContext("monitor", "view", authContext)) {
+      return NextResponse.json({ error: "Insufficient permissions to view this monitor" }, { status: 403 });
+    }
+
+    if (!isUuid(id)) return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
+    const monitor = await db.query.monitors.findFirst({
+      where: and(eq(monitors.id, id), liveMonitor()),
+    });
+    if (
+      !monitor ||
+      monitor.organizationId !== authContext.organizationId ||
+      monitor.projectId !== authContext.project.id
+    ) {
+      return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
+    }
+
+    if (locationFilter !== null) {
+      const configured = monitor.config?.locationConfig?.locations;
+      if (!(await monitorAggregationService.monitorHasLocation(id, configured, locationFilter))) {
+        return NextResponse.json({ error: "Unknown location" }, { status: 400 });
+      }
+    }
+
+    const now = new Date();
+    const windowStart = new Date(now.getTime() - HISTORY_RANGES[range]);
+    const location = locationFilter as MonitoringLocation | null;
+    const [history, window, p95] = await Promise.all([
+      monitorAggregationService.getHistory(id, range, now, {
+        intervalMinutes: monitor.frequencyMinutes,
+        location,
+        firstToken: Boolean(monitor.config?.aiEndpoint),
+      }),
+      // Counts from hourly aggregates like the bars, so the cards add up to them (daily rows would read a whole
+      // first partial day raw, which retention may already have purged).
+      monitorAggregationService.getWindowMetrics(id, "hourly", windowStart, now, location),
+      // p95: exact from raw rows on 24h; on 7d and 30d from the daily response-time histograms (within ~2.5%).
+      range === "24h"
+        ? monitorAggregationService.getRawP95(id, windowStart, location)
+        : monitorAggregationService.getWindowMetrics(id, "daily", windowStart, now, location).then((w) => w.p95ResponseMs),
+    ]);
+
+    const purgedBefore = monitor.rawPurgedBefore?.getTime();
+    return NextResponse.json({
+      success: true,
+      data: {
+        range,
+        bucketMs: history.bucketMs,
+        from: history.from,
+        to: now.getTime(),
+        buckets: history.buckets,
+        summary: {
+          totalChecks: window.totalChecks,
+          upChecks: window.successfulChecks,
+          uptimePercentage: window.uptimePercentage,
+          avgResponseTimeMs: window.avgResponseMs,
+          p95ResponseTimeMs: p95,
+        },
+        retainedFrom: range === "24h" && purgedBefore && purgedBefore > history.from ? purgedBefore : null,
+      },
+    });
+  } catch (error) {
+    if (isAuthError(error)) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "Authentication required" },
+        { status: authErrorStatus(error) }
+      );
+    }
+    logger.error({ err: error, monitorId: id }, "Error fetching monitor history");
+    return NextResponse.json({ error: "Failed to fetch monitor history" }, { status: 500 });
+  }
+}
