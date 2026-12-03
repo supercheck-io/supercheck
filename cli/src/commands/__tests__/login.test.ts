@@ -1,7 +1,8 @@
 import { jest, describe, it, expect, beforeEach } from '@jest/globals'
 
 const get = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
-const getClient = jest.fn<(...args: unknown[]) => { get: typeof get }>(() => ({ get }))
+const remove = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
+const getClient = jest.fn<(...args: unknown[]) => { get: typeof get; delete: typeof remove }>(() => ({ get, delete: remove }))
 const setToken = jest.fn()
 const setBaseUrl = jest.fn()
 const output = jest.fn()
@@ -24,11 +25,13 @@ jest.unstable_mockModule('../../utils/resources.js', () => ({ safeTokenPreview: 
 jest.unstable_mockModule('../../output/formatter.js', () => ({ getOutputFormat: () => 'json' }))
 const { loginCommand, logoutCommand, whoamiCommand } = await import('../login.js')
 const { ApiRequestError } = await import('../../utils/errors.js')
+const { classifyError } = await import('../../utils/error-codes.js')
 
 describe('CLI authentication', () => {
   beforeEach(() => {
     jest.resetAllMocks()
-    getClient.mockReturnValue({ get })
+    getClient.mockReturnValue({ get, delete: remove })
+    remove.mockResolvedValue({ data: {} })
     storedUrl = 'https://supercheck.example.com'
     storedToken = null
     defaultLoggedIn = true
@@ -77,6 +80,11 @@ describe('CLI authentication', () => {
     get.mockRejectedValue(new ApiRequestError('Unauthorized', 401))
     await expect(whoamiCommand.parseAsync(['node', 'whoami'])).rejects.toThrow('supercheck login --reauth')
   })
+  it('whoami classifies a revoked key, rejected with 401, as TOKEN_INVALID', async () => {
+    get.mockRejectedValue(new ApiRequestError('Unauthorized', 401))
+    const error = await whoamiCommand.parseAsync(['node', 'whoami']).catch((e: unknown) => e)
+    expect(classifyError(error, true)).toMatchObject({ code: 'TOKEN_INVALID' })
+  })
   it('identifies a malformed supplied token instead of reporting missing authentication', async () => {
     defaultLoggedIn = false
     process.env.SUPERCHECK_TOKEN = 'not-a-cli-token'
@@ -109,17 +117,36 @@ describe('CLI authentication', () => {
 
 
   describe('logout', () => {
-    it('reports that the server key stays valid when a stored login was removed', async () => {
+    it('revokes the stored key before removing local credentials', async () => {
       storedToken = 'sck_live_stored'
       await logoutCommand.parseAsync(['node', 'logout'])
+      expect(remove).toHaveBeenCalledWith('/api/cli-tokens/current')
       expect(clearAuth).toHaveBeenCalled()
-      expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({ authenticated: false, removedStoredCredentials: true, keyRevoked: false })
-      expect(info.mock.calls.flat().join(' ')).toMatch(/revoke it under/)
+      expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({ authenticated: false, removedStoredCredentials: true, keyRevoked: true })
+      expect(warn.mock.calls.flat().join(' ')).not.toMatch(/may still be valid/)
+    })
+    it('still logs out, with a warning, when revocation fails', async () => {
+      storedToken = 'sck_live_stored'
+      remove.mockRejectedValue(new Error('offline'))
+      await logoutCommand.parseAsync(['node', 'logout'])
+      expect(clearAuth).toHaveBeenCalled()
+      expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({ removedStoredCredentials: true, keyRevoked: false })
+      expect(warn.mock.calls.flat().join(' ')).toMatch(/may still be valid.*Organization → CLI Tokens/)
+    })
+    it('--keep-key removes local credentials without asking the server', async () => {
+      storedToken = 'sck_live_stored'
+      await logoutCommand.parseAsync(['node', 'logout', '--keep-key'])
+      expect(remove).not.toHaveBeenCalled()
+      expect(clearAuth).toHaveBeenCalled()
+      expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({ removedStoredCredentials: true, keyRevoked: false })
+      expect(info.mock.calls.flat().join(' ')).toMatch(/removed from this machine only.*Organization → CLI Tokens/)
+      expect(warn.mock.calls.flat().join(' ')).not.toMatch(/may still be valid/)
     })
     it('does not claim to have removed anything when nothing was stored', async () => {
       await logoutCommand.parseAsync(['node', 'logout'])
+      expect(remove).not.toHaveBeenCalled()
       expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({ removedStoredCredentials: false })
-      expect(info.mock.calls.flat().join(' ')).not.toMatch(/revoke it under/)
+      expect(warn.mock.calls.flat().join(' ')).not.toMatch(/may still be valid/)
     })
     it('does not claim to be authenticated because of an unusable SUPERCHECK_TOKEN value', async () => {
       process.env.SUPERCHECK_TOKEN = 'sck_trigger_not_a_cli_token'

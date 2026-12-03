@@ -13,6 +13,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Changed
 
+- `logout` now asks the server to revoke the stored key before removing it locally. `--keep-key` keeps the old local-only behaviour. Logout still succeeds offline or when revocation fails, and warns that the key may still be valid, naming where to revoke it.
 - **`test create --json` prints the test itself, and `test update --json` returns its script as plain text.** It is the created object with `script` as plain text, like other create commands, instead of a `success`/`test` envelope; scripts that read `.test.id` should read `.id`. Table output is unchanged.
 - **Breaking for scripts:** `monitor create --type heartbeat` and `deploy` no longer put a new heartbeat's ping URL in `--json` or `--quiet` output, which often lands in CI logs, so `heartbeat.pingUrl` and `results[].pingUrl` are gone (a deploy result has `pingUrlHidden: true` instead). They say on stderr how to show it: `supercheck monitor heartbeat-url <id>`. Table output still prints it once.
 - **`run cancel` exits 4 when the run may still be executing.** If the server could not send the stop signal (it answers `signalSent: false`), the command prints the response and exits with code 4 so scripts retry.

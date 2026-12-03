@@ -78,15 +78,30 @@ export const loginCommand = new Command('login')
 
 export const logoutCommand = new Command('logout')
   .description('Remove stored authentication credentials')
-  .action(() => {
-    const hadStored = getStoredToken() !== null
+  .option('--keep-key', 'Remove stored credentials without revoking the key on the server')
+  .action(async (options: { keepKey?: boolean }) => {
+    const storedToken = getStoredToken()
+    const hadStored = storedToken !== null
+    let keyRevoked = false
+    // Best effort: logout must still clear local credentials offline or when revocation fails.
+    if (storedToken && !options.keepKey) {
+      try {
+        await getApiClient({ token: storedToken, baseUrl: getStoredBaseUrl() ?? getResolvedConfigBaseUrl() ?? undefined })
+          .delete('/api/cli-tokens/current')
+        keyRevoked = true
+      } catch {
+        // Reported below; the key may still be valid.
+      }
+    }
     clearAuth()
     // Only a *usable* environment credential counts (a malformed or trigger-key value is rejected by getToken).
     const envToken = getToken() !== null
-    if (getOutputFormat() === 'json') logger.output(JSON.stringify({ authenticated: envToken, removedStoredCredentials: hadStored, ...(hadStored ? { keyRevoked: false } : {}), ...(envToken ? { note: 'SUPERCHECK_TOKEN is still set in the environment' } : {}) }))
+    if (getOutputFormat() === 'json') logger.output(JSON.stringify({ authenticated: envToken, removedStoredCredentials: hadStored, ...(hadStored ? { keyRevoked } : {}), ...(envToken ? { note: 'SUPERCHECK_TOKEN is still set in the environment' } : {}) }))
     logger.success(hadStored ? 'Logged out successfully. Stored credentials removed.' : 'No stored credentials were found.')
-    // The key itself stays valid until it expires or is revoked: be explicit so nobody assumes otherwise.
-    if (hadStored) logger.info('The key was removed from this machine only. To invalidate it, revoke it under Organization → CLI Tokens.')
+    if (hadStored && !keyRevoked) {
+      if (options.keepKey) logger.info('The key was removed from this machine only. To invalidate it, revoke it under Organization → CLI Tokens.')
+      else logger.warn('The key may still be valid. To invalidate it, revoke it under Organization → CLI Tokens.')
+    }
     if (envToken) logger.warn('SUPERCHECK_TOKEN is still set in your environment and will keep being used. Unset it to finish signing out.')
   })
 
