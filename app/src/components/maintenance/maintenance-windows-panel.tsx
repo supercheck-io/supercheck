@@ -136,6 +136,18 @@ const columns: ColumnDef<MaintenanceWindowItem>[] = [
   },
 ];
 
+// Deleting a window that is over closes a post it left open (SC-461): say so, and whether subscribers hear about it.
+function deleteNotice(window: MaintenanceWindowItem) {
+  if (window.statusPageIncidentIds.length === 0) return "The window and its history are removed.";
+  // The server refuses to delete a window that is not over while its post is open.
+  if (window.state === "scheduled") return "The window and its history are removed. If its status page post is still open, cancel the window first.";
+  // The post itself is public history: it stays on the status page, resolved.
+  return window.state === "cancelled"
+    ? "The window and its history are removed. Its status page post stays on the page, and is resolved if still open."
+    // The list does not carry the post's notice choice: the server sends the notice only when the post notifies.
+    : "The window and its history are removed. Its status page post stays on the page, and is resolved if still open. If the post notifies subscribers, they are told the maintenance is complete.";
+}
+
 /** The Maintenance tab: every window in one table, with the actions the role allows. `tabs` is the page's tab switcher. */
 export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
   const router = useRouter();
@@ -288,7 +300,7 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
             <AlertDialogTitle>{confirm?.action === "delete" ? "Delete" : "Cancel"} “{confirm?.window.title}”?</AlertDialogTitle>
             <AlertDialogDescription>
               {confirm?.action === "delete"
-                ? "The window and its history are removed."
+                ? deleteNotice(confirm.window)
                 : "Alerts are no longer muted for it. A status page post is resolved as cancelled."}
             </AlertDialogDescription>
           </AlertDialogHeader>
