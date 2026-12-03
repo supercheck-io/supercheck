@@ -36,7 +36,7 @@ import { DeleteJobButton, EditJobButton } from "./data-table-row-actions";
 import { toLocalJob } from "./to-local-job";
 
 export type { JobChartRun, JobRunSummary };
-// Below lg the table sits under the summary, past the fold, so it pages by a fixed size instead of fitting the window.
+// Below lg the page scrolls, so Run history pages by a fixed size instead of fitting the window.
 export const RUN_HISTORY_PAGE_SIZE = 20;
 
 const STATUS_LABEL: Record<string, string> = {
@@ -71,7 +71,7 @@ function RunsChart({ runs }: { runs: JobChartRun[] }) {
   const router = useRouter();
   return (
     <Card className="min-w-0 shadow-none">
-      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 space-y-0 pb-2">
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 space-y-0 p-4 pb-2">
         <div className="space-y-1">
           <CardTitle className="text-base font-semibold">Recent results</CardTitle>
           <CardDescription>
@@ -91,13 +91,13 @@ function RunsChart({ runs }: { runs: JobChartRun[] }) {
           </div>
         ) : null}
       </CardHeader>
-      <CardContent>
+      <CardContent className="px-4 pb-3">
         {runs.length === 0 ? (
-          <div className="flex h-24 items-center justify-center text-sm text-muted-foreground">
+          <div className="flex h-16 items-center lg:h-12 justify-center text-sm text-muted-foreground">
             No finished runs in the last 30 days.
           </div>
         ) : (
-          <ChartContainer config={chartConfig} className="h-24 w-full" data-testid="job-results-chart">
+          <ChartContainer config={chartConfig} className="h-16 w-full lg:h-12" data-testid="job-results-chart">
             <BarChart data={runs.map((run) => ({ ...run, value: 1 }))} barCategoryGap={1}>
               <XAxis dataKey="id" hide />
               <YAxis hide domain={[0, 1]} />
@@ -120,8 +120,6 @@ function RunsChart({ runs }: { runs: JobChartRun[] }) {
               <Bar
                 dataKey="value"
                 radius={[2, 2, 0, 0]}
-                // A few runs would otherwise stretch into wide slabs.
-                maxBarSize={12}
                 className="cursor-pointer"
                 onClick={(data: { payload?: JobChartRun }) => {
                   if (data.payload?.id) router.push(`/runs/${data.payload.id}`);
@@ -142,13 +140,14 @@ function RunsChart({ runs }: { runs: JobChartRun[] }) {
 function TestsCard({ tests }: { tests: Array<{ id: string; name: string; type: string }> }) {
   return (
     <Card className="min-w-0 shadow-none">
-      <CardHeader className="space-y-1 pb-2">
+      <CardHeader className="space-y-1 p-4 pb-2">
         <CardTitle className="text-base font-semibold">Tests in this job</CardTitle>
         <CardDescription>Run in this order.</CardDescription>
       </CardHeader>
-      <CardContent>
+      {/* Desktop keeps the card as tall as the chart beside it; a long list scrolls inside. */}
+      <CardContent className="px-4 pb-3 lg:max-h-20 lg:overflow-y-auto">
         {tests.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">No tests in this job.</p>
+          <p className="py-4 text-center text-sm text-muted-foreground">No tests in this job.</p>
         ) : (
           <ol className="-mx-2 divide-y">
             {tests.map((test) => {
@@ -195,7 +194,7 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
     seenKey.current = latestKey;
   }, [latestKey, router]);
 
-  const besideRail = useMediaQuery("(min-width: 1024px)");
+  const fitsWindow = useMediaQuery("(min-width: 1024px)");
   const isK6 = job.jobType === "k6";
   const TypeLogo = isK6 ? K6Logo : PlaywrightLogo;
   const tests = job.tests ?? [];
@@ -203,8 +202,8 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
   const lastRun = summary.lastRun;
 
   return (
-    // Desktop fits the window: the summary rail scrolls on its own and Run history pages to the rows that fit.
-    <div data-fit-fill className="flex min-h-0 flex-1 flex-col gap-4">
+    // Desktop fits the window: the summary stays compact and Run history pages to the rows that fit below it.
+    <div data-fit-fill className="flex min-h-0 flex-1 flex-col gap-4 lg:gap-3">
       <PageHeader
         title={job.name}
         icon={NAV.jobs.icon}
@@ -281,80 +280,80 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
         }
       />
 
-      <div
-        data-fit-fill
-        className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[18rem_minmax(0,1fr)] 2xl:grid-cols-[22rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
-      >
-        <div className="flex min-w-0 flex-col gap-4 lg:min-h-0 lg:overflow-y-auto">
-          <div className="grid grid-cols-2 gap-4">
-            <MetricCard
-              testId="metric-pass-rate"
-              title="Pass rate"
-              value={rate}
-              emptyMessage="No finished runs"
-              caption={`${summary.passed30d} of ${summary.finished30d} passed`}
-              info={{
-                title: "How pass rate is calculated",
-                description: "The share of this job's finished runs in the last 30 days that passed.",
-                bullets: [
-                  "Finished runs are passed, failed and error runs",
-                  "Cancelled, blocked, queued and running runs are left out",
-                  "Counts every trigger: manual, schedule and API",
-                ],
-                ariaLabel: "Learn how pass rate is calculated",
-              }}
-            />
-            <MetricCard
-              testId="metric-avg-duration"
-              title="Average duration"
-              value={formatRunDuration(summary.avgDurationMs)}
-              emptyMessage="No finished runs"
-              caption="Last 30 days"
-            />
-            <MetricCard
-              testId="metric-last-result"
-              title="Last result"
-              href={lastRun ? `/runs/${lastRun.id}` : undefined}
-              value={lastRun ? STATUS_LABEL[lastRun.status] ?? lastRun.status : undefined}
-              emptyMessage="Not run yet"
-              caption={
-                lastRun && mounted ? (
-                  <time dateTime={lastRun.at} title={formatTimestamp(lastRun.at)}>
-                    {formatDistanceToNow(new Date(lastRun.at), { addSuffix: true })}
-                  </time>
-                ) : undefined
-              }
-            />
-            <MetricCard
-              testId="metric-runs-30d"
-              title="Runs, last 30 days"
-              value={summary.runs30d.toLocaleString("en-US")}
-              caption="All triggers"
-            />
-          </div>
-
-          <RunsChart runs={summary.chart} />
-          <TestsCard tests={tests.map((t) => ({ id: t.id, name: t.name, type: t.type }))} />
-        </div>
-
-        <section className="min-w-0 space-y-3 self-start" aria-labelledby="run-history-heading">
-          <h2 id="run-history-heading" className="text-base font-semibold">Run history</h2>
-          <Runs
-            // The fitted or fixed size is read on mount, so remount when the layout switches.
-            key={besideRail ? "fit" : "fixed"}
-            jobId={job.id}
-            pageSize={besideRail ? undefined : RUN_HISTORY_PAGE_SIZE}
-            emptyState={
-              <DashboardEmptyState
-                className="min-h-[240px]"
-                title="No runs yet"
-                description="Runs of this job show here, from Run, its schedule or the API."
-                icon={<NAV.runs.icon className="h-10 w-10" />}
-              />
-            }
-          />
-        </section>
+      {/* Tighter cards on desktop so Run history keeps room in the window. */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-3 lg:[&>div>div]:space-y-1 lg:[&>div>div]:p-3">
+        <MetricCard
+          testId="metric-pass-rate"
+          title="Pass rate"
+          value={rate}
+          emptyMessage="No finished runs"
+          caption={`${summary.passed30d} of ${summary.finished30d} passed`}
+          info={{
+            title: "How pass rate is calculated",
+            description: "The share of this job's finished runs in the last 30 days that passed.",
+            bullets: [
+              "Finished runs are passed, failed and error runs",
+              "Cancelled, blocked, queued and running runs are left out",
+              "Counts every trigger: manual, schedule and API",
+            ],
+            ariaLabel: "Learn how pass rate is calculated",
+          }}
+        />
+        <MetricCard
+          testId="metric-avg-duration"
+          title="Average duration"
+          value={formatRunDuration(summary.avgDurationMs)}
+          emptyMessage="No finished runs"
+          caption="Last 30 days"
+        />
+        <MetricCard
+          testId="metric-last-result"
+          title="Last result"
+          href={lastRun ? `/runs/${lastRun.id}` : undefined}
+          value={lastRun ? STATUS_LABEL[lastRun.status] ?? lastRun.status : undefined}
+          emptyMessage="Not run yet"
+          caption={
+            lastRun && mounted ? (
+              <time dateTime={lastRun.at} title={formatTimestamp(lastRun.at)}>
+                {formatDistanceToNow(new Date(lastRun.at), { addSuffix: true })}
+              </time>
+            ) : undefined
+          }
+        />
+        <MetricCard
+          testId="metric-runs-30d"
+          title="Runs, last 30 days"
+          value={summary.runs30d.toLocaleString("en-US")}
+          caption="All triggers"
+        />
       </div>
+
+      <div className="grid gap-4 lg:grid-cols-3 lg:gap-3">
+        <div className="min-w-0 lg:col-span-2">
+          <RunsChart runs={summary.chart} />
+        </div>
+        <TestsCard tests={tests.map((t) => ({ id: t.id, name: t.name, type: t.type }))} />
+      </div>
+
+      {/* A flex column, so the Runs list's h-full ends at the section's bottom instead of overhanging it by the
+          heading's height, which the fit counted as content and so showed one row fewer. */}
+      <section className="flex flex-col gap-2" aria-labelledby="run-history-heading">
+        <h2 id="run-history-heading" className="text-base font-semibold">Run history</h2>
+        <Runs
+          // The fitted or fixed size is read on mount, so remount when the layout switches.
+          key={fitsWindow ? "fit" : "fixed"}
+          jobId={job.id}
+          pageSize={fitsWindow ? undefined : RUN_HISTORY_PAGE_SIZE}
+          emptyState={
+            <DashboardEmptyState
+              className="min-h-[240px]"
+              title="No runs yet"
+              description="Runs of this job show here, from Run, its schedule or the API."
+              icon={<NAV.runs.icon className="h-10 w-10" />}
+            />
+          }
+        />
+      </section>
     </div>
   );
 }

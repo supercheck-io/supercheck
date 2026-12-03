@@ -102,7 +102,7 @@ export default async function JobDetailPage({ params }: JobPageProps) {
     <div data-fit-viewport data-fit-fill className="flex min-h-0 flex-1 flex-col lg:min-h-[560px]">
       <PageBreadcrumbs items={breadcrumbs} />
       <Card data-fit-fill className="m-4 flex min-h-0 flex-1 flex-col shadow-sm">
-        <CardContent data-fit-fill className="flex min-h-0 flex-1 flex-col p-4 sm:p-6">
+        <CardContent data-fit-fill className="flex min-h-0 flex-1 flex-col p-4 sm:p-6 lg:p-4">
           <JobDetail initialJob={detail.job} summary={detail.summary} />
         </CardContent>
       </Card>
