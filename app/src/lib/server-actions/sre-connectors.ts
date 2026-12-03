@@ -1861,7 +1861,7 @@ export async function searchSreConnectorEvidence(
       }),
       inputSummary: redactConnectorText(inputSummary),
       outputHash: sanitized.resultHash,
-      outputSummary: `Returned ${sanitized.items.length} evidence item(s)${sanitized.truncated ? " (truncated)" : ""}`,
+      outputSummary: `Returned ${sanitized.items.length} evidence item(s)${sanitized.rawCount > sanitized.items.length ? ` from ${sanitized.rawCount} raw row(s)` : ""}${sanitized.truncated ? " (truncated)" : ""}`,
       status: "success",
       durationMs,
       costEstimateCents: 0,

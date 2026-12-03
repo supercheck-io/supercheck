@@ -1113,8 +1113,16 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
               );
             } catch (extractError) {
               artifactExtractionDurationMs = Date.now() - extractionStartedAt;
+              // tar stderr and artifact paths come from the customer pod.
               this.logger.error(
-                `Failed to extract pod artifacts after ${artifactExtractionDurationMs}ms: ${
+                `Failed to extract pod artifacts after ${artifactExtractionDurationMs}ms (${
+                  extractError instanceof Error
+                    ? extractError.name
+                    : typeof extractError
+                })`,
+              );
+              this.logger.error(
+                `[run-output] Failed to extract pod artifacts: ${
                   extractError instanceof Error
                     ? extractError.message
                     : String(extractError)

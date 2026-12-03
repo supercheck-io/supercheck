@@ -74,6 +74,33 @@ describe("observability provider connectors", () => {
     expect(JSON.stringify(sanitized.items)).not.toContain("supersecretvalue");
   });
 
+  it("over-fetches Splunk log lines and leaves grouping and the row cap to the sanitizer", async () => {
+    const requests: string[] = [];
+    const lines = Array.from({ length: 40 }, (_, i) =>
+      JSON.stringify({ preview: false, result: { _raw: `ERROR timeout request=${1000000000 + i}`, _time: `2026-10-27T11:${String(50 - i).padStart(2, "0")}:00Z`, index: "main" } }),
+    );
+    lines.push(JSON.stringify({ preview: false, result: { _raw: "ERROR db pool exhausted", _time: "2026-10-27T11:05:00Z", index: "main" } }));
+    const http: ProviderHttp = async (request) => {
+      requests.push(request.body ?? "");
+      return { status: 200, truncated: false, text: lines.join("\n") };
+    };
+    const connector = new ObservabilityProviderConnector({ ...definition, type: "splunk", endpointUrl: "https://splunk.example.com", credential: { secret: "tok" } }, http);
+    const items = await connector.search(searchParams());
+    expect(new URLSearchParams(requests[0]).get("search")).toBe("search service:checkout | head 101");
+    expect(items).toHaveLength(41);
+    const sanitized = sanitizeConnectorEvidence(items, { maxRows: 10 });
+    expect(sanitized.items).toHaveLength(2);
+    expect(sanitized.items.map((item) => item.rawContent)).toEqual(["ERROR timeout request=1000000000", "ERROR db pool exhausted"]);
+    expect(sanitized.items[0].summary).toMatch(/^×40 · first 11:11:00 · last 11:50:00 UTC/);
+  });
+
+  it("does not retry a provider that returns no log rows", async () => {
+    const http = jest.fn(async () => ({ status: 200, truncated: true, text: "{" }));
+    const connector = new ObservabilityProviderConnector({ ...definition, type: "jaeger", endpointUrl: "https://jaeger.example.com" }, http);
+    await expect(connector.search(searchParams())).rejects.toThrow(/size budget/);
+    expect(http).toHaveBeenCalledTimes(1);
+  });
+
   it("maps validate() results to connector statuses without leaking the secret", async () => {
     const reject: ProviderHttp = async () => ({ status: 401, text: "", truncated: false });
     const invalid = await new ObservabilityProviderConnector({ ...definition, type: "jaeger", endpointUrl: "https://j.example.com", credential: { secret: "s" } }, reject).validate();

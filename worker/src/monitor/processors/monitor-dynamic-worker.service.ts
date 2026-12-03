@@ -32,6 +32,7 @@ import {
 } from '../../common/shutdown-intake';
 import { deferForCapacity } from '../../common/capacity-deferral';
 import { getErrorMessage } from '../../common/validation';
+import { TIMEOUTS } from '../../common/constants/timeouts.constants';
 import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import * as schema from '../../db/schema';
 import { getDatabasePoolMax } from '../../db/db-pool';
@@ -206,7 +207,7 @@ export class MonitorDynamicWorkerService
         // A synthetic check may run 5 minutes plus pod startup and artifact
         // extraction; keep the lock comfortably above that so a slow check is
         // not reported as stalled and rerun.
-        lockDuration: 15 * 60 * 1000,
+        lockDuration: TIMEOUTS.MONITOR_LOCK_DURATION_MS,
         stalledInterval: 30000,
         maxStalledCount: 2,
         metrics: { maxDataPoints: 60 },
@@ -214,8 +215,12 @@ export class MonitorDynamicWorkerService
     );
 
     worker.on('failed', (job: Job | undefined, error: Error) => {
+      // A crashed run rethrows its message, which can quote customer run output.
       this.logger.error(
-        `[${queueName}] monitor job ${job?.id || 'unknown'} failed: ${error.message}`,
+        `[${queueName}] monitor job ${job?.id || 'unknown'} failed (${error.name})`,
+      );
+      this.logger.error(
+        `[run-output] [${queueName}] monitor job ${job?.id || 'unknown'} failed: ${error.message}`,
         error.stack,
       );
       captureJobFailure(job, error);

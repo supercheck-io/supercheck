@@ -437,8 +437,12 @@ export class PlaywrightExecutionProcessor
         throw error;
       }
 
+      // A crashed test rethrows its message, which can quote customer run output.
       this.logger.error(
-        `[${testId}] Test execution job ID: ${job.id} failed. Error: ${errorMessage}`,
+        `[${testId}] Test execution job ID: ${job.id} failed (${(error as Error).name})`,
+      );
+      this.logger.error(
+        `[run-output] [${testId}] Test execution job ID: ${job.id} failed. Error: ${errorMessage}`,
         (error as Error).stack,
       );
       await job
@@ -951,8 +955,10 @@ export class PlaywrightExecutionProcessor
   @OnWorkerEvent('failed')
   onFailed(job: Job | undefined, error: Error) {
     const jobId = job?.id || 'unknown';
+    // A crashed test rethrows its message, which can quote customer run output.
+    this.logger.error(`[Event:failed] Job ${jobId} failed (${error.name})`);
     this.logger.error(
-      `[Event:failed] Job ${jobId} failed with error: ${error.message}`,
+      `[run-output] [Event:failed] Job ${jobId} failed with error: ${error.message}`,
       error.stack,
     );
     captureJobFailure(job, error);
