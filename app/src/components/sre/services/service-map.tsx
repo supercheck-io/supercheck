@@ -51,29 +51,6 @@ export function ServiceMap({ canUpdate }: { canUpdate: boolean }) {
     );
   }
 
-  if (graph.edges.length === 0) {
-    const first = graph.nodes[0];
-    return (
-      <DashboardEmptyState
-        className={EMPTY}
-        title="No dependencies yet"
-        description={
-          canUpdate
-            ? "Open a service, go to its Dependencies tab and add the services it depends on. Approved AI suggestions show up here too."
-            : "No dependencies have been added between these services. Ask a project editor or administrator to add them on each service's Dependencies tab."
-        }
-        icon={<Network className="h-10 w-10" />}
-        action={
-          <Button asChild>
-            <Link href={`/services/${first.id}?tab=dependencies`}>
-              {canUpdate ? `Add dependencies to ${first.name}` : `View ${first.name} dependencies`}
-            </Link>
-          </Button>
-        }
-      />
-    );
-  }
-
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
       {query.isRefetchError && (
@@ -86,6 +63,7 @@ export function ServiceMap({ canUpdate }: { canUpdate: boolean }) {
           </AlertDescription>
         </Alert>
       )}
+      {graph.edges.length === 0 && <NoDependenciesHint first={graph.nodes[0]} canUpdate={canUpdate} />}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">
         <p>
           {graph.nodes.length} {graph.nodes.length === 1 ? "service" : "services"}, {graph.edges.length}{" "}
@@ -125,5 +103,27 @@ function MapUnavailable({ message, onRetry, retrying }: { message: string; onRet
         </Button>
       }
     />
+  );
+}
+
+/** Services but no dependencies: the nodes still show, with a pointer to where dependencies are added. */
+function NoDependenciesHint({ first, canUpdate }: { first: { id: string; name: string }; canUpdate: boolean }) {
+  return (
+    <Alert data-testid="service-map-no-dependencies">
+      <Network aria-hidden="true" />
+      <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span>
+          <span className="font-medium text-foreground">No dependencies yet.</span>{" "}
+          {canUpdate
+            ? "Open a service's Dependencies tab to add the services it depends on. Approved AI suggestions show up here too."
+            : "Ask a project editor or administrator to add them on each service's Dependencies tab."}
+        </span>
+        <Button asChild variant="outline" size="sm">
+          <Link href={`/services/${first.id}?tab=dependencies`}>
+            {canUpdate ? `Add dependencies to ${first.name}` : `View ${first.name} dependencies`}
+          </Link>
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }
