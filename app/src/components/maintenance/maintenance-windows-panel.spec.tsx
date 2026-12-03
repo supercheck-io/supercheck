@@ -134,6 +134,13 @@ describe("monitor and service actions", () => {
     expect(screen.getByRole("dialog")).toHaveAttribute("data-defaults", JSON.stringify({ monitorId: "m-1" }));
   });
 
+  it("renders the panel's server markup without cached windows, so hydration matches (SC-458)", () => {
+    mockWindows = { data: [] };
+    expect(renderToString(<MaintenanceWindowsPanel />)).not.toContain("No maintenance scheduled");
+    mockWindows = { data: [win({})] };
+    expect(renderToString(<MaintenanceWindowsPanel />)).not.toContain("maintenance-row");
+  });
+
   it("does not render cached windows in the server markup, so hydration matches (#418)", () => {
     mockWindows = { data: [win({})] };
     expect(renderToString(<MonitorMaintenanceBar monitorId="m-1" />)).not.toContain("maintenance-banner");
