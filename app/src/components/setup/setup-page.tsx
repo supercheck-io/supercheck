@@ -31,15 +31,17 @@ export function SetupSkeleton() {
   );
 }
 
-function ErrorState({ message, onRetry, title = "Could not load project setup", backHref }: { message: string; onRetry: () => void; title?: string; backHref?: string }) {
+function ErrorState({ message, onRetry, title = "Could not load project setup", backHref }: { message: string; onRetry?: () => void; title?: string; backHref?: string }) {
   return (
     <Alert variant="error" data-testid="setup-error">
       <p className="text-sm font-semibold">{title}</p>
       <p className="text-sm">{message}</p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-          Retry
-        </Button>
+        {onRetry ? (
+          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+            Retry
+          </Button>
+        ) : null}
         {backHref ? (
           <Link href={backHref} className="text-sm font-medium underline underline-offset-4">
             Back to dashboard
@@ -149,6 +151,11 @@ export function SetupPage() {
     return <SetupSkeleton />;
   }
   if (setup.isError || prefs.isError || !setup.data || !prefs.data) {
+    const status = (setup.error as { status?: number } | null)?.status;
+    // No access is not a connection problem: say so, and do not suggest a retry that cannot help.
+    if (status === 403 || status === 404) {
+      return <ErrorState title="You can't open setup for this project" message="Ask a project admin for access, or pick another project." backHref="/" />;
+    }
     return <ErrorState message="Check your connection and try again." onRetry={() => { void setup.refetch(); void prefs.refetch(); }} />;
   }
 
@@ -159,7 +166,8 @@ export function SetupPage() {
   }
 
   const finished = state.status === "completed" || state.status === "dismissed";
-  const autoOpen = permissions.canEdit && !finished && (isCreator || state.status === "in_progress");
+  // Not started on a project that already has data: offer Start setup instead of opening (and starting) it, the same rule as the sidebar and card.
+  const autoOpen = permissions.canEdit && !finished && (state.status === "in_progress" || (isCreator && setup.data.projectEmpty));
   // Latch the auto-open: finishing flips `finished`, which must not unmount the wizard and its one-time ping URLs.
   if (wizardOpen === null && autoOpen) setWizardOpen(true);
   const open = wizardOpen ?? autoOpen;

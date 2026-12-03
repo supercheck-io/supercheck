@@ -198,7 +198,12 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
 
   return (
     <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1" data-fit-viewport data-testid="setup-wizard">
-      {lock.holder?.sameUser ? (
+      {lock.denied ? (
+        <Alert variant="warning" data-testid="setup-denied">
+          <p className="text-sm font-semibold">You can no longer edit setup</p>
+          <p className="text-sm">You were signed out or your access to this project changed. Reload the page to continue; nothing more is saved here until then.</p>
+        </Alert>
+      ) : lock.holder?.sameUser ? (
         <Alert variant="warning" data-testid="setup-other-tab">
           <p className="text-sm font-semibold">Setup is open in another tab</p>
           <p className="text-sm">Only one tab can run setup at a time, so nothing is created twice. You can look around here, but nothing can be changed.</p>

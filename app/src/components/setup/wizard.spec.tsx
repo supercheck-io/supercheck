@@ -32,6 +32,7 @@ const fetchMock = jest.fn(async (url: string, init?: { method?: string; body?: s
   if (url.endsWith("/setup/lock")) {
     if (call.method === "DELETE") return reply(204, {});
     if (lockGate) await lockGate;
+    if (lockStatus === 403) return reply(403, { error: "Insufficient permissions" });
     return lockStatus === 423 && !call.body?.takeover && !call.body?.force
       ? reply(423, { error: "locked", lock: lockSameUser ? { userId: "u1", userName: "Me", lockedAt: new Date().toISOString(), mine: false, sameUser: true } : { userId: "u2", userName: "Priya Shah", lockedAt: new Date(Date.now() - 6 * 60_000).toISOString(), mine: false } })
       : reply(200, { lock: { userId: "u1", userName: "Me", lockedAt: new Date().toISOString(), mine: true } });
@@ -339,6 +340,13 @@ describe("lock", () => {
     expect(screen.getByTestId("setup-step-app")).toBeDisabled();
     expect(screen.getByTestId("setup-step-review")).not.toBeDisabled();
     expect(screen.getByRole("button", { name: "Exit setup" })).toBeEnabled();
+  });
+
+  it("turns read-only and says why when the lock heartbeat is forbidden", async () => {
+    lockStatus = 403;
+    renderWizard(makeResponse({}, { status: "in_progress", currentStep: "review", draft: { statusPage: { name: "Acme status" } } }));
+    expect(await screen.findByTestId("setup-denied")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Create/ })).toBeDisabled();
   });
 
   it("keeps the takeover wait across a reload of the same tab", async () => {

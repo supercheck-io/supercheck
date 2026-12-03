@@ -222,6 +222,7 @@ export function useSetupSession(projectId: string, initial: SetupStateDto, lockT
 /** Take the lock on mount (silently only from an idle tab of the same user), heartbeat every 60 s, release on unmount. Another holder makes it read-only. */
 export function useSetupLock(projectId: string, enabled: boolean, initialHolder: SetupLockInfo | null, lockToken: string) {
   const [holder, setHolder] = useState<SetupLockInfo | null>(initialHolder && !initialHolder.mine ? initialHolder : null);
+  const [denied, setDenied] = useState(false);
   const held = useRef(false);
   // Claims in flight, from the heartbeat and from Use here / Take over: pagehide must release any of them.
   const pendingClaims = useRef(0);
@@ -308,6 +309,11 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
         } else if (res.ok) {
           held.current = true;
           setHolder(null);
+          setDenied(false);
+        } else if (res.status === 401 || res.status === 403) {
+          // Signed out or no longer allowed to edit: stop writing, like a lost lock.
+          held.current = false;
+          setDenied(true);
         }
       } catch {
         // A missed heartbeat is retried on the next tick; the lock expires only after 15 minutes.
@@ -360,5 +366,5 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
   }, [claim]);
 
   const reclaimWaitSeconds = Math.max(0, Math.ceil((reclaimUntil - now) / 1000));
-  return { holder, readOnly: holder !== null, takeOver, useHere, heartbeat, reclaimWaitSeconds };
+  return { holder, denied, readOnly: holder !== null || denied, takeOver, useHere, heartbeat, reclaimWaitSeconds };
 }

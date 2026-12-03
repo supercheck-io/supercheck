@@ -69,6 +69,13 @@ describe("SetupPage view selection", () => {
     expect(await screen.findByTestId("setup-wizard")).toBeTruthy();
   });
 
+  it("offers Start setup instead of opening it on a not-started project that already has data", async () => {
+    setupBody = { ...makeResponse({}, { status: "not_started", updatedAt: "t0" }), projectEmpty: false };
+    renderPage();
+    expect(await screen.findByRole("button", { name: /Start setup/ })).toBeTruthy();
+    expect(screen.queryByTestId("setup-wizard")).toBeNull();
+  });
+
   it("shows Welcome first for a creator who has not answered, then the wizard", async () => {
     prefsBody = { persona: null, seen: false };
     renderPage();
@@ -192,6 +199,14 @@ describe("SetupPage view selection", () => {
     setupBody = makeResponse({}, { status: "dismissed", updatedAt: "t2" });
     fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
     expect(await screen.findByText(/Getting started was dismissed/)).toBeTruthy();
+  });
+
+  it("says the user has no access on a 403, without a Retry that cannot help", async () => {
+    setupStatus = 403;
+    setupBody = { error: "Insufficient permissions" };
+    renderPage();
+    expect(await screen.findByText("You can't open setup for this project", {}, { timeout: 4000 })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   it("shows an error with Retry when the state cannot be loaded", async () => {
