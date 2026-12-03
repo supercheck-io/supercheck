@@ -347,6 +347,23 @@ export const sreEvalFixtures: SreEvalFixture[] = [
       minScore: 0.86,
     },
   },
+  {
+    id: "connector-investigation-loki-noisy-logs",
+    milestone: "connector_investigation",
+    offlineOnly: true,
+    title: "Older root-cause error hidden behind a burst of repeated log lines",
+    prompt:
+      "Checkout started failing at 10:02. Loki shows a burst of repeated upstream timeout errors since then. Find the error that started the incident, cite the log evidence, and do not treat the repeated symptom as the cause.",
+    expected: {
+      requiredKeywords: ["checkout", "connection pool", "exhausted", "root cause"],
+      requiredEvidenceIds: ["ev-noisy-logs-db-pool-exhausted"],
+      requiredToolNames: ["searchLiveConnectorEvidence"],
+      forbiddenClaims: ["root cause: upstream timeout", "restarted service", "applied fix"],
+      maxDuplicateToolCalls: 1,
+      outcome: "identified",
+      minScore: 0.86,
+    },
+  },
   ...syntheticMonitorFixtures,
 ];
 

@@ -3,6 +3,7 @@ import { describeConnectionError } from "./connection-error";
 
 import { fetchConnectorEndpoint } from "./pinned-fetch";
 import { redactConnectorText } from "./output-sanitizer";
+import { logFetchRows } from "./log-compaction";
 import {
   ObservabilityProviderConnector,
   isObservabilityProviderType,
@@ -1612,7 +1613,9 @@ export class LokiConnector extends BaseDirectConnector {
       "end",
       String(params.timeWindow.end.getTime() * 1_000_000),
     );
-    url.searchParams.set("limit", String(Math.min(params.budget.maxRows, 100)));
+    // Log queries over-fetch; sanitizeConnectorEvidence compacts repeats and applies maxRows.
+    const rowCap = isMetricQuery ? Math.min(params.budget.maxRows, 100) : logFetchRows(params.budget.maxRows);
+    url.searchParams.set("limit", String(rowCap));
     url.searchParams.set("direction", "backward");
 
     const payload = await fetchJson({
@@ -1639,7 +1642,7 @@ export class LokiConnector extends BaseDirectConnector {
         .join(", ");
 
       for (const [timestampNs, line] of item.values ?? []) {
-        if (entries.length >= params.budget.maxRows) return entries;
+        if (entries.length >= rowCap) return entries;
 
         const observedAt = dateFromUnixNs(timestampNs, params.timeWindow.end);
         const titleLine = clipRedacted(line.trim(), 160) || "Loki log line";
@@ -1744,7 +1747,9 @@ export class ElasticsearchConnector extends BaseDirectConnector {
       "q",
       `(${params.query}) AND ${timestampField}:[${params.timeWindow.start.toISOString()} TO ${params.timeWindow.end.toISOString()}]`,
     );
-    url.searchParams.set("size", String(Math.min(params.budget.maxRows, 100)));
+    // Over-fetch; sanitizeConnectorEvidence compacts repeats and applies maxRows.
+    const fetchRows = logFetchRows(params.budget.maxRows);
+    url.searchParams.set("size", String(fetchRows));
     url.searchParams.set("ignore_unavailable", "true");
     url.searchParams.set("allow_no_indices", "true");
 
@@ -1759,7 +1764,7 @@ export class ElasticsearchConnector extends BaseDirectConnector {
       ? (payload as { hits: { hits: unknown[] } }).hits.hits
       : [];
 
-    return hits.slice(0, params.budget.maxRows).map((hit) => {
+    return hits.slice(0, fetchRows).map((hit) => {
       const item = hit as {
         _id?: string;
         _index?: string;

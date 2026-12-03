@@ -1,0 +1,178 @@
+import type { ConnectorEvidenceItem } from "./connector-base";
+import { compactLogEvidence, logFetchRows, normalizeLogMessage } from "./log-compaction";
+
+const base = Date.parse("2026-12-03T10:00:00Z");
+
+function logLine(
+  id: string,
+  line: string,
+  secondsAfterBase: number,
+  overrides: Partial<ConnectorEvidenceItem> = {},
+): ConnectorEvidenceItem {
+  return {
+    id,
+    source: "loki",
+    sourceUri: `https://loki.example.com/q?ts=${id}`,
+    title: `Loki log: ${line}`,
+    summary: "service=checkout",
+    rawContent: line,
+    evidenceType: "log",
+    metadata: { timestamp: new Date(base + secondsAfterBase * 1000), severity: "error", tags: ["loki", "service:checkout"] },
+    citation: { connectorId: "conn-1", query: '{service="checkout"}', resultHash: `hash-${id}` },
+    ...overrides,
+  };
+}
+
+/** Newest first, like a backward Loki search: 90 repeats of one error, then three older distinct errors. */
+function burstWithDistinctErrors() {
+  const burst = Array.from({ length: 90 }, (_, i) =>
+    logLine(
+      `burst-${i}`,
+      `2026-12-03T10:14:${String(55 - (i % 50)).padStart(2, "0")}Z ERROR upstream timeout request_id=${String(i).padStart(8, "0")}-2b8f-4a4e-9a52-6f3c1b0e9a11 peer=10.0.${i}.7:8080 after ${100 + i}ms`,
+      895 - i * 9,
+    ),
+  );
+  const distinct = [
+    logLine("pool", "ERROR db connection pool exhausted (max=20)", 60),
+    logLine("migration", "ERROR migration 0042 failed: column orders.total missing", 50),
+    logLine("oom", "ERROR worker killed: out of memory", 40),
+  ];
+  return { burst, distinct, items: [...burst, ...distinct] };
+}
+
+describe("compactLogEvidence", () => {
+  it("groups a 90-line burst and keeps three distinct errors: 4 items", () => {
+    const { burst, distinct, items } = burstWithDistinctErrors();
+    const compacted = compactLogEvidence(items);
+
+    expect(compacted).toHaveLength(4);
+    // Distinct errors before the repeated one; singletons are the same objects.
+    expect(compacted.slice(0, 3)).toEqual(distinct);
+    expect(compacted[0]).toBe(distinct[0]);
+
+    const grouped = compacted[3];
+    expect(grouped.id).toBe(burst[0].id);
+    expect(grouped.sourceUri).toBe(burst[0].sourceUri);
+    expect(grouped.citation).toEqual(burst[0].citation);
+    expect(grouped.metadata.timestamp).toEqual(burst[0].metadata.timestamp);
+    expect(grouped.summary).toBe("×90 · first 10:01:34 · last 10:14:55 UTC · service=checkout");
+  });
+
+  it("puts the row cap after grouping so the older error survives", () => {
+    const { items } = burstWithDistinctErrors();
+    expect(items.slice(0, 10).some((item) => item.id === "pool")).toBe(false);
+    expect(compactLogEvidence(items).slice(0, 10).map((item) => item.id)).toContain("pool");
+  });
+
+  it("is deterministic, so the grouped id and hash stay stable", () => {
+    const { items } = burstWithDistinctErrors();
+    const grouped = (list: ConnectorEvidenceItem[]) => compactLogEvidence(list).find((item) => item.summary.startsWith("×"));
+    expect(grouped([...items].reverse())).toEqual(grouped(items));
+    expect(grouped(items)?.id).toBe("burst-0");
+  });
+
+  it("merges lines that differ only by id, timestamp, IP, port, hex or duration", () => {
+    const items = [
+      logLine("a", "2026-12-03T10:00:01.123Z ERROR timeout trace=4bf92f3577b34da6a3ce929d0e0e4736 id=7d0e5d3c-2b8f-4a4e-9a52-6f3c1b0e9a11 host 10.1.2.3:5432 0xdeadbeef took 1.5s size 12kb at 1764756001", 2),
+      logLine("b", "2026-12-03T10:00:00Z ERROR timeout trace=00f067aa0ba902b7a3ce929d0e0e4736 id=0b1c2d3e-4f50-4a4e-9a52-6f3c1b0e9a22 host 10.9.8.7:6543 0xcafe took 300ms size 3mb at 1764756000", 1),
+    ];
+    const compacted = compactLogEvidence(items);
+    expect(compacted).toHaveLength(1);
+    expect(compacted[0].id).toBe("a");
+    expect(compacted[0].summary).toMatch(/^×2 · first 10:00:01 · last 10:00:02 UTC/);
+  });
+
+  it("never merges different errors, severities, sources or connectors", () => {
+    const items = [
+      logLine("e500", "ERROR upstream returned HTTP 500", 5),
+      logLine("e502", "ERROR upstream returned HTTP 502", 4),
+      logLine("warn", "ERROR upstream returned HTTP 500", 3, {
+        metadata: { timestamp: new Date(base), severity: "warning", tags: ["loki", "service:checkout"] },
+      }),
+      logLine("other-service", "ERROR upstream returned HTTP 500", 2, {
+        metadata: { timestamp: new Date(base), severity: "error", tags: ["loki", "service:payments"] },
+      }),
+      logLine("other-connector", "ERROR upstream returned HTTP 500", 1, {
+        citation: { connectorId: "conn-2", query: "q", resultHash: "h" },
+      }),
+    ];
+    expect(compactLogEvidence(items)).toHaveLength(5);
+  });
+
+  it("groups JSON lines on their message field and shows dates when first and last differ by day", () => {
+    const json = (ts: string, requestId: string, latency: number) =>
+      JSON.stringify({ ts, level: "error", msg: "payment declined by gateway", request_id: requestId, latency });
+    const items = [
+      logLine("new", json("2026-12-04T00:00:05Z", "r-1", 12), 50_405),
+      logLine("old", json("2026-12-03T23:59:59Z", "r-2", 90), 50_399),
+    ];
+    const [grouped] = compactLogEvidence(items);
+    expect(compactLogEvidence(items)).toHaveLength(1);
+    expect(grouped.summary).toBe("×2 · first 2026-12-03 23:59:59 · last 2026-12-04 00:00:05 UTC · service=checkout");
+  });
+
+  it("groups on the whole line when JSON has no message field or does not parse", () => {
+    const items = [
+      logLine("a", JSON.stringify({ level: "error", code: 1 }), 2),
+      logLine("b", JSON.stringify({ level: "error", code: 2 }), 1),
+      logLine("c", '{"msg": "cut', 0),
+    ];
+    expect(compactLogEvidence(items)).toHaveLength(3);
+  });
+
+  it("orders by severity, then rare before repeated, then input order", () => {
+    const items = [
+      logLine("info-1", "INFO cache warm", 9, { metadata: { timestamp: new Date(base + 9000), severity: "info" } }),
+      logLine("warn-1", "WARN slow query", 8, { metadata: { timestamp: new Date(base + 8000), severity: "warning" } }),
+      logLine("err-burst-1", "ERROR timeout", 7),
+      logLine("err-burst-2", "ERROR timeout", 6),
+      logLine("crit", "FATAL panic", 5, { metadata: { timestamp: new Date(base + 5000), severity: "critical" } }),
+      logLine("err-single", "ERROR disk full", 4),
+      logLine("none", "something happened", 3, { metadata: { timestamp: new Date(base + 3000) } }),
+    ];
+    expect(compactLogEvidence(items).map((item) => item.id)).toEqual([
+      "crit",
+      "err-single",
+      "err-burst-1",
+      "warn-1",
+      "info-1",
+      "none",
+    ]);
+  });
+
+  it("uses the title when there is no raw content, and keeps an empty summary clean", () => {
+    const items = [
+      logLine("a", "ERROR x", 2, { rawContent: undefined, summary: "" }),
+      logLine("b", "ERROR x", 1, { rawContent: undefined, summary: "" }),
+    ];
+    expect(compactLogEvidence(items)[0].summary).toBe("×2 · first 10:00:01 · last 10:00:02 UTC");
+  });
+
+  it("returns non-log results unchanged, after the grouped logs in a mixed list", () => {
+    const metric = logLine("metric", "rate 5", 1, { evidenceType: "metric" });
+    const metrics = [metric, logLine("metric-2", "rate 5", 0, { evidenceType: "metric" })];
+    expect(compactLogEvidence(metrics)).toBe(metrics);
+
+    const mixed = compactLogEvidence([metric, logLine("a", "ERROR x", 2), logLine("b", "ERROR x", 1)]);
+    expect(mixed.map((item) => item.id)).toEqual(["a", "metric"]);
+  });
+});
+
+describe("normalizeLogMessage", () => {
+  it("keeps error codes and words but masks volatile values", () => {
+    expect(normalizeLogMessage("HTTP 503 from 192.168.0.1:443 port 8080 in 25ms localhost:3000 [::1]:80")).toBe(
+      "HTTP 503 from <ip> port <port> in <n> localhost:<port> <ip>",
+    );
+    expect(normalizeLogMessage("deadbeef decaf")).toBe("deadbeef decaf");
+  });
+});
+
+describe("logFetchRows", () => {
+  it("fetches five times the kept rows, at least 100 and at most 300", () => {
+    expect(logFetchRows(5)).toBe(100);
+    expect(logFetchRows(10)).toBe(100);
+    expect(logFetchRows(50)).toBe(250);
+    expect(logFetchRows(100)).toBe(300);
+    expect(logFetchRows(1000)).toBe(300);
+  });
+});

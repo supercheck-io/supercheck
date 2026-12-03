@@ -190,15 +190,21 @@ describe("MCP connectors in the AI tool layer", () => {
       ...definition, search: execute, validate: jest.fn(), metadata: jest.fn(),
     }));
     jest.mocked(sanitizeConnectorEvidence).mockReturnValue({
-      items: [], truncated: true, resultHash: "hash",
+      items: [], truncated: true, resultHash: "hash", rawCount: 120,
     } as unknown as ReturnType<typeof sanitizeConnectorEvidence>);
-    db.insert.mockReturnValue({ values: jest.fn(() => ({ returning: async () => [] })) });
+    const values = jest.fn(() => ({ returning: async () => [] }));
+    db.insert.mockReturnValue({ values });
     const result = await searchIncidentLiveConnectorEvidence(
       { ...scope, serviceId },
       { ...search, query: '{service_name="checkout-api"} |= "error"', stage: "sample" },
     );
     expect(execute).toHaveBeenCalled();
     expect(result).toMatchObject({ stage: null, truncated: true, message: expect.stringContaining("capped sample") });
+    // Grouped log lines: the summary says how many raw rows the items came from.
+    expect((result as { message: string }).message).toContain("Returned 0 connector evidence item(s) from 120 raw row(s)");
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({ outputSummary: "Returned 0 evidence item(s) from 120 raw row(s) (truncated)" }),
+    );
   });
 
   describe("windows and policy rejections", () => {

@@ -4,6 +4,7 @@ jest.mock("./pinned-fetch", () => ({
 }));
 
 import { createDirectConnector, prometheusSeriesSummary } from "./direct-connectors";
+import { sanitizeConnectorEvidence } from "./output-sanitizer";
 import { ConnectorQueryRejectedError } from "./providers/provider-query-guards";
 import {
   type ConnectorDefinition,
@@ -613,6 +614,37 @@ describe("direct connectors", () => {
     );
   });
 
+  it("over-fetches Loki log lines but not statistics, and the sanitizer groups the burst", async () => {
+    const burst = Array.from({ length: 60 }, (_, i): [string, string] => [
+      String((1782038700 - i) * 1_000_000_000),
+      `level=error msg="upstream timeout" trace_id=${(0xabc000000000 + i).toString(16)} duration=${20 + i}ms`,
+    ]);
+    const older: [string, string] = ["1782038000000000000", 'level=error msg="db pool exhausted"'];
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { result: [{ stream: { service: "checkout" }, values: [...burst, older] }] } }),
+    }) as unknown as typeof fetch;
+    const connector = createDirectConnector({
+      ...baseDefinition,
+      type: "loki",
+      endpointUrl: "https://loki.example.com",
+      surfaces: ["logs"],
+      evidenceTypes: ["log"],
+    });
+
+    const evidence = await connector.search({ ...params, query: '{service="checkout"} |= "error"' });
+    expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("limit=100&"), expect.anything());
+    expect(evidence).toHaveLength(61);
+    const sanitized = sanitizeConnectorEvidence(evidence, params.budget);
+    expect(sanitized.items.map((item) => item.rawContent)).toEqual([older[1], burst[0][1]]);
+    expect(sanitized.items[1].summary).toMatch(/^×60 /);
+    expect(sanitized.rawCount).toBe(61);
+
+    await connector.search({ ...params, query: 'sum(count_over_time({service="checkout"}[5m]))' });
+    expect(global.fetch).toHaveBeenLastCalledWith(expect.stringContaining("limit=5&"), expect.anything());
+  });
+
   it("sends a Grafana token saved as apiKey", async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [] }) as unknown as typeof fetch;
     const connector = createDirectConnector({
@@ -689,6 +721,42 @@ describe("direct connectors", () => {
       connector.search({ ...params, query: "error", filters: { timestampField: "x:[* TO *] OR y" } }),
     ).rejects.toThrow("timestampField must be a field name");
     expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("over-fetches Elasticsearch hits and groups documents that differ only in ids and timestamps", async () => {
+    const hit = (i: number, message: string) => ({
+      _id: `doc-${i}`,
+      _index: "logs-checkout",
+      _score: 1 + i / 100,
+      _source: {
+        "@timestamp": new Date(Date.UTC(2026, 5, 21, 10, 45, 59 - i)).toISOString(),
+        message,
+        trace: { id: (0xfeed00000000 + i).toString(16) },
+        http: { response: { bytes: 100 + i } },
+        service: { name: "checkout" },
+        log: { level: "error" },
+      },
+    });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        hits: { hits: [...Array.from({ length: 30 }, (_, i) => hit(i, "payment gateway timeout")), hit(40, "card vault unreachable")] },
+      }),
+    }) as unknown as typeof fetch;
+    const connector = createDirectConnector({
+      ...baseDefinition,
+      type: "elasticsearch",
+      endpointUrl: "https://search.example.com",
+      surfaces: ["logs"],
+      evidenceTypes: ["log"],
+    });
+
+    const evidence = await connector.search({ ...params, query: "error" });
+    expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("size=100&"), expect.anything());
+    const sanitized = sanitizeConnectorEvidence(evidence, params.budget);
+    expect(sanitized.items.map((item) => item.id)).toEqual([evidence[30].id, evidence[0].id]);
+    expect(sanitized.items[1].summary).toMatch(/^×30 · first 10:45:30 · last 10:45:59 UTC/);
   });
 
   it("normalizes Elasticsearch search hits into log evidence", async () => {

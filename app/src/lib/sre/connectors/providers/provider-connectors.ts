@@ -27,6 +27,7 @@ import {
   type ProviderSearchParams,
 } from "./provider-core";
 import { validateSplunk, searchSplunk } from "./splunk";
+import { logFetchRows } from "../log-compaction";
 
 export const OBSERVABILITY_PROVIDER_TYPES = [
   "jaeger",
@@ -296,6 +297,7 @@ export class ObservabilityProviderConnector implements Connector {
         maxRows: params.budget.maxRows,
         maxBytes: params.budget.maxBytes,
         maxSeconds,
+        logFetchRows: logFetchRows(params.budget.maxRows),
       })
       .catch((error: unknown) => {
         // provider-core is shared with the worker and cannot import app error classes.
@@ -307,8 +309,9 @@ export class ObservabilityProviderConnector implements Connector {
         }
         throw error;
       });
+    // Log records are over-fetched; sanitizeConnectorEvidence compacts them and applies maxRows.
     return result.records
-      .slice(0, params.budget.maxRows)
+      .slice(0, Math.max(params.budget.maxRows, logFetchRows(params.budget.maxRows)))
       .map((record) =>
         toEvidenceItem(this, params.query, record, params.timeWindow.end),
       );

@@ -52,6 +52,14 @@ describe("new relic provider", () => {
     expect(new URL(result.records[0].sourceUri).hostname).toBe("one.eu.newrelic.com");
   });
 
+  it("over-fetches only Log queries when the app asks for it", async () => {
+    const { http, calls } = mockHttp([ok([]), ok([])]);
+    await searchNewRelic(makeContext(http, cred), params("SELECT message FROM Log", { maxRows: 5, logFetchRows: 100 }));
+    expect(JSON.parse(calls[0].body as string).variables.nrql).toContain("LIMIT 100");
+    await searchNewRelic(makeContext(http, cred), params("SELECT count(*) FROM Transaction", { maxRows: 5, logFetchRows: 100 }));
+    expect(JSON.parse(calls[1].body as string).variables.nrql).toContain("LIMIT 5 ");
+  });
+
   it("truncates results to the row budget", async () => {
     const { http } = mockHttp([ok(Array.from({ length: 5 }, (_, i) => ({ "count": i })))]);
     const result = await searchNewRelic(makeContext(http, cred), params("SELECT count(*) FROM Transaction", { maxRows: 2 }));

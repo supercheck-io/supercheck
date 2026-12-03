@@ -6,6 +6,7 @@ import {
   credentialText,
   isRecord,
   requestJson,
+  logRowLimit,
   rowLimit,
   severityFromText,
   stringOf,
@@ -178,7 +179,8 @@ export async function searchNewRelic(
   params: ProviderSearchParams,
 ): Promise<ProviderResult> {
   const { apiKey, accountId } = nerdGraphAccess(ctx);
-  const limit = rowLimit(params);
+  const limit =
+    recordType(params.query) === 'log' ? logRowLimit(params) : rowLimit(params);
   const nrql = prepareNrql(params.query, params.timeWindow, limit);
   const timeoutSeconds = clampInt(params.maxSeconds, 1, 30);
   const payload = await graphql(
