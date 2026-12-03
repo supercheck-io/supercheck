@@ -211,7 +211,8 @@ export async function GET(request: Request) {
 	              event: event.event,
 	              status: event.status,
               runId: event.queueJobId,
-              jobId: event.entityId ?? event.queueJobId,
+              // The event can lose its job link; fall back to the run's stored job before the run ID.
+              jobId: event.entityId ?? runData.jobId ?? event.queueJobId,
               jobName: runData.jobName,
               jobType: runData.jobType,
 	              trigger: event.trigger,
