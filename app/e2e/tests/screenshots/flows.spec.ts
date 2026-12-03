@@ -28,7 +28,8 @@ async function open(page: Page, path: string): Promise<void> {
 test('command menu', async ({ page }, testInfo) => {
   const frame = frames(page, testInfo, 'command-menu');
   await open(page, '/');
-  await page.getByRole('button', { name: 'Open command menu' }).click();
+  // From md up the palette opens from the sidebar's Search entry (the header button is mobile-only).
+  await page.locator('[data-sidebar="sidebar"]').getByRole('button', { name: 'Search', exact: true }).click();
   const menu = page.getByRole('dialog', { name: 'Command Menu' });
   await expect(menu).toBeVisible();
   await frame('open');
