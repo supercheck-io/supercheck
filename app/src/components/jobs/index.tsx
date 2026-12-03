@@ -5,11 +5,13 @@ import { columns } from "./columns";
 import { DataTable } from "./data-table";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+  FormSheet,
+  FormSheetBody,
+  FormSheetContent,
+  FormSheetDescription,
+  FormSheetHeader,
+  FormSheetTitle,
+} from "@/components/ui/form-sheet";
 import { jobStatuses } from "./data";
 import { Job, Test } from "./schema";
 import { CalendarIcon, ClockIcon, TimerIcon, Edit, Trash2, Plus } from "lucide-react";
@@ -354,19 +356,20 @@ export default function Jobs() {
         />
       )}
 
-      <Sheet open={isSheetOpen} onOpenChange={(open) => {
+      <FormSheet open={isSheetOpen} onOpenChange={(open) => {
         if (!open) {
           handleJobSheetClose();
         }
       }}>
-        <SheetContent className="xl:max-w-[950px] lg:max-w-[800px] md:max-w-[700px] sm:max-w-[600px] overflow-y-auto p-8">
+        <FormSheetContent size="xl">
           {selectedJob && (
             <>
-              <SheetHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
-                  <SheetTitle className="text-2xl font-semibold">
-                    Job Details
-                  </SheetTitle>
+              <FormSheetHeader>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-48 flex-1 space-y-1.5">
+                    <FormSheetTitle>Job summary</FormSheetTitle>
+                    <FormSheetDescription>Settings, schedule, linked tests and the CI/CD trigger. Open the job for its runs.</FormSheetDescription>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {/* Alert Status Icon */}
                     <div className="relative group">
@@ -453,9 +456,9 @@ export default function Jobs() {
                     </AlertDialog>
                   </div>
                 </div>
-              </SheetHeader>
+              </FormSheetHeader>
 
-              <div className="space-y-2">
+              <FormSheetBody className="space-y-2">
                 {/* Job ID and Name */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-card p-4 rounded-lg border border-border/40">
                   <div className="space-y-1">
@@ -492,7 +495,7 @@ export default function Jobs() {
                     </TabsTrigger>
                   </TabsList>
 
-                  <TabsContent value="details" className="py-4 space-y-6">
+                  <TabsContent value="details" className="py-4 space-y-4">
                     {/* Status and Schedule in a grid */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {/* Status */}
@@ -569,7 +572,7 @@ export default function Jobs() {
                     </div>
 
                     {/* Timestamps */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="space-y-0.5 bg-card p-4 rounded-lg border border-border/40">
                         <h3 className="text-xs font-medium text-muted-foreground">Created</h3>
                         <div>
@@ -800,11 +803,11 @@ export default function Jobs() {
                     </DialogFooter>
                   </DialogContent>
                 </Dialog>
-              </div>
+              </FormSheetBody>
             </>
           )}
-        </SheetContent>
-      </Sheet>
+        </FormSheetContent>
+      </FormSheet>
     </div >
   );
 }
