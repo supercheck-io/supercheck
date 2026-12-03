@@ -179,6 +179,8 @@ type OverlapCandidate = {
   /** The stored schedule, so a duplicate series is told apart from one that only shares its next occurrence. */
   schedule: WindowSchedule;
   occurrence: Occurrence;
+  /** Status pages a new window will post to; an edited window keeps the pages it is posted on. */
+  statusPageIds?: string[];
 };
 
 const sameTargetSet = (rowTargets: Array<{ type: string; id: string }>, candidateTargets: Set<string>, candidateCount: number) =>
@@ -235,6 +237,13 @@ async function findOverlaps(
   if (rows.length === 0) return { overlaps: [], identical: false };
   const targets = await executor.select({ windowId: maintenanceWindowTargets.windowId, type: maintenanceWindowTargets.targetType, id: maintenanceWindowTargets.targetId })
     .from(maintenanceWindowTargets).where(inArray(maintenanceWindowTargets.windowId, rows.map((row) => row.id)));
+  // Open status-page posts: a window that also posts to a page the other is not on is not a duplicate.
+  const posts = await executor.select({ windowId: statusPageIncidents.maintenanceWindowId, pageId: statusPageIncidents.statusPageId })
+    .from(statusPageIncidents).where(and(
+      inArray(statusPageIncidents.maintenanceWindowId, [...rows.map((row) => row.id), ...(excludeId ? [excludeId] : [])]),
+      sql`${statusPageIncidents.status} <> 'resolved'`,
+    ));
+  const candidatePages = candidate.statusPageIds ?? posts.filter((post) => post.windowId === excludeId).map((post) => post.pageId);
   const candidateTargets = new Set(candidate.targets.map(targetKey));
   const overlaps: WindowOverlap[] = [];
   let identical = false;
@@ -242,7 +251,8 @@ async function findOverlaps(
     const rowTargets = targets.filter((target) => target.windowId === row.id);
     if (candidate.scope !== "project" && row.scope !== "project" && !rowTargets.some((target) => candidateTargets.has(targetKey(target)))) continue;
     overlaps.push({ id: row.id, title: row.title });
-    if (isIdentical(row, rowTargets, candidate, candidateTargets)) identical = true;
+    const rowPages = new Set(posts.filter((post) => post.windowId === row.id).map((post) => post.pageId));
+    if (isIdentical(row, rowTargets, candidate, candidateTargets) && candidatePages.every((page) => rowPages.has(page))) identical = true;
   }
   return { overlaps, identical };
 }
@@ -331,7 +341,7 @@ export async function createMaintenanceWindow(
       eq(maintenanceWindows.projectId, actor.project.id), isNull(maintenanceWindows.cancelledAt), isNull(maintenanceWindows.completedAt),
     ));
     if (Number(live?.n ?? 0) >= MAX_LIVE_WINDOWS) return { error: "capped" };
-    const { overlaps, identical } = await findOverlaps(tx, actor.project.id, { scope: data.scope, targets, schedule, occurrence });
+    const { overlaps, identical } = await findOverlaps(tx, actor.project.id, { scope: data.scope, targets, schedule, occurrence, statusPageIds: data.statusPages.map((page) => page.statusPageId) });
     if (identical) return { error: "identical" };
     const [row] = await tx.insert(maintenanceWindows).values({
       organizationId: actor.organizationId,

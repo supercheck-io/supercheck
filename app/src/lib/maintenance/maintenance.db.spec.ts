@@ -503,6 +503,32 @@ describe("overlaps and identical windows (SC-392)", () => {
     expect(duplicate).toEqual({ ok: false, code: "conflict", error: "An identical maintenance window already exists" });
   });
 
+  it("keeps a same-schedule window that posts to a status page the other is not on, and refuses one that adds none", async () => {
+    const page = async (name: string) => {
+      const [row] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, ${name}, ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+      const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${row!.id}, 'C') RETURNING id`;
+      return { statusPageId: row!.id as string, componentIds: [component!.id as string] };
+    };
+    const [pageA, pageB] = [await page("A"), await page("B")];
+    const onA = await createMaintenanceWindow(admin, oneOff(120, 60, { statusPages: [pageA] }), "api");
+    if (!onA.ok) throw new Error(onA.error);
+    // Windows cannot gain a status page after creation, so posting the same maintenance elsewhere needs a second window.
+    expect(await createMaintenanceWindow(admin, oneOff(120, 60, { statusPages: [pageB] }), "api"))
+      .toMatchObject({ ok: true, overlapsWith: [{ id: onA.window.id, title: "Deploy" }] });
+    const identical = { ok: false, code: "conflict", error: "An identical maintenance window already exists" };
+    expect(await createMaintenanceWindow(admin, oneOff(120, 60, { statusPages: [pageA] }), "api")).toEqual(identical);
+    expect(await createMaintenanceWindow(admin, oneOff(120, 60), "api")).toEqual(identical);
+
+    // An edit compares the pages the edited window is posted on.
+    const plain = await createMaintenanceWindow(admin, oneOff(600, 60, { targets: { monitorIds: [monB] } }), "api");
+    const posted = await createMaintenanceWindow(admin, oneOff(900, 90, { targets: { monitorIds: [monB] }, statusPages: [await page("C")] }), "api");
+    if (!plain.ok || !posted.ok) throw new Error("create failed");
+    const moved = await updateMaintenanceWindow(admin, posted.window.id, {
+      startsOn: ymd(plain.window.occurrenceStartsAt!), localStartTime: hm(plain.window.occurrenceStartsAt!), durationMinutes: 60,
+    });
+    expect(moved).toMatchObject({ ok: true, overlapsWith: [{ id: plain.window.id, title: "Deploy" }] });
+  });
+
   it("ignores cancelled and completed windows for both overlaps and duplicates", async () => {
     const cancelled = await createMaintenanceWindow(actor, oneOff(120, 60), "api");
     if (!cancelled.ok) throw new Error(cancelled.error);
