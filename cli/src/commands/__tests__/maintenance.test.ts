@@ -48,6 +48,13 @@ describe('maintenance CLI', () => {
     expect(mockOutputDetail).toHaveBeenCalledWith({ id: id(9) })
   })
 
+  it('names the windows a new or changed window overlaps', async () => {
+    mockPost.mockResolvedValueOnce({ data: { window: { id: id(9) }, overlapsWith: [{ id: id(8), title: 'Deploy' }, { id: id(7), title: 'Rotate keys' }] } })
+    await run('create', '--title', 'Nightly', '--monitor', id(1), '--start', '2026-11-20 02:00', '--duration', '30', '--timezone', 'UTC')
+    expect(mockWarn).toHaveBeenCalledWith('Overlaps existing maintenance: Deploy, Rotate keys')
+    expect(mockOutputDetail).toHaveBeenCalledWith({ id: id(9), overlapsWith: [{ id: id(8), title: 'Deploy' }, { id: id(7), title: 'Rotate keys' }] })
+  })
+
   it('creates weekly and monthly series and a published one-off', async () => {
     mockPost.mockResolvedValue({ data: { window: { id: id(9) } } })
     await run('create', '--title', 'Nightly', '--project', '--start', '2026-11-20 02:00', '--duration', '30', '--timezone', 'UTC', '--repeat', 'weekly', '--days', 'mon,thu', '--until', '2027-03-01')

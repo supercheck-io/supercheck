@@ -168,7 +168,7 @@ export function MaintenanceWindowDialog({
           notifySubscribers: notify,
         }),
       });
-      const body = (await response.json().catch(() => ({}))) as { error?: string; fieldErrors?: Record<string, string>; warning?: string };
+      const body = (await response.json().catch(() => ({}))) as { error?: string; fieldErrors?: Record<string, string>; warning?: string; overlapsWith?: Array<{ id: string; title: string }> };
       if (!response.ok) {
         setFieldErrors(body.fieldErrors ?? {});
         toast.error(body.error ?? (editing ? "Could not save the maintenance window" : "Could not schedule maintenance"));
@@ -177,6 +177,10 @@ export function MaintenanceWindowDialog({
       if (editing) toast.success("Maintenance window updated");
       else if (body.warning === "status_page_failed") toast.warning("Maintenance scheduled, but posting it to the status page failed");
       else toast.success("Maintenance scheduled");
+      // Overlapping windows are allowed: alerts stay muted until the last one ends, so only name them.
+      if (body.overlapsWith?.length) {
+        toast.warning(`Overlaps existing maintenance: ${body.overlapsWith.map((window) => window.title).join(", ")}`);
+      }
       await queryClient.invalidateQueries({ queryKey: [...MAINTENANCE_QUERY_KEY, projectId] });
       // The monitors list carries the inMaintenance badge.
       await queryClient.invalidateQueries({ queryKey: MONITORS_QUERY_KEY });

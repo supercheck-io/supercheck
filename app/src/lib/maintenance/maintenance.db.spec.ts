@@ -55,6 +55,18 @@ const oneOff = (offsetMin: number, duration = 60, extra: Record<string, unknown>
   const start = new Date(Math.ceil((Date.now() + offsetMin * MIN) / MIN) * MIN);
   return { title: "Deploy", scope: "monitors" as const, targets: { monitorIds: [monA] }, recurrence: "once" as const, timezone: "UTC", localStartTime: hm(start), durationMinutes: duration, startsOn: ymd(start), ...extra };
 };
+/** A UTC weekly series starting at 02:00 on `startsOn`. */
+const weekly = (weekdays: number[], startsOn: string, extra: Record<string, unknown> = {}) => ({
+  title: "Deploy", scope: "monitors" as const, targets: { monitorIds: [monA] }, recurrence: "weekly" as const, timezone: "UTC",
+  localStartTime: "02:00", durationMinutes: 60, startsOn, weekdays, ...extra,
+});
+/** Next Monday's date, and the Monday a week before it: both series' next occurrence is the same Monday. */
+function mondays() {
+  const today = new Date();
+  const add = (8 - today.getUTCDay()) % 7 || 7;
+  const next = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + add));
+  return { next: ymd(next), before: ymd(new Date(next.getTime() - 7 * 24 * 60 * MIN)) };
+}
 
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL required");
@@ -259,7 +271,7 @@ describe("window lifecycle (M10, AC12)", () => {
     expect(await updateMaintenanceWindow(admin, created.window.id, { notifySubscribers: true }, "api")).toMatchObject({ ok: true });
     expect(await flags()).toEqual({ deliver_notifications: true, auto_transition_deliver_notifications_at_start: true, auto_transition_deliver_notifications_at_end: true });
     // A window on no status page has no notices to change.
-    const plain = await createMaintenanceWindow(admin, oneOff(120), "api");
+    const plain = await createMaintenanceWindow(admin, oneOff(180), "api");
     if (!plain.ok) throw new Error(plain.error);
     expect(await updateMaintenanceWindow(admin, plain.window.id, { notifySubscribers: true }, "api")).toMatchObject({ ok: false, code: "invalid" });
   });
@@ -411,5 +423,106 @@ describe("validation, caps and tenant isolation (AC7)", () => {
     const forB = await listMaintenanceWindows(actor, { monitorId: monB });
     expect(active.ok && active.windows.map((w) => w.state)).toEqual(["active"]);
     expect(forB.ok && forB.windows).toHaveLength(1);
+  });
+});
+
+describe("overlaps and identical windows (SC-392)", () => {
+  it("refuses an identical window with 409 and keeps the first", async () => {
+    const input = oneOff(120, 60);
+    const first = await createMaintenanceWindow(actor, input, "api");
+    if (!first.ok) throw new Error(first.error);
+    expect(await createMaintenanceWindow(actor, input, "api")).toEqual({
+      ok: false, code: "conflict", error: "An identical maintenance window already exists",
+    });
+    const [row] = await client`SELECT count(*)::int AS n FROM maintenance_windows`;
+    expect(row!.n).toBe(1);
+  });
+
+  it("allows an overlap and returns it as overlapsWith", async () => {
+    const first = await createMaintenanceWindow(actor, oneOff(120, 60), "api");
+    if (!first.ok) throw new Error(first.error);
+    // Starts inside the first's occurrence: alerts stay muted until the last of the two ends.
+    const second = await createMaintenanceWindow(actor, oneOff(150, 60, { title: "Overlapping" }), "api");
+    expect(second).toMatchObject({ ok: true, window: { title: "Overlapping" }, overlapsWith: [{ id: first.window.id, title: "Deploy" }] });
+  });
+
+  it("returns no overlapsWith for a window that does not intersect or share a target", async () => {
+    const first = await createMaintenanceWindow(actor, oneOff(120, 60), "api");
+    if (!first.ok) throw new Error(first.error);
+    expect(await createMaintenanceWindow(actor, oneOff(300, 60), "api")).not.toHaveProperty("overlapsWith");
+    expect(await createMaintenanceWindow(actor, oneOff(120, 60, { targets: { monitorIds: [monB] } }), "api")).not.toHaveProperty("overlapsWith");
+  });
+
+  it("reports the windows an edit or an extension newly overlaps", async () => {
+    const first = await createMaintenanceWindow(actor, oneOff(120, 60), "api");
+    if (!first.ok) throw new Error(first.error);
+    const later = await createMaintenanceWindow(actor, oneOff(300, 90), "api");
+    if (!later.ok) throw new Error(later.error);
+    const moved = await updateMaintenanceWindow(actor, later.window.id, {
+      startsOn: ymd(first.window.occurrenceStartsAt!), localStartTime: hm(first.window.occurrenceStartsAt!),
+    });
+    expect(moved).toMatchObject({ ok: true, overlapsWith: [{ id: first.window.id, title: "Deploy" }] });
+
+    const active = await createMaintenanceWindow(actor, oneOff(-5, 60), "api");
+    const next = await createMaintenanceWindow(actor, oneOff(60, 60), "api");
+    if (!active.ok || !next.ok) throw new Error("create failed");
+    // Ends 5 minutes before the next one starts; extending by 10 runs into it.
+    const extended = await extendMaintenanceWindow(actor, active.window.id, { byMinutes: 10 });
+    expect(extended).toMatchObject({ ok: true, overlapsWith: [{ id: next.window.id, title: "Deploy" }] });
+  });
+
+  it("keeps a weekly series that only shares its next occurrence with another", async () => {
+    const { next } = mondays();
+    const monday = await createMaintenanceWindow(actor, weekly([1], next), "api");
+    if (!monday.ok) throw new Error(monday.error);
+    // Same next Monday, but Thursday joins the series: not the same schedule, so not a duplicate.
+    const mondayAndThursday = await createMaintenanceWindow(actor, weekly([1, 4], next), "api");
+    expect(mondayAndThursday).toMatchObject({ ok: true, overlapsWith: [{ id: monday.window.id, title: "Deploy" }] });
+  });
+
+  it("keeps a series that only shares its next occurrence, and a title edit neither refuses nor warns", async () => {
+    const { next, before } = mondays();
+    const first = await createMaintenanceWindow(actor, weekly([1], next), "api");
+    if (!first.ok) throw new Error(first.error);
+    // Started a week earlier, so the stored schedule differs although the next occurrence is the same Monday.
+    const second = await createMaintenanceWindow(actor, weekly([1], before), "api");
+    expect(second).toMatchObject({ ok: true, overlapsWith: [{ id: first.window.id, title: "Deploy" }] });
+    if (!second.ok) return;
+    const renamed = await updateMaintenanceWindow(actor, second.window.id, { title: "Renamed" });
+    expect(renamed).toMatchObject({ ok: true, window: { title: "Renamed" } });
+    expect(renamed).not.toHaveProperty("overlapsWith");
+  });
+
+  it("refuses an edit that makes a window identical to another", async () => {
+    const first = await createMaintenanceWindow(actor, oneOff(120, 60), "api");
+    const later = await createMaintenanceWindow(actor, oneOff(300, 90), "api");
+    if (!first.ok || !later.ok) throw new Error("create failed");
+    const duplicate = await updateMaintenanceWindow(actor, later.window.id, {
+      startsOn: ymd(first.window.occurrenceStartsAt!), localStartTime: hm(first.window.occurrenceStartsAt!), durationMinutes: 60,
+    });
+    expect(duplicate).toEqual({ ok: false, code: "conflict", error: "An identical maintenance window already exists" });
+  });
+
+  it("ignores cancelled and completed windows for both overlaps and duplicates", async () => {
+    const cancelled = await createMaintenanceWindow(actor, oneOff(120, 60), "api");
+    if (!cancelled.ok) throw new Error(cancelled.error);
+    expect(await cancelMaintenanceWindow(actor, cancelled.window.id)).toMatchObject({ ok: true });
+    const replacement = await createMaintenanceWindow(actor, oneOff(120, 60), "api");
+    expect(replacement).toMatchObject({ ok: true });
+    expect(replacement).not.toHaveProperty("overlapsWith");
+
+    const completed = await createMaintenanceWindow(actor, oneOff(400, 60, { targets: { monitorIds: [monB] } }), "api");
+    if (!completed.ok) throw new Error(completed.error);
+    await client`UPDATE maintenance_windows SET completed_at = now() WHERE id = ${completed.window.id}`;
+    const afterCompleted = await createMaintenanceWindow(actor, oneOff(400, 60, { targets: { monitorIds: [monB] } }), "api");
+    expect(afterCompleted).toMatchObject({ ok: true });
+    expect(afterCompleted).not.toHaveProperty("overlapsWith");
+  });
+
+  it("overlaps a project-scoped window with a monitor-scoped one", async () => {
+    const projectWindow = await createMaintenanceWindow(actor, oneOff(120, 60, { scope: "project", targets: {} }), "api");
+    if (!projectWindow.ok) throw new Error(projectWindow.error);
+    const monitorWindow = await createMaintenanceWindow(actor, oneOff(150, 60, { targets: { monitorIds: [monB] } }), "api");
+    expect(monitorWindow).toMatchObject({ ok: true, overlapsWith: [{ id: projectWindow.window.id, title: "Deploy" }] });
   });
 });

@@ -51,6 +51,16 @@ describe("MaintenanceWindowDialog", () => {
     expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ["monitors"] });
   });
 
+  it("warns which existing windows a saved window overlaps", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, window: { id: "w-1" }, overlapsWith: [{ id: "w-2", title: "Deploy" }, { id: "w-3", title: "Rotate keys" }] }) });
+    const onOpenChange = jest.fn();
+    render(<MaintenanceWindowDialog open onOpenChange={onOpenChange} defaults={{ monitorId: "m-1" }} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "DB upgrade" } });
+    fireEvent.click(screen.getByRole("button", { name: "Schedule maintenance" }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(mockToast.warning).toHaveBeenCalledWith("Overlaps existing maintenance: Deploy, Rotate keys");
+  });
+
   it("notes a DST change inside the previewed window", () => {
     render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} defaults={{ monitorId: "m-1" }} />);
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2027-03-14" } });
