@@ -53,12 +53,13 @@ beforeEach(() => {
 });
 
 describe("AppSidebar layout", () => {
-  it("renders the default sidebar with no persona: every group foldable, More folded", () => {
+  it("shows Check, Respond and Communicate always open; only More folds", () => {
     renderSidebar();
     expect(labels()).toEqual(["Check", "Respond", "Communicate"]);
-    for (const g of ["Check", "Respond", "Communicate", "More"]) {
-      expect(screen.getByTestId(`group-${g}`)).toHaveAttribute("data-collapsible", "true");
+    for (const g of ["Check", "Respond", "Communicate"]) {
+      expect(screen.getByTestId(`group-${g}`)).toHaveAttribute("data-collapsible", "false");
     }
+    expect(screen.getByTestId("group-More")).toHaveAttribute("data-collapsible", "true");
     expect(open("Check")).toBe("true");
     expect(open("Respond")).toBe("true");
     expect(open("More")).toBe("false");

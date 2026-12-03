@@ -288,7 +288,7 @@ export function NavMain({
           <CollapsibleTrigger aria-label={`Toggle ${groupLabel}`} className="w-full cursor-pointer">
             <span>{groupLabel}</span>
             {!open && foldedAlerts > 0 && (
-              // A folded group still says something needs attention (a persona may fold Check or Respond).
+              // A folded group still says something needs attention (a group with live counts may be folded).
               <span className="ml-auto flex items-center gap-1.5 text-xs font-medium tabular-nums text-failure">
                 <span className="size-1.5 rounded-full bg-failure" aria-hidden="true" />
                 {foldedAlerts}

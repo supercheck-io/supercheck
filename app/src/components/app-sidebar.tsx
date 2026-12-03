@@ -219,9 +219,9 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
         </SidebarGroup>
         <NavMain groupLabel="" items={topItems} />
         {/* Literal groupLabel strings stay in this order: the command palette spec reads them from source. */}
-        <NavMain groupLabel="Check" items={checkItems} collapsible />
-        <NavMain groupLabel="Respond" items={respondItems} collapsible />
-        <NavMain groupLabel="Communicate" items={data.Communicate} collapsible />
+        <NavMain groupLabel="Check" items={checkItems} />
+        <NavMain groupLabel="Respond" items={respondItems} />
+        <NavMain groupLabel="Communicate" items={data.Communicate} />
         <NavMain groupLabel="More" items={data.More} collapsible defaultOpen={false} />
       </SidebarContent>
       {/* Keeps the pinned footer apart from the scrolling groups when they fill the height. */}
