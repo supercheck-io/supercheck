@@ -15,7 +15,7 @@ const forged = { userId: "victim", organizationId: "victim-org", project: { id: 
 it("ignores forged authorization context for updateJob", async () => {
   const data = { jobId: "job", name: "name" };
   await (updateJob as (...args: unknown[]) => Promise<unknown>)(data, forged);
-  expect(jest.requireMock("@/lib/server-actions/update-job").updateJob).toHaveBeenCalledWith(data);
+  expect(jest.requireMock("@/lib/server-actions/update-job").updateJob).toHaveBeenCalledWith(data, undefined, undefined);
 });
 it("ignores forged authorization context for getPrivateAgents", async () => {
   

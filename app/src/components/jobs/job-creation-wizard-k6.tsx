@@ -17,12 +17,15 @@ import { toast } from "sonner";
 import { Test } from "./schema";
 import { type AlertConfig } from "@/db/schema";
 import { useAppConfig } from "@/hooks/use-app-config";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
+import { PROJECT_HEADER } from "@/lib/project-header";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateJobCaches } from "@/hooks/use-jobs";
 
 type JobAlertConfig = AlertConfig;
 
 export function JobCreationWizardK6() {
+  const openedProjectId = useOpenedProjectId();
   const router = useRouter();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
@@ -245,6 +248,7 @@ export function JobCreationWizardK6() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}),
         },
         body: JSON.stringify(finalData),
       });

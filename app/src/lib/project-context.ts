@@ -4,6 +4,7 @@
  */
 
 import { auth } from "@/utils/auth";
+import { PROJECT_HEADER } from "@/lib/project-header";
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { headers } from "next/headers";
 import { cache } from "react";
@@ -494,7 +495,7 @@ export async function requireProjectContext(): Promise<ProjectAuthContext> {
         );
      }
      
-     assertExpectedProject(headersList.get("x-supercheck-project-id"), slowProject.id);
+     assertExpectedProject(headersList.get(PROJECT_HEADER), slowProject.id);
      const userId = ctx.userId; // unified auth handles impersonation
      
      return {
@@ -518,7 +519,7 @@ export async function requireProjectContext(): Promise<ProjectAuthContext> {
   if (!effectiveRole) {
     throw new ProjectAccessDeniedError("Access denied: You do not have a valid role for this project.");
   }
-  assertExpectedProject(headersList.get("x-supercheck-project-id"), ctx.projectId);
+  assertExpectedProject(headersList.get(PROJECT_HEADER), ctx.projectId);
 
   return {
     userId: ctx.userId,

@@ -30,6 +30,8 @@ import { presetFailureThreshold } from "./ai-endpoint-fields";
 import { rememberCreatedPingUrl } from "./heartbeat-ping-url-panel";
 import { hasWarningOn } from "@/lib/alerts/warning-kinds";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
+import { PROJECT_HEADER } from "@/lib/project-header";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
 
 type WizardStep = "monitor" | "location" | "alerts";
@@ -59,6 +61,7 @@ export function MonitorCreationWizard() {
 }
 
 function MonitorCreationWizardContent() {
+  const openedProjectId = useOpenedProjectId();
   const router = useRouter();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
@@ -452,6 +455,7 @@ function MonitorCreationWizardContent() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}),
         },
         body: JSON.stringify(finalData),
       });

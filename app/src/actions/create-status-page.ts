@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireProjectContext } from "@/lib/project-context";
+import { PROJECT_MISMATCH_MESSAGE, requireProjectContext } from "@/lib/project-context";
 import { requirePermissions } from "@/lib/rbac/middleware";
 import {
   createStatusPage as createStatusPageService,
@@ -11,10 +11,11 @@ import {
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
 export type CreateStatusPageData = CreateStatusPageInput;
 
-export async function createStatusPage(data: CreateStatusPageData) {
+export async function createStatusPage(data: CreateStatusPageData, expectedProjectId?: string) {
   try {
     // Get current project context (includes auth verification)
     const { userId, project, organizationId } = await requireProjectContext();
+    if (expectedProjectId && expectedProjectId !== project.id) return { success: false, message: PROJECT_MISMATCH_MESSAGE };
 
     // Check status page creation permission using Better Auth
     try {

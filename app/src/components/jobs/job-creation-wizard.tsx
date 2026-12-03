@@ -18,6 +18,8 @@ import { Loader2, SaveIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Test } from "./schema";
 import { useAppConfig } from "@/hooks/use-app-config";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
+import { PROJECT_HEADER } from "@/lib/project-header";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateJobCaches } from "@/hooks/use-jobs";
 
@@ -43,6 +45,7 @@ interface JobAlertConfig {
 }
 
 export function JobCreationWizard() {
+  const openedProjectId = useOpenedProjectId();
   const router = useRouter();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
@@ -246,6 +249,7 @@ export function JobCreationWizard() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}),
         },
         body: JSON.stringify(finalData),
       });
