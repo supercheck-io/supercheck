@@ -272,14 +272,22 @@ describe('scrubLog', () => {
     '[r1] k6 stderr output:\nERRO customer script line',
     '[run-output] [t1] Playwright execution failed: Received: Welcome John Smith',
     '[run-output] [m1] Synthetic test failed: Checkout - expected 200',
+    '[run-output] [t1] Single test execution error: Unexpected token \'W\', "Welcome John" is not valid JSON',
+    '[run-output] [Playwright Test] t1 crashed: Failed to prepare test: const user = "jane"',
+    '[run-output] [r1] Job execution error: Received: Welcome John Smith',
+    '[run-output] [Playwright Job] r1 crashed: Received: Welcome John Smith',
+    '[run-output] [r1] k6 container execution error: ERRO customer script line',
   ])('drops customer run output: %s', (message) => {
     expect(scrubLog(log(message))).toBeNull();
   });
 
-  it('keeps other error logs', () => {
-    expect(
-      scrubLog(log('[Container] Container execution failed: exit 1'))?.message,
-    ).toBe('[Container] Container execution failed: exit 1');
+  it.each([
+    '[Container] Container execution failed: exit 1',
+    '[t1] Unhandled error during single test execution (SyntaxError)',
+    '[r1] Unhandled error during job execution (Error)',
+    '[r1] k6 container execution error (Error)',
+  ])('keeps other error logs: %s', (message) => {
+    expect(scrubLog(log(message))?.message).toBe(message);
   });
 });
 

@@ -776,8 +776,12 @@ export class ExecutionService implements OnModuleDestroy {
         ? RUN_CANCELLATION_MARKER
         : errorMessage;
 
+      // The message can quote the customer script or report, so it goes on a [run-output] line.
       this.logger.error(
-        `[${testId}] ${isCancellation ? 'Cancelled' : 'Unhandled error'} during single test execution: ${errorMessage}`,
+        `[${testId}] ${isCancellation ? 'Cancelled' : 'Unhandled error'} during single test execution (${(error as Error).name})`,
+      );
+      this.logger.error(
+        `[run-output] [${testId}] Single test execution error: ${errorMessage}`,
         (error as Error).stack,
       );
 
@@ -809,7 +813,7 @@ export class ExecutionService implements OnModuleDestroy {
         stderr: (error as Error).stack || (error as Error).message,
       };
       this.logger.error(
-        `[Playwright Test] ${testId} ${isCancellation ? 'cancelled' : 'crashed'}: ${errorMessage}`,
+        `[run-output] [Playwright Test] ${testId} ${isCancellation ? 'cancelled' : 'crashed'}: ${errorMessage}`,
       );
       // Propagate the error to the BullMQ processor so the job is marked as failed.
       // Carry container run time so metering charges only work that ran.
@@ -1245,8 +1249,12 @@ export class ExecutionService implements OnModuleDestroy {
           (errorMessage.includes('cancelled') ||
             errorMessage.includes('cancellation')));
 
+      // The message can quote the customer script or report, so it goes on a [run-output] line.
       this.logger.error(
-        `[${runId}] Unhandled error during job execution: ${errorMessage}`,
+        `[${runId}] Unhandled error during job execution (${(error as Error).name})`,
+      );
+      this.logger.error(
+        `[run-output] [${runId}] Job execution error: ${errorMessage}`,
         (error as Error).stack,
       );
 
@@ -1287,7 +1295,7 @@ export class ExecutionService implements OnModuleDestroy {
         stderr: stderr_log + ((error as Error).stack || ''),
       };
       this.logger.error(
-        `[Playwright Job] ${runId} ${isCancellation ? 'cancelled' : 'crashed'}: ${errorMessage}`,
+        `[run-output] [Playwright Job] ${runId} ${isCancellation ? 'cancelled' : 'crashed'}: ${errorMessage}`,
       );
       return finalResult; // Return result to prevent further execution that would overwrite the error status
     } finally {

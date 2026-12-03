@@ -1173,8 +1173,12 @@ export class K6ExecutionService {
     } catch (error) {
       if (workloadTimer) clearTimeout(workloadTimer);
       this.activeK6Runs.delete(uniqueRunId);
+      // The message is returned to the run as stderr, so it stays off untagged lines.
       this.logger.error(
-        `[${runId}] k6 container execution error: ${getErrorMessage(error)}`,
+        `[${runId}] k6 container execution error (${error instanceof Error ? error.name : typeof error})`,
+      );
+      this.logger.error(
+        `[run-output] [${runId}] k6 container execution error: ${getErrorMessage(error)}`,
       );
 
       return {
