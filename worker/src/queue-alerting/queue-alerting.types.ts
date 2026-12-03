@@ -16,10 +16,15 @@ export interface QueueMetrics {
   oldestJobTimestamp: number | null;
   averageProcessingTime: number | null;
   failureRate: number;
+<<<<<<< HEAD
   /** processedOn of the oldest sampled active job; null when none are active. */
   oldestActiveStartedAt: number | null;
   /** Sampled active jobs BullMQ has caught stalling (stalledCounter > 0). */
   stalledActiveJobs: number;
+=======
+  /** Jobs finished in the last few minutes per BullMQ metrics; null without metrics data. */
+  recentlyFinished?: number | null;
+>>>>>>> origin/main
   timestamp: Date;
 }
 
