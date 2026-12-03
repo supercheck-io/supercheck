@@ -15,9 +15,10 @@ jest.mock('@sentry/node', () => ({
 import * as Sentry from '@sentry/node';
 import {
   reportJobFailure,
+  redactErrorMessage,
   getSentryOptions,
   initSentry,
-  scrubEvent,
+  scrubWorkerEvent,
   scrubString,
 } from './sentry';
 import { scrubLog } from './sentry-scrub';
@@ -158,9 +159,9 @@ describe('scrubString', () => {
   });
 });
 
-describe('scrubEvent', () => {
+describe('scrubWorkerEvent', () => {
   it('drops request, extra, breadcrumbs and unsafe context, keeps allowed fields', () => {
-    const event = scrubEvent<Sentry.ErrorEvent>({
+    const event = scrubWorkerEvent<Sentry.ErrorEvent>({
       type: undefined,
       request: { url: 'https://x.test/a?b=1', headers: { cookie: 's' } },
       extra: { script: 'secret' },
@@ -191,9 +192,7 @@ describe('scrubEvent', () => {
     expect(event.user).toEqual({ id: 'u1' });
     expect(Object.keys(event.contexts)).toEqual(['runtime', 'os']);
     expect(event.tags).toEqual({ organizationId: 'o1', runId: 'r1' });
-    expect(event.exception.values[0].value).toBe(
-      'failed for [email] with password=[redacted]',
-    );
+    expect(event.exception.values[0].value).toBe('Error');
     expect(event.exception.values[0].stacktrace.frames[0]).toEqual({
       filename: 'f',
     });
@@ -201,6 +200,57 @@ describe('scrubEvent', () => {
 });
 
 describe('reportJobFailure', () => {
+  it('sends the error name and frames, never the message', () => {
+    const err = new Error(
+      'Received: Welcome John Smith\n    at fake (/customer/secret.ts:1:2)',
+    );
+    err.name = 'UnrecoverableError';
+    reportJobFailure({ id: 'j1' }, err);
+    const sent = (Sentry.captureException as jest.Mock).mock.calls.at(
+      -1,
+    )?.[0] as Error;
+    expect(sent.message).toBe('UnrecoverableError');
+    expect(sent.name).toBe('UnrecoverableError');
+    expect(sent.stack).toMatch(/^UnrecoverableError\n\s+at /);
+    expect(sent.stack).toContain('sentry.spec.ts');
+    expect(JSON.stringify([sent.message, sent.stack])).not.toMatch(
+      /John Smith|customer\/secret/,
+    );
+  });
+
+  it('sends only the exception type as its value', () => {
+    const event = scrubWorkerEvent<Sentry.ErrorEvent>({
+      type: undefined,
+      exception: {
+        values: [{ type: 'SyntaxError', value: 'Unexpected token "John"' }],
+      },
+    });
+    expect(event.exception?.values?.[0].value).toBe('SyntaxError');
+  });
+
+  it('sends no frames when .message changed after .stack was read', () => {
+    const err = new Error(
+      'Welcome John Smith\n    at /tests/john-smith-acct.spec.ts:12:3',
+    );
+    void err.stack;
+    err.message = 'Welcome';
+    const sent = redactErrorMessage(err);
+    expect(sent.stack).toBe('Error');
+  });
+
+  it('sends no frames for an empty message over a multi-line header', () => {
+    const err = new Error('');
+    err.stack =
+      'Error: Welcome John\n    at /tests/john-smith-acct.spec.ts:12:3';
+    expect(redactErrorMessage(err).stack).toBe('Error');
+  });
+
+  it('drops all frames when the stack does not contain the message', () => {
+    const err = new Error('Welcome John Smith');
+    err.stack = 'Error: rewritten\n    at leak (/customer/secret.ts:1:2)';
+    expect(redactErrorMessage(err).stack).toBe('Error');
+  });
+
   it('tags IDs only and never forwards job.data', () => {
     const err = new Error('boom');
     reportJobFailure(
@@ -217,7 +267,7 @@ describe('reportJobFailure', () => {
       },
       err,
     );
-    expect(Sentry.captureException).toHaveBeenCalledWith(err, {
+    expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
       tags: {
         jobId: 'j1',
         queue: 'k6',
@@ -272,14 +322,27 @@ describe('scrubLog', () => {
     '[r1] k6 stderr output:\nERRO customer script line',
     '[run-output] [t1] Playwright execution failed: Received: Welcome John Smith',
     '[run-output] [m1] Synthetic test failed: Checkout - expected 200',
+    '[run-output] [t1] Single test execution error: Unexpected token \'W\', "Welcome John" is not valid JSON',
+    '[run-output] [Playwright Test] t1 crashed: Failed to prepare test: const user = "jane"',
+    '[run-output] [r1] Job execution error: Received: Welcome John Smith',
+    '[run-output] [Playwright Job] r1 crashed: Received: Welcome John Smith',
+    '[run-output] [r1] k6 container execution error: ERRO customer script line',
+    '[run-output] [Event:failed] Job j1 failed with error: Received: Welcome John Smith',
+    '[run-output] [m1] Synthetic test execution failed: Received: Welcome John Smith',
+    '[run-output] [t1] Test execution job ID: j1 failed. Error: Received: Welcome John Smith',
   ])('drops customer run output: %s', (message) => {
     expect(scrubLog(log(message))).toBeNull();
   });
 
-  it('keeps other error logs', () => {
-    expect(
-      scrubLog(log('[Container] Container execution failed: exit 1'))?.message,
-    ).toBe('[Container] Container execution failed: exit 1');
+  it.each([
+    '[Container] Container execution failed: exit 1',
+    '[t1] Unhandled error during single test execution (SyntaxError)',
+    '[r1] Unhandled error during job execution (Error)',
+    '[r1] k6 container execution error (Error)',
+    '[Event:failed] Job j1 failed (UnrecoverableError)',
+    '[m1] Synthetic test execution failed (UnrecoverableError)',
+  ])('keeps other error logs: %s', (message) => {
+    expect(scrubLog(log(message))?.message).toBe(message);
   });
 });
 

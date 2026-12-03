@@ -11,6 +11,8 @@ import {
   readAccessToken,
   readCachedToken,
   requestJson,
+  logRowLimit,
+  PROVIDER_MAX_LOG_ROWS,
   rowLimit,
   severityFromText,
   sha256Hex,
@@ -381,7 +383,7 @@ async function searchLogs(
   filter: string,
   params: ProviderSearchParams,
 ): Promise<ProviderResult> {
-  const limit = rowLimit(params);
+  const limit = logRowLimit(params);
   const window = `timestamp>="${params.timeWindow.start.toISOString()}" AND timestamp<="${params.timeWindow.end.toISOString()}"`;
   const payload = await requestJson(ctx, PROVIDER, {
     url: 'https://logging.googleapis.com/v2/entries:list',
@@ -391,7 +393,7 @@ async function searchLogs(
       resourceNames: [`projects/${account.projectId}`],
       filter: filter ? `(${filter}) AND ${window}` : window,
       orderBy: 'timestamp desc',
-      pageSize: clampInt(limit + 1, 1, 101),
+      pageSize: clampInt(limit + 1, 1, PROVIDER_MAX_LOG_ROWS + 1),
     }),
     timeoutMs: params.maxSeconds * 1000,
     maxBytes: PROVIDER_MAX_RESPONSE_BYTES,

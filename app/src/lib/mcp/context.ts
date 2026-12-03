@@ -127,14 +127,24 @@ export function assertCanView(
   if (!allowed) throw new McpAccessDeniedError(`forbidden_${resource}`);
 }
 
-/** Write and SRE tools: the connection must hold the optional scope, and the live role must allow the action. */
+/** The live role allows the action, but the connection was not granted the optional scope it needs. */
+export class McpScopeRequiredError extends Error {
+  constructor(readonly scope: string) {
+    super(`MCP scope required: ${scope}`);
+    this.name = "McpScopeRequiredError";
+  }
+}
+
+/**
+ * Write and SRE tools: the live role must allow the action, and the connection must hold the optional scope.
+ * The role is checked first, so a user who could not act anyway is not told to reconnect.
+ */
 export function assertCan(
   context: McpCallContext,
   resource: McpViewResource,
   action: string,
   scope: string,
 ): void {
-  if (!context.scopes.includes(scope)) throw new McpAccessDeniedError(`missing_scope_${scope}`);
   if (context.orgPendingDeletion && !PENDING_DELETION_ALLOWED_ACTIONS.has(action)) throw new McpAccessDeniedError(MCP_ORG_PENDING_REASON);
   const allowed = checkPermissionWithContext(resource, action, {
     userId: context.userId,
@@ -143,4 +153,5 @@ export function assertCan(
     project: { id: context.projectId, userRole: context.role },
   });
   if (!allowed) throw new McpAccessDeniedError(`forbidden_${resource}_${action}`);
+  if (!context.scopes.includes(scope)) throw new McpScopeRequiredError(scope);
 }

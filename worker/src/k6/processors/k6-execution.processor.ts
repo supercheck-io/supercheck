@@ -973,8 +973,10 @@ export class K6ExecutionProcessor
   @OnWorkerEvent('failed')
   onFailed(job: Job | undefined, error: Error) {
     const jobId = job?.id || 'unknown';
+    // A crashed run rethrows its message, which can quote customer run output.
+    this.logger.error(`[Event:failed] k6 job ${jobId} failed (${error.name})`);
     this.logger.error(
-      `[Event:failed] k6 job ${jobId} failed with error: ${error.message}`,
+      `[run-output] [Event:failed] k6 job ${jobId} failed with error: ${error.message}`,
       error.stack,
     );
     captureJobFailure(job, error);

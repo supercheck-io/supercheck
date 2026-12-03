@@ -17,6 +17,48 @@ export const MCP_SRE_SCOPE = "mcp:sre";
 /** Scopes this authorization server advertises and accepts. */
 export const MCP_SCOPES = [MCP_READ_SCOPE, MCP_INCIDENTS_WRITE_SCOPE, MCP_SRE_SCOPE, "offline_access"] as const;
 
+/** Scopes the user may tick on the consent screen; every authorization request offers them. */
+export const MCP_OPTIONAL_SCOPES = [MCP_INCIDENTS_WRITE_SCOPE, MCP_SRE_SCOPE] as const;
+
+/**
+ * The permissions the consent screen shows and the tools each one unlocks. One list for the screen,
+ * `get_context` and the docs; tools.spec.ts fails if the registered tools drift from it.
+ */
+export const MCP_PERMISSIONS = [
+  {
+    scope: MCP_READ_SCOPE,
+    label: "Read",
+    description: "Tests, runs, monitors, incidents, investigations and more. Variable names, never their values.",
+    tools: [
+      "get_context", "list_tests", "get_test", "list_jobs", "get_job", "list_runs", "get_run", "list_monitors", "get_monitor",
+      "list_requirements", "get_requirement", "list_status_pages", "get_status_page", "list_services", "get_service",
+      "list_variables", "list_incidents", "get_incident", "get_incident_timeline", "list_maintenance_windows",
+      "get_maintenance_window", "list_notification_channels", "get_incident_policy", "list_investigations",
+      "get_investigation", "prepare_local_authoring",
+    ],
+  },
+  {
+    scope: MCP_INCIDENTS_WRITE_SCOPE,
+    label: "Manage incidents",
+    description: "Declare, assign, acknowledge and resolve incidents as you, and schedule maintenance.",
+    tools: [
+      "create_incident", "assign_incident", "acknowledge_incident", "resolve_incident", "update_incident_resources",
+      "create_maintenance_window", "update_maintenance_window", "extend_maintenance_window", "end_maintenance_window",
+      "cancel_maintenance_window", "delete_maintenance_window",
+    ],
+  },
+  {
+    scope: MCP_SRE_SCOPE,
+    label: "AI SRE",
+    description: "Start AI triage, investigations and evidence briefs. Uses AI credits.",
+    tools: ["triage_incident", "investigate_incident", "generate_incident_brief"],
+  },
+] as const;
+
+/** How a user grants an optional scope to a client that is already connected. */
+export const MCP_HOW_TO_ENABLE =
+  "Ask the user to re-authenticate this MCP server from the client (for example /mcp, then Authenticate), or to disconnect the app in Supercheck under Connected apps and connect again, then tick the permission on the consent screen.";
+
 /** JWT claim carrying the project a consent was granted for. */
 export const MCP_PROJECT_CLAIM = "https://supercheck.io/project";
 

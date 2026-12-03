@@ -20,10 +20,12 @@ import {
   assertEndpointAllowedForExecution,
   boundedStageWindowMinutes,
   createDirectConnector,
+  createRunPatternBudget,
   enforceConnectorPolicy,
   hashConnectorPayload,
   isStagedLogConnectorType,
   parseStagedEvidenceToolName,
+  PatternBudgetError,
   redactConnectorText,
   renderDiagnosticQueryTemplate,
   resolveConnectorCredential,
@@ -37,6 +39,7 @@ import {
   type ConnectorCredentialValue,
   type ConnectorDefinition,
   type ConnectorEvidenceItem,
+  type RunPatternBudget,
   type StagedEvidenceStage,
 } from "@/lib/sre/connectors";
 import {
@@ -1125,6 +1128,9 @@ export async function searchIncidentLiveConnectorEvidence(
       policyDecision.effectiveLimits,
       credentialSecrets,
     );
+    // Repeated log lines are grouped into one item; say how many raw rows the items came from.
+    const rawRows =
+      sanitized.rawCount > sanitized.items.length ? ` from ${sanitized.rawCount} raw row(s)` : "";
     const insertedEvidence =
       scope.incidentId && sanitized.items.length
         ? await db
@@ -1146,7 +1152,7 @@ export async function searchIncidentLiveConnectorEvidence(
       inputHash,
       inputSummary,
       outputHash: sanitized.resultHash,
-      outputSummary: `Returned ${insertedEvidence.length} evidence item(s)${sanitized.truncated ? " (truncated)" : ""}`,
+      outputSummary: `Returned ${insertedEvidence.length} evidence item(s)${rawRows}${sanitized.truncated ? " (truncated)" : ""}`,
       status: "success",
       durationMs: Date.now() - startedAt,
       costEstimateCents: 0,
@@ -1163,7 +1169,7 @@ export async function searchIncidentLiveConnectorEvidence(
       evidence: insertedEvidence.map(summarizeEvidenceItem),
       truncated: sanitized.truncated,
       persisted: Boolean(scope.incidentId),
-      message: `${scope.incidentId ? "Persisted" : "Returned"} ${insertedEvidence.length} connector evidence item(s)${
+      message: `${scope.incidentId ? "Persisted" : "Returned"} ${insertedEvidence.length} connector evidence item(s)${rawRows}${
         windowClamped ? ` (searched ${searchedWindow}; the connector's maximum window is ${requestedWindowMinutes} minutes)` : ""
       }${
         sanitized.truncated || insertedEvidence.length >= Math.min(outputLimits.maxRows, input.maxRows, MAX_TOOL_ROWS)
@@ -1291,6 +1297,7 @@ export async function listIncidentDiagnosticQueries(
 export async function executeIncidentDiagnosticQuery(
   scope: SreConnectorToolScope,
   input: z.infer<typeof diagnosticQueryInputSchema>,
+  patternBudget: RunPatternBudget = createRunPatternBudget(),
 ) {
   const startedAt = Date.now();
   scope = { ...scope, serviceId: input.serviceId ?? scope.serviceId };
@@ -1332,9 +1339,22 @@ export async function executeIncidentDiagnosticQuery(
     );
   }
 
-  const rendered = renderDiagnosticQueryTemplate(definition, input.parameters);
+  // A render that fails has no rendered input. Audit the query and its known parameter names only: values
+  // and caller-invented names can hold anything, so unknown names are only counted.
+  const parameterNames = Object.keys(input.parameters);
+  const knownNames = parameterNames.filter((name) => Object.hasOwn(definition.parameterSchema, name));
+  const failedRenderInput = {
+    queryId: definition.id,
+    queryType: definition.queryType,
+    parameterNames: knownNames,
+    unknownParameterCount: parameterNames.length - knownNames.length,
+  };
+  let rendered: ReturnType<typeof renderDiagnosticQueryTemplate> | undefined;
 
   try {
+    rendered = patternBudget.run((deadline) =>
+      renderDiagnosticQueryTemplate(definition, input.parameters, deadline),
+    );
     const result = await searchIncidentLiveConnectorEvidence(scope, {
       connectorId: definition.connectorId,
       query: rendered.query,
@@ -1372,8 +1392,10 @@ export async function executeIncidentDiagnosticQuery(
       connectorId: definition.connectorId,
       connectorType: definition.connectorType,
       toolName: "agent.connector.diagnostic_query",
-      inputHash: rendered.inputHash,
-      inputSummary: rendered.inputSummary,
+      inputHash: rendered?.inputHash ?? hashConnectorPayload(failedRenderInput),
+      inputSummary:
+        rendered?.inputSummary ??
+        redactConnectorText(JSON.stringify(failedRenderInput)).slice(0, 2000),
       status: "error",
       errorMessage:
         error instanceof Error
@@ -1400,6 +1422,8 @@ function modelFacingFailureReason(error: unknown): string {
 
 export function createSreConnectorTools(scope: SreConnectorToolScope) {
   const connectorFailureGuard = createAgentConnectorFailureGuard();
+  // Built once per investigation run or chat request, so all its diagnostic query renders share one budget.
+  const patternBudget = createRunPatternBudget();
 
   return {
     listIncidentConnectors: tool({
@@ -1515,8 +1539,23 @@ export function createSreConnectorTools(scope: SreConnectorToolScope) {
       inputSchema: diagnosticQueryInputSchema,
       execute: async (input) => {
         try {
-          return await executeIncidentDiagnosticQuery(scope, input);
+          return await executeIncidentDiagnosticQuery(scope, input, patternBudget);
         } catch (error) {
+          if (error instanceof PatternBudgetError) {
+            // Load-dependent, unlike a validation error: retry while the run still has check time left.
+            const retryable = !patternBudget.exhausted;
+            return {
+              executionMode: "error" as const,
+              queued: false,
+              evidence: [],
+              truncated: false,
+              error: true,
+              retryable,
+              message: retryable
+                ? "The diagnostic query's parameter checks ran out of time because the server was busy. You may retry it."
+                : "This run has used up its time for diagnostic query parameter checks. Do not retry this query during the current run or treat the failed check as evidence.",
+            };
+          }
           if (error instanceof ConnectorQueryRejectedError) {
             return {
               executionMode: "error" as const,

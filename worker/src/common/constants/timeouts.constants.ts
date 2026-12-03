@@ -26,6 +26,8 @@ export const TIMEOUTS = {
   // BullMQ lock for Playwright and k6 workers. The worker renews it every half period while alive,
   // so a crashed worker releases its run (and the organization's capacity slot) within this window.
   QUEUE_LOCK_DURATION_MS: 5 * 60 * 1000, // 5 minutes
+  // BullMQ lock for monitor check workers: a synthetic check may run 5 minutes plus pod startup.
+  MONITOR_LOCK_DURATION_MS: 15 * 60 * 1000, // 15 minutes
 
   // Stalled run detection (age-based, independent of lockDuration)
   STALLED_JOB_CHECK_INTERVAL_MS: 60000, // 1 minute - check for stalled jobs
