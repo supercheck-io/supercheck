@@ -178,7 +178,7 @@ Use **Test connection** before relying on delivery. See [Webhooks and paging ser
 </Tab>
 </Tabs>
 
-Notifications hide credentials in a monitor's target URL: the user name and password, and values of parameters such as `token`, `key` or `password`, are replaced with `REDACTED`.
+Notifications hide credentials in a monitor's target URL: the user name and password, and the values of parameters such as `token`, `key` or `password`, are replaced with `REDACTED`. A number under a measurement or limit name, such as `first_token_ms=800` or `max_tokens=64`, is kept.
 
 ## Webhooks and paging services [#webhook-presets]
 
@@ -348,8 +348,7 @@ Each failure alert also opens an incident unless you turn that off in the check'
 |-------|---------|----------|
 | **Failure** | Consecutive failures reach threshold | Error |
 | **Recovery** | Consecutive successes reach threshold after the failure threshold was reached | Success |
-| **SSL Expiring** | Website monitor's certificate is within its warning window, has expired, or could not be read for 24 hours | Warning; at most once every 24 hours |
-| **SSL Renewed** | A certificate you were warned about is healthy again: valid with more days left than the warning window, or a later expiry date than the one warned about | Success; once per warning |
+| **SSL** | Certificate expiring, unreadable or renewed. Details in [SSL alerts](#ssl-alerts) | Warning, then Success on renewal |
 | **Warning** | A warning you turned on for the monitor, such as **Ping is late** on a [heartbeat monitor](/docs/app/heartbeat) | Warning; once per episode, never opens an incident |
 
 A down MCP monitor, including a rejected login, is a normal **Failure** and opens a `sev2` incident by default.
@@ -398,7 +397,7 @@ Turning on **SSL Check** on a website monitor also turns on **Alert on SSL certi
 
 - Renewed and readable notices show as **SSL Renewed** in delivery history, go to the same channels, and never open or resolve an incident. Webhooks receive them as a resolve event with the same `ssl:` key as the warning.
 - A failing channel is retried up to 5 times, then skipped. Turning off SSL alerts or **SSL Check** discards a pending notice.
-- During a [maintenance window](/docs/app/monitor#maintenance-windows), failure, recovery, SSL and SSL renewed notices are held back (renewed notices are sent after the window). Checks still run and count toward uptime.
+- During a [maintenance window](/docs/app/monitor#maintenance-windows), failure, recovery, SSL and SSL renewed notices are held back (renewed notices are sent after the window). Checks still run, but are left out of uptime.
 
 ### Alert limiting
 

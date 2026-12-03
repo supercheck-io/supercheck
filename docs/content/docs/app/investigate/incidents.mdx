@@ -44,7 +44,7 @@ Tell customers: **Post to status page** in **Properties**, then updates from **A
 
 Both paths open the incident workspace. If AI triage fails, the **Activity** feed records a *triage failed* event with the error code. If triage is not attempted (daily AI limit reached, no paid plan or active trial on Cloud, no AI provider, or too many runs in progress), it records one *AI triage skipped* event per open period.
 
-![Create Incident Dialog](/screenshots/create-incident-dialog.png)
+![Declare an incident](/screenshots/create-incident-dialog.png)
 
 ### Declare an incident
 
@@ -255,7 +255,7 @@ Email, Slack, Teams, Discord, Telegram and plain webhook channels are supported.
 | **Acknowledge** | Responder | **Acknowledge** takes ownership; the incident is assigned to you if nobody holds it |
 | **Resolve** | Responder | **Resolve incident**. A resolution summary is required (up to 2,000 characters), pre-filled from recovery (when the checks that raised the incident pass again) and the AI root cause. State the fix and the checks that confirmed recovery. When the incident has open status page posts you may update, **Publish resolution to the status page** (on by default, names the pages) posts the summary as their resolved update |
 
-Resolving records your decision and summary on the incident and its **Activity** feed. It does not run checks or apply remediation. A failed status page post is shown as a warning and never undoes the resolve. Over the API, publishing is opt-in (`publishToStatusPages: true`); the MCP `resolve_incident` tool never publishes. When every linked public post is resolved but the incident is still open, a banner offers **Resolve incident**; it never closes the incident by itself. Closing an incident through the edit dialog is not available.
+Resolving records your decision and summary on the incident and its **Activity** feed. It does not run checks or apply remediation. A failed status page post is shown as a warning and never undoes the resolve. Over the API, publishing is opt-in (`publishToStatusPages: true`); the MCP `resolve_incident` tool never publishes. When every linked public post is resolved but the incident is still open, a banner offers **Resolve incident**; it never closes the incident by itself. Closing an incident through the edit panel is not available.
 
 </Accordion>
 

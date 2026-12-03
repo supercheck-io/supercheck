@@ -174,14 +174,9 @@ import { test, expect } from '@supercheck/agent-test';
 
 ## Validate and deploy
 
-Run `supercheck config validate`, preview with `supercheck diff`, apply with `supercheck deploy`. Flags: [Monitoring-as-Code](/docs/cli/commands#monitoring-as-code).
+Run `supercheck config validate`, preview with `supercheck diff`, apply with `supercheck deploy`.
 
-| Behavior | Detail |
-|---|---|
-| Identity | Resources match by database `id`. Pulled resources carry it; new ones omit it and are created |
-| Pruning | Remote resources absent from config are kept. `diff --delete` previews pruning, `deploy --delete` applies it, including resources created outside this config |
-| Context check | The CLI verifies the configured organization and project against the authenticated context before syncing |
-| Review | `diff` includes notification provider settings such as webhook `bodyTemplate` |
+Resources match by database `id`. Pulled resources carry it; new ones omit it and are created. Pruning, review and flags: [Monitoring-as-code](/docs/cli/commands#monitoring-as-code).
 
 ## Schema reference
 
@@ -414,7 +409,7 @@ Names never establish ownership. If a same-name remote resource has no ID in the
 
 `config validate --offline` and `config print --offline` need no API credentials but still need a config file. `test run --offline --file <path>` needs neither.
 
-`pull` preserves managed test paths and existing browser and `testMatch` settings. Runner-type changes migrate files with backups, which you remove manually. New tests must match configured custom globs or pull stops before writing.
+`pull` behaviour, including backups and custom globs: [pull](/docs/cli/commands#supercheck-pull).
 
 </Accordion>
 <Accordion title="Self-hosted and proxy" id="self-hosted-configuration">
