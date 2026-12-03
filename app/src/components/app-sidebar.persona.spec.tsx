@@ -27,7 +27,7 @@ jest.mock("@/components/ui/sidebar", () => {
 type StubItem = { title: string; badge?: string; count?: { value: number; kind: string; label: string } };
 jest.mock("@/components/nav-main", () => ({
   NavMain: ({ groupLabel, items, collapsible, defaultOpen }: { groupLabel: string; items: StubItem[]; collapsible?: boolean; defaultOpen?: boolean }) => (
-    <section data-testid={`group-${groupLabel || "ungrouped"}`} data-collapsible={String(!!collapsible)} data-open={String(defaultOpen)}>
+    <section data-testid={`group-${groupLabel || "ungrouped"}`} data-collapsible={String(!!collapsible)} data-open={String(defaultOpen ?? true)}>
       {items.map((i) => (
         <span key={i.title}>
           {i.title}
@@ -52,25 +52,7 @@ beforeEach(() => {
   mockBadges = { monitorsDown: 0, openIncidents: 0, activeRuns: 0 };
 });
 
-describe("AppSidebar persona layout", () => {
-  it.each([
-    ["sre", ["Respond", "Check", "Communicate"], "Respond"],
-    ["qa", ["Check", "Communicate", "Respond"], "Check"],
-    ["developer", ["Check", "Respond", "Communicate"], "Check"],
-  ])("orders groups for %s and expands only one", (persona, order, expanded) => {
-    mockPersona = persona;
-    renderSidebar();
-    expect(labels()).toEqual(order);
-    for (const g of order) expect(open(g)).toBe(String(g === expanded));
-  });
-
-  it("leader keeps the default order, all open", () => {
-    mockPersona = "leader";
-    renderSidebar();
-    expect(labels()).toEqual(["Check", "Respond", "Communicate"]);
-    expect(open("Communicate")).toBe("true");
-  });
-
+describe("AppSidebar layout", () => {
   it("renders the default sidebar with no persona: every group foldable, More folded", () => {
     renderSidebar();
     expect(labels()).toEqual(["Check", "Respond", "Communicate"]);
@@ -82,30 +64,12 @@ describe("AppSidebar persona layout", () => {
     expect(open("More")).toBe("false");
     expect(screen.getAllByTestId("group-ungrouped")[0]).toHaveTextContent("Dashboard");
   });
-});
-
-describe("AppSidebar on a new project", () => {
-  it("folds Respond and Communicate until the project has something in it", () => {
+  it("keeps the same order and open groups whatever the focus or project state", () => {
+    mockPersona = "sre";
     mockSetup = setupData("not_started", true);
     renderSidebar();
-    expect(open("Check")).toBe("true");
-    expect(open("Respond")).toBe("false");
-    expect(open("Communicate")).toBe("false");
-  });
-
-  it("lets a persona's choice win over the new-project fold", () => {
-    mockPersona = "sre";
-    mockSetup = setupData("in_progress", true);
-    renderSidebar();
-    expect(open("Respond")).toBe("true");
-    expect(open("Check")).toBe("false");
-  });
-
-  it("opens every group once the project has content", () => {
-    mockSetup = setupData("in_progress", false);
-    renderSidebar();
-    expect(open("Respond")).toBe("true");
-    expect(open("Communicate")).toBe("true");
+    expect(labels()).toEqual(["Check", "Respond", "Communicate"]);
+    for (const g of ["Check", "Respond", "Communicate"]) expect(open(g)).toBe("true");
   });
 });
 
@@ -115,7 +79,7 @@ describe("AppSidebar counts", () => {
     renderSidebar();
     expect(screen.getByText("Monitors[alert:2:2 monitors down]")).toBeInTheDocument();
     expect(screen.getByText("Incidents[alert:1:1 open incident]")).toBeInTheDocument();
-    expect(screen.getByText("Runs[active:3:3 runs running or queued]")).toBeInTheDocument();
+    expect(screen.getByText("Runs[active:3:3 job runs running or queued]")).toBeInTheDocument();
   });
 
   it("uses singular and plural labels", () => {
@@ -123,7 +87,7 @@ describe("AppSidebar counts", () => {
     renderSidebar();
     expect(screen.getByText("Monitors[alert:1:1 monitor down]")).toBeInTheDocument();
     expect(screen.getByText("Incidents[alert:2:2 open incidents]")).toBeInTheDocument();
-    expect(screen.getByText("Runs[active:1:1 run running or queued]")).toBeInTheDocument();
+    expect(screen.getByText("Runs[active:1:1 job run running or queued]")).toBeInTheDocument();
   });
 });
 

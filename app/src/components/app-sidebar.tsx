@@ -29,8 +29,7 @@ import { useHydrated } from "@/hooks/use-hydrated";
 import { useSidebarBadges, type SidebarBadges } from "@/hooks/use-sidebar-badges";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useProjectContextSafe } from "@/hooks/use-project-context";
-import { useProjectSetupSummary, useUserPreferences } from "@/hooks/use-project-setup";
-import { sidebarLayout, type SidebarGroup as PersonaGroup, type UserPersona } from "@/lib/setup/persona";
+import { useProjectSetupSummary } from "@/hooks/use-project-setup";
 import { getReleaseVersionBadge } from "@/lib/release-metadata";
 
 // Internal: build-time value baked in by the release image build; not an operator setting.
@@ -88,12 +87,9 @@ const data = {
 
 type SidebarProps = React.ComponentProps<typeof Sidebar>;
 
-/** Persona, setup progress and live counts. Absent (null, zero) renders the default sidebar. */
+/** Setup progress and live counts. Absent (null, zero) renders the plain sidebar. */
 interface SidebarPrefs {
-  persona: UserPersona | null;
   setupBadge: string | null;
-  /** A project with nothing in it yet: Respond and Communicate start folded. */
-  newProject: boolean;
   badges: SidebarBadges;
 }
 
@@ -104,18 +100,17 @@ type AppSidebarProps = SidebarProps & {
 
 const NO_BADGES: SidebarBadges = { monitorsDown: 0, openIncidents: 0, activeRuns: 0 };
 
-// Reads preferences only under a QueryClient, so the sidebar still renders without one.
+// Reads setup progress and counts only under a QueryClient, so the sidebar still renders without one.
 export function AppSidebar(props: AppSidebarProps) {
   const hasQueryClient = useContext(QueryClientContext) !== undefined;
   return hasQueryClient ? (
     <AppSidebarWithPrefs {...props} />
   ) : (
-    <AppSidebarView {...props} prefs={{ persona: null, setupBadge: null, newProject: false, badges: NO_BADGES }} />
+    <AppSidebarView {...props} prefs={{ setupBadge: null, badges: NO_BADGES }} />
   );
 }
 
 function AppSidebarWithPrefs(props: AppSidebarProps) {
-  const { data: preferences } = useUserPreferences();
   const { setupFeatures } = useAppConfig();
   const projectId = useProjectContextSafe()?.currentProject?.id ?? null;
   const { data: setup } = useProjectSetupSummary(setupFeatures.setup ? projectId : null);
@@ -126,9 +121,7 @@ function AppSidebarWithPrefs(props: AppSidebarProps) {
     <AppSidebarView
       {...props}
       prefs={{
-        persona: preferences?.persona ?? null,
         setupBadge: open ? `${setup.done}/${setup.total}` : null,
-        newProject: Boolean(setup?.projectEmpty),
         badges,
       }}
     />
@@ -196,7 +189,6 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
     return baseSettings;
   }, [isAdmin, isOrgAdmin, isAdminStatusLoaded]);
 
-  const layout = sidebarLayout(prefs.persona);
   const { monitorsDown, openIncidents, activeRuns } = prefs.badges;
   // Dashboard is the home page, not part of a group: it always sits in the top block, above every group.
   const topItems: MenuItem[] = [
@@ -210,22 +202,11 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
   const checkItems = counted(
     counted(data.Check, "/monitors", { value: monitorsDown, kind: "alert", label: `${plural(monitorsDown, "monitor", "monitors")} down` }),
     "/runs",
-    { value: activeRuns, kind: "active", label: `${plural(activeRuns, "run", "runs")} running or queued` },
+    { value: activeRuns, kind: "active", label: `${plural(activeRuns, "job run", "job runs")} running or queued` },
   );
   const respondItems = counted(data.Respond, "/incidents", {
     value: openIncidents, kind: "alert", label: `${plural(openIncidents, "open incident", "open incidents")}`,
   });
-  // Open state, weakest first: the persona's choice, then "new project" folds Respond and Communicate
-  // (nothing to respond to or announce yet). A group holding the current page always opens (NavMain).
-  const startsOpen = (group: PersonaGroup) =>
-    layout.expanded !== null ? layout.expanded === group : !(prefs.newProject && group !== "Check");
-  // Literal groupLabel strings stay in this order: the command palette spec reads them from source.
-  const groups: Record<PersonaGroup, React.ReactNode> = {
-    Check: <NavMain key={`Check-${prefs.persona}`} groupLabel="Check" items={checkItems} collapsible defaultOpen={startsOpen("Check")} />,
-    Respond: <NavMain key={`Respond-${prefs.persona}`} groupLabel="Respond" items={respondItems} collapsible defaultOpen={startsOpen("Respond")} />,
-    Communicate: <NavMain key={`Communicate-${prefs.persona}`} groupLabel="Communicate" items={data.Communicate} collapsible defaultOpen={startsOpen("Communicate")} />,
-  };
-
   return (
     <Sidebar collapsible="icon" {...props}>
       <SidebarHeader className="group-data-[collapsible=icon]:px-0 border-t">
@@ -237,7 +218,10 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
           <SearchEntry />
         </SidebarGroup>
         <NavMain groupLabel="" items={topItems} />
-        {layout.order.map((group) => groups[group])}
+        {/* Literal groupLabel strings stay in this order: the command palette spec reads them from source. */}
+        <NavMain groupLabel="Check" items={checkItems} collapsible />
+        <NavMain groupLabel="Respond" items={respondItems} collapsible />
+        <NavMain groupLabel="Communicate" items={data.Communicate} collapsible />
         <NavMain groupLabel="More" items={data.More} collapsible defaultOpen={false} />
       </SidebarContent>
       {/* Keeps the pinned footer apart from the scrolling groups when they fill the height. */}

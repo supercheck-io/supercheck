@@ -55,17 +55,19 @@ flowchart LR
 
 ![Choose what you will mostly do](/screenshots/project-setup-welcome.png)
 
-| Focus | Steps start with | Sidebar order (first group open) |
-|---|---|---|
-| SRE and platform | App, Alerts, Monitors, AI SRE | Respond, Check, Communicate |
-| QA engineers | App, Tests | Check, Communicate, Respond |
-| Developers | Terminal commands and [coding-agent recipe](/docs/cli/after-ship-check) | Check, Respond, Communicate |
-| Engineering leaders | Invite your team | Default order, all open |
-| Everything, or skipped | Default order | Default order, all open |
+| Focus | Steps start with |
+|---|---|
+| SRE and platform | App, Alerts, Monitors, AI SRE |
+| QA engineers | App, Tests |
+| Developers | Terminal commands and [coding-agent recipe](/docs/cli/after-ship-check) |
+| Engineering leaders | Invite your team |
+| Everything, or skipped | Default order |
 
-The default sidebar order is **Check** (Monitors, Tests, Jobs, Runs), **Respond** (Incidents, Copilot) and **Communicate** (Status Pages, Notifications). **Services**, **Requirements** and **Variables** sit in a folded **More** group that opens by itself on those pages. On a project with nothing in it yet, **Respond** and **Communicate** start folded. Every group folds with a click on its name; the order only changes with the focus.
+The focus only orders the setup steps; the sidebar is the same for everyone.
 
-The sidebar also counts what needs attention: a red number next to **Monitors** (monitors down) and **Incidents** (open incidents), and a spinner with a number next to **Runs** (runs running or waiting). **Create** at the top opens a menu grouped the same way, and **Search** opens the command menu (Cmd+K or Ctrl+K).
+The sidebar groups pages into **Check** (Monitors, Tests, Jobs, Runs), **Respond** (Incidents, Copilot) and **Communicate** (Status Pages, Notifications). **Services**, **Requirements** and **Variables** sit in a folded **More** group that opens by itself on those pages. Every group folds with a click on its name.
+
+The sidebar also counts what needs attention: a red number next to **Monitors** (monitors down) and **Incidents** (open incidents), and a spinner with a number next to **Runs** (job runs running or waiting). **Create** at the top opens a menu grouped the same way, and **Search** opens the command menu (Cmd+K or Ctrl+K).
 
 ## Getting started checklist
 

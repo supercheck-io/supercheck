@@ -40,11 +40,12 @@ export function useSidebarBadges(): SidebarBadges {
     meta: { persist: false },
   });
   const { data: incidents } = useOpenIncidents({ refetchInterval: BADGE_REFRESH_MS });
-  const { runningCount, queuedCount } = useExecutions();
+  const { running, queued } = useExecutions();
   if (!hydrated) return { monitorsDown: 0, openIncidents: 0, activeRuns: 0 };
   return {
     monitorsDown: monitorsDown ?? 0,
     openIncidents: incidents?.available ? incidents.incidents.length : 0,
-    activeRuns: runningCount + queuedCount,
+    // Only job runs: playground and single-test executions never appear on the Runs page.
+    activeRuns: [...running, ...queued].filter((item) => item.jobId !== null).length,
   };
 }

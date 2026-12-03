@@ -1,18 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, LayoutGrid, Rocket, Terminal, type LucideIcon } from "lucide-react";
+import { useState } from "react";
+import { LayoutGrid, Rocket, Terminal, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { IconChip, type IconTone } from "@/components/ui/icon-chip";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { USER_PREFERENCES_QUERY_KEY, useSavePersona } from "@/hooks/use-project-setup";
-import type { UserPreferencesDto } from "@/lib/setup/types";
+import { useSavePersona } from "@/hooks/use-project-setup";
 import { NAV } from "@/lib/nav-areas";
-import { PERSONA_OPTIONS, SETUP_STEP_SHORT_LABEL, isUserPersona, sidebarLayout, stepOrder, type UserPersona } from "@/lib/setup/persona";
+import { PERSONA_OPTIONS, SETUP_STEP_SHORT_LABEL, isUserPersona, stepOrder, type UserPersona } from "@/lib/setup/persona";
 import { ADMIN_TYPES, TYPE_TONE } from "@/lib/type-tones";
 
 /** Each persona's icon is the area it starts in (same icons as the sidebar); this page shows them all in one neutral tone. */
@@ -30,45 +28,25 @@ type Choice = UserPersona | "default";
 const OPTIONS: Array<{ id: Choice; title: string; description: string; icon: LucideIcon; tone: IconTone }> = [
   // One neutral tone (the CLI card's) on this page: the cards are choices, not product areas.
   ...PERSONA_OPTIONS.map((o) => ({ ...o, icon: PERSONA_ICON[o.id], tone: NEUTRAL_TONE })),
-  { id: "default", title: "A bit of everything", description: "The standard layout: every sidebar group open and setup in the usual order.", icon: LayoutGrid, tone: NEUTRAL_TONE },
+  { id: "default", title: "A bit of everything", description: "Setup in the usual order.", icon: LayoutGrid, tone: NEUTRAL_TONE },
 ];
 const toPersona = (choice: Choice | null): UserPersona | null => (choice && choice !== "default" ? choice : null);
 
-/** What a choice changes, drawn like the sidebar: groups in order (▾ open, ▸ folded) and the first setup steps. */
+/** What a choice changes: the first setup steps. */
 function ChoicePreview({ choice }: { choice: Choice }) {
-  const persona = toPersona(choice);
-  const layout = sidebarLayout(persona);
-  const steps = stepOrder(persona).slice(0, 3);
+  const steps = stepOrder(toPersona(choice)).slice(0, 3);
   return (
-    <span className="mt-5 grid grid-cols-2 gap-4 border-t pt-4 text-xs">
-      <span className="block">
-        <span className="mb-2 block font-medium text-muted-foreground">Sidebar</span>
-        <span className="block space-y-1">
-          {layout.order.map((group) => {
-            const isOpen = layout.expanded === null || layout.expanded === group;
-            const Chevron = isOpen ? ChevronDown : ChevronRight;
-            return (
-              <span key={group} className={`flex items-center gap-1.5 ${isOpen ? "text-foreground" : "text-muted-foreground"}`}>
-                <Chevron className="size-3.5 shrink-0" aria-hidden="true" />
-                {group}
-                {isOpen ? <span className="sr-only">(open)</span> : null}
-              </span>
-            );
-          })}
-        </span>
-      </span>
-      <span className="block">
-        <span className="mb-2 block font-medium text-muted-foreground">Setup starts with</span>
-        <span className="block space-y-1">
-          {steps.map((step, index) => (
-            <span key={step} className="flex items-center gap-1.5 text-foreground">
-              <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] tabular-nums text-muted-foreground">
-                {index + 1}
-              </span>
-              {SETUP_STEP_SHORT_LABEL[step]}
+    <span className="mt-5 block border-t pt-4 text-xs">
+      <span className="mb-2 block font-medium text-muted-foreground">Setup starts with</span>
+      <span className="block space-y-1">
+        {steps.map((step, index) => (
+          <span key={step} className="flex items-center gap-1.5 text-foreground">
+            <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] tabular-nums text-muted-foreground">
+              {index + 1}
             </span>
-          ))}
-        </span>
+            {SETUP_STEP_SHORT_LABEL[step]}
+          </span>
+        ))}
       </span>
     </span>
   );
@@ -91,31 +69,9 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
   const [choice, setChoice] = useState<Choice | null>(mode === "change" ? initialPersona ?? "default" : null);
   const save = useSavePersona();
 
-  // Live preview: picking a card writes it into the cached preferences the sidebar reads, so the sidebar
-  // reorders at once. Nothing is saved until Save; leaving without saving puts the original back.
-  const queryClient = useQueryClient();
-  const original = useRef<UserPreferencesDto | null>(null);
-  const saved = useRef(false);
-  const restore = () => {
-    if (!saved.current && original.current) queryClient.setQueryData(USER_PREFERENCES_QUERY_KEY, original.current);
-  };
-  const preview = (next: Choice) => {
-    const current = queryClient.getQueryData<UserPreferencesDto>(USER_PREFERENCES_QUERY_KEY);
-    if (!current) return;
-    original.current ??= current;
-    queryClient.setQueryData<UserPreferencesDto>(USER_PREFERENCES_QUERY_KEY, { ...current, persona: toPersona(next) });
-  };
-  useEffect(() => {
-    const state = { original, saved };
-    return () => {
-      if (!state.saved.current && state.original.current) queryClient.setQueryData(USER_PREFERENCES_QUERY_KEY, state.original.current);
-    };
-  }, [queryClient]);
-
   const submit = (value: UserPersona | null) =>
     save.mutate(value, {
       onSuccess: () => {
-        saved.current = true;
         onDone();
       },
       onError: () => toast.error("Could not save your choice. Try again."),
@@ -131,8 +87,8 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
     mode === "creator"
       ? `Let's set up ${projectName}. What will you mostly do here?`
       : mode === "change"
-        ? "This orders the sidebar and the setup steps for you. Nothing is hidden, and you can change it any time from your user menu."
-        : "This orders the sidebar for you. Nothing is hidden; change it any time from your user menu.";
+        ? "This orders the setup steps for you. Nothing is hidden, and you can change it any time from your user menu."
+        : "This orders the setup steps for you. Nothing is hidden; change it any time from your user menu.";
 
   return (
     <div className="space-y-6" data-testid="setup-welcome">
@@ -142,7 +98,7 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
           mode === "creator" ? (
             <>
               {description}
-              <span className="mt-1 block text-xs">Your pick orders the setup steps and the sidebar. Nothing is hidden; change it any time from your user menu.</span>
+              <span className="mt-1 block text-xs">Your pick orders the setup steps. Nothing is hidden; change it any time from your user menu.</span>
             </>
           ) : (
             description
@@ -158,7 +114,6 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
         onValueChange={(value) => {
           if (value !== "default" && !isUserPersona(value)) return;
           setChoice(value);
-          preview(value);
         }}
         className="grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3"
       >
@@ -189,7 +144,7 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
             <Rocket /> Start setup
           </Button>
         ) : (
-          // Members can continue without a pick: no persona keeps today's sidebar, the same as Skip.
+          // Members can continue without a pick: no persona keeps the usual setup order, the same as Skip.
           <Button disabled={save.isPending} onClick={() => submit(toPersona(choice))}>
             {mode === "change" ? "Save" : "Go to dashboard"}
           </Button>
@@ -199,7 +154,6 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
             variant="ghost"
             disabled={save.isPending}
             onClick={() => {
-              restore();
               onDone();
             }}
           >

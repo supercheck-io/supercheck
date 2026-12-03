@@ -1,4 +1,4 @@
-import { isSetupStepKey, isUserPersona, sidebarLayout, stepOrder } from "./persona";
+import { isSetupStepKey, isUserPersona, stepOrder } from "./persona";
 
 describe("stepOrder (spec 4.2)", () => {
   it("uses the default order without a persona and ends with review", () => {
@@ -18,19 +18,12 @@ describe("stepOrder (spec 4.2)", () => {
   });
 });
 
-describe("guards and sidebar", () => {
+describe("guards", () => {
   it("validates personas and step keys", () => {
     expect(isUserPersona("qa")).toBe(true);
     expect(isUserPersona("ceo")).toBe(false);
     expect(isUserPersona(3)).toBe(false);
     expect(isSetupStepKey("review")).toBe(true);
     expect(isSetupStepKey("nope")).toBe(false);
-  });
-  it("uses the default sidebar without persona and only reorders groups with one", () => {
-    expect(sidebarLayout(null)).toEqual({ order: ["Check", "Respond", "Communicate"], expanded: null });
-    expect(sidebarLayout("sre")).toEqual({ order: ["Respond", "Check", "Communicate"], expanded: "Respond" });
-    for (const persona of ["sre", "qa", "developer", "leader"] as const) {
-      expect([...sidebarLayout(persona).order].sort()).toEqual(["Check", "Communicate", "Respond"]);
-    }
   });
 });

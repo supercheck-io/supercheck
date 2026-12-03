@@ -94,32 +94,26 @@ describe("Welcome", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("change mode with no saved persona preselects Default, and each card previews the sidebar and setup order", () => {
+  it("change mode with no saved persona preselects Default, and each card previews its setup order", () => {
     const { Wrapper } = createWrapper();
     render(<Welcome mode="change" projectName="Web App" onDone={jest.fn()} />, { wrapper: Wrapper });
     expect(screen.getByRole("radio", { name: /A bit of everything/ })).toBeChecked();
     expect(screen.queryByRole("button", { name: "No preference" })).toBeNull();
     const sre = screen.getByRole("radio", { name: /SRE and platform/ }).closest("label")!;
-    expect(sre).toHaveTextContent("SidebarRespond(open)CheckCommunicate");
+    expect(sre).not.toHaveTextContent("Sidebar");
     expect(sre).toHaveTextContent("Setup starts with1Your app2Alerts3Monitors");
   });
 
-  it("previews a picked card in the sidebar's cached preferences and restores them on Cancel or leaving", () => {
+  it("does not touch the cached preferences until Save, and Cancel saves nothing", () => {
     const onDone = jest.fn();
     const { Wrapper, client } = createWrapper();
     client.setQueryData(["user-preferences"], { persona: "sre", seen: true });
-    const { unmount } = render(<Welcome mode="change" initialPersona="sre" projectName="Web App" onDone={onDone} />, { wrapper: Wrapper });
+    render(<Welcome mode="change" initialPersona="sre" projectName="Web App" onDone={onDone} />, { wrapper: Wrapper });
     fireEvent.click(screen.getByRole("radio", { name: /QA engineers/ }));
-    expect(client.getQueryData(["user-preferences"])).toEqual({ persona: "qa", seen: true });
-    fireEvent.click(screen.getByRole("radio", { name: /A bit of everything/ }));
-    expect(client.getQueryData(["user-preferences"])).toEqual({ persona: null, seen: true });
+    expect(client.getQueryData(["user-preferences"])).toEqual({ persona: "sre", seen: true });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(client.getQueryData(["user-preferences"])).toEqual({ persona: "sre", seen: true });
+    expect(onDone).toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
-    // Leaving the page without saving also restores it.
-    fireEvent.click(screen.getByRole("radio", { name: /Engineering leaders/ }));
-    unmount();
-    expect(client.getQueryData(["user-preferences"])).toEqual({ persona: "sre", seen: true });
   });
 
   it("falls back to a generic organization name and tells the user when saving fails", async () => {
