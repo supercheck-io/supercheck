@@ -24,7 +24,11 @@ const ui = (client: QueryClient) => (
 );
 
 beforeEach(() => {
-  global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true, data: locations }) }) as Response) as unknown as typeof fetch;
+  // The tag picker fetches /api/tags (a plain array); every other call here is the locations API.
+  global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+    const body = String(url).startsWith("/api/tags") ? [] : { success: true, data: locations };
+    return { ok: true, status: 200, json: async () => body } as Response;
+  }) as unknown as typeof fetch;
 });
 afterEach(() => sessionStorage.clear());
 
