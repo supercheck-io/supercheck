@@ -38,12 +38,44 @@ jobs:
     name: Validate Release Tag
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      build_matrix: ${{ steps.platforms.outputs.matrix }}
+      platforms: ${{ steps.platforms.outputs.platforms }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+
+      # Each platform builds natively on its own runner (no QEMU), so only
+      # platforms with a native GitHub-hosted runner are accepted. amd64 keeps
+      # the :buildcache ref that compose-e2e PR builds read; arm64 has its own.
+      - name: Select build runners
+        id: platforms
+        shell: bash
+        env:
+          PLATFORMS: ${{ github.event.inputs.platforms || 'linux/amd64,linux/arm64' }}
+        run: |
+          set -Eeuo pipefail
+          entries=() seen=()
+          IFS=',' read -ra requested <<<"$PLATFORMS"
+          for p in "${requested[@]}"; do
+            p="${p//[[:space:]]/}"
+            [ -n "$p" ] || continue
+            [[ " ${seen[*]} " == *" $p "* ]] && continue
+            case "$p" in
+              linux/amd64) entries+=('{"platform":"linux/amd64","arch":"amd64","runner":"ubuntu-latest","cache":"buildcache"}') ;;
+              linux/arm64) entries+=('{"platform":"linux/arm64","arch":"arm64","runner":"ubuntu-24.04-arm","cache":"buildcache-arm64"}') ;;
+              *) echo "::error::Unsupported platform '$p': only linux/amd64 and linux/arm64 build natively"; exit 1 ;;
+            esac
+            seen+=("$p")
+          done
+          [ "${#entries[@]}" -gt 0 ] || { echo "::error::No platforms selected"; exit 1; }
+          matrix="$(IFS=','; echo "{\"include\":[${entries[*]}]}")"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "platforms=$(IFS=','; echo "${seen[*]}")" >> "$GITHUB_OUTPUT"
+          echo "Build matrix: $matrix"
 
       # Release tags must be annotated and signed by a key listed in
       # main's .github/release-allowed-signers. The signers file is read
@@ -143,18 +175,22 @@ jobs:
       contents: read
     uses: ./.github/workflows/release-certification.yml
 
-  build-and-push:
-    name: Build and Push Docker Images
+  # Each platform builds natively on its own runner and pushes by digest, so the
+  # arm64 build no longer runs under QEMU or shares RAM with the amd64 build
+  # (https://docs.docker.com/build/ci/github-actions/multi-platform/#distribute-build-across-multiple-runners).
+  build:
+    name: Build ${{ matrix.platform }} images
     needs: [test, validate-release-tag]
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     permissions:
       contents: read
       packages: write
+    strategy:
+      fail-fast: true
+      matrix: ${{ fromJSON(needs.validate-release-tag.outputs.build_matrix) }}
     outputs:
       image_tag: ${{ steps.app-meta.outputs.version }}
-      app_digest: ${{ steps.build-app.outputs.digest }}
-      worker_digest: ${{ steps.build-worker.outputs.digest }}
 
     steps:
       - name: Checkout repository
@@ -185,9 +221,6 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-
-      - name: Set up QEMU for multi-arch builds
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
@@ -258,7 +291,7 @@ jobs:
         with:
           context: ./app
           file: ./app/Dockerfile
-          platforms: ${{ github.event.inputs.platforms || 'linux/amd64,linux/arm64' }}
+          platforms: ${{ matrix.platform }}
           provenance: mode=max
           sbom: true
           # Digest only: no tag exists until promote-and-sign, after compose-e2e passes.
@@ -277,9 +310,10 @@ jobs:
             sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
           # Keep release correctness independent of the GitHub Actions cache
           # service. A failed GHA cache export used to fail this job after the
-          # image manifest had already been pushed successfully.
-          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/app:buildcache
-          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/app:buildcache,mode=max,ignore-error=true
+          # image manifest had already been pushed successfully. One cache ref
+          # per platform (matrix.cache) so the two runners never evict each other.
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/app:${{ matrix.cache }}
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/app:${{ matrix.cache }},mode=max,ignore-error=true
 
       - name: Clean up after app build
         run: |
@@ -293,7 +327,7 @@ jobs:
         with:
           context: ./worker
           file: ./worker/Dockerfile
-          platforms: ${{ github.event.inputs.platforms || 'linux/amd64,linux/arm64' }}
+          platforms: ${{ matrix.platform }}
           provenance: mode=max
           sbom: true
           # Digest only: no tag exists until promote-and-sign, after compose-e2e passes.
@@ -307,18 +341,112 @@ jobs:
             SENTRY_PROJECT=${{ vars.SENTRY_PROJECT }}
           secrets: |
             sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
-          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/worker:buildcache
-          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/worker:buildcache,mode=max,ignore-error=true
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/worker:${{ matrix.cache }}
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/worker:${{ matrix.cache }},mode=max,ignore-error=true
 
       # Agent tests import @supercheck/agent-test from this image (execution pods run it too), and the
-      # worker only reports the agent-test capability when it resolves. Runs the pushed digest for the
-      # runner's own platform; a failure stops the release before it is signed and deployed.
+      # worker only reports the agent-test capability when it resolves. Runs this leg's pushed digest
+      # natively, so both platforms are checked; a failure stops the release before it is signed.
       - name: Smoke test worker image (agent-test package)
         env:
           WORKER_DIGEST: ${{ steps.build-worker.outputs.digest }}
         run: |
           docker run --rm "$REGISTRY/$IMAGE_NAME/worker@$WORKER_DIGEST" \
             node -e "require('@supercheck/agent-test')"
+
+      - name: Export digests
+        env:
+          APP_DIGEST: ${{ steps.build-app.outputs.digest }}
+          WORKER_DIGEST: ${{ steps.build-worker.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/digests"
+          echo "$APP_DIGEST" > "$RUNNER_TEMP/digests/app-$ARCH"
+          echo "$WORKER_DIGEST" > "$RUNNER_TEMP/digests/worker-$ARCH"
+
+      - name: Upload digests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: digests-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # Merges the per-platform digests into one multi-arch index per image, still by digest only.
+  # Keeps the job id and outputs the later jobs read, so compose-e2e and promote-and-sign test,
+  # tag and sign the merged index exactly as before.
+  build-and-push:
+    name: Merge multi-arch images
+    needs: [validate-release-tag, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_tag: ${{ needs.build.outputs.image_tag }}
+      app_digest: ${{ steps.merge.outputs.app_digest }}
+      worker_digest: ${{ steps.merge.outputs.worker_digest }}
+
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # imagetools create needs a target. A bare repository would default to :latest, so the target
+      # is the repository at the index's own digest (computed by a dry run): the index is pushed by
+      # digest and no tag exists until promote-and-sign.
+      - name: Merge per-platform digests
+        id: merge
+        env:
+          PLATFORMS: ${{ needs.validate-release-tag.outputs.platforms }}
+        run: |
+          set -Eeuo pipefail
+          expected="$(tr ',' '\n' <<<"$PLATFORMS" | sort | paste -sd, -)"
+          merge() { # image
+            local name="$1" image="$REGISTRY/$IMAGE_NAME/$1" srcs=() f d digest got
+            for f in "$RUNNER_TEMP/digests/$name"-*; do
+              d="$(cat "$f")"
+              [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Bad digest in $f: '$d'"; return 1; }
+              srcs+=("$image@$d")
+            done
+            [ "${#srcs[@]}" -eq "$(tr ',' '\n' <<<"$PLATFORMS" | wc -l)" ] \
+              || { echo "::error::$name: ${#srcs[@]} digests for platforms $PLATFORMS"; return 1; }
+            docker buildx imagetools create --dry-run "${srcs[@]}" > "$RUNNER_TEMP/$name-index.json"
+            # The dry run prints the index followed by one newline.
+            digest="sha256:$(head -c -1 "$RUNNER_TEMP/$name-index.json" | sha256sum | cut -d' ' -f1)"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::$name: no index digest"; return 1; }
+            docker buildx imagetools create -t "$image@$digest" "${srcs[@]}"
+            # The pushed index must exist at that digest and cover exactly the selected platforms.
+            got="$(docker buildx imagetools inspect "$image@$digest" --format '{{json .Manifest}}' \
+              | jq -r '.manifests[].platform | select(.os != "unknown") | "\(.os)/\(.architecture)"' \
+              | sort -u | paste -sd, -)"
+            [ "$got" = "$expected" ] || { echo "::error::$name@$digest has platforms '$got', expected '$expected'"; return 1; }
+            echo "$name@$digest: $got"
+            echo "${name}_digest=$digest" >> "$GITHUB_OUTPUT"
+          }
+          merge app
+          merge worker
+
+      # set-commits --auto reads the git remote.
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       # Associates commits and finalizes the Sentry release that the image builds
       # uploaded source maps to. Skipped without a token; never blocks a release.
@@ -328,7 +456,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
-          RELEASE: ${{ steps.app-meta.outputs.version }}
+          RELEASE: ${{ needs.build.outputs.image_tag }}
         run: |
           if [ -z "$SENTRY_AUTH_TOKEN" ]; then
             echo "SENTRY_AUTH_TOKEN not set; skipping Sentry release"
