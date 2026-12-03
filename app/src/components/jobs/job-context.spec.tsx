@@ -1,65 +1,45 @@
 import { act, render } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-
-import { JOBS_QUERY_KEY } from "@/hooks/use-jobs";
 import { JobProvider } from "./job-context";
+import { JOB_QUERY_KEY, JOBS_QUERY_KEY } from "@/hooks/use-jobs";
+import { RUNS_QUERY_KEY } from "@/hooks/use-runs";
+
+jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p-1" }) }));
+jest.mock("@/hooks/use-executions", () => ({ getExecutionsData: jest.fn(async () => ({ running: [], queued: [] })) }));
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 
 class FakeEventSource {
-  static instances: FakeEventSource[] = [];
+  static last: FakeEventSource | null = null;
   onopen: (() => void) | null = null;
-  onmessage: ((event: { data: string }) => void) | null = null;
+  onmessage: ((e: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
-  close = jest.fn();
-  constructor(public url: string) {
-    FakeEventSource.instances.push(this);
-  }
+  constructor() { FakeEventSource.last = this; }
+  close() {}
 }
 
-jest.mock("@/hooks/use-project-context", () => ({
-  useProjectContext: () => ({ currentProject: { id: "p1" } }),
-}));
-jest.mock("@/hooks/use-executions", () => ({
-  getExecutionsData: async () => undefined,
-}));
+beforeAll(() => { (global as unknown as { EventSource: unknown }).EventSource = FakeEventSource; });
 
-const originalEventSource = globalThis.EventSource;
+const send = (payload: object) => act(() => { FakeEventSource.last!.onmessage!({ data: JSON.stringify(payload) }); });
 
-beforeEach(() => {
-  FakeEventSource.instances = [];
-  globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
-});
-afterEach(() => {
-  globalThis.EventSource = originalEventSource;
-});
-
-it("refetches the jobs list when a run reaches a terminal status, so Last Run updates", () => {
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+it("refreshes the jobs list and the job page when a job run ends, even one started elsewhere (SC-458)", () => {
+  const client = new QueryClient();
   const invalidate = jest.spyOn(client, "invalidateQueries");
-
-  render(
-    <QueryClientProvider client={client}>
-      <JobProvider>
-        <div />
-      </JobProvider>
-    </QueryClientProvider>,
-  );
-
-  const source = FakeEventSource.instances[0];
-  act(() => {
-    source.onmessage?.({
-      data: JSON.stringify({ runId: "run-0", jobId: "test-1", status: "passed", hasJobId: false }),
-    });
-  });
-  const jobKeys = () =>
-    invalidate.mock.calls.map(([filters]) => (filters as { queryKey: readonly string[] }).queryKey).filter((key) => key === JOBS_QUERY_KEY);
-  // A playground or single-test run does not touch the jobs list.
-  expect(jobKeys()).toHaveLength(0);
-
-  act(() => {
-    source.onmessage?.({
-      data: JSON.stringify({ runId: "run-1", jobId: "job-1", status: "passed", hasJobId: true }),
-    });
-  });
-  expect(jobKeys()).toHaveLength(1);
+  render(<QueryClientProvider client={client}><JobProvider><span /></JobProvider></QueryClientProvider>);
+  send({ runId: "r-1", jobId: "j-1", status: "passed", hasJobId: true });
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: JOBS_QUERY_KEY });
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: [...JOB_QUERY_KEY, "j-1"] });
+  // The job page refreshes its summary when this job's runs change.
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: RUNS_QUERY_KEY });
   client.clear();
+});
+
+it("leaves job caches alone for a playground run", () => {
+  const client = new QueryClient();
+  const invalidate = jest.spyOn(client, "invalidateQueries");
+  render(<QueryClientProvider client={client}><JobProvider><span /></JobProvider></QueryClientProvider>);
+  // A playground run is tracked from its running event too, so send that first.
+  send({ runId: "r-2", jobId: "t-1", status: "running", hasJobId: false });
+  send({ runId: "r-2", jobId: "t-1", status: "passed", hasJobId: false });
+  expect(invalidate).not.toHaveBeenCalledWith({ queryKey: JOBS_QUERY_KEY });
+  expect(invalidate).not.toHaveBeenCalledWith({ queryKey: RUNS_QUERY_KEY });
 });
