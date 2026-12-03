@@ -88,7 +88,7 @@ export function mcpAuthorizeRequiresResource(resource: string): BetterAuthPlugin
             // Better Auth routes /oauth2/authorize without a trailing slash (skipTrailingSlashes is off), so endsWith is exact.
             if (ctx.request && !new URL(ctx.request.url).pathname.endsWith("/oauth2/authorize")) return;
             // A named scope set without mcp:read would yield a token that is refused on every call.
-            // An omitted scope is defaulted later; the consent route re-checks the final set.
+            // An omitted scope becomes mcp:read below; the consent route re-checks the final set.
             const queryScope = named(ctx.query, "scope");
             const bodyScope = named(ctx.body, "scope");
             // The provider reads scope from the body on POST and the query on GET, so a scope in both is ambiguous:
