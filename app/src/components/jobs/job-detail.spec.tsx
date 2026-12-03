@@ -1,23 +1,34 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { JobDetail, formatRunDuration, passRate, type JobRunSummary } from "./job-detail";
 import type { Job as ApiJob } from "@/hooks/use-jobs";
 
 const refresh = jest.fn();
+const push = jest.fn();
+const mockDeleteJob = jest.fn();
+const mockInvalidate = jest.fn();
 let mockRole: string | null = "project_admin";
 let mockRuns: Array<{ id: string; status: string }> = [];
 let mockRunsPending = false;
 let mockTotal: number | undefined;
+let mockDesktop = true;
 const runsProps = jest.fn();
 
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn(), refresh }) }));
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
 jest.mock("@/hooks/use-project-context", () => ({
   useProjectContext: () => ({ currentProject: mockRole ? { userRole: mockRole } : null }),
 }));
-jest.mock("@/hooks/use-jobs", () => ({ useJob: () => ({ data: undefined }) }));
+jest.mock("@/hooks/use-jobs", () => ({
+  useJob: () => ({ data: undefined }),
+  invalidateJobCaches: (...args: unknown[]) => mockInvalidate(...args),
+}));
+jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => mockDesktop }));
+jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
+jest.mock("@/actions/delete-job", () => ({ deleteJob: (id: string) => mockDeleteJob(id) }));
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
 jest.mock("@/hooks/use-runs", () => ({ useRuns: () => ({ runs: mockRuns, total: mockTotal ?? mockRuns.length, isPending: mockRunsPending }) }));
 jest.mock("./columns", () => ({ RunButton: ({ job }: { job: { id: string } }) => <button>Run {job.id}</button> }));
 jest.mock("@/components/runs", () => ({
-  Runs: (props: { jobId: string; pageSize: number; emptyState: React.ReactNode }) => {
+  Runs: (props: { jobId: string; pageSize?: number; emptyState: React.ReactNode }) => {
     runsProps(props);
     return <div data-testid="runs">{props.emptyState}</div>;
   },
@@ -66,6 +77,7 @@ beforeEach(() => {
   mockRuns = [];
   mockRunsPending = false;
   mockTotal = undefined;
+  mockDesktop = true;
 });
 
 describe("JobDetail header", () => {
@@ -86,17 +98,53 @@ describe("JobDetail header", () => {
     expect(screen.getByText("1 test")).toBeInTheDocument();
   });
 
+  it("shows the description, alerts on, and copies the full job ID", async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    const alertConfig = { enabled: true, notificationProviders: [], alertOnFailure: true, failureThreshold: 1, recoveryThreshold: 1 };
+    render(<JobDetail initialJob={{ ...job, description: "Runs every night", alertConfig }} summary={summary} />);
+    expect(screen.getByTestId("job-description")).toHaveTextContent("Runs every night");
+    // Focusable, so keyboard users can open the tooltip with the full text.
+    expect(screen.getByTestId("job-description")).toHaveAttribute("tabindex", "0");
+    expect(screen.getByTestId("job-alerts")).toHaveTextContent("Alerts on");
+    expect(screen.getByText(job.id.slice(0, 8))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy job ID" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(job.id));
+  });
+
+  it("hides an empty description and shows alerts off", () => {
+    render(<JobDetail initialJob={{ ...job, description: "  ", alertConfig: null }} summary={summary} />);
+    expect(screen.queryByTestId("job-description")).toBeNull();
+    expect(screen.getByTestId("job-alerts")).toHaveTextContent("Alerts off");
+  });
+
   it("offers Run and an Edit link to editors", () => {
     render(<JobDetail initialJob={job} summary={summary} />);
     expect(screen.getByRole("button", { name: `Run ${job.id}` })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Edit" })).toHaveAttribute("href", `/jobs/edit/${job.id}`);
   });
 
-  it("disables Edit for viewers", () => {
+  it("disables Edit and Delete for viewers", () => {
     mockRole = "project_viewer";
     render(<JobDetail initialJob={job} summary={summary} />);
     expect(screen.queryByRole("link", { name: "Edit" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Edit" })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("button", { name: "Delete" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("deletes after confirming, then leaves for the jobs list", async () => {
+    mockDeleteJob.mockResolvedValue({ success: true });
+    render(<JobDetail initialJob={job} summary={summary} />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent(job.name);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/jobs"));
+    expect(mockDeleteJob).toHaveBeenCalledWith(job.id);
+    expect(mockInvalidate).toHaveBeenCalledWith({}, job.id);
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
 
@@ -142,10 +190,16 @@ describe("JobDetail tests and history", () => {
     expect(links[1]).toHaveTextContent("API");
   });
 
-  it("shows this job's run history, 20 per page, with an empty state", () => {
+  it("shows this job's run history, fitted to the window, with an empty state", () => {
     render(<JobDetail initialJob={job} summary={summary} />);
-    expect(runsProps).toHaveBeenCalledWith(expect.objectContaining({ jobId: job.id, pageSize: 20 }));
+    expect(runsProps).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: job.id, pageSize: undefined }));
     expect(screen.getByTestId("runs")).toHaveTextContent("No runs yet");
+  });
+
+  it("pages run history 20 at a time when it sits under the summary (below lg)", () => {
+    mockDesktop = false;
+    render(<JobDetail initialJob={job} summary={summary} />);
+    expect(runsProps).toHaveBeenLastCalledWith(expect.objectContaining({ jobId: job.id, pageSize: 20 }));
   });
 
   it("refreshes the server summary when the latest run changes, not on first load", () => {

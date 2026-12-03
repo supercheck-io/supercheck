@@ -53,6 +53,8 @@ interface DataTableProps<TData, TValue> {
   cellClassName?: (cell: Cell<TData, unknown>) => string | undefined;
   /** Fixed rows per page. Use inside dialogs, where fit-to-window can't measure reliably. */
   fixedPageSize?: number;
+  /** Fewest rows a fitted page shows (default 5). */
+  minFitRows?: number;
   /** Minimum table width before it scrolls inside its card; lower it when few columns are shown. */
   minWidthClassName?: string;
   meta?: {
@@ -127,6 +129,7 @@ export function DataTable<TData, TValue>({
   onRowPrefetch,
   cellClassName,
   fixedPageSize,
+  minFitRows,
   minWidthClassName = "min-w-[900px]",
   meta,
 }: DataTableProps<TData, TValue>) {
@@ -144,7 +147,7 @@ export function DataTable<TData, TValue>({
   const [sorting, setSorting] = React.useState<SortingState>(initialSorting);
   const [globalFilter, setGlobalFilter] = React.useState("");
   const [mounted, setMounted] = React.useState(false);
-  const { bodyRef, pagination, onPaginationChange } = useFitPagination(data.length, fixedPageSize);
+  const { bodyRef, pagination, onPaginationChange } = useFitPagination(data.length, fixedPageSize, minFitRows);
 
   // Track hover timers for debouncing
   const hoverTimersRef = React.useRef<
