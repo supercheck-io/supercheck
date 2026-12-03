@@ -224,7 +224,7 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
             {job.description?.trim() ? (
               <HintTooltip>
                 <HintTooltipTrigger asChild>
-                  <span className="mt-1 line-clamp-2 break-words lg:line-clamp-1" data-testid="job-description">
+                  <span tabIndex={0} className="mt-1 line-clamp-2 break-words lg:line-clamp-1" data-testid="job-description">
                     {job.description}
                   </span>
                 </HintTooltipTrigger>
@@ -283,7 +283,7 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
 
       <div
         data-fit-fill
-        className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[22rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
+        className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[18rem_minmax(0,1fr)] 2xl:grid-cols-[22rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
       >
         <div className="flex min-w-0 flex-col gap-4 lg:min-h-0 lg:overflow-y-auto">
           <div className="grid grid-cols-2 gap-4">

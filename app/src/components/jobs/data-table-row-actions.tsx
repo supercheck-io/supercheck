@@ -26,6 +26,7 @@ import { useProjectContext } from "@/hooks/use-project-context";
 import { canEditJobs, canDeleteJobs } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { ACTION_ICON } from "@/lib/action-icons";
+import { cn } from "@/lib/utils";
 
 import { Job } from "./schema";
 import { useQueryClient } from "@tanstack/react-query";
@@ -45,13 +46,15 @@ function useJobRole() {
   };
 }
 
-/** Icon-only button: the label is in aria-label and the tooltip. A disabled button gets no pointer events, so a wrapper shows its tooltip on hover. */
-function IconAction({ tip, disabled, children }: { tip: string; disabled?: boolean; children: React.ReactElement }) {
+// A blocked action stays focusable (aria-disabled, not disabled) so keyboard and screen-reader users reach its
+// tooltip, which says why; its click does nothing.
+const BLOCKED = "cursor-not-allowed opacity-50";
+
+/** Tooltip on an action button, shown on hover and on keyboard focus. */
+function IconAction({ tip, children }: { tip: string; children: React.ReactElement }) {
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        {disabled ? <span className="inline-flex">{children}</span> : children}
-      </TooltipTrigger>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent>{tip}</TooltipContent>
     </Tooltip>
   );
@@ -100,7 +103,8 @@ export function DeleteJobButton({
 
       toast.success("Job deleted successfully");
 
-      // Leave the job's page before its cache entry goes, so nothing refetches the deleted job.
+      // Start leaving the deleted job's page (router.push does not finish synchronously) before invalidating, so its
+      // query is less likely to refetch a job that no longer exists.
       if (onDeleted) onDeleted();
       else router.refresh();
       invalidateJobCaches(queryClient, job.id);
@@ -118,31 +122,29 @@ export function DeleteJobButton({
   };
 
   const tip = canDelete ? "Delete job" : "Insufficient permissions to delete jobs";
-  const trigger = iconOnly ? (
-    <IconAction tip={tip} disabled={!canDelete}>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="h-8 w-8"
-        aria-label={`Delete ${job.name}`}
-        disabled={!canDelete}
-        onClick={() => setShowDeleteDialog(true)}
-      >
-        <Trash2 className={DELETE_ICON} />
-      </Button>
+  const open = () => {
+    if (canDelete) setShowDeleteDialog(true);
+  };
+  const trigger = (
+    <IconAction tip={tip}>
+      {iconOnly ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          className={cn("h-8 w-8", !canDelete && BLOCKED)}
+          aria-label={`Delete ${job.name}`}
+          aria-disabled={!canDelete}
+          onClick={open}
+        >
+          <Trash2 className={DELETE_ICON} />
+        </Button>
+      ) : (
+        <Button variant="outline" size="sm" className={cn("h-7", !canDelete && BLOCKED)} aria-disabled={!canDelete} onClick={open}>
+          <Trash2 className={DELETE_ICON} />
+          Delete
+        </Button>
+      )}
     </IconAction>
-  ) : (
-    <Button
-      variant="outline"
-      size="sm"
-      className="h-7"
-      disabled={!canDelete}
-      title={tip}
-      onClick={() => setShowDeleteDialog(true)}
-    >
-      <Trash2 className={DELETE_ICON} />
-      Delete
-    </Button>
   );
 
   return (
@@ -192,10 +194,12 @@ export function EditJobButton({ jobId }: { jobId: string }) {
       </Link>
     </Button>
   ) : (
-    <Button variant="outline" size="sm" className="h-7" disabled title="Insufficient permissions to edit jobs">
-      <Edit className={EDIT_ICON} />
-      Edit
-    </Button>
+    <IconAction tip="Insufficient permissions to edit jobs">
+      <Button variant="outline" size="sm" className={cn("h-7", BLOCKED)} aria-disabled>
+        <Edit className={EDIT_ICON} />
+        Edit
+      </Button>
+    </IconAction>
   );
 }
 
@@ -224,14 +228,16 @@ export function DataTableRowActions<TData>({ row, onDelete }: DataTableRowAction
           </Link>
         </Button>
       </IconAction>
-      <IconAction tip={canEdit ? "Edit job" : "Insufficient permissions to edit jobs"} disabled={!canEdit}>
+      <IconAction tip={canEdit ? "Edit job" : "Insufficient permissions to edit jobs"}>
         <Button
           variant="ghost"
           size="icon"
-          className="h-8 w-8"
+          className={cn("h-8 w-8", !canEdit && BLOCKED)}
           aria-label={`Edit ${job.name}`}
-          disabled={!canEdit}
-          onClick={() => router.push(`/jobs/edit/${job.id}`)}
+          aria-disabled={!canEdit}
+          onClick={() => {
+            if (canEdit) router.push(`/jobs/edit/${job.id}`);
+          }}
         >
           <Edit className={EDIT_ICON} />
         </Button>

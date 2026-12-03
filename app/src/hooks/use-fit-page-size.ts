@@ -22,16 +22,19 @@ export function fitRows({
   bodyTop,
   contentBelowBody,
   rowHeight,
+  minRows = MIN_ROWS,
 }: {
   viewportBottom: number;
   bodyTop: number;
   contentBelowBody: number;
   rowHeight: number;
+  /** Fewest rows to show even when they overflow; a crowded page can go lower than the default. */
+  minRows?: number;
 }) {
-  if (!(rowHeight > 0)) return MIN_ROWS;
+  if (!(rowHeight > 0)) return minRows;
   // 1px absorbs sub-pixel row heights so rounding never adds a scrollbar.
   const rows = Math.floor((viewportBottom - bodyTop - contentBelowBody - 1) / rowHeight);
-  return Math.min(MAX_ROWS, Math.max(MIN_ROWS, rows));
+  return Math.min(MAX_ROWS, Math.max(minRows, rows));
 }
 
 /** Keeps the first visible row on screen when the page size changes, then clamps to the last page. */
@@ -78,7 +81,7 @@ function contentBottom(body: HTMLElement, scroller: HTMLElement | null) {
  * A wrapper that stretches to fill the window (flex-1, min-h) must carry `data-fit-fill`,
  * or its empty space counts as content below the table and the size drops to the minimum.
  */
-export function useFitPageSize(fixedSize?: number) {
+export function useFitPageSize(fixedSize?: number, minRows?: number) {
   const [body, bodyRef] = useState<HTMLTableSectionElement | null>(null);
   const [fitted, setFitted] = useState<number>(PAGE_SIZE_OPTIONS[0]);
   const [manual, setManual] = useState<number | null>(fixedSize ?? null);
@@ -118,6 +121,7 @@ export function useFitPageSize(fixedSize?: number) {
       bodyTop: bodyRect.top + scrollOffset,
       contentBelowBody: Math.max(0, contentBottom(body, scroller) - bodyRect.bottom),
       rowHeight,
+      minRows,
     });
     let size = next;
     if (size === fittedRef.current) return;
@@ -137,7 +141,7 @@ export function useFitPageSize(fixedSize?: number) {
     }
     fittedRef.current = size;
     setFitted(size);
-  }, [body, manual]);
+  }, [body, manual, minRows]);
 
   useEffect(() => {
     measureRef.current = measure;
@@ -188,8 +192,8 @@ export function pageSizeOptions(current: number) {
  * TanStack Table pagination state driven by {@link useFitPageSize}. Spread `pagination`
  * into `state` and pass `onPaginationChange`; a size change from the table counts as manual.
  */
-export function useFitPagination(rowCount: number, fixedSize?: number) {
-  const { bodyRef, pageSize, setPageSize } = useFitPageSize(fixedSize);
+export function useFitPagination(rowCount: number, fixedSize?: number, minRows?: number) {
+  const { bodyRef, pageSize, setPageSize } = useFitPageSize(fixedSize, minRows);
   const [page, setPage] = useState({ index: 0, size: pageSize });
   // Auto-fit changes the size outside the table, so carry the page across here.
   if (page.size !== pageSize) {

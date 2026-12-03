@@ -104,6 +104,8 @@ describe("JobDetail header", () => {
     const alertConfig = { enabled: true, notificationProviders: [], alertOnFailure: true, failureThreshold: 1, recoveryThreshold: 1 };
     render(<JobDetail initialJob={{ ...job, description: "Runs every night", alertConfig }} summary={summary} />);
     expect(screen.getByTestId("job-description")).toHaveTextContent("Runs every night");
+    // Focusable, so keyboard users can open the tooltip with the full text.
+    expect(screen.getByTestId("job-description")).toHaveAttribute("tabindex", "0");
     expect(screen.getByTestId("job-alerts")).toHaveTextContent("Alerts on");
     expect(screen.getByText(job.id.slice(0, 8))).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Copy job ID" }));
@@ -126,8 +128,10 @@ describe("JobDetail header", () => {
     mockRole = "project_viewer";
     render(<JobDetail initialJob={job} summary={summary} />);
     expect(screen.queryByRole("link", { name: "Edit" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Edit" })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("button", { name: "Delete" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("deletes after confirming, then leaves for the jobs list", async () => {

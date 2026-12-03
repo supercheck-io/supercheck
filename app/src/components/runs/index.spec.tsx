@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { Runs } from "./index";
+import { Runs, jobPageHiddenColumns } from "./index";
 
 let mockState: Record<string, unknown>;
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
@@ -32,7 +32,15 @@ describe("Runs list", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
-  it("filters to one job, hides the Job, Type and Triggered by columns and narrows the table", () => {
+  it("hides Trigger, then Duration, as the job page's table gets narrower, keeping Run ID, Status and Started", () => {
+    const base = { jobName: false, jobType: false, triggeredBy: false };
+    expect(jobPageHiddenColumns(0)).toEqual(base); // not measured yet
+    expect(jobPageHiddenColumns(800)).toEqual(base);
+    expect(jobPageHiddenColumns(600)).toEqual({ ...base, trigger: false });
+    expect(jobPageHiddenColumns(400)).toEqual({ ...base, trigger: false, duration: false });
+  });
+
+  it("filters to one job, hides the Job, Type and Triggered by columns and drops the minimum width", () => {
     mockIsMobile = false;
     mockState = { ...base, runs: [{ id: "r1", status: "passed" }] };
     render(<Runs jobId="job-1" />);
@@ -40,8 +48,9 @@ describe("Runs list", () => {
     expect(mockDataTable).toHaveBeenLastCalledWith(
       expect.objectContaining({
         initialColumnVisibility: { jobName: false, jobType: false, triggeredBy: false },
-        minWidthClassName: "min-w-[700px]",
+        minWidthClassName: "min-w-0",
         fixedPageSize: undefined,
+        minFitRows: 3,
       }),
     );
   });

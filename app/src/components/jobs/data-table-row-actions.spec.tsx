@@ -79,10 +79,30 @@ it("keeps the list when the delete fails", async () => {
   expect(mockInvalidate).not.toHaveBeenCalled();
 });
 
-it("disables Edit and Delete for viewers but still offers Open", () => {
+it("blocks Edit and Delete for viewers but keeps them focusable, with the reason on focus", async () => {
   mockRole = "project_viewer";
   render(<DataTableRowActions row={row} />);
   expect(screen.getByRole("link", { name: "Open Nightly" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Edit Nightly" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Delete Nightly" })).toBeDisabled();
+  const edit = screen.getByRole("button", { name: "Edit Nightly" });
+  const del = screen.getByRole("button", { name: "Delete Nightly" });
+  for (const button of [edit, del]) {
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+  }
+  fireEvent.click(edit);
+  fireEvent.click(del);
+  expect(push).not.toHaveBeenCalled();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  fireEvent.focus(edit);
+  expect((await screen.findAllByText("Insufficient permissions to edit jobs")).length).toBeGreaterThan(0);
+});
+
+it("runs onDelete, then refreshes, after a delete", async () => {
+  mockDeleteJob.mockResolvedValue({ success: true });
+  const onDelete = jest.fn();
+  render(<DataTableRowActions row={row} onDelete={onDelete} />);
+  fireEvent.click(screen.getByRole("button", { name: "Delete Nightly" }));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(onDelete).toHaveBeenCalled());
+  expect(refresh).toHaveBeenCalled();
 });
