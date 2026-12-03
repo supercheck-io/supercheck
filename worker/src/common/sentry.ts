@@ -62,7 +62,7 @@ export function getSentryOptions(
     maxBreadcrumbs: 0,
     beforeBreadcrumb: () => null,
     initialScope: { tags: { service: 'worker' } },
-    beforeSend: scrubEvent,
+    beforeSend: scrubWorkerEvent,
     beforeSendTransaction: scrubTransaction,
     // Without a rate, tracing stays fully off (no sampler means no span instrumentation).
     tracesSampler:
@@ -107,6 +107,18 @@ export function getSentryOptions(
   };
 }
 
+/**
+ * The shared scrub (kept identical to the app's copy), then the worker-only rule: exception text can
+ * quote customer run output, so every exception value becomes its type name.
+ */
+export function scrubWorkerEvent<T extends Sentry.ErrorEvent>(event: T): T {
+  scrubEvent(event);
+  for (const exception of event.exception?.values ?? []) {
+    if (exception.value) exception.value = exception.type || 'Error';
+  }
+  return event;
+}
+
 export function initSentry(): boolean {
   if (Sentry.isInitialized()) return true;
   const options = getSentryOptions();
@@ -137,7 +149,29 @@ export function reportJobFailure(
   job: { id?: string; queueName?: string; data?: unknown } | undefined,
   error: Error,
 ): void {
-  Sentry.captureException(error, { tags: jobTags(job) });
+  Sentry.captureException(redactErrorMessage(error), { tags: jobTags(job) });
+}
+
+/**
+ * A copy of the error with its name as the message and only the stack frames after the
+ * original message: a failed test's message can quote customer run output.
+ */
+export function redactErrorMessage(error: Error): Error {
+  const name = error?.name || 'Error';
+  const safe = new Error(name);
+  safe.name = name;
+  const stack = typeof error?.stack === 'string' ? error.stack : '';
+  const message = typeof error?.message === 'string' ? error.message : '';
+  // Frames only after an exact header match; a stale or copied stack sends none.
+  const head = message ? `${name}: ${message}` : name;
+  const frames = stack.startsWith(`${head}\n`)
+    ? stack
+        .slice(head.length + 1)
+        .split('\n')
+        .filter((line) => /^\s+at \S/.test(line))
+    : [];
+  safe.stack = [name, ...frames].join('\n');
+  return safe;
 }
 
 /**

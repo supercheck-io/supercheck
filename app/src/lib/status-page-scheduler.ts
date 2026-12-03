@@ -71,7 +71,7 @@ export async function initializeStatusPageScheduler() {
         await processDelivery(job.data.deliveryId);
       }
     },
-    { connection: redis.duplicate(), concurrency: 5, lockDuration: 120000 },
+    { connection: redis.duplicate(), concurrency: 5, lockDuration: 120000, metrics: { maxDataPoints: 60 } },
   );
   watchConsumer(worker);
   worker.on("error", (error) =>

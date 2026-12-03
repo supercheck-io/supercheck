@@ -1,11 +1,3 @@
-<!DOCTYPE html>
-<html>
-<head><title>Service Worker</title></head>
-<body>
 <script>
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/serviceworkers/empty/sw.js').catch(() => {});
-}
+  window.registrationPromise = navigator.serviceWorker.register('sw.js');
 </script>
-</body>
-</html>
