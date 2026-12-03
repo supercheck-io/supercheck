@@ -63,6 +63,8 @@ const MINUTE_MS = 60_000;
 // Workers keep 60 one-minute points (`metrics: { maxDataPoints: 60 }`).
 const METRICS_MAX_MINUTES = 60;
 const STALL_WINDOW_MINUTES = 5;
+// Below this many finished jobs a single failure would read as a high rate.
+const MIN_FINISHED_FOR_FAILURE_RATE = 5;
 
 /**
  * Jobs finished in the last `windowMinutes` minutes, from BullMQ metrics.
@@ -469,9 +471,15 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       queue.getMetrics('completed', 0, fetchMinutes - 1),
       queue.getMetrics('failed', 0, fetchMinutes - 1),
     ]);
+    // Metrics keys never expire: if the consumer stopped writing them (rollback,
+    // older app), treat them as absent so the stall check uses job counts.
+    const lastMetricsTs = Math.max(
+      completedMetrics.meta.prevTS,
+      failedMetrics.meta.prevTS,
+    );
     const hasMetrics =
-      Boolean(completedMetrics.meta.prevTS) ||
-      Boolean(failedMetrics.meta.prevTS);
+      lastMetricsTs > 0 &&
+      now - lastMetricsTs < METRICS_MAX_MINUTES * MINUTE_MS;
 
     let failureRate = 0;
     if (recentHistory.length >= this.config.minSamplesForFailureRate) {
@@ -482,7 +490,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       );
       const newFailed = finishedInWindow(failedMetrics, windowMinutes, now);
       const totalProcessed = newCompleted + newFailed;
-      if (totalProcessed > 0) {
+      if (totalProcessed >= MIN_FINISHED_FOR_FAILURE_RATE) {
         failureRate = (newFailed / totalProcessed) * 100;
       }
     }
@@ -690,7 +698,9 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
             metrics.name,
             'QUEUE_STALLED',
             'critical',
-            `Queue appears stalled: ${metrics.active} active jobs, no progress in last ${recentHistory.length} checks`,
+            metrics.recentlyFinished != null
+              ? `Queue appears stalled: ${metrics.active} active jobs, no job finished in the last ${STALL_WINDOW_MINUTES} minutes`
+              : `Queue appears stalled: ${metrics.active} active jobs, no progress in last ${recentHistory.length} checks`,
             metrics.active,
             0,
             now,

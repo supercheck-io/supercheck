@@ -62,6 +62,47 @@ function bullMetrics(data: number[], { staleMinutes = 0, pending = 0 } = {}) {
   });
 }
 
+/**
+ * Port of BullMQ 5.x collectMetrics.lua (run by moveToFinished on every
+ * finished job), so finishedInWindow is checked against what BullMQ writes
+ * rather than against this file's own model of it.
+ */
+function collectMetrics(finishTimes: number[], maxDataPoints = 60) {
+  const meta = { count: 0, prevTS: 0, prevCount: 0 };
+  let list: number[] = [];
+  for (const timestamp of finishTimes) {
+    const count = meta.count; // HINCRBY count 1, minus 1
+    meta.count += 1;
+    if (!meta.prevTS) {
+      meta.prevTS = timestamp;
+      meta.prevCount = 0;
+      continue;
+    }
+    const n = Math.min(
+      Math.floor(timestamp / MINUTE) - Math.floor(meta.prevTS / MINUTE),
+      maxDataPoints,
+    );
+    if (n > 0) {
+      // LPUSH delta, 0, 0, ...: the zeros end up nearest the head.
+      const points = [count - meta.prevCount, ...Array<number>(n - 1).fill(0)];
+      list = [...points.reverse(), ...list].slice(0, maxDataPoints);
+      meta.prevCount = count;
+      meta.prevTS = timestamp;
+    }
+  }
+  return (start = 0, end = -1) => ({
+    meta: { ...meta },
+    data: list.slice(start, end === -1 ? undefined : end + 1),
+    count: list.length,
+  });
+}
+
+/** Finish times `count` jobs spread across the minute `minutesAgo` before NOW. */
+function finishedAt(minutesAgo: number, count: number, now = NOW) {
+  const minuteStart = Math.floor(now / MINUTE) * MINUTE - minutesAgo * MINUTE;
+  return Array.from({ length: count }, (_, i) => minuteStart + i * 100);
+}
+
 function metricsQueue(
   completed: ReturnType<typeof bullMetrics> | null,
   failed: ReturnType<typeof bullMetrics> | null,
@@ -406,7 +447,132 @@ describe('QueueAlertingService', () => {
     });
   });
 
+  describe('failure-rate minimum volume', () => {
+    function lowTrafficService() {
+      jest.useFakeTimers({ now: NOW });
+      const service = createService({
+        QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE: '2',
+      });
+      service['state'].metricsHistory.set('q', [
+        metrics({ name: 'q', timestamp: new Date(NOW - 2 * MINUTE) }),
+        metrics({ name: 'q', timestamp: new Date(NOW - MINUTE) }),
+      ]);
+      return service;
+    }
+
+    it('does not alert on a single failed job', async () => {
+      const service = lowTrafficService();
+
+      const result = await service['collectQueueMetrics'](
+        'q',
+        metricsQueue(null, collectMetrics(finishedAt(3, 1))),
+      );
+
+      expect(result.failureRate).toBe(0);
+      expect(service['evaluateThresholds'](result)).toEqual([]);
+    });
+
+    it('alerts once enough jobs finished: 3 failed of 6', async () => {
+      const service = lowTrafficService();
+
+      const result = await service['collectQueueMetrics'](
+        'q',
+        metricsQueue(
+          collectMetrics(finishedAt(4, 3)),
+          collectMetrics(finishedAt(3, 3)),
+        ),
+      );
+
+      expect(result.failureRate).toBe(50);
+      expect(service['evaluateThresholds'](result)).toEqual([
+        expect.objectContaining({ alertType: 'FAILURE_RATE_HIGH' }),
+      ]);
+    });
+  });
+
   describe('finishedInWindow', () => {
+    /** Jobs whose finish minute is one of the last `window` minutes. */
+    function trueCount(times: number[], window: number) {
+      const nowMinute = Math.floor(NOW / MINUTE);
+      return times.filter((t) => {
+        const minute = Math.floor(t / MINUTE);
+        return minute > nowMinute - window && minute <= nowMinute;
+      }).length;
+    }
+
+    it.each([
+      ['jobs in the current minute', [finishedAt(0, 7)], 15],
+      ['a burst 20 minutes ago, outside the window', [finishedAt(20, 9)], 15],
+      [
+        'a burst 20 minutes ago, inside a wider window',
+        [finishedAt(20, 9)],
+        30,
+      ],
+      [
+        'a gap longer than the window',
+        [finishedAt(40, 6), finishedAt(3, 2), finishedAt(1, 4)],
+        15,
+      ],
+      [
+        'a gap longer than the stored 60 points',
+        [finishedAt(90, 8), finishedAt(5, 3), finishedAt(0, 1)],
+        15,
+      ],
+      [
+        'a steady trickle across the window edge',
+        Array.from({ length: 25 }, (_, i) => finishedAt(24 - i, 2)),
+        15,
+      ],
+    ])('matches BullMQ for %s', (_label, batches, window) => {
+      const times = batches.flat();
+
+      expect(finishedInWindow(collectMetrics(times)(), window, NOW)).toBe(
+        trueCount(times, window),
+      );
+    });
+
+    it('matches BullMQ when the writer clock lags behind the reader', () => {
+      // Writer is 2 minutes behind: its last 15 minutes are the reader's
+      // minutes 2..16 ago, so the reader sees 13 of them.
+      const lagged = NOW - 2 * MINUTE;
+      const times = Array.from({ length: 20 }, (_, i) =>
+        finishedAt(19 - i, 1, lagged),
+      ).flat();
+
+      expect(finishedInWindow(collectMetrics(times)(), 15, NOW)).toBe(
+        trueCount(times, 15),
+      );
+    });
+
+    it('clamps a prevTS in the future instead of reading extra points', () => {
+      // Writer is 2 minutes ahead: its newest minute is treated as now.
+      const ahead = NOW + 2 * MINUTE;
+      const times = [...finishedAt(10, 4, ahead), ...finishedAt(0, 3, ahead)];
+
+      expect(finishedInWindow(collectMetrics(times)(), 15, NOW)).toBe(7);
+    });
+
+    it('clamps a window wider than the stored points to 60 minutes', async () => {
+      jest.useFakeTimers({ now: NOW });
+      const service = createService({
+        QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE: '2',
+        QUEUE_FAILURE_RATE_WINDOW_MS: String(120 * MINUTE),
+      });
+      service['state'].metricsHistory.set('q', [
+        metrics({ name: 'q', timestamp: new Date(NOW - 2 * MINUTE) }),
+        metrics({ name: 'q', timestamp: new Date(NOW - MINUTE) }),
+      ]);
+      const queue = metricsQueue(
+        collectMetrics([...finishedAt(90, 10), ...finishedAt(30, 10)]),
+        collectMetrics([...finishedAt(90, 10), ...finishedAt(30, 10)]),
+      );
+
+      const result = await service['collectQueueMetrics']('q', queue);
+
+      expect(queue.getMetrics).toHaveBeenCalledWith('failed', 0, 59);
+      expect(result.failureRate).toBe(50);
+    });
+
     it('counts jobs pending in the newest minute', () => {
       expect(finishedInWindow(bullMetrics([], { pending: 1 })(), 15, NOW)).toBe(
         1,
@@ -555,7 +721,35 @@ describe('QueueAlertingService', () => {
         service['evaluateThresholds'](
           metrics({ active: 1, failed: 100, recentlyFinished: 0 }),
         ),
-      ).toEqual([expect.objectContaining({ alertType: 'QUEUE_STALLED' })]);
+      ).toEqual([
+        expect.objectContaining({
+          alertType: 'QUEUE_STALLED',
+          message: expect.stringContaining(
+            'no job finished in the last 5 minutes',
+          ),
+        }),
+      ]);
+    });
+
+    it('ignores metrics the consumer stopped writing over an hour ago', async () => {
+      jest.useFakeTimers({ now: NOW });
+      const service = createService(config);
+      // Job counts keep moving, so the count fallback sees progress.
+      for (const completed of [10, 11]) {
+        service['updateMetricsHistory'](
+          'q',
+          metrics({ name: 'q', active: 2, completed }),
+        );
+      }
+      const stale = collectMetrics(finishedAt(61, 5));
+
+      const result = await service['collectQueueMetrics'](
+        'q',
+        metricsQueue(stale, stale, { active: 2, completed: 12 }),
+      );
+
+      expect(result.recentlyFinished).toBeNull();
+      expect(service['evaluateThresholds'](result)).toEqual([]);
     });
 
     it('does not call a queue stalled while completed work is still advancing', () => {
