@@ -277,6 +277,8 @@ describe('scrubLog', () => {
     '[run-output] [r1] Job execution error: Received: Welcome John Smith',
     '[run-output] [Playwright Job] r1 crashed: Received: Welcome John Smith',
     '[run-output] [r1] k6 container execution error: ERRO customer script line',
+    '[run-output] [Event:failed] Job j1 failed with error: Received: Welcome John Smith',
+    '[run-output] [m1] Synthetic test execution failed: Received: Welcome John Smith',
   ])('drops customer run output: %s', (message) => {
     expect(scrubLog(log(message))).toBeNull();
   });
@@ -286,6 +288,8 @@ describe('scrubLog', () => {
     '[t1] Unhandled error during single test execution (SyntaxError)',
     '[r1] Unhandled error during job execution (Error)',
     '[r1] k6 container execution error (Error)',
+    '[Event:failed] Job j1 failed (UnrecoverableError)',
+    '[m1] Synthetic test execution failed (UnrecoverableError)',
   ])('keeps other error logs: %s', (message) => {
     expect(scrubLog(log(message))?.message).toBe(message);
   });

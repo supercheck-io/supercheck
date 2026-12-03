@@ -776,7 +776,7 @@ export class ExecutionService implements OnModuleDestroy {
         ? RUN_CANCELLATION_MARKER
         : errorMessage;
 
-      // The message can quote the customer script or report, so it goes on a [run-output] line.
+      // The message may carry customer run data, so only the error name stays untagged.
       this.logger.error(
         `[${testId}] ${isCancellation ? 'Cancelled' : 'Unhandled error'} during single test execution (${(error as Error).name})`,
       );
@@ -1249,7 +1249,7 @@ export class ExecutionService implements OnModuleDestroy {
           (errorMessage.includes('cancelled') ||
             errorMessage.includes('cancellation')));
 
-      // The message can quote the customer script or report, so it goes on a [run-output] line.
+      // The message may carry customer run data, so only the error name stays untagged.
       this.logger.error(
         `[${runId}] Unhandled error during job execution (${(error as Error).name})`,
       );
