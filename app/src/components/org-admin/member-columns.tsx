@@ -51,6 +51,7 @@ import React, { useState } from "react";
 import { DataTableColumnHeader } from "@/components/tests/data-table-column-header";
 import { UUIDField } from "@/components/ui/uuid-field";
 import { UserCell } from "@/components/ui/user-cell";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 export interface OrgMember {
   id: string;
@@ -402,7 +403,7 @@ const MemberActionsCell = ({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onClick={handleEditAccess} disabled={loadingProjects}>
-            <Edit3 className="mr-2 h-3.5 w-3.5" />
+            <Edit3 className={`mr-2 h-3.5 w-3.5 ${ACTION_ICON.edit}`} />
             Edit access
           </DropdownMenuItem>
           <DropdownMenuItem

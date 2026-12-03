@@ -32,18 +32,24 @@ describe("Runs list", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
-  it("filters to one job, hides the Job and Type columns and uses a fixed page size", () => {
+  it("filters to one job, hides the Job, Type and Triggered by columns and narrows the table", () => {
     mockIsMobile = false;
     mockState = { ...base, runs: [{ id: "r1", status: "passed" }] };
-    render(<Runs jobId="job-1" pageSize={20} />);
+    render(<Runs jobId="job-1" />);
     expect(mockUseRuns).toHaveBeenLastCalledWith({ jobId: "job-1" });
     expect(mockDataTable).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        initialColumnVisibility: { jobName: false, jobType: false },
-        minWidthClassName: undefined,
-        fixedPageSize: 20,
+        initialColumnVisibility: { jobName: false, jobType: false, triggeredBy: false },
+        minWidthClassName: "min-w-[700px]",
+        fixedPageSize: undefined,
       }),
     );
+  });
+
+  it("passes a fixed page size through", () => {
+    mockState = { ...base, runs: [{ id: "r1", status: "passed" }] };
+    render(<Runs jobId="job-1" pageSize={20} />);
+    expect(mockDataTable).toHaveBeenLastCalledWith(expect.objectContaining({ fixedPageSize: 20 }));
   });
 
   it("keeps only Run ID, Status and Started (with the duration) on a phone, without a minimum width", () => {
@@ -52,7 +58,7 @@ describe("Runs list", () => {
     render(<Runs jobId="job-1" pageSize={20} />);
     expect(mockDataTable).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        initialColumnVisibility: { jobName: false, jobType: false, trigger: false, triggeredBy: false, duration: false, actions: false },
+        initialColumnVisibility: { jobName: false, jobType: false, triggeredBy: false, trigger: false, duration: false, actions: false },
         minWidthClassName: "min-w-0",
       }),
     );

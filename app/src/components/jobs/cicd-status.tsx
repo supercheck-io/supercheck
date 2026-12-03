@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Key, ExternalLink, AlertCircle, CheckCircle, Loader2 } from "lucide-react";
 import { UrlTriggerTooltip } from "./url-trigger-tooltip";
 import Link from "next/link";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface ApiKey {
   id: string;
@@ -159,7 +160,7 @@ export function CiCdStatus({ jobId, compact = false }: CiCdStatusProps) {
             )}
             <Button asChild variant="outline" size="sm">
               <Link href={`/jobs/${jobId}/edit`}>
-                <ExternalLink className="h-4 w-4 mr-2" />
+                <ExternalLink className={`h-4 w-4 mr-2 ${ACTION_ICON.open}`} />
                 Manage Keys
               </Link>
             </Button>

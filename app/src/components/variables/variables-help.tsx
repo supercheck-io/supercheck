@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { InfoPopover } from "@/components/ui/info-popover";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 /** Info popover beside the Variables title: the helper functions available in scripts. */
 export function VariablesHelp() {
@@ -55,7 +56,7 @@ await page.goto(baseUrl);`}</pre>
                     `const baseUrl = getVariable('BASE_URL');\nconst timeout = getVariable('TIMEOUT', { type: 'number', default: 5000 });\nawait page.goto(baseUrl);` ? (
                     <Check className="h-3 w-3 text-success" />
                   ) : (
-                    <Copy className="h-3 w-3" />
+                    <Copy className={`h-3 w-3 ${ACTION_ICON.copy}`} />
                   )}
                 </Button>
               </div>
@@ -86,7 +87,7 @@ await page.setExtraHTTPHeaders({
                     `const password = getSecret('PASSWORD');\nconst apiKey = getSecret('API_KEY');\nawait page.fill('[name=\"password\"]', password);\nawait page.setExtraHTTPHeaders({\n  Authorization: \`Bearer \${apiKey}\`\n});` ? (
                     <Check className="h-3 w-3 text-success" />
                   ) : (
-                    <Copy className="h-3 w-3" />
+                    <Copy className={`h-3 w-3 ${ACTION_ICON.copy}`} />
                   )}
                 </Button>
               </div>
@@ -116,7 +117,7 @@ const k6CsvContent = open(getFile('USERS_CSV'));`}</pre>
                     `// Playwright\nconst playwrightCsvContent = readFile('USERS_CSV');\n\n// k6 (init context)\nconst k6CsvContent = open(getFile('USERS_CSV'));` ? (
                     <Check className="h-3 w-3 text-success" />
                   ) : (
-                    <Copy className="h-3 w-3" />
+                    <Copy className={`h-3 w-3 ${ACTION_ICON.copy}`} />
                   )}
                 </Button>
               </div>

@@ -70,6 +70,7 @@ import {
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface CliToken {
   id: string;
@@ -496,7 +497,7 @@ export function CliTokensTable() {
                   {token.enabled ? "Disable token" : token.isOwner === false ? "Enable token (owner only)" : "Enable token"}
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
+                  variant="destructive"
                   onClick={() => handleDelete(token.id)}
                 >
                   <Trash2 className="mr-2 h-3.5 w-3.5" />
@@ -629,7 +630,7 @@ export function CliTokensTable() {
                                     {copied ? (
                                       <Check className="h-3.5 w-3.5 text-green-500" />
                                     ) : (
-                                      <Copy className="h-3.5 w-3.5" />
+                                      <Copy className={cn("h-3.5 w-3.5", ACTION_ICON.copy)} />
                                     )}
                                   </Button>
                                 </div>

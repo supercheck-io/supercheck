@@ -54,6 +54,7 @@ import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateJobCaches, type Job, type JobTest } from "@/hooks/use-jobs";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 
 interface AlertConfiguration {
@@ -558,10 +559,10 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
               onClick={() => setShowDeleteDialog(true)}
               disabled={!canDeleteJob || isSubmitting || isDeleting}
               size="sm"
-              className={`flex items-center ${!canDeleteJob ? 'opacity-50 cursor-not-allowed text-muted-foreground' : 'text-failure hover:text-failure hover:bg-failure/10'}`}
+              className={`flex items-center ${!canDeleteJob ? 'opacity-50 cursor-not-allowed' : ''}`}
               title={canDeleteJob ? "Delete job" : "Insufficient permissions to delete jobs"}
             >
-              <Trash2 className="h-4 w-4 mr-2" />
+              <Trash2 className={`h-4 w-4 mr-2 ${ACTION_ICON.delete}`} />
               Delete
             </Button>
           </div>

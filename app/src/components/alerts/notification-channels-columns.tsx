@@ -19,6 +19,7 @@ import { getNotificationProviderConfig, PAGING_SERVICE_NAMES } from "./data";
 import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import { DateCell } from "@/components/ui/table-cells";
 import { createdByColumn } from "@/components/ui/created-by-column";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface TableMeta {
   onEdit?: (channel: NotificationChannel) => void;
@@ -194,7 +195,7 @@ export const notificationChannelColumns: ColumnDef<NotificationChannel>[] = [
                 }}
                 data-testid="channel-send-test"
               >
-                <Send className="mr-2 h-4 w-4" />
+                <Send className={`mr-2 h-4 w-4 ${ACTION_ICON.run}`} />
                 {channel.type === "webhook" ? "Send test page" : "Send test message"}
               </DropdownMenuItem>
             )}
@@ -210,7 +211,7 @@ export const notificationChannelColumns: ColumnDef<NotificationChannel>[] = [
               disabled={!meta?.canEdit}
               className={!meta?.canEdit ? "opacity-50 cursor-not-allowed" : ""}
             >
-              <Edit className="mr-2 h-4 w-4" />
+              <Edit className={`mr-2 h-4 w-4 ${ACTION_ICON.edit}`} />
               Edit
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -223,7 +224,8 @@ export const notificationChannelColumns: ColumnDef<NotificationChannel>[] = [
                   : undefined
               }
               disabled={!meta?.canDelete}
-              className={`text-destructive ${!meta?.canDelete ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+              variant="destructive"
+              className={!meta?.canDelete ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}
             >
               <Trash2 className="mr-2 h-4 w-4" />
               Delete

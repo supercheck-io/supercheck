@@ -7,6 +7,7 @@ import { DataTableColumnHeader } from "./data-table-column-header"
 import { Test } from "./schema"
 import { ExternalLink } from "lucide-react"
 import { types } from "../tests/data";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 export const createJobTestColumns = (): ColumnDef<Test>[] => [
   {
@@ -167,7 +168,7 @@ export const createJobTestColumns = (): ColumnDef<Test>[] => [
     
       return (
         <div className="max-w-[30px] truncate">
-          <ExternalLink className="h-4 w-4 text-muted-foreground" />
+          <ExternalLink className={`h-4 w-4 ${ACTION_ICON.open}`} />
         </div>
 
       )

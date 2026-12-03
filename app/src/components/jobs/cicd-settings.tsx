@@ -39,6 +39,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface ApiKey {
   id: string;
@@ -342,19 +343,14 @@ export function CicdSettings({ jobId, onChange }: CicdSettingsProps) {
                             <Button
                               variant="ghost"
                               size="icon"
-                              className={cn(
-                                "h-8 w-8",
-                                canDeleteApiKeys
-                                  ? "text-muted-foreground hover:text-failure hover:bg-failure/10"
-                                  : "text-muted-foreground/50 cursor-not-allowed"
-                              )}
+                              className={cn("h-8 w-8", !canDeleteApiKeys && "cursor-not-allowed")}
                               onClick={() => handleDelete(key.id)}
                               disabled={!canDeleteApiKeys || operationLoadingStates[key.id] === 'delete'}
                             >
                               {operationLoadingStates[key.id] === 'delete' ? (
                                 <Loader2 className="h-4 w-4 animate-spin" />
                               ) : (
-                                <Trash2 className="h-4 w-4" />
+                                <Trash2 className={cn("h-4 w-4", ACTION_ICON.delete)} />
                               )}
                             </Button>
                           </TooltipTrigger>

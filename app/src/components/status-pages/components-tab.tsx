@@ -661,7 +661,7 @@ export function ComponentsTab({
                           <RowActionsMenu
                             label={`Actions for ${component.name}`}
                             actions={[
-                              { label: "Edit", icon: Pencil, onSelect: () => handleEditComponent(component) },
+                              { label: "Edit", icon: Pencil, tone: "edit", onSelect: () => handleEditComponent(component) },
                               { label: "Delete", icon: Trash2, destructive: true, onSelect: () => handleDeleteClick(component) },
                             ]}
                           />

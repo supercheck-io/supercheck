@@ -33,6 +33,7 @@ import { useState } from "react";
 import { deleteRun } from "@/actions/delete-run";
 
 import { TestRun } from "./schema";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface DataTableRowActionsProps<TData> {
   row: Row<TData>;
@@ -204,7 +205,7 @@ export function DataTableRowActions<TData>({
           onClick={(e) => e.stopPropagation()}
         >
           <DropdownMenuItem onClick={handleViewRun}>
-            <ExternalLink className="mr-2 h-4 w-4" />
+            <ExternalLink className={`mr-2 h-4 w-4 ${ACTION_ICON.open}`} />
             <span>View Run</span>
           </DropdownMenuItem>
           {showCancel && (
@@ -232,11 +233,8 @@ export function DataTableRowActions<TData>({
                 onSelect={(e) => {
                   if (!canDelete) e.preventDefault();
                 }}
-                className={
-                  canDelete
-                    ? "text-destructive"
-                    : "opacity-50 cursor-not-allowed"
-                }
+                variant="destructive"
+                className={canDelete ? undefined : "opacity-50 cursor-not-allowed"}
               >
                 <Trash2 className="mr-2 h-4 w-4" />
                 <span>Delete</span>

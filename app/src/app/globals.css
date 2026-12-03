@@ -70,6 +70,13 @@
   --organization: oklch(0.52 0.1 80);
   --superadmin: oklch(0.59 0.235 350);
   --statuspage: var(--success-strong);
+  /* Action icons (DESIGN.md, ACTION_ICON in lib/action-icons.ts): the icon only, 3:1 or better on cards and menus.
+     Hues stay clear of status: run is lime (125, 25deg or more from both success greens), pause is gold (88, yellower than warning). */
+  --action-edit: oklch(0.546 0.215 262);
+  --action-open: oklch(0.57 0.11 212);
+  --action-run: oklch(0.56 0.16 125);
+  --action-pause: oklch(0.58 0.125 88);
+  --action-neutral: oklch(0.5 0.04 257);
   --radius: 0.625rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.141 0.005 285.823);
@@ -139,6 +146,11 @@
   --organization: oklch(0.78 0.11 85);
   --superadmin: oklch(0.72 0.2 350);
   --statuspage: var(--success-strong);
+  --action-edit: oklch(0.72 0.15 258);
+  --action-open: oklch(0.77 0.12 212);
+  --action-run: oklch(0.8 0.18 125);
+  --action-pause: oklch(0.82 0.14 92);
+  --action-neutral: oklch(0.72 0.035 257);
   --sidebar: oklch(0.21 0.006 285.885);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);
@@ -203,6 +215,11 @@
   --color-organization: var(--organization);
   --color-superadmin: var(--superadmin);
   --color-statuspage: var(--statuspage);
+  --color-action-edit: var(--action-edit);
+  --color-action-open: var(--action-open);
+  --color-action-run: var(--action-run);
+  --color-action-pause: var(--action-pause);
+  --color-action-neutral: var(--action-neutral);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
 

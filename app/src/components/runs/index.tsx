@@ -51,8 +51,11 @@ function formatDuration(
   return typeof rawDuration === "string" ? rawDuration : null;
 }
 
-// The job page shows one job, so Job and Type repeat the header.
-const JOB_PAGE_HIDDEN_COLUMNS = { jobName: false, jobType: false };
+// The job page shows one job, so Job and Type repeat the header. Triggered by starts hidden (View shows it) so the
+// table fits beside the summary rail; Trigger still says how each run started.
+const JOB_PAGE_HIDDEN_COLUMNS = { jobName: false, jobType: false, triggeredBy: false };
+// The job page shows the table beside its summary rail, without the Job columns, so it needs less width than the Runs page.
+const JOB_PAGE_MIN_WIDTH = "min-w-[700px]";
 // On a phone the job page shows Run ID, Status and Started, with the duration under Started, so nothing scrolls sideways.
 const JOB_PAGE_PHONE_HIDDEN_COLUMNS = { ...JOB_PAGE_HIDDEN_COLUMNS, trigger: false, triggeredBy: false, duration: false, actions: false };
 
@@ -146,7 +149,7 @@ export function Runs({ jobId, pageSize, emptyState }: RunsProps = {}) {
         onRowClick={handleRowClick}
         isLoading={isLoading}
         initialColumnVisibility={jobId ? (compact ? JOB_PAGE_PHONE_HIDDEN_COLUMNS : JOB_PAGE_HIDDEN_COLUMNS) : {}}
-        minWidthClassName={compact ? "min-w-0" : undefined}
+        minWidthClassName={compact ? "min-w-0" : jobId ? JOB_PAGE_MIN_WIDTH : undefined}
         fixedPageSize={pageSize}
       />
     </div>

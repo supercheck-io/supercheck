@@ -12,6 +12,7 @@ import { TabLoadingSpinner } from "@/components/ui/table-skeleton";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { AdminListToolbar } from "@/components/admin/admin-list-toolbar";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 const STATE_TONE: Record<DeletionJobRow["state"], TableBadgeTone> = { queued: "neutral", running: "info", completed: "success", failed: "danger" };
 const STATE_OPTIONS = ["queued", "running", "failed"].map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) }));
@@ -58,7 +59,7 @@ export function DeletionJobsTable() {
             onError: (error) => toast.error(error.message),
           })}
         >
-          <RotateCw className="mr-2 h-3.5 w-3.5" />
+          <RotateCw className={`mr-2 h-3.5 w-3.5 ${ACTION_ICON.refresh}`} />
           Retry
         </Button>
       ),
@@ -68,7 +69,7 @@ export function DeletionJobsTable() {
   const Toolbar = React.useCallback(({ table }: { table: TableType<DeletionJobRow> }) => (
     <AdminListToolbar table={table} searchPlaceholder="Search deletions..." facets={[{ columnId: "state", title: "State", options: STATE_OPTIONS }]}>
       <Button variant="outline" onClick={() => refetch()}>
-        <RefreshCw className="mr-2 h-4 w-4" />
+        <RefreshCw className={`mr-2 h-4 w-4 ${ACTION_ICON.refresh}`} />
         Refresh
       </Button>
     </AdminListToolbar>

@@ -42,6 +42,7 @@ import { toast } from "sonner";
 import { useJobContext } from "./job-context";
 import { formatDistanceToNow } from "date-fns";
 import { UUIDField } from "@/components/ui/uuid-field";
+import { ACTION_ICON } from "@/lib/action-icons";
 import { Bell, BellOff, CheckCircle, Copy, ExternalLink } from "lucide-react";
 import { UrlTriggerTooltip } from "./url-trigger-tooltip";
 import { JobTestDataTable } from "./job-test-data-table";
@@ -400,7 +401,7 @@ export default function Jobs() {
 
                     <Button variant="outline" size="sm" asChild data-testid="open-job-page">
                       <Link href={`/jobs/${selectedJob.id}`}>
-                        <ExternalLink className="h-4 w-4 mr-2" />
+                        <ExternalLink className={`h-4 w-4 mr-2 ${ACTION_ICON.open}`} />
                         Open job
                       </Link>
                     </Button>
@@ -414,7 +415,7 @@ export default function Jobs() {
                       disabled={!hasEditPermission}
                       className={`${!hasEditPermission ? "opacity-50 cursor-not-allowed" : ""}`}
                     >
-                      <Edit className="h-4 w-4 mr-2 " />
+                      <Edit className={`h-4 w-4 mr-2 ${ACTION_ICON.edit}`} />
                       Edit
                     </Button>
 
@@ -624,7 +625,7 @@ export default function Jobs() {
                                 toast.success("Curl command copied to clipboard");
                               }}
                             >
-                              <Copy className="h-3 w-3" />
+                              <Copy className={`h-3 w-3 ${ACTION_ICON.copy}`} />
                             </Button>
                           </div>
                         </div>
