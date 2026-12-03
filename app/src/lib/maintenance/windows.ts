@@ -386,6 +386,7 @@ export async function linkStatusPagePost(
   return Boolean(live);
 }
 
+class PostGoneError extends Error {}
 const CHANGED = { ok: false as const, code: "conflict" as const, error: "The window changed meanwhile. Reload and try again." };
 
 /** Moves linked scheduled status-page incidents to a new end; the status-page reconciler completes them with their notices. */
@@ -433,7 +434,9 @@ export async function updateMaintenanceWindow(
     ? { startsAt: row.occurrenceStartsAt!, endsAt: row.occurrenceEndsAt! }
     : nextOccurrence(merged, now, row.occurrenceStartsAt && row.occurrenceStartsAt <= now ? row.occurrenceStartsAt : null);
   if (!occurrence) return { ok: false, code: "invalid", error: "This schedule has no occurrence in the future" };
-  const [updated] = await db.transaction(async (tx) => {
+  let updated: typeof maintenanceWindows.$inferSelect | undefined;
+  try {
+    [updated] = await db.transaction(async (tx) => {
     const [claimed] = await tx.update(maintenanceWindows).set({ updatedAt: nextVersion }).where(unchanged(row)).returning({ id: maintenanceWindows.id });
     if (!claimed) return [];
     if (targets !== undefined) {
@@ -445,8 +448,11 @@ export async function updateMaintenanceWindow(
         .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), eq(statusPageIncidents.status, "scheduled")));
     }
     if (data.notifySubscribers !== undefined) {
-      await tx.update(statusPageIncidents).set({ ...maintenanceNotificationFields(data.notifySubscribers), updatedAt: now })
-        .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`));
+      const notified = await tx.update(statusPageIncidents).set({ ...maintenanceNotificationFields(data.notifySubscribers), updatedAt: now })
+        .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`))
+        .returning({ id: statusPageIncidents.id });
+      // The post was resolved after the window was read: throw so the whole edit rolls back, not just this step.
+      if (!notified.length) throw new PostGoneError();
     }
     return tx.update(maintenanceWindows).set({
       ...(data.title !== undefined ? { title: data.title } : {}),
@@ -464,7 +470,11 @@ export async function updateMaintenanceWindow(
       occurrenceEndsAt: occurrence.endsAt,
       updatedAt: nextVersion,
     }).where(eq(maintenanceWindows.id, row.id)).returning();
-  });
+    });
+  } catch (error) {
+    if (error instanceof PostGoneError) return { ok: false, code: "conflict", error: "This window is no longer on a status page. Reload and try again." };
+    throw error;
+  }
   if (!updated) return CHANGED;
   await audit(actor, "maintenance_window_updated", row.id, {
     source,
