@@ -20,6 +20,14 @@ describe("DateCell", () => {
     expect(container.querySelector("time")?.getAttribute("title")).toMatch(/Mar 21, 2020, \d{1,2}:\d{2} (AM|PM) \S+/);
   });
 
+  it("keeps a space between the date and the time in the copied text", () => {
+    const value = new Date(new Date().getFullYear(), 10, 23, 11, 52);
+    const { container } = render(<DateCell value={value} />);
+
+    expect(container.textContent).toContain("Nov 23 11:52");
+    expect(container.textContent).not.toContain("Nov 2311:52");
+  });
+
   it("falls back to the empty label for missing or invalid values", () => {
     const { rerender } = render(<DateCell value={null} />);
     expect(screen.getByText("Never")).toBeInTheDocument();

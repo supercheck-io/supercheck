@@ -288,6 +288,15 @@ describe("maintenance window tools", () => {
     );
     expect(out).toEqual({ id, state: "scheduled", occurrenceStartsAt: "2026-11-20T01:00:00.000Z", occurrenceEndsAt: "2026-11-20T02:30:00.000Z" });
   });
+  it("passes overlapping windows through, with their titles treated as untrusted text", async () => {
+    mockWindows.createMaintenanceWindow.mockResolvedValue({ ...view, overlapsWith: [{ id: "w-2", title: "Deploy" }] });
+    const created = await tools().get("create_maintenance_window")!.run({ title: "Deploy", scope: "monitors", serviceIds: [], monitorIds: [id], recurrence: "once", timezone: "UTC", startsOn: "2026-11-20", localStartTime: "01:00", durationMinutes: 90 });
+    expect(created).toMatchObject({ overlapsWith: [{ id: "w-2", title: "Deploy" }] });
+    mockWindows.updateMaintenanceWindow.mockResolvedValue({ ...view, overlapsWith: [{ id: "w-3", title: "token sck_live_abcdef1234567890" }] });
+    const updated = await tools().get("update_maintenance_window")!.run({ id, title: "Renamed" });
+    expect((updated as { overlapsWith: Array<{ id: string; title: string }> }).overlapsWith).toHaveLength(1);
+    expect((updated as { overlapsWith: Array<{ title: string }> }).overlapsWith[0]!.title).not.toContain("sck_live_");
+  });
   it("create and extend surface subscription_required for a lapsed organization; end and cancel have no such gate", async () => {
     const lapsed = { ok: false, code: "subscription_required", error: "Active subscription required." };
     mockWindows.createMaintenanceWindow.mockResolvedValue(lapsed);

@@ -219,8 +219,17 @@ export function TagSelector({
         <PopoverTrigger asChild>
           <div
             role="combobox"
+            aria-label="Tags"
             aria-expanded={open}
             aria-controls="tag-selector-content"
+            aria-disabled={disabled || undefined}
+            tabIndex={disabled ? -1 : 0}
+            onKeyDown={(e) => {
+              if (!disabled && (e.key === "Enter" || e.key === " " || e.key === "ArrowDown")) {
+                e.preventDefault();
+                setOpen(true);
+              }
+            }}
             className={cn(
               "flex min-h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
               "cursor-pointer hover:bg-accent/50",
@@ -247,13 +256,18 @@ export function TagSelector({
                         : {}
                     }
                   >
-                    {tag.name}
-                    <div
-                      className="ml-1 rounded-full outline-none ring-offset-background focus:ring-2 focus:ring-ring focus:ring-offset-2 hover:bg-foreground/10 cursor-pointer p-0.5"
+                    <span className="max-w-[10rem] truncate" title={tag.name}>{tag.name}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${tag.name}`}
+                      disabled={disabled}
+                      className="ml-1 rounded-full outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 hover:bg-foreground/10 cursor-pointer p-0.5 disabled:cursor-not-allowed"
                       onClick={(e) => removeSelectedTag(tag.id, e)}
+                      // Enter or Space here removes the tag; it must not also open the picker.
+                      onKeyDown={(e) => e.stopPropagation()}
                     >
-                      <X className="h-3 w-3 text-muted-foreground hover:text-foreground" />
-                    </div>
+                      <X aria-hidden="true" className="h-3 w-3 text-muted-foreground hover:text-foreground" />
+                    </button>
                   </Badge>
                 ))
               )}
@@ -261,7 +275,7 @@ export function TagSelector({
             <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
           </div>
         </PopoverTrigger>
-        <PopoverContent className="w-full p-0" align="start">
+        <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
           <Command>
             <CommandInput
               placeholder="Search or create tags..."
@@ -343,12 +357,12 @@ export function TagSelector({
                     onSelect={() => handleSelect(tag)}
                     className="flex items-center justify-between group"
                   >
-                    <div className="flex items-center flex-1">
+                    <div className="flex min-w-0 items-center flex-1">
                       <div
-                        className="w-3 h-3 rounded-full mr-2"
+                        className="w-3 h-3 shrink-0 rounded-full mr-2"
                         style={{ backgroundColor: tag.color || "#64748b" }}
                       />
-                      <span className="flex-1">{tag.name}</span>
+                      <span className="flex-1 truncate" title={tag.name}>{tag.name}</span>
                     </div>
                     <div className="flex items-center gap-1">
                       {selectedIds.has(tag.id) && (

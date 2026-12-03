@@ -3,6 +3,7 @@ import { sameModel, MonitorDetailClient } from "./monitor-detail-client";
 import { formatTimestamp } from "@/lib/date-utils";
 
 const invalidateQueries = jest.fn();
+jest.mock("./monitor-tags-field", () => ({ MonitorTagList: () => null }));
 jest.mock("@/components/sre/incidents/new-incident-action", () => ({ NewIncidentAction: () => null }));
 jest.mock("@/components/maintenance/maintenance-windows-panel", () => ({
   MonitorMaintenanceBar: () => null,

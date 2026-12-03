@@ -16,6 +16,7 @@ import { formatDurationMinutes } from "@/lib/date-utils";
 import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import { createdByColumn } from "@/components/ui/created-by-column";
 import { DateCell } from "@/components/ui/table-cells";
+import { TagsCell } from "@/components/tests/columns";
 
 // Type definition for the extended meta object used in this table
 interface MonitorTableMeta {
@@ -168,6 +169,15 @@ export const columns: ColumnDef<Monitor>[] = [
     // "Maintenance" matches a monitor a window covers now; its status stays the real up/down.
     filterFn: (row, id, value) =>
       value.includes(row.getValue(id)) || (value.includes("maintenance") && row.original.inMaintenance === true),
+  },
+  {
+    accessorKey: "tags",
+    meta: { label: "Tags" },
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Tags" />,
+    cell: ({ row }) => <TagsCell tags={row.original.tags ?? []} />,
+    enableSorting: false,
+    // Exact names: tag names are unique in a project, so "api" never matches "api-v2".
+    filterFn: (row, _id, value: string[]) => (row.original.tags ?? []).some((tag) => value.includes(tag.name)),
   },
   {
     accessorKey: "frequencyMinutes",

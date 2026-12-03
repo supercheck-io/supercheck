@@ -2,6 +2,7 @@ import { AI_WARN_FIRST_TOKEN_DEFAULT_MS, warningKindsForMonitorType } from "@/li
 import { SETUP_LIMITS, type SetupDraft } from "@/lib/setup/draft-schema";
 import type { SetupFeatures } from "@/lib/setup/features";
 import type { SetupStepKey } from "@/lib/setup/persona";
+import { PROJECT_HEADER } from "@/lib/project-header";
 
 /**
  * Review and create (spec D7, D10, D11). One existing route or action call per item, run one at
@@ -45,8 +46,7 @@ const MAX_RATE_LIMIT_RETRIES = 2;
 const CHANNEL_NOT_IN_PROJECT = "Some channels do not belong to this project";
 export const CANCELLED_ERROR = "Setup was stopped";
 export const TAKEN_OVER_ERROR = "Another person took over setup";
-/** Sent with every REST write so the server can refuse it when the active project is no longer this one. */
-export const PROJECT_HEADER = "x-supercheck-project-id";
+export { PROJECT_HEADER };
 
 interface FetchResult {
   ok: boolean;

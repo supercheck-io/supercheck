@@ -304,6 +304,31 @@ it("sends the automatic start and end notices with each one's stored subscriber 
   expect(updates.map((u) => [u.status, u.deliverNotifications])).toEqual([["monitoring", false], ["resolved", true]]);
 });
 
+it("skips a due post resolved after the tick listed it, so subscribers get one end notice", async () => {
+  const [incident] = await mockDatabase.insert(schema.incidents).values({
+    statusPageId: pageId, name: "Raced", status: "monitoring",
+    scheduledFor: new Date(Date.now() - 60000), scheduledUntil: new Date(Date.now() - 1000),
+    autoTransitionDeliverNotificationsAtEnd: true,
+  }).returning();
+  // Resolve the post on another connection right after the tick lists it, as a window cancel or delete would.
+  const original = mockDatabase.transaction.bind(mockDatabase);
+  const spy = jest.spyOn(mockDatabase, "transaction").mockImplementationOnce(((run: Parameters<typeof original>[0]) => original(async (tx) => {
+    const findMany = tx.query.incidents.findMany.bind(tx.query.incidents);
+    tx.query.incidents.findMany = (async (...args: Parameters<typeof findMany>) => {
+      const rows = await findMany(...args);
+      await client`UPDATE incidents SET status = 'resolved', resolved_at = now() WHERE id = ${incident.id}`;
+      return rows;
+    }) as typeof tx.query.incidents.findMany;
+    return run(tx);
+  })) as typeof mockDatabase.transaction);
+  try {
+    await reconcileStatusPages();
+  } finally {
+    spy.mockRestore();
+  }
+  expect(await mockDatabase.query.incidentUpdates.findMany({ where: eq(schema.incidentUpdates.incidentId, incident.id) })).toHaveLength(0);
+});
+
 it("starts and completes maintenance, and catches up an expired window without a false start", async () => {
   const [incident] = await mockDatabase
     .insert(schema.incidents)
@@ -633,6 +658,32 @@ it("locks the automatic component before its incident to avoid deadlocking recon
     await reconciler`SELECT id FROM incidents WHERE id = ${incident.id} FOR UPDATE`;
   });
   await expect(action).resolves.toMatchObject({ success: true });
+});
+
+it("ends due maintenance locking its components before the post, the order manual updates use", async () => {
+  const [incident] = await mockDatabase.insert(schema.incidents).values({
+    statusPageId: pageId, name: "Due maintenance", status: "monitoring",
+    scheduledFor: new Date(Date.now() - 60000), scheduledUntil: new Date(Date.now() - 1000),
+  }).returning();
+  await mockDatabase.insert(schema.incidentComponents).values({ incidentId: incident.id, componentId, oldStatus: "operational", newStatus: "under_maintenance" });
+  let tick!: Promise<boolean>;
+  await client.begin(async (manual) => {
+    // A manual status update holds the component, as status-page-incident-update does before the incident.
+    await manual`SELECT id FROM status_page_components WHERE id = ${componentId} FOR UPDATE`;
+    tick = reconcileStatusPages();
+    let waiting = false;
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const rows = await client`SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%status_page_components%'`;
+      if (rows.length) { waiting = true; break; }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(waiting).toBe(true);
+    await manual`SET LOCAL lock_timeout = '500ms'`;
+    // The post is still free while the tick waits on the component; post-first locking timed out here.
+    await manual`SELECT id FROM incidents WHERE id = ${incident.id} FOR UPDATE`;
+  });
+  await expect(tick).resolves.toBe(true);
+  expect((await mockDatabase.query.incidents.findFirst({ where: eq(schema.incidents.id, incident.id) }))?.status).toBe("resolved");
 });
 
 it("links an automatic status update to the open incident for its monitor", async () => {

@@ -3,6 +3,7 @@ import { MonitorDetailClient } from "./monitor-detail-client";
 import { format, startOfDay, subDays } from "date-fns";
 import { rawCutoff } from "@/lib/raw-cutoff";
 
+jest.mock("./monitor-tags-field", () => ({ MonitorTagList: () => null }));
 jest.mock("@/components/sre/incidents/new-incident-action", () => ({ NewIncidentAction: () => null }));
 jest.mock("@/components/maintenance/maintenance-windows-panel", () => ({
   MonitorMaintenanceBar: () => null,

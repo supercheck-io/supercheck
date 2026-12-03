@@ -55,6 +55,6 @@ describe("a valid CLI token whose owner lost access", () => {
 
   it("still authenticates an owner who has a role", async () => {
     tokenWithAccess({ projectId: "project-a", projectName: "A", projectOrgId: "org", orgRole: "org_owner" });
-    await expect(requireAuthContext()).resolves.toMatchObject({ userId: "user", isCliAuth: true });
+    await expect(requireAuthContext()).resolves.toMatchObject({ userId: "user", isCliAuth: true, cliTokenId: "key" });
   });
 });
