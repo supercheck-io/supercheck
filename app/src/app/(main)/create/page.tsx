@@ -5,7 +5,7 @@ import {
 } from "@/components/create/create-page-content";
 import { Card, CardContent } from "@/components/ui/card";
 import { requireProjectContext } from "@/lib/project-context";
-import { checkPermissionWithContext } from "@/lib/rbac/middleware";
+import { shellCapabilities } from "@/lib/create-capabilities";
 
 export default async function CreatePage() {
   const breadcrumbs = [
@@ -13,28 +13,7 @@ export default async function CreatePage() {
     { label: "Create", isCurrentPage: true },
   ];
   const context = await requireProjectContext();
-  const capabilities: QuickCreateCapabilities = {
-    canDeclareIncidents: checkPermissionWithContext("sre_incident", "create", context),
-    canScheduleMaintenance: checkPermissionWithContext("monitor", "update", context),
-    canCreateProjects: checkPermissionWithContext("project", "create", context),
-    canInviteMembers: checkPermissionWithContext("member", "create", context),
-    canCreateCliTokens: checkPermissionWithContext("apiKey", "create", context),
-    canInvestigateSre: checkPermissionWithContext(
-      "sre_investigation",
-      "investigate",
-      context,
-    ),
-    canCreateSreServices: checkPermissionWithContext(
-      "sre_service",
-      "create",
-      context,
-    ),
-    canConfigureSreConnectors: checkPermissionWithContext(
-      "sre_connector",
-      "configure",
-      context,
-    ),
-  };
+  const capabilities: QuickCreateCapabilities = shellCapabilities(context);
 
   return (
     <div data-fit-fill className="flex flex-1 flex-col">
