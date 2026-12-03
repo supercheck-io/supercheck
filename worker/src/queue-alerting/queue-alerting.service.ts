@@ -14,7 +14,7 @@
  * - WAIT_TIME_HIGH: Jobs waiting too long (>15m warning, >45m critical)
  * - FAILURE_RATE_HIGH: High failure percentage (>5% warning, >15% critical)
  * - PROCESSING_TIME_HIGH: Slow processing (>15m warning, >30m critical)
- * - QUEUE_STALLED: Active jobs with no completions detected
+ * - QUEUE_STALLED: An active job ran past its queue's timeout, or BullMQ reported it stalled
  *
  * Thresholds can be customized via environment variables (see config defaults).
  */
@@ -41,6 +41,7 @@ import {
 import { executeWithRetry } from '../common/utils/retry.util';
 import { PLAYWRIGHT_QUEUE } from '../execution/constants';
 import { buildRedisOptions } from '../common/redis/redis-options';
+import { TIMEOUTS } from '../common/constants/timeouts.constants';
 
 /**
  * Static queues that always exist regardless of enabled locations.
@@ -62,7 +63,9 @@ const DYNAMIC_QUEUE_PREFIXES = ['k6-', 'monitor-'];
 const MINUTE_MS = 60_000;
 // Workers keep 60 one-minute points (`metrics: { maxDataPoints: 60 }`).
 const METRICS_MAX_MINUTES = 60;
-const STALL_WINDOW_MINUTES = 5;
+// Oldest active jobs read per check; the active list is newest-first.
+const ACTIVE_JOB_SAMPLE = 5;
+const STALL_GRACE_MS = 5 * MINUTE_MS;
 // Below this many finished jobs a single failure would read as a high rate.
 const MIN_FINISHED_FOR_FAILURE_RATE = 5;
 
@@ -91,6 +94,18 @@ export function finishedInWindow(
     Math.max(0, count - prevCount) +
     points.reduce((sum, point) => sum + point, 0)
   );
+}
+
+/**
+ * How long a job on this queue may stay active before it counts as stalled.
+ * Monitor checks are bounded by their BullMQ lock; Playwright, k6 and any other
+ * queue use the longest run plus margin, so a long healthy run never alerts.
+ */
+export function stallLimitMs(queueName: string): number {
+  if (queueName.startsWith('monitor-') && queueName !== 'monitor-scheduler') {
+    return TIMEOUTS.MONITOR_LOCK_DURATION_MS + STALL_GRACE_MS;
+  }
+  return TIMEOUTS.STALLED_JOB_THRESHOLD_MS;
 }
 
 @Injectable()
@@ -222,13 +237,6 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
         this.configService.get<string>(
           'QUEUE_FAILURE_RATE_WINDOW_MS',
           String(DEFAULT_QUEUE_ALERTING_CONFIG.failureRateWindowMs),
-        ),
-        10,
-      ),
-      minSamplesForFailureRate: parseInt(
-        this.configService.get<string>(
-          'QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE',
-          String(DEFAULT_QUEUE_ALERTING_CONFIG.minSamplesForFailureRate),
         ),
         10,
       ),
@@ -440,17 +448,27 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     name: string,
     queue: Queue,
   ): Promise<QueueMetrics> {
-    const [counts, isPaused] = await Promise.all([
+    const [counts, isPaused, activeJobs] = await Promise.all([
       queue.getJobCounts(),
       queue.isPaused(),
+      // Ascending reads from the tail of the active list: the oldest jobs.
+      queue.getJobs(['active'], 0, ACTIVE_JOB_SAMPLE - 1, true),
     ]);
+    // A job can finish between the range read and the hash read.
+    const sampledActive = activeJobs.filter((job) => job?.processedOn);
+    const oldestActiveStartedAt = sampledActive.length
+      ? Math.min(...sampledActive.map((job) => job.processedOn as number))
+      : null;
+    const stalledActiveJobs = sampledActive.filter(
+      (job) => job.stalledCounter > 0,
+    ).length;
 
     // Get oldest waiting job timestamp
     const waitingJobs = await queue.getJobs(['waiting'], 0, 0);
     const oldestJobTimestamp =
       waitingJobs.length > 0 ? waitingJobs[0].timestamp : null;
 
-    // Calculate failure rate from history
+    // Processing-time trend from local samples
     const history = this.state.metricsHistory.get(name) || [];
     const recentHistory = history.filter(
       (m) =>
@@ -466,39 +484,20 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       METRICS_MAX_MINUTES,
       Math.max(1, Math.ceil(this.config.failureRateWindowMs / MINUTE_MS)),
     );
-    const fetchMinutes = Math.max(windowMinutes, STALL_WINDOW_MINUTES);
     const [completedMetrics, failedMetrics] = await Promise.all([
-      queue.getMetrics('completed', 0, fetchMinutes - 1),
-      queue.getMetrics('failed', 0, fetchMinutes - 1),
+      queue.getMetrics('completed', 0, windowMinutes - 1),
+      queue.getMetrics('failed', 0, windowMinutes - 1),
     ]);
-    // Metrics keys never expire: if the consumer stopped writing them (rollback,
-    // older app), treat them as absent so the stall check uses job counts.
-    const lastMetricsTs = Math.max(
-      completedMetrics.meta.prevTS,
-      failedMetrics.meta.prevTS,
-    );
-    const hasMetrics =
-      lastMetricsTs > 0 &&
-      now - lastMetricsTs < METRICS_MAX_MINUTES * MINUTE_MS;
 
+    // Metrics live in Redis, so no local warm-up is needed after a restart;
+    // the minimum finished-job count keeps low volume from reading as high.
     let failureRate = 0;
-    if (recentHistory.length >= this.config.minSamplesForFailureRate) {
-      const newCompleted = finishedInWindow(
-        completedMetrics,
-        windowMinutes,
-        now,
-      );
-      const newFailed = finishedInWindow(failedMetrics, windowMinutes, now);
-      const totalProcessed = newCompleted + newFailed;
-      if (totalProcessed >= MIN_FINISHED_FOR_FAILURE_RATE) {
-        failureRate = (newFailed / totalProcessed) * 100;
-      }
+    const newCompleted = finishedInWindow(completedMetrics, windowMinutes, now);
+    const newFailed = finishedInWindow(failedMetrics, windowMinutes, now);
+    const totalProcessed = newCompleted + newFailed;
+    if (totalProcessed >= MIN_FINISHED_FOR_FAILURE_RATE) {
+      failureRate = (newFailed / totalProcessed) * 100;
     }
-
-    const recentlyFinished = hasMetrics
-      ? finishedInWindow(completedMetrics, STALL_WINDOW_MINUTES, now) +
-        finishedInWindow(failedMetrics, STALL_WINDOW_MINUTES, now)
-      : null;
 
     // Calculate average processing time (simplified - based on completed count trend)
     let averageProcessingTime: number | null = null;
@@ -525,7 +524,8 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       oldestJobTimestamp,
       averageProcessingTime,
       failureRate,
-      recentlyFinished,
+      oldestActiveStartedAt,
+      stalledActiveJobs,
       timestamp: new Date(),
     };
   }
@@ -675,38 +675,37 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    // Check for stalled queue (active jobs but nothing completing)
-    const history = this.state.metricsHistory.get(metrics.name) || [];
-    if (
-      history.length >= this.config.minSamplesForFailureRate &&
-      metrics.active > 0
-    ) {
-      const recentHistory = history.slice(-5);
-      // Prefer metrics: job counts do not move on queues that remove finished
-      // jobs. Count deltas remain the fallback for consumers without metrics.
-      const noProgress =
-        metrics.recentlyFinished != null
-          ? metrics.recentlyFinished === 0
-          : recentHistory[recentHistory.length - 1].completed ===
-              recentHistory[0].completed &&
-            recentHistory[recentHistory.length - 1].failed ===
-              recentHistory[0].failed;
-
-      if (noProgress) {
-        alerts.push(
-          this.createAlert(
-            metrics.name,
-            'QUEUE_STALLED',
-            'critical',
-            metrics.recentlyFinished != null
-              ? `Queue appears stalled: ${metrics.active} active jobs, no job finished in the last ${STALL_WINDOW_MINUTES} minutes`
-              : `Queue appears stalled: ${metrics.active} active jobs, no progress in last ${recentHistory.length} checks`,
-            metrics.active,
-            0,
-            now,
-          ),
-        );
-      }
+    // Check for stalled queue: a job active past its queue's timeout, or one
+    // BullMQ already caught stalling (lost lock) and requeued.
+    const limitMs = stallLimitMs(metrics.name);
+    const activeForMs =
+      metrics.oldestActiveStartedAt != null
+        ? now.getTime() - metrics.oldestActiveStartedAt
+        : 0;
+    if (metrics.stalledActiveJobs > 0) {
+      alerts.push(
+        this.createAlert(
+          metrics.name,
+          'QUEUE_STALLED',
+          'critical',
+          `Queue stalled: BullMQ reported ${metrics.stalledActiveJobs} active job(s) as stalled`,
+          metrics.stalledActiveJobs,
+          0,
+          now,
+        ),
+      );
+    } else if (activeForMs > limitMs) {
+      alerts.push(
+        this.createAlert(
+          metrics.name,
+          'QUEUE_STALLED',
+          'critical',
+          `Queue appears stalled: oldest active job running for ${(activeForMs / MINUTE_MS).toFixed(1)} minutes (limit ${(limitMs / MINUTE_MS).toFixed(0)})`,
+          activeForMs,
+          limitMs,
+          now,
+        ),
+      );
     }
 
     return alerts;

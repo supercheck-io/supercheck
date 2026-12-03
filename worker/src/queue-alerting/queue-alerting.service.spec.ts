@@ -14,6 +14,7 @@ import { Redis } from 'ioredis';
 import {
   QueueAlertingService,
   finishedInWindow,
+  stallLimitMs,
 } from './queue-alerting.service';
 import type { QueueMetrics } from './queue-alerting.types';
 
@@ -134,6 +135,8 @@ function metrics(overrides: Partial<QueueMetrics> = {}): QueueMetrics {
     oldestJobTimestamp: null,
     averageProcessingTime: null,
     failureRate: 0,
+    oldestActiveStartedAt: null,
+    stalledActiveJobs: 0,
     timestamp: new Date(),
     ...overrides,
   };
@@ -220,7 +223,6 @@ describe('QueueAlertingService', () => {
         QUEUE_PROCESSING_TIME_WARNING_MS: '3000',
         QUEUE_PROCESSING_TIME_CRITICAL_MS: '4000',
         QUEUE_FAILURE_RATE_WINDOW_MS: '5000',
-        QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE: '3',
         QUEUE_ALERT_COOLDOWN_MS: '6000',
         QUEUE_ALERT_EMAILS: 'oncall@example.test,platform@example.test',
         QUEUE_ALERT_SLACK_WEBHOOK_URL: 'https://hooks.slack.test/queue',
@@ -235,7 +237,6 @@ describe('QueueAlertingService', () => {
         maxQueueDepth: 200,
         failureRateWarningThreshold: 2.5,
         failureRateCriticalThreshold: 7.5,
-        minSamplesForFailureRate: 3,
         alertCooldownMs: 6000,
         alertEmails: ['oncall@example.test', 'platform@example.test'],
         slackWebhookUrl: 'https://hooks.slack.test/queue',
@@ -327,10 +328,10 @@ describe('QueueAlertingService', () => {
   describe('collectQueueMetrics', () => {
     it('maps BullMQ counts and derives failure rate from recent samples', async () => {
       const service = createService({
-        QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE: '1',
         QUEUE_FAILURE_RATE_WINDOW_MS: String(15 * MINUTE),
       });
       const oldest = Date.now() - 5 * MINUTE;
+      const startedAt = Date.now() - 3 * MINUTE;
       const queue = {
         getJobCounts: jest.fn().mockResolvedValue({
           waiting: 4,
@@ -341,7 +342,18 @@ describe('QueueAlertingService', () => {
           'waiting-children': 5,
         }),
         isPaused: jest.fn().mockResolvedValue(true),
-        getJobs: jest.fn().mockResolvedValue([{ timestamp: oldest }]),
+        getJobs: jest.fn((types: string[]) =>
+          Promise.resolve(
+            types[0] === 'active'
+              ? [
+                  { processedOn: startedAt + MINUTE, stalledCounter: 0 },
+                  // Finished between the range read and the hash read.
+                  undefined,
+                  { processedOn: startedAt, stalledCounter: 1 },
+                ]
+              : [{ timestamp: oldest }],
+          ),
+        ),
         getMetrics: jest.fn().mockResolvedValue(NO_METRICS),
       } as unknown as Queue;
 
@@ -365,17 +377,19 @@ describe('QueueAlertingService', () => {
         paused: 1,
         waitingChildren: 5,
         oldestJobTimestamp: oldest,
+        oldestActiveStartedAt: startedAt,
+        stalledActiveJobs: 1,
         failureRate: 0,
       });
+      // Oldest active jobs: ascending read from the tail of the active list.
+      expect(queue.getJobs).toHaveBeenCalledWith(['active'], 0, 4, true);
       // Job counts alone (10 completed, 1 failed) never produce a rate.
       expect(second.failureRate).toBe(0);
-      expect(second.recentlyFinished).toBeNull();
     });
 
     function serviceWithSamples() {
       jest.useFakeTimers({ now: NOW });
       const service = createService({
-        QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE: '2',
         QUEUE_FAILURE_RATE_WINDOW_MS: String(15 * MINUTE),
       });
       service['state'].metricsHistory.set(
@@ -427,7 +441,6 @@ describe('QueueAlertingService', () => {
       const result = await service['collectQueueMetrics']('q', queue);
 
       expect(result.failureRate).toBe(0);
-      expect(result.recentlyFinished).toBeNull();
       expect(service['evaluateThresholds'](result)).toEqual([]);
     });
 
@@ -448,16 +461,10 @@ describe('QueueAlertingService', () => {
   });
 
   describe('failure-rate minimum volume', () => {
+    // No local samples: the first check after a restart already has a rate.
     function lowTrafficService() {
       jest.useFakeTimers({ now: NOW });
-      const service = createService({
-        QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE: '2',
-      });
-      service['state'].metricsHistory.set('q', [
-        metrics({ name: 'q', timestamp: new Date(NOW - 2 * MINUTE) }),
-        metrics({ name: 'q', timestamp: new Date(NOW - MINUTE) }),
-      ]);
-      return service;
+      return createService();
     }
 
     it('does not alert on a single failed job', async () => {
@@ -555,7 +562,6 @@ describe('QueueAlertingService', () => {
     it('clamps a window wider than the stored points to 60 minutes', async () => {
       jest.useFakeTimers({ now: NOW });
       const service = createService({
-        QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE: '2',
         QUEUE_FAILURE_RATE_WINDOW_MS: String(120 * MINUTE),
       });
       service['state'].metricsHistory.set('q', [
@@ -596,10 +602,7 @@ describe('QueueAlertingService', () => {
   });
 
   describe('evaluateThresholds', () => {
-    const config = {
-      MAX_QUEUE_DEPTH: '100',
-      QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE: '2',
-    };
+    const config = { MAX_QUEUE_DEPTH: '100' };
 
     it('emits nothing for a healthy queue', () => {
       const service = createService(config);
@@ -681,91 +684,85 @@ describe('QueueAlertingService', () => {
       },
     );
 
-    it('detects a stalled queue from the last five samples', () => {
-      const service = createService(config);
-      for (let i = 0; i < 2; i += 1) {
-        service['updateMetricsHistory'](
-          'playwright-global',
-          metrics({ active: 3, completed: 10, failed: 1 }),
+    describe('stalled queue', () => {
+      function stallAlerts(overrides: Partial<QueueMetrics>) {
+        jest.useFakeTimers({ now: NOW });
+        // No history: the check needs no warm-up after a restart.
+        return createService(config)['evaluateThresholds'](
+          metrics({ active: 1, ...overrides }),
         );
       }
 
-      const alerts = service['evaluateThresholds'](
-        metrics({ active: 3, completed: 10, failed: 1 }),
-      ) as Array<{ alertType: string; severity: string }>;
+      it('does not alert on a healthy 20-minute k6 run', () => {
+        expect(
+          stallAlerts({
+            name: 'k6-global',
+            oldestActiveStartedAt: NOW - 20 * MINUTE,
+          }),
+        ).toEqual([]);
+      });
 
-      expect(alerts).toEqual([
-        expect.objectContaining({
-          alertType: 'QUEUE_STALLED',
-          severity: 'critical',
-        }),
-      ]);
-    });
+      it('alerts once a job runs past the queue timeout', () => {
+        expect(
+          stallAlerts({
+            name: 'k6-global',
+            oldestActiveStartedAt: NOW - 71 * MINUTE,
+          }),
+        ).toEqual([
+          expect.objectContaining({
+            alertType: 'QUEUE_STALLED',
+            severity: 'critical',
+            message: expect.stringContaining('running for 71.0 minutes'),
+            threshold: 70 * MINUTE,
+          }),
+        ]);
+      });
 
-    it('uses metrics for stall detection when job counts cannot move', () => {
-      const service = createService(config);
-      for (let i = 0; i < 2; i += 1) {
-        service['updateMetricsHistory'](
-          'playwright-global',
-          metrics({ active: 1, completed: 0, failed: 100 }),
-        );
-      }
+      it('alerts when BullMQ reported an active job as stalled', () => {
+        expect(
+          stallAlerts({
+            oldestActiveStartedAt: NOW - MINUTE,
+            stalledActiveJobs: 1,
+          }),
+        ).toEqual([
+          expect.objectContaining({
+            alertType: 'QUEUE_STALLED',
+            message: expect.stringContaining('reported 1 active job(s)'),
+          }),
+        ]);
+      });
 
-      // removeOnComplete: counts are frozen but jobs are finishing.
-      expect(
-        service['evaluateThresholds'](
-          metrics({ active: 1, failed: 100, recentlyFinished: 4 }),
-        ),
-      ).toEqual([]);
-      expect(
-        service['evaluateThresholds'](
-          metrics({ active: 1, failed: 100, recentlyFinished: 0 }),
-        ),
-      ).toEqual([
-        expect.objectContaining({
-          alertType: 'QUEUE_STALLED',
-          message: expect.stringContaining(
-            'no job finished in the last 5 minutes',
-          ),
-        }),
-      ]);
-    });
+      it('does not alert on a busy queue whose jobs are young', () => {
+        expect(
+          stallAlerts({ active: 5, oldestActiveStartedAt: NOW - 2 * MINUTE }),
+        ).toEqual([]);
+      });
 
-    it('ignores metrics the consumer stopped writing over an hour ago', async () => {
-      jest.useFakeTimers({ now: NOW });
-      const service = createService(config);
-      // Job counts keep moving, so the count fallback sees progress.
-      for (const completed of [10, 11]) {
-        service['updateMetricsHistory'](
-          'q',
-          metrics({ name: 'q', active: 2, completed }),
-        );
-      }
-      const stale = collectMetrics(finishedAt(61, 5));
+      it('bounds monitor checks by their lock, but not the monitor scheduler', () => {
+        expect(
+          stallAlerts({
+            name: 'monitor-us-east',
+            oldestActiveStartedAt: NOW - 21 * MINUTE,
+          }),
+        ).toEqual([expect.objectContaining({ alertType: 'QUEUE_STALLED' })]);
+        expect(
+          stallAlerts({
+            name: 'monitor-scheduler',
+            oldestActiveStartedAt: NOW - 21 * MINUTE,
+          }),
+        ).toEqual([]);
+      });
 
-      const result = await service['collectQueueMetrics'](
-        'q',
-        metricsQueue(stale, stale, { active: 2, completed: 12 }),
-      );
-
-      expect(result.recentlyFinished).toBeNull();
-      expect(service['evaluateThresholds'](result)).toEqual([]);
-    });
-
-    it('does not call a queue stalled while completed work is still advancing', () => {
-      const service = createService(config);
-      service['updateMetricsHistory'](
-        'playwright-global',
-        metrics({ active: 3, completed: 10 }),
-      );
-      service['updateMetricsHistory'](
-        'playwright-global',
-        metrics({ active: 3, completed: 12 }),
-      );
-
-      expect(
-        service['evaluateThresholds'](metrics({ active: 3, completed: 13 })),
-      ).toEqual([]);
+      it.each([
+        ['playwright-global', 70],
+        ['k6-eu-central', 70],
+        ['monitor-eu-central', 20],
+        ['monitor-scheduler', 70],
+        ['data-lifecycle-cleanup', 70],
+        ['unmapped-queue', 70],
+      ])('uses a %s limit of %i minutes', (name, minutes) => {
+        expect(stallLimitMs(name)).toBe(minutes * MINUTE);
+      });
     });
   });
 
