@@ -2,6 +2,7 @@ import { expect } from '@playwright/test';
 
 import { test } from '../../fixtures';
 import { createJob, deleteJob, deleteTest } from '../../utils/test-data';
+import { waitForHydration } from '../../utils/hydration';
 
 test.describe('Jobs UI lifecycle @jobs', () => {
   test('renders and opens the exact API-seeded job @critical @positive', async ({ projectAdminPage: page, cleanup }) => {
@@ -13,6 +14,7 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     cleanup.add(`job ${created.id}`, () => deleteJob(request, created.id));
 
     await page.goto('/jobs');
+    await waitForHydration(page);
     await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
     const row = page.getByRole('row').filter({ hasText: created.name });
     await expect(row).toHaveCount(1);
@@ -48,6 +50,7 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     });
     cleanup.add(`job ${created.id}`, () => deleteJob(request, created.id));
     await page.goto('/jobs');
+    await waitForHydration(page);
     const row = page.getByRole('row').filter({ hasText: created.name });
     await expect(row).toHaveCount(1);
     await row.getByRole('button', { name: `Delete ${created.name}`, exact: true }).click();

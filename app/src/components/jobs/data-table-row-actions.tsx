@@ -229,18 +229,24 @@ export function DataTableRowActions<TData>({ row, onDelete }: DataTableRowAction
         </Button>
       </IconAction>
       <IconAction tip={canEdit ? "Edit job" : "Insufficient permissions to edit jobs"}>
-        <Button
-          variant="ghost"
-          size="icon"
-          className={cn("h-8 w-8", !canEdit && BLOCKED)}
-          aria-label={`Edit ${job.name}`}
-          aria-disabled={!canEdit}
-          onClick={() => {
-            if (canEdit) router.push(`/jobs/edit/${job.id}`);
-          }}
-        >
-          <Edit className={EDIT_ICON} />
-        </Button>
+        {canEdit ? (
+          <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
+            <Link href={`/jobs/edit/${job.id}`} aria-label={`Edit ${job.name}`}>
+              <Edit className={EDIT_ICON} />
+            </Link>
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon"
+            className={cn("h-8 w-8", BLOCKED)}
+            aria-label={`Edit ${job.name}`}
+            aria-disabled
+            onClick={() => {}}
+          >
+            <Edit className={EDIT_ICON} />
+          </Button>
+        )}
       </IconAction>
       <DeleteJobButton
         job={job}

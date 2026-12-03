@@ -25,15 +25,16 @@ beforeEach(() => {
 it("names each action after the job and links Open to the job page", () => {
   render(<DataTableRowActions row={row} />);
   expect(screen.getByRole("link", { name: "Open Nightly" })).toHaveAttribute("href", "/jobs/job-1");
-  expect(screen.getByRole("button", { name: "Edit Nightly" })).toBeEnabled();
+  expect(screen.getByRole("link", { name: "Edit Nightly" })).toHaveAttribute("href", "/jobs/edit/job-1");
   expect(screen.getByRole("button", { name: "Delete Nightly" })).toBeEnabled();
 });
 
-it("opens the editor from Edit without bubbling to the row", () => {
+it("links Edit to the editor without bubbling to the row", () => {
   const onRowClick = jest.fn();
   render(<div onClick={onRowClick}><DataTableRowActions row={row} /></div>);
-  fireEvent.click(screen.getByRole("button", { name: "Edit Nightly" }));
-  expect(push).toHaveBeenCalledWith("/jobs/edit/job-1");
+  const edit = screen.getByRole("link", { name: "Edit Nightly" });
+  expect(edit).toHaveAttribute("href", "/jobs/edit/job-1");
+  fireEvent.click(edit);
   expect(onRowClick).not.toHaveBeenCalled();
 });
 
