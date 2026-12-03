@@ -103,6 +103,15 @@ describe("MaintenanceWindowsPanel", () => {
     expect(await screen.findByText(/stays on the page, and is resolved if still open; subscribers it notifies are told the maintenance is complete/)).toBeTruthy();
   });
 
+  it("tells the user to cancel a scheduled window with a status page post before deleting it", async () => {
+    mockRole = "project_admin";
+    mockWindows = { data: [win({ state: "scheduled", statusPageIncidentIds: ["i-1"] })] };
+    render(<MaintenanceWindowsPanel />);
+    await openMenu("DB upgrade");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(await screen.findByText(/If its status page post is still open, cancel the window first/)).toBeTruthy();
+  });
+
   it("hides write actions from viewers and delete from editors", async () => {
     mockWindows = { data: [win({ state: "scheduled" })] };
     const { unmount } = render(<MaintenanceWindowsPanel />);

@@ -139,6 +139,8 @@ const columns: ColumnDef<MaintenanceWindowItem>[] = [
 // Deleting a window that is over closes a post it left open (SC-461): say so, and whether subscribers hear about it.
 function deleteNotice(window: MaintenanceWindowItem) {
   if (window.statusPageIncidentIds.length === 0) return "The window and its history are removed.";
+  // The server refuses to delete a window that is not over while its post is open.
+  if (window.state === "scheduled") return "The window and its history are removed. If its status page post is still open, cancel the window first.";
   // The post itself is public history: it stays on the status page, resolved.
   return window.state === "cancelled"
     ? "The window and its history are removed. Its status page post stays on the page, and is resolved if still open."
