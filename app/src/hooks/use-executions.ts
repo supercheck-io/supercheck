@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { useProjectContext } from "./use-project-context";
 
 const DEFAULT_RUNNING_CAPACITY = 1;
@@ -150,167 +150,136 @@ export async function getExecutionsData(projectId?: string | null): Promise<{
   return pendingFetch;
 }
 
-  export function useExecutions(): UseExecutionsReturn {
+/**
+ * One live connection per tab, shared by every useExecutions() caller (header indicator, its dialog,
+ * the sidebar Runs badge): one event stream, one poll and one listener set, opened by the first
+ * subscriber and closed by the last.
+ */
+const listeners = new Set<() => void>();
+const subscribedProjects = new Map<string, number>();
+let eventSource: EventSource | null = null;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+let reconnectAttempts = 0;
+
+const emit = () => listeners.forEach((listener) => listener());
+
+async function refreshProject(projectId: string | null, forceRefresh = false): Promise<void> {
+  const key = projectId || "unknown";
+  if (forceRefresh) {
+    // Expire the entry (kept, so readers never see "loading" again) and drop any in-flight request.
+    if (executionsCache[key]) executionsCache[key].timestamp = 0;
+    pendingFetch = null;
+  }
+  const data = await getExecutionsData(projectId);
+  if (!data && !executionsCache[key]) {
+    // A failed first load still settles (empty, default capacity) instead of loading forever.
+    executionsCache[key] = {
+      running: [], queued: [], runningCapacity: DEFAULT_RUNNING_CAPACITY, queuedCapacity: DEFAULT_QUEUED_CAPACITY, timestamp: 0,
+    };
+  }
+  emit();
+}
+
+const refreshAll = (forceRefresh: boolean) => {
+  for (const key of subscribedProjects.keys()) void refreshProject(key === "unknown" ? null : key, forceRefresh);
+};
+
+function debouncedRefreshAll() {
+  if (debounceTimer) clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => refreshAll(true), 300);
+}
+
+function openStream() {
+  if (eventSource) eventSource.close();
+  try {
+    const source = new EventSource("/api/executions/events");
+    eventSource = source;
+    source.onopen = () => {
+      reconnectAttempts = 0;
+    };
+    source.onmessage = debouncedRefreshAll;
+    source.onerror = () => {
+      source.close();
+      eventSource = null;
+      const backoff = Math.min(1000 * Math.pow(1.5, reconnectAttempts), 10000);
+      reconnectAttempts++;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(() => {
+        if (document.visibilityState !== "hidden" && listeners.size > 0) openStream();
+      }, backoff);
+    };
+  } catch (err) {
+    console.error("Failed to initialize SSE:", err);
+  }
+}
+
+function onVisibilityChange() {
+  if (document.visibilityState === "visible") {
+    refreshAll(false);
+    if (!eventSource) openStream();
+  }
+}
+
+function start() {
+  openStream();
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  window.addEventListener(EXECUTIONS_CHANGED_EVENT, debouncedRefreshAll);
+  // Periodic poll as safety net: if SSE events are missed or cache
+  // deduplication returns stale data, this self-corrects within 15 seconds.
+  pollTimer = setInterval(() => {
+    if (document.visibilityState === "visible") refreshAll(true);
+  }, POLL_INTERVAL);
+}
+
+function stop() {
+  document.removeEventListener("visibilitychange", onVisibilityChange);
+  window.removeEventListener(EXECUTIONS_CHANGED_EVENT, debouncedRefreshAll);
+  for (const timer of [reconnectTimer, debounceTimer]) if (timer) clearTimeout(timer);
+  if (pollTimer) clearInterval(pollTimer);
+  reconnectTimer = debounceTimer = pollTimer = null;
+  eventSource?.close();
+  eventSource = null;
+  reconnectAttempts = 0;
+}
+
+function subscribe(projectKey: string, listener: () => void): () => void {
+  if (listeners.size === 0) start();
+  listeners.add(listener);
+  subscribedProjects.set(projectKey, (subscribedProjects.get(projectKey) ?? 0) + 1);
+  void refreshProject(projectKey === "unknown" ? null : projectKey);
+  return () => {
+    listeners.delete(listener);
+    const left = (subscribedProjects.get(projectKey) ?? 1) - 1;
+    if (left > 0) subscribedProjects.set(projectKey, left);
+    else subscribedProjects.delete(projectKey);
+    if (listeners.size === 0) stop();
+  };
+}
+
+export function useExecutions(): UseExecutionsReturn {
   const { currentProject } = useProjectContext();
   const projectId = currentProject?.id ?? null;
   const cacheKey = projectId || "unknown";
 
-  const [running, setRunning] = useState<ExecutionItem[]>(executionsCache[cacheKey]?.running || []);
-  const [queued, setQueued] = useState<ExecutionItem[]>(executionsCache[cacheKey]?.queued || []);
-  const [runningCapacity, setRunningCapacity] = useState(executionsCache[cacheKey]?.runningCapacity || DEFAULT_RUNNING_CAPACITY);
-  const [queuedCapacity, setQueuedCapacity] = useState(executionsCache[cacheKey]?.queuedCapacity || DEFAULT_QUEUED_CAPACITY);
-  const [loading, setLoading] = useState(!executionsCache[cacheKey]);
-  
-  const eventSourceRef = useRef<EventSource | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const reconnectAttemptsRef = useRef(0);
-  const mountedRef = useRef(true);
-  const debounceRef = useRef<NodeJS.Timeout | null>(null);
-
-  const fetchExecutions = useCallback(async (forceRefresh = false) => {
-    if (!mountedRef.current) return;
-
-    if (forceRefresh) {
-      // Delete cache entry entirely to guarantee a fresh fetch
-      delete executionsCache[cacheKey];
-      // Clear any in-flight request so we don't reuse stale data
-      pendingFetch = null;
-    }
-
-    try {
-      // Pass projectId to ensure we get data for the correct project
-      const data = await getExecutionsData(projectId);
-      
-      if (!mountedRef.current) return;
-      
-      if (data) {
-        setRunning(data.running);
-        setQueued(data.queued);
-        setRunningCapacity(data.runningCapacity);
-        setQueuedCapacity(data.queuedCapacity);
-      }
-      setLoading(false);
-    } catch (error) {
-      console.error("Error fetching executions:", error);
-      setLoading(false);
-    }
-  }, [projectId, cacheKey]);
-
-  const debouncedRefresh = useCallback(() => {
-    if (debounceRef.current) {
-      clearTimeout(debounceRef.current);
-    }
-    debounceRef.current = setTimeout(() => {
-      fetchExecutions(true);
-    }, 300);
-  }, [fetchExecutions]);
-
-  const setupEventSource = useCallback(function setupEventSourceInner() {
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
-    }
-
-    try {
-      const source = new EventSource("/api/executions/events");
-      eventSourceRef.current = source;
-
-      source.onopen = () => {
-        reconnectAttemptsRef.current = 0;
-      };
-
-      source.onmessage = () => {
-        debouncedRefresh();
-      };
-
-      source.onerror = () => {
-        source.close();
-        eventSourceRef.current = null;
-
-        const backoffTime = Math.min(
-          1000 * Math.pow(1.5, reconnectAttemptsRef.current),
-          10000
-        );
-        reconnectAttemptsRef.current++;
-
-        if (reconnectTimeoutRef.current) {
-          clearTimeout(reconnectTimeoutRef.current);
-        }
-
-        reconnectTimeoutRef.current = setTimeout(() => {
-          if (document.visibilityState !== "hidden" && mountedRef.current) {
-            setupEventSourceInner();
-          }
-        }, backoffTime);
-      };
-
-      return source;
-    } catch (err) {
-      console.error("Failed to initialize SSE:", err);
-      return null;
-    }
-  }, [debouncedRefresh]);
-
-  useEffect(() => {
-    mountedRef.current = true;
-
-    fetchExecutions();
-
-    setupEventSource();
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        fetchExecutions();
-        if (!eventSourceRef.current) {
-          setupEventSource();
-        }
-      }
-    };
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    const handleExecutionsChanged = () => {
-      debouncedRefresh();
-    };
-    window.addEventListener(EXECUTIONS_CHANGED_EVENT, handleExecutionsChanged);
-
-    // Periodic poll as safety net — if SSE events are missed or cache
-    // deduplication returns stale data, this self-corrects within 15 seconds.
-    const pollInterval = setInterval(() => {
-      if (mountedRef.current && document.visibilityState === "visible") {
-        fetchExecutions(true);
-      }
-    }, POLL_INTERVAL);
-
-    return () => {
-      mountedRef.current = false;
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      window.removeEventListener(EXECUTIONS_CHANGED_EVENT, handleExecutionsChanged);
-      clearInterval(pollInterval);
-
-      if (reconnectTimeoutRef.current) {
-        clearTimeout(reconnectTimeoutRef.current);
-        reconnectTimeoutRef.current = null;
-      }
-
-      if (debounceRef.current) {
-        clearTimeout(debounceRef.current);
-        debounceRef.current = null;
-      }
-
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-        eventSourceRef.current = null;
-      }
-    };
-  }, [fetchExecutions, setupEventSource, debouncedRefresh]);
+  const entry = useSyncExternalStore(
+    useCallback((listener: () => void) => subscribe(cacheKey, listener), [cacheKey]),
+    () => executionsCache[cacheKey],
+    () => undefined,
+  );
+  const refresh = useCallback((forceRefresh = false) => refreshProject(projectId, forceRefresh), [projectId]);
 
   return {
-    running,
-    queued,
-    runningCount: running.length,
-    queuedCount: queued.length,
-    runningCapacity,
-    queuedCapacity,
-    loading,
-    refresh: fetchExecutions,
+    running: entry?.running ?? EMPTY,
+    queued: entry?.queued ?? EMPTY,
+    runningCount: entry?.running.length ?? 0,
+    queuedCount: entry?.queued.length ?? 0,
+    runningCapacity: entry?.runningCapacity || DEFAULT_RUNNING_CAPACITY,
+    queuedCapacity: entry?.queuedCapacity || DEFAULT_QUEUED_CAPACITY,
+    loading: !entry,
+    refresh,
   };
 }
+
+const EMPTY: ExecutionItem[] = [];

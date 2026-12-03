@@ -3,26 +3,13 @@
 import * as React from "react";
 import { useContext, useSyncExternalStore } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
-import {
-  SquarePlus,
-  BookOpenText,
-  Plus,
-  Chrome,
-  ArrowLeftRight,
-  Database,
-  SquareFunction,
-  LaptopMinimal,
-  ChevronsLeftRightEllipsis,
-  EthernetPort,
-  type LucideIcon,
-} from "lucide-react";
-import { PlaywrightLogo } from "@/components/logo/playwright-logo";
-import { K6Logo } from "@/components/logo/k6-logo";
+import { BookOpenText, Search, type LucideIcon } from "lucide-react";
 
 import { NavMain, type MenuItem } from "@/components/nav-main";
 import { ProjectSwitcher } from "@/components/project-switcher";
 import { ImpersonationCard } from "@/components/impersonation-card";
-import Link from "next/link";
+import { SidebarCreateMenu } from "@/components/sidebar-create-menu";
+import { openCommandMenu } from "@/components/ui/command-search";
 import {
   Sidebar,
   SidebarContent,
@@ -36,7 +23,9 @@ import {
 } from "@/components/ui/sidebar";
 import { useAdminStatus } from "@/hooks/use-admin-status";
 import { NAV } from "@/lib/nav-areas";
-import { createActionsFor, type CreateGroupId } from "@/lib/create-actions";
+import type { CreateCapabilities } from "@/lib/create-actions";
+import { useHydrated } from "@/hooks/use-hydrated";
+import { useSidebarBadges, type SidebarBadges } from "@/hooks/use-sidebar-badges";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useProjectContextSafe } from "@/hooks/use-project-context";
 import { useProjectSetupSummary, useUserPreferences } from "@/hooks/use-project-setup";
@@ -48,103 +37,27 @@ const releaseVersionBadge = getReleaseVersionBadge(
   process.env.NEXT_PUBLIC_SUPERCHECK_VERSION,
 );
 
-// Create menus render from the shared registry, so they match Cmd+K and Quick Create.
-const sidebarItems = (group: CreateGroupId) =>
-  createActionsFor(group).map(({ title, url, icon, force }) => ({ title, url, icon, color: force }));
-
-// Sidebar navigation data
+// Sidebar navigation data. Check and More mix areas, so each item carries its own NAV tone.
 const data = {
+  Check: [
+    { title: NAV.monitors.title, url: "/monitors", icon: NAV.monitors.icon, tone: NAV.monitors.tone },
+    { title: NAV.tests.title, url: "/tests", icon: NAV.tests.icon, tone: NAV.tests.tone },
+    { title: NAV.jobs.title, url: "/jobs", icon: NAV.jobs.icon, tone: NAV.jobs.tone },
+    { title: NAV.runs.title, url: "/runs", icon: NAV.runs.icon, tone: NAV.runs.tone },
+  ],
   Respond: [
-    {
-      title: NAV.dashboard.title,
-      url: "/",
-      icon: NAV.dashboard.icon,
-      isActive: true,
-    },
-    {
-      title: NAV.incidents.title,
-      url: "/incidents",
-      icon: NAV.incidents.icon,
-    },
-    {
-      title: NAV.copilot.title,
-      url: "/copilot",
-      icon: NAV.copilot.icon,
-      tone: NAV.copilot.tone,
-    },
-    {
-      title: NAV.services.title,
-      url: "/services",
-      icon: NAV.services.icon,
-    },
+    { title: NAV.incidents.title, url: "/incidents", icon: NAV.incidents.icon },
+    { title: NAV.copilot.title, url: "/copilot", icon: NAV.copilot.icon, tone: NAV.copilot.tone },
   ],
-
   Communicate: [
-    {
-      title: NAV.statusPages.title,
-      url: "/status-pages",
-      icon: NAV.statusPages.icon,
-      tone: NAV.statusPages.tone,
-    },
-    {
-      title: NAV.notifications.title,
-      url: "/notifications",
-      icon: NAV.notifications.icon,
-    },
+    { title: NAV.statusPages.title, url: "/status-pages", icon: NAV.statusPages.icon, tone: NAV.statusPages.tone },
+    { title: NAV.notifications.title, url: "/notifications", icon: NAV.notifications.icon },
   ],
-
-  Automate: [
-    {
-      title: "Create",
-      url: "#",
-      icon: SquarePlus,
-
-      items: [
-        { groupLabel: "Functional" },
-        { items: sidebarItems("tests").slice(0, 4) },
-        { groupLabel: "Non-Functional" },
-        { items: sidebarItems("tests").slice(4) },
-      ],
-    },
-    {
-      title: NAV.requirements.title,
-      url: "/requirements",
-      icon: NAV.requirements.icon,
-    },
-    {
-      title: NAV.tests.title,
-      url: "/tests",
-      icon: NAV.tests.icon,
-    },
-    {
-      title: NAV.jobs.title,
-      url: "/jobs",
-      icon: NAV.jobs.icon,
-    },
-    {
-      title: NAV.runs.title,
-      url: "/runs",
-      icon: NAV.runs.icon,
-    },
-    {
-      title: NAV.variables.title,
-      url: "/variables",
-      icon: NAV.variables.icon,
-    },
-  ],
-
-  Monitor: [
-    {
-      title: "Create",
-      url: "#",
-      icon: SquarePlus,
-      items: sidebarItems("monitors"),
-    },
-    {
-      title: NAV.monitors.title,
-      url: "/monitors",
-      icon: NAV.monitors.icon,
-    },
+  // Set once and rarely visited: folded away until you are on one of these pages.
+  More: [
+    { title: NAV.services.title, url: "/services", icon: NAV.services.icon, tone: NAV.services.tone },
+    { title: NAV.requirements.title, url: "/requirements", icon: NAV.requirements.icon, tone: NAV.requirements.tone },
+    { title: NAV.variables.title, url: "/variables", icon: NAV.variables.icon, tone: NAV.variables.tone },
   ],
 
   SuperAdmin: [
@@ -174,41 +87,56 @@ const data = {
 
 type SidebarProps = React.ComponentProps<typeof Sidebar>;
 
-/** Persona + setup progress. Absent (null) renders today's sidebar exactly. */
+/** Persona, setup progress and live counts. Absent (null, zero) renders the default sidebar. */
 interface SidebarPrefs {
   persona: UserPersona | null;
   setupBadge: string | null;
+  /** A project with nothing in it yet: Respond and Communicate start folded. */
+  newProject: boolean;
+  badges: SidebarBadges;
 }
 
+type AppSidebarProps = SidebarProps & {
+  /** Server-computed permissions that gate Create menu entries (the command palette uses the same). */
+  createCapabilities?: Partial<CreateCapabilities>;
+};
+
+const NO_BADGES: SidebarBadges = { monitorsDown: 0, openIncidents: 0, activeRuns: 0 };
+
 // Reads preferences only under a QueryClient, so the sidebar still renders without one.
-export function AppSidebar(props: SidebarProps) {
+export function AppSidebar(props: AppSidebarProps) {
   const hasQueryClient = useContext(QueryClientContext) !== undefined;
   return hasQueryClient ? (
     <AppSidebarWithPrefs {...props} />
   ) : (
-    <AppSidebarView {...props} prefs={{ persona: null, setupBadge: null }} />
+    <AppSidebarView {...props} prefs={{ persona: null, setupBadge: null, newProject: false, badges: NO_BADGES }} />
   );
 }
 
-function AppSidebarWithPrefs(props: SidebarProps) {
+function AppSidebarWithPrefs(props: AppSidebarProps) {
   const { data: preferences } = useUserPreferences();
   const { setupFeatures } = useAppConfig();
   const projectId = useProjectContextSafe()?.currentProject?.id ?? null;
   const { data: setup } = useProjectSetupSummary(setupFeatures.setup ? projectId : null);
   // Same rule as the dashboard card: in progress, or not started on a project that is still empty (so an upgrade does not nag existing projects).
   const open = setup && (setup.status === "in_progress" || (setup.status === "not_started" && setup.projectEmpty));
+  const badges = useSidebarBadges();
   return (
     <AppSidebarView
       {...props}
       prefs={{
         persona: preferences?.persona ?? null,
         setupBadge: open ? `${setup.done}/${setup.total}` : null,
+        newProject: Boolean(setup?.projectEmpty),
+        badges,
       }}
     />
   );
 }
 
-function AppSidebarView({ prefs, ...props }: SidebarProps & { prefs: SidebarPrefs }) {
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps & { prefs: SidebarPrefs }) {
   // HYDRATION FIX: Track client mount state to prevent hydration errors
   // with synchronous localStorage restoration.
   // Server will return false, Client will return true after mounting.
@@ -268,25 +196,33 @@ function AppSidebarView({ prefs, ...props }: SidebarProps & { prefs: SidebarPref
   }, [isAdmin, isOrgAdmin, isAdminStatusLoaded]);
 
   const layout = sidebarLayout(prefs.persona);
-  const personaOn = prefs.persona !== null;
-  // Dashboard is the home page, not a Respond tool: it always sits in the top block, above every group.
-  const respondItems = data.Respond.slice(1);
+  const { monitorsDown, openIncidents, activeRuns } = prefs.badges;
+  // Dashboard is the home page, not part of a group: it always sits in the top block, above every group.
   const topItems: MenuItem[] = [
     { title: NAV.dashboard.title, url: "/", icon: NAV.dashboard.icon, tone: NAV.dashboard.tone },
     ...(prefs.setupBadge
       ? [{ title: NAV.projectSetup.title, url: "/setup", icon: NAV.projectSetup.icon, tone: NAV.projectSetup.tone, badge: prefs.setupBadge }]
       : []),
   ];
-  const fold = (group: PersonaGroup) => ({
-    collapsible: personaOn,
-    defaultOpen: layout.expanded === null || layout.expanded === group,
+  const counted = (items: MenuItem[], url: string, count: MenuItem["count"]) =>
+    items.map((item) => (item.url === url ? { ...item, count } : item));
+  const checkItems = counted(
+    counted(data.Check, "/monitors", { value: monitorsDown, kind: "alert", label: `${plural(monitorsDown, "monitor", "monitors")} down` }),
+    "/runs",
+    { value: activeRuns, kind: "active", label: `${plural(activeRuns, "run", "runs")} running or queued` },
+  );
+  const respondItems = counted(data.Respond, "/incidents", {
+    value: openIncidents, kind: "alert", label: `${plural(openIncidents, "open incident", "open incidents")}`,
   });
+  // Open state, weakest first: the persona's choice, then "new project" folds Respond and Communicate
+  // (nothing to respond to or announce yet). A group holding the current page always opens (NavMain).
+  const startsOpen = (group: PersonaGroup) =>
+    layout.expanded !== null ? layout.expanded === group : !(prefs.newProject && group !== "Check");
   // Literal groupLabel strings stay in this order: the command palette spec reads them from source.
   const groups: Record<PersonaGroup, React.ReactNode> = {
-    Respond: <NavMain key={`Respond-${prefs.persona}`} groupLabel="Respond" items={respondItems} {...fold("Respond")} />,
-    Communicate: <NavMain key={`Communicate-${prefs.persona}`} groupLabel="Communicate" items={data.Communicate} {...fold("Communicate")} />,
-    Automate: <NavMain key={`Automate-${prefs.persona}`} groupLabel="Automate" items={data.Automate} {...fold("Automate")} />,
-    Monitor: <NavMain key={`Monitor-${prefs.persona}`} groupLabel="Monitor" items={data.Monitor} {...fold("Monitor")} />,
+    Check: <NavMain key={`Check-${prefs.persona}`} groupLabel="Check" items={checkItems} collapsible defaultOpen={startsOpen("Check")} />,
+    Respond: <NavMain key={`Respond-${prefs.persona}`} groupLabel="Respond" items={respondItems} collapsible defaultOpen={startsOpen("Respond")} />,
+    Communicate: <NavMain key={`Communicate-${prefs.persona}`} groupLabel="Communicate" items={data.Communicate} collapsible defaultOpen={startsOpen("Communicate")} />,
   };
 
   return (
@@ -295,32 +231,40 @@ function AppSidebarView({ prefs, ...props }: SidebarProps & { prefs: SidebarPref
         <ProjectSwitcher />
       </SidebarHeader>
       <SidebarContent>
-        <SidebarGroup className="-mb-2 ">
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <Link href="/create" className="flex w-full">
-                <SidebarMenuButton
-                  tooltip="Quick Create"
-                  className="flex items-center justify-center min-w-7 bg-primary text-primary-foreground duration-200 ease-linear hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground  w-[90%] ml-[5%] mr-[5%] group-data-[collapsible=icon]:mt-3 group-data-[collapsible=icon]:mb-2"
-                >
-                  <Plus className="h-4 w-4 ml-2" />
-                  <span> Quick Create</span>
-                </SidebarMenuButton>
-              </Link>
-            </SidebarMenuItem>
-          </SidebarMenu>
+        <SidebarGroup className="gap-1 pb-0">
+          <SidebarCreateMenu capabilities={createCapabilities} />
+          <SearchEntry />
         </SidebarGroup>
         <NavMain groupLabel="" items={topItems} />
         {layout.order.map((group) => groups[group])}
-        {adminItems.length > 0 && (
-          <NavMain groupLabel="Settings" items={adminItems} />
-        )}
+        <NavMain groupLabel="More" items={data.More} collapsible defaultOpen={false} />
       </SidebarContent>
+      {adminItems.length > 0 && <NavMain groupLabel="Settings" items={adminItems} />}
       <NavMain groupLabel="" items={data.navSecondary} />
       <SidebarFooter>
         <ImpersonationCard />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
+  );
+}
+
+/** Opens the command palette (the header's search button does the same below md). */
+function SearchEntry() {
+  // The shortcut differs by platform; it is read after hydration so the server HTML matches.
+  const hydrated = useHydrated();
+  const shortcut = hydrated && !/Mac|iPhone|iPad/.test(navigator.platform) ? "Ctrl K" : "⌘K";
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <SidebarMenuButton tooltip={`Search (${shortcut})`} onClick={openCommandMenu} className="text-muted-foreground">
+          <Search />
+          <span>Search</span>
+          <kbd className="ml-auto rounded border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground">
+            {shortcut}
+          </kbd>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    </SidebarMenu>
   );
 }

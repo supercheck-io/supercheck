@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronRight, type LucideIcon } from "lucide-react";
-import { useCallback, useRef } from "react";
+import { ChevronRight, LoaderCircle, type LucideIcon } from "lucide-react";
+import { useCallback, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useProjectContext } from "@/hooks/use-project-context";
@@ -66,11 +66,10 @@ function HoverPrefetchLink({
 
 // The current page's icon takes its group's area colour (DESIGN.md); other groups stay neutral.
 // Settings has no entry: its items keep the neutral sidebar active style.
+// Check and More mix areas, so their items carry their own NAV tone.
 const GROUP_TONE: Partial<Record<string, AreaTone>> = {
   Respond: "respond",
   Communicate: "communicate",
-  Automate: "automate",
-  Monitor: "monitor",
 };
 
 const activeIcon = (tone?: NavTone) => (tone ? AREA_ACTIVE_ICON[tone] : undefined);
@@ -97,9 +96,33 @@ export type MenuItem = {
   isActive?: boolean;
   /** Overrides the group's area colour for this item (e.g. Copilot is AI). */
   tone?: NavTone;
+  /** Muted text after the label (setup progress, release version). */
   badge?: string;
+  /** Live count: "alert" is a red dot and number (down, open), "active" a spinner and number (runs). */
+  count?: { value: number; kind: "alert" | "active"; label: string };
   items?: (SubItem | { groupLabel?: string; items?: SubItem[] })[];
 };
+
+function ItemCount({ count }: { count: NonNullable<MenuItem["count"]> }) {
+  const alert = count.kind === "alert";
+  return (
+    <>
+      <span
+        className={`ml-auto flex items-center gap-1.5 text-xs font-medium tabular-nums group-data-[collapsible=icon]:hidden ${alert ? "text-failure" : "text-muted-foreground"}`}
+        aria-hidden="true"
+      >
+        {alert ? <span className="size-1.5 rounded-full bg-failure" /> : <LoaderCircle className="!size-3 animate-spin motion-reduce:animate-none" />}
+        {count.value}
+      </span>
+      {/* The icon rail has no room for the number: a dot on the icon says "look here", the tooltip says what. */}
+      <span
+        className={`absolute left-6 top-1.5 hidden size-1.5 rounded-full group-data-[collapsible=icon]:block ${alert ? "bg-failure" : "bg-muted-foreground"}`}
+        aria-hidden="true"
+      />
+      <span className="sr-only">({count.label})</span>
+    </>
+  );
+}
 
 export function NavMain({
   groupLabel,
@@ -109,11 +132,21 @@ export function NavMain({
 }: {
   groupLabel: string;
   items: MenuItem[];
-  /** Makes the whole group foldable (persona sidebar). Off = today's static group. */
+  /** Makes the whole group foldable. Off = a static group (Dashboard block, Settings, Docs). */
   collapsible?: boolean;
+  /** Open state until the user toggles it. A group holding the current page always opens. */
   defaultOpen?: boolean;
 }) {
   const pathname = usePathname() ?? "";
+  const holdsCurrentPage = items.some((item) => !item.url.startsWith("http") && isCurrentRoute(pathname, item.url));
+  // null = follow defaultOpen. Navigating into the group clears a manual close, so the current page shows.
+  const [userOpen, setUserOpen] = useState<boolean | null>(null);
+  const [wasHoldingPage, setWasHoldingPage] = useState(holdsCurrentPage);
+  if (holdsCurrentPage !== wasHoldingPage) {
+    setWasHoldingPage(holdsCurrentPage);
+    if (holdsCurrentPage) setUserOpen(null);
+  }
+  const open = userOpen ?? (holdsCurrentPage || defaultOpen);
   const menu = (
       <SidebarMenu>
         {items.map((item) => (
@@ -137,7 +170,7 @@ export function NavMain({
               )}
               {!item.items && (
                 <SidebarMenuButton
-                  tooltip={item.title}
+                  tooltip={item.count ? `${item.title}: ${item.count.label}` : item.title}
                   asChild
                   isActive={!item.url.startsWith("http") && isCurrentRoute(pathname, item.url)}
                   className={activeIcon(item.tone ?? GROUP_TONE[groupLabel])}
@@ -157,7 +190,7 @@ export function NavMain({
                       )}
                     </a>
                   ) : (
-                    <HoverPrefetchLink href={item.url}>
+                    <HoverPrefetchLink href={item.url} className="relative">
                       {item.icon && <item.icon />}
                       <span>{item.title}</span>
                       {item.badge && (
@@ -165,6 +198,7 @@ export function NavMain({
                           {item.badge}
                         </span>
                       )}
+                      {item.count && item.count.value > 0 && <ItemCount count={item.count} />}
                     </HoverPrefetchLink>
                   )}
                 </SidebarMenuButton>
@@ -237,16 +271,17 @@ export function NavMain({
   if (!collapsible) {
     return (
       <SidebarGroup>
-        {/* An unlabelled group (Dashboard under Quick Create, the footer links) gets no empty 32px label row. */}
+        {/* An unlabelled group (Dashboard, Settings footer, Docs) gets no empty 32px label row. */}
         {groupLabel ? <SidebarGroupLabel>{groupLabel}</SidebarGroupLabel> : null}
         {menu}
       </SidebarGroup>
     );
   }
 
+  // Tighter than a static group, so folded groups read as one list of headings.
   return (
-    <SidebarGroup>
-      <Collapsible defaultOpen={defaultOpen} className="group/group-collapsible">
+    <SidebarGroup className="py-1">
+      <Collapsible open={open} onOpenChange={setUserOpen} className="group/group-collapsible">
         <SidebarGroupLabel asChild>
           <CollapsibleTrigger aria-label={`Toggle ${groupLabel}`} className="w-full cursor-pointer">
             <span>{groupLabel}</span>

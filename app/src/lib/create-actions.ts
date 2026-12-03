@@ -11,7 +11,7 @@ import { AREA_TEXT, NAV } from "@/lib/nav-areas";
 import { ADMIN_TYPES, MONITOR_ICON, TYPE_TEXT, TYPE_TEXT_FORCE, VARIABLE_TYPES, typeTone, type TypeTone } from "@/lib/type-tones";
 
 /**
- * Every "create" destination, in Quick Create order. The sidebar Create menus and the Cmd+K Create
+ * Every "create" destination, in /create page order. The sidebar Create menu and the Cmd+K Create
  * section render from this list, so an action has one icon and one colour everywhere (DESIGN.md).
  * `text` is "" for brand marks (Playwright, k6) that keep their own colours.
  */
@@ -53,7 +53,7 @@ export type CreateAction = {
   gate?: CreateCapability;
 };
 
-/** Group headings, in Quick Create order. */
+/** Group headings, in /create page order. */
 export const CREATE_GROUPS: Array<{ id: CreateGroupId; heading: string }> = [
   { id: "respond", heading: "Respond to an incident" },
   { id: "tests", heading: "Create test" },

@@ -100,7 +100,7 @@ describe("Welcome", () => {
     expect(screen.getByRole("radio", { name: /A bit of everything/ })).toBeChecked();
     expect(screen.queryByRole("button", { name: "No preference" })).toBeNull();
     const sre = screen.getByRole("radio", { name: /SRE and platform/ }).closest("label")!;
-    expect(sre).toHaveTextContent("SidebarRespond(open)MonitorCommunicateAutomate");
+    expect(sre).toHaveTextContent("SidebarRespond(open)CheckCommunicate");
     expect(sre).toHaveTextContent("Setup starts with1Your app2Alerts3Monitors");
   });
 

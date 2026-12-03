@@ -57,7 +57,7 @@ export default async function AdminLayout({
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1 px-2 sm:gap-4 sm:px-4">
-                <CommandSearch />
+                <CommandSearch className="md:hidden" />
                 <div className="hidden lg:block">
                   <CommunityLinks />
                 </div>

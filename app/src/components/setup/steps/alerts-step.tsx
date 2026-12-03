@@ -276,7 +276,7 @@ export function AlertsStep({ response, draft, patchDraft, features, permissions,
         <section aria-label="Add a channel" className="space-y-3">
           <div role="group" aria-label="Channel types" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {CHANNELS.map((channel) => {
-              // Same provider icon and brand colour as the Notifications page and Quick Create.
+              // Same provider icon and brand colour as the Notifications page and the Create menu.
               const provider = getNotificationProviderConfig(channel.type);
               return (
               <Button

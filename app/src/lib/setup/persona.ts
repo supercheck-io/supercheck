@@ -72,23 +72,24 @@ export function stepOrder(
   return [...steps.filter(available), "review"];
 }
 
-export const SIDEBAR_GROUPS = ["Respond", "Communicate", "Automate", "Monitor"] as const;
+export const SIDEBAR_GROUPS = ["Check", "Respond", "Communicate"] as const;
 export type SidebarGroup = (typeof SIDEBAR_GROUPS)[number];
 
 export interface SidebarLayout {
   order: SidebarGroup[];
-  /** Group that starts expanded; null means every group is expanded (today's sidebar). */
+  /** Group that starts expanded; null means every group is expanded (the default sidebar). */
   expanded: SidebarGroup | null;
 }
 
+// A persona only reorders the groups and picks the one that starts open; every group stays.
 const PERSONA_SIDEBAR: Record<UserPersona, SidebarLayout> = {
-  sre: { order: ["Respond", "Monitor", "Communicate", "Automate"], expanded: "Respond" },
-  qa: { order: ["Automate", "Communicate", "Respond", "Monitor"], expanded: "Automate" },
-  developer: { order: ["Automate", "Monitor", "Respond", "Communicate"], expanded: "Automate" },
+  sre: { order: ["Respond", "Check", "Communicate"], expanded: "Respond" },
+  qa: { order: ["Check", "Communicate", "Respond"], expanded: "Check" },
+  developer: { order: ["Check", "Respond", "Communicate"], expanded: "Check" },
   leader: { order: [...SIDEBAR_GROUPS], expanded: null },
 };
 
-/** Sidebar group order and expansion. No persona = today's order, all expanded. */
+/** Sidebar group order and expansion. No persona = the default order, all expanded. */
 export function sidebarLayout(persona: UserPersona | null | undefined): SidebarLayout {
   return persona ? PERSONA_SIDEBAR[persona] : { order: [...SIDEBAR_GROUPS], expanded: null };
 }

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 
-import { CommandSearch, COMMAND_NAV_SECTIONS } from "./command-search";
+import { CommandSearch, COMMAND_NAV_SECTIONS, openCommandMenu } from "./command-search";
 import { CREATE_ACTIONS, CREATE_GROUPS, createActionsFor } from "@/lib/create-actions";
 import { AREA_TEXT, NAV } from "@/lib/nav-areas";
 
@@ -29,7 +29,7 @@ function openPalette(props: Parameters<typeof CommandSearch>[0]) {
   render(<CommandSearch {...props} />);
   fireEvent.click(screen.getByRole("button", { name: /open command menu/i }));
   return Array.from(document.querySelectorAll("[cmdk-group]")).map((group) => ({
-    heading: group.querySelector("[cmdk-group-heading]")!.textContent,
+    heading: group.querySelector("[cmdk-group-heading]")?.textContent ?? "",
     items: Array.from(group.querySelectorAll("[cmdk-item]")).map((item) => ({
       title: item.textContent!,
       iconClass: item.querySelector("svg")?.getAttribute("class") ?? "",
@@ -43,11 +43,19 @@ describe("command palette", () => {
     mockMcpEnabled = true;
   });
 
-  it("orders groups like the sidebar, then Create like Quick Create", () => {
+  it("orders groups like the sidebar (Dashboard first, unlabelled), then Create like the /create page", () => {
     const sidebar = [...readFileSync(join(__dirname, "../app-sidebar.tsx"), "utf8").matchAll(/groupLabel="(\w+)"/g)].map((m) => m[1]);
-    const headings = openPalette(all).map((g) => g.heading);
-    expect(headings).toEqual([...sidebar, ...CREATE_GROUPS.map((g) => g.heading)]);
-    expect(sidebar).toEqual(["Respond", "Communicate", "Automate", "Monitor", "Settings"]);
+    const groups = openPalette(all);
+    expect(groups[0]).toEqual({ heading: "", items: [expect.objectContaining({ title: "Dashboard" })] });
+    expect(groups.slice(1).map((g) => g.heading)).toEqual([...sidebar, ...CREATE_GROUPS.map((g) => g.heading)]);
+    expect(sidebar).toEqual(["Check", "Respond", "Communicate", "More", "Settings"]);
+  });
+
+  it("opens from the sidebar Search entry", () => {
+    render(<CommandSearch />);
+    expect(document.querySelector("[cmdk-input]")).toBeNull();
+    act(() => openCommandMenu());
+    expect(document.querySelector("[cmdk-input]")).not.toBeNull();
   });
 
   it("shows every destination and create action once with its registry icon colour", () => {

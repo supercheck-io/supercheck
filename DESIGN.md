@@ -23,7 +23,7 @@ Every colour has one job. New code uses the token, never a raw palette class or 
 | Area: Communicate (notifications, delivery history) | `communicate` (indigo) | Same |
 | AI (Copilot, investigations, AI create, fix and analyze) | `ai` (violet) | Same. Violet means AI and nothing else. The AI icon is `Sparkles`; `Bot` means the Agent test type, never Copilot. |
 | Status pages | `statuspage` (the `success` green) | Same. A deliberate exception to "area colours never look like status colours": status pages are about service health and match the green icon on the status page cards. Nothing else uses this tone. |
-| Organization (settings, members, projects) | `organization` (bronze) | Page header chip, Quick Create and admin cards, Cmd+K. Not the sidebar. |
+| Organization (settings, members, projects) | `organization` (bronze) | Page header chip, the Create page and admin cards, Cmd+K. Not the sidebar. |
 | Super Admin | `superadmin` (pink) | Same as Organization |
 | Type (test, monitor, job, variable, AI SRE setup, admin setup) | `type-*` palette from `app/src/lib/type-tones.ts` | Icons and icon chips that say what a thing is. Never status, never page chrome. |
 | Status | `success`, `warning`, `failure`, plus the `TableBadge` tones | Badges, status dots and charts only, always beside a text label or an icon |
@@ -56,10 +56,10 @@ Action icons:
 
 | Need | Use | File |
 |---|---|---|
-| Area colour and icon of a destination | `NAV` in `app/src/lib/nav-areas.ts`: the one place that maps a page to its icon and area tone. The sidebar, command palette (Cmd+K), Quick Create and page headers read it; never pick a tone or icon per page. | `app/src/lib/nav-areas.ts` |
+| Area colour and icon of a destination | `NAV` in `app/src/lib/nav-areas.ts`: the one place that maps a page to its icon and area tone. The sidebar, command palette (Cmd+K), the Create menu and page headers read it; never pick a tone or icon per page. | `app/src/lib/nav-areas.ts` |
 | Page title row | `PageHeader` with `icon` and `tone` from `NAV` | `app/src/components/shared/page-header.tsx` |
 | Colour of a type (test, monitor, job, variable, AI SRE setup, admin setup) | `TYPE_TONE` in `app/src/lib/type-tones.ts`; `type-tones.spec.ts` fails if a type surface uses an ad-hoc colour | `app/src/lib/type-tones.ts` |
-| Create actions (sidebar Create menus, Cmd+K Create section) | `CREATE_ACTIONS` in `app/src/lib/create-actions.ts`: one icon, title, URL and colour per action, in Quick Create order | `app/src/lib/create-actions.ts` |
+| Create actions (sidebar Create menu, Cmd+K Create section, the /create page) | `CREATE_ACTIONS` in `app/src/lib/create-actions.ts`: one icon, title, URL and colour per action, in /create page order. The sidebar menu (`components/sidebar-create-menu.tsx`) groups them like the sidebar and opens a submenu for types with several kinds | `app/src/lib/create-actions.ts` |
 | Tinted icon (page, section or event type) | `IconChip` (`size="sm"` for sections, `"md"` for page titles) | `app/src/components/ui/icon-chip.tsx` |
 | Section heading inside a card | `SectionTitle` (chip, title, count, hint, action) | `app/src/components/sre/incidents/incident-ui.tsx` |
 | Info icon (ⓘ) | Page, section and form-group help: `InfoPopover`, a click-to-open popover with an icon and title header, then items (icon, bold title, muted description) or 2-5 short bullets, and an optional docs link. Never a hover tooltip, never one long paragraph. One-sentence field hints use it too, with only a title and description, so every ⓘ opens the same popover. Callouts that explain a state stay `Alert`. | `app/src/components/ui/info-popover.tsx` |
@@ -78,9 +78,9 @@ Action icons:
 
 A list that also has a diagram view (the Services map) puts a **List | Map** `TabsList` first in the `PageHeader` actions and keeps the view in the URL (`?view=map`), like the Runs tabs. The map canvas (`components/sre/services/service-map-canvas.tsx`, React Flow with a dagre layout) is flat: nodes are bordered `bg-card` links, edges use `--muted-foreground`, the background is a dot grid in `--border`, and zoom and fit are ghost icon buttons with tooltips in one bordered panel, not React Flow's own controls. Status shows as an outline plus a `TableBadge` and a legend with text, never colour alone. The list stays the text alternative and the map links to it.
 
-List tables that have a View menu (monitors, tests, jobs, requirements) hide the UUID column by default (`id: false` in the initial column visibility), and the column must stay hideable so people can show it again. Tables without a View menu, and admin configuration tables, keep it visible.
+List tables that have a View menu (monitors, tests, jobs, requirements) hide the UUID column by default (`id: false` in the initial column visibility), and the column must stay hideable so people can show it again. Tables without a View menu, and admin configuration tables, keep it visible, except Services, which leads with the title and offers **Copy ID** in the row menu.
 
-The sidebar marks the current page with its active state, and the active icon takes its group's area colour (`components/nav-main.tsx`). The Settings group has none: Organization and Super Admin look like a plain sidebar item and keep their colours in page header chips, Quick Create and Cmd+K.
+The sidebar (`components/app-sidebar.tsx`) runs: **Create** (black primary button, grouped menu), **Search** (opens Cmd+K), Dashboard and Project setup, then the groups **Check**, **Respond** and **Communicate** (a persona only reorders them), a folded **More** group, and at the bottom Settings and Docs. Every group folds from its label and opens by itself when it holds the current page (`components/nav-main.tsx`). The current page's icon takes its area colour: Respond and Communicate by group, Check and More per item from `NAV`. Settings has none: Organization and Super Admin look like a plain sidebar item and keep their colours in page header chips, the Create page and Cmd+K. Live counts sit at the right of an item: a `failure` dot and number for things that need attention (monitors down, open incidents), a muted spinner and number for activity (active runs), nothing at zero. Each has a spoken label, the rail shows a dot on the icon and the tooltip names the count.
 
 Rules for chips:
 - One chip per page title and at most one per card header. Rows in tables and form fields get no chips.

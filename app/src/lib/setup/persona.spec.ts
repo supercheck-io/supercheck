@@ -26,8 +26,11 @@ describe("guards and sidebar", () => {
     expect(isSetupStepKey("review")).toBe(true);
     expect(isSetupStepKey("nope")).toBe(false);
   });
-  it("keeps today's sidebar without a persona", () => {
-    expect(sidebarLayout(null)).toEqual({ order: ["Respond", "Communicate", "Automate", "Monitor"], expanded: null });
-    expect(sidebarLayout("sre").expanded).toBe("Respond");
+  it("uses the default sidebar without persona and only reorders groups with one", () => {
+    expect(sidebarLayout(null)).toEqual({ order: ["Check", "Respond", "Communicate"], expanded: null });
+    expect(sidebarLayout("sre")).toEqual({ order: ["Respond", "Check", "Communicate"], expanded: "Respond" });
+    for (const persona of ["sre", "qa", "developer", "leader"] as const) {
+      expect([...sidebarLayout(persona).order].sort()).toEqual(["Check", "Communicate", "Respond"]);
+    }
   });
 });

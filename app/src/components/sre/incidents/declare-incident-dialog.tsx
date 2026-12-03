@@ -31,7 +31,7 @@ type Impact = "none" | "minor" | "major" | "critical";
 export type DeclareIncidentDefaults = { serviceId?: string; monitorId?: string };
 
 /**
- * The one "declare an incident" form: incidents page, Quick Create / Cmd+K (?new=1), service and monitor pages.
+ * The one "declare an incident" form: incidents page, the Create menu / Cmd+K (?new=1), service and monitor pages.
  * Only title and severity are needed; everything else is optional and editable later.
  */
 export function DeclareIncidentDialog({

@@ -1,0 +1,93 @@
+import { act, render, waitFor } from "@testing-library/react";
+
+import { useExecutions, notifyExecutionsChanged } from "./use-executions";
+
+let mockProjectId = "p1";
+jest.mock("./use-project-context", () => ({ useProjectContext: () => ({ currentProject: { id: mockProjectId } }) }));
+
+class FakeEventSource {
+  static instances: FakeEventSource[] = [];
+  closed = false;
+  onopen: (() => void) | null = null;
+  onmessage: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(public url: string) { FakeEventSource.instances.push(this); }
+  close() { this.closed = true; }
+}
+
+const running = [{ runId: "r1", jobId: "j1", jobName: "Nightly", jobType: "playwright", status: "running", startedAt: null }];
+const fetchMock = jest.fn();
+
+beforeAll(() => {
+  Object.assign(globalThis, { EventSource: FakeEventSource, fetch: fetchMock });
+});
+beforeEach(() => {
+  FakeEventSource.instances = [];
+  fetchMock.mockReset();
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ running, queued: [], runningCapacity: 2, queuedCapacity: 5 }) });
+});
+
+function Probe({ id }: { id: string }) {
+  const { runningCount, runningCapacity, loading } = useExecutions();
+  return <span data-testid={id}>{loading ? "loading" : `${runningCount}/${runningCapacity}`}</span>;
+}
+
+describe("useExecutions", () => {
+  it("shares one event stream between consumers and closes it with the last one", async () => {
+    const a = render(<Probe id="a" />);
+    const b = render(<Probe id="b" />);
+    await waitFor(() => expect(b.getByTestId("b")).toHaveTextContent("1/2"));
+    expect(a.getByTestId("a")).toHaveTextContent("1/2");
+    expect(FakeEventSource.instances).toHaveLength(1);
+    a.unmount();
+    expect(FakeEventSource.instances[0].closed).toBe(false);
+    b.unmount();
+    expect(FakeEventSource.instances[0].closed).toBe(true);
+  });
+
+  it("refreshes every consumer once when executions change", async () => {
+    jest.useFakeTimers();
+    try {
+      const view = render(<Probe id="a" />);
+      await act(async () => { await Promise.resolve(); });
+      const calls = fetchMock.mock.calls.length;
+      fetchMock.mockResolvedValue({ ok: true, json: async () => ({ running: [], queued: [], runningCapacity: 2, queuedCapacity: 5 }) });
+      act(() => notifyExecutionsChanged());
+      await act(async () => { jest.advanceTimersByTime(300); await Promise.resolve(); await Promise.resolve(); });
+      expect(fetchMock.mock.calls.length).toBe(calls + 1);
+      view.unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("reopens the stream after an error and polls every 15 seconds", async () => {
+    jest.useFakeTimers();
+    try {
+      const view = render(<Probe id="a" />);
+      await act(async () => { await Promise.resolve(); });
+      const first = FakeEventSource.instances.at(-1)!;
+      act(() => first.onerror?.());
+      expect(first.closed).toBe(true);
+      act(() => { jest.advanceTimersByTime(1000); });
+      expect(FakeEventSource.instances.at(-1)).not.toBe(first);
+      const calls = fetchMock.mock.calls.length;
+      await act(async () => { jest.advanceTimersByTime(15000); await Promise.resolve(); });
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
+      view.unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("settles with empty counts when the first load fails", async () => {
+    // A failed request must not leave the indicator loading forever (a project with no cached entry yet).
+    mockProjectId = "p-failing";
+    const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
+    fetchMock.mockResolvedValue({ ok: false, json: async () => ({}) });
+    const view = render(<Probe id="f" />);
+    await waitFor(() => expect(view.getByTestId("f")).toHaveTextContent("0/1"));
+    view.unmount();
+    errorLog.mockRestore();
+  });
+});

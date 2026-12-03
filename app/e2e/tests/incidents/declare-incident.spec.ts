@@ -8,7 +8,7 @@ test.describe('Declare an incident @incidents', () => {
     requireRbacUser('viewer');
   });
 
-  test('declares from Quick Create; a viewer gets no button and a 403 @critical', async ({ orgOwnerPage: page, viewerPage }) => {
+  test('declares from the Create page; a viewer gets no button and a 403 @critical', async ({ orgOwnerPage: page, viewerPage }) => {
     const projects = await page.request.get('/api/projects');
     expect(projects.status()).toBe(200);
     const originalProjectId = ((await projects.json()) as { currentProject: { id: string } }).currentProject.id;
