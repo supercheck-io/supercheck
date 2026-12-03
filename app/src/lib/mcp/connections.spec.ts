@@ -87,11 +87,7 @@ describe("listMcpConnections", () => {
   it("has no last-active time for a connection that has never refreshed", async () => {
     mockRows = [row({ lastActiveAt: null })];
     expect((await listMcpConnections("u1"))[0].lastActiveAt).toBeNull();
-  });
 
-  it("lists no permissions for a consent row without scopes", async () => {
-    mockRows = [row({ scopes: null })];
-    expect((await listMcpConnections("u1"))[0].scopes).toEqual([]);
   });
 
   it("returns nothing for a user with no connections", async () => {

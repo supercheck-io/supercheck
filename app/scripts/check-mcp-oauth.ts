@@ -318,6 +318,7 @@ async function main(): Promise<void> {
   check("a client that asked only for read gets the ticked extras, and the token response states them",
     widened.status === 200 && widened.scope === "mcp:read mcp:incidents:write mcp:sre" && widened.responseScope === widened.scope,
     `${widened.status} ${widened.scope} / ${widened.responseScope}`);
+  check("the consent records the extras the user ticked", (await storedConsentScopes()) === "mcp:incidents:write mcp:read mcp:sre", await storedConsentScopes());
   const narrow = await approveWith({ scope: "mcp:read" }, "mcp:read");
   check("the token response states the scope even when it equals the request", narrow.responseScope === "mcp:read", String(narrow.responseScope));
   const forged = await approveWith({ scope: "mcp:read openid" });

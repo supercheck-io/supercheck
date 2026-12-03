@@ -13,7 +13,7 @@ const connection = {
   verifiedHost: "agent.example.com",
   redirectHosts: ["agent.example.com"],
   projectName: "Alpha",
-  scopes: ["mcp:read", "offline_access", "mcp:sre"],
+  scopes: ["mcp:read", "offline_access", "mcp:sre", "mcp:incidents:write"],
   connectedAt: "2026-10-01T10:00:00.000Z",
   lastActiveAt: null,
 };
@@ -47,7 +47,7 @@ describe("ConnectedApps", () => {
     fetchMock.mockResolvedValue(json(200, { connections: [connection, unverified] }));
     render(<ConnectedApps />);
     const [first, second] = await screen.findAllByRole("list", { name: "Permissions" });
-    expect(within(first).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Read", "AI SRE"]);
+    expect(within(first).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Read", "Manage incidents", "AI SRE"]);
     expect(within(second).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Read"]);
   });
 

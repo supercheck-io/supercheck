@@ -99,7 +99,7 @@ export async function listMcpConnections(userId: string): Promise<McpConnection[
     ],
     projectId: row.projectId as string,
     projectName: visibleProjects.has(row.projectId as string) ? row.projectName : null,
-    scopes: row.scopes ?? [],
+    scopes: row.scopes,
     connectedAt: row.connectedAt,
     lastActiveAt: row.lastActiveAt ?? null,
   }));
