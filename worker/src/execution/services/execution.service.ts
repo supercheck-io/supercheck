@@ -776,8 +776,12 @@ export class ExecutionService implements OnModuleDestroy {
         ? RUN_CANCELLATION_MARKER
         : errorMessage;
 
+      // The message may carry customer run data, so only the error name stays untagged.
       this.logger.error(
-        `[${testId}] ${isCancellation ? 'Cancelled' : 'Unhandled error'} during single test execution: ${errorMessage}`,
+        `[${testId}] ${isCancellation ? 'Cancelled' : 'Unhandled error'} during single test execution (${(error as Error).name})`,
+      );
+      this.logger.error(
+        `[run-output] [${testId}] Single test execution error: ${errorMessage}`,
         (error as Error).stack,
       );
 
@@ -809,7 +813,7 @@ export class ExecutionService implements OnModuleDestroy {
         stderr: (error as Error).stack || (error as Error).message,
       };
       this.logger.error(
-        `[Playwright Test] ${testId} ${isCancellation ? 'cancelled' : 'crashed'}: ${errorMessage}`,
+        `[run-output] [Playwright Test] ${testId} ${isCancellation ? 'cancelled' : 'crashed'}: ${errorMessage}`,
       );
       // Propagate the error to the BullMQ processor so the job is marked as failed.
       // Carry container run time so metering charges only work that ran.
@@ -1245,8 +1249,12 @@ export class ExecutionService implements OnModuleDestroy {
           (errorMessage.includes('cancelled') ||
             errorMessage.includes('cancellation')));
 
+      // The message may carry customer run data, so only the error name stays untagged.
       this.logger.error(
-        `[${runId}] Unhandled error during job execution: ${errorMessage}`,
+        `[${runId}] Unhandled error during job execution (${(error as Error).name})`,
+      );
+      this.logger.error(
+        `[run-output] [${runId}] Job execution error: ${errorMessage}`,
         (error as Error).stack,
       );
 
@@ -1287,7 +1295,7 @@ export class ExecutionService implements OnModuleDestroy {
         stderr: stderr_log + ((error as Error).stack || ''),
       };
       this.logger.error(
-        `[Playwright Job] ${runId} ${isCancellation ? 'cancelled' : 'crashed'}: ${errorMessage}`,
+        `[run-output] [Playwright Job] ${runId} ${isCancellation ? 'cancelled' : 'crashed'}: ${errorMessage}`,
       );
       return finalResult; // Return result to prevent further execution that would overwrite the error status
     } finally {
@@ -1603,8 +1611,14 @@ export class ExecutionService implements OnModuleDestroy {
       const deepFailure = this.detectPlaywrightFailure(parsed);
       return { hasFailures: deepFailure, foundReport: true };
     } catch (error) {
+      // A JSON parse error quotes the customer-produced report.
       this.logger.warn(
-        `[Playwright Report] Could not evaluate results at ${resultsPath}: ${
+        `[Playwright Report] Could not evaluate results at ${resultsPath} (${
+          error instanceof Error ? error.name : typeof error
+        })`,
+      );
+      this.logger.warn(
+        `[run-output] [Playwright Report] results.json read error: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
@@ -1633,8 +1647,12 @@ export class ExecutionService implements OnModuleDestroy {
       );
       agent = agentMetadata(tests);
     } catch (err) {
+      // A JSON parse error quotes the customer-produced summary.
       this.logger.warn(
-        `[${runId ?? 'test'}] Failed to read agent summary: ${err instanceof Error ? err.message : String(err)}`,
+        `[${runId ?? 'test'}] Failed to read agent summary (${err instanceof Error ? err.name : typeof err})`,
+      );
+      this.logger.warn(
+        `[run-output] [${runId ?? 'test'}] Agent summary read error: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
     // null clears numbers left by an earlier attempt of a re-driven run

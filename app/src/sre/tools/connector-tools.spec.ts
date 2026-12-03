@@ -40,6 +40,7 @@ import {
 import { checkSreConnectorSearchRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { sreEvidenceItems } from "@/db/schema";
 import { z } from "zod";
+import vm from "node:vm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { DrizzleQueryError } from "drizzle-orm";
 import {
@@ -190,15 +191,21 @@ describe("MCP connectors in the AI tool layer", () => {
       ...definition, search: execute, validate: jest.fn(), metadata: jest.fn(),
     }));
     jest.mocked(sanitizeConnectorEvidence).mockReturnValue({
-      items: [], truncated: true, resultHash: "hash",
+      items: [], truncated: true, resultHash: "hash", rawCount: 120,
     } as unknown as ReturnType<typeof sanitizeConnectorEvidence>);
-    db.insert.mockReturnValue({ values: jest.fn(() => ({ returning: async () => [] })) });
+    const values = jest.fn(() => ({ returning: async () => [] }));
+    db.insert.mockReturnValue({ values });
     const result = await searchIncidentLiveConnectorEvidence(
       { ...scope, serviceId },
       { ...search, query: '{service_name="checkout-api"} |= "error"', stage: "sample" },
     );
     expect(execute).toHaveBeenCalled();
     expect(result).toMatchObject({ stage: null, truncated: true, message: expect.stringContaining("capped sample") });
+    // Grouped log lines: the summary says how many raw rows the items came from.
+    expect((result as { message: string }).message).toContain("Returned 0 connector evidence item(s) from 120 raw row(s)");
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({ outputSummary: "Returned 0 evidence item(s) from 120 raw row(s) (truncated)" }),
+    );
   });
 
   describe("windows and policy rejections", () => {
@@ -998,5 +1005,101 @@ describe("Copilot connector service scope", () => {
       { toolCallId: "dq", messages: [] },
     );
     expect(result).toMatchObject({ error: true, retryable: false });
+  });
+});
+
+describe("diagnostic query render failures", () => {
+  const promRow = { id: connectorId, name: "Metrics", type: "prometheus", status: "valid", privateAgentId: null, config: {} };
+  const definition = {
+    id: "018f0000-0000-7000-8000-000000000005",
+    connectorId,
+    connectorType: "prometheus",
+    name: "Health",
+    queryType: "promql",
+    template: 'up{service="$service"}',
+    parameterSchema: { service: { type: "string", pattern: "^[a-z]+$" } },
+    allowlist: {},
+    maxRows: 5,
+    maxBytes: 1024,
+    maxSeconds: 5,
+  };
+  let values: jest.Mock;
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    db.query.sreServices.findFirst.mockResolvedValue({ id: serviceId });
+    values = jest.fn().mockResolvedValue(undefined);
+    db.insert.mockReturnValue({ values });
+    // Connector list (ordered), service scopes (awaited directly), then the definition (joined).
+    db.select.mockReturnValue({
+      from: () => ({
+        where: () => ({
+          orderBy: async () => [{ connector: promRow }],
+          then: (resolve: (value: unknown[]) => void) => resolve([]),
+        }),
+        innerJoin: () => ({ where: () => ({ limit: async () => [definition] }) }),
+      }),
+    });
+  });
+
+  const run = (tools: ReturnType<typeof createSreConnectorTools>, parameters: Record<string, string>) =>
+    tools.executeDiagnosticQuery.execute!({ serviceId, queryId: definition.id, parameters, timeWindowMinutes: 60 }, { toolCallId: "q", messages: [] });
+
+  it("audits a failed render without the parameter values and says not to retry a validation error", async () => {
+    // Not a shape the redactor knows, so this proves the value is never written, not just masked.
+    const secret = "Checkout-Canary-7";
+    const result = await run(createSreConnectorTools({ ...scope, investigationRunId: "run-1" }), { service: secret });
+    expect(result).toMatchObject({ error: true, retryable: false, message: expect.stringContaining("Do not retry") });
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        investigationRunId: "run-1",
+        connectorId,
+        toolName: "agent.connector.diagnostic_query",
+        status: "error",
+        inputHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        errorMessage: expect.stringContaining("does not match its required pattern"),
+      }),
+    );
+    const row = values.mock.calls[0][0];
+    expect(row.inputSummary).toContain(definition.id);
+    expect(row.inputSummary).toContain("service");
+    expect(JSON.stringify(row)).not.toContain(secret);
+  });
+
+  it("counts parameter names the template does not know instead of storing them", async () => {
+    const invented = "Invented-Name-42";
+    await run(createSreConnectorTools(scope), { service: "checkout", [invented]: "x" });
+    const row = values.mock.calls[0][0];
+    expect(row).toMatchObject({ status: "error", errorMessage: "Unexpected diagnostic query parameter" });
+    expect(JSON.parse(row.inputSummary)).toMatchObject({ parameterNames: ["service"], unknownParameterCount: 1 });
+    expect(JSON.stringify(row)).not.toContain(invented);
+  });
+
+  it("lets the agent retry a budget timeout until the run's budget is spent", async () => {
+    // A busy host: every pattern test takes 600 ms of the clock.
+    let now = 0;
+    const clock = jest.spyOn(performance, "now").mockImplementation(() => now);
+    const runInContext = vm.runInContext;
+    const vmSpy = jest.spyOn(vm, "runInContext").mockImplementation((code, context, options) => {
+      if (String(code).includes("new RegExp")) now += 600;
+      return runInContext(code, context, options);
+    });
+    try {
+      const tools = createSreConnectorTools({ ...scope, investigationRunId: "run-1" });
+      const messages: string[] = [];
+      for (let i = 0; i < 3; i += 1) {
+        const outcome = await run(tools, { service: "checkout" });
+        messages.push("retryable" in outcome ? `${outcome.retryable}: ${outcome.message}` : "ok");
+      }
+      // The first render overruns its 500 ms cap with run time left; the second spends the run's 1 s.
+      expect(messages[0]).toMatch(/^true: .*You may retry/);
+      expect(messages[1]).toMatch(/^false: .*used up its time/);
+      expect(messages[2]).toMatch(/^false: .*used up its time/);
+      expect(values).toHaveBeenCalledTimes(3);
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ status: "error", errorMessage: "Diagnostic query patterns took too long to check" }));
+    } finally {
+      vmSpy.mockRestore();
+      clock.mockRestore();
+    }
   });
 });

@@ -21,6 +21,44 @@ const item: ConnectorEvidenceItem = {
 };
 
 describe("sanitizeConnectorEvidence", () => {
+  const logRow = (id: string, line: string, second: number): ConnectorEvidenceItem => ({
+    ...item,
+    id,
+    source: "loki",
+    title: `Loki log: ${line}`,
+    summary: "service=checkout",
+    rawContent: line,
+    evidenceType: "log",
+    metadata: { timestamp: new Date(Date.UTC(2026, 11, 3, 10, 0, second)), severity: "error", tags: ["loki"] },
+  });
+
+  it("groups repeated log lines before the row cap and reports the raw row count", () => {
+    const burst = Array.from({ length: 8 }, (_, i) => logRow(`burst-${i}`, `ERROR timeout request=${1000000000 + i}`, 50 - i));
+    const result = sanitizeConnectorEvidence([...burst, logRow("root", "ERROR pool exhausted", 1)], { maxRows: 2 });
+    expect(result.items.map((row) => row.id)).toEqual(["burst-0", "root"]);
+    expect(result.items[0].summary).toBe("×8 · first 10:00:43 · last 10:00:50 UTC · service=checkout");
+    expect(result.rawCount).toBe(9);
+    expect(result.truncated).toBe(false);
+  });
+
+  it("still redacts the representative of a grouped line", () => {
+    const secret = "AKIAABCDEFGHIJKLMNOP";
+    const rows = [logRow("a", `ERROR auth failed key ${secret} at 10:00:02`, 2), logRow("b", `ERROR auth failed key ${secret} at 10:00:01`, 1)];
+    const [row] = sanitizeConnectorEvidence(rows).items;
+    expect(row.summary).toMatch(/^×2 /);
+    expect(JSON.stringify(row)).not.toContain(secret);
+    expect(row.rawContent).toContain("[REDACTED_AWS_ACCESS_KEY]");
+  });
+
+  it("flags a log search that filled its fetch size as truncated", () => {
+    const rows = Array.from({ length: 100 }, (_, i) => logRow(`r-${i}`, `ERROR same request=${1000000000 + i}`, i % 60));
+    const result = sanitizeConnectorEvidence(rows, { maxRows: 5 });
+    expect(result.items).toHaveLength(1);
+    expect(result.rawCount).toBe(100);
+    expect(result.truncated).toBe(true);
+    expect(sanitizeConnectorEvidence(rows.slice(0, 99), { maxRows: 5 }).truncated).toBe(false);
+  });
+
   it("redacts titles before clipping so a key cut at the limit is still caught", () => {
     const title = `${"x".repeat(190)} AKIAABCDEFGHIJKLMNOP`;
     const [row] = sanitizeConnectorEvidence([{ ...item, title }]).items;

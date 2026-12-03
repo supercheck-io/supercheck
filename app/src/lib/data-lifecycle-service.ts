@@ -2740,13 +2740,14 @@ export class DataLifecycleService {
         {
           connection: redisConnection,
           concurrency: 1, // Process one heavy cleanup at a time
+          metrics: { maxDataPoints: 60 },
         }
       );
       this.urgentWorker = new Worker<CleanupJobData, CleanupOperationResult>(
         DATA_LIFECYCLE_URGENT_QUEUE,
         processor,
         // One at a time, like the heavy queue: a second job of the same strategy waits instead of being skipped.
-        { connection: redisConnection, concurrency: 1 }
+        { connection: redisConnection, concurrency: 1, metrics: { maxDataPoints: 60 } }
       );
 
       for (const worker of [this.cleanupWorker, this.urgentWorker]) {

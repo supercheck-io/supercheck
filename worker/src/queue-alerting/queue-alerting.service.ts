@@ -14,7 +14,7 @@
  * - WAIT_TIME_HIGH: Jobs waiting too long (>15m warning, >45m critical)
  * - FAILURE_RATE_HIGH: High failure percentage (>5% warning, >15% critical)
  * - PROCESSING_TIME_HIGH: Slow processing (>15m warning, >30m critical)
- * - QUEUE_STALLED: Active jobs with no completions detected
+ * - QUEUE_STALLED: An active job ran past its queue's timeout, or BullMQ reported it stalled
  *
  * Thresholds can be customized via environment variables (see config defaults).
  */
@@ -26,7 +26,7 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Queue } from 'bullmq';
+import { Metrics, Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -41,6 +41,7 @@ import {
 import { executeWithRetry } from '../common/utils/retry.util';
 import { PLAYWRIGHT_QUEUE } from '../execution/constants';
 import { buildRedisOptions } from '../common/redis/redis-options';
+import { TIMEOUTS } from '../common/constants/timeouts.constants';
 
 /**
  * Static queues that always exist regardless of enabled locations.
@@ -58,6 +59,56 @@ const STATIC_MONITORED_QUEUES = [
 ];
 
 const DYNAMIC_QUEUE_PREFIXES = ['k6-', 'monitor-'];
+
+const MINUTE_MS = 60_000;
+// Workers keep 60 one-minute points (`metrics: { maxDataPoints: 60 }`).
+const METRICS_MAX_MINUTES = 60;
+// Active jobs read from each end of the active list per check.
+const ACTIVE_JOB_SAMPLE = 5;
+const STALL_GRACE_MS = 5 * MINUTE_MS;
+// Below this many finished jobs a single failure would read as a high rate.
+const MIN_FINISHED_FOR_FAILURE_RATE = 5;
+
+/**
+ * Jobs finished in the last `windowMinutes` minutes, from BullMQ metrics.
+ * BullMQ only advances the data list when a job finishes: jobs in the minute of
+ * `meta.prevTS` are pending (`count - prevCount`), and `data[i]` holds the
+ * minute `i + 1` before it. Minutes outside the window are skipped, so a queue
+ * that went quiet does not keep reporting its last burst.
+ */
+export function finishedInWindow(
+  metrics: Metrics,
+  windowMinutes: number,
+  nowMs: number,
+): number {
+  const { count, prevTS, prevCount } = metrics.meta;
+  if (!prevTS) return 0;
+  // Clamped: worker and app clocks can disagree slightly.
+  const staleMinutes = Math.max(
+    0,
+    Math.floor(nowMs / MINUTE_MS) - Math.floor(prevTS / MINUTE_MS),
+  );
+  if (staleMinutes >= windowMinutes) return 0;
+  const points = metrics.data.slice(0, windowMinutes - 1 - staleMinutes);
+  return (
+    Math.max(0, count - prevCount) +
+    points.reduce((sum, point) => sum + point, 0)
+  );
+}
+
+/**
+ * How long a job on this queue may stay active before it counts as stalled.
+ * Monitor checks get their BullMQ lock plus grace (a check is about 5 minutes;
+ * assumes one location's monitor queues per worker, since queues on one worker
+ * share its check slots). Playwright, k6 and any other queue use the longest
+ * run plus margin, so a long healthy run never alerts.
+ */
+export function stallLimitMs(queueName: string): number {
+  if (queueName.startsWith('monitor-') && queueName !== 'monitor-scheduler') {
+    return TIMEOUTS.MONITOR_LOCK_DURATION_MS + STALL_GRACE_MS;
+  }
+  return TIMEOUTS.STALLED_JOB_THRESHOLD_MS;
+}
 
 @Injectable()
 export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
@@ -188,13 +239,6 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
         this.configService.get<string>(
           'QUEUE_FAILURE_RATE_WINDOW_MS',
           String(DEFAULT_QUEUE_ALERTING_CONFIG.failureRateWindowMs),
-        ),
-        10,
-      ),
-      minSamplesForFailureRate: parseInt(
-        this.configService.get<string>(
-          'QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE',
-          String(DEFAULT_QUEUE_ALERTING_CONFIG.minSamplesForFailureRate),
         ),
         10,
       ),
@@ -406,17 +450,41 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     name: string,
     queue: Queue,
   ): Promise<QueueMetrics> {
-    const [counts, isPaused] = await Promise.all([
+    const [counts, isPaused, oldestActive, newestActive] = await Promise.all([
       queue.getJobCounts(),
       queue.isPaused(),
+      // BullMQ pushes jobs onto the head of the active list, so the tail holds
+      // the oldest runs and the head holds jobs just rerun after a stall.
+      queue.getJobs(['active'], 0, ACTIVE_JOB_SAMPLE - 1, true),
+      queue.getJobs(['active'], 0, ACTIVE_JOB_SAMPLE - 1),
     ]);
+    // A job can finish between the range read and the hash read.
+    const sampledActive = [
+      ...new Map(
+        [...oldestActive, ...newestActive]
+          .filter((job) => job?.processedOn)
+          .map((job) => [job.id, job]),
+      ).values(),
+    ];
+    const oldestActiveStartedAt = sampledActive.length
+      ? Math.min(...sampledActive.map((job) => job.processedOn as number))
+      : null;
+    const stalledActiveJobs = sampledActive.filter(
+      (job) => job.stalledCounter > 0,
+    ).length;
 
-    // Get oldest waiting job timestamp
-    const waitingJobs = await queue.getJobs(['waiting'], 0, 0);
-    const oldestJobTimestamp =
-      waitingJobs.length > 0 ? waitingJobs[0].timestamp : null;
+    // Oldest waiting job: the range applies per list, so this reads the tail
+    // of the wait list and the first prioritized job (trial runs).
+    // shortcut: within one priority the zset is FIFO; with mixed priorities it
+    // returns the highest priority's oldest job. Scan more if that matters.
+    const waitingJobs = (
+      await queue.getJobs(['waiting', 'prioritized'], 0, 0, true)
+    ).filter((job) => job?.timestamp);
+    const oldestJobTimestamp = waitingJobs.length
+      ? Math.min(...waitingJobs.map((job) => job.timestamp))
+      : null;
 
-    // Calculate failure rate from history
+    // Processing-time trend from local samples
     const history = this.state.metricsHistory.get(name) || [];
     const recentHistory = history.filter(
       (m) =>
@@ -424,17 +492,27 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
         this.config.failureRateWindowMs,
     );
 
+    // getJobCounts() only counts jobs still stored, and queues that remove jobs
+    // on completion or cap failures make it useless as throughput. BullMQ's
+    // per-minute metrics count every finished job, removed or not.
+    const now = Date.now();
+    const windowMinutes = Math.min(
+      METRICS_MAX_MINUTES,
+      Math.max(1, Math.ceil(this.config.failureRateWindowMs / MINUTE_MS)),
+    );
+    const [completedMetrics, failedMetrics] = await Promise.all([
+      queue.getMetrics('completed', 0, windowMinutes - 1),
+      queue.getMetrics('failed', 0, windowMinutes - 1),
+    ]);
+
+    // Metrics live in Redis, so no local warm-up is needed after a restart;
+    // the minimum finished-job count keeps low volume from reading as high.
     let failureRate = 0;
-    if (recentHistory.length >= this.config.minSamplesForFailureRate) {
-      const totalCompleted = recentHistory.reduce(
-        (sum, m) => sum + m.completed,
-        0,
-      );
-      const totalFailed = recentHistory.reduce((sum, m) => sum + m.failed, 0);
-      const totalProcessed = totalCompleted + totalFailed;
-      if (totalProcessed > 0) {
-        failureRate = (totalFailed / totalProcessed) * 100;
-      }
+    const newCompleted = finishedInWindow(completedMetrics, windowMinutes, now);
+    const newFailed = finishedInWindow(failedMetrics, windowMinutes, now);
+    const totalProcessed = newCompleted + newFailed;
+    if (totalProcessed >= MIN_FINISHED_FOR_FAILURE_RATE) {
+      failureRate = (newFailed / totalProcessed) * 100;
     }
 
     // Calculate average processing time (simplified - based on completed count trend)
@@ -462,6 +540,8 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       oldestJobTimestamp,
       averageProcessingTime,
       failureRate,
+      oldestActiveStartedAt,
+      stalledActiveJobs,
       timestamp: new Date(),
     };
   }
@@ -611,33 +691,37 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    // Check for stalled queue (active jobs but nothing completing)
-    const history = this.state.metricsHistory.get(metrics.name) || [];
-    if (
-      history.length >= this.config.minSamplesForFailureRate &&
-      metrics.active > 0
-    ) {
-      const recentHistory = history.slice(-5);
-      const completedDelta =
-        recentHistory[recentHistory.length - 1].completed -
-        recentHistory[0].completed;
-      const failedDelta =
-        recentHistory[recentHistory.length - 1].failed -
-        recentHistory[0].failed;
-
-      if (completedDelta === 0 && failedDelta === 0 && metrics.active > 0) {
-        alerts.push(
-          this.createAlert(
-            metrics.name,
-            'QUEUE_STALLED',
-            'critical',
-            `Queue appears stalled: ${metrics.active} active jobs, no progress in last ${recentHistory.length} checks`,
-            metrics.active,
-            0,
-            now,
-          ),
-        );
-      }
+    // Check for stalled queue: a job active past its queue's timeout, or a job
+    // running again after BullMQ caught it stalling (its worker lost the lock).
+    const limitMs = stallLimitMs(metrics.name);
+    const activeForMs =
+      metrics.oldestActiveStartedAt != null
+        ? now.getTime() - metrics.oldestActiveStartedAt
+        : 0;
+    if (metrics.stalledActiveJobs > 0) {
+      alerts.push(
+        this.createAlert(
+          metrics.name,
+          'QUEUE_STALLED',
+          'critical',
+          `Queue stalled: ${metrics.stalledActiveJobs} active job(s) rerun after BullMQ reported them stalled`,
+          metrics.stalledActiveJobs,
+          0,
+          now,
+        ),
+      );
+    } else if (activeForMs > limitMs) {
+      alerts.push(
+        this.createAlert(
+          metrics.name,
+          'QUEUE_STALLED',
+          'critical',
+          `Queue appears stalled: oldest active job running for ${(activeForMs / MINUTE_MS).toFixed(1)} minutes (limit ${(limitMs / MINUTE_MS).toFixed(0)})`,
+          activeForMs,
+          limitMs,
+          now,
+        ),
+      );
     }
 
     return alerts;
