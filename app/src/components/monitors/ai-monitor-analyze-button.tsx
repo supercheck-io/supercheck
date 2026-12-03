@@ -23,10 +23,12 @@ export function AIMonitorAnalyzeButton({
     const [isViewerOpen, setIsViewerOpen] = useState(false);
     const [analysisContent, setAnalysisContent] = useState("");
     const [isStreaming, setIsStreaming] = useState(false);
+    const [analysisError, setAnalysisError] = useState<string | undefined>();
 
     const handleAnalyze = async () => {
         setIsLoading(true);
         setAnalysisContent("");
+        setAnalysisError(undefined);
         setIsStreaming(true);
         setIsViewerOpen(true);
 
@@ -95,6 +97,7 @@ export function AIMonitorAnalyzeButton({
                                 setIsStreaming(false);
                             } else if (data.type === "error") {
                                 toast.error(data.error || "Analysis failed");
+                                setAnalysisError(data.error || "Analysis failed");
                                 setIsStreaming(false);
                             }
                         } catch {
@@ -156,6 +159,7 @@ export function AIMonitorAnalyzeButton({
                     monitorId={monitorId}
                     monitorName={monitorName}
                     monitorType={monitorType}
+                    error={analysisError}
                 />
             )}
         </>

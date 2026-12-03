@@ -5,6 +5,7 @@
 import type { ConfigService } from '@nestjs/config';
 import { UnrecoverableError } from 'bullmq';
 import {
+  CLUSTER_UNAVAILABLE_ERROR,
   EXECUTION_QUOTA_ERROR,
   WORKER_INTERRUPTED_ERROR,
 } from '../../common/security/container-executor.service';
@@ -115,6 +116,27 @@ describe.each([
     await expect(run()).rejects.toBeInstanceOf(ExecutionCapacityError);
     expect(dbService.storeReportMetadata).not.toHaveBeenCalledWith(
       expect.objectContaining({ status: 'error' }),
+    );
+  });
+
+  it('delays a run the Kubernetes API kept from starting, without recording a failure', async () => {
+    jest
+      .spyOn(service, '_executePlaywrightNativeRunner' as never)
+      .mockResolvedValue({
+        success: false,
+        clusterUnavailable: true,
+        started: false,
+        error: CLUSTER_UNAVAILABLE_ERROR,
+        stdout: '',
+        stderr: CLUSTER_UNAVAILABLE_ERROR,
+        billableMs: 0,
+      } as never);
+
+    const failure = run();
+    await expect(failure).rejects.toBeInstanceOf(ExecutionCapacityError);
+    await expect(failure).rejects.toThrow(CLUSTER_UNAVAILABLE_ERROR);
+    expect(dbService.storeReportMetadata).not.toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'failed' }),
     );
   });
 
@@ -321,6 +343,38 @@ describe('ExecutionService.executePlaywrightDirectly quota result', () => {
 
     expect(result.capacityExhausted).toBe(true);
     expect(result.error).toBe(EXECUTION_QUOTA_ERROR);
+    service.onModuleDestroy();
+  });
+
+  it('passes the cluster-unavailable flag from the container through to the run', async () => {
+    const { service } = createService();
+    Object.assign(service, {
+      containerExecutorService: {
+        resolveWorkerDir: async () => '/worker',
+        resolveBrowsersPath: async () => '/browsers',
+        // Stub the executor itself so the real executeCommandSafely mapping is exercised.
+        executeInContainer: async () => ({
+          success: false,
+          exitCode: 1,
+          stdout: '',
+          stderr: CLUSTER_UNAVAILABLE_ERROR,
+          duration: 5,
+          billableMs: 0,
+          timedOut: false,
+          started: false,
+          clusterUnavailable: true,
+          error: CLUSTER_UNAVAILABLE_ERROR,
+        }),
+      },
+    });
+
+    const result = await service['executePlaywrightDirectly'](
+      { scriptContent: 'test', fileName: 'test.spec.ts' },
+      '/tmp/reports',
+      false,
+    );
+
+    expect(result.clusterUnavailable).toBe(true);
     service.onModuleDestroy();
   });
 });

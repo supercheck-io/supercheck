@@ -14,7 +14,9 @@ function maskUrl(raw: string): string {
     const url = new URL(raw)
     let changed = false
     if (url.username || url.password) { url.username = 'REDACTED'; url.password = ''; changed = true }
-    for (const key of [...url.searchParams.keys()]) if (/token|secret|passw|key|sig|credential|auth|code|hash|session/i.test(key)) { url.searchParams.set(key, 'REDACTED'); changed = true }
+    // A number under a measurement or limit name ("first_token_ms=800", "max_tokens=64") is not a credential; masking it would block a pulled config from deploying.
+    const measurement = (key: string) => /(?:^|[-_.])(?:ms|seconds|count|limit|max|min|timeout|len|length|size)$|^max[-_]?tokens?$/i.test(key) && url.searchParams.getAll(key).every((value) => /^\d+(?:\.\d+)?$/.test(value))
+    for (const key of [...url.searchParams.keys()]) if (/token|secret|passw|key|sig|credential|auth|code|hash|session/i.test(key) && !measurement(key)) { url.searchParams.set(key, 'REDACTED'); changed = true }
     return changed ? url.toString() : raw
   } catch { return raw }
 }

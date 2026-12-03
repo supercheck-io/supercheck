@@ -218,6 +218,8 @@ export function MaintenanceWindowDialog({
         : scope === "monitors"
           ? names(monitorIds, monitorItems)
           : `${names(serviceIds, serviceItems)}, with every monitor mapped to them`;
+  // Before the target list arrives, its ids have no name yet: show a placeholder rather than "Unknown".
+  const targetsLoading = scope === "monitors" ? monitors.isLoading : scope === "services" ? services.isLoading : false;
 
   return (
     <FormSheet open={open} onOpenChange={(next) => (next || !pending) && onOpenChange(next)}>
@@ -380,8 +382,17 @@ export function MaintenanceWindowDialog({
             <div className="rounded-md border bg-muted/30 p-3 text-sm" data-testid="mw-mute-preview">
               <p className="font-medium">Alerts muted for</p>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                {muted}
-                {posting && componentIds.length > 0 ? ", plus every monitor on the chosen status page components" : ""}.
+                {targetsLoading ? (
+                  <span role="status" data-testid="mw-mute-loading">
+                    <span className="sr-only">Loading monitor names…</span>
+                    <span className="inline-block h-3 w-24 animate-pulse rounded bg-muted" aria-hidden />
+                  </span>
+                ) : (
+                  <>
+                    {muted}
+                    {posting && componentIds.length > 0 ? ", plus every monitor on the chosen status page components" : ""}.
+                  </>
+                )}
               </p>
             </div>
           )}
@@ -397,7 +408,7 @@ export function MaintenanceWindowDialog({
               </div>
               {publish && (
                 <>
-                  <Select value={statusPageId ?? undefined} onValueChange={(value) => { setStatusPageId(value); setComponentIds([]); }}>
+                  <Select value={statusPageId ?? ""} onValueChange={(value) => { setStatusPageId(value); setComponentIds([]); }}>
                     <SelectTrigger aria-label="Status page"><SelectValue placeholder={statusPages.loading ? "Loading status pages..." : "Select a status page"} /></SelectTrigger>
                     <SelectContent>
                       {(statusPages.statusPages ?? []).map((page: { id: string; name: string }) => <SelectItem key={page.id} value={page.id}>{page.name}</SelectItem>)}
