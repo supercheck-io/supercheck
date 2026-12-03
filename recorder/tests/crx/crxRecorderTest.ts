@@ -104,7 +104,9 @@ export const test = crxTest.extend<{
               // ensure we're in test mode
               _setUnderTest();
 
-              const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+              // The recorder popup can be the current window; never attach its own tab.
+              const { id: windowId } = await chrome.windows.getLastFocused({ windowTypes: ['normal'] });
+              const [tab] = await chrome.tabs.query({ active: true, windowId });
               if (recorderAlreadyOpen) {
                 // The toolbar attach re-runs recorder.show(), which closes the open
                 // recorder window; its 'hide' handler then closes the crx app while

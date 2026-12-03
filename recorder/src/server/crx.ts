@@ -406,5 +406,7 @@ function removeWindow(windowId: number) {
     };
     chrome.windows.onRemoved.addListener(onRemoved);
     chrome.windows.remove(windowId).catch(() => onRemoved(windowId));
+    // A window kept open (by a beforeunload prompt, say) must not stall the next replay.
+    setTimeout(() => onRemoved(windowId), 5000);
   });
 }

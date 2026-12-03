@@ -60,25 +60,24 @@ test('test', async ({ page }) => {
   await page.locator('textarea').fill('some test');
 });`);
 
-  const getIncognitoTabIds = async () => await extensionServiceWorker.evaluate(() => chrome.tabs.query({}).then(ts => ts.filter(t => t.incognito).map(t => t.id!)));
+  const getIncognitoTabs = async () => await extensionServiceWorker.evaluate(() => chrome.tabs.query({}).then(ts => ts.filter(t => t.incognito).map(t => ({ id: t.id!, url: t.url }))));
+  const replayedUrl = `${baseURL}/input/textarea.html`;
   const expectedLog = [
-    `► Navigate to "/input/textarea.html"( ${baseURL}/input/textarea.html ) ✅ — XXms`,
+    `► Navigate to "/input/textarea.html"( ${replayedUrl} ) ✅ — XXms`,
     `► Fill \"some test\"( page.locator('textarea') ) ✅ — XXms`,
   ];
 
-  // Resume stays enabled until the click reaches the player, so wait for the
-  // incognito tab before waiting for the replay to finish.
+  // Resume stays enabled until the click reaches the player, so first wait for the
+  // replay to reach its incognito tab, then for it to finish.
   await recorderPage.getByTitle('Resume (F8)').click();
-  await expect.poll(getIncognitoTabIds).toHaveLength(1);
+  await expect.poll(getIncognitoTabs).toEqual([expect.objectContaining({ url: replayedUrl })]);
   await expect(recorderPage.getByTitle('Resume (F8)')).not.toBeDisabled();
   await expect.poll(dumpLogHeaders(recorderPage)).toEqual(expectedLog);
-  const [tabId] = await getIncognitoTabIds();
+  const [{ id: tabId }] = await getIncognitoTabs();
 
+  // The second replay closes that window and replays in a new incognito tab.
   await recorderPage.getByTitle('Resume (F8)').click();
-  await expect.poll(async () => {
-    const tabIds = await getIncognitoTabIds();
-    return tabIds.length === 1 && tabIds[0] !== tabId;
-  }).toBe(true);
+  await expect.poll(async () => (await getIncognitoTabs()).map(t => t.id !== tabId && t.url === replayedUrl)).toEqual([true]);
   await expect(recorderPage.getByTitle('Resume (F8)')).not.toBeDisabled();
   await expect.poll(dumpLogHeaders(recorderPage)).toEqual(expectedLog);
 });

@@ -80,7 +80,8 @@ export class RecorderCollection extends EventEmitter {
       await callback?.();
     } finally {
       actionInContext.endTime = monotonicTime();
-      this._fireChange();
+      // emit even if recording stopped meanwhile: the action was recorded while enabled
+      this.emit('change', collapseActions(this._actions));
     }
   }
 
