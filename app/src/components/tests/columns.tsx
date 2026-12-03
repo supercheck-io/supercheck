@@ -93,7 +93,7 @@ function DescriptionWithPopover({
 }
 
 // Separate component for tags cell to fix React hooks issue
-const TagsCell = ({
+export const TagsCell = ({
   tags,
 }: {
   tags: Array<{ id: string; name: string; color: string | null }>;

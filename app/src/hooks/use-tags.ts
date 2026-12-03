@@ -217,3 +217,53 @@ export function useSaveRequirementTags() {
     },
   });
 }
+
+export const MONITOR_TAGS_QUERY_KEY = ["monitor-tags"] as const;
+
+async function fetchMonitorTags(monitorId: string): Promise<Tag[]> {
+  const response = await fetch(`/api/monitors/${monitorId}/tags`);
+  if (!response.ok) {
+    throw new Error("Failed to fetch monitor tags");
+  }
+  return (await response.json()).tags;
+}
+
+export function useMonitorTags(monitorId: string | null) {
+  const { currentProject } = useProjectContext();
+  const projectId = currentProject?.id ?? null;
+
+  return useQuery({
+    queryKey: [...MONITOR_TAGS_QUERY_KEY, projectId, monitorId],
+    queryFn: () => fetchMonitorTags(monitorId!),
+    enabled: !!monitorId && !!projectId,
+    refetchOnWindowFocus: false,
+    refetchOnMount: "always",
+    refetchOnReconnect: false,
+  });
+}
+
+/** Adds and removes tags relative to the loaded set, so tags written elsewhere (CLI, config as code) meanwhile are kept. */
+export function useSaveMonitorTags() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ monitorId, from, to }: { monitorId: string; from: string[]; to: string[] }) => {
+      const add = to.filter((id) => !from.includes(id));
+      const remove = from.filter((id) => !to.includes(id));
+      if (add.length === 0 && remove.length === 0) return;
+      const response = await fetch(`/api/monitors/${monitorId}/tags`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ add, remove }),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || "Failed to save monitor tags");
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: MONITOR_TAGS_QUERY_KEY, refetchType: "all" });
+      queryClient.invalidateQueries({ queryKey: ["monitors"], refetchType: "all" });
+    },
+  });
+}

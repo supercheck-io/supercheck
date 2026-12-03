@@ -119,6 +119,7 @@ import { useFitPanelRows } from "./use-fit-panel-rows";
 import { formatHeartbeatMinutes, formatPingAgo, formatPingDue, formatRunningFor, formatRunDuration } from "./heartbeat-format";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { rawCutoff } from "@/lib/raw-cutoff";
+import { MonitorTagList } from "./monitor-tags-field";
 
 export interface MonitorResultItem {
   id: string;
@@ -1114,6 +1115,8 @@ export function MonitorDetailClient({
                       </button>
                     )}
                 </div>
+                {/* Needs project context, which the notification view has none of. */}
+                {!isNotificationView && <MonitorTagList monitorId={monitor.id} />}
               </div>
             </div>
 

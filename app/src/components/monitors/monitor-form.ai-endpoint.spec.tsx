@@ -2,6 +2,8 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import { MonitorForm } from "./monitor-form";
 
+jest.mock("@/hooks/use-tags", () => ({ useMonitorTags: () => ({}), useSaveMonitorTags: () => ({ mutateAsync: jest.fn() }) }));
+jest.mock("./monitor-tags-field", () => ({ MonitorTagsField: () => null }));
 jest.mock("./location-config-section", () => ({ LocationConfigSection: () => null }));
 jest.mock("@/components/shared/test-selector", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/components/alerts/alert-settings", () => ({ AlertSettings: () => null }));

@@ -219,8 +219,17 @@ export function TagSelector({
         <PopoverTrigger asChild>
           <div
             role="combobox"
+            aria-label="Tags"
             aria-expanded={open}
             aria-controls="tag-selector-content"
+            aria-disabled={disabled || undefined}
+            tabIndex={disabled ? -1 : 0}
+            onKeyDown={(e) => {
+              if (!disabled && (e.key === "Enter" || e.key === " " || e.key === "ArrowDown")) {
+                e.preventDefault();
+                setOpen(true);
+              }
+            }}
             className={cn(
               "flex min-h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
               "cursor-pointer hover:bg-accent/50",
@@ -247,7 +256,7 @@ export function TagSelector({
                         : {}
                     }
                   >
-                    {tag.name}
+                    <span className="max-w-[10rem] truncate" title={tag.name}>{tag.name}</span>
                     <div
                       className="ml-1 rounded-full outline-none ring-offset-background focus:ring-2 focus:ring-ring focus:ring-offset-2 hover:bg-foreground/10 cursor-pointer p-0.5"
                       onClick={(e) => removeSelectedTag(tag.id, e)}
