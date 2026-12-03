@@ -167,6 +167,7 @@ describe("MCP connections", () => {
       projectName: "Alpha",
       verifiedHost: null,
       redirectHosts: ["127.0.0.1:9000"],
+      scopes: expect.arrayContaining(["mcp:read"]),
     });
     expect(byId.get(cimdId)).toMatchObject({
       clientName: "Agent Co",

@@ -24,6 +24,8 @@ export interface McpConnection {
   redirectHosts: string[];
   projectId: string;
   projectName: string | null;
+  /** Scopes the user granted on the approval screen (always includes mcp:read). */
+  scopes: string[];
   connectedAt: Date;
   lastActiveAt: Date | null;
 }
@@ -62,6 +64,7 @@ export async function listMcpConnections(userId: string): Promise<McpConnection[
       redirectUris: oauthClient.redirectUris,
       projectId: oauthConsent.referenceId,
       projectName: projects.name,
+      scopes: oauthConsent.scopes,
       connectedAt: oauthConsent.createdAt,
       // mapWith decodes the raw aggregate like a timestamp column; a bare sql<Date>
       // arrives as a raw timestamp string rather than a Date.
@@ -96,6 +99,7 @@ export async function listMcpConnections(userId: string): Promise<McpConnection[
     ],
     projectId: row.projectId as string,
     projectName: visibleProjects.has(row.projectId as string) ? row.projectName : null,
+    scopes: row.scopes ?? [],
     connectedAt: row.connectedAt,
     lastActiveAt: row.lastActiveAt ?? null,
   }));

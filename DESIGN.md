@@ -17,7 +17,7 @@ Every colour has one job. New code uses the token, never a raw palette class or 
 | Link, focus | blue (`--color-fd-primary` on the site, the `ring` token in the app) | Text links, focus rings |
 | Dashboard (home page) | `type-sky` (the Browser test blue) | Sidebar, Cmd+K, page header |
 | Area: Respond (incidents, saved queries) | `respond` (orange) | Same |
-| Connected apps (MCP clients) | `type-orchid` (the MCP monitor colour) | Page header, Cmd+K. Each app row also gets a letter tile tinted by a hash of its name (teal, cobalt, aqua, lime, clay, olive), the one place a type tone marks identity rather than type. |
+| Connected apps (MCP clients) | `type-orchid` (the MCP monitor colour) | Page header, Cmd+K. Each app row also gets a letter tile tinted by a hash of its name (teal, cobalt, aqua, lime, clay, olive), the one place a type tone marks identity rather than type. Granted permissions show as small bordered chips with the approval screen's icon and label (violet icon only for AI SRE). |
 | Area: Automate (tests, jobs, runs, requirements, variables) | `automate` (sky) | Icon chips, eyebrows, area labels |
 | Area: Monitor (monitors) | `monitor` (electric blue) | Same |
 | Area: Communicate (notifications, delivery history) | `communicate` (indigo) | Same |

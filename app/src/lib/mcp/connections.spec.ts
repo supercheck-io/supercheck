@@ -30,7 +30,7 @@ import { McpConnectionNotFoundError, grantedScopesByProject, listMcpConnections,
 
 const row = (over: Record<string, unknown> = {}) => ({
   id: "c1", clientId: "dcr-client", clientName: "My Agent", redirectUris: ["http://127.0.0.1:9000/cb"],
-  projectId: "p1", projectName: "Alpha", connectedAt: new Date("2026-10-01T00:00:00Z"),
+  projectId: "p1", projectName: "Alpha", scopes: ["mcp:read", "mcp:sre"], connectedAt: new Date("2026-10-01T00:00:00Z"),
   lastActiveAt: new Date("2026-10-02T00:00:00Z"), ...over,
 });
 
@@ -64,7 +64,7 @@ describe("listMcpConnections", () => {
     const [dcr, cimd] = await listMcpConnections("u1");
     expect(dcr).toEqual({
       id: "c1", clientId: "dcr-client", clientName: "My Agent", verifiedHost: null, redirectHosts: ["127.0.0.1:9000"],
-      projectId: "p1", projectName: "Alpha", connectedAt: new Date("2026-10-01T00:00:00Z"), lastActiveAt: new Date("2026-10-02T00:00:00Z"),
+      projectId: "p1", projectName: "Alpha", scopes: ["mcp:read", "mcp:sre"], connectedAt: new Date("2026-10-01T00:00:00Z"), lastActiveAt: new Date("2026-10-02T00:00:00Z"),
     });
     expect(cimd.verifiedHost).toBe("agent.example.com");
     // Hosts are de-duplicated and unparseable entries are dropped.
@@ -87,6 +87,11 @@ describe("listMcpConnections", () => {
   it("has no last-active time for a connection that has never refreshed", async () => {
     mockRows = [row({ lastActiveAt: null })];
     expect((await listMcpConnections("u1"))[0].lastActiveAt).toBeNull();
+  });
+
+  it("lists no permissions for a consent row without scopes", async () => {
+    mockRows = [row({ scopes: null })];
+    expect((await listMcpConnections("u1"))[0].scopes).toEqual([]);
   });
 
   it("returns nothing for a user with no connections", async () => {

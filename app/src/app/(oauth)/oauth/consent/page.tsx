@@ -143,7 +143,6 @@ export default async function McpConsentPage({
       userEmail={session.user.email}
       projects={options}
       activeProjectId={options.some((o) => o.id === activeProjectId) ? activeProjectId : null}
-      offeredScopes={requested}
       client={{
         name: displayClientName(client.client_name) || "An application",
         verifiedHost: verifiedHostForClientId(clientId),

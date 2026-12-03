@@ -107,12 +107,11 @@ describe("MCP consent page", () => {
     expect(mockVerify).not.toHaveBeenCalled();
   });
 
-  it("passes the scopes the request offers and what each project already granted this app", async () => {
+  it("passes what each project already granted this app", async () => {
     mockGranted.mockResolvedValue({ p1: ["mcp:read", "mcp:sre"] });
     await renderPage();
     expect(mockGranted).toHaveBeenCalledWith("u1", signed.client_id);
     const props = JSON.parse(screen.getByTestId("consent").textContent!);
-    expect(props.offeredScopes).toEqual(["mcp:read", "offline_access"]);
     expect(props.grantedScopesByProject).toEqual({ p1: ["mcp:read", "mcp:sre"] });
   });
 

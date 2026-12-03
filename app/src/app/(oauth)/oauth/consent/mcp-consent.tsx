@@ -1,14 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Eye, Siren, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { AuthCallout, AuthCard, AuthHeader, AuthLegal } from "@/components/auth/auth-shell";
-import { MCP_PERMISSIONS, MCP_READ_SCOPE, MCP_SRE_SCOPE } from "@/lib/mcp/config";
+import { PermissionIcon } from "@/components/mcp/permission-icon";
+import { MCP_OPTIONAL_SCOPES, MCP_PERMISSIONS, MCP_READ_SCOPE } from "@/lib/mcp/config";
 
 export interface McpConsentProject {
   id: string;
@@ -22,8 +22,6 @@ interface Props {
   oauthQuery: string;
   userEmail: string;
   projects: McpConsentProject[];
-  /** Scopes the signed request offers; only these can be ticked. */
-  offeredScopes: string[];
   /** Scopes this app already holds per project; the boxes start from the chosen project's grant. */
   grantedScopesByProject?: Record<string, string[]>;
   client: {
@@ -50,9 +48,7 @@ const ERROR_COPY: Record<string, string> = {
   invalid_scope: "Those permissions cannot be granted for this request. Go back to the app and try again.",
 };
 
-const PERMISSION_ICONS: Record<string, typeof Eye> = { [MCP_READ_SCOPE]: Eye, [MCP_SRE_SCOPE]: Sparkles };
-
-export function McpConsent({ oauthQuery, userEmail, projects, activeProjectId = null, offeredScopes, grantedScopesByProject = {}, client, navigate = (url) => window.location.assign(url) }: Props) {
+export function McpConsent({ oauthQuery, userEmail, projects, activeProjectId = null, grantedScopesByProject = {}, client, navigate = (url) => window.location.assign(url) }: Props) {
   const { isCloudHosted, isFetched, error: configError } = useAppConfig();
   const legal = isFetched && !configError && isCloudHosted ? <AuthLegal /> : undefined;
   const [projectId, setProjectId] = useState(
@@ -62,7 +58,7 @@ export function McpConsent({ oauthQuery, userEmail, projects, activeProjectId = 
   const [initialProjectId] = useState(projectId);
   // Optional scopes start from what this project already granted (nothing for a new connection), never from what the
   // app asked for: a permission is granted only when the user sees it ticked.
-  const grantedFor = (id: string) => (grantedScopesByProject[id] ?? []).filter((s) => s !== MCP_READ_SCOPE && offeredScopes.includes(s));
+  const grantedFor = (id: string) => (grantedScopesByProject[id] ?? []).filter((s) => (MCP_OPTIONAL_SCOPES as readonly string[]).includes(s));
   const [ticked, setTicked] = useState<string[]>(() => grantedFor(projectId));
   const alreadyConnected = projectId in grantedScopesByProject;
   function chooseProject(id: string) {
@@ -157,29 +153,26 @@ export function McpConsent({ oauthQuery, userEmail, projects, activeProjectId = 
             {MCP_PERMISSIONS.map((permission) => {
               const id = `permission-${permission.scope.replace(/:/g, "-")}`;
               const locked = permission.scope === MCP_READ_SCOPE;
-              const offered = locked || offeredScopes.includes(permission.scope);
-              const Icon = PERMISSION_ICONS[permission.scope] ?? Siren;
               return (
                 <li key={permission.scope} className="flex gap-2.5 px-3 py-2">
                   <Checkbox
                     id={id}
                     className="mt-0.5 border-muted-foreground/50 disabled:opacity-100"
                     checked={locked || ticked.includes(permission.scope)}
-                    disabled={locked || !offered}
+                    disabled={locked}
                     aria-describedby={`${id}-description`}
                     onCheckedChange={(value) =>
                       setTicked((current) => (value === true ? [...current, permission.scope] : current.filter((s) => s !== permission.scope)))
                     }
                   />
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <Label htmlFor={id} className={locked || !offered ? "flex items-center gap-1.5" : "flex cursor-pointer items-center gap-1.5"}>
-                      <Icon className={permission.scope === MCP_SRE_SCOPE ? "size-3.5 text-ai" : "size-3.5 text-muted-foreground"} aria-hidden="true" />
+                    <Label htmlFor={id} className={locked ? "flex items-center gap-1.5" : "flex cursor-pointer items-center gap-1.5"}>
+                      <PermissionIcon scope={permission.scope} />
                       {permission.label}
                       {locked ? <span className="text-xs font-normal text-muted-foreground">Always on</span> : null}
                     </Label>
                     <p id={`${id}-description`} className="text-xs text-muted-foreground">
                       {permission.description}
-                      {offered ? null : " This app's request does not include it."}
                     </p>
                     <details className="text-xs">
                       <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">

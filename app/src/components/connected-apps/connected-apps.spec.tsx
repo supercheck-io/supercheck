@@ -13,10 +13,11 @@ const connection = {
   verifiedHost: "agent.example.com",
   redirectHosts: ["agent.example.com"],
   projectName: "Alpha",
+  scopes: ["mcp:read", "offline_access", "mcp:sre"],
   connectedAt: "2026-10-01T10:00:00.000Z",
   lastActiveAt: null,
 };
-const unverified = { ...connection, id: "c-2", clientName: "Local Agent", verifiedHost: null, redirectHosts: ["127.0.0.1:9000"], projectName: null };
+const unverified = { ...connection, id: "c-2", clientName: "Local Agent", verifiedHost: null, redirectHosts: ["127.0.0.1:9000"], projectName: null, scopes: ["mcp:read"] };
 
 const json = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
@@ -38,8 +39,16 @@ describe("ConnectedApps", () => {
     // Relative time, with the exact moment kept on the <time> element.
     expect(document.querySelector(`time[datetime="${connection.connectedAt}"]`)).toHaveTextContent(/ago$/);
     expect(screen.getByText("Alpha")).toBeInTheDocument();
-    expect(screen.getByText("a project you can no longer access")).toBeInTheDocument();
+    expect(screen.getByText("A project you can no longer access")).toBeInTheDocument();
     expect(screen.getAllByText(/last refreshed never/i)).toHaveLength(2);
+  });
+
+  it("shows each connection's granted permissions with the approval screen's labels, never offline_access", async () => {
+    fetchMock.mockResolvedValue(json(200, { connections: [connection, unverified] }));
+    render(<ConnectedApps />);
+    const [first, second] = await screen.findAllByRole("list", { name: "Permissions" });
+    expect(within(first).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Read", "AI SRE"]);
+    expect(within(second).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Read"]);
   });
 
   it("handles one app, a bad date and no return host", async () => {

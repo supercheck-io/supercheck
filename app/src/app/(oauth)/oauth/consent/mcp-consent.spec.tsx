@@ -7,8 +7,6 @@ const projects: McpConsentProject[] = [
 ];
 type ClientProp = React.ComponentProps<typeof McpConsent>["client"];
 const unverified: ClientProp = { name: "My Agent", verifiedHost: null, redirectHost: "127.0.0.1:8765" };
-// Authorize offers every optional scope; offline_access is never a box.
-const OFFERED = ["mcp:read", "offline_access", "mcp:incidents:write", "mcp:sre"];
 const fetchMock = jest.fn();
 const navigate = jest.fn();
 
@@ -20,7 +18,7 @@ beforeEach(() => {
 
 function setup(client: ClientProp = unverified, list = projects) {
   render(
-    <McpConsent offeredScopes={OFFERED} oauthQuery="client_id=c&sig=s&exp=1" userEmail="me@example.com" projects={list} client={client} navigate={navigate} />,
+    <McpConsent oauthQuery="client_id=c&sig=s&exp=1" userEmail="me@example.com" projects={list} client={client} navigate={navigate} />,
   );
 }
 const reply = (status: number, body: unknown) =>
@@ -32,11 +30,11 @@ describe("McpConsent", () => {
   beforeEach(() => { mockConfig.isCloudHosted = true; });
   it("shows the terms and privacy line on cloud only", () => {
     mockConfig.isCloudHosted = true;
-    const { unmount } = render(<McpConsent offeredScopes={OFFERED} oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate} />);
+    const { unmount } = render(<McpConsent oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate} />);
     expect(screen.getByRole("link", { name: /privacy policy/i })).toBeInTheDocument();
     unmount();
     mockConfig.isCloudHosted = false;
-    render(<McpConsent offeredScopes={OFFERED} oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate} />);
+    render(<McpConsent oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate} />);
     expect(screen.queryByRole("link", { name: /privacy policy/i })).not.toBeInTheDocument();
     mockConfig.isCloudHosted = true;
   });
@@ -99,7 +97,7 @@ describe("McpConsent", () => {
   });
 
   it("starts from the chosen project's current grant and follows the project picker", () => {
-    render(<McpConsent offeredScopes={OFFERED} oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate}
+    render(<McpConsent oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate}
       grantedScopesByProject={{ "p-2": ["mcp:read", "mcp:sre", "offline_access"] }} />);
     expect(screen.getByRole("checkbox", { name: /ai sre/i })).toBeChecked();
     expect(screen.getByText(/already connected to this project\. Approving replaces its permissions/i)).toBeInTheDocument();
@@ -108,13 +106,13 @@ describe("McpConsent", () => {
     expect(screen.queryByText(/already connected to this project/i)).toBeNull();
   });
 
-  it("cannot tick a permission the request does not offer, and says why", () => {
-    render(<McpConsent offeredScopes={["mcp:read"]} oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate}
-      grantedScopesByProject={{ "p-2": ["mcp:read", "mcp:sre"] }} />);
-    const sre = screen.getByRole("checkbox", { name: /ai sre/i });
-    expect(sre).toBeDisabled();
-    expect(sre).not.toBeChecked();
-    expect(sre).toHaveAccessibleDescription(/request does not include it/i);
+  it("posts only Read and the ticked boxes, never a stored offline_access", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ url: "http://127.0.0.1:8765/callback?code=x" }) });
+    render(<McpConsent oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate}
+      grantedScopesByProject={{ "p-2": ["mcp:read", "offline_access", "mcp:sre"] }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).scopes).toEqual(["mcp:read", "mcp:sre"]);
   });
 
   it("locks every box while a decision is in flight", () => {
@@ -168,7 +166,7 @@ describe("McpConsent", () => {
   });
 
   it("shows the organization in the legend for a single project, and nothing when it is blank", () => {
-    const one = render(<McpConsent offeredScopes={OFFERED} oauthQuery="q" userEmail="a@b.c" projects={[projects[0]]} client={unverified} navigate={navigate} />);
+    const one = render(<McpConsent oauthQuery="q" userEmail="a@b.c" projects={[projects[0]]} client={unverified} navigate={navigate} />);
     expect(screen.getByText(/^Project/, { selector: "legend" })).toHaveTextContent("Project · Org");
     one.unmount();
     setup(unverified, [{ id: "p-9", name: "Solo", organizationName: "", isDefault: true }]);
@@ -201,14 +199,14 @@ describe("McpConsent", () => {
 
   it("preselects the project the user is working in over the default one", () => {
     render(
-      <McpConsent offeredScopes={OFFERED} oauthQuery="client_id=c&sig=s&exp=1" userEmail="me@example.com" projects={projects} activeProjectId="p-1" client={unverified} navigate={navigate} />,
+      <McpConsent oauthQuery="client_id=c&sig=s&exp=1" userEmail="me@example.com" projects={projects} activeProjectId="p-1" client={unverified} navigate={navigate} />,
     );
     expect(screen.getByRole("radio", { name: /alpha/i })).toBeChecked();
   });
 
   it("falls back to the default project when the active one is not connectable", () => {
     render(
-      <McpConsent offeredScopes={OFFERED} oauthQuery="client_id=c&sig=s&exp=1" userEmail="me@example.com" projects={projects} activeProjectId="p-gone" client={unverified} navigate={navigate} />,
+      <McpConsent oauthQuery="client_id=c&sig=s&exp=1" userEmail="me@example.com" projects={projects} activeProjectId="p-gone" client={unverified} navigate={navigate} />,
     );
     expect(screen.getByRole("radio", { name: /default project/i })).toBeChecked();
   });

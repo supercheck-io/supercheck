@@ -290,10 +290,11 @@ async function main(): Promise<void> {
       model: "oauthConsent",
       where: [{ field: "clientId", value: client.client_id as string }, { field: "referenceId", value: PROJECT }],
     }))?.scopes ?? []).toString().split(/[ ,]/).filter(Boolean).sort().join(" ");
-  async function approveWith(body: Record<string, unknown>): Promise<{ status: number; scope?: string }> {
+  async function approveWith(body: Record<string, unknown>, requested?: string): Promise<{ status: number; scope?: string; responseScope?: string }> {
     const v = base64url(randomBytes(32));
     const q = new URLSearchParams(query);
     q.set("code_challenge", base64url(createHash("sha256").update(v).digest()));
+    if (requested) q.set("scope", requested);
     const location = (await send(`/api/auth/oauth2/authorize?${q}`, { cookie })).headers.get("location") ?? "";
     chosenProject = PROJECT;
     const approval = await send("/api/auth/oauth2/consent", {
@@ -303,14 +304,22 @@ async function main(): Promise<void> {
     if (approval.status !== 200) return { status: approval.status };
     const granted = new URL(((await approval.json()) as { url: string }).url).searchParams.get("code") as string;
     const exchanged = await tokenRequest({ grant_type: "authorization_code", code: granted, redirect_uri: REDIRECT, code_verifier: v });
-    const access = ((await exchanged.json()) as { access_token?: string }).access_token;
-    return { status: exchanged.status, scope: access ? (decodeJwt(access) as { scope?: string }).scope : undefined };
+    const issued = (await exchanged.json()) as { access_token?: string; scope?: string };
+    const access = issued.access_token;
+    return { status: exchanged.status, scope: access ? (decodeJwt(access) as { scope?: string }).scope : undefined, responseScope: issued.scope };
   }
   const upgraded = await approveWith({ scope: "mcp:read mcp:sre offline_access" });
   check("ticking AI SRE grants it, and only it, on top of read", upgraded.scope === "mcp:read mcp:sre offline_access", String(upgraded.scope));
   check("the consent records the ticked set", (await storedConsentScopes()) === "mcp:read mcp:sre offline_access", await storedConsentScopes());
   const downgraded = await approveWith({ scope: "mcp:read offline_access" });
   check("re-approving with AI SRE unticked removes it from the consent and the token", downgraded.scope === "mcp:read offline_access" && (await storedConsentScopes()) === "mcp:read offline_access", `${downgraded.scope} / ${await storedConsentScopes()}`);
+  // RFC 6749 3.3: a client that asked only to read and is granted more learns it from the token response's scope.
+  const widened = await approveWith({ scope: "mcp:read mcp:incidents:write mcp:sre" }, "mcp:read");
+  check("a client that asked only for read gets the ticked extras, and the token response states them",
+    widened.status === 200 && widened.scope === "mcp:read mcp:incidents:write mcp:sre" && widened.responseScope === widened.scope,
+    `${widened.status} ${widened.scope} / ${widened.responseScope}`);
+  const narrow = await approveWith({ scope: "mcp:read" }, "mcp:read");
+  check("the token response states the scope even when it equals the request", narrow.responseScope === "mcp:read", String(narrow.responseScope));
   const forged = await approveWith({ scope: "mcp:read openid" });
   check("a scope the request did not offer cannot be approved", forged.status === 400, `${forged.status}`);
   // Pins the reason the consent route must always send the ticked scopes: without them Better Auth grants all offered.
