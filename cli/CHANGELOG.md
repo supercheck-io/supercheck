@@ -37,6 +37,7 @@ This release adds heartbeat and MCP monitors, the AI endpoint preset, agent test
 
 ### Changed
 
+- `logout` now asks the server to revoke the stored key before removing it locally. `--keep-key` keeps the old local-only behaviour. Logout still succeeds offline or when revocation fails, and warns that the key may still be valid, naming where to revoke it.
 - `ci init --github` caches `supercheck.state.json` in the workflow, and `SUPERCHECK_URL` is only needed for self-hosted instances.
 - Resource IDs are URL-encoded in API paths, `test execute` and `run get` show the right test count for single-test runs, and `pull` adds its backup pattern to an existing `.gitignore`.
 - **`test create --json` prints the test itself, and `test update --json` returns its script as plain text.** It is the created object with `script` as plain text, like other create commands, instead of a `success`/`test` envelope; scripts that read `.test.id` should read `.id`. Table output is unchanged.

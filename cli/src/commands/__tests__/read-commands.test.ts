@@ -120,6 +120,7 @@ const { configCommand } = await import('../config.js')
 const { skillsCommand, schemaCommand, capabilitiesCommand } = await import('../skills.js')
 const { validateCommand } = await import('../validate.js')
 const { ExitCode, ApiRequestError, CLIError } = await import('../../utils/errors.js')
+const { classifyError } = await import('../../utils/error-codes.js')
 
 function resetCommandState(command: import('commander').Command): void {
   for (const option of command.options) {
@@ -447,6 +448,35 @@ describe('read-only and operational commands', () => {
       mockPost.mockResolvedValueOnce({ data })
       await expect(runCommand.parseAsync(['node', 'run', 'cancel', 'run-1'])).rejects.toMatchObject({ message: 'retry to stop it', exitCode: 4 })
       expect(mockOutputDetail).toHaveBeenCalledWith(data)
+    })
+
+    it('names an already-finished run instead of dumping the 400 body', async () => {
+      mockPost.mockRejectedValueOnce(new ApiRequestError(
+        'API request failed: POST /api/runs/run-1/cancel → 400',
+        400,
+        { error: 'Run cannot be cancelled. Only queued, running or pending runs can be cancelled.' },
+      ))
+      mockGet.mockResolvedValueOnce({ data: { status: 'passed' } })
+
+      const failure = await runCommand.parseAsync(['node', 'run', 'cancel', 'run-1']).catch((error: unknown) => error)
+      expect(failure).toMatchObject({
+        message: 'Run run-1 already finished (status: passed); nothing to cancel.',
+        exitCode: 4,
+        details: { status: 400 },
+      })
+      // --json keeps the API-derived code for a 400.
+      expect(classifyError(failure)?.code).toBe('VALIDATION_FAILED')
+      expect(mockGet).toHaveBeenCalledWith('/api/runs/run-1/status')
+      expect(mockOutputDetail).not.toHaveBeenCalled()
+    })
+
+    it('passes any other 400 through with its own message', async () => {
+      const original = new ApiRequestError('API request failed: POST /api/runs/run-1/cancel → 400', 400, { error: 'Bad Request' })
+      mockPost.mockRejectedValueOnce(original)
+
+      const failure = await runCommand.parseAsync(['node', 'run', 'cancel', 'run-1']).catch((error: unknown) => error)
+      expect(failure).toBe(original)
+      expect(mockGet).not.toHaveBeenCalled()
     })
 
     it('deletes a run after confirmation, and skips the prompt with --force', async () => {
