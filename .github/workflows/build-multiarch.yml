@@ -372,6 +372,8 @@ jobs:
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
           retention-days: 1
+          # A re-run of this leg in the same run replaces its earlier digests.
+          overwrite: true
 
   # Merges the per-platform digests into one multi-arch index per image, still by digest only.
   # Keeps the job id and outputs the later jobs read, so compose-e2e and promote-and-sign test,
@@ -408,8 +410,8 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # imagetools create needs a target. A bare repository would default to :latest, so the target
-      # is the repository at the index's own digest (computed by a dry run): the index is pushed by
-      # digest and no tag exists until promote-and-sign.
+      # is repo@<digest of the dry-run index>: the index is pushed by digest only, and no tag exists
+      # until promote-and-sign. The inspect below fails the job if the index is not at that digest.
       - name: Merge per-platform digests
         id: merge
         env:
@@ -471,10 +473,10 @@ jobs:
   # (e2e-full.yml, target=staging), started by hand after the staging deploy.
   compose-e2e:
     name: Self-hosted Compose E2E
-    needs: build-and-push
+    needs: [validate-release-tag, build-and-push]
     # The runner is amd64: an arm64-only manual build cannot be pulled, so it skips the gate
-    # (and the promotion that depends on it).
-    if: ${{ github.event.inputs.platforms == '' || contains(github.event.inputs.platforms, 'linux/amd64') }}
+    # (and the promotion that depends on it). Reads the parsed platform list, not the raw input.
+    if: ${{ contains(needs.validate-release-tag.outputs.platforms, 'linux/amd64') }}
     permissions:
       contents: read
     uses: ./.github/workflows/compose-e2e.yml
