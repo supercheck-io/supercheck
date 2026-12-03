@@ -47,9 +47,7 @@ test('test', async ({ page }) => {
   ]);
 });
 
-// Second replay never starts: `_run` closes and reopens the incognito window while
-// its crx app is still resetting (crxRecorderApp._run), so Resume stays disabled.
-test.fixme('should close and reopen incognito window on replay', async ({ configureRecorder, attachRecorder, page, baseURL, extensionServiceWorker }) => {
+test('should close and reopen incognito window on replay', async ({ configureRecorder, attachRecorder, page, baseURL, extensionServiceWorker }) => {
   await configureRecorder({ playInIncognito: true });
 
   const recorderPage = await attachRecorder(page);
