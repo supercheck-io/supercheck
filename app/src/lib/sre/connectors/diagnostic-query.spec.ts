@@ -192,6 +192,15 @@ describe("diagnostic query free-text and broad-pattern guards", () => {
     expect(() => render("/api/$v", { v: "string" }, "a?x=1&y=2")).toThrow("unquoted free text");
   });
 
+  it("checks every occurrence of a parameter, so a quoted first use does not cover a later unquoted one", () => {
+    expect(() => render('up{a="$v"} > $v', { v: "string" }, "a b")).toThrow("unquoted free text");
+    expect(() => validateTemplateFreeTextPositions('up{a="$v"} > $v', { v: "string" }, {}, "promql")).toThrow();
+  });
+
+  it("ignores inherited object keys when looking up a parameter value", () => {
+    expect(() => render("up > $constructor", { constructor: "string" }, "x")).toThrow("Missing diagnostic query parameter");
+  });
+
   it("still renders a plain token in an unquoted position (saved definitions keep working)", () => {
     expect(render("/api/$v", { v: "string" }, "checkout-api").query).toBe("/api/checkout-api");
   });

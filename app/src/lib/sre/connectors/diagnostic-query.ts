@@ -575,7 +575,7 @@ export function renderDiagnosticQueryTemplate(
     let entry = checked.get(name);
     if (!entry) {
       const schema = normalizeParameterSchemaEntry(name, definition.parameterSchema[name], deadline);
-      const value = name in parameters ? parameters[name] : schema?.default;
+      const value = Object.hasOwn(parameters, name) ? parameters[name] : schema?.default;
       if (value === undefined) {
         throw new Error(`Missing diagnostic query parameter "${name}"`);
       }
