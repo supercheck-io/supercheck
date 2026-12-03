@@ -117,6 +117,14 @@ export function getStoredBaseUrl(): string | null {
 }
 
 /**
+ * The base URL saved by `supercheck login`, ignoring environment overrides.
+ * It is the host the stored token was issued by, so use it when sending that token.
+ */
+export function getPersistedBaseUrl(): string | null {
+  return store.get('baseUrl') || null
+}
+
+/**
  * Store a base URL for self-hosted instances.
  */
 export function setBaseUrl(url: string): void {
