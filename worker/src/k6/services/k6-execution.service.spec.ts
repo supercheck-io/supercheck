@@ -1548,6 +1548,68 @@ describe('K6ExecutionService', () => {
       }
     });
 
+    it('logs summary.json parse text only on a [run-output] line', async () => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const fs = jest.requireMock('fs/promises');
+      fs.access.mockRejectedValue(new Error('missing HTML'));
+      // Earlier tests can leave queued readFile results behind.
+      fs.readFile.mockReset();
+      fs.readFile.mockResolvedValue('Welcome John Smith');
+      fs.rename = jest.fn().mockResolvedValue(undefined);
+      fs.copyFile = jest.fn().mockResolvedValue(undefined);
+      Object.assign(mockS3Service, {
+        prepareFileVariables: jest
+          .fn()
+          .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
+        getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
+        uploadDirectory: jest.fn().mockResolvedValue(undefined),
+        getBaseUrlForEntity: jest
+          .fn()
+          .mockReturnValue('https://example.com/run'),
+      });
+      Object.assign(mockDbService, {
+        storeReportMetadata: jest.fn().mockResolvedValue(undefined),
+      });
+      jest
+        .spyOn(service, 'allocateDashboardPort' as never)
+        .mockResolvedValue(0 as never);
+      jest.spyOn(service, 'executeK6Binary' as never).mockResolvedValue({
+        exitCode: 0,
+        billableMs: 1000,
+        billingVirtualUsers: 1,
+        stdout: '',
+        stderr: '',
+        error: null,
+        timedOut: false,
+        cancelled: false,
+      } as never);
+      try {
+        await service
+          .runK6Test({
+            runId: 'run-1',
+            testId: 'test-1',
+            organizationId: 'org-1',
+            projectId: 'project-1',
+            tests: [],
+            script: 'export default function() {}',
+            location: 'local',
+          })
+          .catch(() => undefined);
+        const lines = warnSpy.mock.calls.map(([m]) => String(m));
+        expect(lines).toContain(
+          '[run-1] Failed to read summary.json (SyntaxError)',
+        );
+        const quoting = lines.filter((l) => l.includes('Welcome'));
+        expect(quoting).toHaveLength(1);
+        expect(quoting[0].startsWith('[run-output] [run-1]')).toBe(true);
+      } finally {
+        fs.access.mockResolvedValue(undefined);
+        fs.readFile.mockReset();
+        fs.readFile.mockResolvedValue('{}');
+        warnSpy.mockRestore();
+      }
+    });
+
     it('keeps the restart classification when saving the results of an interrupted run fails', async () => {
       const fs = jest.requireMock('fs/promises');
       fs.access.mockRejectedValue(new Error('missing HTML'));

@@ -150,15 +150,14 @@ export function redactErrorMessage(error: Error): Error {
   safe.name = name;
   const stack = typeof error?.stack === 'string' ? error.stack : '';
   const message = typeof error?.message === 'string' ? error.message : '';
-  const at = message ? stack.indexOf(message) : stack.indexOf('\n');
-  // Frames are taken only after the message, so message lines that look like frames never pass.
-  const frames =
-    at < 0
-      ? []
-      : stack
-          .slice(at + (message ? message.length : 0))
-          .split('\n')
-          .filter((line) => /^\s+at \S/.test(line));
+  // Frames only after an exact header match; a stale or copied stack sends none.
+  const head = message ? `${name}: ${message}` : name;
+  const frames = stack.startsWith(`${head}\n`)
+    ? stack
+        .slice(head.length + 1)
+        .split('\n')
+        .filter((line) => /^\s+at \S/.test(line))
+    : [];
   safe.stack = [name, ...frames].join('\n');
   return safe;
 }

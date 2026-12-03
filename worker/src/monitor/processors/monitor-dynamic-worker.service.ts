@@ -214,8 +214,12 @@ export class MonitorDynamicWorkerService
     );
 
     worker.on('failed', (job: Job | undefined, error: Error) => {
+      // A crashed run rethrows its message, which can quote customer run output.
       this.logger.error(
-        `[${queueName}] monitor job ${job?.id || 'unknown'} failed: ${error.message}`,
+        `[${queueName}] monitor job ${job?.id || 'unknown'} failed (${error.name})`,
+      );
+      this.logger.error(
+        `[run-output] [${queueName}] monitor job ${job?.id || 'unknown'} failed: ${error.message}`,
         error.stack,
       );
       captureJobFailure(job, error);

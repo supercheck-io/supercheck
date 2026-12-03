@@ -192,9 +192,7 @@ describe('scrubEvent', () => {
     expect(event.user).toEqual({ id: 'u1' });
     expect(Object.keys(event.contexts)).toEqual(['runtime', 'os']);
     expect(event.tags).toEqual({ organizationId: 'o1', runId: 'r1' });
-    expect(event.exception.values[0].value).toBe(
-      'failed for [email] with password=[redacted]',
-    );
+    expect(event.exception.values[0].value).toBe('Error');
     expect(event.exception.values[0].stacktrace.frames[0]).toEqual({
       filename: 'f',
     });
@@ -218,6 +216,33 @@ describe('reportJobFailure', () => {
     expect(JSON.stringify([sent.message, sent.stack])).not.toMatch(
       /John Smith|customer\/secret/,
     );
+  });
+
+  it('sends only the exception type as its value', () => {
+    const event = scrubEvent<Sentry.ErrorEvent>({
+      type: undefined,
+      exception: {
+        values: [{ type: 'SyntaxError', value: 'Unexpected token "John"' }],
+      },
+    });
+    expect(event.exception?.values?.[0].value).toBe('SyntaxError');
+  });
+
+  it('sends no frames when .message changed after .stack was read', () => {
+    const err = new Error(
+      'Welcome John Smith\n    at /tests/john-smith-acct.spec.ts:12:3',
+    );
+    void err.stack;
+    err.message = 'Welcome';
+    const sent = redactErrorMessage(err);
+    expect(sent.stack).toBe('Error');
+  });
+
+  it('sends no frames for an empty message over a multi-line header', () => {
+    const err = new Error('');
+    err.stack =
+      'Error: Welcome John\n    at /tests/john-smith-acct.spec.ts:12:3';
+    expect(redactErrorMessage(err).stack).toBe('Error');
   });
 
   it('drops all frames when the stack does not contain the message', () => {
