@@ -115,8 +115,11 @@ export function useSetupSession(projectId: string, initial: SetupStateDto, lockT
             return false;
           }
           const server = failure.body.state;
-          // A status or opt-out this tab changed (Dismiss, Finish) is the user's own action: keep it and save it again.
-          const pendingFields = keys.filter((k): k is "status" | "statusPageOptOut" => k === "status" || k === "statusPageOptOut");
+          // Dismiss, Finish and the opt-out are the user's own actions: keep them and save them again.
+          // The wizard's automatic start (in_progress) is not: it must never reopen a setup dismissed elsewhere.
+          const pendingFields = keys.filter(
+            (k): k is "status" | "statusPageOptOut" => k === "statusPageOptOut" || (k === "status" && latest.current.status !== "in_progress"),
+          );
           const pending = Object.fromEntries(pendingFields.map((k) => [k, latest.current[k]]));
           // Ids this tab created must survive the reload, or a re-run would create them again.
           const local = latest.current.draft.created ?? {};

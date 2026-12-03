@@ -56,6 +56,20 @@ describe("useSetupSession 409 with a status change", () => {
   });
 });
 
+describe("useSetupSession 409 with the automatic start", () => {
+  it("does not reopen a setup that another tab dismissed", async () => {
+    const server = makeResponse({}, { status: "dismissed", updatedAt: "t-server" });
+    fetchMock.mockResolvedValueOnce(reply(409, { error: "conflict", state: server.state }));
+    const { result } = setup();
+    act(() => result.current.patch({ status: "in_progress" }));
+    let ok = false;
+    await act(async () => { ok = await result.current.flush(); });
+    expect(puts()).toHaveLength(1);
+    expect(ok).toBe(true);
+    expect(result.current.status).toBe("dismissed");
+  });
+});
+
 describe("useSetupSession 409 twice with a status change", () => {
   it("stops after the second conflict, keeps the Dismiss pending and reports the failure", async () => {
     const server = makeResponse({}, { status: "in_progress", updatedAt: "t-server" });
