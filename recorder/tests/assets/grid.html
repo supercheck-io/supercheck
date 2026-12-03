@@ -13,9 +13,7 @@ document.addEventListener('DOMContentLoaded', function() {
         var box = document.createElement('div');
         box.classList.add('box');
         box.style.setProperty('background-color', palette[i % palette.length]);
-        // Text instead of the upstream digits/*.png images: these tests only need
-        // clickable boxes, and a self-contained page avoids extra binary assets.
-        box.textContent = String(i);
+        // No text in the boxes: the recorder must pick a structural selector (div:nth-child), as upstream.
         document.body.appendChild(box);
     }
 });
