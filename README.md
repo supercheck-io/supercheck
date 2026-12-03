@@ -17,7 +17,7 @@ Supercheck brings Playwright test automation, k6 performance testing, uptime and
 ## What Supercheck includes
 
 - **Test automation:** browser, API, database, custom, agent (test your own AI agent), and k6 performance tests, with AI-assisted creation and failure analysis.
-- **Monitoring:** HTTP, website and SSL, ping, port, and scheduled synthetic browser checks.
+- **Monitoring:** HTTP, website and SSL, ping, port, MCP and heartbeat monitors, AI endpoint checks, and scheduled synthetic browser checks.
 - **Investigation:** run logs, screenshots, traces, linked artifacts, and read-only AI SRE investigation over Supercheck evidence and configured connectors.
 - **Communication:** alerts through email, Slack, Discord, Telegram, Microsoft Teams, and webhooks, plus public status pages and subscriber notifications.
 - **Governance:** organizations, projects, six RBAC roles, API keys, audit trails, requirements traceability, and coverage snapshots.
@@ -145,7 +145,7 @@ npm install -g @supercheck/cli
 supercheck init
 ```
 
-Create a token under **Organization → CLI Tokens**, then authenticate:
+Create a token under **Settings → Organization → CLI Tokens**, then authenticate:
 
 ```bash
 supercheck login --token sck_live_...

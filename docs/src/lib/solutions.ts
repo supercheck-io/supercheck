@@ -64,7 +64,7 @@ export const solutions: Solution[] = [
         title: "Start from the project you already have",
         body: "Pull exports an existing project into a config file and test scripts. From then on, diff and deploy keep Supercheck in step with your repository.",
         bullets: [
-          "Monitors, jobs, alert channels, variables, tags and status pages in one file",
+          "Monitors, tests, jobs, requirements, notification providers, variables, tags and status pages in one file",
           "Test scripts written under _supercheck_/",
           "Changed files are backed up before pull overwrites them",
         ],
@@ -236,7 +236,7 @@ claude mcp add --transport http supercheck \\
         body: "The Playground is a browser-based editor for Playwright and k6 scripts, with templates, AI Create and AI Fix.",
         bullets: [
           "Recorder extension for Chrome and Edge",
-          "Browser, API, database and custom tests",
+          "Browser, API, database, agent and custom tests",
           "Browser test reports with traces, screenshots and video",
         ],
         href: "/docs/app/automate/playground",
@@ -338,7 +338,7 @@ claude mcp add --transport http supercheck \\
         title: "Access that matches your org chart",
         body: "Give each team a project, invite members by email, and assign roles at the organization or project level.",
         bullets: [
-          "Org Owner, Org Admin, Project Admin, Project Editor and Project Viewer",
+          "Super Admin, Org Owner, Org Admin, Project Admin, Project Editor and Project Viewer",
           "Audit log of administrative actions",
           "Project-scoped CLI tokens for each pipeline",
         ],
