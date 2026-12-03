@@ -40,3 +40,24 @@ it("rejects a second active saved query with the same name on a connector", asyn
   expect(result).toMatchObject({ success: false, error: expect.stringContaining("already has a saved query") });
   expect(mockInsert).not.toHaveBeenCalled();
 });
+
+it("runs both pattern validators on one time budget and returns its error", async () => {
+  mockSelectResults.push([{ id: input.connectorId, type: "prometheus", status: "valid" }]);
+  // 20 ms per clock read: each check alone fits in 500 ms (9 and 19 pattern tests), but not both together,
+  // so the save fails only if the template check shares the schema check's deadline.
+  let now = 0;
+  const clock = jest.spyOn(performance, "now").mockImplementation(() => (now += 20));
+  try {
+    const result = await createSreDiagnosticQuery({
+      ...input,
+      template: "up > $service",
+      parameterSchema: { service: { type: "string", pattern: "^[a-z]+$" } },
+      // An empty list leaves the parameter unconstrained, so the template check runs its token canaries.
+      allowlist: { service: [] },
+    });
+    expect(result).toEqual({ success: false, error: "Diagnostic query patterns took too long to check" });
+  } finally {
+    clock.mockRestore();
+  }
+  expect(mockInsert).not.toHaveBeenCalled();
+});

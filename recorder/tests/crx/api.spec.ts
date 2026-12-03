@@ -151,6 +151,9 @@ test('should attach popup pages', async ({ runCrxTest }) => {
       page.waitForEvent('popup'),
       page.evaluate(url => { window.open(url); }, server.EMPTY_PAGE),
     ]);
+    // The popup page exists as about:blank first; its URL is only set once the
+    // navigation starts.
+    await popup.waitForURL(server.EMPTY_PAGE);
     expect(popup.url()).toBe(server.EMPTY_PAGE);
   });
 });
@@ -172,7 +175,9 @@ test.fixme('should remove page if tab is externally detached', async ({ runCrxTe
 test('should not block on pages with service workers', async ({ runCrxTest }) => {
   await runCrxTest(async ({ expect, page, server }) => {
     await page.goto(`${server.PREFIX}/serviceworkers/empty/sw.html`);
-    await expect(page.evaluate(() => window['registrationPromise'])).resolves.toBeTruthy();
+    // Await the registration inside the page: a ServiceWorkerRegistration is not
+    // serializable, so returning the promise's value is not observable from here.
+    expect(await page.evaluate(async () => !!(await window['registrationPromise']))).toBe(true);
   });
 });
 
@@ -191,7 +196,8 @@ test('should report oopif frames', async ({ runCrxTest, browserMajorVersion }) =
 
   await runCrxTest(async ({ page, server, expect }) => {
     await page.goto(server.PREFIX + '/dynamic-oopif.html');
-    expect(page.frames().length).toBe(2);
+    // The page adds the frame in DOMContentLoaded, so allow it to attach.
+    await expect.poll(() => page.frames().length).toBe(2);
     expect(await page.frames()[1].evaluate(() => '' + location.href)).toBe(server.CROSS_PROCESS_PREFIX + '/grid.html');
   });
 });
