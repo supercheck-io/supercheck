@@ -34,6 +34,7 @@ import {
 import { EGRESS_GUARD_MAX_WAIT_MS, EGRESS_GUARD_SCRIPT } from './egress-guard';
 import { TIMEOUTS } from '../constants/timeouts.constants';
 import { EXECUTION_QUOTA_ERROR } from '../capacity-deferral';
+import { networkErrorCodes } from '../utils/network-error';
 
 /** Recorded for a run whose execution Job the shutdown drain deleted. */
 export const WORKER_INTERRUPTED_ERROR = 'Interrupted by worker restart';
@@ -61,7 +62,9 @@ export function isClusterUnavailable(error: unknown): boolean {
     message?: unknown;
   };
   if (typeof code === 'number') return code === 401 || code >= 500;
-  if (typeof code === 'string' && CLUSTER_NETWORK_ERROR.test(code)) return true;
+  // Codes on the error and its cause chain: undici throws `TypeError: fetch failed` with the code on `cause`.
+  if (networkErrorCodes(error).some((c) => CLUSTER_NETWORK_ERROR.test(c)))
+    return true;
   return typeof message === 'string' && CLUSTER_NETWORK_ERROR.test(message);
 }
 

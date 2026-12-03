@@ -410,6 +410,14 @@ describe('ContainerExecutorService', () => {
           ),
         ],
         ['server error', new ApiException(503, 'HTTP-Code: 503', '', {})],
+        [
+          'unreachable behind a fetch-failed cause',
+          new TypeError('fetch failed', {
+            cause: Object.assign(new Error('connect ETIMEDOUT'), {
+              code: 'ETIMEDOUT',
+            }),
+          }),
+        ],
       ])(
         'reports a Kubernetes API that is %s before the Job exists as an unstarted cluster fault',
         async (_label, failure) => {
