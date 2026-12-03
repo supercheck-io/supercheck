@@ -183,7 +183,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
         const targets = serviceIds || monitorIds ? { serviceIds: serviceIds ?? [], monitorIds: monitorIds ?? [] } : undefined;
         return windowOut(await updateMaintenanceWindow(windowActor(), id, { ...input, ...(targets ? { targets } : {}) }, "mcp"));
       });
-    tool("delete_maintenance_window", "Delete a maintenance window that is not active. Needs the mcp:incidents:write scope, like the other maintenance tools, and permission to delete monitors. Refused while it is posted on a status page: cancel it first." + UNTRUSTED,
+    tool("delete_maintenance_window", "Delete a maintenance window that is not active. Needs the mcp:incidents:write scope, like the other maintenance tools, and permission to delete monitors. A scheduled window still posted on a status page must be cancelled first; deleting a completed or cancelled window resolves its open post." + UNTRUSTED,
       { resource: "monitor", action: "delete", scope: MCP_INCIDENTS_WRITE_SCOPE, destructive: true },
       { id: idArg },
       async ({ id }) => {
