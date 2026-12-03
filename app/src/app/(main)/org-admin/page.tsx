@@ -110,6 +110,7 @@ import {
   useOrgDataInvalidation,
 } from "@/hooks/use-organization";
 import { NAV } from "@/lib/nav-areas";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface OrgMember {
   id: string;
@@ -881,7 +882,7 @@ function OrgAdminDashboardContent() {
                           setShowRenameOrgDialog(true);
                         }}
                       >
-                        <Pencil className="mr-2 h-4 w-4" />
+                        <Pencil className={`mr-2 h-4 w-4 ${ACTION_ICON.edit}`} />
                         Rename organization
                       </DropdownMenuItem>
                     )}
@@ -889,7 +890,7 @@ function OrgAdminDashboardContent() {
                       <>
                         {userCanRenameOrg && <DropdownMenuSeparator />}
                         <DropdownMenuItem
-                          className="text-destructive focus:text-destructive"
+                          variant="destructive"
                           onSelect={() => {
                             setDeleteOrgKey((k) => k + 1);
                             setShowDeleteOrgDialog(true);

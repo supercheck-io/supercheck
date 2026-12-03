@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CreateJob } from "./create-job";
 import { AlertSettings } from "@/components/alerts/alert-settings";
@@ -18,6 +18,8 @@ import { Loader2, SaveIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Test } from "./schema";
 import { useAppConfig } from "@/hooks/use-app-config";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
+import { PROJECT_HEADER } from "@/lib/project-header";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateJobCaches } from "@/hooks/use-jobs";
 
@@ -43,6 +45,9 @@ interface JobAlertConfig {
 }
 
 export function JobCreationWizard() {
+  const openedProjectId = useOpenedProjectId();
+  // Drafts are per project, so a draft from another project never seeds this one.
+  const draftKey = useCallback((name: string) => `${name}:${openedProjectId}`, [openedProjectId]);
   const router = useRouter();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
@@ -55,7 +60,7 @@ export function JobCreationWizard() {
   // Restore form data from sessionStorage if available (survives page refresh)
   const getInitialFormData = () => {
     if (typeof window !== 'undefined') {
-      const saved = sessionStorage.getItem('playwright-job-draft');
+      const saved = sessionStorage.getItem(draftKey('playwright-job-draft'));
       if (saved) {
         try {
           return JSON.parse(saved);
@@ -69,7 +74,7 @@ export function JobCreationWizard() {
 
   const getInitialAlertConfig = () => {
     if (typeof window !== 'undefined') {
-      const saved = sessionStorage.getItem('playwright-job-alert-draft');
+      const saved = sessionStorage.getItem(draftKey('playwright-job-alert-draft'));
       if (saved) {
         try {
           return JSON.parse(saved);
@@ -106,23 +111,23 @@ export function JobCreationWizard() {
   // Persist form data to sessionStorage whenever it changes
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      sessionStorage.setItem('playwright-job-draft', JSON.stringify(formData));
+      sessionStorage.setItem(draftKey('playwright-job-draft'), JSON.stringify(formData));
     }
-  }, [formData]);
+  }, [formData, draftKey]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      sessionStorage.setItem('playwright-job-alert-draft', JSON.stringify(alertConfig));
+      sessionStorage.setItem(draftKey('playwright-job-alert-draft'), JSON.stringify(alertConfig));
     }
-  }, [alertConfig]);
+  }, [alertConfig, draftKey]);
 
   // Clear sessionStorage on successful submission or navigation away
-  const clearDraft = () => {
+  const clearDraft = useCallback(() => {
     if (typeof window !== 'undefined') {
-      sessionStorage.removeItem('playwright-job-draft');
-      sessionStorage.removeItem('playwright-job-alert-draft');
+      sessionStorage.removeItem(draftKey('playwright-job-draft'));
+      sessionStorage.removeItem(draftKey('playwright-job-alert-draft'));
     }
-  };
+  }, [draftKey]);
 
   // Clear draft when navigating away from the job creation flow
   // This uses beforeunload for full page navigations and a cleanup effect
@@ -153,7 +158,7 @@ export function JobCreationWizard() {
         }
       }, 0);
     };
-  }, []);
+  }, [clearDraft]);
 
   // Sync URL with current step
   useEffect(() => {
@@ -246,6 +251,7 @@ export function JobCreationWizard() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}),
         },
         body: JSON.stringify(finalData),
       });

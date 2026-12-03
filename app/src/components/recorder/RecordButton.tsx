@@ -13,6 +13,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { SupercheckLogo } from "@/components/logo/supercheck-logo";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface RecordButtonProps {
   projectId: string;
@@ -229,7 +230,7 @@ export function RecordButton({
                   {copiedOrigin ? (
                     <Check className="h-3.5 w-3.5" />
                   ) : (
-                    <Copy className="h-3.5 w-3.5" />
+                    <Copy className={`h-3.5 w-3.5 ${ACTION_ICON.copy}`} />
                   )}
                   <span className="ml-1.5">{copiedOrigin ? "Copied" : "Copy"}</span>
                 </Button>

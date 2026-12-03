@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface ApiKeyDialogProps {
   jobId: string;
@@ -247,7 +248,7 @@ export function ApiKeyDialog({ jobId, onApiKeyCreated }: ApiKeyDialogProps) {
                         {copied ? (
                           <Check className="h-3.5 w-3.5 text-success" />
                         ) : (
-                          <Copy className="h-3.5 w-3.5" />
+                          <Copy className={cn("h-3.5 w-3.5", ACTION_ICON.copy)} />
                         )}
                       </Button>
                     </div>

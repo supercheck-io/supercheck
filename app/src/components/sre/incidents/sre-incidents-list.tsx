@@ -32,6 +32,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { UserCell } from "@/components/ui/user-cell";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 type SreIncidentsListProps = {
   incidents: SreIncidentListItem[];
@@ -347,7 +348,7 @@ export function SreIncidentsList({
         action={
           onRetry && (
             <Button type="button" variant="outline" onClick={onRetry} disabled={retrying}>
-              <RefreshCw className={retrying ? "animate-spin" : undefined} aria-hidden="true" />
+              <RefreshCw className={`${ACTION_ICON.refresh}${retrying ? " animate-spin" : ""}`} aria-hidden="true" />
               Try again
             </Button>
           )

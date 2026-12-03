@@ -68,6 +68,47 @@ describe("DiagnosticQueriesAdminView", () => {
     expect(screen.queryByText("Latency by route")).not.toBeInTheDocument();
   });
 
+  it("scrolls the saved queries table inside its container", async () => {
+    render(
+      <DiagnosticQueriesAdminView
+        loadError={null}
+        setupOptions={{
+          connectors: [
+            {
+              id: "c1",
+              name: "Prometheus",
+              type: "prometheus",
+              status: "valid",
+            },
+          ],
+        }}
+        initialQueries={[
+          {
+            id: "q1",
+            connectorId: "c1",
+            connectorName: "Prometheus",
+            connectorType: "prometheus",
+            name: "Latency by route",
+            queryType: "promql",
+            template: "up",
+            parameterSchema: {},
+            allowlist: { metrics: ["up"] },
+            maxRows: 100,
+            maxBytes: 1048576,
+            maxSeconds: 10,
+            status: "active",
+            createdAt: new Date("2026-06-24T10:00:00Z"),
+            updatedAt: new Date("2026-06-24T10:00:00Z"),
+          },
+        ]}
+      />,
+    );
+
+    const scroller = (await screen.findByRole("table")).closest(".min-w-0");
+
+    expect(scroller).toHaveClass("overflow-x-auto", "max-w-full");
+  });
+
   it("keeps a disabled query disabled after its section closes and reopens", async () => {
     const query = {
       id: "q1",

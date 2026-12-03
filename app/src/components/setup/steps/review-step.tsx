@@ -119,7 +119,7 @@ export function ReviewStep({ response, features, permissions, draft, skipped, re
       const res = await getStatusPages();
       return { success: res.success, statusPages: res.success ? res.statusPages.map((p) => ({ id: p.id, name: p.name })) : [] };
     },
-    createStatusPage: (data) => createStatusPage(data) as ReturnType<RunnerDeps["createStatusPage"]>,
+    createStatusPage: (data) => createStatusPage(data, response.projectId) as ReturnType<RunnerDeps["createStatusPage"]>,
     publishStatusPage: (id) => publishStatusPage(id),
     createComponent: (data) =>
       createComponent({ ...data, status: "operational", showcase: true, onlyShowIfDegraded: false, position: 0, aggregationMethod: "worst_case", failureThreshold: 1 }),

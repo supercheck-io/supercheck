@@ -17,6 +17,7 @@ import { AlertTriangle, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { signOut } from "@/utils/auth-client";
 import { clearProjectsCache } from "@/hooks/use-project-context";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface DeleteOrganizationButtonProps {
   organizationId: string;
@@ -118,7 +119,7 @@ export function DeleteOrganizationButton({ organizationId, organizationName, ope
         <Button
           variant="ghost"
           size="icon"
-          className="h-7 w-7 shrink-0 text-destructive hover:text-destructive"
+          className="h-7 w-7 shrink-0"
           onClick={() => {
           setTypedName("");
           setNeedsReauth(false);
@@ -131,7 +132,7 @@ export function DeleteOrganizationButton({ organizationId, organizationName, ope
           title="Delete organization"
           aria-label="Delete organization"
         >
-          <Trash2 className="h-3.5 w-3.5" />
+          <Trash2 className={`h-3.5 w-3.5 ${ACTION_ICON.delete}`} />
         </Button>
       )}
       <Dialog open={open} onOpenChange={close}>

@@ -13,7 +13,11 @@ jest.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
 }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p-1", currentProject: { userRole: "project_editor" } }) }));
-jest.mock("@/hooks/use-all-monitors", () => ({ useAllMonitors: () => ({ data: [{ id: "m-1", name: "API" }], isLoading: false, error: null }) }));
+type MonitorsMock = { data?: Array<{ id: string; name: string }>; isLoading: boolean; error: null };
+const mockUseAllMonitors = jest.fn((): MonitorsMock => ({ data: [{ id: "m-1", name: "API" }], isLoading: false, error: null }));
+jest.mock("@/hooks/use-all-monitors", () => ({
+  useAllMonitors: () => mockUseAllMonitors(),
+}));
 jest.mock("@/hooks/use-status-pages", () => ({
   useStatusPages: () => ({ statusPages: [{ id: "sp-1", name: "Public" }], loading: false }),
   useStatusPageDetail: () => ({ components: [{ id: "c-1", name: "API" }], isLoading: false }),
@@ -49,6 +53,16 @@ describe("MaintenanceWindowDialog", () => {
       timezone: "Europe/Berlin", localStartTime: "02:00", durationMinutes: 90, startsOn: "2099-11-20", statusPages: [], notifySubscribers: false,
     });
     expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ["monitors"] });
+  });
+
+  it("warns which existing windows a saved window overlaps", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, window: { id: "w-1" }, overlapsWith: [{ id: "w-2", title: "Deploy" }, { id: "w-3", title: "Rotate keys" }] }) });
+    const onOpenChange = jest.fn();
+    render(<MaintenanceWindowDialog open onOpenChange={onOpenChange} defaults={{ monitorId: "m-1" }} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "DB upgrade" } });
+    fireEvent.click(screen.getByRole("button", { name: "Schedule maintenance" }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(mockToast.warning).toHaveBeenCalledWith("Overlaps existing maintenance: Deploy, Rotate keys");
   });
 
   it("notes a DST change inside the previewed window", () => {
@@ -248,5 +262,21 @@ describe("MaintenanceWindowDialog", () => {
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "x".repeat(300) } });
     fireEvent.click(screen.getByRole("button", { name: "Schedule maintenance" }));
     await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith("Too big: expected string to have <=200 characters"));
+  });
+
+  it("shows a placeholder, never Unknown, while the monitor name is still loading", () => {
+    mockUseAllMonitors.mockReturnValueOnce({ data: undefined, isLoading: true, error: null });
+    render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} defaults={{ monitorId: "m-1" }} />);
+    const loading = screen.getByTestId("mw-mute-loading");
+    expect(loading).toHaveAttribute("role", "status");
+    expect(loading).toHaveTextContent("Loading monitor names");
+    expect(screen.getByTestId("mw-mute-preview")).not.toHaveTextContent("Unknown");
+  });
+
+  it("says Unknown only after loading finished without the target", () => {
+    mockUseAllMonitors.mockReturnValueOnce({ data: [], isLoading: false, error: null });
+    render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} defaults={{ monitorId: "m-1" }} />);
+    expect(screen.queryByTestId("mw-mute-loading")).toBeNull();
+    expect(screen.getByTestId("mw-mute-preview")).toHaveTextContent("Unknown.");
   });
 });

@@ -2,6 +2,8 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import { MonitorForm } from "./monitor-form";
 
+jest.mock("@/hooks/use-tags", () => ({ useMonitorTags: () => ({}), useSaveMonitorTags: () => ({ mutateAsync: jest.fn() }) }));
+jest.mock("./monitor-tags-field", () => ({ MonitorTagsField: () => null }));
 jest.mock("./location-config-section", () => ({ LocationConfigSection: () => null }));
 jest.mock("@/components/shared/test-selector", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/components/alerts/alert-settings", () => ({ AlertSettings: () => null }));
@@ -15,7 +17,7 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => mockParams,
 }));
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn() }) }));
-jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: { id: "p1", userRole: "project_editor" } }) }));
+jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1", useProjectContext: () => ({ currentProject: { id: "p1", userRole: "project_editor" } }) }));
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ maxMonitorNotificationChannels: 5 }) }));
 jest.mock("@/hooks/use-locations", () => ({ useAvailableLocations: () => ({ locations: [], isLoading: false }) }));
 jest.mock("@/hooks/use-tests", () => ({ useTest: () => ({ data: undefined }) }));

@@ -85,6 +85,7 @@ import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import {
   getSreServiceDetailQueryKey,
 } from "@/lib/sre/query-keys";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 type ServiceDetailViewProps = {
   initialDetail: SreServiceDetail;
@@ -143,7 +144,7 @@ function ShowAllToggle({ expanded, total, onToggle }: { expanded: boolean; total
 }
 
 // Row actions: same-size icon buttons, each named for its row and labelled on hover.
-function RowAction({ label, onClick, disabled, destructive, children }: { label: string; onClick: () => void; disabled?: boolean; destructive?: boolean; children: ReactNode }) {
+function RowAction({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
     <Tooltip>
       {/* The span keeps the tooltip working while the button is disabled. */}
@@ -152,7 +153,7 @@ function RowAction({ label, onClick, disabled, destructive, children }: { label:
           <Button
             variant="ghost"
             size="icon"
-            className={cn("size-8", destructive && "text-destructive hover:bg-destructive/10 hover:text-destructive")}
+            className="size-8"
             aria-label={label}
             disabled={disabled}
             onClick={onClick}
@@ -528,11 +529,10 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                                 label={`Edit dependency with ${outbound ? dependency.targetServiceName : dependency.sourceServiceName}`}
                                 onClick={() => openEditDependency(dependency)}
                               >
-                                <Pencil className="h-4 w-4" />
+                                <Pencil className={cn("h-4 w-4", ACTION_ICON.edit)} />
                               </RowAction>
                               <RowAction
                                 label={`Remove dependency with ${outbound ? dependency.targetServiceName : dependency.sourceServiceName}`}
-                                destructive
                                 disabled={isPending}
                                 onClick={() =>
                                   runMutation(() =>
@@ -542,7 +542,7 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                                   )
                                 }
                               >
-                                <Trash2 className="h-4 w-4" />
+                                <Trash2 className={cn("h-4 w-4", ACTION_ICON.delete)} />
                               </RowAction>
                             </>
                           )}
@@ -722,11 +722,10 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                               setResourceOpen(true);
                             }}
                           >
-                            <Pencil className="h-4 w-4" />
+                            <Pencil className={cn("h-4 w-4", ACTION_ICON.edit)} />
                           </RowAction>
                           <RowAction
                             label={`Unlink ${resourceLabels[resource.resourceType].toLowerCase()} ${resource.resourceName}`}
-                            destructive
                             disabled={isPending}
                             onClick={() =>
                               runMutation(() =>
@@ -737,7 +736,7 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                               )
                             }
                           >
-                            <Trash2 className="h-4 w-4" />
+                            <Trash2 className={cn("h-4 w-4", ACTION_ICON.delete)} />
                           </RowAction>
                         </div>
                       )}

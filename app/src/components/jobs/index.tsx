@@ -5,11 +5,13 @@ import { columns } from "./columns";
 import { DataTable } from "./data-table";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+  FormSheet,
+  FormSheetBody,
+  FormSheetContent,
+  FormSheetDescription,
+  FormSheetHeader,
+  FormSheetTitle,
+} from "@/components/ui/form-sheet";
 import { jobStatuses } from "./data";
 import { Job, Test } from "./schema";
 import { CalendarIcon, ClockIcon, TimerIcon, Edit, Trash2, Plus } from "lucide-react";
@@ -42,6 +44,7 @@ import { toast } from "sonner";
 import { useJobContext } from "./job-context";
 import { formatDistanceToNow } from "date-fns";
 import { UUIDField } from "@/components/ui/uuid-field";
+import { ACTION_ICON } from "@/lib/action-icons";
 import { Bell, BellOff, CheckCircle, Copy, ExternalLink } from "lucide-react";
 import { UrlTriggerTooltip } from "./url-trigger-tooltip";
 import { JobTestDataTable } from "./job-test-data-table";
@@ -97,14 +100,6 @@ export default function Jobs() {
       setSelectedTest(test);
     }
   }, [isMounted]);
-
-  // Handle job selection with URL update
-  const handleJobSelect = (job: Job) => {
-    // Update URL first, let useEffect handle the state
-    const params = new URLSearchParams(searchParams);
-    params.set('job', job.id);
-    router.push(`/jobs?${params.toString()}`, { scroll: false });
-  };
 
   // Handle job sheet close
   const handleJobSheetClose = () => {
@@ -341,9 +336,8 @@ export default function Jobs() {
           data={jobs}
           columns={columns}
           isLoading={isLoading}
-          onRowClick={(row) => {
-            handleJobSelect(row.original);
-          }}
+          // Like the Runs table: the row opens the job's page; the row menu's Summary opens the sheet here.
+          onRowClick={(row) => router.push(`/jobs/${row.original.id}`)}
           meta={{
             // The row action has already deleted the job; deleting again would 404 and toast a failure.
             onDeleteJob: (jobId: string) => {
@@ -353,19 +347,20 @@ export default function Jobs() {
         />
       )}
 
-      <Sheet open={isSheetOpen} onOpenChange={(open) => {
+      <FormSheet open={isSheetOpen} onOpenChange={(open) => {
         if (!open) {
           handleJobSheetClose();
         }
       }}>
-        <SheetContent className="xl:max-w-[950px] lg:max-w-[800px] md:max-w-[700px] sm:max-w-[600px] overflow-y-auto p-8">
+        <FormSheetContent size="xl">
           {selectedJob && (
             <>
-              <SheetHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
-                  <SheetTitle className="text-2xl font-semibold">
-                    Job Details
-                  </SheetTitle>
+              <FormSheetHeader>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-48 flex-1 space-y-1.5">
+                    <FormSheetTitle>Job summary</FormSheetTitle>
+                    <FormSheetDescription>Settings, schedule, linked tests and the CI/CD trigger. Open the job for its runs.</FormSheetDescription>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {/* Alert Status Icon */}
                     <div className="relative group">
@@ -400,7 +395,7 @@ export default function Jobs() {
 
                     <Button variant="outline" size="sm" asChild data-testid="open-job-page">
                       <Link href={`/jobs/${selectedJob.id}`}>
-                        <ExternalLink className="h-4 w-4 mr-2" />
+                        <ExternalLink className={`h-4 w-4 mr-2 ${ACTION_ICON.open}`} />
                         Open job
                       </Link>
                     </Button>
@@ -414,7 +409,7 @@ export default function Jobs() {
                       disabled={!hasEditPermission}
                       className={`${!hasEditPermission ? "opacity-50 cursor-not-allowed" : ""}`}
                     >
-                      <Edit className="h-4 w-4 mr-2 " />
+                      <Edit className={`h-4 w-4 mr-2 ${ACTION_ICON.edit}`} />
                       Edit
                     </Button>
 
@@ -452,9 +447,9 @@ export default function Jobs() {
                     </AlertDialog>
                   </div>
                 </div>
-              </SheetHeader>
+              </FormSheetHeader>
 
-              <div className="space-y-2">
+              <FormSheetBody className="space-y-2">
                 {/* Job ID and Name */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-card p-4 rounded-lg border border-border/40">
                   <div className="space-y-1">
@@ -491,7 +486,7 @@ export default function Jobs() {
                     </TabsTrigger>
                   </TabsList>
 
-                  <TabsContent value="details" className="py-4 space-y-6">
+                  <TabsContent value="details" className="py-4 space-y-4">
                     {/* Status and Schedule in a grid */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {/* Status */}
@@ -568,7 +563,7 @@ export default function Jobs() {
                     </div>
 
                     {/* Timestamps */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="space-y-0.5 bg-card p-4 rounded-lg border border-border/40">
                         <h3 className="text-xs font-medium text-muted-foreground">Created</h3>
                         <div>
@@ -624,7 +619,7 @@ export default function Jobs() {
                                 toast.success("Curl command copied to clipboard");
                               }}
                             >
-                              <Copy className="h-3 w-3" />
+                              <Copy className={`h-3 w-3 ${ACTION_ICON.copy}`} />
                             </Button>
                           </div>
                         </div>
@@ -799,11 +794,11 @@ export default function Jobs() {
                     </DialogFooter>
                   </DialogContent>
                 </Dialog>
-              </div>
+              </FormSheetBody>
             </>
           )}
-        </SheetContent>
-      </Sheet>
+        </FormSheetContent>
+      </FormSheet>
     </div >
   );
 }

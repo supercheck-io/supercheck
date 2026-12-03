@@ -24,6 +24,7 @@ import { Requirement, coverageStatusConfig } from "./schema";
 import { priorities } from "./data";
 import { createdByColumn } from "@/components/ui/created-by-column";
 import { DateCell } from "@/components/ui/table-cells";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 // Meta type for row actions (passed from parent)
 export interface RequirementsTableMeta {
@@ -368,7 +369,7 @@ export const columns: ColumnDef<Requirement>[] = [
                     title={provider ? `Open in ${provider}` : "Open external link"}
                 >
                     <Badge variant="outline" className="flex items-center gap-1.5 hover:bg-muted cursor-pointer font-normal text-xs py-0.5 h-6">
-                        <ExternalLink className="h-3 w-3" />
+                        <ExternalLink className={`h-3 w-3 ${ACTION_ICON.open}`} />
                         <span>{provider || "External Link"}</span>
                     </Badge>
                 </a>
@@ -413,12 +414,12 @@ export const columns: ColumnDef<Requirement>[] = [
                             }}
                             disabled={!canEdit}
                         >
-                            <Pencil className="mr-2 h-4 w-4" />
+                            <Pencil className={`mr-2 h-4 w-4 ${ACTION_ICON.edit}`} />
                             Edit
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
-                            className="text-failure"
+                            variant="destructive"
                             onClick={(e) => {
                                 e.stopPropagation();
                                 meta?.onDeleteRequirement?.(requirement.id);

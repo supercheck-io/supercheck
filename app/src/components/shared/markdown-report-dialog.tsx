@@ -18,6 +18,7 @@ import {
 import { ReportMarkdown } from "@/components/shared/report-markdown";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getMonacoTheme, registerMonacoThemes } from "@/lib/monaco-config";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 type MarkdownReportDialogProps = {
   open: boolean;
@@ -28,6 +29,8 @@ type MarkdownReportDialogProps = {
   description: string;
   downloadFilename: string;
   loadingMessage: string;
+  /** Why generation failed, from the stream's error event; replaces the empty-report text. */
+  error?: string;
 };
 
 /** A consistent, read-only Markdown report experience for AI-generated reports. */
@@ -40,6 +43,7 @@ export function MarkdownReportDialog({
   description,
   downloadFilename,
   loadingMessage,
+  error,
 }: MarkdownReportDialogProps) {
   const [view, setView] = useState<"report" | "source">("report");
   const [shown, setShown] = useState(content);
@@ -132,7 +136,7 @@ export function MarkdownReportDialog({
         <DialogHeader className="flex flex-col items-start justify-between gap-3 border-b pb-4 text-left sm:flex-row sm:items-center">
           <div className="flex min-w-0 items-center gap-3 pr-6">
             <div className="rounded-md bg-gradient-to-r from-purple-500/20 to-pink-500/20 p-1.5">
-              <Sparkles className="h-4 w-4 text-purple-500" />
+              <Sparkles className="h-4 w-4 text-ai" />
             </div>
             <div className="min-w-0">
               <DialogTitle className="flex items-center gap-2 leading-snug">
@@ -163,7 +167,7 @@ export function MarkdownReportDialog({
               disabled={!content || isStreaming}
               className="flex items-center gap-1"
             >
-              <Copy className="h-3.5 w-3.5" />
+              <Copy className={`h-3.5 w-3.5 ${ACTION_ICON.copy}`} />
               Copy
             </Button>
             <Button
@@ -173,11 +177,17 @@ export function MarkdownReportDialog({
               disabled={!content || isStreaming}
               className="flex items-center gap-1"
             >
-              <Download className="h-3.5 w-3.5" />
+              <Download className={`h-3.5 w-3.5 ${ACTION_ICON.download}`} />
               Download
             </Button>
           </div>
         </DialogHeader>
+
+        {content && error ? (
+          <p role="alert" data-testid="report-error" className="mb-2 text-sm text-muted-foreground">
+            The analysis stopped early, so this report is incomplete: {error}
+          </p>
+        ) : null}
 
         <div className="min-h-0 flex-1 overflow-hidden rounded-md border">
           {content && view === "report" ? (
@@ -222,8 +232,10 @@ export function MarkdownReportDialog({
                   <Loader2 className="h-5 w-5 animate-spin" />
                   <span>{loadingMessage}</span>
                 </div>
+              ) : error ? (
+                <span data-testid="report-error">The analysis failed: {error}</span>
               ) : (
-                <span>No report available</span>
+                <span>The analysis returned no content. Try again.</span>
               )}
             </div>
           )}

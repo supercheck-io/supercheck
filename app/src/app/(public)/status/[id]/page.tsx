@@ -3,6 +3,7 @@ import { getPublicStatusPage } from "@/actions/get-public-status-page";
 import { getPublicStatusPageBySubdomain } from "@/actions/get-public-status-page-by-subdomain";
 import { getPublicComponents } from "@/actions/get-public-components";
 import { getPublicIncidents } from "@/actions/get-public-incidents";
+import { toPublicStatusPageProps } from "@/lib/status-pages/public-status-page-props";
 import { isStatusPageBrandingHidden } from "@/lib/feature-flags";
 import { notFound } from "next/navigation";
 import { Metadata } from "next";
@@ -116,11 +117,18 @@ export default async function PublicStatusPagePage({
     throw new Error("Status page data is temporarily unavailable");
   }
 
+  // Only the fields the client renders go to the browser; the rest of the row stays on the server.
+  const publicProps = toPublicStatusPageProps({
+    statusPage,
+    components: componentsResult.components,
+    incidents: incidentsResult.incidents,
+  });
+
   return (
     <PublicStatusPage
-      statusPage={statusPage}
-      components={componentsResult.components}
-      incidents={incidentsResult.incidents}
+      statusPage={publicProps.statusPage}
+      components={publicProps.components}
+      incidents={publicProps.incidents}
       readAt={new Date().toISOString()}
         idOrSubdomain={resolvedParams.id}
       hideBranding={isStatusPageBrandingHidden()}

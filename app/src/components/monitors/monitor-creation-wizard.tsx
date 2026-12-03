@@ -1,7 +1,7 @@
 "use client";
 
 import { monitorTypes } from "@/components/monitors/data";
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { MonitorForm } from "./monitor-form";
 import { draftForHandoff, draftForUiType } from "./monitor-prefill";
 import { channelsOptional } from "@/lib/incident-settings";
@@ -30,17 +30,20 @@ import { presetFailureThreshold } from "./ai-endpoint-fields";
 import { rememberCreatedPingUrl } from "./heartbeat-ping-url-panel";
 import { hasWarningOn } from "@/lib/alerts/warning-kinds";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
+import { PROJECT_HEADER } from "@/lib/project-header";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
+import { useSaveMonitorTags } from "@/hooks/use-tags";
 
 type WizardStep = "monitor" | "location" | "alerts";
 
-// Storage keys as constants to avoid typos
-const STORAGE_KEYS = {
-  MONITOR_DATA: "monitor-draft-data",
-  API_DATA: "monitor-draft-api",
-  LOCATION: "monitor-draft-location",
-  ALERT: "monitor-draft-alert",
-} as const;
+// Drafts are per project, so a draft from another project never seeds this one.
+const storageKeys = (projectId: string | undefined) => ({
+  MONITOR_DATA: `monitor-draft-data:${projectId}`,
+  API_DATA: `monitor-draft-api:${projectId}`,
+  LOCATION: `monitor-draft-location:${projectId}`,
+  ALERT: `monitor-draft-alert:${projectId}`,
+});
 
 /**
  * The wizard starts from a draft in sessionStorage and from saved locations, neither of which the server has,
@@ -59,8 +62,11 @@ export function MonitorCreationWizard() {
 }
 
 function MonitorCreationWizardContent() {
+  const openedProjectId = useOpenedProjectId();
+  const STORAGE_KEYS = useMemo(() => storageKeys(openedProjectId), [openedProjectId]);
   const router = useRouter();
   const queryClient = useQueryClient();
+  const saveMonitorTags = useSaveMonitorTags();
   const searchParams = useSearchParams();
   const stepFromUrl = searchParams?.get("wizardStep") as WizardStep | null;
   // A heartbeat runs nowhere: no location step, and its alert defaults differ (spec 4.5).
@@ -100,7 +106,7 @@ function MonitorCreationWizardContent() {
       }
     }
     return undefined;
-  }, [searchParams]);
+  }, [searchParams, STORAGE_KEYS]);
 
   const getInitialApiData = useCallback(() => {
     if (typeof window !== "undefined") {
@@ -114,7 +120,7 @@ function MonitorCreationWizardContent() {
       }
     }
     return undefined;
-  }, []);
+  }, [STORAGE_KEYS]);
 
   const getInitialLocationConfig = useCallback(() => {
     if (typeof window !== "undefined") {
@@ -128,7 +134,7 @@ function MonitorCreationWizardContent() {
       }
     }
     return DEFAULT_LOCATION_CONFIG;
-  }, []);
+  }, [STORAGE_KEYS]);
 
   const getInitialAlertConfig = useCallback((): AlertConfig => {
     if (typeof window !== "undefined") {
@@ -204,7 +210,7 @@ function MonitorCreationWizardContent() {
     }, 300);
 
     return () => clearTimeout(timeoutId);
-  }, [monitorData]);
+  }, [monitorData, STORAGE_KEYS]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !isMountedRef.current) return;
@@ -216,7 +222,7 @@ function MonitorCreationWizardContent() {
     }, 300);
 
     return () => clearTimeout(timeoutId);
-  }, [apiData]);
+  }, [apiData, STORAGE_KEYS]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !isMountedRef.current) return;
@@ -229,7 +235,7 @@ function MonitorCreationWizardContent() {
     }, 300);
 
     return () => clearTimeout(timeoutId);
-  }, [locationConfig]);
+  }, [locationConfig, STORAGE_KEYS]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !isMountedRef.current) return;
@@ -275,7 +281,7 @@ function MonitorCreationWizardContent() {
       sessionStorage.removeItem(STORAGE_KEYS.LOCATION);
       sessionStorage.removeItem(alertDraftKey);
     }
-  }, [alertDraftKey]);
+  }, [alertDraftKey, STORAGE_KEYS]);
 
   // Get monitor type from URL for dynamic title
   const urlType = searchParams?.get("type") || "http_request";
@@ -452,6 +458,7 @@ function MonitorCreationWizardContent() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}),
         },
         body: JSON.stringify(finalData),
       });
@@ -461,6 +468,14 @@ function MonitorCreationWizardContent() {
         toast.success("Monitor created successfully");
         // The full ping URL is returned once, on create; the detail page shows it without a reveal.
         rememberCreatedPingUrl(result.id, result.heartbeat?.pingUrl);
+
+        try {
+          await saveMonitorTags.mutateAsync({ monitorId: result.id, from: [], to: (monitorData?.tags ?? []).map((tag) => tag.id) });
+        } catch (error) {
+          toast.error("Monitor created, but its tags could not be saved", {
+            description: error instanceof Error ? error.message : undefined,
+          });
+        }
 
         // Clear draft data
         clearDraft();

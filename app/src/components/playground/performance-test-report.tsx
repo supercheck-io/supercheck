@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { formatBillingBlockedMessage, isBillingBlockedStatus } from "@/lib/billing-errors";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 const HEARTBEAT_STALE_THRESHOLD_MS = 45_000;
 const HEARTBEAT_CHECK_INTERVAL_MS = 15_000;
@@ -607,7 +608,7 @@ export function PerformanceTestReport({
             }}
             title="Download JSON Summary"
           >
-            <Download className="h-4 w-4" />
+            <Download className={`h-4 w-4 ${ACTION_ICON.download}`} />
           </Button>
         )}
 

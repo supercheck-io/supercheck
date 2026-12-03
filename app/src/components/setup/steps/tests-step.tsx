@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
 import { postJson, responseError, scanMatchesUrl, suggestablePages, type StepProps } from "./step-types";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface Suggestion {
   title: string;
@@ -166,7 +167,7 @@ export function TestsStep({ response, features, permissions, draft, patchDraft, 
           {failure ? <Alert variant={failure.kind === "info" ? "info" : "error"}>{failure.message}</Alert> : null}
           {maxTicked ? <p className="text-xs text-muted-foreground">You have ticked {MAX_OPTIONS} requirements. Untick some to ask for more suggestions.</p> : null}
           <Button type="button" variant="outline" disabled={readOnly || loading || !hasScan || maxTicked} onClick={() => void suggest()}>
-            <Sparkles aria-hidden="true" />
+            <Sparkles aria-hidden="true" className={ACTION_ICON.ai} />
             {loading ? "Suggesting..." : options.length > 0 ? "Suggest more" : "Suggest requirements"}
           </Button>
         </div>

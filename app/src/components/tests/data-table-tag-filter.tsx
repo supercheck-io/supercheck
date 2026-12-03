@@ -109,7 +109,7 @@ export function DataTableTagFilter<TData, TValue>({
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[200px] p-0" align="start">
+      <PopoverContent className="w-[240px] p-0" align="start">
         <Command>
           <CommandInput placeholder={title} />
           <CommandList>
@@ -145,10 +145,10 @@ export function DataTableTagFilter<TData, TValue>({
                       <Check />
                     </div>
                     <div
-                      className="w-3 h-3 rounded-full mr-2"
+                      className="w-3 h-3 shrink-0 rounded-full mr-2"
                       style={{ backgroundColor: tag.color || "#64748b" }}
                     />
-                    <span>{tag.name}</span>
+                    <span className="truncate" title={tag.name}>{tag.name}</span>
                     {facets?.get(tag.name) && (
                       <span className="ml-auto flex h-4 w-4 items-center justify-center font-mono text-xs">
                         {facets.get(tag.name)}

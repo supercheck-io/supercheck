@@ -58,6 +58,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import type { RequirementDocumentType } from "@/db/schema/types";
 import { cn } from "@/lib/utils";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface Document {
     id: string;
@@ -232,7 +233,7 @@ function DocumentDetailsDialog({
 
                         {/* Download Button */}
                         <Button onClick={onDownload} variant="outline" className="w-full gap-2">
-                            <Download className="h-4 w-4" />
+                            <Download className={cn("h-4 w-4", ACTION_ICON.download)} />
                             Download Document
                         </Button>
 
@@ -363,16 +364,16 @@ function DocumentCard({
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
                                 <DropdownMenuItem onClick={onView}>
-                                    <Eye className="h-4 w-4 mr-2" />
+                                    <Eye className={cn("h-4 w-4 mr-2", ACTION_ICON.open)} />
                                     View Details
                                 </DropdownMenuItem>
                                 <DropdownMenuItem onClick={onDownload}>
-                                    <Download className="h-4 w-4 mr-2" />
+                                    <Download className={cn("h-4 w-4 mr-2", ACTION_ICON.download)} />
                                     Download
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem
-                                    className="text-failure"
+                                    variant="destructive"
                                     onClick={() => setDeleteDialogOpen(true)}
                                 >
                                     <Trash2 className="h-4 w-4 mr-2" />

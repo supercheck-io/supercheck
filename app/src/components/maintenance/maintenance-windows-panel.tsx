@@ -136,6 +136,18 @@ const columns: ColumnDef<MaintenanceWindowItem>[] = [
   },
 ];
 
+// Deleting a window that is over closes a post it left open (SC-461): say so, and whether subscribers hear about it.
+function deleteNotice(window: MaintenanceWindowItem) {
+  if (window.statusPageIncidentIds.length === 0) return "The window and its history are removed.";
+  // The server refuses to delete a window that is not over while its post is open.
+  if (window.state === "scheduled") return "The window and its history are removed. If its status page post is still open, cancel the window first.";
+  // The post itself is public history: it stays on the status page, resolved.
+  return window.state === "cancelled"
+    ? "The window and its history are removed. Its status page post stays on the page, and is resolved if still open."
+    // The list does not carry the post's notice choice: the server sends the notice only when the post notifies.
+    : "The window and its history are removed. Its status page post stays on the page, and is resolved if still open. If the post notifies subscribers, they are told the maintenance is complete.";
+}
+
 /** The Maintenance tab: every window in one table, with the actions the role allows. `tabs` is the page's tab switcher. */
 export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
   const router = useRouter();
@@ -181,8 +193,11 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
     }
   };
 
-  const isEmpty = Boolean(windows.data && windows.data.length === 0);
-  const sortedWindows = useMemo(() => byState(windows.data ?? []), [windows.data]);
+  // The persisted query cache is not in the server HTML: render data only after hydration, like MonitorMaintenanceBar.
+  const hydrated = useHydrated();
+  const data = hydrated ? windows.data : undefined;
+  const isEmpty = Boolean(data && data.length === 0);
+  const sortedWindows = useMemo(() => byState(data ?? []), [data]);
   const tableMeta: TableMeta = { canWrite, canDelete, busy, run, confirm: (window, action) => setConfirm({ window, action }), edit: setEditing };
 
   const scheduleButton = canWrite ? (
@@ -206,7 +221,7 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
           </>
         }
       />
-      {windows.isLoading && (
+      {(!hydrated || windows.isLoading) && (
         <div className="space-y-2" aria-busy="true" aria-label="Loading maintenance windows">
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-16 w-full" />
@@ -222,7 +237,7 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
           action={scheduleButton ?? undefined}
         />
       )}
-      {windows.data && windows.data.length > 0 && isMobile && (
+      {data && data.length > 0 && isMobile && (
         // The shared table is 900px wide; at phone width each window is a stacked row instead.
         <ul className="divide-y rounded-md border" aria-label="Maintenance windows">
           {sortedWindows.slice(0, mobileLimit).map((window) => (
@@ -248,7 +263,7 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
           )}
         </ul>
       )}
-      {windows.data && windows.data.length > 0 && !isMobile && (
+      {data && data.length > 0 && !isMobile && (
         <DataTable
           columns={columns}
           data={sortedWindows}
@@ -285,7 +300,7 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
             <AlertDialogTitle>{confirm?.action === "delete" ? "Delete" : "Cancel"} “{confirm?.window.title}”?</AlertDialogTitle>
             <AlertDialogDescription>
               {confirm?.action === "delete"
-                ? "The window and its history are removed."
+                ? deleteNotice(confirm.window)
                 : "Alerts are no longer muted for it. A status page post is resolved as cancelled."}
             </AlertDialogDescription>
           </AlertDialogHeader>

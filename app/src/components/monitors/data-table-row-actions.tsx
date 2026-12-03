@@ -35,6 +35,7 @@ import { canEditMonitors, canDeleteMonitors } from "@/lib/rbac/client-permission
 
 import { useQueryClient } from "@tanstack/react-query";
 import { canToggleMonitors, getResumeStatus, invalidateDeletedMonitorCaches, invalidateMonitorCaches } from "./monitor-actions";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface DataTableRowActionsProps<TData> {
   row: Row<TData>;
@@ -177,7 +178,7 @@ export function DataTableRowActions<TData>({
                   disabled={!hasEditPermission}
                   className={!hasEditPermission ? "opacity-50 cursor-not-allowed" : ""}
                 >
-                  <PencilIcon className="mr-2 h-4 w-4" />
+                  <PencilIcon className={`mr-2 h-4 w-4 ${ACTION_ICON.edit}`} />
                   <span>Edit</span>
                 </DropdownMenuItem>
               </div>
@@ -199,12 +200,12 @@ export function DataTableRowActions<TData>({
                 >
                   {monitor.status === 'paused' ? (
                     <>
-                      <PlayIcon className="mr-2 h-4 w-4 text-green-500" />
+                      <PlayIcon className={`mr-2 h-4 w-4 ${ACTION_ICON.resume}`} />
                       <span>Resume</span>
                     </>
                   ) : (
                     <>
-                      <PauseIcon className="mr-2 h-4 w-4 text-amber-500" />
+                      <PauseIcon className={`mr-2 h-4 w-4 ${ACTION_ICON.pause}`} />
                       <span>Pause</span>
                     </>
                   )}
@@ -228,8 +229,9 @@ export function DataTableRowActions<TData>({
                     e.stopPropagation();
                     setShowDeleteDialog(true);
                   } : undefined}
+                  variant="destructive"
                   disabled={!hasDeletePermission}
-                  className={`${!hasDeletePermission ? "opacity-50 cursor-not-allowed" : "text-red-600"}`}
+                  className={!hasDeletePermission ? "opacity-50 cursor-not-allowed" : ""}
                 >
                   <TrashIcon className="mr-2 h-4 w-4" />
                   <span>Delete</span>

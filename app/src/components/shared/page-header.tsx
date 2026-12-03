@@ -16,14 +16,16 @@ interface PageHeaderProps {
   icon?: LucideIcon;
   tone?: IconTone;
   className?: string;
+  /** Show the full title on hover, for pages that truncate it. */
+  titleHover?: boolean;
 }
 
 /**
  * Standard page header: title and one-line description on the left, primary
  * actions on the right. Search and filters belong in a toolbar row below it.
  */
-export function PageHeader({ title, description, titleAdornment, actions, icon, tone = "slate", className }: PageHeaderProps) {
-  const heading = <h1 className="text-2xl font-semibold">{title}</h1>;
+export function PageHeader({ title, description, titleAdornment, actions, icon, tone = "slate", className, titleHover }: PageHeaderProps) {
+  const heading = <h1 className="text-2xl font-semibold" title={titleHover ? title : undefined}>{title}</h1>;
   const text = (
     <div className="min-w-0">
       {titleAdornment ? (

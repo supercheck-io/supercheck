@@ -7,6 +7,7 @@ import { DataTableViewOptions } from "@/components/monitors/data-table-view-opti
 import { monitorStatuses, monitorTypes } from "@/components/monitors/data";
 
 import { DataTableFacetedFilter } from "./data-table-faceted-filter";
+import { DataTableTagFilter } from "@/components/tests/data-table-tag-filter";
 
 interface DataTableToolbarProps<TData> {
   table: Table<TData>;
@@ -53,6 +54,9 @@ export function DataTableToolbar<TData>({
             title="Type"
             options={monitorTypes}
           />
+        )}
+        {table.getColumn("tags") && (
+          <DataTableTagFilter column={table.getColumn("tags")} title="Tags" />
         )}
         {/* {isFiltered && (
           <Button

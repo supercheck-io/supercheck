@@ -4,34 +4,40 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bar, BarChart, Cell, Tooltip, XAxis, YAxis } from "recharts";
-import { CalendarClock, Edit, ListChecks, Timer } from "lucide-react";
+import { Bell, BellOff, CalendarClock, ListChecks, Timer } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/shared/page-header";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { Runs } from "@/components/runs";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartContainer } from "@/components/ui/chart";
 import { TableBadge } from "@/components/ui/table-badge";
+import { CopyButton } from "@/components/ui/copy-button";
+import {
+  Tooltip as HintTooltip,
+  TooltipContent as HintTooltipContent,
+  TooltipTrigger as HintTooltipTrigger,
+} from "@/components/ui/tooltip";
 import { PlaywrightLogo } from "@/components/logo/playwright-logo";
 import { K6Logo } from "@/components/logo/k6-logo";
 import { types as testTypes } from "@/components/tests/data";
 import { useJob, type Job as ApiJob } from "@/hooks/use-jobs";
 import { useRuns } from "@/hooks/use-runs";
-import { useProjectContext } from "@/hooks/use-project-context";
-import { canEditJobs } from "@/lib/rbac/client-permissions";
-import { normalizeRole } from "@/lib/rbac/role-normalizer";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { describeCron } from "@/lib/describe-cron";
 import { formatDistanceToNow } from "date-fns";
 import { formatTimestamp } from "@/lib/date-utils";
 import { NAV } from "@/lib/nav-areas";
 import type { JobChartRun, JobRunSummary } from "@/lib/job-run-summary";
 import { RunButton } from "./columns";
+import { DeleteJobButton, EditJobButton } from "./data-table-row-actions";
 import { toLocalJob } from "./to-local-job";
 
-export const RUN_HISTORY_PAGE_SIZE = 20;
 export type { JobChartRun, JobRunSummary };
+// Below lg the page scrolls, so Run history pages by a fixed size instead of fitting the window.
+export const RUN_HISTORY_PAGE_SIZE = 20;
 
 const STATUS_LABEL: Record<string, string> = {
   passed: "Passed",
@@ -65,7 +71,7 @@ function RunsChart({ runs }: { runs: JobChartRun[] }) {
   const router = useRouter();
   return (
     <Card className="min-w-0 shadow-none">
-      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 space-y-0 pb-2">
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 space-y-0 p-4 pb-2">
         <div className="space-y-1">
           <CardTitle className="text-base font-semibold">Recent results</CardTitle>
           <CardDescription>
@@ -85,13 +91,13 @@ function RunsChart({ runs }: { runs: JobChartRun[] }) {
           </div>
         ) : null}
       </CardHeader>
-      <CardContent>
+      <CardContent className="px-4 pb-3">
         {runs.length === 0 ? (
-          <div className="flex h-36 items-center justify-center text-sm text-muted-foreground">
+          <div className="flex h-16 items-center lg:h-12 justify-center text-sm text-muted-foreground">
             No finished runs in the last 30 days.
           </div>
         ) : (
-          <ChartContainer config={chartConfig} className="h-36 w-full" data-testid="job-results-chart">
+          <ChartContainer config={chartConfig} className="h-16 w-full lg:h-12" data-testid="job-results-chart">
             <BarChart data={runs.map((run) => ({ ...run, value: 1 }))} barCategoryGap={1}>
               <XAxis dataKey="id" hide />
               <YAxis hide domain={[0, 1]} />
@@ -134,13 +140,14 @@ function RunsChart({ runs }: { runs: JobChartRun[] }) {
 function TestsCard({ tests }: { tests: Array<{ id: string; name: string; type: string }> }) {
   return (
     <Card className="min-w-0 shadow-none">
-      <CardHeader className="space-y-1 pb-2">
+      <CardHeader className="space-y-1 p-4 pb-2">
         <CardTitle className="text-base font-semibold">Tests in this job</CardTitle>
         <CardDescription>Run in this order.</CardDescription>
       </CardHeader>
-      <CardContent>
+      {/* Desktop keeps the card as tall as the chart beside it; a long list scrolls inside. */}
+      <CardContent className="px-4 pb-3 lg:max-h-20 lg:overflow-y-auto">
         {tests.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">No tests in this job.</p>
+          <p className="py-4 text-center text-sm text-muted-foreground">No tests in this job.</p>
         ) : (
           <ol className="-mx-2 divide-y">
             {tests.map((test) => {
@@ -171,12 +178,10 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
   const router = useRouter();
   // Dates render after mount: on the server they would format in the server's time zone, not the viewer's.
   const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
-  const { currentProject } = useProjectContext();
   // The server copy renders first; the cached query keeps the header current after edits.
   const { data: liveJob } = useJob(initialJob.id);
   const apiJob = liveJob ?? initialJob;
   const job = useMemo(() => toLocalJob(apiJob), [apiJob]);
-  const canEdit = currentProject?.userRole ? canEditJobs(normalizeRole(currentProject.userRole)) : false;
 
   // The summary is computed on the server: refresh it when this job's run set changes. The latest run's status
   // catches a run starting or finishing; the total catches a run deleted anywhere in the history.
@@ -189,6 +194,7 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
     seenKey.current = latestKey;
   }, [latestKey, router]);
 
+  const fitsWindow = useMediaQuery("(min-width: 1024px)");
   const isK6 = job.jobType === "k6";
   const TypeLogo = isK6 ? K6Logo : PlaywrightLogo;
   const tests = job.tests ?? [];
@@ -196,12 +202,16 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
   const lastRun = summary.lastRun;
 
   return (
-    <div className="space-y-6">
+    // Desktop fits the window: the summary stays compact and Run history pages to the rows that fit below it.
+    <div data-fit-fill className="flex min-h-0 flex-1 flex-col gap-4 lg:gap-3">
       <PageHeader
         title={job.name}
         icon={NAV.jobs.icon}
         tone={NAV.jobs.tone}
-        className="[&_h1]:break-words"
+        // One line on desktop (full name on hover) with the actions kept on the right, so a long name or meta row never
+        // pushes the fitted page into a scrollbar.
+        className="[&_h1]:break-words lg:flex-nowrap lg:[&>div:last-child]:shrink-0 lg:[&_div:has(>h1)]:flex-nowrap lg:[&_h1]:min-w-0 lg:[&_h1]:truncate"
+        titleHover
         titleAdornment={
           <TableBadge tone="neutral" className="gap-1.5" data-testid="job-type-badge">
             <TypeLogo width={14} height={14} />
@@ -209,49 +219,69 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
           </TableBadge>
         }
         description={
-          <span className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="flex items-center gap-1.5" data-testid="job-schedule">
-              <Timer className="h-3.5 w-3.5" aria-hidden="true" />
-              {job.cronSchedule ? describeCron(job.cronSchedule) : "No schedule"}
-            </span>
-            {mounted && job.cronSchedule && job.nextRunAt ? (
-              <span className="flex items-center gap-1.5">
-                <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>
-                  Next run{" "}
-                  <time dateTime={job.nextRunAt}>
-                    {formatTimestamp(job.nextRunAt)}
-                  </time>
-                </span>
-              </span>
+          <>
+            {job.description?.trim() ? (
+              <HintTooltip>
+                <HintTooltipTrigger asChild>
+                  <span tabIndex={0} className="mt-1 line-clamp-2 break-words lg:line-clamp-1" data-testid="job-description">
+                    {job.description}
+                  </span>
+                </HintTooltipTrigger>
+                <HintTooltipContent className="max-w-md whitespace-pre-wrap break-words">{job.description}</HintTooltipContent>
+              </HintTooltip>
             ) : null}
-            <span className="flex items-center gap-1.5">
-              <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
-              {tests.length === 1 ? "1 test" : `${tests.length} tests`}
+            <span className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span className="flex items-center gap-1.5" data-testid="job-schedule">
+                <Timer className="h-3.5 w-3.5" aria-hidden="true" />
+                {job.cronSchedule ? describeCron(job.cronSchedule) : "No schedule"}
+              </span>
+              {mounted && job.cronSchedule && job.nextRunAt ? (
+                <span className="flex items-center gap-1.5">
+                  <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    Next run{" "}
+                    <time dateTime={job.nextRunAt}>
+                      {formatTimestamp(job.nextRunAt)}
+                    </time>
+                  </span>
+                </span>
+              ) : null}
+              <span className="flex items-center gap-1.5">
+                <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+                {tests.length === 1 ? "1 test" : `${tests.length} tests`}
+              </span>
+              <span className="flex items-center gap-1.5" data-testid="job-alerts">
+                {job.alertConfig?.enabled ? (
+                  <Bell className="h-3.5 w-3.5 text-success" aria-hidden="true" />
+                ) : (
+                  <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {job.alertConfig?.enabled ? "Alerts on" : "Alerts off"}
+              </span>
+              <span className="flex items-center gap-1.5">
+                <code className="font-mono text-xs">{job.id.slice(0, 8)}</code>
+                <CopyButton
+                  value={job.id}
+                  aria-label="Copy job ID"
+                  title="Copy job ID"
+                  className="opacity-100"
+                  onCopy={() => toast.success("Job ID copied")}
+                />
+              </span>
             </span>
-          </span>
+          </>
         }
         actions={
           <>
             <RunButton job={job} />
-            {canEdit ? (
-              <Button variant="outline" size="sm" className="h-7" asChild>
-                <Link href={`/jobs/edit/${job.id}`}>
-                  <Edit className="h-4 w-4" />
-                  Edit
-                </Link>
-              </Button>
-            ) : (
-              <Button variant="outline" size="sm" className="h-7" disabled title="Insufficient permissions to edit jobs">
-                <Edit className="h-4 w-4" />
-                Edit
-              </Button>
-            )}
+            <EditJobButton jobId={job.id} />
+            <DeleteJobButton job={job} onDeleted={() => router.push("/jobs")} />
           </>
         }
       />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      {/* Tighter cards on desktop so Run history keeps room in the window. */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-3 lg:[&>div>div]:space-y-1 lg:[&>div>div]:p-3">
         <MetricCard
           testId="metric-pass-rate"
           title="Pass rate"
@@ -298,18 +328,22 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
         />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-3 lg:gap-3">
         <div className="min-w-0 lg:col-span-2">
           <RunsChart runs={summary.chart} />
         </div>
         <TestsCard tests={tests.map((t) => ({ id: t.id, name: t.name, type: t.type }))} />
       </div>
 
-      <section className="space-y-3" aria-labelledby="run-history-heading">
+      {/* A flex column, so the Runs list's h-full ends at the section's bottom instead of overhanging it by the
+          heading's height, which the fit counted as content and so showed one row fewer. */}
+      <section className="flex flex-col gap-2" aria-labelledby="run-history-heading">
         <h2 id="run-history-heading" className="text-base font-semibold">Run history</h2>
         <Runs
+          // The fitted or fixed size is read on mount, so remount when the layout switches.
+          key={fitsWindow ? "fit" : "fixed"}
           jobId={job.id}
-          pageSize={RUN_HISTORY_PAGE_SIZE}
+          pageSize={fitsWindow ? undefined : RUN_HISTORY_PAGE_SIZE}
           emptyState={
             <DashboardEmptyState
               className="min-h-[240px]"

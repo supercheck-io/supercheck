@@ -62,12 +62,15 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { canCreateMonitors } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
-import { useProjectContext } from "@/hooks/use-project-context";
+import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
+import { PROJECT_HEADER } from "@/lib/project-header";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useAvailableLocations } from "@/hooks/use-locations";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateMonitorCaches, mergeEditConfig, withCurrentInterval } from "./monitor-actions";
 import { useTest } from "@/hooks/use-tests";
+import { useMonitorTags, useSaveMonitorTags } from "@/hooks/use-tags";
+import { MonitorTagsField } from "./monitor-tags-field";
 import { CredentialField } from "./credential-field";
 import { monitorPrefill } from "./monitor-prefill";
 import { addAiEndpointIssues, AiEndpointFields, AI_ENDPOINT_DEFAULT_URL, buildAiEndpointConfig } from "./ai-endpoint-fields";
@@ -142,6 +145,10 @@ export const formSchema = z
       }
     ),
     interval: z.string().default("1800"),
+    // Project tags, saved through the monitor tags API after the monitor itself.
+    tags: z
+      .array(z.object({ id: z.string(), name: z.string(), color: z.string().nullable() }))
+      .optional(),
     // Synthetic test specific
     syntheticConfig_testId: z.string().optional(),
     // Heartbeat: expected interval and grace period as number + unit (stored in minutes)
@@ -576,6 +583,7 @@ export function MonitorForm({
 
   // Get user permissions
   const { currentProject } = useProjectContext();
+  const openedProjectId = useOpenedProjectId();
   const normalizedRole = normalizeRole(currentProject?.userRole);
   const canCreate = canCreateMonitors(normalizedRole);
   const [isAuthSectionOpen, setIsAuthSectionOpen] = useState(false);
@@ -827,6 +835,20 @@ export function MonitorForm({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editMode, initialData]);
+
+  // Edit: the tag picker opens only once the monitor's tags have loaded, and the save sends the
+  // difference from that set, so it never drops a tag it has not seen. Declared after the reset above.
+  const monitorTags = useMonitorTags(editMode ? id ?? null : null);
+  const saveMonitorTags = useSaveMonitorTags();
+  const [loadedTags, setLoadedTags] = useState<NonNullable<FormValues["tags"]> | null>(null);
+  useEffect(() => {
+    // Wait for this visit's fetch: the detail page may have cached an older set.
+    if (monitorTags.data && monitorTags.isFetchedAfterMount && monitorTags.isSuccess && !loadedTags) setLoadedTags(monitorTags.data);
+  }, [monitorTags.data, monitorTags.isFetchedAfterMount, monitorTags.isSuccess, loadedTags]);
+  useEffect(() => {
+    // A reset, not resetField: the reset above unregisters fields, so resetField in the same pass does nothing.
+    if (editMode && initialData && loadedTags) form.reset({ ...initialData, tags: loadedTags }, { keepDirtyValues: true });
+  }, [editMode, initialData, loadedTags, form]);
 
   // Determine which test ID to fetch for synthetic monitors
   // Priority: initialData (edit mode) > syntheticTestId (form field) > fromTestId (URL param)
@@ -1166,6 +1188,7 @@ export function MonitorForm({
         method,
         headers: {
           "Content-Type": "application/json",
+          ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}),
         },
         body: JSON.stringify(saveData),
       });
@@ -1182,6 +1205,18 @@ export function MonitorForm({
           ? `Monitor "${apiData.name}" has been updated.`
           : `Monitor "${apiData.name}" has been created.`,
       });
+
+      try {
+        await saveMonitorTags.mutateAsync({
+          monitorId: editMode ? id! : result.id,
+          from: (loadedTags ?? []).map((tag) => tag.id),
+          to: (form.getValues("tags") ?? []).map((tag) => tag.id),
+        });
+      } catch (error) {
+        toast.error("Monitor saved, but its tags could not be saved", {
+          description: error instanceof Error ? error.message : undefined,
+        });
+      }
 
       // Invalidate Monitors cache without blocking navigation
       invalidateMonitorCaches(queryClient, editMode ? id : result.id);
@@ -2409,6 +2444,25 @@ export function MonitorForm({
                   </div>
                 </div>
               )}
+
+              <FormField
+                control={form.control}
+                name="tags"
+                render={({ field }) => (
+                  <FormItem className="space-y-2">
+                    <FormLabel>Tags</FormLabel>
+                    <MonitorTagsField
+                      value={field.value ?? []}
+                      onChange={field.onChange}
+                      disabled={isSubmitting || (editMode && !loadedTags)}
+                    />
+                    {editMode && monitorTags.isError && !loadedTags && (
+                      <p className="text-sm text-muted-foreground">Tags could not be loaded. Reload the page to change them.</p>
+                    )}
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
               <div className="flex justify-end gap-4">
                 <Button
