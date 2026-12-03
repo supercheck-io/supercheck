@@ -56,6 +56,7 @@ export const pinoConfig = {
   level: getLogLevel(),
 
   // Sentry's pino integration only reads `err`, so move an Error logged as `error` across.
+  // Only with a message: without one pino copies the raw (unscrubbed) err.message into msg.
   hooks: {
     logMethod(args: Parameters<pino.LogFn>, method: pino.LogFn) {
       const [first, ...rest] = args;
@@ -63,6 +64,8 @@ export const pinoConfig = {
         typeof first === 'object' &&
         first !== null &&
         !Array.isArray(first) &&
+        !(first instanceof Error) &&
+        typeof rest[0] === 'string' &&
         'error' in first &&
         first.error instanceof Error &&
         !('err' in first)

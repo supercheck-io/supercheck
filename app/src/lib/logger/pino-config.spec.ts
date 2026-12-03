@@ -52,6 +52,31 @@ describe("pinoConfig error -> err hook", () => {
     expect(lines[1].err).toBeUndefined();
   });
 
+  it("works through a child logger and keeps interpolation", () => {
+    const { logger, lines } = capturedLogger();
+    logger.child({ module: "sweep" }).error({ error: new Error("boom") }, "failed %s", "twice");
+
+    expect(lines[0].module).toBe("sweep");
+    expect(lines[0].msg).toBe("failed twice");
+    expect((lines[0].err as Record<string, unknown>).message).toBe("boom");
+  });
+
+  it("leaves an Error passed as the first argument alone", () => {
+    const { logger, lines } = capturedLogger();
+    const outer = Object.assign(new Error("outer"), { error: new Error("inner") });
+    logger.error(outer, "msg");
+
+    expect((lines[0].err as Record<string, unknown>).message).toBe("outer");
+  });
+
+  it("does not move error when no message is given", () => {
+    const { logger, lines } = capturedLogger();
+    logger.error({ error: new Error("raw detail") });
+
+    expect(lines[0].err).toBeUndefined();
+    expect(lines[0].msg).toBeUndefined();
+  });
+
   it("still logs a message-only call", () => {
     const { logger, lines } = capturedLogger();
     logger.info("just a message");
