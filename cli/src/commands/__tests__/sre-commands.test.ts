@@ -703,11 +703,13 @@ describe('AI SRE CLI Commands', () => {
     })
   })
 
-  it('test get --include-script redacts the script and says so unless --show-secrets is set', async () => {
+  it('test get --include-script prints the decoded script without the table row that repeats the flag', async () => {
     mockGet.mockResolvedValue({ data: { id: 't1', script: Buffer.from('const k = "x"').toString('base64') } })
     await testCommand.parseAsync(['node', 'test', 'get', 't1', '--include-script'])
+    expect(mockOutputDetail).toHaveBeenCalledWith({ id: 't1' })
     expect(mockOutput).toHaveBeenCalledWith('const k = "x"\n', { redact: true })
-    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('--show-secrets'))
+    // Nothing in this script is redacted, so there is nothing to warn about.
+    expect(mockWarn).not.toHaveBeenCalled()
     mockOutput.mockClear(); mockWarn.mockClear()
     setRevealSecrets(true)
     try {
@@ -715,6 +717,14 @@ describe('AI SRE CLI Commands', () => {
     } finally { setRevealSecrets(false) }
     expect(mockOutput).toHaveBeenCalledWith('const k = "x"\n', { redact: false })
     expect(mockWarn).not.toHaveBeenCalled()
+    mockGet.mockReset()
+  })
+
+  it('test get --include-script warns only when redaction actually changes the script', async () => {
+    const token = `sck_live_${'a'.repeat(32)}`
+    mockGet.mockResolvedValue({ data: { id: 't1', script: Buffer.from(`const k = "${token}"`).toString('base64') } })
+    await testCommand.parseAsync(['node', 'test', 'get', 't1', '--include-script'])
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('--show-secrets'))
     mockGet.mockReset()
   })
 
