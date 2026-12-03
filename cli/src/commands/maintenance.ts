@@ -60,6 +60,14 @@ const columns = [
   { key: 'id', header: 'ID' },
 ]
 
+type WindowResponse = { window: Record<string, unknown>; warning?: string; overlapsWith?: Array<{ id: string; title: string }> }
+
+/** Overlapping windows are allowed (alerts stay muted longer), so name them beside the saved window. */
+function printWindow(data: WindowResponse) {
+  if (data.overlapsWith?.length) logger.warn(`Overlaps existing maintenance: ${data.overlapsWith.map((window) => window.title).join(', ')}`)
+  outputDetail(data.overlapsWith?.length ? { ...data.window, overlapsWith: data.overlapsWith } : data.window)
+}
+
 export const maintenanceCommand = new Command('maintenance').description('Schedule maintenance windows: monitors keep running, alerts, incidents and paging are muted, and uptime leaves the window out')
 
 maintenanceCommand.command('list')
@@ -131,10 +139,10 @@ maintenanceCommand.command('create')
       ...(options.statusPage ? { statusPages: [{ statusPageId: options.statusPage, componentIds: options.component }] } : {}),
       notifySubscribers: options.notify === true,
     }
-    const { data } = await withSpinner('Scheduling maintenance', () => withRouteCheck(() => api().post<{ window: Record<string, unknown>; warning?: string }>('/api/maintenance-windows', body, { retries: 0 })))
+    const { data } = await withSpinner('Scheduling maintenance', () => withRouteCheck(() => api().post<WindowResponse>('/api/maintenance-windows', body, { retries: 0 })))
     logger.success('Maintenance window scheduled')
     if (data.warning === 'status_page_failed') logger.warn('The window was created, but posting it to the status page failed.')
-    outputDetail(data.window)
+    printWindow(data)
   })
 
 maintenanceCommand.command('update <id>')
@@ -173,15 +181,15 @@ maintenanceCommand.command('update <id>')
       ...(options.day ? { monthDay: parseMonthDay(options.day) } : {}),
     }
     if (Object.keys(body).length === 0) throw new CLIError('Pass at least one field to change, for example --title or --duration.', ExitCode.ConfigError)
-    const { data } = await withSpinner('Updating maintenance window', () => withRouteCheck(() => api().patch<{ window: Record<string, unknown> }>(path(id), body)))
+    const { data } = await withSpinner('Updating maintenance window', () => withRouteCheck(() => api().patch<WindowResponse>(path(id), body)))
     logger.success('Maintenance window updated')
-    outputDetail(data.window)
+    printWindow(data)
   })
 
 async function lifecycle(id: string, action: 'end' | 'extend' | 'cancel', body: unknown, done: string) {
-  const { data } = await withSpinner(`Updating maintenance window`, () => withRouteCheck(() => api().post<{ window: Record<string, unknown> }>(`${path(requireId(id))}/${action}`, body, { retries: 0 })))
+  const { data } = await withSpinner(`Updating maintenance window`, () => withRouteCheck(() => api().post<WindowResponse>(`${path(requireId(id))}/${action}`, body, { retries: 0 })))
   logger.success(done)
-  outputDetail(data.window)
+  printWindow(data)
 }
 
 maintenanceCommand.command('end <id>').description('End an active window now; alerts resume at once').action((id: string) => lifecycle(id, 'end', {}, 'Maintenance window ended'))

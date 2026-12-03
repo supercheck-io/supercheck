@@ -58,6 +58,12 @@ describe("CreatePageContent", () => {
     expect(push).toHaveBeenCalledWith("/incidents?new=1");
   });
 
+  it("opens the Add service form from the Service shortcut", () => {
+    render(<CreatePageContent capabilities={allCapabilities} />);
+    fireEvent.click(screen.getByText("Service"));
+    expect(push).toHaveBeenCalledWith("/services?create=true");
+  });
+
   it("hides privileged setup shortcuts when capabilities are missing", () => {
     render(
       <CreatePageContent

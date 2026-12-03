@@ -70,7 +70,7 @@ curl -X POST https://app.supercheck.io/api/cli-tokens \
   -d '{"name": "CI/CD Pipeline"}'
 ```
 
-Enable, disable or revoke tokens from the dashboard. `supercheck logout` clears stored credentials.
+Enable, disable or revoke tokens from the dashboard. `supercheck logout` revokes the key it stored (best effort) and clears stored credentials; `--keep-key` only clears them locally.
 
 ## Trigger keys
 

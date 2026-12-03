@@ -62,7 +62,8 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { canCreateMonitors } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
-import { useProjectContext } from "@/hooks/use-project-context";
+import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
+import { PROJECT_HEADER } from "@/lib/project-header";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useAvailableLocations } from "@/hooks/use-locations";
 import { useQueryClient } from "@tanstack/react-query";
@@ -576,6 +577,7 @@ export function MonitorForm({
 
   // Get user permissions
   const { currentProject } = useProjectContext();
+  const openedProjectId = useOpenedProjectId();
   const normalizedRole = normalizeRole(currentProject?.userRole);
   const canCreate = canCreateMonitors(normalizedRole);
   const [isAuthSectionOpen, setIsAuthSectionOpen] = useState(false);
@@ -1166,6 +1168,7 @@ export function MonitorForm({
         method,
         headers: {
           "Content-Type": "application/json",
+          ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}),
         },
         body: JSON.stringify(saveData),
       });

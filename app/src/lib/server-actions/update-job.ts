@@ -16,7 +16,7 @@ import { alertThresholdError } from "@/lib/alert-thresholds";
 import { validateJobCron } from "@/lib/job-cron-validation";
 import { scheduleJob, deleteScheduledJob } from "@/lib/job-scheduler";
 import { getNextRunDate } from "@/lib/cron-utils";
-import { requireProjectContext } from "@/lib/project-context";
+import { PROJECT_MISMATCH_MESSAGE, requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { validateNotificationProviderOwnership } from "@/lib/notification-providers/ownership";
@@ -80,12 +80,13 @@ type UpdateJobContext = {
   inherited?: { cronSchedule?: boolean; alertConfig?: boolean; description?: boolean };
 };
 
-export async function updateJob(data: UpdateJobData, contextOverride?: UpdateJobContext) {
+export async function updateJob(data: UpdateJobData, contextOverride?: UpdateJobContext, expectedProjectId?: string) {
   console.log(`Updating job ${data.jobId}`);
 
   try {
     // Get current project context (includes auth verification)
     const { userId, project, organizationId, orgPendingDeletion } = contextOverride ?? await requireProjectContext();
+    if (expectedProjectId && expectedProjectId !== project.id) return { success: false, message: PROJECT_MISMATCH_MESSAGE, error: PROJECT_MISMATCH_MESSAGE };
 
     // Check EDIT_JOBS permission (optimized - reuses context from requireProjectContext)
     const canEditJobs = checkPermissionWithContext("job", "update", {

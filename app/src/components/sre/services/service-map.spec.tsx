@@ -51,15 +51,16 @@ describe("ServiceMap", () => {
     expect(screen.getByText("No active services")).toBeInTheDocument();
   });
 
-  it("links editors to a service's Dependencies tab when there are no dependencies", () => {
+  it("draws the services and links editors to a Dependencies tab when there are no dependencies", () => {
     mockQuery = loaded({ nodes: [node("s1", "checkout-api"), node("s2", "payments-db")], edges: [] });
     render(<ServiceMap canUpdate />);
-    expect(screen.getByText("No dependencies yet")).toBeInTheDocument();
+    // SC-458: the services still show on the map, with the hint above it.
+    expect(screen.getByTestId("canvas")).toHaveTextContent("checkout-api,payments-db");
+    expect(screen.getByText("No dependencies yet.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Add dependencies to checkout-api" })).toHaveAttribute(
       "href",
       "/services/s1?tab=dependencies",
     );
-    expect(screen.queryByTestId("canvas")).not.toBeInTheDocument();
   });
 
   it("tells viewers who can add dependencies", () => {
