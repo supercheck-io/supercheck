@@ -48,6 +48,8 @@ export interface AuthContext {
   organizationSlug?: string;
   /** Whether this request was authenticated via CLI token (vs session cookie) */
   isCliAuth: boolean;
+  /** Id of the CLI token that authenticated this request (set only for CLI auth). */
+  cliTokenId?: string;
   /** Expiry of the CLI token that authenticated this request; null when it never expires. */
   cliTokenExpiresAt?: Date | null;
 }
@@ -304,6 +306,7 @@ async function authenticateCliToken(token: string): Promise<AuthContext | null> 
     organizationName: ctx.orgName ?? undefined,
     organizationSlug: ctx.orgSlug ?? undefined,
     isCliAuth: true,
+    cliTokenId: matchedKey.id,
     cliTokenExpiresAt: matchedKey.expiresAt,
     project: {
       id: ctx.projectId,

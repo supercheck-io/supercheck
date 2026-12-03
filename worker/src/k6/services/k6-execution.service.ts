@@ -31,6 +31,7 @@ import {
   ContainerExecutorService,
   WORKER_INTERRUPTED_ERROR,
   EXECUTION_QUOTA_ERROR,
+  CLUSTER_UNAVAILABLE_ERROR,
 } from '../../common/security/container-executor.service';
 import {
   findFirstFileByNames,
@@ -458,6 +459,7 @@ export class K6ExecutionService {
         cancelled?: boolean;
         interrupted?: boolean;
         capacityExhausted?: boolean;
+        clusterUnavailable?: boolean;
         started?: boolean;
         billableMs?: number;
         billingVirtualUsers?: number;
@@ -542,14 +544,18 @@ export class K6ExecutionService {
       }
       // The pod never started: let the queue delay the run so a new worker runs it.
       if (
-        (execResult.interrupted || execResult.capacityExhausted) &&
+        (execResult.interrupted ||
+          execResult.capacityExhausted ||
+          execResult.clusterUnavailable) &&
         !containerStarted &&
         totalBillableMs === 0
       ) {
         throw new ExecutionCapacityError(
           execResult.capacityExhausted
             ? EXECUTION_QUOTA_ERROR
-            : WORKER_INTERRUPTED_ERROR,
+            : execResult.clusterUnavailable
+              ? CLUSTER_UNAVAILABLE_ERROR
+              : WORKER_INTERRUPTED_ERROR,
         );
       }
       const interrupted = execResult.interrupted === true;
@@ -958,6 +964,7 @@ export class K6ExecutionService {
     cancelled?: boolean;
     interrupted?: boolean;
     capacityExhausted?: boolean;
+    clusterUnavailable?: boolean;
     started?: boolean;
     billableMs?: number;
     billingVirtualUsers?: number;
@@ -1156,6 +1163,7 @@ export class K6ExecutionService {
         cancelled: containerResult.cancelled && !stopReason,
         interrupted: containerResult.interrupted,
         capacityExhausted: containerResult.capacityExhausted,
+        clusterUnavailable: containerResult.clusterUnavailable,
         started: containerResult.started,
         billableMs: containerResult.billableMs ?? 0,
         billingVirtualUsers: allocation.value(),

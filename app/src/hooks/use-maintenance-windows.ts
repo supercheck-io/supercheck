@@ -40,6 +40,9 @@ export function useMaintenanceWindows(filters: { monitorId?: string; state?: "ac
     },
     enabled: enabled && Boolean(projectId),
     staleTime: 30_000,
+    // The app default is never to refetch on mount, but a window starts and ends with the clock and
+    // another view may have just changed it: refetch a stale list (restored or invalidated) on mount.
+    refetchOnMount: true,
     // Window state changes with the clock; refresh about once a minute while shown.
     refetchInterval: 60_000,
   });

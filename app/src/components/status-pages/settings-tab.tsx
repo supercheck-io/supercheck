@@ -69,6 +69,7 @@ import { SUPPORTED_LANGUAGES } from "@/lib/status-page-translations";
 import { useQueryClient } from "@tanstack/react-query";
 import type { StatusPageDetailResponse } from "@/hooks/use-status-pages";
 import { useAppConfig } from "@/hooks/use-app-config";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
 import {
   getStatusPageSupportContactInputValue,
   normalizeStatusPageSupportContact,
@@ -206,6 +207,7 @@ export function SettingsTab({
 }: SettingsTabProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const openedProjectId = useOpenedProjectId();
   const {
     isSelfHosted,
     statusPageDomain: appConfigStatusPageDomain,
@@ -303,7 +305,7 @@ export function SettingsTab({
         supportUrl: submittedSupportUrl,
         customDomain: submittedCustomDomain,
         language: data.language,
-      });
+      }, openedProjectId);
 
       if (result.success) {
         const normalizedLanguage = data.language || "en";

@@ -26,9 +26,9 @@ test.describe('AI endpoint monitor detail @monitors', () => {
     await page.goto(`/monitors/${id}`);
     await waitForHydration(page);
 
-    // The AI numbers live behind the button, so the header keeps Current, Last 24 hours and Last 30 days.
+    // The AI numbers live behind the button, so the header keeps Current and the selected range (24h by default).
     const header = page.getByTestId('monitor-detail-header');
-    for (const title of ['Current', 'Last 24 hours', 'Last 30 days']) {
+    for (const title of ['Current', 'Last 24 hours']) {
       await expect(header.getByText(title, { exact: true })).toBeVisible();
     }
     await expect(page.getByTestId('ai-stat-first-token')).toHaveCount(0);

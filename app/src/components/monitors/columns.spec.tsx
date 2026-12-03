@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, renderHook, screen } from "@testing-library/react";
+import { getCoreRowModel, getFilteredRowModel, useReactTable } from "@tanstack/react-table";
 
 import { columns } from "./columns";
 import type { Monitor } from "./schema";
@@ -46,4 +47,33 @@ it("the Maintenance filter matches a covered monitor whatever its status", () =>
   expect(filter(row({ status: "down", inMaintenance: false }), "status", ["maintenance"])).toBe(false);
   expect(filter(row({ status: "down", inMaintenance: true }), "status", ["up"])).toBe(false);
   expect(filter(row({ status: "up" }), "status", ["up"])).toBe(true);
+});
+
+it("the Tags filter keeps monitors with any picked tag, by exact name", () => {
+  const monitor = (id: string, names: string[]) =>
+    ({ id, name: id, type: "website", target: "", status: "up", tags: names.map((name) => ({ id: name, name, color: null })) }) as unknown as Monitor;
+  const data = [monitor("a", ["api"]), monitor("b", ["api-v2", "prod"]), monitor("c", [])];
+  const { result } = renderHook(() =>
+    useReactTable({ data, columns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel() }),
+  );
+  const visible = (value: string[] | undefined) => {
+    act(() => result.current.getColumn("tags")!.setFilterValue(value));
+    return result.current.getRowModel().rows.map((row) => row.original.id);
+  };
+  expect(visible(["api"])).toEqual(["a"]);
+  expect(visible(["api", "prod"])).toEqual(["a", "b"]);
+  expect(visible(undefined)).toEqual(["a", "b", "c"]);
+});
+
+it("the search box still matches by name with the Tags column present, and never searches the tag array", () => {
+  const monitor = (id: string, names: string[]) =>
+    ({ id, name: id, type: "website", target: "", status: "up", tags: names.map((name) => ({ id: name, name, color: null })) }) as unknown as Monitor;
+  // First row has tags, so TanStack sees the array value when it decides which columns are searchable.
+  const data = [monitor("checkout", ["api"]), monitor("billing", [])];
+  const { result } = renderHook(() =>
+    useReactTable({ data, columns, globalFilterFn: "auto", getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel() }),
+  );
+  expect(result.current.getColumn("tags")!.getCanGlobalFilter()).toBe(false);
+  act(() => result.current.setGlobalFilter("bill"));
+  expect(result.current.getRowModel().rows.map((row) => row.original.id)).toEqual(["billing"]);
 });

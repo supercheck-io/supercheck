@@ -50,6 +50,7 @@ export const monitorSchema = z.object({
   }).optional(),
   /** A maintenance window covers it right now; status keeps the real up/down. */
   inMaintenance: z.boolean().optional(),
+  tags: z.array(z.object({ id: z.string(), name: z.string(), color: z.string().nullable() })).optional(),
   lastCheckAt: z.string().nullable().optional(),
   lastStatusChangeAt: z.string().nullable().optional(),
   createdAt: z.string().optional(),

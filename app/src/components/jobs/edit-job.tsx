@@ -48,7 +48,7 @@ import { AlertSettings } from "@/components/alerts/alert-settings";
 import { CicdSettings } from "./cicd-settings";
 import { EditJobSkeleton } from "./edit-job-skeleton";
 import { UrlTriggerTooltip } from "./url-trigger-tooltip";
-import { useProjectContext } from "@/hooks/use-project-context";
+import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import { canDeleteJobs, canEditJobs } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { useAppConfig } from "@/hooks/use-app-config";
@@ -103,6 +103,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
 
   // Check permissions for job deletion
   const { currentProject } = useProjectContext();
+  const openedProjectId = useOpenedProjectId();
   const userRole = currentProject?.userRole ? normalizeRole(currentProject.userRole) : null;
   const canDeleteJob = userRole ? canDeleteJobs(userRole) : false;
   const canEditJob = userRole ? canEditJobs(userRole) : false;
@@ -337,7 +338,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
       };
 
       // Submit the job data
-      const response = await updateJob(finalJobData);
+      const response = await updateJob(finalJobData, openedProjectId);
 
       if (!response.success) {
         throw new Error(typeof response.error === 'string' ? response.error : response.message || "Failed to update job");

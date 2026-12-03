@@ -271,7 +271,7 @@ export function DiagnosticQueriesAdminView({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       {availableConnectors.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           <p>
@@ -297,31 +297,33 @@ export function DiagnosticQueriesAdminView({
           }
         />
       ) : (
-        <DataTable
-          columns={columns}
-          data={queries}
-          renderToolbar={(table) => (
-            <RunbooksToolbar
-              table={table}
-              onAdd={() => setIsCreateOpen(true)}
-              setupGuide={<SreSetupGuideDialog status={setupStatus} />}
-            />
-          )}
-          entityLabel="saved queries"
-          fixedPageSize={6}
-          meta={{
-            onDelete,
-            isDisabling,
-            globalFilterColumns: [
-              "id",
-              "name",
-              "queryType",
-              "connectorName",
-              "connectorType",
-              "status",
-            ],
-          }}
-        />
+        <div className="min-w-0 max-w-full overflow-x-auto">
+          <DataTable
+            columns={columns}
+            data={queries}
+            renderToolbar={(table) => (
+              <RunbooksToolbar
+                table={table}
+                onAdd={() => setIsCreateOpen(true)}
+                setupGuide={<SreSetupGuideDialog status={setupStatus} />}
+              />
+            )}
+            entityLabel="saved queries"
+            fixedPageSize={6}
+            meta={{
+              onDelete,
+              isDisabling,
+              globalFilterColumns: [
+                "id",
+                "name",
+                "queryType",
+                "connectorName",
+                "connectorType",
+                "status",
+              ],
+            }}
+          />
+        </div>
       )}
 
       <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
