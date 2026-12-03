@@ -103,9 +103,12 @@ test('should record popups', async ({ page, attachRecorder, baseURL, mockPaths, 
   const recorderPage = await attachRecorder(page);
 
   await recordAction(() => page.goto(`${baseURL}/popup/root.html`));
-  await recordAction(() => page.locator('button').click());
 
-  await recorderPage.getByTitle('Record', { exact: true }).click();
+  // The popup is recorded asynchronously after the click; stop recording only
+  // after it has been seen, otherwise the pending page1 action is dropped.
+  const popupPromise = page.waitForEvent('popup');
+  await recordAction(() => page.locator('button').click());
+  await popupPromise;
 
   const code = `import { test, expect } from '@playwright/test';
 
@@ -117,6 +120,7 @@ test('test', async ({ page }) => {
 });`;
 
   await expect(recorderPage.locator('.CodeMirror-line')).toHaveText(code.split('\n'));
+  await recorderPage.getByTitle('Record', { exact: true }).click();
 });
 
 test('should record with all supported actions and assertions', async ({ context, page, recorderPage, baseURL, mockPaths, recordAction, recordAssertion, attachRecorder, basePath }) => {
