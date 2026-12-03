@@ -74,9 +74,15 @@ export class RecorderCollection extends EventEmitter {
     }
 
     this._actions.push(actionInContext);
-    this._fireChange();
-    await callback?.().catch();
-    actionInContext.endTime = monotonicTime();
+    // Report a performed action once it has run: the page ignores input while the
+    // recorder replays a click, so a caller acting on the new line could lose its input.
+    try {
+      await callback?.();
+    } finally {
+      actionInContext.endTime = monotonicTime();
+      // emit even if recording stopped meanwhile: the action was recorded while enabled
+      this.emit('change', collapseActions(this._actions));
+    }
   }
 
   signal(pageAlias: string, frame: Frame, signal: Signal) {

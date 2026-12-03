@@ -73,9 +73,9 @@ test('should play all supported actions except setInputFiles', async ({ context,
   await expect(page.locator('[type=text]')).toHaveValue('Hello world');
 
   // press
-  expect.poll(() => page.locator('[type=text]').evaluate(node => document.activeElement === node)).toBeTruthy();
+  await expect.poll(() => page.locator('[type=text]').evaluate(node => document.activeElement === node)).toBeTruthy();
   await recorderPage.getByTitle('Step Over (F10)').click();
-  expect.poll(() => page.locator('[type=text]').evaluate(node => document.activeElement === node)).toBeFalsy();
+  await expect.poll(() => page.locator('[type=text]').evaluate(node => document.activeElement === node)).toBeFalsy();
 
   // select
   await recorderPage.getByTitle('Step Over (F10)').click();

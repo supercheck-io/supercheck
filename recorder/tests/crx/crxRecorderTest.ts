@@ -104,7 +104,9 @@ export const test = crxTest.extend<{
               // ensure we're in test mode
               _setUnderTest();
 
-              const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+              // The recorder popup can be the current window; never attach its own tab.
+              const { id: windowId } = await chrome.windows.getLastFocused({ windowTypes: ['normal'] });
+              const [tab] = await chrome.tabs.query({ active: true, windowId });
               if (recorderAlreadyOpen) {
                 // The toolbar attach re-runs recorder.show(), which closes the open
                 // recorder window; its 'hide' handler then closes the crx app while
@@ -155,30 +157,21 @@ export const test = crxTest.extend<{
         },
 
         recordAssertion: async ({ page, recorderPage, recordAction }, run) => {
+          const toolTitles = {
+            assertText: 'Assert text',
+            assertValue: 'Assert value',
+            assertVisible: 'Assert visibility',
+            assertSnapshot: 'Assert snapshot',
+          } as Record<AssertAction['name'], string>;
           await run(async (locator: Locator, name: AssertAction['name']) => {
             await recordAction(async () => {
-              switch (name) {
-                case 'assertText':
-                  await recorderPage.getByTitle('Assert text').click();
-                  await locator.click();
-                  await page.locator('x-pw-glass').getByTitle('Accept').click();
-                  break;
-                case 'assertValue':
-                  await recorderPage.getByTitle('Assert value').click();
-                  await locator.click();
-                  break;
-                case 'assertVisible':
-                  await recorderPage.getByTitle('Assert visibility').click();
-                  await locator.click();
-                  break;
-                case 'assertSnapshot':
-                  // ensure snapshot is toggled (for some reason, it may take more than one click)
-                  const assertBtn = recorderPage.getByTitle('Assert snapshot');
-                  while (await assertBtn.evaluate(e => !e.classList.contains('toggled')))
-                    await assertBtn.click();
-                  await locator.click();
-                  break;
-              }
+              const title = toolTitles[name];
+              await recorderPage.getByTitle(title, { exact: true }).click();
+              // The page switches tools asynchronously; a click before it does is recorded as a plain click.
+              await expect(page.locator('x-pw-glass').getByTitle(title, { exact: true })).toHaveClass(/toggled/);
+              await locator.click();
+              if (name === 'assertText')
+                await page.locator('x-pw-glass').getByTitle('Accept').click();
             });
           });
         },
