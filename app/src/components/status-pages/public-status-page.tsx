@@ -62,13 +62,10 @@ type StatusPage = {
   allowRssFeed?: boolean | null;
   id: string;
   name: string;
-  subdomain: string;
-  status: string;
   pageDescription: string | null;
   headline: string | null;
   supportUrl: string | null;
   createdAt: Date | null;
-  updatedAt: Date | null;
   cssGreens: string | null;
   cssYellows: string | null;
   cssOranges: string | null;
@@ -110,13 +107,14 @@ type Incident = {
   resolvedAt: Date | null;
   scheduledFor?: Date | null;
   scheduledUntil?: Date | null;
+  /** Periods the incident was open, from its status history, used by the uptime bars. */
+  openIntervals?: Array<[string, string | null]>;
   latestUpdate: {
     body: string;
     createdAt: Date | null;
   } | null;
   affectedComponents?: Array<{
     id: string;
-    name: string;
     newStatus?: string | null;
   }>;
   updatedAt?: Date | null;
