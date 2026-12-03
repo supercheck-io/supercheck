@@ -641,6 +641,24 @@ export function pickBucketMs(range: HistoryRange, intervalMinutes?: number | nul
   return BUCKET_LADDER.find((width) => width >= need) ?? BUCKET_LADDER[BUCKET_LADDER.length - 1];
 }
 
+/**
+ * How far back the 7d and 30d charts (and their cards) read raw rows for hours without an hourly aggregate: enough
+ * for normal aggregation lag. Older uncovered hours show no data, so an aggregator outage cannot make one request load
+ * the whole raw retention.
+ */
+export const RAW_GAP_LOOKBACK_MS = 48 * HOUR_MS;
+
+/** Gaps cut to start at `since`, and the ms dropped. */
+export function clipGaps(gaps: [number, number][], since: number): { gaps: [number, number][]; skippedMs: number } {
+  let skippedMs = 0;
+  const kept: [number, number][] = [];
+  for (const [a, b] of gaps) {
+    skippedMs += Math.max(0, Math.min(b, since) - a);
+    if (b > since) kept.push([Math.max(a, since), b]);
+  }
+  return { gaps: kept, skippedMs };
+}
+
 let knownZones: Set<string> | undefined;
 /**
  * The canonical name of an IANA zone the runtime lists, else UTC. The zone comes from the browser: canonical names
@@ -1265,6 +1283,8 @@ export class MonitorAggregationService {
     windowStart: Date,
     now: Date,
     location?: MonitoringLocation | null,
+    /** Read raw rows only for gaps after this instant (see RAW_GAP_LOOKBACK_MS); older gaps count nothing. */
+    rawSince?: number,
   ): Promise<WindowMetrics> {
     const unit = PERIOD_MS[periodType];
     const first = Math.ceil(windowStart.getTime() / unit) * unit;
@@ -1291,6 +1311,7 @@ export class MonitorAggregationService {
       if (!covered.has(p)) addGap(p, p + unit);
     }
     addGap(Math.max(last, first), now.getTime() + 1);
+    if (rawSince !== undefined) gaps.splice(0, gaps.length, ...clipGaps(gaps, rawSince).gaps);
 
     let totalChecks = agg.totalChecks;
     let successfulChecks = agg.successfulChecks;
@@ -1460,6 +1481,12 @@ export class MonitorAggregationService {
         if (!covered.has(p)) addGap(p, p + HOUR_MS);
       }
       addGap(Math.max(last, first), end);
+      const clipped = clipGaps(gaps, nowMs - RAW_GAP_LOOKBACK_MS);
+      gaps = clipped.gaps;
+      const skippedHours = Math.floor(clipped.skippedMs / HOUR_MS);
+      if (skippedHours > 0) {
+        console.warn(`[HISTORY] Monitor ${monitorId.substring(0, 8)}: ${skippedHours} hours without hourly aggregates older than 48h shown as no data`);
+      }
     }
 
     if (gaps.length > 0) {
@@ -1472,8 +1499,8 @@ export class MonitorAggregationService {
       }
       const inGap = (t: number) => gaps.some(([a, b]) => t >= a && t < b);
       // shortcut: gap rows are loaded, not summarised in SQL. On 24h that is the whole day (~1,560 rows per region at a
-      // 1-minute interval); on 7d and 30d normally the in-progress hour or two, but an aggregator outage loads its whole
-      // span (bounded by raw retention). Summarise per bucket in SQL, like getWindowMetrics, if that bites.
+      // 1-minute interval); on 7d and 30d at most the last 48 hours (RAW_GAP_LOOKBACK_MS), normally the in-progress hour
+      // or two. Summarise per bucket in SQL, like getWindowMetrics, if that bites.
       const rows = await fetchCheckRows(monitorId, margin);
       const resolve = await loadPolicyResolver(monitorId, rows);
       const counts = countChecksBy(rows, resolve, (t) => (inGap(t) ? bucketOf(t) : null), nowMs, location);

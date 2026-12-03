@@ -7,7 +7,7 @@ import { db } from "@/utils/db";
 import { monitors, MonitoringLocation } from "@/db/schema";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { HISTORY_RANGES, monitorAggregationService, validTimeZone } from "@/lib/monitor-aggregation-service";
+import { HISTORY_RANGES, monitorAggregationService, RAW_GAP_LOOKBACK_MS, validTimeZone } from "@/lib/monitor-aggregation-service";
 import { getAggregateRetentionDays } from "@/lib/monitor-result-retention";
 import { createLogger } from "@/lib/logger/index";
 
@@ -81,7 +81,8 @@ export async function GET(
       }),
       // Counts from hourly aggregates like the bars, so the cards add up to them (daily rows would read a whole
       // first partial day raw, which retention may already have purged).
-      monitorAggregationService.getWindowMetrics(id, "hourly", windowStart, now, location),
+      // Same raw-gap cap as the 7d and 30d bars, so cards and bars agree while the aggregator is behind.
+      monitorAggregationService.getWindowMetrics(id, "hourly", windowStart, now, location, range === "24h" ? undefined : now.getTime() - RAW_GAP_LOOKBACK_MS),
       // p95: exact from raw rows on 24h; on 7d and 30d from the daily response-time histograms (within ~2.5%).
       range === "24h"
         ? monitorAggregationService.getRawP95(id, windowStart, location)

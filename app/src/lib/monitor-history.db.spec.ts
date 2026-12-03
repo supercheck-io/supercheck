@@ -16,7 +16,7 @@ jest.mock("@/utils/db", () => ({
     return mockDatabase;
   },
 }));
-import { monitorAggregationService, type HistoryRange } from "./monitor-aggregation-service";
+import { monitorAggregationService, RAW_GAP_LOOKBACK_MS, type HistoryRange } from "./monitor-aggregation-service";
 import type { MonitoringLocation } from "@/db/schema/types";
 
 const execFileAsync = promisify(execFile);
@@ -231,4 +231,38 @@ it("keeps 7d and 30d bars and cards equal once raw rows of aggregated hours are 
     expect(sum(history.buckets)).toEqual({ total: window.totalChecks, up: window.successfulChecks });
   }
   expect(sum((await monitorAggregationService.getHistory(monitorId, "30d", new Date(), { intervalMinutes: 10 })).buckets)).toEqual(sum(before.buckets));
+});
+
+it("reads raw rows only for the last 48 hours of a 7d range when hourly aggregates are missing, and the cards agree", async () => {
+  const [existing] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
+  const [lagging] = await mockDatabase
+    .insert(schema.monitors)
+    .values({ organizationId: existing.organizationId, projectId: existing.projectId, name: "Lagging", type: "http_request", target: "https://example.com", status: "up", frequencyMinutes: 10 })
+    .returning();
+  const start = Math.floor((now - 7 * 24 * HOUR) / (10 * MIN)) * 10 * MIN;
+  const rows: (typeof schema.monitorResults.$inferInsert)[] = [];
+  for (let t = start; t <= now - 15 * MIN; t += 10 * MIN) {
+    rows.push({ monitorId: lagging.id, checkedAt: new Date(t), location: "a" as MonitoringLocation, status: "up", isUp: true, responseTimeMs: 100, executionGroupId: randomUUID() });
+  }
+  await mockDatabase.insert(schema.monitorResults).values(rows);
+  const aggregate = (monitorAggregationService as unknown as {
+    aggregateMonitor: (id: string, period: "hourly", from: Date, to: Date) => Promise<unknown>;
+  }).aggregateMonitor.bind(monitorAggregationService);
+  // The aggregator stopped 5 days ago: hourly aggregates exist only before that.
+  const stalled = Math.floor((now - 5 * 24 * HOUR) / HOUR) * HOUR;
+  await aggregate(lagging.id, "hourly", new Date(Math.floor(start / HOUR) * HOUR), new Date(stalled));
+
+  const at = new Date();
+  const history = await monitorAggregationService.getHistory(lagging.id, "7d", at, { intervalMinutes: 10 });
+  const window = await monitorAggregationService.getWindowMetrics(lagging.id, "hourly", new Date(history.from), at, null, at.getTime() - RAW_GAP_LOOKBACK_MS);
+  expect(sum(history.buckets)).toEqual({ total: window.totalChecks, up: window.successfulChecks });
+  const cut = at.getTime() - RAW_GAP_LOOKBACK_MS;
+  // Uncovered hours older than 48h are not read: no data, never down. The last 48h are read raw.
+  const unread = history.buckets.filter((b) => b.t >= stalled && b.t + history.bucketMs <= cut);
+  expect(unread.length).toBeGreaterThan(30);
+  expect(unread.every((b) => b.total === 0 && b.avgMs === null)).toBe(true);
+  const recent = history.buckets.filter((b) => b.t >= cut + history.bucketMs && b.t + history.bucketMs <= at.getTime() - HOUR);
+  expect(recent.length).toBeGreaterThan(15);
+  expect(recent.every((b) => b.total === 12)).toBe(true);
+  expect(history.buckets.filter((b) => b.t >= history.from + HOUR && b.t + history.bucketMs <= stalled - HOUR).every((b) => b.total > 0)).toBe(true);
 });

@@ -12,6 +12,7 @@ jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ error: jest.fn()
 jest.mock("@/lib/monitor-result-retention", () => ({ getAggregateRetentionDays: jest.fn() }));
 jest.mock("@/lib/monitor-aggregation-service", () => ({
   validTimeZone: (zone: string | null) => (zone === "Asia/Kolkata" ? zone : "UTC"),
+  RAW_GAP_LOOKBACK_MS: 48 * 3_600_000,
   HISTORY_RANGES: { "24h": 86_400_000, "7d": 7 * 86_400_000, "30d": 30 * 86_400_000 },
   monitorAggregationService: {
     getHistory: jest.fn(),
@@ -149,6 +150,14 @@ describe("GET /api/monitors/[id]/history time zone and retention", () => {
     const { data } = await (await call("?range=30d")).json();
     expect(getAggregateRetentionDays).toHaveBeenCalledWith("org-1");
     expect(data.to - data.retainedFrom).toBe(14 * 86_400_000);
+  });
+
+  it("caps the cards' raw reads like the bars on 7d and 30d, not on 24h", async () => {
+    await call("?range=7d");
+    await call("");
+    const hourly = service.getWindowMetrics.mock.calls.filter((c: unknown[]) => c[1] === "hourly");
+    expect((hourly[0][3] as Date).getTime() - (hourly[0][5] as number)).toBe(48 * 3_600_000);
+    expect(hourly[1][5]).toBeUndefined();
   });
 
   it("leaves the range whole when the window covers it or is unknown", async () => {
