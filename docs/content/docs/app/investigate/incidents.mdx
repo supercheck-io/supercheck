@@ -40,7 +40,7 @@ Tell customers: **Post to status page** in **Properties**, then updates from **A
 | From | How |
 |---|---|
 | **An alert** | Opens automatically when a monitor or job alert fires. Repeated alerts for the same target join the same incident. You can also select **Open incident** next to a failure in **Communicate → Notifications → Delivery history**. Neither path starts a full AI investigation unless the project turned on **Investigate new incidents automatically** (see [Default policy](#default-policy)) |
-| **By hand** | For a problem no alert caught, such as a customer report: **Declare incident** on **Respond → Incidents**, in Quick Create or the command menu (Cmd+K), or **Declare incident** on a service or monitor page (prefilled). Also `supercheck incident create`, `POST /api/sre/incidents` and the MCP tool `create_incident` |
+| **By hand** | For a problem no alert caught, such as a customer report: **Declare incident** on **Respond → Incidents**, in Create or the command menu (Cmd+K), or **Declare incident** on a service or monitor page (prefilled). Also `supercheck incident create`, `POST /api/sre/incidents` and the MCP tool `create_incident` |
 
 Both paths open the incident workspace. If AI triage fails, the **Activity** feed records a *triage failed* event with the error code. If triage is not attempted (daily AI limit reached, no paid plan or active trial on Cloud, no AI provider, or too many runs in progress), it records one *AI triage skipped* event per open period.
 

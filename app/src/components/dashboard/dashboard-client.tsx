@@ -586,11 +586,11 @@ function DashboardOverview({
         fallback={
         <DashboardEmptyState
           title="No Project Activity"
-          description="Your project dashboard is currently empty. Head over to the Quick Create section to set up your project resources."
+          description="Your project dashboard is currently empty. Head over to the Create page to set up your project resources."
           icon={<SupercheckLogo className="h-16 w-16" />}
           action={
             <Button asChild>
-              <Link href="/create">Quick Create</Link>
+              <Link href="/create">Create</Link>
             </Button>
           }
         />

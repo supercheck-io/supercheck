@@ -26,4 +26,14 @@ describe("ParallelThreads", () => {
     expect(useExecutions).toHaveBeenCalled();
     expect(screen.getByText("PARALLEL")).toBeInTheDocument();
   });
+
+  it("renders nothing while idle or loading", () => {
+    jest.mocked(useMediaQuery).mockReturnValue(true);
+    for (const state of [{ runningCount: 0, queuedCount: 0, loading: false }, { runningCount: 1, queuedCount: 0, loading: true }]) {
+      jest.mocked(useExecutions).mockReturnValue({ runningCapacity: 4, queuedCapacity: 10, ...state } as ReturnType<typeof useExecutions>);
+      const { container, unmount } = render(<ParallelThreads />);
+      expect(container).toBeEmptyDOMElement();
+      unmount();
+    }
+  });
 });

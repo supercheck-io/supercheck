@@ -44,10 +44,10 @@ describe("command palette", () => {
   });
 
   it("orders groups like the sidebar, then Create like Quick Create", () => {
-    const sidebar = [...readFileSync(join(__dirname, "../app-sidebar.tsx"), "utf8").matchAll(/groupLabel="(\w+)"/g)].map((m) => m[1]);
+    const sidebar = [...readFileSync(join(__dirname, "../app-sidebar.tsx"), "utf8").matchAll(/groupLabel="(\w+)"/g)].map((m) => m[1]).filter((g) => g !== "Advanced");
     const headings = openPalette(all).map((g) => g.heading);
     expect(headings).toEqual([...sidebar, ...CREATE_GROUPS.map((g) => g.heading)]);
-    expect(sidebar).toEqual(["Respond", "Communicate", "Automate", "Monitor", "Settings"]);
+    expect(sidebar).toEqual(["Monitor", "Automate", "Respond", "Communicate", "Settings"]);
   });
 
   it("shows every destination and create action once with its registry icon colour", () => {

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { Skeleton } from "./ui/skeleton";
 import { ExecutionsDialog } from "./executions/executions-dialog";
 import { useExecutions } from "@/hooks/use-executions";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -17,10 +16,10 @@ const XL_QUERY = "(min-width: 1280px)";
 
 /**
  * The live indicator opens an event stream and polls, so it only mounts where it is visible. Below xl
- * (and until hydration) the placeholder renders instead; CSS hides it below xl.
+ * (and until hydration) nothing renders.
  */
 export function ParallelThreads() {
-  return useMediaQuery(XL_QUERY) ? <LiveParallelThreads /> : <LoadingSkeleton />;
+  return useMediaQuery(XL_QUERY) ? <LiveParallelThreads /> : null;
 }
 
 function LiveParallelThreads() {
@@ -46,8 +45,9 @@ function LiveParallelThreads() {
     (queuedCount / queuedCapacity) * 100
   );
 
-  if (loading) {
-    return <LoadingSkeleton />;
+  // Idle is noise for new users: show the widget only while something runs or waits (or its dialog is open).
+  if (loading || (runningCount + queuedCount === 0 && activeDialogTab === null)) {
+    return null;
   }
 
   return (
@@ -117,43 +117,3 @@ function LiveParallelThreads() {
     </>
   );
 }
-
-// Loading skeleton for parallel executions component
-function LoadingSkeleton() {
-  return (
-    <div className="flex items-center border border-border rounded-md px-3 py-1.5">
-      <div className="flex items-center text-[11px]">
-        <div className="flex flex-col mr-3 text-[10px] font-semibold text-muted-foreground leading-tight">
-          <span>PARALLEL</span>
-          <span>EXECUTIONS</span>
-        </div>
-
-        <div className="flex flex-col mr-4">
-          <div className="flex items-center justify-between mb-1">
-            <span className="font-medium text-[11px] text-muted-foreground">
-              RUNNING
-            </span>
-            <Skeleton className="h-3.5 w-8 ml-2" />
-          </div>
-          <div className="w-24 h-1.5 bg-secondary rounded-full overflow-hidden">
-            <Skeleton className="h-full w-full opacity-20" />
-          </div>
-        </div>
-
-        <div className="flex flex-col">
-          <div className="flex items-center justify-between mb-1">
-            <span className="font-medium text-[11px] text-muted-foreground">
-              QUEUED
-            </span>
-            <Skeleton className="h-3.5 w-8 ml-2" />
-          </div>
-          <div className="w-24 h-1.5 bg-secondary rounded-full overflow-hidden">
-            <Skeleton className="h-full w-full opacity-20" />
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-

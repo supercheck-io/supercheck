@@ -17,6 +17,7 @@ jest.mock("@/components/ui/sidebar", () => {
 });
 // Render each NavMain as a labelled region listing its top-level item titles.
 jest.mock("@/components/nav-main", () => ({
+  isCurrentRoute: (path: string, url: string) => path === url || path.startsWith(`${url}/`),
   NavMain: ({ groupLabel, items }: { groupLabel: string; items: Array<{ title: string }> }) => (
     <section data-testid={`group-${groupLabel || "ungrouped"}`}>
       {items.map((i) => <span key={i.title}>{i.title}</span>)}
@@ -29,15 +30,20 @@ import { AppSidebar } from "./app-sidebar";
 describe("AppSidebar", () => {
   beforeEach(() => { mockStatus = { isAdmin: false, isOrgAdmin: true, isLoading: false }; });
 
-  it("puts Dashboard above every group, then Respond (Incidents first) and Communicate", () => {
+  it("puts Dashboard above every group, then Monitor, Automate, Respond (Incidents first) and Communicate", () => {
     render(<AppSidebar />);
     const groups = screen.getAllByTestId(/^group-/);
     expect(groups[0]).toHaveAttribute("data-testid", "group-ungrouped");
     expect(groups[0].textContent).toMatch(/^Dashboard/);
-    expect(groups[1]).toHaveAttribute("data-testid", "group-Respond");
-    expect(groups[1].textContent).toMatch(/^Incidents/);
-    expect(groups[2]).toHaveAttribute("data-testid", "group-Communicate");
-    expect(groups[2].textContent).toBe("Status PagesNotifications");
+    expect(groups[1]).toHaveAttribute("data-testid", "group-Monitor");
+    expect(groups[1].textContent).toBe("Monitors");
+    expect(groups[2]).toHaveAttribute("data-testid", "group-Automate");
+    expect(groups[2].textContent).toBe("TestsJobsRuns");
+    expect(groups[3]).toHaveAttribute("data-testid", "group-Respond");
+    expect(groups[3].textContent).toMatch(/^Incidents/);
+    expect(groups[4]).toHaveAttribute("data-testid", "group-Communicate");
+    expect(groups[4].textContent).toBe("Status PagesNotifications");
+    expect(groups[5]).toHaveAttribute("data-testid", "group-Advanced");
     expect(screen.queryByText("Alerts")).toBeNull();
   });
 

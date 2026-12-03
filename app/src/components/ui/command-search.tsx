@@ -33,8 +33,19 @@ import { useAppConfig } from "@/hooks/use-app-config";
 type NavId = keyof typeof NAV;
 type Gate = "investigate" | "configure" | "orgAdmin" | "superAdmin" | "mcp";
 
-/** Destinations in sidebar order (Respond, Communicate, Automate, Monitor, Settings). */
+/** Destinations in sidebar order (Monitor, Automate, Respond, Communicate, Settings). */
 export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: NavId; url: string; gate?: Gate }> }> = [
+  { heading: "Monitor", items: [{ id: "monitors", url: "/monitors" }] },
+  {
+    heading: "Automate",
+    items: [
+      { id: "requirements", url: "/requirements" },
+      { id: "tests", url: "/tests" },
+      { id: "jobs", url: "/jobs" },
+      { id: "runs", url: "/runs" },
+      { id: "variables", url: "/variables" },
+    ],
+  },
   {
     heading: "Respond",
     items: [
@@ -52,17 +63,6 @@ export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: N
       { id: "deliveryHistory", url: "/notifications?tab=history" },
     ],
   },
-  {
-    heading: "Automate",
-    items: [
-      { id: "requirements", url: "/requirements" },
-      { id: "tests", url: "/tests" },
-      { id: "jobs", url: "/jobs" },
-      { id: "runs", url: "/runs" },
-      { id: "variables", url: "/variables" },
-    ],
-  },
-  { heading: "Monitor", items: [{ id: "monitors", url: "/monitors" }] },
   {
     heading: "Settings",
     items: [

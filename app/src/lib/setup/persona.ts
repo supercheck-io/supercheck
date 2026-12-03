@@ -72,7 +72,7 @@ export function stepOrder(
   return [...steps.filter(available), "review"];
 }
 
-export const SIDEBAR_GROUPS = ["Respond", "Communicate", "Automate", "Monitor"] as const;
+export const SIDEBAR_GROUPS = ["Monitor", "Automate", "Respond", "Communicate"] as const;
 export type SidebarGroup = (typeof SIDEBAR_GROUPS)[number];
 
 export interface SidebarLayout {

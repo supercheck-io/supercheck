@@ -1,7 +1,7 @@
 import { Metadata } from "next/types";
 
 export const metadata: Metadata = {
-  title: "Quick Create | Supercheck",
+  title: "Create | Supercheck",
   description: "Create a new resource",
 };
 

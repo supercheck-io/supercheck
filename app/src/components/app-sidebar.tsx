@@ -3,26 +3,13 @@
 import * as React from "react";
 import { useContext, useSyncExternalStore } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
-import {
-  SquarePlus,
-  BookOpenText,
-  Plus,
-  Chrome,
-  ArrowLeftRight,
-  Database,
-  SquareFunction,
-  LaptopMinimal,
-  ChevronsLeftRightEllipsis,
-  EthernetPort,
-  type LucideIcon,
-} from "lucide-react";
-import { PlaywrightLogo } from "@/components/logo/playwright-logo";
-import { K6Logo } from "@/components/logo/k6-logo";
+import { BookOpenText, Plus, type LucideIcon } from "lucide-react";
 
-import { NavMain, type MenuItem } from "@/components/nav-main";
+import { NavMain, isCurrentRoute, type MenuItem } from "@/components/nav-main";
 import { ProjectSwitcher } from "@/components/project-switcher";
 import { ImpersonationCard } from "@/components/impersonation-card";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   Sidebar,
   SidebarContent,
@@ -36,7 +23,6 @@ import {
 } from "@/components/ui/sidebar";
 import { useAdminStatus } from "@/hooks/use-admin-status";
 import { NAV } from "@/lib/nav-areas";
-import { createActionsFor, type CreateGroupId } from "@/lib/create-actions";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useProjectContextSafe } from "@/hooks/use-project-context";
 import { useProjectSetupSummary, useUserPreferences } from "@/hooks/use-project-setup";
@@ -47,10 +33,6 @@ import { getReleaseVersionBadge } from "@/lib/release-metadata";
 const releaseVersionBadge = getReleaseVersionBadge(
   process.env.NEXT_PUBLIC_SUPERCHECK_VERSION,
 );
-
-// Create menus render from the shared registry, so they match Cmd+K and Quick Create.
-const sidebarItems = (group: CreateGroupId) =>
-  createActionsFor(group).map(({ title, url, icon, force }) => ({ title, url, icon, color: force }));
 
 // Sidebar navigation data
 const data = {
@@ -72,11 +54,6 @@ const data = {
       icon: NAV.copilot.icon,
       tone: NAV.copilot.tone,
     },
-    {
-      title: NAV.services.title,
-      url: "/services",
-      icon: NAV.services.icon,
-    },
   ],
 
   Communicate: [
@@ -94,57 +71,20 @@ const data = {
   ],
 
   Automate: [
-    {
-      title: "Create",
-      url: "#",
-      icon: SquarePlus,
-
-      items: [
-        { groupLabel: "Functional" },
-        { items: sidebarItems("tests").slice(0, 4) },
-        { groupLabel: "Non-Functional" },
-        { items: sidebarItems("tests").slice(4) },
-      ],
-    },
-    {
-      title: NAV.requirements.title,
-      url: "/requirements",
-      icon: NAV.requirements.icon,
-    },
-    {
-      title: NAV.tests.title,
-      url: "/tests",
-      icon: NAV.tests.icon,
-    },
-    {
-      title: NAV.jobs.title,
-      url: "/jobs",
-      icon: NAV.jobs.icon,
-    },
-    {
-      title: NAV.runs.title,
-      url: "/runs",
-      icon: NAV.runs.icon,
-    },
-    {
-      title: NAV.variables.title,
-      url: "/variables",
-      icon: NAV.variables.icon,
-    },
+    { title: NAV.tests.title, url: "/tests", icon: NAV.tests.icon },
+    { title: NAV.jobs.title, url: "/jobs", icon: NAV.jobs.icon },
+    { title: NAV.runs.title, url: "/runs", icon: NAV.runs.icon },
   ],
 
   Monitor: [
-    {
-      title: "Create",
-      url: "#",
-      icon: SquarePlus,
-      items: sidebarItems("monitors"),
-    },
-    {
-      title: NAV.monitors.title,
-      url: "/monitors",
-      icon: NAV.monitors.icon,
-    },
+    { title: NAV.monitors.title, url: "/monitors", icon: NAV.monitors.icon },
+  ],
+
+  // Collapsed until the current page is inside it. Routes and permissions are unchanged.
+  Advanced: [
+    { title: NAV.requirements.title, url: "/requirements", icon: NAV.requirements.icon, tone: NAV.requirements.tone },
+    { title: NAV.variables.title, url: "/variables", icon: NAV.variables.icon, tone: NAV.variables.tone },
+    { title: NAV.services.title, url: "/services", icon: NAV.services.icon, tone: NAV.services.tone },
   ],
 
   SuperAdmin: [
@@ -283,11 +223,15 @@ function AppSidebarView({ prefs, ...props }: SidebarProps & { prefs: SidebarPref
   });
   // Literal groupLabel strings stay in this order: the command palette spec reads them from source.
   const groups: Record<PersonaGroup, React.ReactNode> = {
+    Monitor: <NavMain key={`Monitor-${prefs.persona}`} groupLabel="Monitor" items={data.Monitor} {...fold("Monitor")} />,
+    Automate: <NavMain key={`Automate-${prefs.persona}`} groupLabel="Automate" items={data.Automate} {...fold("Automate")} />,
     Respond: <NavMain key={`Respond-${prefs.persona}`} groupLabel="Respond" items={respondItems} {...fold("Respond")} />,
     Communicate: <NavMain key={`Communicate-${prefs.persona}`} groupLabel="Communicate" items={data.Communicate} {...fold("Communicate")} />,
-    Automate: <NavMain key={`Automate-${prefs.persona}`} groupLabel="Automate" items={data.Automate} {...fold("Automate")} />,
-    Monitor: <NavMain key={`Monitor-${prefs.persona}`} groupLabel="Monitor" items={data.Monitor} {...fold("Monitor")} />,
   };
+
+  // Opens when the current page is one of its items; remounting on the change applies the new default.
+  const pathname = usePathname() ?? "";
+  const advancedOpen = data.Advanced.some((item) => isCurrentRoute(pathname, item.url));
 
   return (
     <Sidebar collapsible="icon" {...props}>
@@ -300,11 +244,11 @@ function AppSidebarView({ prefs, ...props }: SidebarProps & { prefs: SidebarPref
             <SidebarMenuItem>
               <Link href="/create" className="flex w-full">
                 <SidebarMenuButton
-                  tooltip="Quick Create"
+                  tooltip="Create"
                   className="flex items-center justify-center min-w-7 bg-primary text-primary-foreground duration-200 ease-linear hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground  w-[90%] ml-[5%] mr-[5%] group-data-[collapsible=icon]:mt-3 group-data-[collapsible=icon]:mb-2"
                 >
                   <Plus className="h-4 w-4 ml-2" />
-                  <span> Quick Create</span>
+                  <span> Create</span>
                 </SidebarMenuButton>
               </Link>
             </SidebarMenuItem>
@@ -312,6 +256,7 @@ function AppSidebarView({ prefs, ...props }: SidebarProps & { prefs: SidebarPref
         </SidebarGroup>
         <NavMain groupLabel="" items={topItems} />
         {layout.order.map((group) => groups[group])}
+        <NavMain key={`Advanced-${advancedOpen}`} groupLabel="Advanced" items={data.Advanced} collapsible defaultOpen={advancedOpen} />
         {adminItems.length > 0 && (
           <NavMain groupLabel="Settings" items={adminItems} />
         )}

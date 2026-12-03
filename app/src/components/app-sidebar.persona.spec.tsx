@@ -13,6 +13,8 @@ jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ setupFeature
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContextSafe: () => ({ currentProject: { id: "p1" } }) }));
 jest.mock("@/components/project-switcher", () => ({ ProjectSwitcher: () => null }));
 jest.mock("@/components/impersonation-card", () => ({ ImpersonationCard: () => null }));
+let mockPath = "/";
+jest.mock("next/navigation", () => ({ usePathname: () => mockPath }));
 jest.mock("next/link", () => ({
   __esModule: true,
   default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
@@ -25,6 +27,7 @@ jest.mock("@/components/ui/sidebar", () => {
   };
 });
 jest.mock("@/components/nav-main", () => ({
+  isCurrentRoute: (path: string, url: string) => path === url || path.startsWith(`${url}/`),
   NavMain: ({ groupLabel, items, collapsible, defaultOpen }: { groupLabel: string; items: Array<{ title: string; badge?: string }>; collapsible?: boolean; defaultOpen?: boolean }) => (
     <section data-testid={`group-${groupLabel || "ungrouped"}`} data-collapsible={String(!!collapsible)} data-open={String(defaultOpen)}>
       {items.map((i) => <span key={i.title}>{i.title}{i.badge}</span>)}
@@ -40,7 +43,7 @@ const renderSidebar = () =>
 const labels = () => screen.getAllByTestId(/^group-(?!ungrouped)/).map((g) => g.getAttribute("data-testid")!.slice(6)).slice(0, 4);
 const open = (label: string) => screen.getByTestId(`group-${label}`).getAttribute("data-open");
 
-beforeEach(() => { mockPersona = null; mockSetup = undefined; mockSetupOn = true; });
+beforeEach(() => { mockPath = "/"; mockPersona = null; mockSetup = undefined; mockSetupOn = true; });
 
 describe("AppSidebar persona layout", () => {
   it.each([
@@ -60,18 +63,27 @@ describe("AppSidebar persona layout", () => {
   it("leader keeps today's order, all open", () => {
     mockPersona = "leader";
     renderSidebar();
-    expect(labels()).toEqual(["Respond", "Communicate", "Automate", "Monitor"]);
+    expect(labels()).toEqual(["Monitor", "Automate", "Respond", "Communicate"]);
     expect(open("Monitor")).toBe("true");
   });
 
   it("renders today's sidebar with no persona", () => {
     renderSidebar();
-    expect(labels()).toEqual(["Respond", "Communicate", "Automate", "Monitor"]);
+    expect(labels()).toEqual(["Monitor", "Automate", "Respond", "Communicate"]);
     // Dashboard sits above the groups with or without a persona.
     expect(screen.getAllByTestId("group-ungrouped")[0]).toHaveTextContent("Dashboard");
     expect(screen.getByTestId("group-Respond").textContent).toMatch(/^Incidents/);
+    expect(screen.getByTestId("group-Advanced").textContent).toBe("RequirementsVariablesServices");
+    expect(screen.getByTestId("group-Advanced")).toHaveAttribute("data-collapsible", "true");
+    expect(open("Advanced")).toBe("false");
     expect(screen.getByTestId("group-Respond")).toHaveAttribute("data-collapsible", "false");
     expect(screen.getAllByTestId("group-ungrouped")).toHaveLength(2); // Dashboard on top, Docs at the bottom
+  });
+
+  it("opens Advanced when the current page is inside it", () => {
+    mockPath = "/services/abc";
+    renderSidebar();
+    expect(open("Advanced")).toBe("true");
   });
 
   it("keeps Dashboard visible outside the folded groups when a persona is set", () => {

@@ -27,7 +27,7 @@ describe("guards and sidebar", () => {
     expect(isSetupStepKey("nope")).toBe(false);
   });
   it("keeps today's sidebar without a persona", () => {
-    expect(sidebarLayout(null)).toEqual({ order: ["Respond", "Communicate", "Automate", "Monitor"], expanded: null });
+    expect(sidebarLayout(null)).toEqual({ order: ["Monitor", "Automate", "Respond", "Communicate"], expanded: null });
     expect(sidebarLayout("sre").expanded).toBe("Respond");
   });
 });

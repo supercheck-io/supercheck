@@ -10,7 +10,7 @@ import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 export default async function CreatePage() {
   const breadcrumbs = [
     { label: "Home", href: "/" },
-    { label: "Quick Create", isCurrentPage: true },
+    { label: "Create", isCurrentPage: true },
   ];
   const context = await requireProjectContext();
   const capabilities: QuickCreateCapabilities = {

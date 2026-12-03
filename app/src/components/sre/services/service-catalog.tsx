@@ -202,7 +202,7 @@ export function ServiceCatalog({
         title="Services"
         icon={NAV.services.icon}
         tone={NAV.services.tone}
-        description="Link monitors and jobs to services for investigation context."
+        description="Group monitors and jobs by the service they check, so investigations know what is related."
         actions={
           services.length > 0 ? (
             <>
