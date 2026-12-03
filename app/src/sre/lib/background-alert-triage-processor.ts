@@ -68,6 +68,7 @@ export async function initializeSreAlertTriageProcessor() {
         concurrency: 1,
         lockDuration: 90_000,
         autorun: false,
+        metrics: { maxDataPoints: 60 },
       }
     );
 

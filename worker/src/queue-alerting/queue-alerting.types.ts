@@ -16,6 +16,8 @@ export interface QueueMetrics {
   oldestJobTimestamp: number | null;
   averageProcessingTime: number | null;
   failureRate: number;
+  /** Jobs finished in the last few minutes per BullMQ metrics; null without metrics data. */
+  recentlyFinished?: number | null;
   timestamp: Date;
 }
 

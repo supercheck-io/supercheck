@@ -446,7 +446,7 @@ export async function initializeIncidentRenotifyScheduler() {
         await sweepSreIncidents().catch((error) => queueLogger.error({ err: error }, "Incident sweep failed"));
       }
     },
-    { connection: redis.duplicate(), concurrency: 1, lockDuration: 120_000 },
+    { connection: redis.duplicate(), concurrency: 1, lockDuration: 120_000, metrics: { maxDataPoints: 60 } },
   );
   watchConsumer(worker);
   worker.on("error", (error) => queueLogger.error({ err: error }, "Incident re-notify worker error"));

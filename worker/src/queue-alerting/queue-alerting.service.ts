@@ -26,7 +26,7 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Queue } from 'bullmq';
+import { Metrics, Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -58,6 +58,38 @@ const STATIC_MONITORED_QUEUES = [
 ];
 
 const DYNAMIC_QUEUE_PREFIXES = ['k6-', 'monitor-'];
+
+const MINUTE_MS = 60_000;
+// Workers keep 60 one-minute points (`metrics: { maxDataPoints: 60 }`).
+const METRICS_MAX_MINUTES = 60;
+const STALL_WINDOW_MINUTES = 5;
+
+/**
+ * Jobs finished in the last `windowMinutes` minutes, from BullMQ metrics.
+ * BullMQ only advances the data list when a job finishes: jobs in the minute of
+ * `meta.prevTS` are pending (`count - prevCount`), and `data[i]` holds the
+ * minute `i + 1` before it. Minutes outside the window are skipped, so a queue
+ * that went quiet does not keep reporting its last burst.
+ */
+export function finishedInWindow(
+  metrics: Metrics,
+  windowMinutes: number,
+  nowMs: number,
+): number {
+  const { count, prevTS, prevCount } = metrics.meta;
+  if (!prevTS) return 0;
+  // Clamped: worker and app clocks can disagree slightly.
+  const staleMinutes = Math.max(
+    0,
+    Math.floor(nowMs / MINUTE_MS) - Math.floor(prevTS / MINUTE_MS),
+  );
+  if (staleMinutes >= windowMinutes) return 0;
+  const points = metrics.data.slice(0, windowMinutes - 1 - staleMinutes);
+  return (
+    Math.max(0, count - prevCount) +
+    points.reduce((sum, point) => sum + point, 0)
+  );
+}
 
 @Injectable()
 export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
@@ -424,29 +456,41 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
         this.config.failureRateWindowMs,
     );
 
-    // getJobCounts() returns standing counts of retained jobs, not activity, so
-    // the rate uses growth between consecutive samples. Drops (removeOnComplete,
-    // removeOnFail trimming, cleanup) are clamped to zero rather than counted.
+    // getJobCounts() only counts jobs still stored, and queues that remove jobs
+    // on completion or cap failures make it useless as throughput. BullMQ's
+    // per-minute metrics count every finished job, removed or not.
+    const now = Date.now();
+    const windowMinutes = Math.min(
+      METRICS_MAX_MINUTES,
+      Math.max(1, Math.ceil(this.config.failureRateWindowMs / MINUTE_MS)),
+    );
+    const fetchMinutes = Math.max(windowMinutes, STALL_WINDOW_MINUTES);
+    const [completedMetrics, failedMetrics] = await Promise.all([
+      queue.getMetrics('completed', 0, fetchMinutes - 1),
+      queue.getMetrics('failed', 0, fetchMinutes - 1),
+    ]);
+    const hasMetrics =
+      Boolean(completedMetrics.meta.prevTS) ||
+      Boolean(failedMetrics.meta.prevTS);
+
     let failureRate = 0;
     if (recentHistory.length >= this.config.minSamplesForFailureRate) {
-      const samples = [
-        ...recentHistory,
-        { completed: counts.completed || 0, failed: counts.failed || 0 },
-      ];
-      let newCompleted = 0;
-      let newFailed = 0;
-      for (let i = 1; i < samples.length; i += 1) {
-        newCompleted += Math.max(
-          0,
-          samples[i].completed - samples[i - 1].completed,
-        );
-        newFailed += Math.max(0, samples[i].failed - samples[i - 1].failed);
-      }
+      const newCompleted = finishedInWindow(
+        completedMetrics,
+        windowMinutes,
+        now,
+      );
+      const newFailed = finishedInWindow(failedMetrics, windowMinutes, now);
       const totalProcessed = newCompleted + newFailed;
       if (totalProcessed > 0) {
         failureRate = (newFailed / totalProcessed) * 100;
       }
     }
+
+    const recentlyFinished = hasMetrics
+      ? finishedInWindow(completedMetrics, STALL_WINDOW_MINUTES, now) +
+        finishedInWindow(failedMetrics, STALL_WINDOW_MINUTES, now)
+      : null;
 
     // Calculate average processing time (simplified - based on completed count trend)
     let averageProcessingTime: number | null = null;
@@ -473,6 +517,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       oldestJobTimestamp,
       averageProcessingTime,
       failureRate,
+      recentlyFinished,
       timestamp: new Date(),
     };
   }
@@ -629,14 +674,17 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       metrics.active > 0
     ) {
       const recentHistory = history.slice(-5);
-      const completedDelta =
-        recentHistory[recentHistory.length - 1].completed -
-        recentHistory[0].completed;
-      const failedDelta =
-        recentHistory[recentHistory.length - 1].failed -
-        recentHistory[0].failed;
+      // Prefer metrics: job counts do not move on queues that remove finished
+      // jobs. Count deltas remain the fallback for consumers without metrics.
+      const noProgress =
+        metrics.recentlyFinished != null
+          ? metrics.recentlyFinished === 0
+          : recentHistory[recentHistory.length - 1].completed ===
+              recentHistory[0].completed &&
+            recentHistory[recentHistory.length - 1].failed ===
+              recentHistory[0].failed;
 
-      if (completedDelta === 0 && failedDelta === 0 && metrics.active > 0) {
+      if (noProgress) {
         alerts.push(
           this.createAlert(
             metrics.name,

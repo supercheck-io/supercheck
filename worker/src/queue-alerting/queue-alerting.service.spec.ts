@@ -11,7 +11,10 @@
 import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
-import { QueueAlertingService } from './queue-alerting.service';
+import {
+  QueueAlertingService,
+  finishedInWindow,
+} from './queue-alerting.service';
 import type { QueueMetrics } from './queue-alerting.types';
 
 jest.mock('bullmq', () => ({ Queue: jest.fn() }));
@@ -32,6 +35,50 @@ const RedisMock = Redis as unknown as jest.Mock;
 type Internals = Record<string, (...args: never[]) => unknown>;
 
 const MINUTE = 60_000;
+// Middle of a minute, so minute-bucket maths never straddles a boundary.
+const NOW = Date.UTC(2026, 0, 1, 12, 0, 30);
+
+const NO_METRICS = {
+  meta: { count: 0, prevTS: 0, prevCount: 0 },
+  data: [],
+  count: 0,
+};
+
+/**
+ * Mirrors BullMQ getMetrics(): `data` is newest first and sliced with LRANGE
+ * semantics (inclusive end, -1 = last), `prevTS` is the minute of the newest
+ * push and `pending` jobs finished in that minute after it.
+ */
+function bullMetrics(data: number[], { staleMinutes = 0, pending = 0 } = {}) {
+  const prevCount = data.reduce((sum, n) => sum + n, 0);
+  return (start = 0, end = -1) => ({
+    meta: {
+      count: prevCount + pending,
+      prevTS: NOW - staleMinutes * MINUTE,
+      prevCount,
+    },
+    data: data.slice(start, end === -1 ? undefined : end + 1),
+    count: data.length,
+  });
+}
+
+function metricsQueue(
+  completed: ReturnType<typeof bullMetrics> | null,
+  failed: ReturnType<typeof bullMetrics> | null,
+  counts: Record<string, number> = {},
+): Queue {
+  return {
+    getJobCounts: jest.fn().mockResolvedValue(counts),
+    isPaused: jest.fn().mockResolvedValue(false),
+    getJobs: jest.fn().mockResolvedValue([]),
+    getMetrics: jest.fn(
+      (type: 'completed' | 'failed', start?: number, end?: number) => {
+        const source = type === 'completed' ? completed : failed;
+        return Promise.resolve(source ? source(start, end) : NO_METRICS);
+      },
+    ),
+  } as unknown as Queue;
+}
 
 function metrics(overrides: Partial<QueueMetrics> = {}): QueueMetrics {
   return {
@@ -84,6 +131,7 @@ describe('QueueAlertingService', () => {
         getJobCounts: jest.fn().mockResolvedValue({}),
         isPaused: jest.fn().mockResolvedValue(false),
         getJobs: jest.fn().mockResolvedValue([]),
+        getMetrics: jest.fn().mockResolvedValue(NO_METRICS),
         close: jest.fn().mockResolvedValue(undefined),
       };
       queueInstances.set(name, instance);
@@ -253,6 +301,7 @@ describe('QueueAlertingService', () => {
         }),
         isPaused: jest.fn().mockResolvedValue(true),
         getJobs: jest.fn().mockResolvedValue([{ timestamp: oldest }]),
+        getMetrics: jest.fn().mockResolvedValue(NO_METRICS),
       } as unknown as Queue;
 
       const first = await service['collectQueueMetrics'](
@@ -277,110 +326,106 @@ describe('QueueAlertingService', () => {
         oldestJobTimestamp: oldest,
         failureRate: 0,
       });
-      // Unchanged standing counts mean no new activity, so no failure rate.
+      // Job counts alone (10 completed, 1 failed) never produce a rate.
       expect(second.failureRate).toBe(0);
+      expect(second.recentlyFinished).toBeNull();
     });
 
-    function queueWithCounts(completed: number, failed: number): Queue {
-      return {
-        getJobCounts: jest.fn().mockResolvedValue({ completed, failed }),
-        isPaused: jest.fn().mockResolvedValue(false),
-        getJobs: jest.fn().mockResolvedValue([]),
-      } as unknown as Queue;
-    }
-
-    function serviceWithHistory(samples: Array<[number, number]>) {
+    function serviceWithSamples() {
+      jest.useFakeTimers({ now: NOW });
       const service = createService({
         QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE: '2',
         QUEUE_FAILURE_RATE_WINDOW_MS: String(15 * MINUTE),
       });
       service['state'].metricsHistory.set(
         'q',
-        samples.map(([completed, failed], i) =>
-          metrics({
-            name: 'q',
-            completed,
-            failed,
-            timestamp: new Date(Date.now() - (samples.length - i) * MINUTE),
-          }),
+        [2, 1].map((ago) =>
+          metrics({ name: 'q', timestamp: new Date(NOW - ago * MINUTE) }),
         ),
       );
       return service;
     }
 
-    it('reports 0% for a removeOnComplete queue whose only failures are old retained ones', async () => {
-      // completed stays 0 (removed on completion), failed is a retained backlog.
-      const service = serviceWithHistory([
-        [0, 100],
-        [0, 100],
-        [0, 100],
-      ]);
-
-      const result = await service['collectQueueMetrics'](
-        'q',
-        queueWithCounts(0, 100),
+    it('reports ~0.1% for a removeOnComplete queue with 1000 completed and 1 failed', async () => {
+      const service = serviceWithSamples();
+      // Job counts show nothing completed and a retained failure backlog.
+      const queue = metricsQueue(
+        bullMetrics([200, 200, 200, 200, 200]),
+        bullMetrics([0, 0, 1, 0, 0]),
+        { completed: 0, failed: 100 },
       );
 
-      expect(result.failureRate).toBe(0);
+      const result = await service['collectQueueMetrics']('q', queue);
+
+      expect(result.failureRate).toBeCloseTo((1 / 1001) * 100, 5);
       expect(service['evaluateThresholds'](result)).toEqual([]);
     });
 
-    it('reports the true percentage of failures among jobs finished in the window', async () => {
-      const service = serviceWithHistory([
-        [100, 10],
-        [110, 11],
-        [120, 12],
-      ]);
-
-      // 30 completed + 3 failed since the first sample.
-      const result = await service['collectQueueMetrics'](
-        'q',
-        queueWithCounts(130, 13),
-      );
-
-      expect(result.failureRate).toBeCloseTo((3 / 33) * 100, 5);
-    });
-
-    it('ignores counts that shrink from retention trimming instead of producing negative or bogus rates', async () => {
-      const service = serviceWithHistory([
-        [500, 100],
-        [20, 100], // completed jobs cleaned up
-        [25, 40], // failed jobs trimmed
-      ]);
-
-      // Only growth counts: completed +5 then +5, failed +2.
-      const result = await service['collectQueueMetrics'](
-        'q',
-        queueWithCounts(30, 42),
-      );
-
-      expect(result.failureRate).toBeCloseTo((2 / 12) * 100, 5);
-      expect(result.failureRate).toBeGreaterThanOrEqual(0);
-      expect(result.failureRate).toBeLessThanOrEqual(100);
-    });
-
-    it('ignores samples outside the failure-rate window and slow processing trends', async () => {
-      const service = createService({
-        QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE: '1',
-        QUEUE_FAILURE_RATE_WINDOW_MS: String(1 * MINUTE),
+    it('reports the true rate for a queue whose failed count sits at the removeOnFail cap', async () => {
+      const service = serviceWithSamples();
+      const queue = metricsQueue(bullMetrics([5, 5]), bullMetrics([5, 5]), {
+        completed: 0,
+        failed: 100,
       });
-      service['state'].metricsHistory.set('q', [
-        metrics({
-          completed: 5,
-          failed: 5,
-          timestamp: new Date(Date.now() - 10 * MINUTE),
+
+      const result = await service['collectQueueMetrics']('q', queue);
+
+      expect(result.failureRate).toBe(50);
+      expect(service['evaluateThresholds'](result)).toEqual([
+        expect.objectContaining({
+          alertType: 'FAILURE_RATE_HIGH',
+          severity: 'critical',
         }),
       ]);
-      const queue = {
-        getJobCounts: jest.fn().mockResolvedValue({}),
-        isPaused: jest.fn().mockResolvedValue(false),
-        getJobs: jest.fn().mockResolvedValue([]),
-      } as unknown as Queue;
+    });
+
+    it('reports 0% and no alert when the queue has no metrics data', async () => {
+      const service = serviceWithSamples();
+      const queue = metricsQueue(null, null, { completed: 0, failed: 100 });
 
       const result = await service['collectQueueMetrics']('q', queue);
 
       expect(result.failureRate).toBe(0);
-      expect(result.averageProcessingTime).toBeNull();
+      expect(result.recentlyFinished).toBeNull();
+      expect(service['evaluateThresholds'](result)).toEqual([]);
+    });
+
+    it('sums only the minutes inside the window', async () => {
+      const service = serviceWithSamples();
+      // 14 earlier points plus the pending minute fill the 15-minute window;
+      // the failures in the 15th point and beyond are older than the window.
+      const queue = metricsQueue(
+        bullMetrics([...Array<number>(14).fill(10), 0, 0], { pending: 5 }),
+        bullMetrics([...Array<number>(14).fill(0), 50, 50]),
+      );
+
+      const result = await service['collectQueueMetrics']('q', queue);
+
+      expect(queue.getMetrics).toHaveBeenCalledWith('failed', 0, 14);
+      expect(result.failureRate).toBe(0);
+    });
+  });
+
+  describe('finishedInWindow', () => {
+    it('counts jobs pending in the newest minute', () => {
+      expect(finishedInWindow(bullMetrics([], { pending: 1 })(), 15, NOW)).toBe(
+        1,
+      );
+    });
+
+    it('drops minutes that fell out of the window while the queue was quiet', () => {
+      // Last push 10 minutes ago: pending + 4 points are still inside 15 minutes.
+      const quiet = bullMetrics([1, 1, 1, 1, 1, 1], {
+        staleMinutes: 10,
+        pending: 1,
+      })();
+
+      expect(finishedInWindow(quiet, 15, NOW)).toBe(5);
+      expect(finishedInWindow(quiet, 10, NOW)).toBe(0);
+    });
+
+    it('returns 0 when there is no data yet', () => {
+      expect(finishedInWindow(NO_METRICS, 15, NOW)).toBe(0);
     });
   });
 
@@ -489,6 +534,28 @@ describe('QueueAlertingService', () => {
           severity: 'critical',
         }),
       ]);
+    });
+
+    it('uses metrics for stall detection when job counts cannot move', () => {
+      const service = createService(config);
+      for (let i = 0; i < 2; i += 1) {
+        service['updateMetricsHistory'](
+          'playwright-global',
+          metrics({ active: 1, completed: 0, failed: 100 }),
+        );
+      }
+
+      // removeOnComplete: counts are frozen but jobs are finishing.
+      expect(
+        service['evaluateThresholds'](
+          metrics({ active: 1, failed: 100, recentlyFinished: 4 }),
+        ),
+      ).toEqual([]);
+      expect(
+        service['evaluateThresholds'](
+          metrics({ active: 1, failed: 100, recentlyFinished: 0 }),
+        ),
+      ).toEqual([expect.objectContaining({ alertType: 'QUEUE_STALLED' })]);
     });
 
     it('does not call a queue stalled while completed work is still advancing', () => {
