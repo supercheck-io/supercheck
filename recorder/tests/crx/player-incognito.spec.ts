@@ -23,7 +23,7 @@ test('should play in incognito', async ({ configureRecorder, attachRecorder, pag
   const recorderPage = await attachRecorder(page);
   await recorderPage.getByTitle('Record', { exact: true }).click();
 
-  editCode(recorderPage, `import { test, expect } from '@playwright/test';
+  await editCode(recorderPage, `import { test, expect } from '@playwright/test';
 
 test('test', async ({ page }) => {
   await page.goto('${baseURL}/input/textarea.html');
@@ -47,32 +47,37 @@ test('test', async ({ page }) => {
   ]);
 });
 
-// Second replay never starts: `_run` closes and reopens the incognito window while
-// its crx app is still resetting (crxRecorderApp._run), so Resume stays disabled.
-test.fixme('should close and reopen incognito window on replay', async ({ configureRecorder, attachRecorder, page, baseURL, extensionServiceWorker }) => {
+test('should close and reopen incognito window on replay', async ({ configureRecorder, attachRecorder, page, baseURL, extensionServiceWorker }) => {
   await configureRecorder({ playInIncognito: true });
 
   const recorderPage = await attachRecorder(page);
   await recorderPage.getByTitle('Record', { exact: true }).click();
 
-  editCode(recorderPage, `import { test, expect } from '@playwright/test';
+  await editCode(recorderPage, `import { test, expect } from '@playwright/test';
 
 test('test', async ({ page }) => {
   await page.goto('${baseURL}/input/textarea.html');
   await page.locator('textarea').fill('some test');
 });`);
 
+  const getIncognitoTabs = async () => await extensionServiceWorker.evaluate(() => chrome.tabs.query({}).then(ts => ts.filter(t => t.incognito).map(t => ({ id: t.id!, url: t.url }))));
+  const replayedUrl = `${baseURL}/input/textarea.html`;
+  const expectedLog = [
+    `► Navigate to "/input/textarea.html"( ${replayedUrl} ) ✅ — XXms`,
+    `► Fill \"some test\"( page.locator('textarea') ) ✅ — XXms`,
+  ];
+
+  // Resume stays enabled until the click reaches the player, so first wait for the
+  // replay to reach its incognito tab, then for it to finish.
   await recorderPage.getByTitle('Resume (F8)').click();
+  await expect.poll(getIncognitoTabs).toEqual([expect.objectContaining({ url: replayedUrl })]);
   await expect(recorderPage.getByTitle('Resume (F8)')).not.toBeDisabled();
+  await expect.poll(dumpLogHeaders(recorderPage)).toEqual(expectedLog);
+  const [{ id: tabId }] = await getIncognitoTabs();
 
-  const getIncognitoTabIds = async () => await extensionServiceWorker.evaluate(() => chrome.tabs.query({}).then(ts => ts.filter(t => t.incognito).map(t => t.id!)));
-  const tabIds = await getIncognitoTabIds();
-  expect(tabIds).toHaveLength(1);
-
+  // The second replay closes that window and replays in a new incognito tab.
   await recorderPage.getByTitle('Resume (F8)').click();
+  await expect.poll(async () => (await getIncognitoTabs()).map(t => t.id !== tabId && t.url === replayedUrl)).toEqual([true]);
   await expect(recorderPage.getByTitle('Resume (F8)')).not.toBeDisabled();
-
-  const newTabIds = await getIncognitoTabIds();
-  expect(newTabIds).toHaveLength(1);
-  expect(newTabIds[0]).not.toEqual(tabIds[0]);
+  await expect.poll(dumpLogHeaders(recorderPage)).toEqual(expectedLog);
 });
