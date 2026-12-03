@@ -12,8 +12,10 @@ import { PROVIDER_MAX_LOG_ROWS } from "./providers/provider-core";
  *   For a JSON line the message is its message field plus the fields that tell errors apart (level, status,
  *   code, error); otherwise the whole line. Ports and short hex codes are kept, so failures against
  *   different dependencies or with different error codes stay apart.
- * - The representative is the newest line of the group (input order breaks ties). Its id, sourceUri and
- *   citation are kept unchanged, so the evidence id and result hash stay stable.
+ * - The representative is the newest line of the group (input order breaks ties). For JSON lines, where
+ *   fields outside the key may differ, it is the oldest line instead (a late line cannot stand in for the
+ *   burst), and the summary says other fields may differ. Its id, sourceUri and citation are kept unchanged,
+ *   so the evidence id and result hash stay stable.
  * - A repeated group's summary starts with "×<count> · first <time> · last <time> UTC".
  * - Groups are ordered by severity (critical, error, warning, other). Within a severity the most repeated
  *   line comes first (it is usually the symptom being investigated), then the rest from rare to repeated,
@@ -30,22 +32,29 @@ export function logFetchRows(maxRows: number): number {
   return Math.min(Math.max(maxRows * LOG_FETCH_FACTOR, LOG_FETCH_MIN_ROWS), PROVIDER_MAX_LOG_ROWS);
 }
 
+const MIN_RETRY_MS = 1000;
+
 /**
- * Runs an over-fetched log search. A response over the byte cap (very large entries) is retried once at the
- * plain row limit, so over-fetching never turns a working search into an error.
+ * Runs an over-fetched log search within `budgetMs`. A response over the byte cap (very large entries) is
+ * retried once at the plain row limit with the time left, so over-fetching never turns a working search into
+ * an error. `run` gets the row count and its timeout.
  */
 export async function withLogFetchFallback<T>(
   fetchRows: number,
   maxRows: number,
-  run: (rows: number) => Promise<T>,
+  budgetMs: number,
+  run: (rows: number, timeoutMs: number) => Promise<T>,
 ): Promise<{ result: T; rows: number }> {
+  const startedAt = Date.now();
   try {
-    return { result: await run(fetchRows), rows: fetchRows };
+    return { result: await run(fetchRows, budgetMs), rows: fetchRows };
   } catch (error) {
     const fallback = Math.min(maxRows, 100);
+    const remainingMs = budgetMs - (Date.now() - startedAt);
     // "Connector response exceeded N bytes" (pinned fetch) and "<provider> response exceeded the size budget".
-    if (fallback >= fetchRows || !(error instanceof Error && /response exceeded/i.test(error.message))) throw error;
-    return { result: await run(fallback), rows: fallback };
+    const tooLarge = error instanceof Error && /response exceeded/i.test(error.message);
+    if (fallback >= fetchRows || !tooLarge || remainingMs < MIN_RETRY_MS) throw error;
+    return { result: await run(fallback, remainingMs), rows: fallback };
   }
 }
 
@@ -95,8 +104,11 @@ function field(record: Record<string, unknown>, path: string): unknown {
   );
 }
 
-/** What a line says: a JSON line's message and discriminating fields when it has a message, else the whole line. */
-function groupingText(item: ConnectorEvidenceItem): string {
+/**
+ * What a line says: a JSON line's message and discriminating fields when it has a message (partial: other
+ * fields are not compared), else the whole line.
+ */
+function groupingText(item: ConnectorEvidenceItem): { text: string; partial: boolean } {
   const text = item.rawContent ?? item.title;
   if (text.length <= MAX_JSON_PARSE_CHARS && text.trimStart().startsWith("{")) {
     try {
@@ -109,33 +121,38 @@ function groupingText(item: ConnectorEvidenceItem): string {
             const value = field(record, name);
             return typeof value === "string" || typeof value === "number" ? [`${name}=${value}`] : [];
           });
-          return [message, ...details].join(" ");
+          return { text: [message, ...details].join(" "), partial: true };
         }
       }
     } catch {
       // Not JSON (or cut short): group on the whole line.
     }
   }
-  return text;
+  return { text, partial: false };
 }
 
-function groupKey(item: ConnectorEvidenceItem): string {
-  return JSON.stringify([
+function groupKey(item: ConnectorEvidenceItem): { key: string; partial: boolean } {
+  const { text, partial } = groupingText(item);
+  const key = JSON.stringify([
     item.source,
     item.citation.connectorId,
     item.metadata.severity ?? "",
     item.metadata.tags ?? [],
-    normalizeLogMessage(groupingText(item)),
+    partial,
+    normalizeLogMessage(text),
   ]);
+  return { key, partial };
 }
 
 function formatSeen(first: Date, last: Date) {
-  const sameDay = first.toISOString().slice(0, 10) === last.toISOString().slice(0, 10);
-  const format = (date: Date) => date.toISOString().slice(sameDay ? 11 : 0, 19).replace("T", " ");
-  return `first ${format(first)} · last ${format(last)} UTC`;
+  const iso = (date: Date) => (Number.isNaN(date.getTime()) ? null : date.toISOString());
+  const [from, to] = [iso(first), iso(last)];
+  const sameDay = Boolean(from && to && from.slice(0, 10) === to.slice(0, 10));
+  const format = (value: string | null) => (value ? value.slice(sameDay ? 11 : 0, 19).replace("T", " ") : "unknown");
+  return `first ${format(from)} · last ${format(to)} UTC`;
 }
 
-type LogGroup = { index: number; items: ConnectorEvidenceItem[] };
+type LogGroup = { index: number; partial: boolean; items: ConnectorEvidenceItem[] };
 
 /** Groups repeated log lines; see the module comment for the rules. */
 export function compactLogEvidence(items: ConnectorEvidenceItem[]): ConnectorEvidenceItem[] {
@@ -148,10 +165,10 @@ export function compactLogEvidence(items: ConnectorEvidenceItem[]): ConnectorEvi
       others.push(item);
       return;
     }
-    const key = groupKey(item);
+    const { key, partial } = groupKey(item);
     const group = groups.get(key);
     if (group) group.items.push(item);
-    else groups.set(key, { index, items: [item] });
+    else groups.set(key, { index, partial, items: [item] });
   });
 
   const rank = (group: LogGroup) => SEVERITY_RANK[group.items[0].metadata.severity?.toLowerCase() ?? ""] ?? 3;
@@ -170,15 +187,19 @@ export function compactLogEvidence(items: ConnectorEvidenceItem[]): ConnectorEvi
       a.index - b.index,
   );
 
-  return [...ordered.map(({ items: members }) => compactGroup(members)), ...others];
+  return [...ordered.map((group) => compactGroup(group)), ...others];
 }
 
-function compactGroup(members: ConnectorEvidenceItem[]): ConnectorEvidenceItem {
+function compactGroup({ items: members, partial }: LogGroup): ConnectorEvidenceItem {
   if (members.length === 1) return members[0];
-  const time = (item: ConnectorEvidenceItem) => item.metadata.timestamp.getTime();
-  const representative = members.reduce((newest, item) => (time(item) > time(newest) ? item : newest));
+  // An invalid timestamp counts as the epoch so ordering stays total.
+  const time = (item: ConnectorEvidenceItem) => item.metadata.timestamp.getTime() || 0;
+  const newest = members.reduce((latest, item) => (time(item) > time(latest) ? item : latest));
   const first = members.reduce((oldest, item) => (time(item) < time(oldest) ? item : oldest));
-  const occurrence = `×${members.length} · ${formatSeen(first.metadata.timestamp, representative.metadata.timestamp)}`;
+  const representative = partial ? first : newest;
+  const occurrence = `×${members.length} · ${formatSeen(first.metadata.timestamp, newest.metadata.timestamp)}${
+    partial ? " · other fields may differ" : ""
+  }`;
   return {
     ...representative,
     summary: representative.summary ? `${occurrence} · ${representative.summary}` : occurrence,

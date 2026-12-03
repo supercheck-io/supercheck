@@ -94,6 +94,13 @@ describe("observability provider connectors", () => {
     expect(sanitized.items[0].summary).toMatch(/^×40 · first 11:11:00 · last 11:50:00 UTC/);
   });
 
+  it("does not retry a provider that returns no log rows", async () => {
+    const http = jest.fn(async () => ({ status: 200, truncated: true, text: "{" }));
+    const connector = new ObservabilityProviderConnector({ ...definition, type: "jaeger", endpointUrl: "https://jaeger.example.com" }, http);
+    await expect(connector.search(searchParams())).rejects.toThrow(/size budget/);
+    expect(http).toHaveBeenCalledTimes(1);
+  });
+
   it("maps validate() results to connector statuses without leaking the secret", async () => {
     const reject: ProviderHttp = async () => ({ status: 401, text: "", truncated: false });
     const invalid = await new ObservabilityProviderConnector({ ...definition, type: "jaeger", endpointUrl: "https://j.example.com", credential: { secret: "s" } }, reject).validate();

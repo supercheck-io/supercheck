@@ -290,16 +290,22 @@ export class ObservabilityProviderConnector implements Connector {
         DEFAULT_CONNECTOR_OUTPUT_LIMITS.maxSeconds,
       30,
     );
-    const { result } = await withLogFetchFallback(logFetchRows(params.budget.maxRows), params.budget.maxRows, (rows) =>
+    const search = (seconds: number, rows?: number) =>
       this.spec.search(this.context(), {
         query: params.query,
         timeWindow: params.timeWindow,
         maxRows: params.budget.maxRows,
         maxBytes: params.budget.maxBytes,
-        maxSeconds,
+        maxSeconds: seconds,
         logFetchRows: rows,
-      }),
-    )
+      });
+    // Only log-capable providers read logFetchRows; for the rest a retry would repeat the same request.
+    const fetched = this.spec.evidenceTypes.includes("log")
+      ? withLogFetchFallback(logFetchRows(params.budget.maxRows), params.budget.maxRows, maxSeconds * 1000, (rows, timeoutMs) =>
+          search(Math.max(1, Math.floor(timeoutMs / 1000)), rows),
+        ).then(({ result }) => result)
+      : search(maxSeconds);
+    const result = await fetched
       .catch((error: unknown) => {
         // provider-core is shared with the worker and cannot import app error classes.
         if (

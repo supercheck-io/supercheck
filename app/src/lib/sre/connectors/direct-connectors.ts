@@ -142,7 +142,9 @@ function dateFromUnixNs(value: string | number | undefined, fallback: Date) {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return fallback;
 
-  return new Date(Math.floor(numeric / 1_000_000));
+  // A finite value beyond the Date range (about ±8.64e15 ms) is still invalid.
+  const date = new Date(Math.floor(numeric / 1_000_000));
+  return Number.isNaN(date.getTime()) ? fallback : date;
 }
 
 function dateFromValue(value: unknown, fallback: Date) {
@@ -1618,9 +1620,10 @@ export class LokiConnector extends BaseDirectConnector {
     const { result: payload, rows: rowCap } = await withLogFetchFallback(
       isMetricQuery ? Math.min(params.budget.maxRows, 100) : logFetchRows(params.budget.maxRows),
       params.budget.maxRows,
-      (rows) => {
+      this.timeoutMs(params),
+      (rows, timeoutMs) => {
         url.searchParams.set("limit", String(rows));
-        return fetchJson({ url: url.toString(), secret: this.secret(), timeoutMs: this.timeoutMs(params) });
+        return fetchJson({ url: url.toString(), secret: this.secret(), timeoutMs });
       },
     );
     const streams = Array.isArray(
@@ -1753,9 +1756,10 @@ export class ElasticsearchConnector extends BaseDirectConnector {
     const { result: payload, rows: fetchRows } = await withLogFetchFallback(
       logFetchRows(params.budget.maxRows),
       params.budget.maxRows,
-      (rows) => {
+      this.timeoutMs(params),
+      (rows, timeoutMs) => {
         url.searchParams.set("size", String(rows));
-        return fetchJson({ url: url.toString(), secret: this.secret(), timeoutMs: this.timeoutMs(params) });
+        return fetchJson({ url: url.toString(), secret: this.secret(), timeoutMs });
       },
     );
     const hits = Array.isArray(

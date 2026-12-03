@@ -186,7 +186,8 @@ A burst of one repeated error can fill a search. Log searches therefore fetch mo
 - Errors come first, then warnings, then other lines. Within each level, the most repeated line comes first, then lines seen once, then other repeats. The row limit applies after grouping.
 - A line seen once is kept as it is. Secrets are redacted from every kept line.
 - The tool trace shows both counts, such as `Returned 4 evidence item(s) from 93 raw row(s)`. A search that filled its fetch size is marked truncated, because older lines may be missing.
-- If the larger response is over the size limit, the search is retried once at the row limit.
+- For a JSON line, other fields such as the request path may differ between occurrences. The group then shows the oldest line, and its summary adds `other fields may differ`.
+- If the larger response is over the size limit, the search is retried once at the row limit, within the same time limit.
 
 Searches through a Private Agent are not grouped yet.
 

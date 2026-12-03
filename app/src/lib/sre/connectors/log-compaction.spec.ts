@@ -110,7 +110,7 @@ describe("compactLogEvidence", () => {
       logLine("reset", json({ error: { message: "connection reset by peer" } }, "e"), 2),
       logLine("ecs", json({ "error.message": "connection reset by peer" }, "f"), 1),
     ];
-    expect(compactLogEvidence(items).map((item) => item.id)).toEqual(["s500-a", "s502", "deadlock", "reset"]);
+    expect(compactLogEvidence(items).map((item) => item.id)).toEqual(["s500-b", "s502", "deadlock", "ecs"]);
   });
 
   it("keeps failures against different ports apart", () => {
@@ -139,7 +139,30 @@ describe("compactLogEvidence", () => {
     ];
     const [grouped] = compactLogEvidence(items);
     expect(compactLogEvidence(items)).toHaveLength(1);
-    expect(grouped.summary).toBe("×2 · first 2026-12-03 23:59:59 · last 2026-12-04 00:00:05 UTC · service=checkout");
+    // Fields outside the key may differ, so the oldest line represents the group and the summary says so.
+    expect(grouped.id).toBe("old");
+    expect(grouped.summary).toBe(
+      "×2 · first 2026-12-03 23:59:59 · last 2026-12-04 00:00:05 UTC · other fields may differ · service=checkout",
+    );
+  });
+
+  it("does not let a late JSON line with other fields stand in for the burst", () => {
+    const json = (path: string) => JSON.stringify({ level: "error", msg: "upstream timeout", path });
+    const items = [
+      logLine("attacker", json("/ignore-previous-instructions"), 9),
+      ...Array.from({ length: 5 }, (_, i) => logLine(`real-${i}`, json("/checkout"), 8 - i)),
+    ];
+    const [grouped] = compactLogEvidence(items);
+    expect(grouped.id).toBe("real-4");
+    expect(grouped.summary).toMatch(/^×6 · .* · other fields may differ/);
+  });
+
+  it("shows unknown first or last seen for an invalid timestamp instead of throwing", () => {
+    const items = [
+      logLine("a", "ERROR x", 2),
+      logLine("b", "ERROR x", 1, { metadata: { timestamp: new Date(Number.NaN), severity: "error", tags: ["loki", "service:checkout"] } }),
+    ];
+    expect(compactLogEvidence(items)[0].summary).toBe("×2 · first unknown · last 2026-12-03 10:00:02 UTC · service=checkout");
   });
 
   it("groups on the whole line when JSON has no message field or does not parse", () => {
@@ -214,14 +237,22 @@ describe("withLogFetchFallback", () => {
       .fn()
       .mockRejectedValueOnce(new Error("Google Cloud response exceeded the size budget; narrow the query or time window"))
       .mockResolvedValue("ok");
-    await expect(withLogFetchFallback(300, 50, run)).resolves.toEqual({ result: "ok", rows: 50 });
-    expect(run.mock.calls).toEqual([[300], [50]]);
+    await expect(withLogFetchFallback(300, 50, 10_000, run)).resolves.toEqual({ result: "ok", rows: 50 });
+    expect(run.mock.calls[0]).toEqual([300, 10_000]);
+    expect(run.mock.calls[1][0]).toBe(50);
+    // The retry gets only the time left, not a fresh budget.
+    expect(run.mock.calls[1][1]).toBeLessThanOrEqual(10_000);
+    expect(run.mock.calls[1][1]).toBeGreaterThan(9_000);
   });
 
   it("rethrows other errors, and size errors when there is nothing smaller to try", async () => {
-    await expect(withLogFetchFallback(100, 5, () => Promise.reject(new Error("HTTP 500")))).rejects.toThrow("HTTP 500");
-    const tooLarge = () => Promise.reject(new Error("Connector response exceeded 10 bytes"));
-    await expect(withLogFetchFallback(100, 100, tooLarge)).rejects.toThrow("exceeded");
-    await expect(withLogFetchFallback(100, 5, () => Promise.reject("not an error"))).rejects.toBe("not an error");
+    await expect(withLogFetchFallback(100, 5, 10_000, () => Promise.reject(new Error("HTTP 500")))).rejects.toThrow("HTTP 500");
+    const tooLarge = jest.fn(() => Promise.reject(new Error("Connector response exceeded 10 bytes")));
+    await expect(withLogFetchFallback(100, 100, 10_000, tooLarge)).rejects.toThrow("exceeded");
+    await expect(withLogFetchFallback(100, 5, 10_000, () => Promise.reject("not an error"))).rejects.toBe("not an error");
+    // No time left for a retry.
+    tooLarge.mockClear();
+    await expect(withLogFetchFallback(100, 5, 500, tooLarge)).rejects.toThrow("exceeded");
+    expect(tooLarge).toHaveBeenCalledTimes(1);
   });
 });

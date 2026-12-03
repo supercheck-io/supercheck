@@ -679,6 +679,24 @@ describe("direct connectors", () => {
     expect(evidence[0].title).toContain("[REDACTED");
   });
 
+  it("falls back to the window end for a Loki timestamp beyond the Date range", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { result: [{ stream: { service: "checkout" }, values: [["9".repeat(30), "ERROR x"], ["9".repeat(30), "ERROR x"]] }] } }),
+    }) as unknown as typeof fetch;
+    const connector = createDirectConnector({
+      ...baseDefinition,
+      type: "loki",
+      endpointUrl: "https://loki.example.com",
+      surfaces: ["logs"],
+      evidenceTypes: ["log"],
+    });
+    const evidence = await connector.search({ ...params, query: '{service="checkout"}' });
+    expect(evidence[0].metadata.timestamp).toEqual(params.timeWindow.end);
+    expect(() => sanitizeConnectorEvidence(evidence, params.budget)).not.toThrow();
+  });
+
   it("validates Loki through its query API instead of the readiness probe", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
@@ -776,7 +794,7 @@ describe("direct connectors", () => {
     const evidence = await connector.search({ ...params, query: "error" });
     expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/[?&]size=100(&|$)/), expect.anything());
     const sanitized = sanitizeConnectorEvidence(evidence, params.budget);
-    expect(sanitized.items.map((item) => item.id)).toEqual([evidence[0].id, evidence[30].id]);
+    expect(sanitized.items.map((item) => item.id)).toEqual([evidence[29].id, evidence[30].id]);
     expect(sanitized.items[0].summary).toMatch(/^×30 · first 10:45:30 · last 10:45:59 UTC/);
   });
 
