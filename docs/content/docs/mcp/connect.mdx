@@ -89,7 +89,7 @@ The approval screen always shows three permissions, whatever the app asked for:
 | **AI SRE** | `mcp:sre` | Start AI triage, investigations and evidence briefs. Uses AI credits | Off |
 
 - A new connection starts with Read only. The app gets only the boxes you tick, even if it asked for more.
-- Reconnecting to a project the app already uses starts from what you granted before. Approving replaces it with what is ticked, so unticking a box removes that permission.
+- Reconnecting to a project the app already uses starts from what you granted before. Approving replaces it with what is ticked, so unticking a box removes that permission. The most recent approval for an app and project wins.
 - Your role still applies. A viewer who ticks **Manage incidents** still cannot resolve an incident.
 - Tools you did not grant still appear in the app. Calling one returns `scope_required`. See [a tool returns scope_required](/docs/mcp/troubleshooting#mcp-t14).
 

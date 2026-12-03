@@ -132,6 +132,13 @@ describe("POST /api/oauth/mcp/consent", () => {
     expect(mockConsent).not.toHaveBeenCalled();
   });
 
+  it("refuses offline_access posted when the request did not ask for it", async () => {
+    const response = await consentPost(consentRequest({ ...approve, scopes: ["mcp:read", "offline_access"], oauth_query: "client_id=c&scope=mcp%3Aread&redirect_uri=http%3A%2F%2F127.0.0.1%3A8765%2Fcallback" }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "invalid_scope" });
+    expect(mockConsent).not.toHaveBeenCalled();
+  });
+
   it("refuses a forged scope that is not an MCP scope at all", async () => {
     const response = await consentPost(consentRequest({ ...approve, scopes: ["mcp:read", "openid"] }));
     expect(response.status).toBe(400);

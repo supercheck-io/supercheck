@@ -85,6 +85,7 @@ export function mcpAuthorizeRequiresResource(resource: string): BetterAuthPlugin
             // Approving (or continuing after sign-in) re-runs authorize in-process, with the consent or continue request
             // and the already-signed scope. The consent route and Better Auth's subset check govern the scope there:
             // widening it again would grant what the user left unticked.
+            // Better Auth routes /oauth2/authorize without a trailing slash (skipTrailingSlashes is off), so endsWith is exact.
             if (ctx.request && !new URL(ctx.request.url).pathname.endsWith("/oauth2/authorize")) return;
             // A named scope set without mcp:read would yield a token that is refused on every call.
             // An omitted scope is defaulted later; the consent route re-checks the final set.
