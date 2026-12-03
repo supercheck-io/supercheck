@@ -15,9 +15,9 @@ flowchart LR
   TOKEN --> BODY[Bounded body read]
   BODY --> LIMIT[Admission keyed on token claims]
   LIMIT --> CTX[Call context: org, project, role]
-  CTX --> TOOL[Tool, gated by scope]
-  TOOL --> RBAC[assertCanView resource]
-  RBAC --> QUERY[Org- and project-scoped query]
+  CTX --> RBAC[Role check: assertCan / assertCanView]
+  RBAC --> SCOPE[Scope check, else scope_required]
+  SCOPE --> QUERY[Org- and project-scoped query]
   QUERY --> REDACT[safeText / safeTarget]
 ```
 
