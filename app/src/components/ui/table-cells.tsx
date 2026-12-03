@@ -38,8 +38,9 @@ export function DateCell({
         day: "numeric",
         ...(sameYear ? {} : { year: "numeric" }),
       })}
+      {showTime && " "}
       {showTime && (
-        <span className="ml-1.5 text-xs text-muted-foreground" suppressHydrationWarning>
+        <span className="text-xs text-muted-foreground" suppressHydrationWarning>
           {date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
         </span>
       )}

@@ -36,4 +36,26 @@ describe("layoutServiceMap", () => {
   it("returns an empty layout for no services", () => {
     expect(layoutServiceMap([], []).size).toBe(0);
   });
+
+  it("lays out services with no dependencies as a grid, not one long column or row (SC-458)", () => {
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    const wide = layoutServiceMap(ids, [], "LR");
+    expect(new Set([...wide.values()].map((p) => p.x)).size).toBe(3);
+    expect(new Set([...wide.values()].map((p) => p.y)).size).toBe(3);
+    const phone = layoutServiceMap(ids, [], "TB");
+    expect(new Set([...phone.values()].map((p) => p.x)).size).toBe(2);
+    const placed = [...wide.values()];
+    expect(placed.some((p, i) => placed.some((q, j) => i !== j && overlaps(p, q)))).toBe(false);
+  });
+
+  it("grids isolated services below the graph when only some services have dependencies", () => {
+    const ids = ["web", "api", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"];
+    const positions = layoutServiceMap(ids, [{ source: "web", target: "api" }], "LR");
+    const isolated = ids.slice(2).map((id) => positions.get(id)!);
+    expect(new Set(isolated.map((p) => p.x)).size).toBe(3);
+    const graphBottom = Math.max(positions.get("web")!.y, positions.get("api")!.y) + SERVICE_NODE_HEIGHT;
+    expect(isolated.every((p) => p.y >= graphBottom)).toBe(true);
+    const placed = [...positions.values()];
+    expect(placed.some((p, i) => placed.some((q, j) => i !== j && overlaps(p, q)))).toBe(false);
+  });
 });

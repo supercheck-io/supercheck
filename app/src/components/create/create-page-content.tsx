@@ -213,7 +213,7 @@ export function CreatePageContent({
           icon: <NAV.services.icon size={20} className={typeText("sre", "service")} />,
           title: "Service",
           description: "Define service topology",
-          onClick: () => router.push("/services"),
+          onClick: () => router.push("/services?create=true"),
         }
       : null,
     capabilities.canConfigureSreConnectors
