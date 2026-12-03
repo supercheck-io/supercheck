@@ -279,6 +279,7 @@ describe('scrubLog', () => {
     '[run-output] [r1] k6 container execution error: ERRO customer script line',
     '[run-output] [Event:failed] Job j1 failed with error: Received: Welcome John Smith',
     '[run-output] [m1] Synthetic test execution failed: Received: Welcome John Smith',
+    '[run-output] [t1] Test execution job ID: j1 failed. Error: Received: Welcome John Smith',
   ])('drops customer run output: %s', (message) => {
     expect(scrubLog(log(message))).toBeNull();
   });

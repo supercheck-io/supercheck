@@ -437,8 +437,12 @@ export class PlaywrightExecutionProcessor
         throw error;
       }
 
+      // A crashed test rethrows its message, which can quote customer run output.
       this.logger.error(
-        `[${testId}] Test execution job ID: ${job.id} failed. Error: ${errorMessage}`,
+        `[${testId}] Test execution job ID: ${job.id} failed (${(error as Error).name})`,
+      );
+      this.logger.error(
+        `[run-output] [${testId}] Test execution job ID: ${job.id} failed. Error: ${errorMessage}`,
         (error as Error).stack,
       );
       await job
