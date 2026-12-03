@@ -19,6 +19,7 @@ import {
 import { UnrecoverableError } from 'bullmq';
 import { RunInterruptedError } from '../../common/run-interrupted.error';
 import { Test, TestingModule } from '@nestjs/testing';
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   attachBillableMs,
@@ -454,6 +455,29 @@ describe('K6ExecutionService', () => {
         60000,
       );
       expect(result.clusterUnavailable).toBe(true);
+    });
+    it('logs a container error text only on the [run-output] line', async () => {
+      const errorSpy = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation();
+      mockContainerExecutorService.executeInContainer.mockRejectedValueOnce(
+        new Error('ERRO customer script line'),
+      );
+      await service['executeK6Binary'](
+        ['run', 'test.js'],
+        'export default function() {}',
+        '/tmp/k6-test',
+        'run-err',
+        'run-err-abc',
+        {},
+        60000,
+      );
+      const lines = errorSpy.mock.calls.map(([m]) => String(m));
+      expect(lines).toContain('[run-err] k6 container execution error (Error)');
+      expect(lines).toContain(
+        '[run-output] [run-err] k6 container execution error: ERRO customer script line',
+      );
+      errorSpy.mockRestore();
     });
     it('stops a run whose load outlasts its reserved time and never reports it as passed', async () => {
       jest.useFakeTimers();

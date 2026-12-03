@@ -1611,8 +1611,14 @@ export class ExecutionService implements OnModuleDestroy {
       const deepFailure = this.detectPlaywrightFailure(parsed);
       return { hasFailures: deepFailure, foundReport: true };
     } catch (error) {
+      // A JSON parse error quotes the customer-produced report.
       this.logger.warn(
-        `[Playwright Report] Could not evaluate results at ${resultsPath}: ${
+        `[Playwright Report] Could not evaluate results at ${resultsPath} (${
+          error instanceof Error ? error.name : typeof error
+        })`,
+      );
+      this.logger.warn(
+        `[run-output] [Playwright Report] results.json read error: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
@@ -1641,8 +1647,12 @@ export class ExecutionService implements OnModuleDestroy {
       );
       agent = agentMetadata(tests);
     } catch (err) {
+      // A JSON parse error quotes the customer-produced summary.
       this.logger.warn(
-        `[${runId ?? 'test'}] Failed to read agent summary: ${err instanceof Error ? err.message : String(err)}`,
+        `[${runId ?? 'test'}] Failed to read agent summary (${err instanceof Error ? err.name : typeof err})`,
+      );
+      this.logger.warn(
+        `[run-output] [${runId ?? 'test'}] Agent summary read error: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
     // null clears numbers left by an earlier attempt of a re-driven run

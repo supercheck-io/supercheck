@@ -137,7 +137,30 @@ export function reportJobFailure(
   job: { id?: string; queueName?: string; data?: unknown } | undefined,
   error: Error,
 ): void {
-  Sentry.captureException(error, { tags: jobTags(job) });
+  Sentry.captureException(redactErrorMessage(error), { tags: jobTags(job) });
+}
+
+/**
+ * A copy of the error with its name as the message and only the stack frames after the
+ * original message: a failed test's message can quote customer run output.
+ */
+export function redactErrorMessage(error: Error): Error {
+  const name = error?.name || 'Error';
+  const safe = new Error(name);
+  safe.name = name;
+  const stack = typeof error?.stack === 'string' ? error.stack : '';
+  const message = typeof error?.message === 'string' ? error.message : '';
+  const at = message ? stack.indexOf(message) : stack.indexOf('\n');
+  // Frames are taken only after the message, so message lines that look like frames never pass.
+  const frames =
+    at < 0
+      ? []
+      : stack
+          .slice(at + (message ? message.length : 0))
+          .split('\n')
+          .filter((line) => /^\s+at \S/.test(line));
+  safe.stack = [name, ...frames].join('\n');
+  return safe;
 }
 
 /**

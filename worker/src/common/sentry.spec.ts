@@ -15,6 +15,7 @@ jest.mock('@sentry/node', () => ({
 import * as Sentry from '@sentry/node';
 import {
   reportJobFailure,
+  redactErrorMessage,
   getSentryOptions,
   initSentry,
   scrubEvent,
@@ -201,6 +202,30 @@ describe('scrubEvent', () => {
 });
 
 describe('reportJobFailure', () => {
+  it('sends the error name and frames, never the message', () => {
+    const err = new Error(
+      'Received: Welcome John Smith\n    at fake (/customer/secret.ts:1:2)',
+    );
+    err.name = 'UnrecoverableError';
+    reportJobFailure({ id: 'j1' }, err);
+    const sent = (Sentry.captureException as jest.Mock).mock.calls.at(
+      -1,
+    )?.[0] as Error;
+    expect(sent.message).toBe('UnrecoverableError');
+    expect(sent.name).toBe('UnrecoverableError');
+    expect(sent.stack).toMatch(/^UnrecoverableError\n\s+at /);
+    expect(sent.stack).toContain('sentry.spec.ts');
+    expect(JSON.stringify([sent.message, sent.stack])).not.toMatch(
+      /John Smith|customer\/secret/,
+    );
+  });
+
+  it('drops all frames when the stack does not contain the message', () => {
+    const err = new Error('Welcome John Smith');
+    err.stack = 'Error: rewritten\n    at leak (/customer/secret.ts:1:2)';
+    expect(redactErrorMessage(err).stack).toBe('Error');
+  });
+
   it('tags IDs only and never forwards job.data', () => {
     const err = new Error('boom');
     reportJobFailure(
@@ -217,7 +242,7 @@ describe('reportJobFailure', () => {
       },
       err,
     );
-    expect(Sentry.captureException).toHaveBeenCalledWith(err, {
+    expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
       tags: {
         jobId: 'j1',
         queue: 'k6',
