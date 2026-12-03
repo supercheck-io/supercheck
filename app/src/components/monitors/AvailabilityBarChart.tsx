@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChartContainer } from "@/components/ui/chart";
 import { formatUptime } from "./monitor-actions";
+import { useHydrated } from "@/hooks/use-hydrated";
 
 /** One bar: a single check (no `end`) or a time bucket of checks. */
 export interface AvailabilityPoint {
@@ -151,6 +152,8 @@ export function AvailabilityBarChart({
 }: AvailabilityBarChartProps) {
   const [tooltip, setTooltip] = React.useState<{ left: number; top: number; key: string } | null>(null);
   const chartRef = React.useRef<HTMLDivElement>(null);
+  // The first bar's time is in the viewer's zone, which the server does not know (#418).
+  const hydrated = useHydrated();
 
   const rows: Row[] = React.useMemo(
     () =>
@@ -265,7 +268,7 @@ export function AvailabilityBarChart({
       <CardContent className={bodyClass}>{body}</CardContent>
       {hasChecks && (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 pb-3 text-[11px] text-muted-foreground">
-          <span className="tabular-nums">{startLabel ?? format(new Date(rows[0].t), "MMM d, HH:mm")}</span>
+          <span className="tabular-nums">{startLabel ?? (hydrated ? format(new Date(rows[0].t), "MMM d, HH:mm") : "")}</span>
           <ul className="order-last flex w-full flex-wrap items-center gap-x-3 gap-y-1 sm:order-none sm:w-auto" aria-label="Legend">
             {(["up", "partial", "down", "none"] as const)
               .filter((state) => present.has(state))
