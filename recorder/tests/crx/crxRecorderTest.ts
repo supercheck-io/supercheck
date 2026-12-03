@@ -22,6 +22,7 @@ import type { AssertAction } from '../../playwright/packages/recorder/src/action
 export { expect } from './crxTest';
 
 declare function attach(tab: chrome.tabs.Tab): Promise<void>;
+declare function getCrxApp(incognito: boolean): Promise<{ attach(tabId: number): Promise<Page> }>;
 declare function _setUnderTest(): void;
 
 type SettingOptions = {
@@ -92,7 +93,7 @@ export const test = crxTest.extend<{
             const recorderPagePromise = recorderPage ? undefined : context.waitForEvent('page');
 
             await page.bringToFront();
-            await extensionServiceWorker.evaluate(async () => {
+            await extensionServiceWorker.evaluate(async recorderAlreadyOpen => {
               // the hooks are assigned when the background module finishes loading,
               // which can be after the worker reports as activated
               for (let attempt = 0; typeof (globalThis as any)._setUnderTest !== 'function'; attempt++) {
@@ -104,8 +105,17 @@ export const test = crxTest.extend<{
               _setUnderTest();
 
               const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-              await attach(tab);
-            });
+              if (recorderAlreadyOpen) {
+                // The toolbar attach re-runs recorder.show(), which closes the open
+                // recorder window; its 'hide' handler then closes the crx app while
+                // show() is still in flight (TargetClosedError). Attach the extra
+                // page to the running app instead of reopening the recorder.
+                if (tab?.id)
+                  await (await getCrxApp(tab.incognito ?? false)).attach(tab.id);
+              } else {
+                await attach(tab);
+              }
+            }, !!recorderPage);
 
             recorderPage = recorderPage ?? (await recorderPagePromise)!;
 

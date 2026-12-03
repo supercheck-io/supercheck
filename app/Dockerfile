@@ -44,8 +44,8 @@ COPY . .
 # Build the Next.js application
 # Note: CHATWOOT_* variables are read at runtime via /api/config/chatwoot (not build-time)
 # 6 GB: the release build (Sentry source maps) peaked above 4 GB and OOMed in run
-# 45015452580; it needs about 5 GB per build worker. Both platforms build at once
-# on a 16 GB runner, so do not raise this further without splitting arm64 out.
+# 45015452580; it needs about 5 GB per build worker. Release builds run one
+# platform per 16 GB runner (arm64 natively), which leaves headroom above this cap.
 ENV NODE_OPTIONS="--max-old-space-size=6144"
 ENV NODE_ENV=production
 ARG NEXT_PUBLIC_SOURCE_URL=https://github.com/supercheck-io/supercheck

@@ -7,7 +7,7 @@ import {
   providerHttpError,
   requireEndpoint,
   requestJson,
-  rowLimit,
+  logRowLimit,
   severityFromText,
   stringOf,
   summarizeFields,
@@ -130,7 +130,7 @@ export async function searchSplunk(
     );
   }
   const search = prepareSpl(params.query);
-  const limit = rowLimit(params);
+  const limit = logRowLimit(params);
   const body = new URLSearchParams({
     search: `${search} | head ${limit + 1}`,
     earliest_time: String(Math.floor(params.timeWindow.start.getTime() / 1000)),

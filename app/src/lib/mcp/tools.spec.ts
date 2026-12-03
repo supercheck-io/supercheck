@@ -24,6 +24,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerMcpTools } from "./tools";
+import { MCP_PERMISSIONS } from "./config";
 import type { McpCallContext } from "./context";
 
 type Handler = (args: Record<string, unknown>) => Promise<{ isError?: boolean; structuredContent: Record<string, unknown> }>;
@@ -56,14 +57,14 @@ describe("MCP tools", () => {
     expect(assertCanView).toHaveBeenCalledWith(ctx, "run");
   });
 
-  it("registers the read-only tool set", () => {
-    expect([...handlers.keys()].sort()).toEqual(
-      [
-        "get_context", "get_incident", "get_incident_policy", "get_incident_timeline", "get_investigation", "get_job", "get_maintenance_window", "get_monitor", "get_requirement", "get_run", "get_service", "get_status_page", "get_test",
-        "list_incidents", "list_investigations", "list_jobs", "list_maintenance_windows", "list_notification_channels", "list_monitors", "list_requirements", "list_runs", "list_services", "list_status_pages", "list_tests", "list_variables",
-        "prepare_local_authoring",
-      ].sort(),
-    );
+  it("registers every tool, and each consent-screen permission lists exactly the tools its scope gates", () => {
+    const descriptions = new Map<string, string>();
+    registerMcpTools({ registerTool: (n: string, c: { description: string }) => descriptions.set(n, c.description) } as never, ctx);
+    expect([...handlers.keys()].sort()).toEqual([...descriptions.keys()].sort());
+    const scopeOf = (name: string) => /Needs the (\S+) scope; without it the call returns scope_required\./.exec(descriptions.get(name)!)?.[1] ?? "mcp:read";
+    for (const permission of MCP_PERMISSIONS) {
+      expect([...permission.tools].sort()).toEqual([...descriptions.keys()].filter((n) => scopeOf(n) === permission.scope).sort());
+    }
   });
 
   it("get_incident_policy reads the connection's own project, with project view permission", async () => {

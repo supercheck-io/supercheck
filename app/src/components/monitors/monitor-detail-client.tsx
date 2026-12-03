@@ -665,6 +665,8 @@ export function MonitorDetailClient({
   const isHeartbeat = monitor.type === "heartbeat";
   // Relative ping times ("8h ago", "in 52m") tick every 30 s while a heartbeat is open.
   const [clockNow, setClockNow] = useState(() => Date.now());
+  // The server's clock is seconds behind the browser's at hydration, so clock-based text waits for it (#418).
+  const hydrated = useHydrated();
   const hasRunDurations = responseTimeData.some((d) => d.time !== null);
   // Duration exists only once the job calls /start (Healthchecks.io and Cronitor work the same way); until then the stat and column stay hidden.
   // The notification view has no summary, so a history page with durations counts too; once seen it stays, so paging never toggles the column.
@@ -677,7 +679,7 @@ export function MonitorDetailClient({
   // A /start newer than the last ping means the job is running, but only within one interval + grace (the sweep's rule); an older one is a crashed or abandoned run.
   const startedAt = heartbeat?.lastStartAt ? new Date(heartbeat.lastStartAt) : null;
   const runningSince =
-    startedAt && heartbeat?.state !== "paused" &&
+    hydrated && startedAt && heartbeat?.state !== "paused" &&
     (!heartbeat?.lastPingAt || startedAt > new Date(heartbeat.lastPingAt)) &&
     clockNow - startedAt.getTime() <= ((monitor.frequencyMinutes ?? 0) + (heartbeat?.graceMinutes ?? 0)) * 60_000
       ? startedAt
@@ -822,11 +824,11 @@ export function MonitorDetailClient({
     }
     // A certificate read before the target moved to another host is stale until the next check
     if (storedCert && storedCert.daysRemaining !== undefined && storedCert.host === targetHost) {
-      // Count from validTo so the badge stays current between reads
+      // Count from validTo so the badge stays current between reads; the stored count until hydration (#418)
       const validToMs = storedCert.validTo ? Date.parse(storedCert.validTo) : NaN;
       return {
         validTo: storedCert.validTo,
-        daysRemaining: Number.isNaN(validToMs)
+        daysRemaining: Number.isNaN(validToMs) || !hydrated
           ? storedCert.daysRemaining
           : Math.ceil((validToMs - Date.now()) / 86_400_000),
         valid: storedCert.valid,
@@ -876,7 +878,7 @@ export function MonitorDetailClient({
       issuer: sslCert.issuer,
       subject: sslCert.subject,
     };
-  }, [monitor.type, monitor.recentResults, monitor.config, monitor.target, monitor.url]);
+  }, [monitor.type, monitor.recentResults, monitor.config, monitor.target, monitor.url, hydrated]);
 
   const heartbeatChartToggle = (
     <div role="group" aria-label="Heartbeat chart" className="flex items-center gap-1 rounded-md bg-muted p-0.5">
@@ -1382,14 +1384,14 @@ export function MonitorDetailClient({
                 icon={<Clock className="h-4 w-4 text-purple-500" />}
                 label="Last ping"
                 valueTestId="heartbeat-stat-last-ping"
-                value={heartbeat.lastPingAt ? formatPingAgo(new Date(heartbeat.lastPingAt), clockNow) : "No pings yet"}
+                value={heartbeat.lastPingAt ? (hydrated ? formatPingAgo(new Date(heartbeat.lastPingAt), clockNow) : null) : "No pings yet"}
                 tooltip={heartbeat.lastPingAt ? format(new Date(heartbeat.lastPingAt), STAMP) : undefined}
               />
               <MetricStat
                 icon={<CalendarClock className="h-4 w-4 text-blue-500" />}
                 label="Next ping"
                 valueTestId="heartbeat-stat-next"
-                value={heartbeat.state === "paused" ? "Paused" : nextPingAt ? formatPingDue(nextPingAt, clockNow) : null}
+                value={heartbeat.state === "paused" ? "Paused" : nextPingAt && hydrated ? formatPingDue(nextPingAt, clockNow) : null}
                 tooltip={heartbeat.state !== "paused" && nextPingAt ? format(nextPingAt, STAMP) : undefined}
               />
               {tracksRunDuration ? (

@@ -68,6 +68,12 @@ describe("gcp provider", () => {
     expect(calls.filter((c) => hostOf(c.url) === "oauth2.googleapis.com")).toHaveLength(1);
   });
 
+  it("over-fetches log entries when the app asks for it", async () => {
+    const { http, calls } = mockHttp((req) => (hostOf(req.url) === "oauth2.googleapis.com" ? token : { json: { entries: [] } }));
+    await searchGcp(makeContext(http, cred), params("logs: *", { maxRows: 5, logFetchRows: 300 }));
+    expect(JSON.parse(calls[1].body as string).pageSize).toBe(301);
+  });
+
   it("queries metric time series with the window and summarises points", async () => {
     const point = (v: number, t: string) => ({ interval: { endTime: t }, value: { doubleValue: v } });
     const { http, calls } = mockHttp((req) => (hostOf(req.url) === "oauth2.googleapis.com" ? token : { json: { timeSeries: [{ metric: { type: "run.googleapis.com/request_count", labels: { response_code_class: "5xx" } }, resource: { type: "cloud_run_revision", labels: { service_name: "checkout" } }, points: [point(9, "2026-10-27T11:59:00Z"), point(1, "2026-10-27T11:58:00Z")] }] } }));

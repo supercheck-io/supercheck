@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import type { ConfigService } from '@nestjs/config';
+import { Logger } from '@nestjs/common';
 import { ExecutionService } from './execution.service';
 
 function createService(env: Record<string, string> = {}) {
@@ -203,6 +204,44 @@ describe('ExecutionService report evaluation', () => {
       foundReport: true,
     });
   });
+});
+
+describe('ExecutionService unreadable customer reports', () => {
+  const parseError = () =>
+    new SyntaxError('Unexpected token \'W\', "Welcome John" is not valid JSON');
+
+  it.each([
+    [
+      'results.json',
+      (s: ExecutionService) =>
+        s['evaluatePlaywrightReport']('/tmp/r', Promise.reject(parseError())),
+      /^\[Playwright Report\] Could not evaluate results at .* \(SyntaxError\)$/,
+    ],
+    [
+      'agent summary',
+      (s: ExecutionService) =>
+        s['readAgentTests']('/tmp/r', null, {}, Promise.reject(parseError())),
+      /^\[test\] Failed to read agent summary \(SyntaxError\)$/,
+    ],
+  ])(
+    'logs the %s parse text only on a [run-output] line',
+    async (_name, run, summary) => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const service = createService();
+      try {
+        await run(service);
+        const lines = warnSpy.mock.calls.map(([m]) => String(m));
+        expect(lines).toContainEqual(expect.stringMatching(summary));
+        const quoting = lines.filter((l) => l.includes('John'));
+        expect(quoting).toHaveLength(1);
+        expect(quoting[0].startsWith('[run-output]')).toBe(true);
+      } finally {
+        // The service starts a memory-monitor interval; leaving it open fails CI's leaked-handle gate.
+        service.onModuleDestroy();
+        warnSpy.mockRestore();
+      }
+    },
+  );
 });
 
 describe('ExecutionService variable and secret transport', () => {

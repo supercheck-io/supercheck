@@ -16,6 +16,10 @@ export interface QueueMetrics {
   oldestJobTimestamp: number | null;
   averageProcessingTime: number | null;
   failureRate: number;
+  /** processedOn of the oldest sampled active job; null when none are active. */
+  oldestActiveStartedAt: number | null;
+  /** Sampled active jobs BullMQ has caught stalling (stalledCounter > 0). */
+  stalledActiveJobs: number;
   timestamp: Date;
 }
 
@@ -70,9 +74,6 @@ export interface QueueAlertingConfig {
   /** Time window for calculating failure rate (ms) */
   failureRateWindowMs: number;
 
-  /** Minimum samples for failure rate calculation */
-  minSamplesForFailureRate: number;
-
   /** Cooldown period between alerts of same type (ms) */
   alertCooldownMs: number;
 
@@ -122,6 +123,5 @@ export const DEFAULT_QUEUE_ALERTING_CONFIG: QueueAlertingConfig = {
 
   // Calculation windows
   failureRateWindowMs: 15 * 60 * 1000, // 15 minute window
-  minSamplesForFailureRate: 10,
   alertCooldownMs: 15 * 60 * 1000, // 15 minutes between same alerts
 };
