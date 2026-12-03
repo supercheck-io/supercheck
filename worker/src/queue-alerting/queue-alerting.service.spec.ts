@@ -398,6 +398,43 @@ describe('QueueAlertingService', () => {
       expect(second.failureRate).toBe(0);
     });
 
+    it('alerts on an old waiting job queued behind newer ones', async () => {
+      jest.useFakeTimers({ now: NOW });
+      const service = createService();
+      // BullMQ lists: wait is newest-first (LPUSH), prioritized is a FIFO zset
+      // per priority. A ranged read applies to each list separately.
+      const lists: Record<string, Array<{ timestamp: number }>> = {
+        wait: [5, 10, 50].map((ago) => ({ timestamp: NOW - ago * MINUTE })),
+        prioritized: [20, 2].map((ago) => ({ timestamp: NOW - ago * MINUTE })),
+      };
+      const queue = {
+        getJobCounts: jest.fn().mockResolvedValue({ waiting: 5 }),
+        isPaused: jest.fn().mockResolvedValue(false),
+        getJobs: jest.fn(
+          (types: string[], start: number, end: number, asc?: boolean) =>
+            Promise.resolve(
+              types.flatMap((type) => {
+                const list = lists[type === 'waiting' ? 'wait' : type] ?? [];
+                const ordered =
+                  asc && type === 'waiting' ? [...list].reverse() : list;
+                return ordered.slice(start, end + 1);
+              }),
+            ),
+        ),
+        getMetrics: jest.fn().mockResolvedValue(NO_METRICS),
+      } as unknown as Queue;
+
+      const result = await service['collectQueueMetrics']('q', queue);
+
+      expect(result.oldestJobTimestamp).toBe(NOW - 50 * MINUTE);
+      expect(service['evaluateThresholds'](result)).toEqual([
+        expect.objectContaining({
+          alertType: 'WAIT_TIME_HIGH',
+          severity: 'critical',
+        }),
+      ]);
+    });
+
     function serviceWithSamples() {
       jest.useFakeTimers({ now: NOW });
       const service = createService({

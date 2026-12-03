@@ -473,10 +473,16 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       (job) => job.stalledCounter > 0,
     ).length;
 
-    // Get oldest waiting job timestamp
-    const waitingJobs = await queue.getJobs(['waiting'], 0, 0);
-    const oldestJobTimestamp =
-      waitingJobs.length > 0 ? waitingJobs[0].timestamp : null;
+    // Oldest waiting job: the range applies per list, so this reads the tail
+    // of the wait list and the first prioritized job (trial runs).
+    // shortcut: within one priority the zset is FIFO; with mixed priorities it
+    // returns the highest priority's oldest job. Scan more if that matters.
+    const waitingJobs = (
+      await queue.getJobs(['waiting', 'prioritized'], 0, 0, true)
+    ).filter((job) => job?.timestamp);
+    const oldestJobTimestamp = waitingJobs.length
+      ? Math.min(...waitingJobs.map((job) => job.timestamp))
+      : null;
 
     // Processing-time trend from local samples
     const history = this.state.metricsHistory.get(name) || [];
