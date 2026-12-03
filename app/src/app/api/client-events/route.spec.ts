@@ -24,16 +24,18 @@ describe("POST /api/client-events", () => {
 
   const envelope = (dsn: string, item = '{"type":"event"}\n{}') => `${JSON.stringify({ dsn })}\n${item}`;
 
-  async function post(body: string, host = "app.example.com") {
+  async function post(body: string, host = "app.example.com", headers: Record<string, string> = {}) {
     const { POST } = await import("./route");
-    return POST(new Request("http://internal/api/client-events", { method: "POST", headers: { host }, body }));
+    return POST(new Request("http://internal/api/client-events", { method: "POST", headers: { host, ...headers }, body }));
   }
 
   it("forwards our envelope to the configured project and returns its status", async () => {
-    upstream.mockResolvedValue(new Response(null, { status: 429 }));
+    upstream.mockResolvedValue(new Response(null, { status: 429, headers: { "X-Sentry-Rate-Limits": "60::organization", "Retry-After": "60" } }));
     const body = envelope(OUR_DSN);
     const res = await post(body);
     expect(res.status).toBe(429);
+    expect(res.headers.get("x-sentry-rate-limits")).toBe("60::organization");
+    expect(res.headers.get("retry-after")).toBe("60");
     const [url, init] = upstream.mock.calls[0];
     expect(url).toBe("https://o1.ingest.sentry.io/api/42/envelope/");
     expect(new TextDecoder().decode(init.body)).toBe(body);
@@ -54,12 +56,15 @@ describe("POST /api/client-events", () => {
   it("refuses envelopes for another host or project", async () => {
     expect((await post(envelope("https://abc@evil.example.com/42"))).status).toBe(404);
     expect((await post(envelope("https://abc@o1.ingest.sentry.io/43"))).status).toBe(404);
+    expect((await post(envelope("https://other@o1.ingest.sentry.io/42"))).status).toBe(404);
     expect((await post("not json\n{}")).status).toBe(400);
+    expect((await post('{"event_id":"1"}\n{}')).status).toBe(400);
     expect(upstream).not.toHaveBeenCalled();
   });
 
   it("rejects oversized bodies", async () => {
-    expect((await post(envelope(OUR_DSN, "x".repeat(5 * 1024 * 1024)))).status).toBe(413);
+    expect((await post(envelope(OUR_DSN, "x".repeat(2 * 1024 * 1024)))).status).toBe(413);
+    expect((await post(envelope(OUR_DSN), "app.example.com", { "content-length": String(3 * 1024 * 1024) })).status).toBe(413);
     expect(upstream).not.toHaveBeenCalled();
   });
 
