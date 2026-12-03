@@ -48,6 +48,7 @@ import { useProjectContext } from "@/hooks/use-project-context";
 import { canUseSreLiveConnectors } from "@/lib/rbac/permissions-client";
 import { extractCitations, parseCitations, type SreChatCitation } from "@/lib/sre/chat-citations";
 import { useSession } from "@/utils/auth-client";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 const SRE_COPILOT_MESSAGE_MAX_LENGTH = 4000;
 
@@ -325,7 +326,7 @@ function AssistantMessage() {
               title="Regenerate response"
               className="h-6 w-6 text-muted-foreground hover:text-foreground"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className={`h-3.5 w-3.5 ${ACTION_ICON.refresh}`} />
             </Button>
           </ActionBarPrimitive.Reload>
           <ActionBarPrimitive.Copy asChild>
@@ -337,7 +338,7 @@ function AssistantMessage() {
               title="Copy response"
               className="h-6 w-6 text-muted-foreground hover:text-foreground"
             >
-              <Copy className="h-3.5 w-3.5" />
+              <Copy className={`h-3.5 w-3.5 ${ACTION_ICON.copy}`} />
             </Button>
           </ActionBarPrimitive.Copy>
         </ActionBarPrimitive.Root>

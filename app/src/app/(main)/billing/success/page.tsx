@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { CheckCircle2, ArrowRight, Loader2, RefreshCw } from "lucide-react";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 const CHECKOUT_CONTEXT_MISMATCH_MESSAGE = "This checkout belongs to a different organization. Use the project selector to select a project in the checkout organization, then retry confirmation if needed.";
 
@@ -199,7 +200,7 @@ function BillingSuccessContent() {
                   variant="outline"
                   onClick={() => startPolling()}
                 >
-                  <RefreshCw className="mr-2 h-4 w-4" />
+                  <RefreshCw className={`mr-2 h-4 w-4 ${ACTION_ICON.refresh}`} />
                   Retry Verification
                 </Button>
                 <p className="text-sm text-muted-foreground">

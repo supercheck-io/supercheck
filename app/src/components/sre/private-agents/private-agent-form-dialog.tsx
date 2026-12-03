@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 type PrivateAgentFormDialogProps = {
   open: boolean;
@@ -122,7 +123,7 @@ export function PrivateAgentFormDialog({
                   className="font-mono text-xs"
                 />
                 <Button type="button" variant="outline" onClick={copyAgentId}>
-                  <Copy className="mr-2 h-4 w-4" />
+                  <Copy className={`mr-2 h-4 w-4 ${ACTION_ICON.copy}`} />
                   Copy ID
                 </Button>
               </div>
@@ -137,7 +138,7 @@ export function PrivateAgentFormDialog({
                   className="font-mono text-xs"
                 />
                 <Button type="button" variant="outline" onClick={copyToken}>
-                  <Copy className="mr-2 h-4 w-4" />
+                  <Copy className={`mr-2 h-4 w-4 ${ACTION_ICON.copy}`} />
                   Copy token
                 </Button>
               </div>

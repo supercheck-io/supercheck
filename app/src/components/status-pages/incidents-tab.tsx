@@ -606,7 +606,7 @@ export function IncidentsTab({
                         <RowActionsMenu
                           label={`Actions for ${incident.name}`}
                           actions={[
-                            { label: "Edit", icon: Pencil, onSelect: () => handleUpdateClick(incident) },
+                            { label: "Edit", icon: Pencil, tone: "edit", onSelect: () => handleUpdateClick(incident) },
                             { label: "Delete", icon: Trash2, destructive: true, onSelect: () => handleDeleteClick(incident) },
                           ]}
                         />

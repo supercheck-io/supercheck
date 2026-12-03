@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Check, Copy } from "lucide-react";
+import { ACTION_ICON } from "@/lib/action-icons";
 import { cn } from "@/lib/utils";
 
 interface CopyButtonProps
@@ -80,7 +81,7 @@ export function CopyButton({
       onClick={copy}
       {...props}
     >
-      {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+      {copied ? <Check className="h-3 w-3" /> : <Copy className={cn("h-3 w-3", ACTION_ICON.copy)} />}
       <span className="sr-only">Copy</span>
     </button>
   );

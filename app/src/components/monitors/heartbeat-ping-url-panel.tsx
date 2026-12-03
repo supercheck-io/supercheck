@@ -18,6 +18,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 /**
  * The full ping URL is returned once, by the create call. It is handed to the detail page in memory
@@ -169,11 +170,11 @@ export function HeartbeatPingUrlPanel({ monitorId, canManage, pending = false }:
                   </Button>
                 )}
                 <Button variant="outline" size="sm" className="h-8" onClick={() => void copy()} disabled={busy !== null} data-testid="heartbeat-copy">
-                  {spin("copy", <Copy className="mr-1 h-4 w-4" />)}
+                  {spin("copy", <Copy className={`mr-1 h-4 w-4 ${ACTION_ICON.copy}`} />)}
                   Copy
                 </Button>
                 <Button variant="ghost" size="sm" className="h-8" onClick={() => setConfirmRotate(true)} disabled={busy !== null} data-testid="heartbeat-rotate">
-                  {spin("rotate", <RotateCw className="mr-1 h-4 w-4" />)}
+                  {spin("rotate", <RotateCw className={`mr-1 h-4 w-4 ${ACTION_ICON.refresh}`} />)}
                   Rotate URL
                 </Button>
               </div>
@@ -209,7 +210,7 @@ export function HeartbeatPingUrlPanel({ monitorId, canManage, pending = false }:
             </TabsList>
             {canManage && (
               <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => void copySnippet()} disabled={busy !== null} aria-label="Copy command" data-testid="heartbeat-snippet-copy">
-                <Copy className="h-4 w-4" />
+                <Copy className={`h-4 w-4 ${ACTION_ICON.copy}`} />
               </Button>
             )}
           </div>

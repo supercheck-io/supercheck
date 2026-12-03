@@ -300,7 +300,7 @@ export function AICreateButton({
         <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[920px]">
           <DialogHeader className="shrink-0 border-b px-6 py-5 text-left">
             <DialogTitle className="flex items-center gap-2 pr-6">
-              <Sparkles className="h-5 w-5 text-purple-500" aria-hidden="true" />
+              <Sparkles className="h-5 w-5 text-ai" aria-hidden="true" />
               Supercheck AI — Create test
             </DialogTitle>
             <DialogDescription className="pt-1 leading-relaxed">

@@ -75,6 +75,7 @@ import {
   statusPageSupportContactSchema,
 } from "@/lib/status-page-support";
 import { getStatusPageDomainOwnershipRecord } from "@/lib/status-page-domain-guidance";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 const CUSTOM_DOMAIN_EXAMPLE_HOSTNAME = "status.example.net";
 const DNS_RECORD_COUNT = 2;
@@ -1043,7 +1044,7 @@ export function SettingsTab({
             {isResetting ? (
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
             ) : (
-              <RotateCcw className="h-4 w-4 mr-2" />
+              <RotateCcw className={cn("h-4 w-4 mr-2", ACTION_ICON.refresh)} />
             )}
             Reset
           </Button>
@@ -1092,7 +1093,7 @@ export function SettingsTab({
                   {isUploadingLogo ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Upload className="h-4 w-4" />
+                    <Upload className={cn("h-4 w-4", ACTION_ICON.upload)} />
                   )}
                   {logoUrl ? "Replace logo" : "Upload logo"}
                 </label>
@@ -1141,7 +1142,7 @@ export function SettingsTab({
                   {isUploadingFavicon ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Upload className="h-4 w-4" />
+                    <Upload className={cn("h-4 w-4", ACTION_ICON.upload)} />
                   )}
                   {faviconUrl ? "Replace favicon" : "Upload favicon"}
                 </label>

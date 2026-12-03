@@ -13,6 +13,7 @@ import {
   Workflow
 } from "lucide-react";
 import { toast } from "sonner";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface ApiDocsTooltipProps {
   jobId: string;
@@ -62,7 +63,7 @@ export function UrlTriggerTooltip({ jobId }: ApiDocsTooltipProps) {
                     "Curl example"
                   )}
                 >
-                  <Copy className="h-3 w-3" />
+                  <Copy className={`h-3 w-3 ${ACTION_ICON.copy}`} />
                 </Button>
               </div>
             </div>
@@ -89,7 +90,7 @@ export function UrlTriggerTooltip({ jobId }: ApiDocsTooltipProps) {
                     "GitHub Actions example"
                   )}
                 >
-                  <Copy className="h-3 w-3" />
+                  <Copy className={`h-3 w-3 ${ACTION_ICON.copy}`} />
                 </Button>
               </div>
             </div>
@@ -121,7 +122,7 @@ export function UrlTriggerTooltip({ jobId }: ApiDocsTooltipProps) {
                     "GitLab Pipeline example"
                   )}
                 >
-                  <Copy className="h-3 w-3" />
+                  <Copy className={`h-3 w-3 ${ACTION_ICON.copy}`} />
                 </Button>
               </div>
             </div>

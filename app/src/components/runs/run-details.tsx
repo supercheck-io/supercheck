@@ -53,6 +53,7 @@ import { useLocationMetadata } from "@/hooks/use-locations";
 import { AgentResultsButton, type AgentRunSummary } from "./agent-results-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { formatBillingBlockedMessage, isBillingBlockedStatus } from "@/lib/billing-errors";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 
 // Type based on the actual API response from /api/runs/[runId]
@@ -501,10 +502,10 @@ export function RunDetails({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-9 px-3 flex items-center text-failure hover:text-failure hover:bg-failure/10"
+                  className="h-9 px-3 flex items-center"
                   disabled
                 >
-                  <Trash2 className="h-4 w-4 mr-1" />
+                  <Trash2 className={`h-4 w-4 mr-1 ${ACTION_ICON.delete}`} />
                   Delete
                 </Button>
               )}
@@ -514,10 +515,10 @@ export function RunDetails({
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-9 px-3 flex items-center text-failure hover:text-failure hover:bg-failure/10"
+                    className="h-9 px-3 flex items-center"
                     onClick={() => setShowDeleteDialog(true)}
                   >
-                    <Trash2 className="h-4 w-4 mr-1" />
+                    <Trash2 className={`h-4 w-4 mr-1 ${ACTION_ICON.delete}`} />
                     Delete
                   </Button>
 
@@ -673,7 +674,7 @@ export function RunDetails({
                       toast.success("Job ID copied");
                     }}
                   >
-                    <Copy className="h-3 w-3" />
+                    <Copy className={`h-3 w-3 ${ACTION_ICON.copy}`} />
                   </Button>
               </div>
               <div className="text-sm font-semibold truncate">

@@ -30,6 +30,7 @@ import {
   CreditCard,
   Mail,
 } from "lucide-react";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 
 // Every trial FAQ except the last one ("What happens when the free trial ends?") offers the trial.
@@ -332,7 +333,7 @@ export default function SubscribePage() {
           connection and try again.
         </p>
         <Button variant="outline" onClick={fetchPricing}>
-          <RefreshCw className="h-4 w-4 mr-2" />
+          <RefreshCw className={`h-4 w-4 mr-2 ${ACTION_ICON.refresh}`} />
           Retry
         </Button>
       </div>
@@ -419,7 +420,7 @@ export default function SubscribePage() {
                 then try again.
               </p>
               <Button variant="outline" size="sm" onClick={retrySetup}>
-                <RefreshCw className="h-4 w-4 mr-2" />
+                <RefreshCw className={`h-4 w-4 mr-2 ${ACTION_ICON.refresh}`} />
                 Try again
               </Button>
             </div>
