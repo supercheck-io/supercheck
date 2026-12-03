@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -54,7 +54,7 @@ export function SetupPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const projectParam = useSearchParams().get("project");
-  const { currentProject, switchProject, refreshProjects, loading: projectLoading } = useProjectContext();
+  const { currentProject, switchProject, refreshProjects, loading: projectLoading, error: projectError } = useProjectContext();
   const session = useSession();
   const [switchFailed, setSwitchFailed] = useState(false);
   // Bumped by Retry so the switch effect runs again.
@@ -84,10 +84,16 @@ export function SetupPage() {
   // Not gated on projectLoading: each refresh toggles it, which would restart the effect and reset the count.
   const noProject = !projectParam && !currentProject;
   const [gaveUp, setGaveUp] = useState(false);
+  // Read inside the interval without restarting it: a tick during a load waits, so an older empty answer cannot race a newer one.
+  const loadingNow = useRef(projectLoading);
+  useEffect(() => {
+    loadingNow.current = projectLoading;
+  }, [projectLoading]);
   useEffect(() => {
     if (!noProject || gaveUp) return;
     let tries = 0;
     const timer = setInterval(() => {
+      if (loadingNow.current) return;
       if (++tries > PROJECT_RETRIES) {
         clearInterval(timer);
         setGaveUp(true);
@@ -113,8 +119,8 @@ export function SetupPage() {
   if (noProject && gaveUp) {
     return (
       <ErrorState
-        title="No project to set up"
-        message="Pick or create a project in the project switcher, then open Project setup again."
+        title={projectError ? "Could not load your projects" : "No project to set up"}
+        message={projectError ? "Check your connection and try again." : "Pick or create a project in the project switcher, then open Project setup again."}
         backHref="/"
         onRetry={() => {
           setGaveUp(false);

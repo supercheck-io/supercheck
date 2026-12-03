@@ -253,7 +253,7 @@ export async function POST(request: NextRequest) {
     }
 
     console.log(
-      `✅ Created default org "${result.organization!.name}" and project "${result.project!.name}" for user ${currentUser.id}`,
+      `✅ Created default org ${result.organization!.id} and project ${result.project!.id} for user ${currentUser.id}`,
     );
 
     // Create Polar customer and link to organization (CLOUD MODE ONLY)

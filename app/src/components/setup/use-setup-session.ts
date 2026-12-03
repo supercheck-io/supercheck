@@ -226,7 +226,13 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
   // Claims in flight, from the heartbeat and from Use here / Take over: pagehide must release any of them.
   const pendingClaims = useRef(0);
   // The other tab only notices a forced reclaim at its next throttled ownership check (30 s in create-runner).
-  const [reclaimUntil, setReclaimUntil] = useState(0);
+  // Kept in sessionStorage so a reload of this tab right after a takeover still waits out the old tab.
+  const reclaimKey = `supercheck:setup-reclaim-until:${projectId}`;
+  const [reclaimUntil, setReclaimUntil] = useState(() => {
+    if (typeof window === "undefined") return 0;
+    const saved = Number(window.sessionStorage.getItem(reclaimKey));
+    return saved > Date.now() ? saved : 0;
+  });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (reclaimUntil <= Date.now()) return;
@@ -260,15 +266,17 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
           held.current = true;
           setHolder(null);
           // Takeover waits too: the previous holder may still be mid-Create until its next ownership check.
+          const until = Date.now() + RECLAIM_WAIT_MS;
           setNow(Date.now());
-          setReclaimUntil(Date.now() + RECLAIM_WAIT_MS);
+          setReclaimUntil(until);
+          window.sessionStorage.setItem(reclaimKey, String(until));
         }
         return res.ok;
       } finally {
         pendingClaims.current -= 1;
       }
     },
-    [url, post],
+    [url, post, reclaimKey],
   );
 
   useEffect(() => {

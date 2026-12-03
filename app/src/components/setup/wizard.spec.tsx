@@ -44,6 +44,7 @@ const fetchMock = jest.fn(async (url: string, init?: { method?: string; body?: s
 });
 
 beforeEach(() => {
+  window.sessionStorage.clear();
   calls = [];
   lockStatus = 200;
   lockSameUser = false;
@@ -338,6 +339,19 @@ describe("lock", () => {
     expect(screen.getByTestId("setup-step-app")).toBeDisabled();
     expect(screen.getByTestId("setup-step-review")).not.toBeDisabled();
     expect(screen.getByRole("button", { name: "Exit setup" })).toBeEnabled();
+  });
+
+  it("keeps the takeover wait across a reload of the same tab", async () => {
+    lockStatus = 423;
+    const draft = { status: "in_progress" as const, currentStep: "review" as const, draft: { statusPage: { name: "Acme status" } } };
+    const first = renderWizard(makeResponse({}, draft));
+    fireEvent.click(await screen.findByRole("button", { name: "Take over" }));
+    expect(await screen.findByTestId("setup-reclaim-wait")).toBeTruthy();
+    first.unmount();
+    lockStatus = 200;
+    renderWizard(makeResponse({}, draft));
+    expect(await screen.findByTestId("setup-reclaim-wait")).toBeTruthy();
+    window.sessionStorage.clear();
   });
 
   it("lets a project admin take over a held lock, and hides the button from others", async () => {

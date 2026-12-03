@@ -114,6 +114,20 @@ describe("SetupPage view selection", () => {
     }
   });
 
+  it("says the projects could not load, not that there are none, when loading failed", () => {
+    jest.useFakeTimers();
+    try {
+      useProjectContext.mockReturnValue({ currentProject: null, switchProject, refreshProjects, loading: false, error: "Failed to fetch projects" });
+      renderPage();
+      act(() => {
+        jest.advanceTimersByTime(2000 * 16 + 100);
+      });
+      expect(screen.getByText("Could not load your projects")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("asks for the project again while a fresh account has none yet", () => {
     jest.useFakeTimers();
     refreshProjects.mockClear();

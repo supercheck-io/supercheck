@@ -159,4 +159,12 @@ describe("DashboardGettingStarted", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/open in another tab/)));
   });
+
+  it("names the other person when they hold the setup lock", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => makeResponse() });
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 423, json: async () => ({ error: "locked", lock: { userName: "Priya Shah", mine: false } }) });
+    render(<DashboardGettingStarted fallback={fallback} />, { wrapper: createWrapper().Wrapper });
+    fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/^Priya Shah is running setup now/)));
+  });
 });
