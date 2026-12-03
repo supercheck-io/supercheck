@@ -14,7 +14,7 @@ const warn = jest.fn()
 const info = jest.fn()
 jest.unstable_mockModule('../../auth/store.js', () => ({
   // A usable environment token wins; otherwise the default fixture login exists until clearAuth removes it.
-  getToken: () => (process.env.SUPERCHECK_TOKEN?.startsWith('sck_live_') ? process.env.SUPERCHECK_TOKEN : defaultLoggedIn ? 'sck_live_fixture' : null), getStoredBaseUrl: () => storedUrl,
+  getToken: () => (process.env.SUPERCHECK_TOKEN?.startsWith('sck_live_') ? process.env.SUPERCHECK_TOKEN : defaultLoggedIn ? 'sck_live_fixture' : null), getStoredBaseUrl: () => process.env.SUPERCHECK_URL ?? storedUrl, getPersistedBaseUrl: () => storedUrl,
   validateTokenFormat: () => true, setToken, setBaseUrl, clearAuth, getStoredToken: () => storedToken,
 }))
 jest.unstable_mockModule('../../api/client.js', () => ({ getApiClient: getClient }))
@@ -124,6 +124,12 @@ describe('CLI authentication', () => {
       expect(clearAuth).toHaveBeenCalled()
       expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({ authenticated: false, removedStoredCredentials: true, keyRevoked: true })
       expect(warn.mock.calls.flat().join(' ')).not.toMatch(/may still be valid/)
+    })
+    it('revokes against the persisted URL, ignoring SUPERCHECK_URL', async () => {
+      storedToken = 'sck_live_stored'
+      process.env.SUPERCHECK_URL = 'https://other.example.com'
+      try { await logoutCommand.parseAsync(['node', 'logout']) } finally { delete process.env.SUPERCHECK_URL }
+      expect(getClient).toHaveBeenCalledWith({ token: 'sck_live_stored', baseUrl: storedUrl })
     })
     it('still logs out, with a warning, when revocation fails', async () => {
       storedToken = 'sck_live_stored'

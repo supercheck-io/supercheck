@@ -6,6 +6,7 @@ import {
   getToken,
   getStoredToken,
   getStoredBaseUrl,
+  getPersistedBaseUrl,
   validateTokenFormat,
 } from '../auth/store.js'
 import { getApiClient } from '../api/client.js'
@@ -86,7 +87,8 @@ export const logoutCommand = new Command('logout')
     // Best effort: logout must still clear local credentials offline or when revocation fails.
     if (storedToken && !options.keepKey) {
       try {
-        await getApiClient({ token: storedToken, baseUrl: getStoredBaseUrl() ?? getResolvedConfigBaseUrl() ?? undefined })
+        // Pair the token with the host it was stored for; env or project URL overrides must never receive it.
+        await getApiClient({ token: storedToken, baseUrl: getPersistedBaseUrl() ?? undefined })
           .delete('/api/cli-tokens/current')
         keyRevoked = true
       } catch {

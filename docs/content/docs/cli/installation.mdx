@@ -130,7 +130,7 @@ supercheck job trigger <id> --wait
 <Accordion title="Uninstall" id="uninstall">
 
 ```bash
-supercheck logout   # revoke the stored key and clear credentials
+supercheck logout   # try to revoke the stored key, then clear credentials (see the warning if revocation fails)
 npm uninstall -g @supercheck/cli
 ```
 
