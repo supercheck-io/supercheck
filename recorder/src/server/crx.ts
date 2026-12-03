@@ -317,7 +317,7 @@ export class CrxApplication extends SdkObject {
 
     if (options?.closeWindows) {
       const windows = await chrome.windows.getAll();
-      await Promise.all(windows.filter(w => w.incognito && w.id).map(w => chrome.windows.remove(w.id!)));
+      await Promise.all(windows.filter(w => w.incognito && w.id).map(w => removeWindow(w.id!)));
     } else {
       await Promise.all(this._crPages().map(crPage => options?.closePages ? crPage.closePage(false) : this._doDetach(crPage._targetId)));
     }
@@ -392,4 +392,19 @@ export class CrxApplication extends SdkObject {
     await this._transport.detach(targetId);
     await closed;
   }
+}
+
+// chrome.windows.remove resolves before the window is gone: windows.getAll can still list it,
+// so a window or tab created right after would reuse a dying incognito window.
+function removeWindow(windowId: number) {
+  return new Promise<void>(resolve => {
+    const onRemoved = (id: number) => {
+      if (id !== windowId)
+        return;
+      chrome.windows.onRemoved.removeListener(onRemoved);
+      resolve();
+    };
+    chrome.windows.onRemoved.addListener(onRemoved);
+    chrome.windows.remove(windowId).catch(() => onRemoved(windowId));
+  });
 }

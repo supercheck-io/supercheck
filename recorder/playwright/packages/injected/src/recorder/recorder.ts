@@ -1175,6 +1175,7 @@ export class Recorder {
       return;
     if (this._ignoreOverlayEvent(event))
       return;
+    this._syncHoveredElement(event);
     this._currentTool.onClick?.(event);
   }
 
@@ -1209,7 +1210,15 @@ export class Recorder {
       return;
     if (this._ignoreOverlayEvent(event))
       return;
+    this._syncHoveredElement(event);
     this._currentTool.onPointerDown?.(event);
+  }
+
+  // Tools act on the element last hovered. A mousemove from another pointer (in tests,
+  // the real cursor when a window is raised) can land between the move and the click,
+  // so the click would be recorded against the wrong element. Re-hover the target first.
+  private _syncHoveredElement(event: MouseEvent) {
+    this._currentTool.onMouseMove?.(event);
   }
 
   private _onPointerUp(event: PointerEvent) {

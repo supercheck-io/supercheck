@@ -395,9 +395,14 @@ async function sendCodeToPlayground(payload: { code: string }): Promise<void> {
 chrome.runtime.onInstalled.addListener(details => {
   if ((globalThis as any).__crxTest)
     return;
-  // Show welcome page on install only (not on update)
-  if (details.reason === chrome.runtime.OnInstalledReason.INSTALL)
-    chrome.tabs.create({ url: 'https://app.supercheck.io' }).catch(() => {});
+  // Show welcome page on install only (not on update). Skip unpacked builds: the
+  // browser tests load one, and its install fires before they can set __crxTest.
+  if (details.reason !== chrome.runtime.OnInstalledReason.INSTALL)
+    return;
+  chrome.management.getSelf().then(info => {
+    if (info.installType !== 'development')
+      return chrome.tabs.create({ url: 'https://app.supercheck.io' });
+  }).catch(() => {});
 
 });
 
