@@ -331,6 +331,22 @@ describe("window lifecycle (M10, AC12)", () => {
     expect(events).toBe(1);
   });
 
+  it("closes the leftover post of an ended window without a notice when its notices are off (SC-461)", async () => {
+    const created = await createMaintenanceWindow(actor, oneOff(120), "api");
+    if (!created.ok) throw new Error(created.error);
+    await client`UPDATE maintenance_windows SET occurrence_starts_at = now() - interval '2 hours', occurrence_ends_at = now() - interval '1 hour' WHERE id = ${created.window.id}`;
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S8b', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    // Notify off, as every writer stores it: the post's notice flag and both auto-transition flags together.
+    const [post] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until, maintenance_window_id,
+        deliver_notifications, auto_transition_deliver_notifications_at_start, auto_transition_deliver_notifications_at_end)
+      VALUES (uuidv7(), ${page!.id}, 'm', 'identified', 'minor', now() - interval '2 hours', now() - interval '1 hour', ${created.window.id}, false, false, false) RETURNING id`;
+    expect(await deleteMaintenanceWindow(admin, created.window.id)).toMatchObject({ ok: true });
+    const updates = await client`SELECT body, status, deliver_notifications FROM incident_updates WHERE incident_id = ${post!.id}`;
+    expect(updates).toEqual([{ body: "This maintenance is complete.", status: "resolved", deliver_notifications: false }]);
+    const [{ events }] = await client`SELECT count(*)::int AS events FROM status_page_notification_events WHERE incident_id = ${post!.id}`;
+    expect(events).toBe(0);
+  });
+
   it("deleting an ended window with an open post still needs status-page rights and is refused over MCP (SC-461)", async () => {
     const created = await createMaintenanceWindow(actor, oneOff(120), "api");
     if (!created.ok) throw new Error(created.error);

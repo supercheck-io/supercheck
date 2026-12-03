@@ -144,7 +144,8 @@ function deleteNotice(window: MaintenanceWindowItem) {
   // The post itself is public history: it stays on the status page, resolved.
   return window.state === "cancelled"
     ? "The window and its history are removed. Its status page post stays on the page, and is resolved if still open."
-    : "The window and its history are removed. Its status page post stays on the page, and is resolved if still open; subscribers it notifies are told the maintenance is complete.";
+    // The list does not carry the post's notice choice: the server sends the notice only when the post notifies.
+    : "The window and its history are removed. Its status page post stays on the page, and is resolved if still open. If the post notifies subscribers, they are told the maintenance is complete.";
 }
 
 /** The Maintenance tab: every window in one table, with the actions the role allows. `tabs` is the page's tab switcher. */

@@ -100,7 +100,7 @@ describe("MaintenanceWindowsPanel", () => {
     render(<MaintenanceWindowsPanel />);
     await openMenu("DB upgrade");
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
-    expect(await screen.findByText(/stays on the page, and is resolved if still open; subscribers it notifies are told the maintenance is complete/)).toBeTruthy();
+    expect(await screen.findByText(/stays on the page, and is resolved if still open\. If the post notifies subscribers, they are told the maintenance is complete/)).toBeTruthy();
   });
 
   it("tells the user to cancel a scheduled window with a status page post before deleting it", async () => {
