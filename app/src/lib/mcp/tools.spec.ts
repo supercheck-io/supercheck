@@ -352,6 +352,29 @@ describe("MCP tools", () => {
     expect(res.structuredContent.incident).toMatchObject({ status: "investigating", statusLabel: expect.any(String), alertCount: 2 });
   });
 
+  it("list_incidents and get_incident include the primary service, redacted, null when none", async () => {
+    const row = { id: id(1), number: 3, title: "t", severity: "sev2", status: "triggered", rootCauseSummary: null, resolutionSummary: null, createdAt: null, resolvedAt: null, assigneeUserId: null, commanderUserId: null, acknowledgedAt: null, acknowledgedByUserId: null, mitigatedAt: null };
+    queue.push([
+      { ...row, primaryServiceId: id(2), primaryServiceName: "checkout postgres://a:b@db/x" },
+      { ...row, id: id(4), primaryServiceId: null, primaryServiceName: null },
+    ]);
+    const list = await handlers.get("list_incidents")!({ limit: 5 });
+    const incidents = list.structuredContent.incidents as Record<string, unknown>[];
+    expect(incidents[0]).toMatchObject({ primaryServiceId: id(2) });
+    expect(incidents[0].primaryServiceName).toContain("checkout");
+    expect(incidents[1]).toMatchObject({ primaryServiceId: null, primaryServiceName: null });
+    expect(JSON.stringify(list)).not.toMatch(/a:b@/);
+    const join = [...(calls as [string, unknown[]][])].reverse().find(([m]) => m === "leftJoin")!;
+    expect(new PgDialect().sqlToQuery(join[1][1] as SQL).sql).toContain("primary_service_id");
+    // The service join does not widen the incident's project scope.
+    expect(lastWhere().params).toContain(ctx.projectId);
+
+    queue.push([{ ...row, primaryServiceId: id(2), primaryServiceName: "checkout" }]);
+    expect((await handlers.get("get_incident")!({ id: id(1) })).structuredContent.incident).toMatchObject({ primaryServiceId: id(2), primaryServiceName: "checkout" });
+    queue.push([{ ...row, primaryServiceId: null, primaryServiceName: null }]);
+    expect((await handlers.get("get_incident")!({ id: id(1) })).structuredContent.incident).toMatchObject({ primaryServiceId: null, primaryServiceName: null });
+  });
+
   it("get_incident returns post-mortem sections redacted, and null when absent", async () => {
     const row = { id: id(1), number: 3, title: "t", severity: "sev2", status: "triggered", rootCauseSummary: null, resolutionSummary: null, createdAt: null, resolvedAt: null, assigneeUserId: null, commanderUserId: null, acknowledgedAt: null, acknowledgedByUserId: null, mitigatedAt: null };
     queue.push([{ ...row, postmortem: { sections: { summary: "ping /api/heartbeat/hb_0123456789abcdef0123456789abcdef used postgres://a:b@db/x" }, generatedAt: "2026-11-01T00:00:00Z" } }]);
