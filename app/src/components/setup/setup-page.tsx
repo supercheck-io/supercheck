@@ -11,7 +11,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useProjectContext } from "@/hooks/use-project-context";
-import { getProjectSetupQueryKey, setProjectSetupData, updateProjectSetup, useProjectSetup, useUserPreferences } from "@/hooks/use-project-setup";
+import { getProjectSetupQueryKey, setProjectSetupData, setupWriteErrorMessage, updateProjectSetup, useProjectSetup, useUserPreferences } from "@/hooks/use-project-setup";
 import { NAV } from "@/lib/nav-areas";
 import { useSession } from "@/utils/auth-client";
 import { SetupChecklist } from "./setup-checklist";
@@ -81,16 +81,22 @@ export function SetupPage() {
 
   // Sign-up provisions the default project asynchronously, so a fresh account can land here before it exists:
   // ask again a few times instead of showing the skeleton for good.
-  const noProject = !projectLoading && !projectParam && !currentProject;
+  // Not gated on projectLoading: each refresh toggles it, which would restart the effect and reset the count.
+  const noProject = !projectParam && !currentProject;
+  const [gaveUp, setGaveUp] = useState(false);
   useEffect(() => {
-    if (!noProject) return;
+    if (!noProject || gaveUp) return;
     let tries = 0;
     const timer = setInterval(() => {
-      if (++tries > PROJECT_RETRIES) return clearInterval(timer);
+      if (++tries > PROJECT_RETRIES) {
+        clearInterval(timer);
+        setGaveUp(true);
+        return;
+      }
       void refreshProjects();
     }, PROJECT_RETRY_MS);
     return () => clearInterval(timer);
-  }, [noProject, refreshProjects]);
+  }, [noProject, gaveUp, refreshProjects]);
 
   const projectId = needsSwitch || switching ? null : (projectParam ?? currentProject?.id ?? null);
   const setup = useProjectSetup(projectId);
@@ -104,6 +110,19 @@ export function SetupPage() {
     if (unseenMember) router.replace("/setup/welcome");
   }, [unseenMember, router]);
 
+  if (noProject && gaveUp) {
+    return (
+      <ErrorState
+        title="No project to set up"
+        message="Pick or create a project in the project switcher, then open Project setup again."
+        backHref="/"
+        onRetry={() => {
+          setGaveUp(false);
+          void refreshProjects();
+        }}
+      />
+    );
+  }
   if (switchFailed) {
     return (
       <ErrorState
@@ -148,9 +167,9 @@ export function SetupPage() {
       const res = await updateProjectSetup(projectId, { expectedUpdatedAt: state.updatedAt, status });
       setProjectSetupData(queryClient, projectId, res);
       return true;
-    } catch {
+    } catch (error) {
       void queryClient.invalidateQueries({ queryKey: getProjectSetupQueryKey(projectId) });
-      toast.error("Could not update setup. Try again.");
+      toast.error(setupWriteErrorMessage(error, "Could not update setup. Try again."));
       return false;
     }
   };

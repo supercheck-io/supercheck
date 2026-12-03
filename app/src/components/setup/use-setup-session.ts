@@ -44,7 +44,7 @@ const RATE_LIMIT_RETRIES = 3;
 const RETRY_AFTER_CAP_S = 30;
 /** Rapid recordCreated calls within this window share one save. */
 const RECORD_COALESCE_MS = 50;
-/** Just past the runner's 30 s ownership-check gap, so a forced-out tab has stopped before this one creates. */
+/** Just past the runner's 30 s ownership-check gap, so a forced-out or taken-over tab has stopped before this one creates. */
 const RECLAIM_WAIT_MS = 35_000;
 
 /** PUT, waiting out a 429 for its Retry-After (capped) up to three times; nothing was written, so the same body is safe to resend. */
@@ -87,7 +87,7 @@ export function useSetupSession(projectId: string, initial: SetupStateDto, lockT
     timer.current = null;
     // Each flush reports its own outcome, so a caller is never told about a later save.
     const run = chain.current.then(async (): Promise<boolean> => {
-      // A second attempt only follows a 409 whose merge left local created ids to re-save.
+      // A second attempt only follows a 409 whose merge left local changes (created ids, marks, status) to re-save.
       for (let attempt = 0; attempt < 2; attempt++) {
         if (dirty.current.size === 0) return lastSaveOk.current;
         const keys = [...dirty.current];
@@ -115,6 +115,9 @@ export function useSetupSession(projectId: string, initial: SetupStateDto, lockT
             return false;
           }
           const server = failure.body.state;
+          // A status or opt-out this tab changed (Dismiss, Finish) is the user's own action: keep it and save it again.
+          const pendingFields = keys.filter((k): k is "status" | "statusPageOptOut" => k === "status" || k === "statusPageOptOut");
+          const pending = Object.fromEntries(pendingFields.map((k) => [k, latest.current[k]]));
           // Ids this tab created must survive the reload, or a re-run would create them again.
           const local = latest.current.draft.created ?? {};
           const unsaved = Object.entries(local).some(([key, id]) => server.draft.created?.[key] !== id);
@@ -141,20 +144,21 @@ export function useSetupSession(projectId: string, initial: SetupStateDto, lockT
           };
           // A server-side write of what this tab already holds (AI suggestions) is not "somewhere else".
           const same = keys.every((k) => k === "draft") && JSON.stringify({ ...server.draft, created: undefined }) === JSON.stringify({ ...latest.current.draft, created: undefined });
-          latest.current = fromState({ ...server, draft: merged, skipped: mergedSkipped });
+          latest.current = { ...fromState({ ...server, draft: merged, skipped: mergedSkipped }), ...pending };
           baseMarks.current = { completed: server.draft.completed, skipped: server.skipped };
           updatedAt.current = server.updatedAt;
           setState(latest.current);
           if (!same) toast.error("Setup was changed somewhere else. Your view was reloaded with the saved version.");
           const keepCompleted = merged.completed !== undefined && (server.draft.completed === undefined || !sameSet(mergedCompleted, server.draft.completed));
           const keepSkipped = !sameSet(mergedSkipped, server.skipped);
-          if (!unsaved && !keepReqs && !keepCompleted && !keepSkipped) {
+          if (!unsaved && !keepReqs && !keepCompleted && !keepSkipped && pendingFields.length === 0) {
             lastSaveOk.current = true;
             setSaveState("idle");
             return true;
           }
           dirty.current.add("draft");
           if (keepSkipped) dirty.current.add("skipped");
+          for (const key of pendingFields) dirty.current.add(key);
         }
       }
       lastSaveOk.current = false;
@@ -252,10 +256,9 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
         if (res.ok) {
           held.current = true;
           setHolder(null);
-          if (!takeover) {
-            setNow(Date.now());
-            setReclaimUntil(Date.now() + RECLAIM_WAIT_MS);
-          }
+          // Takeover waits too: the previous holder may still be mid-Create until its next ownership check.
+          setNow(Date.now());
+          setReclaimUntil(Date.now() + RECLAIM_WAIT_MS);
         }
         return res.ok;
       } finally {

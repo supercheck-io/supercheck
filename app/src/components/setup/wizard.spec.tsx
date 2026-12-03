@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 
 import { FEATURES, makeResponse, PROJECT_ID } from "./test-fixtures";
 import { createWrapper } from "./test-wrapper";
+import { getStatusPages } from "@/actions/get-status-pages";
 import { SetupWizard } from "./wizard";
 
 const push = jest.fn();
@@ -321,12 +322,33 @@ describe("lock", () => {
     expect(calls.filter((c) => c.method === "DELETE" && c.keepalive)).toHaveLength(1);
   });
 
+  it("moves focus to the new step's title on Continue, but not on first load", async () => {
+    renderWizard(makeResponse({}, { status: "in_progress" }));
+    const title = await screen.findByRole("heading", { level: 2 });
+    expect(title).not.toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2 })).toHaveFocus());
+  });
+
+  it("locks Back and the step list while Create runs, leaving Exit setup as the way out", async () => {
+    jest.mocked(getStatusPages).mockReturnValue(new Promise(() => undefined));
+    renderWizard(makeResponse({}, { status: "in_progress", currentStep: "review", draft: { statusPage: { name: "Acme status" } } }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Create/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Back" })).toBeDisabled());
+    expect(screen.getByTestId("setup-step-app")).toBeDisabled();
+    expect(screen.getByTestId("setup-step-review")).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Exit setup" })).toBeEnabled();
+  });
+
   it("lets a project admin take over a held lock, and hides the button from others", async () => {
     lockStatus = 423;
-    const view = renderWizard(makeResponse({}, { status: "in_progress" }));
+    const view = renderWizard(makeResponse({}, { status: "in_progress", currentStep: "review", draft: { statusPage: { name: "Acme status" } } }));
     fireEvent.click(await screen.findByRole("button", { name: "Take over" }));
     await waitFor(() => expect(screen.queryByTestId("setup-locked")).toBeNull());
     expect(calls.some((c) => c.method === "POST" && c.body?.takeover === true)).toBe(true);
+    // The previous holder may still be creating: wait out its ownership check before this tab can create.
+    expect(await screen.findByTestId("setup-reclaim-wait")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Create/ })).toBeDisabled();
     view.unmount();
     const base = makeResponse({}, { status: "in_progress" });
     renderWizard({ ...base, permissions: { ...base.permissions, canUpdateProject: false } });

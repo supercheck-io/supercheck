@@ -151,4 +151,12 @@ describe("DashboardGettingStarted", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     expect(fetchMock.mock.calls[2][1]?.method).toBeUndefined();
   });
+
+  it("says setup is open elsewhere when the lock blocks dismissing", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => makeResponse() });
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 423, json: async () => ({ error: "locked" }) });
+    render(<DashboardGettingStarted fallback={fallback} />, { wrapper: createWrapper().Wrapper });
+    fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/open in another tab/)));
+  });
 });

@@ -53,6 +53,13 @@ export async function updateProjectSetup(
   );
 }
 
+/** The toast for a failed status write (Dismiss, Run setup again): a held lock gets its own reason, since retrying cannot help. */
+export function setupWriteErrorMessage(error: unknown, fallback: string): string {
+  return (error as { status?: number } | null)?.status === 423
+    ? "Setup is open in another tab or by another person. Close it there, then try again."
+    : fallback;
+}
+
 /** Store a full setup response and the sidebar summary derived from it, so both stay in step after a write. */
 export function setProjectSetupData(queryClient: QueryClient, projectId: string, res: SetupResponse) {
   // A write does not recompute the plan lock (null): keep what the last full read said.

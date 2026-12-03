@@ -85,6 +85,35 @@ describe("SetupPage view selection", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/setup/welcome"));
   });
 
+  it("stops waiting and explains when no project ever appears, even though each refresh toggles loading", () => {
+    jest.useFakeTimers();
+    try {
+      // Like the real context: a refresh sets loading, then clears it.
+      let loading = false;
+      const context = () => ({ currentProject: null, switchProject, refreshProjects: toggling, loading });
+      const toggling = jest.fn(() => {
+        loading = true;
+        view.rerender(<SetupPage />);
+        setTimeout(() => {
+          loading = false;
+          view.rerender(<SetupPage />);
+        }, 100);
+        return Promise.resolve();
+      });
+      useProjectContext.mockImplementation(context);
+      const view = renderPage();
+      for (let i = 0; i < 40; i++) {
+        act(() => {
+          jest.advanceTimersByTime(2000);
+        });
+      }
+      expect(toggling).toHaveBeenCalledTimes(15);
+      expect(screen.getByText("No project to set up")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("asks for the project again while a fresh account has none yet", () => {
     jest.useFakeTimers();
     refreshProjects.mockClear();

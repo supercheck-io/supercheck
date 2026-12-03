@@ -40,6 +40,39 @@ describe("useSetupSession flush", () => {
   });
 });
 
+describe("useSetupSession 409 with a status change", () => {
+  it("keeps a Dismiss through a conflict and saves it on the server version", async () => {
+    const server = makeResponse({}, { status: "in_progress", updatedAt: "t-server" });
+    fetchMock.mockResolvedValueOnce(reply(409, { error: "conflict", state: server.state }));
+    fetchMock.mockResolvedValueOnce(reply(200, makeResponse({}, { status: "dismissed", updatedAt: "t-new" })));
+    const { result } = setup();
+    act(() => result.current.patch({ status: "dismissed" }));
+    let ok = false;
+    await act(async () => { ok = await result.current.flush(); });
+    const sent = puts();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({ status: "dismissed", expectedUpdatedAt: "t-server" });
+    expect(ok).toBe(true);
+  });
+});
+
+describe("useSetupSession 409 twice with a status change", () => {
+  it("stops after the second conflict, keeps the Dismiss pending and reports the failure", async () => {
+    const server = makeResponse({}, { status: "in_progress", updatedAt: "t-server" });
+    fetchMock.mockResolvedValue(reply(409, { error: "conflict", state: server.state }));
+    const { result } = setup();
+    act(() => result.current.patch({ status: "dismissed" }));
+    let ok = true;
+    await act(async () => { ok = await result.current.flush(); });
+    expect(ok).toBe(false);
+    expect(puts()).toHaveLength(2);
+    expect(result.current.saveState).toBe("error");
+    fetchMock.mockResolvedValueOnce(reply(200, makeResponse({}, { status: "dismissed", updatedAt: "t-new" })));
+    await act(async () => { ok = await result.current.flush(); });
+    expect(puts()[2].status).toBe("dismissed");
+  });
+});
+
 describe("useSetupSession recordCreated", () => {
   it("keeps a locally created id through a 409 and re-saves it on the server version", async () => {
     const server = makeResponse({}, { status: "in_progress", updatedAt: "t-server", draft: { created: { "monitor:other": ID_B } } });

@@ -108,6 +108,9 @@ export function TestsStep({ response, features, permissions, draft, patchDraft, 
       } else if (res.status === 502 && res.data.code === "unusable_output") {
         const when = res.data.retryAt ? new Date(res.data.retryAt).toLocaleString() : "tomorrow";
         setFailure({ kind: "error", message: `AI could not produce usable suggestions. No credit was used. Suggestions are available again ${when}; you can add requirements later from Requirements.` });
+      } else if (res.status === 503 && res.data.code === "plan_check_failed") {
+        // A passing hiccup, not a missing feature: keep the Suggest button so the user can retry.
+        setFailure({ kind: "error", message: "Could not check your plan. Try again." });
       } else if (res.status === 503) {
         setFailure({ kind: "unavailable", message: "AI suggestions are not available right now." });
       } else {
