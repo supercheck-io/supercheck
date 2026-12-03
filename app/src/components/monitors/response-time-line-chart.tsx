@@ -75,7 +75,7 @@ export const ResponseTimeTooltip = ({ active, payload, label }: { active?: boole
             <span className={data.isUp ? "text-success" : "text-failure"}>{data.isUp ? "Up" : "Down"}</span>
           </Row>
         )}
-        <Row label={bucket ? "Average" : "Response"}>{data.time !== null ? `${data.time} ms` : bucket && data.total ? "No up checks" : "N/A"}</Row>
+        <Row label={bucket ? "Average" : "Response"}>{data.time !== null ? `${data.time} ms` : bucket && data.up ? "No latency recorded" : bucket && data.total ? "No up checks" : "N/A"}</Row>
         {typeof data.firstToken === "number" && <Row label="First token">{Math.round(data.firstToken)} ms</Row>}
         {bucket && <Row label="Checks up">{data.total ? `${data.up} of ${data.total}` : "None"}</Row>}
       </div>
@@ -193,7 +193,8 @@ export function ResponseTimeBarChart({
                 tickFormatter={(value) => `${Math.round(value)}ms`}
                 stroke="var(--border)"
               />
-              <Tooltip content={<ResponseTimeTooltip />} cursor={{ stroke: "var(--primary)", strokeWidth: 1, opacity: 0.3, strokeDasharray: "3 3" }} />
+              {/* filterNull false: a bucket without a response time still gets a tooltip that says why. */}
+              <Tooltip filterNull={false} content={<ResponseTimeTooltip />} cursor={{ stroke: "var(--primary)", strokeWidth: 1, opacity: 0.3, strokeDasharray: "3 3" }} />
               {showFirstToken && (
                 <Line
                   type="monotone"
@@ -202,7 +203,15 @@ export function ResponseTimeBarChart({
                   stroke="var(--chart-2)"
                   strokeWidth={1.5}
                   strokeDasharray="5 4"
-                  dot={false}
+                  // A value with gaps on both sides draws no segment: give it a dot.
+                  dot={(props: { cx?: number; cy?: number; index?: number; payload?: ResponseTimeChartDataPoint }) => {
+                    const { cx, cy, index = 0, payload } = props;
+                    const isolated = (points[index - 1]?.firstToken ?? null) === null && (points[index + 1]?.firstToken ?? null) === null;
+                    if (typeof cx !== "number" || typeof cy !== "number" || typeof payload?.firstToken !== "number" || !isolated) {
+                      return <circle key={`ft-${index}`} r={0} />;
+                    }
+                    return <circle key={`ft-${index}`} cx={cx} cy={cy} r={3} fill="var(--chart-2)" stroke="var(--background)" strokeWidth={1.5} />;
+                  }}
                   activeDot={false}
                   connectNulls={false}
                   isAnimationActive={false}

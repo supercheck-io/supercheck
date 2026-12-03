@@ -70,7 +70,11 @@ export async function GET(
     }
 
     const now = new Date();
-    const windowStart = new Date(now.getTime() - HISTORY_RANGES[range]);
+    const rangeStart = new Date(now.getTime() - HISTORY_RANGES[range]);
+    // The 24h bars read raw rows, so when retention purged part of the day the cards start where the raw rows do:
+    // hourly aggregates would still count checks no bar shows.
+    const purgedBefore = range === "24h" ? monitor.rawPurgedBefore : null;
+    const windowStart = purgedBefore && purgedBefore > rangeStart ? purgedBefore : rangeStart;
     const location = locationFilter as MonitoringLocation | null;
     const [history, window, p95, aggregateDays] = await Promise.all([
       monitorAggregationService.getHistory(id, range, now, {

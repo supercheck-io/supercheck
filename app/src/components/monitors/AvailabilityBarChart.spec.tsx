@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { AvailabilityBarChart, AvailabilityTooltip, availabilityState, formatPointTime } from "./AvailabilityBarChart";
+import { AvailabilityBarChart, AvailabilityTooltip, availabilityState, formatPointTime, summaryText } from "./AvailabilityBarChart";
 
 describe("availabilityState", () => {
   it.each([
@@ -19,6 +19,18 @@ describe("formatPointTime", () => {
     expect(formatPointTime({ t, end: t + 15 * 60_000 })).toBe("Dec 3, 14:00 – 14:15");
     expect(formatPointTime({ t, end: t + 12 * 3_600_000 })).toBe("Dec 3, 14:00 – Dec 4, 02:00");
     expect(formatPointTime({ t })).toBe("Dec 3, 14:00");
+  });
+
+  it("names the end date when a bucket ends at midnight", () => {
+    const t = new Date(2026, 11, 3, 18, 0).getTime();
+    expect(formatPointTime({ t, end: t + 6 * 3_600_000 })).toBe("Dec 3, 18:00 – Dec 4, 00:00");
+  });
+});
+
+describe("summaryText", () => {
+  it("counts visible bars and reports outside buckets apart", () => {
+    expect(summaryText([{ state: "outside" }, { state: "up" }])).toBe("1 bars: 1 up. 1 earlier period has no data.");
+    expect(summaryText([{ state: "outside" }, { state: "outside" }, { state: "down" }])).toBe("1 bars: 1 down. 2 earlier periods have no data.");
   });
 });
 

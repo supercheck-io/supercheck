@@ -768,6 +768,7 @@ describe("time range", () => {
     expect(screen.queryByRole("group", { name: "Time range" })).toBeNull();
     expect(availabilityProps?.data).toEqual([expect.objectContaining({ total: 1, up: 0 })]);
     expect(availabilityProps?.description).toBe("Latest 1 checks");
+    expect(historyArgs[3]).toBe(false);
     expect(chartProps?.data[0]).toEqual(expect.objectContaining({ time: 50 }));
   });
 
@@ -777,6 +778,18 @@ describe("time range", () => {
     try {
       render(<MonitorDetailClient monitor={monitor} />);
       expect(screen.getByTestId("range-stat-uptime")).toHaveTextContent("—");
+    } finally {
+      mockHistoryStale = false;
+    }
+  });
+
+  it("labels the bars with the range they show while another range loads", () => {
+    mockHistory = history({ range: "24h" });
+    mockHistoryStale = true;
+    window.history.replaceState(null, "", "/?range=7d");
+    try {
+      render(<MonitorDetailClient monitor={monitor} />);
+      expect(availabilityProps?.description).toMatch(/last 24 hours/i);
     } finally {
       mockHistoryStale = false;
     }

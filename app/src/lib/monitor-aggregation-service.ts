@@ -516,10 +516,12 @@ async function loadPolicyResolver(
     }
     if (!configured) return null;
     // Without a snapshot, judge over the regions the worker enqueued (skipped regions never count as down);
-    // only rows without that detail fall back to the current configuration.
+    // only rows without that detail fall back to the current configuration. The fallback set is as large as
+    // getWindowMetrics' max(configured, observed), with the regions that reported first, so cards and bars agree.
+    const size = Math.max(new Set(configured).size, observed.length);
     return {
       ...current,
-      expected: hint ?? [...new Set([...configured, ...observed])],
+      expected: hint ?? [...new Set([...observed, ...configured])].slice(0, size),
     };
   };
 }

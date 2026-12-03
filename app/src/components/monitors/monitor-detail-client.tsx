@@ -390,7 +390,7 @@ export function MonitorDetailClient({
     isPlaceholderData: historyStale,
     error: historyError,
     refetch: refetchHistory,
-  } = useMonitorHistory(monitor.id, range, selectedLocation, !isHeartbeatMonitor);
+  } = useMonitorHistory(monitor.id, range, selectedLocation, !isHeartbeatMonitor && !isNotificationView);
   const {
     results: paginatedTableResults,
     pagination: paginationMeta,
@@ -758,6 +758,8 @@ export function MonitorDetailClient({
   // Range charts: one bar / point per server bucket. Buckets before the monitor existed or past retention are
   // marked, so they are drawn empty and never as downtime.
   const rangeInfo = MONITOR_RANGES.find((r) => r.value === range)!;
+  // While a new range loads, the bars still show the previous payload: label them with that payload's range.
+  const shownRangeInfo = (history && MONITOR_RANGES.find((r) => r.value === history.range)) || rangeInfo;
   const rangeCharts = useMemo(() => {
     if (!history) return null;
     const created = monitor.createdAt ? Date.parse(monitor.createdAt) : NaN;
@@ -1562,9 +1564,9 @@ export function MonitorDetailClient({
                 description={
                   !showRange
                     ? `Latest ${availabilityTimelineData.length} checks`
-                    : rangeCharts ? `Uptime ${rangeCharts.per}, ${rangeInfo.label.toLowerCase()}` : undefined
+                    : rangeCharts ? `Uptime ${rangeCharts.per}, ${shownRangeInfo.label.toLowerCase()}` : undefined
                 }
-                startLabel={showRange ? `${rangeInfo.short} ago` : undefined}
+                startLabel={showRange ? `${shownRangeInfo.short} ago` : undefined}
                 fill={fitResults}
                 loading={showRange && historyLoading}
                 stale={showRange && historyStale}

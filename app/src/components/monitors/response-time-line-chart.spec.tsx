@@ -46,6 +46,10 @@ describe("ResponseTimeTooltip", () => {
     const { unmount } = show({ name: "14:00", time: null, total: 2, up: 0 });
     expect(screen.getByText("No up checks")).toBeInTheDocument();
     unmount();
+    const { unmount: unmountNoLatency } = show({ name: "14:00", time: null, total: 1, up: 1 });
+    expect(screen.getByText("No latency recorded")).toBeInTheDocument();
+    expect(screen.queryByText("No up checks")).toBeNull();
+    unmountNoLatency();
     show({ name: "14:00", time: null, total: 0, up: 0 });
     expect(screen.getByText("None")).toBeInTheDocument();
   });

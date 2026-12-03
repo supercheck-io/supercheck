@@ -95,6 +95,14 @@ describe("GET /api/monitors/[id]/history", () => {
     expect(data.retainedFrom).toBe(purged.getTime());
   });
 
+  it("starts the 24h cards where the raw rows start when retention purged part of the day", async () => {
+    const purged = new Date(Date.now() - 3_600_000);
+    db.query.monitors.findFirst.mockResolvedValue({ ...monitor, rawPurgedBefore: purged });
+    await call();
+    expect(service.getWindowMetrics.mock.calls[0][2]).toEqual(purged);
+    expect(service.getRawP95.mock.calls[0][1]).toEqual(purged);
+  });
+
   it("passes a known location and rejects an unknown one", async () => {
     await call("?range=7d&location=eu-central");
     expect(service.getHistory.mock.calls[0][3].location).toBe("eu-central");

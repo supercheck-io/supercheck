@@ -73,7 +73,7 @@ type ChartMouseState = {
 
 export function formatPointTime(point: Pick<AvailabilityPoint, "t" | "end">): string {
   if (point.end === undefined) return format(new Date(point.t), "MMM d, HH:mm");
-  const sameDay = new Date(point.t).toDateString() === new Date(point.end - 1).toDateString();
+  const sameDay = new Date(point.t).toDateString() === new Date(point.end).toDateString();
   return `${format(new Date(point.t), "MMM d, HH:mm")} – ${format(new Date(point.end), sameDay ? "HH:mm" : "MMM d, HH:mm")}`;
 }
 
@@ -128,10 +128,12 @@ export function AvailabilityTooltip({ point }: { point: AvailabilityPoint }) {
 /** What the bars show, in words, for screen readers. */
 export function summaryText(rows: { state: AvailabilityState }[]): string {
   const count = (state: AvailabilityState) => rows.filter((row) => row.state === state).length;
+  const outside = count("outside");
   const parts = (["up", "partial", "down", "none"] as const)
     .filter((state) => count(state) > 0)
     .map((state) => `${count(state)} ${STATES[state].label.toLowerCase()}`);
-  return `${rows.length} bars: ${parts.join(", ")}.`;
+  // Outside buckets draw no bar: count them apart, so the bar total matches what is on screen.
+  return `${rows.length - outside} bars: ${parts.join(", ")}.${outside > 0 ? ` ${outside} earlier ${outside === 1 ? "period has" : "periods have"} no data.` : ""}`;
 }
 
 export function AvailabilityBarChart({
@@ -147,7 +149,7 @@ export function AvailabilityBarChart({
   onRetry,
   empty,
 }: AvailabilityBarChartProps) {
-  const [tooltip, setTooltip] = React.useState<{ left: number; top: number; point: Row } | null>(null);
+  const [tooltip, setTooltip] = React.useState<{ left: number; top: number; key: string } | null>(null);
   const chartRef = React.useRef<HTMLDivElement>(null);
 
   const rows: Row[] = React.useMemo(
@@ -161,6 +163,8 @@ export function AvailabilityBarChart({
   );
   const present = new Set(rows.map((row) => row.state));
   const hasChecks = rows.some((row) => row.total > 0);
+  // Resolved from the current rows, so a refresh updates a tooltip the pointer is still over.
+  const hovered = tooltip ? rows.find((row) => row.key === tooltip.key) : undefined;
 
   const handleMouseMove = React.useCallback((state: ChartMouseState) => {
     const point = state?.activePayload?.[0]?.payload;
@@ -169,10 +173,12 @@ export function AvailabilityBarChart({
       setTooltip(null);
       return;
     }
-    // Keep the tooltip inside the chart.
-    const left = Math.min(Math.max(at.x, 20), chartRef.current.clientWidth - 20);
+    // Keep the whole tooltip (at most 260px wide, centred on left) inside the chart.
+    const width = chartRef.current.clientWidth;
+    const half = Math.min(130, width / 2);
+    const left = Math.min(Math.max(at.x, half), width - half);
     const top = Math.min(Math.max(at.y + 12, 12), chartRef.current.clientHeight - 12);
-    setTooltip({ left, top, point });
+    setTooltip({ left, top, key: point.key });
   }, []);
 
   const header = (
@@ -244,9 +250,9 @@ export function AvailabilityBarChart({
             </BarChart>
           </ResponsiveContainer>
         </ChartContainer>
-        {tooltip ? (
+        {tooltip && hovered ? (
           <div className="pointer-events-none absolute z-20 -translate-x-1/2" style={{ left: tooltip.left, top: tooltip.top }}>
-            <AvailabilityTooltip point={tooltip.point} />
+            <AvailabilityTooltip point={hovered} />
           </div>
         ) : null}
       </div>

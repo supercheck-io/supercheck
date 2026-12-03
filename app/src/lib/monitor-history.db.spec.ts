@@ -174,6 +174,42 @@ it("counts the regional outage as down cycles, and leaves the maintenance cycle 
   expect(maintenanceRows[0].n).toBe(1);
 });
 
+it("judges a legacy cycle (no snapshot, no expected regions) like the stat cards after the regions were reconfigured", async () => {
+  const [source] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
+  const [legacy] = await mockDatabase
+    .insert(schema.monitors)
+    .values({
+      organizationId: source.organizationId,
+      projectId: source.projectId,
+      name: "Legacy",
+      type: "http_request",
+      target: "https://example.com",
+      status: "up",
+      frequencyMinutes: 10,
+      // Reconfigured to c and d after the cycle ran in a and b.
+      config: { locationConfig: { enabled: true, locations: ["c", "d"], strategy: "all", threshold: 100 } },
+    })
+    .returning();
+  const at = new Date();
+  const group = randomUUID();
+  const checkedAt = new Date(at.getTime() - 2 * HOUR);
+  await mockDatabase.insert(schema.monitorResults).values(
+    ["a", "b"].map((location, i) => ({
+      monitorId: legacy.id,
+      checkedAt: new Date(checkedAt.getTime() + i * 5_000),
+      location: location as MonitoringLocation,
+      status: "up" as const,
+      isUp: true,
+      responseTimeMs: 100,
+      executionGroupId: group,
+    })),
+  );
+  const history = await monitorAggregationService.getHistory(legacy.id, "24h", at, { intervalMinutes: 10 });
+  const window = await monitorAggregationService.getWindowMetrics(legacy.id, "hourly", new Date(history.from), at);
+  expect(window).toMatchObject({ totalChecks: 1, successfulChecks: 1 });
+  expect(sum(history.buckets)).toEqual({ total: 1, up: 1 });
+});
+
 it("reads raw rows and aggregates through the monitor indexes", async () => {
   const from = new Date(now - 24 * HOUR).toISOString();
   // Production holds many monitors: with only this one, monitor_id would not be selective and any plan would do.
