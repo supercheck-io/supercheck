@@ -27,6 +27,13 @@ Every colour has one job. New code uses the token, never a raw palette class or 
 | Super Admin | `superadmin` (pink) | Same as Organization |
 | Type (test, monitor, job, variable, AI SRE setup, admin setup) | `type-*` palette from `app/src/lib/type-tones.ts` | Icons and icon chips that say what a thing is. Never status, never page chrome. |
 | Status | `success`, `warning`, `failure`, plus the `TableBadge` tones | Badges, status dots and charts only, always beside a text label or an icon |
+| Action icons (edit, open, run, pause, copy, delete, AI, ...) | `ACTION_ICON` in `app/src/lib/action-icons.ts`: `action-edit` (blue), `action-open` (cyan), `action-run` (lime, also Resume), `action-pause` (gold), `action-neutral` (slate: copy, download, upload, refresh, settings, archive), `destructive-foreground` (delete), `ai` | The icon only, in outline and ghost buttons, icon-only buttons and menu items. See "Action icons" below. |
+
+Action icons:
+- One colour per action on every page, read from `ACTION_ICON`; never pick a colour per page. The text label stays the default colour.
+- Icons inside a `default` (black) or `destructive` button inherit the button colour. Never recolour the button itself to match the icon.
+- Destructive menu items use `DropdownMenuItem variant="destructive"` (`RowActionsMenu`: `destructive: true`), which colours the icon and label together. An archive that takes the item out of use (Archive service) counts as delete; archiving a chat is `archive`.
+- Action hues stay clear of the status hues (lime sits 25° or more from both success greens; gold is yellower than warning), so a Resume icon never reads as "Up". Status icons (bell on and off, status dots, Paused badges) are not actions and keep their status colours.
 
 - Area colours mark where you are; status colours say how something is. They never swap jobs. An area colour never shows up on a status badge, and a status colour never decorates a heading.
 - Types have their own palette, separate from areas: 18 `--type-*` tokens (oklch, light and dark values). The five original test and monitor colours are Tailwind 600 in light mode and the matching 400 in dark: `sky`, `teal`, `cyan`, `blue`, `purple`; the rest use the same saturation family. Area says where you are, type says what a thing is, so a Browser test icon is `type-sky` even though it lives in the Automate area. Assign a type's tone once in `TYPE_TONE` (`app/src/lib/type-tones.ts`) and read it everywhere (sidebar, Quick Create, Cmd+K, tables, pickers, dialogs) through `typeText()`, `typeTextForce()`, `TYPE_CHIP` or `TYPE_HOVER_BORDER`. Never write a palette class for a type. Type tones are for icons and icon chips (3:1 non-text contrast), not body text.

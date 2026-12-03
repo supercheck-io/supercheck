@@ -19,6 +19,7 @@ import { DataTableViewOptions } from "@/components/tests/data-table-view-options
 import { DataTableFacetedFilter } from "@/components/tests/data-table-faceted-filter";
 
 import { userRoles, userStatuses } from "./user-data";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface Organization {
   id: string;
@@ -208,7 +209,7 @@ export function UserTableToolbar<TData>({
           {isExporting ? (
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
           ) : (
-            <Download className="mr-2 h-4 w-4" />
+            <Download className={`mr-2 h-4 w-4 ${ACTION_ICON.download}`} />
           )}
           Export
         </Button>

@@ -5,6 +5,7 @@ import { Copy, Download } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 type SreIncidentBriefReportActionsProps = {
   content: string;
@@ -82,7 +83,7 @@ export function SreIncidentBriefReportActions({
         onClick={handleCopy}
         disabled={disabled}
       >
-        <Copy className="h-3.5 w-3.5" />
+        <Copy className={`h-3.5 w-3.5 ${ACTION_ICON.copy}`} />
         Copy
       </Button>
       <Button
@@ -92,7 +93,7 @@ export function SreIncidentBriefReportActions({
         onClick={handleDownload}
         disabled={disabled}
       >
-        <Download className="h-3.5 w-3.5" />
+        <Download className={`h-3.5 w-3.5 ${ACTION_ICON.download}`} />
         Download
       </Button>
     </div>

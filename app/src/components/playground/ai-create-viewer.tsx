@@ -141,7 +141,7 @@ export function AICreateViewer({
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
               <div className="rounded-md bg-gradient-to-r from-purple-500/20 to-pink-500/20 p-1.5">
-                <Sparkles className="h-4 w-4 text-purple-500" />
+                <Sparkles className="h-4 w-4 text-ai" />
               </div>
               <DialogTitle className="text-base font-semibold flex items-center gap-2 leading-snug">
                 Supercheck AI - Generated Script

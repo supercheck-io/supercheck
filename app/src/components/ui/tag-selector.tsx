@@ -30,6 +30,7 @@ import {
 import { cn } from "@/lib/utils";
 import { tagNameError } from "@/lib/tag-validation";
 import { toast } from "sonner";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 export interface Tag {
   id: string;
@@ -375,7 +376,7 @@ export function TagSelector({
                           className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
                           onClick={(e) => handleDeleteTag(tag.id, e)}
                         >
-                          <Trash2 className="h-3 w-3 text-muted-foreground hover:text-destructive" />
+                          <Trash2 className={cn("h-3 w-3", ACTION_ICON.delete)} />
                         </Button>
                       )}
                     </div>

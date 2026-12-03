@@ -11,12 +11,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ACTION_ICON, type ActionIconKey } from "@/lib/action-icons";
 
 export interface RowAction {
   label: string;
   icon: LucideIcon;
   onSelect: () => void;
   destructive?: boolean;
+  /** Icon colour from ACTION_ICON; destructive actions take theirs from the menu item variant. */
+  tone?: ActionIconKey;
   disabled?: boolean;
 }
 
@@ -55,9 +58,9 @@ export function RowActionsMenu({
             <DropdownMenuItem
               onSelect={action.onSelect}
               disabled={action.disabled}
-              className={action.destructive ? "text-failure focus:text-failure" : undefined}
+              variant={action.destructive ? "destructive" : "default"}
             >
-              <action.icon className="mr-2 h-4 w-4" />
+              <action.icon className={`mr-2 h-4 w-4 ${!action.destructive && action.tone ? ACTION_ICON[action.tone] : ""}`} />
               {action.label}
             </DropdownMenuItem>
           </Fragment>

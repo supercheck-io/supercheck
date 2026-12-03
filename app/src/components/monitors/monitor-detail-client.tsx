@@ -123,6 +123,7 @@ import { formatHeartbeatMinutes, formatPingAgo, formatPingDue, formatRunningFor,
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { rawCutoff } from "@/lib/raw-cutoff";
 import { MonitorTagList } from "./monitor-tags-field";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 export interface MonitorResultItem {
   id: string;
@@ -1144,7 +1145,7 @@ export function MonitorDetailClient({
                         title={`Copy ${monitor.type === "synthetic_test" ? "Test ID" : "URL"
                           }`}
                       >
-                        <Copy className="h-3.5 w-3.5 text-muted-foreground" />
+                        <Copy className={`h-3.5 w-3.5 ${ACTION_ICON.copy}`} />
                       </button>
                     )}
                 </div>
@@ -1290,9 +1291,9 @@ export function MonitorDetailClient({
                     }
                   >
                     {monitor.status === "paused" ? (
-                      <Play className="h-4 w-4 text-success 2xl:mr-2" />
+                      <Play className={`h-4 w-4 2xl:mr-2 ${ACTION_ICON.resume}`} />
                     ) : (
-                      <Pause className="h-4 w-4 text-warning 2xl:mr-2" />
+                      <Pause className={`h-4 w-4 2xl:mr-2 ${ACTION_ICON.pause}`} />
                     )}
                     {/* Pause, Edit, Delete and AI Analyze are icon-only below 2xl (1536px), so the header never wraps. */}
                     <span className="hidden 2xl:inline">{monitor.status === "paused" ? "Resume" : "Pause"}</span>
@@ -1323,7 +1324,7 @@ export function MonitorDetailClient({
                           : "Insufficient permissions to edit monitors"
                     }
                   >
-                    <Edit3 className="h-4 w-4 2xl:mr-1" />
+                    <Edit3 className={`h-4 w-4 2xl:mr-1 ${ACTION_ICON.edit}`} />
                     <span className="hidden 2xl:inline">Edit</span>
                   </Button>
 
@@ -1337,9 +1338,7 @@ export function MonitorDetailClient({
                     }
                     disabled={!permissionsReady || !canDeleteMonitor}
                     className={`flex items-center ${
-                      !permissionsReady || !canDeleteMonitor
-                        ? "opacity-50 cursor-not-allowed text-muted-foreground"
-                        : "text-failure border-failure/30 hover:text-failure hover:bg-failure/10"
+                      !permissionsReady || !canDeleteMonitor ? "opacity-50 cursor-not-allowed" : ""
                     }`}
                     aria-label="Delete"
                     title={
@@ -1350,7 +1349,7 @@ export function MonitorDetailClient({
                           : "Insufficient permissions to delete monitors"
                     }
                   >
-                    <Trash2 className="h-4 w-4 2xl:mr-1" />
+                    <Trash2 className={`h-4 w-4 2xl:mr-1 ${ACTION_ICON.delete}`} />
                     <span className="hidden 2xl:inline">Delete</span>
                   </Button>
 

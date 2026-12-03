@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/popover";
 import { createdByColumn } from "@/components/ui/created-by-column";
 import { DateCell } from "@/components/ui/table-cells";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 // Component for value with popover on truncation
 function ValueWithPopover({ value, isSecret, isVisible, decryptedValue }: { value?: string; isSecret: boolean; isVisible: boolean; decryptedValue?: string }) {
@@ -216,7 +217,7 @@ function VariableActionsCell({ row, table }: { row: Row<Variable>; table: Table<
                 window.open(`/api/projects/${meta.projectId}/variables/${variable.id}/download`, '_blank');
               }}
             >
-              <Download className="mr-2 h-4 w-4" />
+              <Download className={`mr-2 h-4 w-4 ${ACTION_ICON.download}`} />
               Download File
             </DropdownMenuItem>
           )}
@@ -225,7 +226,7 @@ function VariableActionsCell({ row, table }: { row: Row<Variable>; table: Table<
             disabled={!(canManage || canCreateEdit)}
             className={!(canManage || canCreateEdit) ? "opacity-50 cursor-not-allowed" : ""}
           >
-            <Edit className="mr-2 h-4 w-4" />
+            <Edit className={`mr-2 h-4 w-4 ${ACTION_ICON.edit}`} />
             Edit
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -236,7 +237,8 @@ function VariableActionsCell({ row, table }: { row: Row<Variable>; table: Table<
               setDeleteOpen(true);
             }}
             disabled={!(canManage || canDelete)}
-            className={`text-destructive ${!(canManage || canDelete) ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+            variant="destructive"
+            className={!(canManage || canDelete) ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}
           >
             <Trash2 className="mr-2 h-4 w-4" />
             Delete

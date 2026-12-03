@@ -13,6 +13,7 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("type=http_request"),
 }));
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
+jest.mock("@/hooks/use-tags", () => ({ useSaveMonitorTags: () => ({ mutateAsync: jest.fn() }) }));
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ maxMonitorNotificationChannels: 5 }) }));
 jest.mock("@/hooks/use-locations", () => ({ useAvailableLocations: () => ({ locations: [{ code: "eu" }], isLoading: false }) }));
 

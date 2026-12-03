@@ -5,6 +5,7 @@ import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 /** Always-visible copy button (the shared CopyButton only shows on hover). */
 export function CopyValueButton({ value, label }: { value: string; label: string }) {
@@ -20,7 +21,7 @@ export function CopyValueButton({ value, label }: { value: string; label: string
   };
   return (
     <Button type="button" variant="outline" size="sm" onClick={copy} aria-label={label}>
-      {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+      {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" className={ACTION_ICON.copy} />}
       {copied ? "Copied" : "Copy"}
     </Button>
   );

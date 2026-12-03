@@ -47,6 +47,7 @@ import { AdminDataTable } from "@/components/admin/admin-data-table";
 import { AdminListToolbar } from "@/components/admin/admin-list-toolbar";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import type { ColumnDef, Table as TableType } from "@tanstack/react-table";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 const STATUS_OPTIONS = [
   { value: "active", label: "Active" },
@@ -236,14 +237,14 @@ export function LocationsTable() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={() => setEditLocation(loc)}>
-                  <Pencil className="mr-2 h-3.5 w-3.5" />
+                  <Pencil className={`mr-2 h-3.5 w-3.5 ${ACTION_ICON.edit}`} />
                   Edit
                 </DropdownMenuItem>
                 {loc.code !== "local" && (
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
-                      className="text-destructive focus:text-destructive"
+                      variant="destructive"
                       onClick={() => setDeleteTarget(loc)}
                     >
                       <Trash2 className="mr-2 h-3.5 w-3.5" />
@@ -268,7 +269,7 @@ export function LocationsTable() {
         facets={[{ columnId: "status", title: "Status", options: STATUS_OPTIONS }]}
       >
         <Button variant="outline" onClick={() => refetch()}>
-          <RefreshCw className="mr-2 h-4 w-4" />
+          <RefreshCw className={`mr-2 h-4 w-4 ${ACTION_ICON.refresh}`} />
           Refresh
         </Button>
         <Button onClick={() => setAddOpen(true)}>

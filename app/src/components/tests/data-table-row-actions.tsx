@@ -34,6 +34,7 @@ import { useTestPermissions } from "@/hooks/use-rbac-permissions";
 import { useQueryClient } from "@tanstack/react-query";
 import { TESTS_QUERY_KEY } from "@/hooks/use-tests";
 import { DASHBOARD_QUERY_KEY } from "@/hooks/use-dashboard";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface DataTableRowActionsProps<TData> {
   row: Row<TData>;
@@ -144,7 +145,7 @@ export function DataTableRowActions<TData>({
                   disabled={!canEditTest}
                   className={!canEditTest ? "opacity-50 cursor-not-allowed" : ""}
                 >
-                  <PencilIcon className="mr-2 h-4 w-4" />
+                  <PencilIcon className={`mr-2 h-4 w-4 ${ACTION_ICON.edit}`} />
                   <span>Edit</span>
                 </DropdownMenuItem>
               </div>
@@ -166,8 +167,9 @@ export function DataTableRowActions<TData>({
                     e.stopPropagation();
                     setShowDeleteDialog(true);
                   } : undefined}
+                  variant="destructive"
                   disabled={!canDeleteTest}
-                  className={`${!canDeleteTest ? "opacity-50 cursor-not-allowed" : "text-destructive"}`}
+                  className={!canDeleteTest ? "opacity-50 cursor-not-allowed" : ""}
                 >
                   <TrashIcon className="mr-2 h-4 w-4" />
                   <span>Delete</span>

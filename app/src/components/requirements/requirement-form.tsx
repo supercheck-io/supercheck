@@ -60,6 +60,7 @@ import { canCreateTags, canDeleteTags } from "@/lib/rbac/client-permissions";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { useSession } from "@/utils/auth-client";
 import { REQUIREMENTS_PATH } from "@/lib/requirements/url";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 // Stable fallback: a fresh `[]` per render would re-run the linked-tests sync effect in a loop.
 const NO_LINKED_TESTS: LinkedTest[] = [];
@@ -411,9 +412,8 @@ export function RequirementForm({
                                     <Button
                                         variant="outline"
                                         size="sm"
-                                        className="text-red-600 hover:text-red-700 hover:bg-red-50"
                                     >
-                                        <Trash2 className="h-4 w-4 mr-2" />
+                                        <Trash2 className={`h-4 w-4 mr-2 ${ACTION_ICON.delete}`} />
                                         Delete
                                     </Button>
                                 </AlertDialogTrigger>

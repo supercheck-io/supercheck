@@ -8,6 +8,7 @@ import { LinkedTest } from "@/actions/requirements"
 import { types } from "../tests/data"
 import { Button } from "@/components/ui/button"
 import { Link2Off, ExternalLink } from "lucide-react"
+import { ACTION_ICON } from "@/lib/action-icons"
 
 interface CreateColumnsProps {
     onUnlink?: (id: string) => void;
@@ -204,13 +205,13 @@ export const createRequirementTestColumns = ({
                                             variant="ghost"
                                             size="icon"
                                             type="button"
-                                            className="h-8 w-8 text-muted-foreground hover:text-primary hover:bg-primary/10"
+                                            className="h-8 w-8 hover:bg-primary/10"
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 onView(row.original.id);
                                             }}
                                         >
-                                            <ExternalLink className="h-4 w-4" />
+                                            <ExternalLink className={`h-4 w-4 ${ACTION_ICON.open}`} />
                                         </Button>
                                     </TooltipTrigger>
                                     <TooltipContent>Open in Playground</TooltipContent>

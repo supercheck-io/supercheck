@@ -46,6 +46,7 @@ import type { SrePostmortem } from "@/db/schema";
 import { formatAgo, useNow } from "@/components/sre/incidents/incident-age";
 import { IconTile, SectionTitle, toneButton, type IconTone } from "@/components/sre/incidents/incident-ui";
 import { timelineEventVisual } from "@/components/sre/incidents/incident-timeline";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 const TEXT_SECTIONS = POSTMORTEM_SECTIONS.filter(({ key }) => key !== "follow_ups");
 
@@ -291,7 +292,7 @@ export function PostmortemCard({
                 Regenerate draft
               </Button>
               <Button type="button" variant="outline" size="sm" onClick={() => switchMode(true)} disabled={pending}>
-                <Pencil className="h-4 w-4" aria-hidden="true" />
+                <Pencil className={`h-4 w-4 ${ACTION_ICON.edit}`} aria-hidden="true" />
                 Edit
               </Button>
             </>
@@ -299,7 +300,7 @@ export function PostmortemCard({
           <Tooltip>
             <TooltipTrigger asChild>
               <Button type="button" variant="outline" size="icon" className="h-8 w-8" aria-label="Export Markdown" onClick={exportMarkdown}>
-                <Download className="h-4 w-4" aria-hidden="true" />
+                <Download className={`h-4 w-4 ${ACTION_ICON.download}`} aria-hidden="true" />
               </Button>
             </TooltipTrigger>
             <TooltipContent>{editing ? "Export Markdown, including unsaved edits" : "Export Markdown"}</TooltipContent>
