@@ -1,5 +1,6 @@
 jest.mock('fs/promises');
 
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -738,6 +739,61 @@ describe('ContainerExecutorService', () => {
         interrupted: true,
         error: WORKER_INTERRUPTED_ERROR,
       });
+    });
+
+    it('logs artifact extraction failure text only on a [run-output] line', async () => {
+      const errorSpy = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation();
+      service['batchApi'] = {
+        createNamespacedJob: jest
+          .fn()
+          .mockResolvedValue({ metadata: { uid: 'job-uid' } }),
+      } as unknown as NonNullable<(typeof service)['batchApi']>;
+      service['createExecutionSecret'] = jest.fn().mockResolvedValue(undefined);
+      service['waitForExecutionPod'] = jest.fn().mockResolvedValue('pod');
+      service['startLogStreamWithReconnect'] = jest
+        .fn()
+        .mockReturnValue(new AbortController());
+      service['extractPodArtifacts'] = jest
+        .fn()
+        .mockRejectedValue(
+          new Error('tar extraction failed: /reports/john-smith.png'),
+        );
+      service['waitForExecutionOutcome'] = jest
+        .fn()
+        .mockImplementation(
+          async (
+            _pod,
+            _workspace,
+            _timeout,
+            _evidence,
+            collect: () => Promise<void>,
+          ) => {
+            await collect();
+            return { exitCode: 0, timedOut: false, cancelled: false };
+          },
+        );
+      service['deleteExecutionJob'] = jest.fn().mockResolvedValue(undefined);
+      await service
+        .executeInContainer(null, ['node'], {
+          ...defaultOptions,
+          runId: 'run-9',
+          extractFromContainer: '/tmp/report',
+          extractToHost: '/tmp/host-report',
+        })
+        .catch(() => undefined);
+      const lines = errorSpy.mock.calls.map(([m]) => String(m));
+      expect(lines).toContainEqual(
+        expect.stringMatching(
+          /^Failed to extract pod artifacts after \d+ms \(Error\)$/,
+        ),
+      );
+      const quoting = lines.filter((l) => l.includes('john-smith'));
+      expect(quoting).toEqual([
+        '[run-output] Failed to extract pod artifacts: tar extraction failed: /reports/john-smith.png',
+      ]);
+      errorSpy.mockRestore();
     });
 
     it('tracks a synthetic check without a run id so shutdown interrupts and deletes it', async () => {

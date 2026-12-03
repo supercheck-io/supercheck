@@ -3,6 +3,7 @@
  * started, and delayed (not consumed) when it never started.
  */
 import type { ConfigService } from '@nestjs/config';
+import { Logger } from '@nestjs/common';
 import { UnrecoverableError } from 'bullmq';
 import {
   CLUSTER_UNAVAILABLE_ERROR,
@@ -239,6 +240,37 @@ describe('ExecutionService post-container failures of a single test', () => {
       service.onModuleDestroy();
     },
   );
+
+  it('logs the failure text only on [run-output] lines', async () => {
+    const { service } = createService();
+    const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    jest
+      .spyOn(service, '_executePlaywrightNativeRunner' as never)
+      .mockResolvedValue({
+        success: true,
+        stdout: '',
+        stderr: '',
+        billableMs: 9_000,
+      } as never);
+    jest
+      .spyOn(service, 'evaluatePlaywrightReport' as never)
+      .mockRejectedValue(new Error('Received: Welcome John Smith') as never);
+
+    await service['runSingleTestReserved'](singleTask).catch(() => undefined);
+
+    const lines = errorSpy.mock.calls.map(([m]) => String(m));
+    expect(lines).toContainEqual(
+      expect.stringMatching(
+        /Unhandled error during single test execution \(Error\)$/,
+      ),
+    );
+    const quoting = lines.filter((l) => l.includes('John Smith'));
+    expect(quoting.length).toBeGreaterThan(0);
+    for (const line of quoting)
+      expect(line.startsWith('[run-output]')).toBe(true);
+    errorSpy.mockRestore();
+    service.onModuleDestroy();
+  });
 
   it('treats a sub-second container (started, zero billable time) as run', async () => {
     const { service } = createService();
