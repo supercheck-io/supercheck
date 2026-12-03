@@ -342,17 +342,27 @@ describe('QueueAlertingService', () => {
           'waiting-children': 5,
         }),
         isPaused: jest.fn().mockResolvedValue(true),
-        getJobs: jest.fn((types: string[]) =>
-          Promise.resolve(
-            types[0] === 'active'
-              ? [
-                  { processedOn: startedAt + MINUTE, stalledCounter: 0 },
-                  // Finished between the range read and the hash read.
-                  undefined,
-                  { processedOn: startedAt, stalledCounter: 1 },
-                ]
-              : [{ timestamp: oldest }],
-          ),
+        getJobs: jest.fn(
+          (types: string[], _start: number, _end: number, asc?: boolean) => {
+            if (types[0] !== 'active') {
+              return Promise.resolve([{ timestamp: oldest }]);
+            }
+            const shared = { id: 'b', processedOn: startedAt + MINUTE };
+            return Promise.resolve(
+              asc
+                ? [
+                    { id: 'a', processedOn: startedAt, stalledCounter: 0 },
+                    // Finished between the range read and the hash read.
+                    undefined,
+                    { ...shared, stalledCounter: 0 },
+                  ]
+                : [
+                    // Just rerun after a stall: at the head of the list.
+                    { id: 'c', processedOn: Date.now(), stalledCounter: 1 },
+                    { ...shared, stalledCounter: 0 },
+                  ],
+            );
+          },
         ),
         getMetrics: jest.fn().mockResolvedValue(NO_METRICS),
       } as unknown as Queue;
@@ -383,6 +393,7 @@ describe('QueueAlertingService', () => {
       });
       // Oldest active jobs: ascending read from the tail of the active list.
       expect(queue.getJobs).toHaveBeenCalledWith(['active'], 0, 4, true);
+      expect(queue.getJobs).toHaveBeenCalledWith(['active'], 0, 4);
       // Job counts alone (10 completed, 1 failed) never produce a rate.
       expect(second.failureRate).toBe(0);
     });
@@ -727,9 +738,35 @@ describe('QueueAlertingService', () => {
         ).toEqual([
           expect.objectContaining({
             alertType: 'QUEUE_STALLED',
-            message: expect.stringContaining('reported 1 active job(s)'),
+            message: expect.stringContaining('1 active job(s) rerun'),
           }),
         ]);
+      });
+
+      it('raises one alert when a job is both stalled and over the limit', () => {
+        expect(
+          stallAlerts({
+            oldestActiveStartedAt: NOW - 90 * MINUTE,
+            stalledActiveJobs: 2,
+          }),
+        ).toEqual([
+          expect.objectContaining({
+            alertType: 'QUEUE_STALLED',
+            currentValue: 2,
+          }),
+        ]);
+      });
+
+      it('does not alert at exactly the limit', () => {
+        expect(
+          stallAlerts({ oldestActiveStartedAt: NOW - 70 * MINUTE }),
+        ).toEqual([]);
+      });
+
+      it('does not alert when no active job could be read', () => {
+        expect(stallAlerts({ active: 3, oldestActiveStartedAt: null })).toEqual(
+          [],
+        );
       });
 
       it('does not alert on a busy queue whose jobs are young', () => {

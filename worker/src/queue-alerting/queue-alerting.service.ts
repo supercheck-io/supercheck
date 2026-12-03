@@ -63,7 +63,7 @@ const DYNAMIC_QUEUE_PREFIXES = ['k6-', 'monitor-'];
 const MINUTE_MS = 60_000;
 // Workers keep 60 one-minute points (`metrics: { maxDataPoints: 60 }`).
 const METRICS_MAX_MINUTES = 60;
-// Oldest active jobs read per check; the active list is newest-first.
+// Active jobs read from each end of the active list per check.
 const ACTIVE_JOB_SAMPLE = 5;
 const STALL_GRACE_MS = 5 * MINUTE_MS;
 // Below this many finished jobs a single failure would read as a high rate.
@@ -98,8 +98,10 @@ export function finishedInWindow(
 
 /**
  * How long a job on this queue may stay active before it counts as stalled.
- * Monitor checks are bounded by their BullMQ lock; Playwright, k6 and any other
- * queue use the longest run plus margin, so a long healthy run never alerts.
+ * Monitor checks get their BullMQ lock plus grace (a check is about 5 minutes;
+ * assumes one location's monitor queues per worker, since queues on one worker
+ * share its check slots). Playwright, k6 and any other queue use the longest
+ * run plus margin, so a long healthy run never alerts.
  */
 export function stallLimitMs(queueName: string): number {
   if (queueName.startsWith('monitor-') && queueName !== 'monitor-scheduler') {
@@ -448,14 +450,22 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     name: string,
     queue: Queue,
   ): Promise<QueueMetrics> {
-    const [counts, isPaused, activeJobs] = await Promise.all([
+    const [counts, isPaused, oldestActive, newestActive] = await Promise.all([
       queue.getJobCounts(),
       queue.isPaused(),
-      // Ascending reads from the tail of the active list: the oldest jobs.
+      // BullMQ pushes jobs onto the head of the active list, so the tail holds
+      // the oldest runs and the head holds jobs just rerun after a stall.
       queue.getJobs(['active'], 0, ACTIVE_JOB_SAMPLE - 1, true),
+      queue.getJobs(['active'], 0, ACTIVE_JOB_SAMPLE - 1),
     ]);
     // A job can finish between the range read and the hash read.
-    const sampledActive = activeJobs.filter((job) => job?.processedOn);
+    const sampledActive = [
+      ...new Map(
+        [...oldestActive, ...newestActive]
+          .filter((job) => job?.processedOn)
+          .map((job) => [job.id, job]),
+      ).values(),
+    ];
     const oldestActiveStartedAt = sampledActive.length
       ? Math.min(...sampledActive.map((job) => job.processedOn as number))
       : null;
@@ -675,8 +685,8 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    // Check for stalled queue: a job active past its queue's timeout, or one
-    // BullMQ already caught stalling (lost lock) and requeued.
+    // Check for stalled queue: a job active past its queue's timeout, or a job
+    // running again after BullMQ caught it stalling (its worker lost the lock).
     const limitMs = stallLimitMs(metrics.name);
     const activeForMs =
       metrics.oldestActiveStartedAt != null
@@ -688,7 +698,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
           metrics.name,
           'QUEUE_STALLED',
           'critical',
-          `Queue stalled: BullMQ reported ${metrics.stalledActiveJobs} active job(s) as stalled`,
+          `Queue stalled: ${metrics.stalledActiveJobs} active job(s) rerun after BullMQ reported them stalled`,
           metrics.stalledActiveJobs,
           0,
           now,
