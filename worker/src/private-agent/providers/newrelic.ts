@@ -167,7 +167,13 @@ export async function validateNewRelic(ctx: ProviderContext) {
 }
 
 function recordType(nrql: string): ProviderEvidenceType {
-  if (/\bfrom\s+log\b/i.test(nrql)) return 'log';
+  // An aggregation over Log (count(*), timeseries) returns buckets, not log lines.
+  if (
+    /\bfrom\s+log\b/i.test(nrql) &&
+    !AGGREGATION_PATTERN.test(nrql) &&
+    !/\b(?:facet|timeseries)\b/i.test(nrql)
+  )
+    return 'log';
   if (/\bfrom\s+(?:span|distributedtracing)\b/i.test(nrql)) return 'trace';
   if (AGGREGATION_PATTERN.test(nrql) || /\b(?:facet|timeseries)\b/i.test(nrql))
     return 'metric';

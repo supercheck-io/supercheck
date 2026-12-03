@@ -90,8 +90,8 @@ describe("observability provider connectors", () => {
     expect(items).toHaveLength(41);
     const sanitized = sanitizeConnectorEvidence(items, { maxRows: 10 });
     expect(sanitized.items).toHaveLength(2);
-    expect(sanitized.items.map((item) => item.rawContent)).toEqual(["ERROR db pool exhausted", "ERROR timeout request=1000000000"]);
-    expect(sanitized.items[1].summary).toMatch(/^×40 · first 11:11:00 · last 11:50:00 UTC/);
+    expect(sanitized.items.map((item) => item.rawContent)).toEqual(["ERROR timeout request=1000000000", "ERROR db pool exhausted"]);
+    expect(sanitized.items[0].summary).toMatch(/^×40 · first 11:11:00 · last 11:50:00 UTC/);
   });
 
   it("maps validate() results to connector statuses without leaking the secret", async () => {

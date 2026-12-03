@@ -634,15 +634,15 @@ describe("direct connectors", () => {
     });
 
     const evidence = await connector.search({ ...params, query: '{service="checkout"} |= "error"' });
-    expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("limit=100&"), expect.anything());
+    expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/[?&]limit=100(&|$)/), expect.anything());
     expect(evidence).toHaveLength(61);
     const sanitized = sanitizeConnectorEvidence(evidence, params.budget);
-    expect(sanitized.items.map((item) => item.rawContent)).toEqual([older[1], burst[0][1]]);
-    expect(sanitized.items[1].summary).toMatch(/^×60 /);
+    expect(sanitized.items.map((item) => item.rawContent)).toEqual([burst[0][1], older[1]]);
+    expect(sanitized.items[0].summary).toMatch(/^×60 /);
     expect(sanitized.rawCount).toBe(61);
 
     await connector.search({ ...params, query: 'sum(count_over_time({service="checkout"}[5m]))' });
-    expect(global.fetch).toHaveBeenLastCalledWith(expect.stringContaining("limit=5&"), expect.anything());
+    expect(global.fetch).toHaveBeenLastCalledWith(expect.stringMatching(/[?&]limit=5(&|$)/), expect.anything());
   });
 
   it("sends a Grafana token saved as apiKey", async () => {
@@ -723,6 +723,27 @@ describe("direct connectors", () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  it("retries an over-fetched log search at the row limit when the response is too large", async () => {
+    global.fetch = jest
+      .fn()
+      .mockRejectedValueOnce(new Error("Connector response exceeded 10485760 bytes"))
+      .mockResolvedValue({ ok: true, status: 200, json: async () => ({ hits: { hits: [] } }) }) as unknown as typeof fetch;
+    const connector = createDirectConnector({
+      ...baseDefinition,
+      type: "elasticsearch",
+      endpointUrl: "https://search.example.com",
+      surfaces: ["logs"],
+      evidenceTypes: ["log"],
+    });
+    await expect(connector.search({ ...params, query: "error" })).resolves.toEqual([]);
+    expect(global.fetch).toHaveBeenNthCalledWith(1, expect.stringMatching(/[?&]size=100(&|$)/), expect.anything());
+    expect(global.fetch).toHaveBeenNthCalledWith(2, expect.stringMatching(/[?&]size=5(&|$)/), expect.anything());
+
+    global.fetch = jest.fn().mockRejectedValue(new Error("request failed with HTTP 500")) as unknown as typeof fetch;
+    await expect(connector.search({ ...params, query: "error" })).rejects.toThrow("HTTP 500");
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("over-fetches Elasticsearch hits and groups documents that differ only in ids and timestamps", async () => {
     const hit = (i: number, message: string) => ({
       _id: `doc-${i}`,
@@ -753,10 +774,10 @@ describe("direct connectors", () => {
     });
 
     const evidence = await connector.search({ ...params, query: "error" });
-    expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("size=100&"), expect.anything());
+    expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/[?&]size=100(&|$)/), expect.anything());
     const sanitized = sanitizeConnectorEvidence(evidence, params.budget);
-    expect(sanitized.items.map((item) => item.id)).toEqual([evidence[30].id, evidence[0].id]);
-    expect(sanitized.items[1].summary).toMatch(/^×30 · first 10:45:30 · last 10:45:59 UTC/);
+    expect(sanitized.items.map((item) => item.id)).toEqual([evidence[0].id, evidence[30].id]);
+    expect(sanitized.items[0].summary).toMatch(/^×30 · first 10:45:30 · last 10:45:59 UTC/);
   });
 
   it("normalizes Elasticsearch search hits into log evidence", async () => {

@@ -52,6 +52,13 @@ describe("new relic provider", () => {
     expect(new URL(result.records[0].sourceUri).hostname).toBe("one.eu.newrelic.com");
   });
 
+  it("types aggregations over Log as metrics and does not over-fetch them", async () => {
+    const { http, calls } = mockHttp([ok([{ count: 3, beginTimeSeconds: 1761562800 }])]);
+    const result = await searchNewRelic(makeContext(http, cred), params("SELECT count(*) FROM Log TIMESERIES", { maxRows: 5, logFetchRows: 100 }));
+    expect(result.records[0].evidenceType).toBe("metric");
+    expect(JSON.parse(calls[0].body as string).variables.nrql).toContain("LIMIT 5 ");
+  });
+
   it("over-fetches only Log queries when the app asks for it", async () => {
     const { http, calls } = mockHttp([ok([]), ok([])]);
     await searchNewRelic(makeContext(http, cred), params("SELECT message FROM Log", { maxRows: 5, logFetchRows: 100 }));

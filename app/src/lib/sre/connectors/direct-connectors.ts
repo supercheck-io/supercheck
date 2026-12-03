@@ -3,7 +3,7 @@ import { describeConnectionError } from "./connection-error";
 
 import { fetchConnectorEndpoint } from "./pinned-fetch";
 import { redactConnectorText } from "./output-sanitizer";
-import { logFetchRows } from "./log-compaction";
+import { logFetchRows, withLogFetchFallback } from "./log-compaction";
 import {
   ObservabilityProviderConnector,
   isObservabilityProviderType,
@@ -1601,7 +1601,7 @@ export class LokiConnector extends BaseDirectConnector {
 
     const url = new URL(`${this.endpointUrl}/loki/api/v1/query_range`);
     const isMetricQuery =
-      /\b(?:count_over_time|rate|bytes_rate|bytes_over_time)\s*\(/i.test(
+      /\b(?:[a-z_]+_over_time|rate|rate_counter|bytes_rate)\s*\(/i.test(
         params.query,
       );
     url.searchParams.set("query", params.query);
@@ -1613,16 +1613,16 @@ export class LokiConnector extends BaseDirectConnector {
       "end",
       String(params.timeWindow.end.getTime() * 1_000_000),
     );
-    // Log queries over-fetch; sanitizeConnectorEvidence compacts repeats and applies maxRows.
-    const rowCap = isMetricQuery ? Math.min(params.budget.maxRows, 100) : logFetchRows(params.budget.maxRows);
-    url.searchParams.set("limit", String(rowCap));
     url.searchParams.set("direction", "backward");
-
-    const payload = await fetchJson({
-      url: url.toString(),
-      secret: this.secret(),
-      timeoutMs: this.timeoutMs(params),
-    });
+    // Log queries over-fetch; sanitizeConnectorEvidence compacts repeats and applies maxRows.
+    const { result: payload, rows: rowCap } = await withLogFetchFallback(
+      isMetricQuery ? Math.min(params.budget.maxRows, 100) : logFetchRows(params.budget.maxRows),
+      params.budget.maxRows,
+      (rows) => {
+        url.searchParams.set("limit", String(rows));
+        return fetchJson({ url: url.toString(), secret: this.secret(), timeoutMs: this.timeoutMs(params) });
+      },
+    );
     const streams = Array.isArray(
       (payload as { data?: { result?: unknown[] } }).data?.result,
     )
@@ -1747,17 +1747,17 @@ export class ElasticsearchConnector extends BaseDirectConnector {
       "q",
       `(${params.query}) AND ${timestampField}:[${params.timeWindow.start.toISOString()} TO ${params.timeWindow.end.toISOString()}]`,
     );
-    // Over-fetch; sanitizeConnectorEvidence compacts repeats and applies maxRows.
-    const fetchRows = logFetchRows(params.budget.maxRows);
-    url.searchParams.set("size", String(fetchRows));
     url.searchParams.set("ignore_unavailable", "true");
     url.searchParams.set("allow_no_indices", "true");
-
-    const payload = await fetchJson({
-      url: url.toString(),
-      secret: this.secret(),
-      timeoutMs: this.timeoutMs(params),
-    });
+    // Over-fetch; sanitizeConnectorEvidence compacts repeats and applies maxRows.
+    const { result: payload, rows: fetchRows } = await withLogFetchFallback(
+      logFetchRows(params.budget.maxRows),
+      params.budget.maxRows,
+      (rows) => {
+        url.searchParams.set("size", String(rows));
+        return fetchJson({ url: url.toString(), secret: this.secret(), timeoutMs: this.timeoutMs(params) });
+      },
+    );
     const hits = Array.isArray(
       (payload as { hits?: { hits?: unknown[] } }).hits?.hits,
     )

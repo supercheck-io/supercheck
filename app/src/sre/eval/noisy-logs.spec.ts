@@ -61,7 +61,7 @@ describe("noisy logs eval fixture", () => {
     const fetched = raw.slice(0, logFetchRows(TOOL_MAX_ROWS));
     const { items } = sanitizeConnectorEvidence(fetched, { maxRows: TOOL_MAX_ROWS });
 
-    expect(items.map((item) => item.id)).toEqual(["ev-noisy-logs-db-pool-exhausted", "ev-noisy-logs-upstream-timeout-0"]);
+    expect(items.map((item) => item.id)).toEqual(["ev-noisy-logs-upstream-timeout-0", "ev-noisy-logs-db-pool-exhausted"]);
     const score = scoreSreEvalResult(fixture, investigate(items));
     expect(score.findings).toEqual([]);
     expect(score.passed).toBe(true);

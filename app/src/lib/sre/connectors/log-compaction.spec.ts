@@ -1,5 +1,5 @@
 import type { ConnectorEvidenceItem } from "./connector-base";
-import { compactLogEvidence, logFetchRows, normalizeLogMessage } from "./log-compaction";
+import { compactLogEvidence, logFetchRows, normalizeLogMessage, withLogFetchFallback } from "./log-compaction";
 
 const base = Date.parse("2026-12-03T10:00:00Z");
 
@@ -46,11 +46,11 @@ describe("compactLogEvidence", () => {
     const compacted = compactLogEvidence(items);
 
     expect(compacted).toHaveLength(4);
-    // Distinct errors before the repeated one; singletons are the same objects.
-    expect(compacted.slice(0, 3)).toEqual(distinct);
-    expect(compacted[0]).toBe(distinct[0]);
+    // The burst leads its severity, then the distinct errors; singletons are the same objects.
+    expect(compacted.slice(1)).toEqual(distinct);
+    expect(compacted[1]).toBe(distinct[0]);
 
-    const grouped = compacted[3];
+    const grouped = compacted[0];
     expect(grouped.id).toBe(burst[0].id);
     expect(grouped.sourceUri).toBe(burst[0].sourceUri);
     expect(grouped.citation).toEqual(burst[0].citation);
@@ -73,8 +73,8 @@ describe("compactLogEvidence", () => {
 
   it("merges lines that differ only by id, timestamp, IP, port, hex or duration", () => {
     const items = [
-      logLine("a", "2026-12-03T10:00:01.123Z ERROR timeout trace=4bf92f3577b34da6a3ce929d0e0e4736 id=7d0e5d3c-2b8f-4a4e-9a52-6f3c1b0e9a11 host 10.1.2.3:5432 0xdeadbeef took 1.5s size 12kb at 1764756001", 2),
-      logLine("b", "2026-12-03T10:00:00Z ERROR timeout trace=00f067aa0ba902b7a3ce929d0e0e4736 id=0b1c2d3e-4f50-4a4e-9a52-6f3c1b0e9a22 host 10.9.8.7:6543 0xcafe took 300ms size 3mb at 1764756000", 1),
+      logLine("a", "2026-12-03T10:00:01.123Z ERROR timeout trace=4bf92f3577b34da6a3ce929d0e0e4736 id=7d0e5d3c-2b8f-4a4e-9a52-6f3c1b0e9a11 host 10.1.2.3:5432 0x7ffdeadbeef0 took 1.5s size 12kb at 1764756001", 2),
+      logLine("b", "2026-12-03T10:00:00Z ERROR timeout trace=00f067aa0ba902b7a3ce929d0e0e4736 id=0b1c2d3e-4f50-4a4e-9a52-6f3c1b0e9a22 host 10.9.8.7:5432 0x7ffcafe00001 took 300ms size 3mb at 1764756000", 1),
     ];
     const compacted = compactLogEvidence(items);
     expect(compacted).toHaveLength(1);
@@ -97,6 +97,37 @@ describe("compactLogEvidence", () => {
       }),
     ];
     expect(compactLogEvidence(items)).toHaveLength(5);
+  });
+
+  it("keeps JSON lines apart when status, error or code differ under the same message", () => {
+    const json = (extra: Record<string, unknown>, ts: string) =>
+      JSON.stringify({ level: "error", msg: "request failed", ts, ...extra });
+    const items = [
+      logLine("s500-a", json({ status: 500 }, "a"), 6),
+      logLine("s500-b", json({ status: 500 }, "b"), 5),
+      logLine("s502", json({ status: 502 }, "c"), 4),
+      logLine("deadlock", json({ error: { message: "deadlock detected" } }, "d"), 3),
+      logLine("reset", json({ error: { message: "connection reset by peer" } }, "e"), 2),
+      logLine("ecs", json({ "error.message": "connection reset by peer" }, "f"), 1),
+    ];
+    expect(compactLogEvidence(items).map((item) => item.id)).toEqual(["s500-a", "s502", "deadlock", "reset"]);
+  });
+
+  it("keeps failures against different ports apart", () => {
+    const items = [
+      logLine("pg", "ERROR connect ECONNREFUSED 10.96.0.12:5432", 2),
+      logLine("redis", "ERROR connect ECONNREFUSED 10.96.0.40:6379", 1),
+    ];
+    expect(compactLogEvidence(items)).toHaveLength(2);
+  });
+
+  it("keeps the main burst when there are more distinct lines than the row cap", () => {
+    const items = [
+      ...Array.from({ length: 80 }, (_, i) => logLine(`burst-${i}`, "ERROR payment provider timeout", 200 - i)),
+      ...Array.from({ length: 20 }, (_, i) => logLine(`s${i}`, `ERROR GET /api/orders/${1000 + i} not found`, 100 - i)),
+    ];
+    const kept = compactLogEvidence(items).slice(0, 5).map((item) => item.id);
+    expect(kept).toEqual(["burst-0", "s0", "s1", "s2", "s3"]);
   });
 
   it("groups JSON lines on their message field and shows dates when first and last differ by day", () => {
@@ -132,8 +163,8 @@ describe("compactLogEvidence", () => {
     ];
     expect(compactLogEvidence(items).map((item) => item.id)).toEqual([
       "crit",
-      "err-single",
       "err-burst-1",
+      "err-single",
       "warn-1",
       "info-1",
       "none",
@@ -160,8 +191,8 @@ describe("compactLogEvidence", () => {
 
 describe("normalizeLogMessage", () => {
   it("keeps error codes and words but masks volatile values", () => {
-    expect(normalizeLogMessage("HTTP 503 from 192.168.0.1:443 port 8080 in 25ms localhost:3000 [::1]:80")).toBe(
-      "HTTP 503 from <ip> port <port> in <n> localhost:<port> <ip>",
+    expect(normalizeLogMessage("HTTP 503 from 192.168.0.1:443 in 25ms [::1]:80 at 0x7ffd5e8a3c10 code 0xC0000005")).toBe(
+      "HTTP 503 from <ip>:443 in <n> <ip>:80 at <hex> code 0xC0000005",
     );
     expect(normalizeLogMessage("deadbeef decaf")).toBe("deadbeef decaf");
   });
@@ -174,5 +205,23 @@ describe("logFetchRows", () => {
     expect(logFetchRows(50)).toBe(250);
     expect(logFetchRows(100)).toBe(300);
     expect(logFetchRows(1000)).toBe(300);
+  });
+});
+
+describe("withLogFetchFallback", () => {
+  it("retries once at the row limit when the response is over the size budget", async () => {
+    const run = jest
+      .fn()
+      .mockRejectedValueOnce(new Error("Google Cloud response exceeded the size budget; narrow the query or time window"))
+      .mockResolvedValue("ok");
+    await expect(withLogFetchFallback(300, 50, run)).resolves.toEqual({ result: "ok", rows: 50 });
+    expect(run.mock.calls).toEqual([[300], [50]]);
+  });
+
+  it("rethrows other errors, and size errors when there is nothing smaller to try", async () => {
+    await expect(withLogFetchFallback(100, 5, () => Promise.reject(new Error("HTTP 500")))).rejects.toThrow("HTTP 500");
+    const tooLarge = () => Promise.reject(new Error("Connector response exceeded 10 bytes"));
+    await expect(withLogFetchFallback(100, 100, tooLarge)).rejects.toThrow("exceeded");
+    await expect(withLogFetchFallback(100, 5, () => Promise.reject("not an error"))).rejects.toBe("not an error");
   });
 });
