@@ -38,6 +38,7 @@ import { RedisService } from '../../execution/services/redis.service';
 import {
   ContainerExecutorService,
   EXECUTION_QUOTA_ERROR,
+  CLUSTER_UNAVAILABLE_ERROR,
 } from '../../common/security/container-executor.service';
 import { VariableResolverService } from '../../common/services/variable-resolver.service';
 
@@ -429,6 +430,30 @@ describe('K6ExecutionService', () => {
       expect(result.error).toBe(
         'Trial load tests are limited to 5 virtual users',
       );
+    });
+    it('passes the cluster-unavailable flag from the container executor through', async () => {
+      mockContainerExecutorService.executeInContainer.mockResolvedValueOnce({
+        success: false,
+        exitCode: 1,
+        stdout: '',
+        stderr: CLUSTER_UNAVAILABLE_ERROR,
+        duration: 5,
+        billableMs: 0,
+        timedOut: false,
+        started: false,
+        clusterUnavailable: true,
+        error: CLUSTER_UNAVAILABLE_ERROR,
+      });
+      const result = await service['executeK6Binary'](
+        ['run', 'test.js'],
+        'export default function() {}',
+        '/tmp/k6-test',
+        'run-cu',
+        'run-cu-abc',
+        {},
+        60000,
+      );
+      expect(result.clusterUnavailable).toBe(true);
     });
     it('stops a run whose load outlasts its reserved time and never reports it as passed', async () => {
       jest.useFakeTimers();
@@ -1328,6 +1353,12 @@ describe('K6ExecutionService', () => {
         false,
       ],
       ['held back by the execution quota', 0, true, true],
+      [
+        'kept from starting by an unreachable Kubernetes API',
+        0,
+        true,
+        'cluster',
+      ],
     ])('a run %s', (_name, billableMs, delayed, quota) => {
       async function runInterrupted() {
         const fs = jest.requireMock('fs/promises');
@@ -1362,7 +1393,14 @@ describe('K6ExecutionService', () => {
           cancelled: false,
           interrupted: true,
           // A full quota is not a restart: only the capacity flag says the pod never started.
-          ...(quota
+          ...((quota === 'cluster'
+            ? {
+                interrupted: false,
+                clusterUnavailable: true,
+                error: CLUSTER_UNAVAILABLE_ERROR,
+              }
+            : {}) as Record<string, unknown>),
+          ...(quota && quota !== 'cluster'
             ? {
                 interrupted: false,
                 capacityExhausted: true,
@@ -1404,7 +1442,9 @@ describe('K6ExecutionService', () => {
             );
             if (quota)
               expect((outcome as { error: Error }).error.message).toBe(
-                EXECUTION_QUOTA_ERROR,
+                quota === 'cluster'
+                  ? CLUSTER_UNAVAILABLE_ERROR
+                  : EXECUTION_QUOTA_ERROR,
               );
             expect(
               (mockS3Service as unknown as { uploadDirectory: jest.Mock })
