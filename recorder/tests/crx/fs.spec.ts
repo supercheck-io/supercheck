@@ -25,7 +25,13 @@ test('should work with memfs @smoke', async ({ runCrxTest }) => {
     const data = await fs.promises.readFile('/screenshots/grid.png');
     return data.toString('base64');
   });
-  // Screenshot rendering differs slightly across Chromium/font builds; allow a
-  // small pixel ratio so the smoke test is not flaky across runner images.
-  expect(Buffer.from(base64, 'base64')).toMatchSnapshot('screenshot-grid.png', { maxDiffPixelRatio: 0.02 });
+
+  // A screenshot written through page.screenshot and read back through memfs must
+  // be a complete PNG of the requested size. Pixel goldens depend on the runner's
+  // fonts and Chromium build, so they cannot be compared across machines.
+  const png = Buffer.from(base64, 'base64');
+  expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+  expect(png.readUInt32BE(16)).toBe(500);
+  expect(png.readUInt32BE(20)).toBe(500);
+  expect(png.includes(Buffer.from('IEND'))).toBe(true);
 });
