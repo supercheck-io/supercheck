@@ -101,14 +101,6 @@ export default function Jobs() {
     }
   }, [isMounted]);
 
-  // Handle job selection with URL update
-  const handleJobSelect = (job: Job) => {
-    // Update URL first, let useEffect handle the state
-    const params = new URLSearchParams(searchParams);
-    params.set('job', job.id);
-    router.push(`/jobs?${params.toString()}`, { scroll: false });
-  };
-
   // Handle job sheet close
   const handleJobSheetClose = () => {
     // Update URL first, let useEffect handle the state
@@ -344,9 +336,8 @@ export default function Jobs() {
           data={jobs}
           columns={columns}
           isLoading={isLoading}
-          onRowClick={(row) => {
-            handleJobSelect(row.original);
-          }}
+          // Like the Runs table: the row opens the job's page; the row menu's Summary opens the sheet here.
+          onRowClick={(row) => router.push(`/jobs/${row.original.id}`)}
           meta={{
             // The row action has already deleted the job; deleting again would 404 and toast a failure.
             onDeleteJob: (jobId: string) => {

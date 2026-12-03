@@ -1,5 +1,5 @@
 import type { Row } from "@tanstack/react-table";
-import { Edit, ExternalLink, Trash2 } from "lucide-react";
+import { Edit, ExternalLink, MoreHorizontal, PanelRight, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -7,8 +7,15 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Tooltip,
   TooltipContent,
+  TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -33,7 +40,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { invalidateJobCaches } from "@/hooks/use-jobs";
 
 // Icons take the app-wide action colours (DESIGN.md "Action icons"); the buttons keep their variants.
-const OPEN_ICON = `h-4 w-4 ${ACTION_ICON.open}`;
 const EDIT_ICON = `h-4 w-4 ${ACTION_ICON.edit}`;
 const DELETE_ICON = `h-4 w-4 ${ACTION_ICON.delete}`;
 
@@ -60,22 +66,23 @@ function IconAction({ tip, children }: { tip: string; children: React.ReactEleme
   );
 }
 
-/** Delete with a confirmation. `iconOnly` for table rows; the job page shows the word too. */
-export function DeleteJobButton({
+/** Delete confirmation, opened by the job page's Delete button or the row menu. */
+export function DeleteJobDialog({
   job,
-  iconOnly,
+  open,
+  onOpenChange,
   onDeleted,
 }: {
   job: Pick<Job, "id" | "name">;
-  iconOnly?: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   /** Runs after a delete instead of refreshing the current page. */
   onDeleted?: () => void;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { canDelete } = useJobRole();
   const [isDeleting, setIsDeleting] = useState(false);
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const setShowDeleteDialog = onOpenChange;
 
   const handleDeleteJob = async () => {
     if (!job.id) return;
@@ -121,64 +128,66 @@ export function DeleteJobButton({
     }
   };
 
-  const tip = canDelete ? "Delete job" : "Insufficient permissions to delete jobs";
-  const open = () => {
-    if (canDelete) setShowDeleteDialog(true);
-  };
-  const trigger = (
-    <IconAction tip={tip}>
-      {iconOnly ? (
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent onClick={(e) => e.stopPropagation()}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete job</AlertDialogTitle>
+          <AlertDialogDescription>
+            This will permanently delete the job{" "}
+            <span className="font-semibold">&quot;{job.name}&quot;</span>. This
+            action cannot be undone.
+            <br />
+            <br />
+            <strong>Note:</strong> All the runs related to this job will also
+            be deleted.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={(e) => {
+              e.preventDefault();
+              void handleDeleteJob();
+            }}
+            disabled={isDeleting}
+            className={buttonVariants({ variant: "destructive" })}
+          >
+            {isDeleting ? "Deleting..." : "Delete"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** Delete button for the job page header. */
+export function DeleteJobButton({
+  job,
+  onDeleted,
+}: {
+  job: Pick<Job, "id" | "name">;
+  onDeleted?: () => void;
+}) {
+  const { canDelete } = useJobRole();
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  return (
+    <>
+      <IconAction tip={canDelete ? "Delete job" : "Insufficient permissions to delete jobs"}>
         <Button
-          variant="ghost"
-          size="icon"
-          className={cn("h-8 w-8", !canDelete && BLOCKED)}
-          aria-label={`Delete ${job.name}`}
+          variant="outline"
+          size="sm"
+          className={cn("h-7", !canDelete && BLOCKED)}
           aria-disabled={!canDelete}
-          onClick={open}
+          onClick={() => {
+            if (canDelete) setShowDeleteDialog(true);
+          }}
         >
-          <Trash2 className={DELETE_ICON} />
-        </Button>
-      ) : (
-        <Button variant="outline" size="sm" className={cn("h-7", !canDelete && BLOCKED)} aria-disabled={!canDelete} onClick={open}>
           <Trash2 className={DELETE_ICON} />
           Delete
         </Button>
-      )}
-    </IconAction>
-  );
-
-  return (
-    <>
-      {trigger}
-      <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete job</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will permanently delete the job{" "}
-              <span className="font-semibold">&quot;{job.name}&quot;</span>. This
-              action cannot be undone.
-              <br />
-              <br />
-              <strong>Note:</strong> All the runs related to this job will also
-              be deleted.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={(e) => {
-                e.preventDefault();
-                void handleDeleteJob();
-              }}
-              disabled={isDeleting}
-              className={buttonVariants({ variant: "destructive" })}
-            >
-              {isDeleting ? "Deleting..." : "Delete"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      </IconAction>
+      <DeleteJobDialog job={job} open={showDeleteDialog} onOpenChange={setShowDeleteDialog} onDeleted={onDeleted} />
     </>
   );
 }
@@ -211,51 +220,86 @@ interface DataTableRowActionsProps<TData> {
 
 export function DataTableRowActions<TData>({ row, onDelete }: DataTableRowActionsProps<TData>) {
   const router = useRouter();
-  const { canEdit } = useJobRole();
+  const { canEdit, canDelete } = useJobRole();
   const job = row.original as unknown as Job;
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
 
+  // Same menu as the Runs table: Open, Summary (the job summary sheet on this list), Edit, then Delete.
   return (
-    // The delete dialog renders in a portal but its events still bubble here; keep them from opening the row.
-    <div
-      className="flex items-center justify-end gap-1"
-      onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => e.stopPropagation()}
-    >
-      <IconAction tip="Open job">
-        <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
-          <Link href={`/jobs/${job.id}`} aria-label={`Open ${job.name}`}>
-            <ExternalLink className={OPEN_ICON} />
-          </Link>
-        </Button>
-      </IconAction>
-      <IconAction tip={canEdit ? "Edit job" : "Insufficient permissions to edit jobs"}>
-        {canEdit ? (
-          <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
-            <Link href={`/jobs/edit/${job.id}`} aria-label={`Edit ${job.name}`}>
-              <Edit className={EDIT_ICON} />
-            </Link>
+    <TooltipProvider>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
+          <Button variant="ghost" className="flex h-8 w-8 p-0 data-[state=open]:bg-muted">
+            <MoreHorizontal className="h-4 w-4" />
+            <span className="sr-only">Open menu</span>
           </Button>
-        ) : (
-          <Button
-            variant="ghost"
-            size="icon"
-            className={cn("h-8 w-8", BLOCKED)}
-            aria-label={`Edit ${job.name}`}
-            aria-disabled
-            onClick={() => {}}
-          >
-            <Edit className={EDIT_ICON} />
-          </Button>
-        )}
-      </IconAction>
-      <DeleteJobButton
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-[160px]" onClick={(e) => e.stopPropagation()}>
+          <DropdownMenuItem onClick={() => router.push(`/jobs/${job.id}`)}>
+            <ExternalLink className={`mr-2 h-4 w-4 ${ACTION_ICON.open}`} />
+            <span>Open</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => router.push(`/jobs?job=${job.id}`, { scroll: false })}>
+            <PanelRight className={`mr-2 h-4 w-4 ${ACTION_ICON.open}`} />
+            <span>Summary</span>
+          </DropdownMenuItem>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuItem
+                onClick={() => {
+                  if (canEdit) router.push(`/jobs/edit/${job.id}`);
+                }}
+                // aria-disabled (not disabled) keeps the item focusable so keyboard users can reach the tooltip.
+                aria-disabled={!canEdit}
+                onSelect={(e) => {
+                  if (!canEdit) e.preventDefault();
+                }}
+                className={canEdit ? undefined : "opacity-50 cursor-not-allowed"}
+              >
+                <Edit className={`mr-2 h-4 w-4 ${ACTION_ICON.edit}`} />
+                <span>Edit</span>
+              </DropdownMenuItem>
+            </TooltipTrigger>
+            {!canEdit && (
+              <TooltipContent>
+                <p>Insufficient permissions to edit jobs</p>
+              </TooltipContent>
+            )}
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuItem
+                onClick={() => {
+                  if (canDelete) setShowDeleteDialog(true);
+                }}
+                aria-disabled={!canDelete}
+                onSelect={(e) => {
+                  if (!canDelete) e.preventDefault();
+                }}
+                variant="destructive"
+                className={canDelete ? undefined : "opacity-50 cursor-not-allowed"}
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                <span>Delete</span>
+              </DropdownMenuItem>
+            </TooltipTrigger>
+            {!canDelete && (
+              <TooltipContent>
+                <p>Insufficient permissions to delete jobs</p>
+              </TooltipContent>
+            )}
+          </Tooltip>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DeleteJobDialog
         job={job}
-        iconOnly
+        open={showDeleteDialog}
+        onOpenChange={setShowDeleteDialog}
         onDeleted={() => {
           onDelete?.();
           router.refresh();
         }}
       />
-    </div>
+    </TooltipProvider>
   );
 }
