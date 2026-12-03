@@ -53,6 +53,16 @@ export function useProjectContextSafe(): ProjectContextState | null {
   return useContext(ProjectContextContext);
 }
 
+/**
+ * The project this view opened in, fixed for its lifetime. Writes send it as the expected project, so
+ * the server refuses them once another tab has switched the session to a different project.
+ */
+export function useOpenedProjectId(): string | undefined {
+  const currentId = useContext(ProjectContextContext)?.currentProject?.id;
+  const [openedId] = useState(currentId);
+  return openedId ?? currentId;
+}
+
 export interface ProjectContextHydrationProps {
   initialProjects?: ProjectContext[];
   initialCurrentProject?: ProjectContext | null;

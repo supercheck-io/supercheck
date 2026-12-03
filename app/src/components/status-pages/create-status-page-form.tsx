@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Loader2 } from "lucide-react";
 import { createStatusPage, type CreateStatusPageData } from "@/actions/create-status-page";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -38,6 +39,7 @@ const createStatusPageSchema = z.object({
 
 export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFormProps) {
   const [isCreating, setIsCreating] = useState(false);
+  const openedProjectId = useOpenedProjectId();
   
   const {
     register,
@@ -56,7 +58,7 @@ export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFo
     setIsCreating(true);
 
     try {
-      const result = await createStatusPage(data);
+      const result = await createStatusPage(data, openedProjectId);
 
       if (result.success && result.statusPage) {
         onSuccess(result.statusPage);
