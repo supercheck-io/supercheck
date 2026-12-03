@@ -119,6 +119,9 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
   private state: QueueAlertingState;
   private checkInterval: NodeJS.Timeout | null = null;
   private healthCheckInProgress = false;
+  // Per queue: last stalledCounter seen for each active job id. BullMQ never
+  // resets the counter, so only an increase means a new stall.
+  private readonly seenStalledCounters = new Map<string, Map<string, number>>();
   private readonly metricsHistoryLimit = 60; // Keep 60 samples (1 hour at 1-minute intervals)
 
   constructor(private readonly configService: ConfigService) {
@@ -469,9 +472,24 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     const oldestActiveStartedAt = sampledActive.length
       ? Math.min(...sampledActive.map((job) => job.processedOn as number))
       : null;
-    const stalledActiveJobs = sampledActive.filter(
-      (job) => job.stalledCounter > 0,
-    ).length;
+    // A job seen for the first time (e.g. after a worker restart) with a
+    // counter above 0 counts only if it was rerun within the last check
+    // interval (processedOn resets on rerun); older ones are recorded silently.
+    const seen =
+      this.seenStalledCounters.get(name) ?? new Map<string, number>();
+    const rerunCutoff = Date.now() - this.config.checkIntervalMs;
+    const stalledActiveJobs = sampledActive.filter((job) => {
+      const counter = job.stalledCounter ?? 0;
+      const last = seen.get(String(job.id));
+      return last === undefined
+        ? counter > 0 && (job.processedOn as number) >= rerunCutoff
+        : counter > last;
+    }).length;
+    // Rebuilding from the current sample also prunes finished jobs.
+    this.seenStalledCounters.set(
+      name,
+      new Map(sampledActive.map((j) => [String(j.id), j.stalledCounter ?? 0])),
+    );
 
     // Oldest waiting job: the range applies per list, so this reads the tail
     // of the wait list and the first prioritized job (trial runs).
