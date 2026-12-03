@@ -1128,6 +1128,9 @@ export async function searchIncidentLiveConnectorEvidence(
       policyDecision.effectiveLimits,
       credentialSecrets,
     );
+    // Repeated log lines are grouped into one item; say how many raw rows the items came from.
+    const rawRows =
+      sanitized.rawCount > sanitized.items.length ? ` from ${sanitized.rawCount} raw row(s)` : "";
     const insertedEvidence =
       scope.incidentId && sanitized.items.length
         ? await db
@@ -1149,7 +1152,7 @@ export async function searchIncidentLiveConnectorEvidence(
       inputHash,
       inputSummary,
       outputHash: sanitized.resultHash,
-      outputSummary: `Returned ${insertedEvidence.length} evidence item(s)${sanitized.truncated ? " (truncated)" : ""}`,
+      outputSummary: `Returned ${insertedEvidence.length} evidence item(s)${rawRows}${sanitized.truncated ? " (truncated)" : ""}`,
       status: "success",
       durationMs: Date.now() - startedAt,
       costEstimateCents: 0,
@@ -1166,7 +1169,7 @@ export async function searchIncidentLiveConnectorEvidence(
       evidence: insertedEvidence.map(summarizeEvidenceItem),
       truncated: sanitized.truncated,
       persisted: Boolean(scope.incidentId),
-      message: `${scope.incidentId ? "Persisted" : "Returned"} ${insertedEvidence.length} connector evidence item(s)${
+      message: `${scope.incidentId ? "Persisted" : "Returned"} ${insertedEvidence.length} connector evidence item(s)${rawRows}${
         windowClamped ? ` (searched ${searchedWindow}; the connector's maximum window is ${requestedWindowMinutes} minutes)` : ""
       }${
         sanitized.truncated || insertedEvidence.length >= Math.min(outputLimits.maxRows, input.maxRows, MAX_TOOL_ROWS)

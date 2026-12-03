@@ -5,6 +5,7 @@ import {
   type ConnectorOutputLimits,
 } from "./connector-base";
 import { safeEvidenceSourceUri } from "@/lib/sre/evidence-source-uri";
+import { compactLogEvidence, logFetchRows } from "./log-compaction";
 
 const REDACTION_PATTERNS: Array<[RegExp, string]> = [
   // The password may contain "/" or "@": greedy to the last "@" before whitespace (bounded, so still linear); a port (then / ? # , or space) is not a password; an IPv6 bracket host is not a user.
@@ -45,6 +46,8 @@ export type SanitizedConnectorOutput = {
   truncated: boolean;
   resultHash: string;
   byteLength: number;
+  /** Rows the connector returned, before log lines were grouped and capped. */
+  rawCount: number;
 };
 
 // Redaction is O(n) per pattern; bound n so one oversized log line cannot stall the event loop.
@@ -113,10 +116,15 @@ export function sanitizeConnectorEvidence(
   secrets: readonly string[] = [],
 ): SanitizedConnectorOutput {
   const effectiveLimits = { ...DEFAULT_CONNECTOR_OUTPUT_LIMITS, ...limits };
-  const rows = items.slice(0, effectiveLimits.maxRows).map((item) => redactEvidenceItem(item, secrets));
+  // Group repeated log lines before the cap, so a burst cannot crowd out an older distinct error.
+  const compacted = compactLogEvidence(items);
+  const rows = compacted.slice(0, effectiveLimits.maxRows).map((item) => redactEvidenceItem(item, secrets));
   const budgetedRows: ConnectorEvidenceItem[] = [];
   let byteLength = 0;
-  let truncated = items.length > rows.length;
+  // A log search that filled its fetch size may have left older lines unread.
+  const logFetchFull =
+    items.some((item) => item.evidenceType === "log") && items.length >= logFetchRows(effectiveLimits.maxRows);
+  let truncated = compacted.length > rows.length || logFetchFull;
 
   for (const row of rows) {
     const rowBytes = Buffer.byteLength(JSON.stringify(row), "utf8");
@@ -134,6 +142,7 @@ export function sanitizeConnectorEvidence(
     truncated,
     resultHash: hashConnectorPayload({ items: budgetedRows, truncated }),
     byteLength,
+    rawCount: items.length,
   };
 }
 

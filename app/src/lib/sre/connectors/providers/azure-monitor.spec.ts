@@ -58,6 +58,12 @@ describe("azure monitor provider", () => {
     expect(result.records[0]).toMatchObject({ evidenceType: "log", observedAt: "2026-10-27T11:10:00.000Z" });
   });
 
+  it("over-fetches KQL log rows when the app asks for it", async () => {
+    const { http, calls } = mockHttp((req) => (hostOf(req.url) === "login.microsoftonline.com" ? token : { json: { tables: [] } }));
+    await searchAzure(makeContext(http, cred), params("AppTraces", { maxRows: 5, logFetchRows: 100 }));
+    expect(JSON.parse(calls[1].body as string).query).toBe("AppTraces\n| take 101");
+  });
+
   it("requires a workspace for KQL", async () => {
     const { workspaceId: _omit, ...noWorkspace } = cred;
     void _omit;
