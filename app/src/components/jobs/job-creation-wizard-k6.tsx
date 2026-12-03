@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CreateJob } from "./create-job";
 import { AlertSettings } from "@/components/alerts/alert-settings";
@@ -26,6 +26,8 @@ type JobAlertConfig = AlertConfig;
 
 export function JobCreationWizardK6() {
   const openedProjectId = useOpenedProjectId();
+  // Drafts are per project, so a draft from another project never seeds this one.
+  const draftKey = useCallback((name: string) => `${name}:${openedProjectId}`, [openedProjectId]);
   const router = useRouter();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
@@ -38,7 +40,7 @@ export function JobCreationWizardK6() {
   // Restore form data from sessionStorage if available (survives page refresh)
   const getInitialFormData = () => {
     if (typeof window !== 'undefined') {
-      const saved = sessionStorage.getItem('k6-job-draft');
+      const saved = sessionStorage.getItem(draftKey('k6-job-draft'));
       if (saved) {
         try {
           return JSON.parse(saved);
@@ -52,7 +54,7 @@ export function JobCreationWizardK6() {
 
   const getInitialTest = () => {
     if (typeof window !== 'undefined') {
-      const saved = sessionStorage.getItem('k6-job-test-draft');
+      const saved = sessionStorage.getItem(draftKey('k6-job-test-draft'));
       if (saved) {
         try {
           return JSON.parse(saved);
@@ -66,7 +68,7 @@ export function JobCreationWizardK6() {
 
   const getInitialAlertConfig = () => {
     if (typeof window !== 'undefined') {
-      const saved = sessionStorage.getItem('k6-job-alert-draft');
+      const saved = sessionStorage.getItem(draftKey('k6-job-alert-draft'));
       if (saved) {
         try {
           return JSON.parse(saved);
@@ -106,34 +108,34 @@ export function JobCreationWizardK6() {
   // Persist form data to sessionStorage whenever it changes
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      sessionStorage.setItem('k6-job-draft', JSON.stringify(formData));
+      sessionStorage.setItem(draftKey('k6-job-draft'), JSON.stringify(formData));
     }
-  }, [formData]);
+  }, [formData, draftKey]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
       if (selectedTest) {
-        sessionStorage.setItem('k6-job-test-draft', JSON.stringify(selectedTest));
+        sessionStorage.setItem(draftKey('k6-job-test-draft'), JSON.stringify(selectedTest));
       } else {
-        sessionStorage.removeItem('k6-job-test-draft');
+        sessionStorage.removeItem(draftKey('k6-job-test-draft'));
       }
     }
-  }, [selectedTest]);
+  }, [selectedTest, draftKey]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      sessionStorage.setItem('k6-job-alert-draft', JSON.stringify(alertConfig));
+      sessionStorage.setItem(draftKey('k6-job-alert-draft'), JSON.stringify(alertConfig));
     }
-  }, [alertConfig]);
+  }, [alertConfig, draftKey]);
 
   // Clear sessionStorage on successful submission or navigation away
-  const clearDraft = () => {
+  const clearDraft = useCallback(() => {
     if (typeof window !== 'undefined') {
-      sessionStorage.removeItem('k6-job-draft');
-      sessionStorage.removeItem('k6-job-test-draft');
-      sessionStorage.removeItem('k6-job-alert-draft');
+      sessionStorage.removeItem(draftKey('k6-job-draft'));
+      sessionStorage.removeItem(draftKey('k6-job-test-draft'));
+      sessionStorage.removeItem(draftKey('k6-job-alert-draft'));
     }
-  };
+  }, [draftKey]);
 
   // Clear draft when navigating away from the job creation flow
   useEffect(() => {
@@ -153,7 +155,7 @@ export function JobCreationWizardK6() {
         }
       }, 0);
     };
-  }, []);
+  }, [clearDraft]);
 
   // Sync URL with current step
   useEffect(() => {

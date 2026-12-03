@@ -36,7 +36,7 @@ it("hydrates without a mismatch when the browser has a saved draft and saved loc
   // The browser restores two locations (the next step becomes Location Settings) and a draft.
   const browserClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   browserClient.setQueryData(["locations", "available", "current"], locations);
-  sessionStorage.setItem("monitor-draft-data", JSON.stringify({ type: "http_request", name: "Draft monitor" }));
+  sessionStorage.setItem("monitor-draft-data:p1", JSON.stringify({ type: "http_request", name: "Draft monitor" }));
   const container = document.createElement("div");
   container.innerHTML = html;
   document.body.appendChild(container);
