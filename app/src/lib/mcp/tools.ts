@@ -35,8 +35,8 @@ import {
 import { db } from "@/utils/db";
 import { TEST_PRIORITIES } from "@/lib/validations/common";
 import { logAuditEvent } from "@/lib/audit-logger";
-import { assertCan, assertCanView, MCP_ORG_PENDING_REASON, McpAccessDeniedError, type McpCallContext } from "./context";
-import { UNTRUSTED } from "./config";
+import { assertCan, assertCanView, MCP_ORG_PENDING_REASON, McpAccessDeniedError, McpScopeRequiredError, type McpCallContext } from "./context";
+import { MCP_HOW_TO_ENABLE, MCP_OPTIONAL_SCOPES, UNTRUSTED } from "./config";
 import { McpToolFailure, registerSreTools, type ToolRegistrar } from "./sre-tools";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
@@ -80,8 +80,8 @@ function ok(data: Record<string, unknown>): Result {
   return { structuredContent: data, content: [{ type: "text", text: JSON.stringify(data) }] };
 }
 
-function fail(code: string, message: string): ErrorResult {
-  return { ...ok({ code, message }), isError: true };
+function fail(code: string, message: string, extra: Record<string, unknown> = {}): ErrorResult {
+  return { ...ok({ code, message, ...extra }), isError: true };
 }
 
 function iso(value: Date | null): string | null {
@@ -110,7 +110,7 @@ const statusPageDto = (p: { id: string; name: string; status: string; subdomain:
   headline: safeText(p.headline, 255),
 });
 
-/** Registers the tools the connection's scopes allow: read-only by default. Every query is scoped to the call's organization and project. */
+/** Registers every tool. Optional-scope tools are listed for every connection and refuse with scope_required without the scope. Every query is scoped to the call's organization and project. */
 export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   const scope = (table: { organizationId: unknown; projectId: unknown }, extra: (SQL | undefined)[] = []) =>
     and(
@@ -157,12 +157,13 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     );
   }
 
-  // Tools that change state: registered only when the connection holds the scope, and re-checked on every call.
+  // Tools that change state: always listed, so an agent can see they exist; the scope and role are checked on every
+  // call, before anything runs, and a missing scope answers scope_required.
   const gatedTool: ToolRegistrar = (name, description, gate, shape, run) => {
     server.registerTool(
       name,
       // Removing incident resources only unlinks them, so only a real delete is marked destructive.
-      { description, inputSchema: shape, annotations: gate.destructive ? { ...WRITE_ANNOTATIONS, destructiveHint: true } : WRITE_ANNOTATIONS },
+      { description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: gate.destructive ? { ...WRITE_ANNOTATIONS, destructiveHint: true } : WRITE_ANNOTATIONS },
       (async (args: never) => {
         const started = Date.now();
         let success = true;
@@ -172,6 +173,9 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
         } catch (error) {
           success = false;
           if (error instanceof McpAccessDeniedError && error.reason === MCP_ORG_PENDING_REASON) return fail("org_pending_deletion", "This organization is scheduled for deletion and is read-only. The owner can cancel the deletion.");
+          if (error instanceof McpScopeRequiredError) {
+            return fail("scope_required", `This connection was not granted the ${error.scope} scope. ${MCP_HOW_TO_ENABLE}`, { requiredScope: error.scope, howToEnable: MCP_HOW_TO_ENABLE });
+          }
           if (error instanceof McpAccessDeniedError) return fail("forbidden", "You cannot do this in this project");
           if (error instanceof McpToolFailure) return fail(error.code, error.message);
           console.error("mcp tool failed", name, error);
@@ -191,14 +195,22 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   };
   registerSreTools(gatedTool, ctx);
 
-  tool("get_context", "The project this connection is scoped to, your role in it, and whether the organization is scheduled for deletion (then read-only)." + UNTRUSTED, "project", {}, async () => {
+  tool("get_context", "The project this connection is scoped to, your role in it, the scopes it holds and the optional scopes it is missing (with how to enable them), and whether the organization is scheduled for deletion (then read-only)." + UNTRUSTED, "project", {}, async () => {
     const [project] = await db
       .select({ id: projects.id, name: projects.name })
       .from(projects)
       .where(and(eq(projects.id, ctx.projectId), eq(projects.organizationId, ctx.organizationId)))
       .limit(1);
     // Writes fail with org_pending_deletion while this is true; reads keep working.
-    return { project: project ?? null, role: ctx.role, scopes: ctx.scopes, organization: { pendingDeletion: ctx.orgPendingDeletion } };
+    const missingScopes = MCP_OPTIONAL_SCOPES.filter((s) => !ctx.scopes.includes(s));
+    return {
+      project: project ?? null,
+      role: ctx.role,
+      scopes: ctx.scopes,
+      missingScopes,
+      ...(missingScopes.length ? { howToEnable: MCP_HOW_TO_ENABLE } : {}),
+      organization: { pendingDeletion: ctx.orgPendingDeletion },
+    };
   });
 
   tool("list_tests", "List tests in the project (no scripts)." + UNTRUSTED, "test",

@@ -65,6 +65,11 @@ MCP is off. Set `MCP_SERVER_ENABLED=true` and recreate the app.
 Make sure the proxy passes the `Authorization` header through to `/api/mcp`.
 
 </Accordion>
+<Accordion title="A tool is missing, or returns scope_required" id="mcp-t14">
+
+Every tool is listed, but incident, maintenance and AI SRE tools need a permission you tick when approving. `scope_required` names the missing scope; `get_context` lists every missing one in `missingScopes`. Re-authenticate from the client (in Claude Code, `/mcp`, choose **supercheck**, then **Authenticate**) and tick **Manage incidents** or **AI SRE**. If the client does not offer that, disconnect the app under **Connected apps** and connect again. If the tool is missing from the list entirely, update the client or reconnect so it reloads the tool list.
+
+</Accordion>
 <Accordion title="400 invalid_target" id="mcp-t13">
 
 The authorization request did not name the MCP server as its `resource`, named it twice, or used a different URL. Send `resource=https://your-supercheck-host/api/mcp` once, the same URL you connect to, then reconnect. On the token exchange, omit `resource` or send the same value.

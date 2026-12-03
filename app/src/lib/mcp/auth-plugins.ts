@@ -10,6 +10,7 @@ import type { ClientMetadataResourceFetch } from "@better-auth/oauth-provider";
 import {
   MCP_ACCESS_TOKEN_TTL_SECONDS,
   MCP_PROJECT_CLAIM,
+  MCP_OPTIONAL_SCOPES,
   MCP_READ_SCOPE,
   MCP_REFRESH_TOKEN_TTL_SECONDS,
   MCP_SCOPES,
@@ -81,8 +82,13 @@ export function mcpAuthorizeRequiresResource(resource: string): BetterAuthPlugin
                 error_description: `The resource parameter must be ${resource}`,
               });
             }
+            // Approving (or continuing after sign-in) re-runs authorize in-process, with the consent or continue request
+            // and the already-signed scope. The consent route and Better Auth's subset check govern the scope there:
+            // widening it again would grant what the user left unticked.
+            // Better Auth routes /oauth2/authorize without a trailing slash (skipTrailingSlashes is off), so endsWith is exact.
+            if (ctx.request && !new URL(ctx.request.url).pathname.endsWith("/oauth2/authorize")) return;
             // A named scope set without mcp:read would yield a token that is refused on every call.
-            // An omitted scope is defaulted later; the consent route re-checks the final set.
+            // An omitted scope becomes mcp:read below; the consent route re-checks the final set.
             const queryScope = named(ctx.query, "scope");
             const bodyScope = named(ctx.body, "scope");
             // The provider reads scope from the body on POST and the query on GET, so a scope in both is ambiguous:
@@ -100,16 +106,18 @@ export function mcpAuthorizeRequiresResource(resource: string): BetterAuthPlugin
                 error_description: `The scope parameter must include ${MCP_READ_SCOPE}`,
               });
             }
-            // An omitted scope would default to every scope the client registered (all of them for DCR clients).
-            // Narrow it to read-only; clients that need more must ask for it explicitly.
-            if (scope.length === 0) {
-              const post = (ctx as { method?: string }).method === "POST";
-              return {
-                context: post
-                  ? { body: { ...(ctx.body as object | undefined), scope: MCP_READ_SCOPE } }
-                  : { query: { ...(ctx.query as object | undefined), scope: MCP_READ_SCOPE } },
-              };
-            }
+            // Every request offers the optional scopes, so the consent screen can show each permission and the user can
+            // tick the ones they want; the consent route grants only what was ticked (an omitted scope means read only).
+            // offline_access is left as the client sent it. Every client may hold these scopes: registration stores
+            // the full allowed set, and no other way to create a client is exposed (http-policy.ts).
+            const requested = scope.length ? scope.join(" ").split(" ").filter(Boolean) : [MCP_READ_SCOPE];
+            const widened = [...new Set([...requested, ...MCP_OPTIONAL_SCOPES])].join(" ");
+            const post = (ctx as { method?: string }).method === "POST";
+            return {
+              context: post
+                ? { body: { ...(ctx.body as object | undefined), scope: widened } }
+                : { query: { ...(ctx.query as object | undefined), scope: widened } },
+            };
           }),
         },
       ],
@@ -208,7 +216,8 @@ export function createMcpAuthPlugins(options: McpAuthPluginOptions) {
       // application_type; infer "native" from it instead of rejecting them.
       clientRegistrationDefaultApplicationType: "infer",
       clientRegistrationAllowedScopes: [...MCP_SCOPES],
-      // A registration that names no scope is stored with read-only, not every scope; more must be asked for.
+      // Better Auth stores every dynamic or CIMD client with these defaults plus the allowed scopes, so each client may
+      // be granted every scope; what a connection gets is decided on the consent screen, not at registration.
       clientRegistrationDefaultScopes: [MCP_READ_SCOPE],
       postLogin: {
         // The project is chosen on the consent screen itself, so no extra
