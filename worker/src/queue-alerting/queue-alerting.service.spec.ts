@@ -559,20 +559,41 @@ describe('QueueAlertingService', () => {
       ).toContain('QUEUE_STALLED');
     });
 
-    it('prunes ids that are no longer active', async () => {
+    it('keeps a baseline while a job is out of the sample, then prunes it', async () => {
+      jest.useFakeTimers({ now: NOW });
       const service = createService();
-      let jobs = [job('a', 1, 30 * MINUTE), job('b', 0, MINUTE)];
+      let jobs = [job('a', 0, 30 * MINUTE), job('b', 0, MINUTE)];
       const queue = activeQueue(() => jobs);
       await service['collectQueueMetrics']('q', queue);
-      expect([...service['seenStalledCounters'].get('q')!.keys()]).toEqual([
-        'a',
-        'b',
-      ]);
+      // 'a' leaves the sample but is still active and reran after one stall.
       jobs = [job('b', 0, 2 * MINUTE)];
+      await service['collectQueueMetrics']('q', queue);
+      expect(service['seenStalledCounters'].get('q')!.get('a')?.counter).toBe(
+        0,
+      );
+      jobs = [job('a', 1, 2 * MINUTE), job('b', 0, 3 * MINUTE)];
+      expect(
+        (await service['collectQueueMetrics']('q', queue)).stalledActiveJobs,
+      ).toBe(1);
+      // Unseen for longer than the stall limit: dropped.
+      jobs = [job('b', 0, 4 * MINUTE)];
+      jest.setSystemTime(NOW + 2 * 60 * MINUTE);
       await service['collectQueueMetrics']('q', queue);
       expect([...service['seenStalledCounters'].get('q')!.keys()]).toEqual([
         'b',
       ]);
+    });
+
+    it('does not record baselines when a later read fails', async () => {
+      const service = createService();
+      const failing = {
+        ...activeQueue(() => [job('a', 1, 10 * 1000)]),
+        getMetrics: jest.fn().mockRejectedValue(new Error('redis down')),
+      } as unknown as Queue;
+      await expect(
+        service['collectQueueMetrics']('q', failing),
+      ).rejects.toThrow('redis down');
+      expect(service['seenStalledCounters'].has('q')).toBe(false);
     });
   });
 

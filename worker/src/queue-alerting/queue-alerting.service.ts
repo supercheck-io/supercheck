@@ -119,9 +119,12 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
   private state: QueueAlertingState;
   private checkInterval: NodeJS.Timeout | null = null;
   private healthCheckInProgress = false;
-  // Per queue: last stalledCounter seen for each active job id. BullMQ never
-  // resets the counter, so only an increase means a new stall.
-  private readonly seenStalledCounters = new Map<string, Map<string, number>>();
+  // Per queue: last stalledCounter seen for each active job id, and when. BullMQ
+  // never resets the counter, so only an increase means a new stall.
+  private readonly seenStalledCounters = new Map<
+    string,
+    Map<string, { counter: number; seenAt: number }>
+  >();
   private readonly metricsHistoryLimit = 60; // Keep 60 samples (1 hour at 1-minute intervals)
 
   constructor(private readonly configService: ConfigService) {
@@ -475,21 +478,29 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     // A job seen for the first time (e.g. after a worker restart) with a
     // counter above 0 counts only if it was rerun within the last check
     // interval (processedOn resets on rerun); older ones are recorded silently.
-    const seen =
-      this.seenStalledCounters.get(name) ?? new Map<string, number>();
-    const rerunCutoff = Date.now() - this.config.checkIntervalMs;
+    const checkedAt = Date.now();
+    const seen = new Map(this.seenStalledCounters.get(name));
+    const rerunCutoff = checkedAt - this.config.checkIntervalMs;
     const stalledActiveJobs = sampledActive.filter((job) => {
       const counter = job.stalledCounter ?? 0;
-      const last = seen.get(String(job.id));
+      const last = seen.get(String(job.id))?.counter;
       return last === undefined
         ? counter > 0 && (job.processedOn as number) >= rerunCutoff
         : counter > last;
     }).length;
-    // Rebuilding from the current sample also prunes finished jobs.
-    this.seenStalledCounters.set(
-      name,
-      new Map(sampledActive.map((j) => [String(j.id), j.stalledCounter ?? 0])),
-    );
+    for (const job of sampledActive) {
+      seen.set(String(job.id), {
+        counter: job.stalledCounter ?? 0,
+        seenAt: checkedAt,
+      });
+    }
+    // A job can drop out of the sample while still active, so keep its
+    // baseline until it has been unseen for longer than the queue's stall limit.
+    const keepAfter =
+      checkedAt - stallLimitMs(name) - this.config.checkIntervalMs;
+    for (const [id, entry] of seen) {
+      if (entry.seenAt < keepAfter) seen.delete(id);
+    }
 
     // Oldest waiting job: the range applies per list, so this reads the tail
     // of the wait list and the first prioritized job (trial runs).
@@ -545,6 +556,10 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
         averageProcessingTime = timeDiff / completedDiff;
       }
     }
+
+    // Commit the baselines only once every read above succeeded; a failed
+    // check must not hide a stall from the next one.
+    this.seenStalledCounters.set(name, seen);
 
     return {
       name,
