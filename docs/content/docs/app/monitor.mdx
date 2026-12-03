@@ -284,7 +284,7 @@ Health, performance and history for one monitor.
 
 ![Monitor Details Page](/screenshots/monitor-details.png)
 
-The header shows the monitor name, the linked Playwright test ID for synthetic monitors (click to copy), and buttons for Pause, Edit, Delete and **AI Analyze**.
+The header shows the monitor name, the linked Playwright test ID for synthetic monitors (click to copy), and buttons for Pause, Declare incident, Schedule maintenance, Edit, Delete and **AI Analyze**. While a window covers the monitor, **In maintenance until …** sits under the name.
 
 ### Delete a monitor
 
@@ -385,7 +385,7 @@ During a window:
 - Uptime on monitor pages, the dashboard and status pages leaves those checks out.
 - Failures do not count toward the alert threshold. A monitor still down after the window alerts once it fails its threshold again. A monitor that recovers during the window recovers without a notification.
 
-**End now** stops the active occurrence at once (a recurring window moves to its next one), **Extend** adds time, **Cancel** stops a scheduled window or the rest of a series, and **Delete** removes a window that is not active. A status-page maintenance follows: it ends, moves or is resolved as cancelled. Changing a window that is on a status page also needs status page update permission, and such a window must be cancelled before it can be deleted. Scheduling needs monitor update permission; deleting needs monitor delete permission. A project can have 100 upcoming or active windows. On Supercheck Cloud, scheduling, changing and extending a window need a paid plan or an active trial; an organization without one can still view, end and cancel windows (the API answers `402` with `subscription_required`).
+**End now** stops the active occurrence at once (a recurring window moves to its next one). **Extend** adds time, **Cancel** stops a scheduled window or the rest of a series, and **Delete** removes a window that is not active. A status-page maintenance follows: it ends, moves or is resolved as cancelled. Deleting a completed or cancelled window also resolves its open status-page post. A scheduled window that is posted must be cancelled first. Changing a window on a status page needs status page update permission. Scheduling needs monitor update permission; deleting needs monitor delete permission. A project can have 100 upcoming or active windows. On Supercheck Cloud, scheduling, changing and extending a window need a paid plan or an active trial. Without one, you can still view, end and cancel windows (the API answers `402` with `subscription_required`).
 
 If the app is down when an occurrence would start, it starts late. Alerting is never muted past a window's end.
 
@@ -399,10 +399,10 @@ Also available through `supercheck maintenance`, `/api/maintenance-windows` and 
 | **Down** | The latest aggregated check failed. Notifications follow your alert thresholds |
 | **Paused** | Monitoring disabled |
 | **Pending** | Initial check in progress |
-| **Maintenance** | Reserved status. Monitors keep checking during a maintenance window and only alerts are held back (see [Status pages](/docs/app/communicate/status-pages)) |
+| **Maintenance** | A badge beside the real status while a window covers the monitor. Checks keep running, alerts are held back, and the checks are left out of uptime (see [Maintenance windows](#maintenance-windows)) |
 | **Error** | Configuration or system error. Fix the monitor configuration |
 
-If a monitor's locations have no live worker, that check is skipped and not counted as down. With several locations, only the locations that ran are judged. A scheduled check that waited in a busy queue for more than three times the interval (at least 3 minutes) may be skipped when a newer result already exists; skipped checks record no result, downtime or alert.
+If a monitor's locations have no live worker, or the execution cluster cannot be reached, that check is skipped and not counted as down. With several locations, only the locations that ran are judged. A scheduled check that waited in a busy queue for more than three times the interval (at least 3 minutes) may be skipped when a newer result already exists; skipped checks record no result, downtime or alert.
 
 ## Check intervals
 
