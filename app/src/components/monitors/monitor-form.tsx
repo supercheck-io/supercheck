@@ -841,8 +841,8 @@ export function MonitorForm({
   const [loadedTags, setLoadedTags] = useState<NonNullable<FormValues["tags"]> | null>(null);
   useEffect(() => {
     // Wait for this visit's fetch: the detail page may have cached an older set.
-    if (monitorTags.data && monitorTags.isFetchedAfterMount && !loadedTags) setLoadedTags(monitorTags.data);
-  }, [monitorTags.data, monitorTags.isFetchedAfterMount, loadedTags]);
+    if (monitorTags.data && monitorTags.isFetchedAfterMount && monitorTags.isSuccess && !loadedTags) setLoadedTags(monitorTags.data);
+  }, [monitorTags.data, monitorTags.isFetchedAfterMount, monitorTags.isSuccess, loadedTags]);
   useEffect(() => {
     // A reset, not resetField: the reset above unregisters fields, so resetField in the same pass does nothing.
     if (editMode && initialData && loadedTags) form.reset({ ...initialData, tags: loadedTags }, { keepDirtyValues: true });

@@ -5,7 +5,7 @@ import type { Tag } from "@/components/ui/tag-selector";
 const api: Tag = { id: "t-api", name: "api", color: null };
 const prod: Tag = { id: "t-prod", name: "prod", color: "#10B981" };
 const mockSave = jest.fn();
-let mockMonitorTags: { data?: Tag[]; isFetchedAfterMount?: boolean; isError?: boolean } = {};
+let mockMonitorTags: { data?: Tag[]; isFetchedAfterMount?: boolean; isSuccess?: boolean; isError?: boolean } = {};
 
 jest.mock("@/hooks/use-tags", () => ({
   useMonitorTags: () => mockMonitorTags,
@@ -60,7 +60,7 @@ describe("monitor form tags", () => {
   });
 
   it("saves the tag changes against the loaded set after the monitor update", async () => {
-    mockMonitorTags = { data: [api], isFetchedAfterMount: true };
+    mockMonitorTags = { data: [api], isFetchedAfterMount: true, isSuccess: true };
     renderEdit();
     const picker = await screen.findByRole("button", { name: "Tags: api" });
     expect(picker).toBeEnabled();
@@ -75,7 +75,7 @@ describe("monitor form tags", () => {
   it("keeps a title the user already changed when the tags load later", async () => {
     const { rerender } = renderEdit();
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Homepage EU" } });
-    mockMonitorTags = { data: [api], isFetchedAfterMount: true };
+    mockMonitorTags = { data: [api], isFetchedAfterMount: true, isSuccess: true };
     rerender(<MonitorForm editMode id="m1" monitorType="website" initialData={initialData} />);
 
     expect(await screen.findByRole("button", { name: "Tags: api" })).toBeEnabled();
@@ -91,9 +91,16 @@ describe("monitor form tags", () => {
     expect(screen.getByText("Tags could not be loaded. Reload the page to change them.")).toBeInTheDocument();
   });
 
+  it("ignores cached tags when this visit's refresh failed", () => {
+    mockMonitorTags = { data: [api], isFetchedAfterMount: true, isSuccess: false, isError: true };
+    renderEdit();
+    expect(screen.getByRole("button", { name: /^Tags:/ })).toBeDisabled();
+    expect(screen.getByText("Tags could not be loaded. Reload the page to change them.")).toBeInTheDocument();
+  });
+
   it("submits a tag whose creator account was deleted", async () => {
     const orphan = { id: "t-old", name: "legacy", color: null, createdByUserId: null } as unknown as Tag;
-    mockMonitorTags = { data: [orphan], isFetchedAfterMount: true };
+    mockMonitorTags = { data: [orphan], isFetchedAfterMount: true, isSuccess: true };
     renderEdit();
     fireEvent.click(await screen.findByRole("button", { name: "Tags: legacy" }));
     fireEvent.click(screen.getByRole("button", { name: /Update Monitor/ }));
@@ -101,7 +108,7 @@ describe("monitor form tags", () => {
   });
 
   it("still navigates and says so when the tags fail to save", async () => {
-    mockMonitorTags = { data: [], isFetchedAfterMount: true };
+    mockMonitorTags = { data: [], isFetchedAfterMount: true, isSuccess: true };
     mockSave.mockRejectedValueOnce(new Error("One or more tags no longer exist"));
     renderEdit();
     fireEvent.click(await screen.findByRole("button", { name: "Tags: none" }));
