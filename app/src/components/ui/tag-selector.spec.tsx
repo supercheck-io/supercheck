@@ -30,3 +30,15 @@ it("truncates a long selected tag and keeps the full name on hover", () => {
   expect(name).toHaveClass("truncate");
   expect(name).toHaveAttribute("title", "a-very-long-tag-name");
 });
+
+it("removes a selected tag from a labelled, focusable button without opening the picker", () => {
+  const onChange = jest.fn();
+  render(<TagSelector value={tags} onChange={onChange} availableTags={tags} />);
+  const remove = screen.getByRole("button", { name: "Remove a-very-long-tag-name" });
+  remove.focus();
+  expect(remove).toHaveFocus();
+  fireEvent.keyDown(remove, { key: "Enter" });
+  fireEvent.click(remove);
+  expect(onChange).toHaveBeenCalledWith([]);
+  expect(screen.queryByPlaceholderText("Search or create tags...")).toBeNull();
+});

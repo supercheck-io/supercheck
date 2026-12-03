@@ -257,12 +257,17 @@ export function TagSelector({
                     }
                   >
                     <span className="max-w-[10rem] truncate" title={tag.name}>{tag.name}</span>
-                    <div
-                      className="ml-1 rounded-full outline-none ring-offset-background focus:ring-2 focus:ring-ring focus:ring-offset-2 hover:bg-foreground/10 cursor-pointer p-0.5"
+                    <button
+                      type="button"
+                      aria-label={`Remove ${tag.name}`}
+                      disabled={disabled}
+                      className="ml-1 rounded-full outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 hover:bg-foreground/10 cursor-pointer p-0.5 disabled:cursor-not-allowed"
                       onClick={(e) => removeSelectedTag(tag.id, e)}
+                      // Enter or Space here removes the tag; it must not also open the picker.
+                      onKeyDown={(e) => e.stopPropagation()}
                     >
-                      <X className="h-3 w-3 text-muted-foreground hover:text-foreground" />
-                    </div>
+                      <X aria-hidden="true" className="h-3 w-3 text-muted-foreground hover:text-foreground" />
+                    </button>
                   </Badge>
                 ))
               )}
