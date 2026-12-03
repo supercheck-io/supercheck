@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -77,6 +77,9 @@ export type MaintenanceWindowView = Omit<WindowRow, "localStartTime"> & {
   targets: Array<{ type: "service" | "monitor"; id: string }>;
   statusPageIncidentIds: string[];
 };
+
+/** A live window the saved one overlaps, named for the warning shown to the person who saved it. */
+export type WindowOverlap = { id: string; title: string };
 
 export type WindowResult<T> =
   | { ok: true } & T
@@ -168,6 +171,92 @@ async function toViews(rows: WindowRow[], now = new Date()): Promise<Maintenance
   }));
 }
 
+const targetKey = (target: { type: string; id: string }) => `${target.type}:${target.id}`;
+
+type OverlapCandidate = {
+  scope: string;
+  targets: Array<{ type: "service" | "monitor"; id: string }>;
+  /** The stored schedule, so a duplicate series is told apart from one that only shares its next occurrence. */
+  schedule: WindowSchedule;
+  occurrence: Occurrence;
+  /** Status pages a new window will post to; an edited window keeps the pages it is posted on. */
+  statusPageIds?: string[];
+};
+
+const sameTargetSet = (rowTargets: Array<{ type: string; id: string }>, candidateTargets: Set<string>, candidateCount: number) =>
+  rowTargets.length === candidateCount && rowTargets.every((target) => candidateTargets.has(targetKey(target)));
+
+/** Weekdays by set, so [1, 4] and [4, 1] are the same weekly schedule. */
+function sameDays(a: number[] | null | undefined, b: number[] | null | undefined) {
+  const left = [...new Set(a ?? [])].sort();
+  const right = [...new Set(b ?? [])].sort();
+  return left.length === right.length && left.every((day, index) => day === right[index]);
+}
+
+/**
+ * The same targets and, for a series, the same stored schedule (recurrence, timezone, local start, duration,
+ * dates, weekday set, month day). One-off windows match on their occurrence start and duration instead.
+ */
+function isIdentical(row: WindowRow, rowTargets: Array<{ type: string; id: string }>, candidate: OverlapCandidate, candidateTargets: Set<string>) {
+  if (!sameTargetSet(rowTargets, candidateTargets, candidate.targets.length)) return false;
+  if (row.recurrence === "once" || candidate.schedule.recurrence === "once") {
+    return row.recurrence === "once" && candidate.schedule.recurrence === "once"
+      && row.occurrenceStartsAt?.getTime() === candidate.occurrence.startsAt.getTime()
+      && row.durationMinutes === candidate.schedule.durationMinutes;
+  }
+  const stored = scheduleOf(row);
+  return stored.recurrence === candidate.schedule.recurrence
+    && stored.timezone === candidate.schedule.timezone
+    && stored.localStartTime === candidate.schedule.localStartTime
+    && stored.durationMinutes === candidate.schedule.durationMinutes
+    && stored.startsOn === candidate.schedule.startsOn
+    && (stored.endsOn ?? null) === (candidate.schedule.endsOn ?? null)
+    && sameDays(stored.weekdays, candidate.schedule.weekdays)
+    && (stored.monthDay ?? null) === (candidate.schedule.monthDay ?? null);
+}
+
+/**
+ * Live windows that share at least one target with the candidate and whose stored current or next occurrence
+ * intersects it; recurring windows are compared on that occurrence only. A project window covers every monitor,
+ * so it shares a target with every window in the project.
+ */
+async function findOverlaps(
+  executor: Pick<typeof db, "select">,
+  projectId: string,
+  candidate: OverlapCandidate,
+  excludeId?: string,
+): Promise<{ overlaps: WindowOverlap[]; identical: boolean }> {
+  const rows = await executor.select().from(maintenanceWindows).where(and(
+    eq(maintenanceWindows.projectId, projectId),
+    isNull(maintenanceWindows.cancelledAt),
+    isNull(maintenanceWindows.completedAt),
+    lt(maintenanceWindows.occurrenceStartsAt, candidate.occurrence.endsAt),
+    gt(maintenanceWindows.occurrenceEndsAt, candidate.occurrence.startsAt),
+    ...(excludeId ? [ne(maintenanceWindows.id, excludeId)] : []),
+  ));
+  if (rows.length === 0) return { overlaps: [], identical: false };
+  const targets = await executor.select({ windowId: maintenanceWindowTargets.windowId, type: maintenanceWindowTargets.targetType, id: maintenanceWindowTargets.targetId })
+    .from(maintenanceWindowTargets).where(inArray(maintenanceWindowTargets.windowId, rows.map((row) => row.id)));
+  // Open status-page posts: a window that also posts to a page the other is not on is not a duplicate.
+  const posts = await executor.select({ windowId: statusPageIncidents.maintenanceWindowId, pageId: statusPageIncidents.statusPageId })
+    .from(statusPageIncidents).where(and(
+      inArray(statusPageIncidents.maintenanceWindowId, [...rows.map((row) => row.id), ...(excludeId ? [excludeId] : [])]),
+      sql`${statusPageIncidents.status} <> 'resolved'`,
+    ));
+  const candidatePages = candidate.statusPageIds ?? posts.filter((post) => post.windowId === excludeId).map((post) => post.pageId);
+  const candidateTargets = new Set(candidate.targets.map(targetKey));
+  const overlaps: WindowOverlap[] = [];
+  let identical = false;
+  for (const row of rows) {
+    const rowTargets = targets.filter((target) => target.windowId === row.id);
+    if (candidate.scope !== "project" && row.scope !== "project" && !rowTargets.some((target) => candidateTargets.has(targetKey(target)))) continue;
+    overlaps.push({ id: row.id, title: row.title });
+    const rowPages = new Set(posts.filter((post) => post.windowId === row.id).map((post) => post.pageId));
+    if (isIdentical(row, rowTargets, candidate, candidateTargets) && candidatePages.every((page) => rowPages.has(page))) identical = true;
+  }
+  return { overlaps, identical };
+}
+
 export async function listMaintenanceWindows(
   actor: StatusPageIncidentActor,
   filters: { state?: "active" | "scheduled" | "past"; monitorId?: string; serviceId?: string } = {},
@@ -217,7 +306,7 @@ export async function createMaintenanceWindow(
   actor: StatusPageIncidentActor,
   input: z.input<typeof windowInputSchema>,
   source: WindowSource,
-): Promise<WindowResult<{ window: MaintenanceWindowView; warning?: "status_page_failed" }>> {
+): Promise<WindowResult<{ window: MaintenanceWindowView; warning?: "status_page_failed"; overlapsWith?: WindowOverlap[] }>> {
   const parsed = windowInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, code: "invalid", error: parsed.error.issues[0]?.message ?? "Invalid maintenance window" };
   const data = parsed.data;
@@ -245,13 +334,15 @@ export async function createMaintenanceWindow(
     if (error) return { ok: false, code: "not_found", error };
   }
 
-  const created = await db.transaction(async (tx) => {
+  const created = await db.transaction(async (tx): Promise<{ window: WindowRow; overlaps: WindowOverlap[] } | { error: "capped" | "identical" }> => {
     // Serialises creates per project so the cap holds.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`maintenance:${actor.project.id}`}))`);
     const [live] = await tx.select({ n: count() }).from(maintenanceWindows).where(and(
       eq(maintenanceWindows.projectId, actor.project.id), isNull(maintenanceWindows.cancelledAt), isNull(maintenanceWindows.completedAt),
     ));
-    if (Number(live?.n ?? 0) >= MAX_LIVE_WINDOWS) return null;
+    if (Number(live?.n ?? 0) >= MAX_LIVE_WINDOWS) return { error: "capped" };
+    const { overlaps, identical } = await findOverlaps(tx, actor.project.id, { scope: data.scope, targets, schedule, occurrence, statusPageIds: data.statusPages.map((page) => page.statusPageId) });
+    if (identical) return { error: "identical" };
     const [row] = await tx.insert(maintenanceWindows).values({
       organizationId: actor.organizationId,
       projectId: actor.project.id,
@@ -273,9 +364,15 @@ export async function createMaintenanceWindow(
     if (targets.length) {
       await tx.insert(maintenanceWindowTargets).values(targets.map((target) => ({ windowId: row!.id, targetType: target.type, targetId: target.id })));
     }
-    return row!;
+    return { window: row!, overlaps };
   });
-  if (!created) return { ok: false, code: "conflict", error: `A project can have at most ${MAX_LIVE_WINDOWS} upcoming or active windows` };
+  if ("error" in created) {
+    return {
+      ok: false,
+      code: "conflict",
+      error: created.error === "identical" ? "An identical maintenance window already exists" : `A project can have at most ${MAX_LIVE_WINDOWS} upcoming or active windows`,
+    };
+  }
 
   // Published after the window exists; a failed post keeps the window (it mutes alerts either way).
   let warning: "status_page_failed" | undefined;
@@ -292,20 +389,20 @@ export async function createMaintenanceWindow(
       componentStatus: "under_maintenance",
       deliverNotifications: data.notifySubscribers,
     }).catch((error: unknown) => {
-      logger.error({ error, windowId: created.id }, "Posting a maintenance window to a status page failed");
+      logger.error({ error, windowId: created.window.id }, "Posting a maintenance window to a status page failed");
       return { success: false as const, message: "failed" };
     });
     if (!posted.success) {
       warning = "status_page_failed";
       continue;
     }
-    const linked = await db.transaction((tx) => linkStatusPagePost(tx, created.id, posted.incident.id, occurrence));
+    const linked = await db.transaction((tx) => linkStatusPagePost(tx, created.window.id, posted.incident.id, occurrence));
     if (!linked) warning = "status_page_failed";
   }
-  await audit(actor, "maintenance_window_created", created.id, { source, scope: data.scope, recurrence: data.recurrence, targets: targets.length, statusPages: data.statusPages.length });
+  await audit(actor, "maintenance_window_created", created.window.id, { source, scope: data.scope, recurrence: data.recurrence, targets: targets.length, statusPages: data.statusPages.length });
   // Re-read: linking a post advances the version, and the response must carry the stored one.
-  const [stored] = data.statusPages.length ? await db.select().from(maintenanceWindows).where(eq(maintenanceWindows.id, created.id)).limit(1) : [created];
-  return { ok: true, window: (await toViews([stored ?? created]))[0]!, ...(warning ? { warning } : {}) };
+  const [stored] = data.statusPages.length ? await db.select().from(maintenanceWindows).where(eq(maintenanceWindows.id, created.window.id)).limit(1) : [created.window];
+  return { ok: true, window: (await toViews([stored ?? created.window]))[0]!, ...(created.overlaps.length ? { overlapsWith: created.overlaps } : {}), ...(warning ? { warning } : {}) };
 }
 
 async function loadForWrite(actor: StatusPageIncidentActor, id: string, permission: "update" | "delete", source: WindowSource) {
@@ -401,7 +498,7 @@ export async function updateMaintenanceWindow(
   id: string,
   input: z.input<typeof windowUpdateSchema>,
   source: WindowSource = "api",
-): Promise<WindowResult<{ window: MaintenanceWindowView }>> {
+): Promise<WindowResult<{ window: MaintenanceWindowView; overlapsWith?: WindowOverlap[] }>> {
   const parsed = windowUpdateSchema.safeParse(input);
   if (!parsed.success) return { ok: false, code: "invalid", error: parsed.error.issues[0]?.message ?? "Invalid maintenance window" };
   const loaded = await loadForWrite(actor, id, "update", source);
@@ -428,15 +525,31 @@ export async function updateMaintenanceWindow(
   const scope = data.scope ?? row.scope;
   const targets = data.targets || data.scope ? await resolveTargets(actor, scope, data.targets ?? { serviceIds: [], monitorIds: [] }) : undefined;
   if (targets === null) return { ok: false, code: "not_found", error: "Pick at least one service or monitor in this project" };
+  const windowTargets = targets ?? await db.select({ type: maintenanceWindowTargets.targetType, id: maintenanceWindowTargets.targetId })
+    .from(maintenanceWindowTargets).where(eq(maintenanceWindowTargets.windowId, row.id));
 
   // Edits apply to future occurrences only: an active occurrence keeps its times.
   const occurrence: Occurrence | null = state === "active"
     ? { startsAt: row.occurrenceStartsAt!, endsAt: row.occurrenceEndsAt! }
     : nextOccurrence(merged, now, row.occurrenceStartsAt && row.occurrenceStartsAt <= now ? row.occurrenceStartsAt : null);
   if (!occurrence) return { ok: false, code: "invalid", error: "This schedule has no occurrence in the future" };
+  // A title or notify-only edit cannot duplicate or overlap anything: it changes neither times nor coverage.
+  const checked = scheduleEdit || data.scope !== undefined || data.targets !== undefined;
+  let identical = false;
+  let overlapsWith: WindowOverlap[] = [];
   let updated: typeof maintenanceWindows.$inferSelect | undefined;
   try {
     [updated] = await db.transaction(async (tx) => {
+    // The same per-project lock create takes, so a duplicate cannot slip in beside a create.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`maintenance:${actor.project.id}`}))`);
+    if (checked) {
+      const found = await findOverlaps(tx, actor.project.id, { scope, targets: windowTargets, schedule: merged, occurrence }, row.id);
+      overlapsWith = found.overlaps;
+      if (found.identical) {
+        identical = true;
+        return [];
+      }
+    }
     const [claimed] = await tx.update(maintenanceWindows).set({ updatedAt: nextVersion }).where(unchanged(row)).returning({ id: maintenanceWindows.id });
     if (!claimed) return [];
     if (targets !== undefined) {
@@ -475,6 +588,7 @@ export async function updateMaintenanceWindow(
     if (error instanceof PostGoneError) return { ok: false, code: "conflict", error: "This window is no longer on a status page. Reload and try again." };
     throw error;
   }
+  if (identical) return { ok: false, code: "conflict", error: "An identical maintenance window already exists" };
   if (!updated) return CHANGED;
   await audit(actor, "maintenance_window_updated", row.id, {
     source,
@@ -482,7 +596,7 @@ export async function updateMaintenanceWindow(
     ...(targets !== undefined ? { scopeBefore: row.scope, scope, targets: targets.length } : {}),
     ...(data.notifySubscribers !== undefined ? { notifySubscribers: data.notifySubscribers } : {}),
   });
-  return { ok: true, window: (await toViews([updated!]))[0]! };
+  return { ok: true, window: (await toViews([updated!]))[0]!, ...(overlapsWith.length ? { overlapsWith } : {}) };
 }
 
 /** Ends the active occurrence now: a one-off completes, a series moves to its next occurrence. */
@@ -512,7 +626,7 @@ export async function extendMaintenanceWindow(
   id: string,
   input: z.input<typeof extendSchema>,
   source: WindowSource = "api",
-): Promise<WindowResult<{ window: MaintenanceWindowView }>> {
+): Promise<WindowResult<{ window: MaintenanceWindowView; overlapsWith?: WindowOverlap[] }>> {
   const parsed = extendSchema.safeParse(input);
   if (!parsed.success) return { ok: false, code: "invalid", error: "Pass byMinutes or until" };
   const loaded = await loadForWrite(actor, id, "update", source);
@@ -534,6 +648,11 @@ export async function extendMaintenanceWindow(
       return { ok: false, code: "invalid", error: "Leave at least 10 minutes before the next occurrence starts" };
     }
   }
+  const windowTargets = await db.select({ type: maintenanceWindowTargets.targetType, id: maintenanceWindowTargets.targetId })
+    .from(maintenanceWindowTargets).where(eq(maintenanceWindowTargets.windowId, row.id));
+  const { overlaps } = await findOverlaps(db, actor.project.id, {
+    scope: row.scope, targets: windowTargets, schedule: scheduleOf(row), occurrence: { startsAt: row.occurrenceStartsAt!, endsAt: until },
+  }, row.id);
   const [updated] = await db.transaction(async (tx) => {
     const done = await tx.update(maintenanceWindows).set({ occurrenceEndsAt: until, updatedAt: nextVersion }).where(unchanged(row)).returning();
     if (done.length) await moveLinkedEnd(tx, row.id, until);
@@ -541,7 +660,7 @@ export async function extendMaintenanceWindow(
   });
   if (!updated) return CHANGED;
   await audit(actor, "maintenance_window_extended", row.id, { source, until: until.toISOString() });
-  return { ok: true, window: (await toViews([updated!]))[0]! };
+  return { ok: true, window: (await toViews([updated!]))[0]!, ...(overlaps.length ? { overlapsWith: overlaps } : {}) };
 }
 
 /**

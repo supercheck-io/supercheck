@@ -49,6 +49,18 @@ describe("maintenance window routes", () => {
     expect(mockCore.createMaintenanceWindow).toHaveBeenCalledWith(ctx("project_editor"), { title: "x" }, "cli");
   });
 
+  it("passes overlapping windows through and refuses an identical window with 409", async () => {
+    mockRequireAuthContext.mockResolvedValue(ctx("project_editor"));
+    mockCore.createMaintenanceWindow.mockResolvedValueOnce({ ok: true, window: { id }, overlapsWith: [{ id: "018f0000-0000-7000-8000-0000000000d2", title: "Deploy" }] });
+    const overlapping = await POST(req("POST", { title: "x" }));
+    expect(overlapping.status).toBe(201);
+    expect(await overlapping.json()).toEqual({ success: true, window: { id }, overlapsWith: [{ id: "018f0000-0000-7000-8000-0000000000d2", title: "Deploy" }] });
+    mockCore.createMaintenanceWindow.mockResolvedValueOnce({ ok: false, code: "conflict", error: "An identical maintenance window already exists" });
+    const duplicate = await POST(req("POST", { title: "x" }));
+    expect(duplicate.status).toBe(409);
+    expect(await duplicate.json()).toEqual({ error: "An identical maintenance window already exists" });
+  });
+
   it("denies pending-deletion orgs, unauthenticated callers and cross-site writes", async () => {
     mockRequireAuthContext.mockResolvedValue(ctx("org_owner", true));
     expect((await POST(req("POST", {}))).status).toBe(403);

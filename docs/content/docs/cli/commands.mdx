@@ -617,7 +617,7 @@ During a window monitors keep running, but alerts, incidents and reminders are m
 | `maintenance cancel <id>` | Cancel a scheduled window, or the rest of a recurring one | — |
 | `maintenance delete <id>` | Delete a window that is not active | `--force` |
 
-`--start` is the local start in `--timezone` (default: your machine's zone). On `update`, `--start` without `--timezone` uses the window's zone. A one-off window can show on a status page with `--status-page <id> --component <id>`, set at create only.
+`--start` is the local start in `--timezone` (default: your machine's zone). On `update`, `--start` without `--timezone` uses the window's zone. A one-off window can show on a status page with `--status-page <id> --component <id>`, set at create only. When a saved window overlaps another, `create`, `update` and `extend` warn which ones (also `overlapsWith` in `--json`); an identical live window is refused, unless the new one shows on a status page the live one is not on.
 
 ```bash
 supercheck maintenance create --title "DB upgrade" --monitor <monitor-uuid> \
