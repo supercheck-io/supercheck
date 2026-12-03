@@ -2,6 +2,8 @@ import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 
+jest.mock("@/hooks/use-tags", () => ({ useMonitorTags: () => ({}), useSaveMonitorTags: () => ({ mutateAsync: jest.fn() }) }));
+jest.mock("./monitor-tags-field", () => ({ MonitorTagsField: () => null }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock("./location-config-section", () => ({ LocationConfigSection: () => null }));
 jest.mock("@/components/shared/test-selector", () => ({ __esModule: true, default: () => null }));

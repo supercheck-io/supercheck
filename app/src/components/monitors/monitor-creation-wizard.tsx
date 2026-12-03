@@ -33,6 +33,7 @@ import { useHydrated } from "@/hooks/use-hydrated";
 import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
+import { useSaveMonitorTags } from "@/hooks/use-tags";
 
 type WizardStep = "monitor" | "location" | "alerts";
 
@@ -65,6 +66,7 @@ function MonitorCreationWizardContent() {
   const STORAGE_KEYS = useMemo(() => storageKeys(openedProjectId), [openedProjectId]);
   const router = useRouter();
   const queryClient = useQueryClient();
+  const saveMonitorTags = useSaveMonitorTags();
   const searchParams = useSearchParams();
   const stepFromUrl = searchParams?.get("wizardStep") as WizardStep | null;
   // A heartbeat runs nowhere: no location step, and its alert defaults differ (spec 4.5).
@@ -466,6 +468,14 @@ function MonitorCreationWizardContent() {
         toast.success("Monitor created successfully");
         // The full ping URL is returned once, on create; the detail page shows it without a reveal.
         rememberCreatedPingUrl(result.id, result.heartbeat?.pingUrl);
+
+        try {
+          await saveMonitorTags.mutateAsync({ monitorId: result.id, from: [], to: (monitorData?.tags ?? []).map((tag) => tag.id) });
+        } catch (error) {
+          toast.error("Monitor created, but its tags could not be saved", {
+            description: error instanceof Error ? error.message : undefined,
+          });
+        }
 
         // Clear draft data
         clearDraft();

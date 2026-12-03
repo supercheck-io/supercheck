@@ -5,6 +5,8 @@ import { MonitorForm } from "./monitor-form";
 let testType = "agent";
 const alertProps: { current?: { value: { failureThreshold: number; incidentSeverity?: string }; agentTest: boolean; onChange: (c: unknown) => void } } = {};
 
+jest.mock("@/hooks/use-tags", () => ({ useMonitorTags: () => ({}), useSaveMonitorTags: () => ({ mutateAsync: jest.fn() }) }));
+jest.mock("./monitor-tags-field", () => ({ MonitorTagsField: () => null }));
 jest.mock("./location-config-section", () => ({ LocationConfigSection: () => null }));
 jest.mock("@/components/shared/test-selector", () => ({
   __esModule: true,
