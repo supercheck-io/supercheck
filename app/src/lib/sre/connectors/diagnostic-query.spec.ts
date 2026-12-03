@@ -339,6 +339,22 @@ describe("diagnostic query patterns that backtrack", () => {
     expect(boundedRegexTest("^[a-z]+$", "Checkout")).toBe(false);
   });
 
+  it("confirms a timed-out canary at the full limit instead of failing on one slow tick", () => {
+    const real = vm.runInContext;
+    let timedOut = 0;
+    const spy = jest.spyOn(vm, "runInContext").mockImplementation(((code: string, context: vm.Context, options?: vm.RunningCodeOptions) => {
+      if (options?.timeout === 10 && timedOut++ === 0) throw Object.assign(new Error("timed out"), { code: "ERR_SCRIPT_EXECUTION_TIMEOUT" });
+      return real(code, context, options);
+    }) as typeof vm.runInContext);
+    try {
+      expect(boundedRegexTest("^[a-z]+$", "a a", 10)).toBe(false);
+      expect(timedOut).toBe(1);
+      expect(spy).toHaveBeenCalledWith(expect.any(String), expect.anything(), { timeout: 50 });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("refuses to save a pattern too slow to test", () => {
     const started = Date.now();
     expect(() =>

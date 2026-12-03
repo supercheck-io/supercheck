@@ -280,7 +280,12 @@ export function boundedRegexTest(pattern: string, value: string, timeoutMs = REG
   try {
     return vm.runInContext("new RegExp(p).test(s)", regexContext, { timeout }) === true;
   } catch (error) {
-    if ((error as { code?: string }).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") throw timeout < timeoutMs ? new PatternBudgetError() : new RegexTimeoutError();
+    if ((error as { code?: string }).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") {
+      if (timeout < timeoutMs) throw new PatternBudgetError();
+      // A 10 ms canary can time out on a GC pause or a busy host; confirm at the full limit before calling the pattern slow.
+      if (timeoutMs < REGEX_TIMEOUT_MS) return boundedRegexTest(pattern, value, REGEX_TIMEOUT_MS, deadline);
+      throw new RegexTimeoutError();
+    }
     // Errors from the context fail `instanceof Error` here; rethrow as one of ours.
     throw new Error(String((error as { message?: unknown }).message ?? error));
   } finally {
