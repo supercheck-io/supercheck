@@ -424,16 +424,27 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
         this.config.failureRateWindowMs,
     );
 
+    // getJobCounts() returns standing counts of retained jobs, not activity, so
+    // the rate uses growth between consecutive samples. Drops (removeOnComplete,
+    // removeOnFail trimming, cleanup) are clamped to zero rather than counted.
     let failureRate = 0;
     if (recentHistory.length >= this.config.minSamplesForFailureRate) {
-      const totalCompleted = recentHistory.reduce(
-        (sum, m) => sum + m.completed,
-        0,
-      );
-      const totalFailed = recentHistory.reduce((sum, m) => sum + m.failed, 0);
-      const totalProcessed = totalCompleted + totalFailed;
+      const samples = [
+        ...recentHistory,
+        { completed: counts.completed || 0, failed: counts.failed || 0 },
+      ];
+      let newCompleted = 0;
+      let newFailed = 0;
+      for (let i = 1; i < samples.length; i += 1) {
+        newCompleted += Math.max(
+          0,
+          samples[i].completed - samples[i - 1].completed,
+        );
+        newFailed += Math.max(0, samples[i].failed - samples[i - 1].failed);
+      }
+      const totalProcessed = newCompleted + newFailed;
       if (totalProcessed > 0) {
-        failureRate = (totalFailed / totalProcessed) * 100;
+        failureRate = (newFailed / totalProcessed) * 100;
       }
     }
 

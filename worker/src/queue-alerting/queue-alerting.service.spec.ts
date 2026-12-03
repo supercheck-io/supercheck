@@ -277,8 +277,86 @@ describe('QueueAlertingService', () => {
         oldestJobTimestamp: oldest,
         failureRate: 0,
       });
-      // One prior sample: 1 failure out of 11 processed.
-      expect(second.failureRate).toBeCloseTo((1 / 11) * 100, 5);
+      // Unchanged standing counts mean no new activity, so no failure rate.
+      expect(second.failureRate).toBe(0);
+    });
+
+    function queueWithCounts(completed: number, failed: number): Queue {
+      return {
+        getJobCounts: jest.fn().mockResolvedValue({ completed, failed }),
+        isPaused: jest.fn().mockResolvedValue(false),
+        getJobs: jest.fn().mockResolvedValue([]),
+      } as unknown as Queue;
+    }
+
+    function serviceWithHistory(samples: Array<[number, number]>) {
+      const service = createService({
+        QUEUE_MIN_SAMPLES_FOR_FAILURE_RATE: '2',
+        QUEUE_FAILURE_RATE_WINDOW_MS: String(15 * MINUTE),
+      });
+      service['state'].metricsHistory.set(
+        'q',
+        samples.map(([completed, failed], i) =>
+          metrics({
+            name: 'q',
+            completed,
+            failed,
+            timestamp: new Date(Date.now() - (samples.length - i) * MINUTE),
+          }),
+        ),
+      );
+      return service;
+    }
+
+    it('reports 0% for a removeOnComplete queue whose only failures are old retained ones', async () => {
+      // completed stays 0 (removed on completion), failed is a retained backlog.
+      const service = serviceWithHistory([
+        [0, 100],
+        [0, 100],
+        [0, 100],
+      ]);
+
+      const result = await service['collectQueueMetrics'](
+        'q',
+        queueWithCounts(0, 100),
+      );
+
+      expect(result.failureRate).toBe(0);
+      expect(service['evaluateThresholds'](result)).toEqual([]);
+    });
+
+    it('reports the true percentage of failures among jobs finished in the window', async () => {
+      const service = serviceWithHistory([
+        [100, 10],
+        [110, 11],
+        [120, 12],
+      ]);
+
+      // 30 completed + 3 failed since the first sample.
+      const result = await service['collectQueueMetrics'](
+        'q',
+        queueWithCounts(130, 13),
+      );
+
+      expect(result.failureRate).toBeCloseTo((3 / 33) * 100, 5);
+    });
+
+    it('ignores counts that shrink from retention trimming instead of producing negative or bogus rates', async () => {
+      const service = serviceWithHistory([
+        [500, 100],
+        [20, 100], // completed jobs cleaned up
+        [25, 40], // failed jobs trimmed
+      ]);
+
+      // Only growth counts: completed +5 then +5, failed +2.
+      const result = await service['collectQueueMetrics'](
+        'q',
+        queueWithCounts(30, 42),
+      );
+
+      expect(result.failureRate).toBeCloseTo((2 / 12) * 100, 5);
+      expect(result.failureRate).toBeGreaterThanOrEqual(0);
+      expect(result.failureRate).toBeLessThanOrEqual(100);
     });
 
     it('ignores samples outside the failure-rate window and slow processing trends', async () => {
