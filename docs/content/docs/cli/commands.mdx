@@ -98,7 +98,7 @@ An operation that needs confirmation exits `3` when declined or when input close
 
 `validate` exits `3` when the config lists no tests or resources at all, and `test run --all` exits `3` when it finds no local tests.
 
-A missing required flag is a usage error from the CLI parser: it exits `1` and prints the command's usage (`INVALID_ARGUMENT` under `--json`).
+A missing required flag is a usage error from the CLI parser: it exits `1` and names the missing option (`INVALID_ARGUMENT` under `--json`). Run the command with `--help` for its usage.
 
 ## Agent-first operation
 
@@ -129,7 +129,7 @@ JSON errors on stderr carry a stable `code` to branch on, plus `retryable` and s
 | `SPENDING_LIMIT_REACHED` | The organization's spending limit blocks execution |
 | `RATE_LIMITED` / `SERVICE_UNAVAILABLE` | Retryable |
 | `VALIDATION_FAILED` | The request was rejected as invalid |
-| `CONFIG_INVALID` | The local config, flags or environment failed validation before a request (exit `3`) |
+| `CONFIG_INVALID` | The local config, flags or environment failed validation, such as an unknown service name (exit `3`) |
 | `INVALID_ARGUMENT` | The CLI parser rejected a flag or argument, such as a missing required one (exit `1`) |
 | `NOT_FOUND` | The resource does not exist or is outside the credential's project |
 | `CONFLICT` | The write collided with an existing resource, such as a duplicate tag name |
