@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient, useMutation, useIsRestoring, keepPreviousData } from "@tanstack/react-query";
-import { useProjectContext } from "./use-project-context";
+import { useOpenedProjectId, useProjectContext } from "./use-project-context";
+import { PROJECT_HEADER } from "@/lib/project-header";
 import type {
   NotificationProviderType,
   NotificationProviderConfig,
@@ -145,12 +146,13 @@ export function useAlertHistory() {
 
 export function useNotificationProviderMutations() {
   const queryClient = useQueryClient();
+  const openedProjectId = useOpenedProjectId();
 
   const createProvider = useMutation({
     mutationFn: async (data: { type: string; config: Record<string, unknown> }) => {
       const response = await fetch("/api/notification-providers", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}) },
         body: JSON.stringify({
           name: (data.config as Record<string, unknown>)?.name || `New ${data.type} Channel`,
           type: data.type,
@@ -172,7 +174,7 @@ export function useNotificationProviderMutations() {
     mutationFn: async (data: { id: string; type: string; config: Record<string, unknown> }) => {
       const response = await fetch(`/api/notification-providers/${data.id}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}) },
         body: JSON.stringify({
           name: (data.config as Record<string, unknown>)?.name,
           type: data.type,

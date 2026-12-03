@@ -28,7 +28,8 @@ jest.mock("@/utils/db", () => {
 });
 jest.mock("@/lib/feature-flags", () => ({ isPolarEnabled: () => polarEnabled }));
 
-import { getRawResultRetention } from "./monitor-result-retention";
+import { getAggregateRetentionDays, getRawResultRetention } from "./monitor-result-retention";
+import { SHORTEST_AGGREGATED_RETENTION_DAYS } from "./data-lifecycle-service";
 import { SHORTEST_RAW_RETENTION_DAYS } from "./raw-retention";
 
 beforeEach(() => {
@@ -103,5 +104,51 @@ describe("getRawResultRetention", () => {
     planLookupError = null;
     planRows.unlimited = 0;
     await expect(getRawResultRetention("org-1")).resolves.toBeUndefined();
+  });
+});
+
+describe("getAggregateRetentionDays", () => {
+  beforeEach(() => {
+    delete process.env.MONITOR_AGGREGATES_CLEANUP_ENABLED;
+  });
+
+  it("reads a self-hosted unlimited row with a short window, and 365 days without one", async () => {
+    polarEnabled = false;
+    planRows.unlimited = 14;
+    await expect(getAggregateRetentionDays("org-1")).resolves.toBe(14);
+    expect(planLookups).toEqual(["unlimited"]);
+    delete planRows.unlimited;
+    await expect(getAggregateRetentionDays("org-1")).resolves.toBe(365);
+  });
+
+  it("reads the organization's plan row on cloud", async () => {
+    findOrg.mockResolvedValue({ subscriptionPlan: "plus", subscriptionStatus: "active" });
+    planRows.plus = 30;
+    await expect(getAggregateRetentionDays("org-1")).resolves.toBe(30);
+    expect(planLookups).toEqual(["plus"]);
+  });
+
+  it("matches the cleanup without a plan: long while a paid plan is being set, else the shortest", async () => {
+    findOrg.mockResolvedValue({ subscriptionPlan: null, subscriptionStatus: "active" });
+    await expect(getAggregateRetentionDays("org-1")).resolves.toBe(365);
+    findOrg.mockResolvedValue({ subscriptionPlan: null, subscriptionStatus: "canceled" });
+    await expect(getAggregateRetentionDays("org-1")).resolves.toBe(SHORTEST_AGGREGATED_RETENTION_DAYS);
+    findOrg.mockResolvedValue(undefined);
+    await expect(getAggregateRetentionDays("org-1")).resolves.toBeUndefined();
+  });
+
+  it("is undefined for a row the cleanup skips as invalid", async () => {
+    polarEnabled = false;
+    planRows.unlimited = 0;
+    await expect(getAggregateRetentionDays("org-1")).resolves.toBeUndefined();
+  });
+
+  it("is undefined when the cleanup is off or the lookup fails", async () => {
+    process.env.MONITOR_AGGREGATES_CLEANUP_ENABLED = "false";
+    await expect(getAggregateRetentionDays("org-1")).resolves.toBeUndefined();
+    delete process.env.MONITOR_AGGREGATES_CLEANUP_ENABLED;
+    polarEnabled = false;
+    planLookupError = new Error("db down");
+    await expect(getAggregateRetentionDays("org-1")).resolves.toBeUndefined();
   });
 });

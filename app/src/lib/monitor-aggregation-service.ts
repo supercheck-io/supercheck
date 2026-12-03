@@ -332,6 +332,40 @@ export function groupChecks(
   return checks;
 }
 
+/** Uptime leaves out maintenance rows, and a whole cycle when any of its regions ran inside a window. */
+function uptimeRowFilter(rows: CheckRow[]): (list: CheckRow[]) => CheckRow[] {
+  const mutedGroups = new Set(rows.filter((row) => row.inMaintenance && row.executionGroupId).map((row) => row.executionGroupId));
+  return (list) => list.filter((row) => !row.inMaintenance && !(row.executionGroupId && mutedGroups.has(row.executionGroupId)));
+}
+
+/**
+ * Uptime counts of raw rows per key, by the aggregator's rules: checks (cycles) judged by the region rule, or with a
+ * `location` that region's rows; maintenance left out. `keyOf` maps a check's start to its period, or null to skip it.
+ * Pass every region's rows even with a location, so a cycle muted by another region's maintenance stays muted.
+ */
+export function countChecksBy(
+  rows: CheckRow[],
+  resolve: PolicyResolver,
+  keyOf: (startMs: number) => number | null,
+  nowMs: number = Date.now(),
+  location?: string | null,
+): Map<number, { total: number; up: number }> {
+  const counted = uptimeRowFilter(rows)(rows);
+  const checks = location
+    ? counted.filter((row) => row.location === location).map((row) => ({ start: row.checkedAt.getTime(), isUp: row.isUp }))
+    : groupChecks(counted, resolve, nowMs);
+  const out = new Map<number, { total: number; up: number }>();
+  for (const check of checks) {
+    const key = keyOf(check.start);
+    if (key === null) continue;
+    const counts = out.get(key) ?? { total: 0, up: 0 };
+    counts.total++;
+    if (check.isUp) counts.up++;
+    out.set(key, counts);
+  }
+  return out;
+}
+
 /** The monitor's current multi-region rule, or null for a single-region monitor. */
 async function loadConfiguredPolicy(
   monitorId: string,
@@ -482,10 +516,12 @@ async function loadPolicyResolver(
     }
     if (!configured) return null;
     // Without a snapshot, judge over the regions the worker enqueued (skipped regions never count as down);
-    // only rows without that detail fall back to the current configuration.
+    // only rows without that detail fall back to the current configuration. The fallback set is as large as
+    // getWindowMetrics' max(configured, observed), with the regions that reported first, so cards and bars agree.
+    const size = Math.max(new Set(configured).size, observed.length);
     return {
       ...current,
-      expected: hint ?? [...new Set([...configured, ...observed])],
+      expected: hint ?? [...new Set([...observed, ...configured])].slice(0, size),
     };
   };
 }
@@ -577,6 +613,107 @@ export interface WindowMetrics {
   avgResponseMs: number | null;
   /** Real percentile over up-check response times (histogram-merged, within ~2.5%). Null below 5 samples. */
   p95ResponseMs: number | null;
+}
+
+/** Chart ranges of the monitor detail page. */
+export const HISTORY_RANGES = { "24h": 86_400_000, "7d": 7 * 86_400_000, "30d": 30 * 86_400_000 } as const;
+export type HistoryRange = keyof typeof HISTORY_RANGES;
+
+/** One chart bucket: uptime counts and the mean up-check response time (null when there is none). */
+export interface HistoryBucket {
+  /** Bucket start (ms). */
+  t: number;
+  total: number;
+  up: number;
+  avgMs: number | null;
+  /** AI endpoint monitors, 24h only: mean time to first token. */
+  firstTokenMs?: number | null;
+}
+
+const MIN = 60_000;
+const BUCKET_LADDER = [15, 30, 60, 120, 180, 360, 720, 1440].map((m) => m * MIN);
+const RANGE_MIN_BUCKET: Record<HistoryRange, number> = { "24h": 15 * MIN, "7d": 120 * MIN, "30d": 360 * MIN };
+
+/**
+ * Bucket width of a range: about 100 bars, and never narrower than the check interval, so a sparse monitor does
+ * not show every other bucket as empty. Widths from an hour up divide a day, so hourly aggregates roll up whole.
+ */
+export function pickBucketMs(range: HistoryRange, intervalMinutes?: number | null): number {
+  const need = Math.max(RANGE_MIN_BUCKET[range], (intervalMinutes ?? 0) * MIN);
+  return BUCKET_LADDER.find((width) => width >= need) ?? BUCKET_LADDER[BUCKET_LADDER.length - 1];
+}
+
+/**
+ * How far back the 7d and 30d charts (and their cards) read raw rows for hours without an hourly aggregate: enough
+ * for normal aggregation lag. Older uncovered hours show no data, so an aggregator outage cannot make one request load
+ * the whole raw retention.
+ */
+export const RAW_GAP_LOOKBACK_MS = 48 * HOUR_MS;
+
+/** Gaps cut to start at `since`, and the ms dropped. */
+export function clipGaps(gaps: [number, number][], since: number): { gaps: [number, number][]; skippedMs: number } {
+  let skippedMs = 0;
+  const kept: [number, number][] = [];
+  for (const [a, b] of gaps) {
+    skippedMs += Math.max(0, Math.min(b, since) - a);
+    if (b > since) kept.push([Math.max(a, since), b]);
+  }
+  return { gaps: kept, skippedMs };
+}
+
+let knownZones: Set<string> | undefined;
+/**
+ * The canonical name of an IANA zone the runtime lists, else UTC. The zone comes from the browser: canonical names
+ * keep the formatter cache to the ~420 listed zones, and offsets like "+05:07" (not whole quarter hours) are refused.
+ */
+export function validTimeZone(zone: string | null | undefined): string {
+  if (!zone || zone.length > 64) return "UTC";
+  try {
+    const name = new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone;
+    knownZones ??= new Set(Intl.supportedValuesOf("timeZone"));
+    return knownZones.has(name) ? name : "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
+const zoneFormats = new Map<string, Intl.DateTimeFormat>();
+/** Offset of `zone` from UTC at instant `ms`, in ms. */
+function zoneOffsetMs(ms: number, zone: string): number {
+  let fmt = zoneFormats.get(zone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+    });
+    zoneFormats.set(zone, fmt);
+  }
+  const p = Object.fromEntries(fmt.formatToParts(ms).map((part) => [part.type, Number(part.value)]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - (ms - (((ms % 1000) + 1000) % 1000));
+}
+
+/**
+ * Bucket starts covering [from, end) on the viewer's wall clock: widths divide a day, so edges fall on local
+ * midnight and its multiples (06:00, 08:00 in +05:30, not 05:30, 07:30). Across a DST change a bucket is an hour
+ * shorter or longer, as the wall clock is; a wall time the change skips maps to the next real instant.
+ */
+export function localBucketStarts(from: number, end: number, bucketMs: number, zone: string): number[] {
+  const toUtc = (y: number, m: number, d: number, minutes: number) => {
+    const wall = Date.UTC(y, m, d, 0, minutes);
+    const guess = wall - zoneOffsetMs(wall, zone);
+    const t = wall - zoneOffsetMs(guess, zone);
+    // A skipped wall time gives two candidates; the later one is the instant after the gap.
+    return Math.max(t, wall - zoneOffsetMs(t, zone));
+  };
+  const local = new Date(from - 86_400_000 + zoneOffsetMs(from - 86_400_000, zone));
+  const edges = new Set<number>();
+  for (let day = 0; ; day++) {
+    const [y, m, d] = [local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + day];
+    if (toUtc(y, m, d, 0) >= end) break;
+    for (let minutes = 0; minutes < 1440; minutes += bucketMs / 60_000) edges.add(toUtc(y, m, d, minutes));
+  }
+  const sorted = [...edges].sort((a, b) => a - b);
+  const first = sorted.findLastIndex((t) => t <= from);
+  return sorted.slice(Math.max(first, 0)).filter((t) => t < end);
 }
 
 const MIN_P95_SAMPLES = AGGREGATION_CONFIG.MIN_CHECKS_FOR_P95;
@@ -802,18 +939,8 @@ export class MonitorAggregationService {
       if (list) list.push(row);
       else byPeriod.set(key, [row]);
     }
-    // Uptime leaves out maintenance rows, and a whole cycle when any of its regions ran inside a window.
-    const mutedGroups = new Set(rows.filter((row) => row.inMaintenance && row.executionGroupId).map((row) => row.executionGroupId));
-    const uptimeRows = (list: CheckRow[]) => list.filter((row) => !row.inMaintenance && !(row.executionGroupId && mutedGroups.has(row.executionGroupId)));
-    const checksByPeriod = new Map<number, { total: number; up: number }>();
-    for (const check of groupChecks(uptimeRows(rows), resolve)) {
-      if (check.start < from || check.start >= to) continue;
-      const key = periodOf(check.start);
-      const counts = checksByPeriod.get(key) ?? { total: 0, up: 0 };
-      counts.total++;
-      if (check.isUp) counts.up++;
-      checksByPeriod.set(key, counts);
-    }
+    const uptimeRows = uptimeRowFilter(rows);
+    const checksByPeriod = countChecksBy(rows, resolve, (t) => (t >= from && t < to ? periodOf(t) : null));
 
     const now = new Date();
     const build = (
@@ -1158,6 +1285,8 @@ export class MonitorAggregationService {
     windowStart: Date,
     now: Date,
     location?: MonitoringLocation | null,
+    /** Read raw rows only for gaps after this instant (see RAW_GAP_LOOKBACK_MS); older gaps count nothing. */
+    rawSince?: number,
   ): Promise<WindowMetrics> {
     const unit = PERIOD_MS[periodType];
     const first = Math.ceil(windowStart.getTime() / unit) * unit;
@@ -1184,6 +1313,7 @@ export class MonitorAggregationService {
       if (!covered.has(p)) addGap(p, p + unit);
     }
     addGap(Math.max(last, first), now.getTime() + 1);
+    if (rawSince !== undefined) gaps.splice(0, gaps.length, ...clipGaps(gaps, rawSince).gaps);
 
     let totalChecks = agg.totalChecks;
     let successfulChecks = agg.successfulChecks;
@@ -1281,6 +1411,160 @@ export class MonitorAggregationService {
       p95ResponseMs:
         responseSampleCount >= MIN_P95_SAMPLES ? histogramPercentile(histogram, 95) : null,
     };
+  }
+
+  /**
+   * Chart buckets of [now - range, now]. 24h reads raw rows. 7d and 30d read the hourly aggregates, and raw rows only
+   * for the hours no aggregate covers (the partial first hour, the in-progress hour, hours the aggregator missed or a
+   * pause left empty): the same split as getWindowMetrics, so the buckets add up to the window's totals. Raw rows are
+   * counted with the aggregator's rules (countChecksBy). A bucket without checks has total 0: no data, never down.
+   */
+  async getHistory(
+    monitorId: string,
+    range: HistoryRange,
+    now: Date,
+    options: { intervalMinutes?: number | null; location?: MonitoringLocation | null; firstToken?: boolean; timeZone?: string } = {},
+  ): Promise<{ bucketMs: number; from: number; buckets: HistoryBucket[] }> {
+    const { location } = options;
+    const bucketMs = pickBucketMs(range, options.intervalMinutes);
+    const nowMs = now.getTime();
+    const from = nowMs - HISTORY_RANGES[range];
+    const end = nowMs + 1;
+    const starts = localBucketStarts(from, end, bucketMs, options.timeZone ?? "UTC");
+    // Start of the bucket holding t (the last start <= t).
+    const bucketOf = (t: number) => {
+      let lo = 0;
+      let hi = starts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (starts[mid] <= t) lo = mid;
+        else hi = mid - 1;
+      }
+      return starts[lo];
+    };
+    const sums = new Map<number, { total: number; up: number; rtSum: number; rtN: number }>();
+    const entry = (t: number) => {
+      const key = bucketOf(t);
+      const found = sums.get(key);
+      if (found) return found;
+      const created = { total: 0, up: 0, rtSum: 0, rtN: 0 };
+      sums.set(key, created);
+      return created;
+    };
+
+    let gaps: [number, number][] = [[from, end]];
+    if (range !== "24h") {
+      const first = Math.ceil(from / HOUR_MS) * HOUR_MS;
+      const last = Math.floor(nowMs / HOUR_MS) * HOUR_MS;
+      const aggregates = first < last
+        ? await this.loadAggregateRows(monitorId, "hourly", new Date(first), new Date(last), location)
+        : [];
+      const covered = new Set<number>();
+      // shortcut: an hourly aggregate goes whole to the bucket its hour starts in. In zones offset by a part hour
+      // (India +5:30, Nepal +5:45) local edges split UTC hours, so up to 45 min of checks at each edge sit one bucket
+      // early; totals stay exact. Read raw rows for the split hours if per-bucket precision there matters.
+      for (const row of aggregates) {
+        covered.add(row.periodStart.getTime());
+        const e = entry(row.periodStart.getTime());
+        e.total += row.totalChecks;
+        e.up += row.successfulChecks;
+        e.rtSum += row.totalResponseMs ?? 0;
+        e.rtN += sampleCountOfRow(row);
+      }
+      gaps = [];
+      const addGap = (a: number, b: number) => {
+        if (b <= a) return;
+        const previous = gaps[gaps.length - 1];
+        if (previous && previous[1] === a) previous[1] = b;
+        else gaps.push([a, b]);
+      };
+      addGap(from, Math.min(first, end));
+      for (let p = first; p < last; p += HOUR_MS) {
+        if (!covered.has(p)) addGap(p, p + HOUR_MS);
+      }
+      addGap(Math.max(last, first), end);
+      const clipped = clipGaps(gaps, nowMs - RAW_GAP_LOOKBACK_MS);
+      gaps = clipped.gaps;
+      const skippedHours = Math.floor(clipped.skippedMs / HOUR_MS);
+      if (skippedHours > 0) {
+        console.warn(`[HISTORY] Monitor ${monitorId.substring(0, 8)}: ${skippedHours} hours without hourly aggregates older than 48h shown as no data`);
+      }
+    }
+
+    if (gaps.length > 0) {
+      // Rows an hour either side of each gap, so a cycle straddling its edge is judged whole.
+      const margin: [number, number][] = [];
+      for (const [a, b] of gaps) {
+        const previous = margin[margin.length - 1];
+        if (previous && a - CYCLE_MARGIN_MS <= previous[1]) previous[1] = b + CYCLE_MARGIN_MS;
+        else margin.push([a - CYCLE_MARGIN_MS, b + CYCLE_MARGIN_MS]);
+      }
+      const inGap = (t: number) => gaps.some(([a, b]) => t >= a && t < b);
+      // shortcut: gap rows are loaded, not summarised in SQL. On 24h that is the whole day (~1,560 rows per region at a
+      // 1-minute interval); on 7d and 30d at most the last 48 hours (RAW_GAP_LOOKBACK_MS), normally the in-progress hour
+      // or two. Summarise per bucket in SQL, like getWindowMetrics, if that bites.
+      const rows = await fetchCheckRows(monitorId, margin);
+      const resolve = await loadPolicyResolver(monitorId, rows);
+      const counts = countChecksBy(rows, resolve, (t) => (inGap(t) ? bucketOf(t) : null), nowMs, location);
+      for (const [t, c] of counts) {
+        const e = entry(t);
+        e.total += c.total;
+        e.up += c.up;
+      }
+      for (const row of rows) {
+        const t = row.checkedAt.getTime();
+        if ((location && row.location !== location) || !isUpSample(row) || !inGap(t)) continue;
+        const e = entry(t);
+        e.rtSum += row.responseTimeMs!;
+        e.rtN++;
+      }
+    }
+
+    // Time to first token has no aggregate, so the AI endpoint's dashed line is drawn from raw rows on 24h only.
+    const firstToken = new Map<number, { sum: number; n: number }>();
+    if (options.firstToken && range === "24h") {
+      const ms = sql<number>`((${monitorResults.details}->'ai'->>'firstTokenMs')::float)`;
+      // Summed per UTC quarter hour, which every zone's local edges align with (offsets are whole quarter hours).
+      const rows = await db
+        .select({
+          slot: sql<number>`floor(extract(epoch from ${monitorResults.checkedAt}) / 900)`,
+          sum: sql<number>`sum(${ms})`,
+          n: sql<number>`count(*)::int`,
+        })
+        .from(monitorResults)
+        .where(
+          and(
+            eq(monitorResults.monitorId, monitorId),
+            gte(monitorResults.checkedAt, new Date(from)),
+            lt(monitorResults.checkedAt, new Date(end)),
+            eq(monitorResults.isUp, true),
+            sql`jsonb_typeof(${monitorResults.details}->'ai'->'firstTokenMs') = 'number'`,
+            location ? eq(monitorResults.location, location) : undefined,
+          ),
+        )
+        .groupBy(sql`1`);
+      for (const row of rows) {
+        const key = bucketOf(Number(row.slot) * 900_000);
+        const acc = firstToken.get(key) ?? { sum: 0, n: 0 };
+        acc.sum += Number(row.sum);
+        acc.n += Number(row.n);
+        firstToken.set(key, acc);
+      }
+    }
+
+    const buckets: HistoryBucket[] = [];
+    for (const t of starts) {
+      const e = sums.get(t);
+      const ft = firstToken.get(t);
+      buckets.push({
+        t,
+        total: e?.total ?? 0,
+        up: e?.up ?? 0,
+        avgMs: e && e.rtN > 0 ? Math.round(e.rtSum / e.rtN) : null,
+        ...(options.firstToken && range === "24h" ? { firstTokenMs: ft ? Math.round(ft.sum / ft.n) : null } : {}),
+      });
+    }
+    return { bucketMs, from, buckets };
   }
 
   /**

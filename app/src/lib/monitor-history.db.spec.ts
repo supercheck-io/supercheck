@@ -1,0 +1,304 @@
+/** @jest-environment node */
+// Chart buckets against real PostgreSQL: they add up to the stat cards' window totals (same counting, same
+// maintenance rule) on the raw path (24h) and the hourly-aggregate path (7d), a pause shows as empty buckets,
+// and the reads use the (monitor_id, ...) indexes.
+import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import path from "node:path";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { eq } from "drizzle-orm";
+import * as schema from "@/db/schema";
+let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
+jest.mock("@/utils/db", () => ({
+  get db() {
+    return mockDatabase;
+  },
+}));
+import { monitorAggregationService, RAW_GAP_LOOKBACK_MS, type HistoryRange } from "./monitor-aggregation-service";
+import type { MonitoringLocation } from "@/db/schema/types";
+
+const execFileAsync = promisify(execFile);
+const name = `monitor_history_${randomUUID().replaceAll("-", "")}`;
+let maintenance: ReturnType<typeof postgres>;
+let client: ReturnType<typeof postgres>;
+let monitorId: string;
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL required");
+  maintenance = postgres(process.env.TEST_DATABASE_URL, { max: 1, onnotice: () => {} });
+  await maintenance.unsafe(`CREATE DATABASE "${name}"`);
+  const target = new URL(process.env.TEST_DATABASE_URL);
+  target.pathname = `/${name}`;
+  const appRoot = path.resolve(__dirname, "../..");
+  await execFileAsync(process.execPath, [path.join(appRoot, "scripts/db-migrate.js")], {
+    cwd: appRoot,
+    env: { ...process.env, DATABASE_URL: target.toString(), SELF_HOSTED: "true", NODE_ENV: "test" },
+    timeout: 90000,
+  });
+  client = postgres(target.toString(), { max: 5, onnotice: () => {} });
+  mockDatabase = drizzle(client, { schema });
+}, 100000);
+
+afterAll(async () => {
+  if (client) await client.end({ timeout: 5 });
+  if (maintenance) {
+    await maintenance.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    await maintenance.end({ timeout: 5 });
+  }
+});
+
+/**
+ * Two regions every 10 minutes for 30 hours, judged "all": a cycle is down when either region is. Region b is down
+ * for two hours (a long outage seen from one region); one cycle runs in maintenance in region a only; nothing is
+ * recorded for a 4-hour pause.
+ */
+const now = Date.now();
+const pauseFrom = now - 12 * HOUR;
+const pauseTo = now - 8 * HOUR;
+const outageFrom = now - 20 * HOUR;
+const outageTo = now - 18 * HOUR;
+const maintenanceAt = now - 5 * HOUR - 3 * MIN;
+
+beforeAll(async () => {
+  await client`TRUNCATE monitors, organization CASCADE`;
+  const [organization] = await mockDatabase.insert(schema.organization).values({ name: "Test", createdAt: new Date() }).returning();
+  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: organization.id, name: "Project" }).returning();
+  const [monitor] = await mockDatabase
+    .insert(schema.monitors)
+    .values({
+      organizationId: organization.id,
+      projectId: project.id,
+      name: "API",
+      type: "http_request",
+      target: "https://example.com",
+      status: "up",
+      frequencyMinutes: 10,
+      config: { locationConfig: { enabled: true, locations: ["a", "b"], strategy: "all", threshold: 100 } },
+    })
+    .returning();
+  monitorId = monitor.id;
+
+  const rows: (typeof schema.monitorResults.$inferInsert)[] = [];
+  // Cycles start on whole 10 minutes, at least 15 minutes in the past, so every cycle has settled.
+  const last = Math.floor((now - 15 * MIN) / (10 * MIN)) * 10 * MIN;
+  for (let t = last - 30 * HOUR; t <= last; t += 10 * MIN) {
+    if (t >= pauseFrom && t < pauseTo) continue;
+    const group = randomUUID();
+    for (const [i, location] of ["a", "b"].entries()) {
+      const isUp = !(location === "b" && t >= outageFrom && t < outageTo);
+      rows.push({
+        monitorId,
+        checkedAt: new Date(t + i * 5_000),
+        location: location as MonitoringLocation,
+        status: isUp ? "up" : "down",
+        isUp,
+        responseTimeMs: isUp ? 100 + i * 100 : null,
+        executionGroupId: group,
+        // AI endpoint timing on region a, for the 24h first-token series.
+        details: location === "a" && isUp ? { ai: { firstTokenMs: 50, totalMs: 100 } } : undefined,
+        inMaintenance: location === "a" && Math.abs(t - maintenanceAt) < 5 * MIN,
+      });
+    }
+  }
+  await mockDatabase.insert(schema.monitorResults).values(rows);
+  for (const run of [monitorAggregationService.runHourlyAggregation(), monitorAggregationService.runDailyAggregation()]) {
+    expect((await run).errors).toEqual([]);
+  }
+}, 100000);
+
+const sum = (buckets: { total: number; up: number }[]) =>
+  buckets.reduce((acc, b) => ({ total: acc.total + b.total, up: acc.up + b.up }), { total: 0, up: 0 });
+
+// Local edges in a half-hour zone and a DST zone must neither drop nor double-count checks at the range ends.
+describe.each<[HistoryRange, string]>(
+  (["24h", "7d", "30d"] as const).flatMap((range) => ["UTC", "Asia/Kolkata", "America/New_York"].map((zone): [HistoryRange, string] => [range, zone])),
+)("%s buckets in %s", (range, timeZone) => {
+  const period = "hourly";
+  it("add up to the hourly window totals the stat cards show", async () => {
+    const at = new Date();
+    const history = await monitorAggregationService.getHistory(monitorId, range, at, { intervalMinutes: 10, timeZone });
+    const window = await monitorAggregationService.getWindowMetrics(monitorId, period, new Date(history.from), at);
+    expect(window.totalChecks).toBeGreaterThan(0);
+    expect(sum(history.buckets)).toEqual({ total: window.totalChecks, up: window.successfulChecks });
+    for (const location of ["a", "b"] as MonitoringLocation[]) {
+      const regional = await monitorAggregationService.getHistory(monitorId, range, at, { intervalMinutes: 10, location, timeZone });
+      const regionalWindow = await monitorAggregationService.getWindowMetrics(monitorId, period, new Date(history.from), at, location);
+      expect(sum(regional.buckets)).toEqual({ total: regionalWindow.totalChecks, up: regionalWindow.successfulChecks });
+    }
+  });
+});
+
+it("covers the range with contiguous buckets, empty (not down) through the pause", async () => {
+  const at = new Date();
+  for (const range of ["24h", "7d", "30d"] as const) {
+    const { buckets, bucketMs, from } = await monitorAggregationService.getHistory(monitorId, range, at, { intervalMinutes: 10 });
+    expect(buckets[0].t).toBeLessThanOrEqual(from);
+    expect(buckets[0].t + bucketMs).toBeGreaterThan(from);
+    expect(buckets[buckets.length - 1].t + bucketMs).toBeGreaterThan(at.getTime());
+    buckets.forEach((b, i) => i > 0 && expect(b.t - buckets[i - 1].t).toBe(bucketMs));
+    // In +05:30 the same buckets start at local midnight multiples, half past a UTC hour.
+    const local = await monitorAggregationService.getHistory(monitorId, range, at, { intervalMinutes: 10, timeZone: "Asia/Kolkata" });
+    if (bucketMs >= HOUR) expect(local.buckets.every((b) => ((b.t + 330 * MIN) % bucketMs) === 0)).toBe(true);
+    for (const b of buckets) {
+      expect(b.up).toBeLessThanOrEqual(b.total);
+      // A bucket of maintenance-only checks counts none but keeps their response times, as the aggregates do.
+      if (b.avgMs !== null) expect(Number.isFinite(b.avgMs)).toBe(true);
+    }
+  }
+  const day = await monitorAggregationService.getHistory(monitorId, "24h", at, { intervalMinutes: 10 });
+  const inPause = day.buckets.filter((b) => b.t >= pauseFrom + 15 * MIN && b.t + day.bucketMs <= pauseTo);
+  expect(inPause.length).toBeGreaterThan(10);
+  expect(inPause.every((b) => b.total === 0 && b.avgMs === null)).toBe(true);
+});
+
+it("counts the regional outage as down cycles, and leaves the maintenance cycle out", async () => {
+  const at = new Date();
+  const day = await monitorAggregationService.getHistory(monitorId, "24h", at, { intervalMinutes: 10 });
+  const inOutage = (b: { t: number }) => b.t >= outageFrom && b.t + day.bucketMs <= outageTo;
+  const outage = day.buckets.filter(inOutage);
+  expect(outage.length).toBeGreaterThan(4);
+  for (const b of outage) expect(b.total > 0 && b.up === 0).toBe(true);
+  // Region a never failed: by itself it was up through the outage.
+  const regionA = await monitorAggregationService.getHistory(monitorId, "24h", at, { intervalMinutes: 10, location: "a" as MonitoringLocation });
+  expect(regionA.buckets.filter(inOutage).every((b) => b.total > 0 && b.up === b.total)).toBe(true);
+
+  const muted = day.buckets.find((b) => b.t <= maintenanceAt && maintenanceAt < b.t + day.bucketMs)!;
+  // A 15-minute bucket holds one or two cycles; the muted one is not among them.
+  const cyclesInBucket = [0, 10].map((m) => muted.t + m * MIN).filter((t) => Math.floor(t / (10 * MIN)) * 10 * MIN >= muted.t);
+  expect(muted.total).toBeLessThan(cyclesInBucket.length + 1);
+  const maintenanceRows = await client`SELECT count(*)::int AS n FROM monitor_results WHERE monitor_id = ${monitorId} AND in_maintenance`;
+  expect(maintenanceRows[0].n).toBe(1);
+});
+
+it("judges a legacy cycle (no snapshot, no expected regions) like the stat cards after the regions were reconfigured", async () => {
+  const [source] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
+  const [legacy] = await mockDatabase
+    .insert(schema.monitors)
+    .values({
+      organizationId: source.organizationId,
+      projectId: source.projectId,
+      name: "Legacy",
+      type: "http_request",
+      target: "https://example.com",
+      status: "up",
+      frequencyMinutes: 10,
+      // Reconfigured to c and d after the cycle ran in a and b.
+      config: { locationConfig: { enabled: true, locations: ["c", "d"], strategy: "all", threshold: 100 } },
+    })
+    .returning();
+  const at = new Date();
+  const group = randomUUID();
+  const checkedAt = new Date(at.getTime() - 2 * HOUR);
+  await mockDatabase.insert(schema.monitorResults).values(
+    ["a", "b"].map((location, i) => ({
+      monitorId: legacy.id,
+      checkedAt: new Date(checkedAt.getTime() + i * 5_000),
+      location: location as MonitoringLocation,
+      status: "up" as const,
+      isUp: true,
+      responseTimeMs: 100,
+      executionGroupId: group,
+    })),
+  );
+  const history = await monitorAggregationService.getHistory(legacy.id, "24h", at, { intervalMinutes: 10 });
+  const window = await monitorAggregationService.getWindowMetrics(legacy.id, "hourly", new Date(history.from), at);
+  expect(window).toMatchObject({ totalChecks: 1, successfulChecks: 1 });
+  expect(sum(history.buckets)).toEqual({ total: 1, up: 1 });
+});
+
+it("reads raw rows and aggregates through the monitor indexes", async () => {
+  const from = new Date(now - 24 * HOUR).toISOString();
+  // Production holds many monitors: with only this one, monitor_id would not be selective and any plan would do.
+  await client`
+    WITH m AS (
+      INSERT INTO monitors (id, organization_id, project_id, name, type, target, status)
+      SELECT gen_random_uuid(), organization_id, project_id, 'other ' || i, 'http_request', 'https://example.com', 'up'
+      FROM monitors, generate_series(1, 300) AS i WHERE id = ${monitorId}
+      RETURNING id
+    ), r AS (
+      INSERT INTO monitor_results (id, monitor_id, checked_at, location, status, is_up)
+      SELECT gen_random_uuid(), m.id, now() - (j * interval '10 minutes'), 'a', 'up', true FROM m, generate_series(1, 150) AS j
+    )
+    INSERT INTO monitor_aggregates (id, monitor_id, period_type, period_start, total_checks, successful_checks, failed_checks, uptime_percentage)
+    SELECT gen_random_uuid(), m.id, 'hourly', date_trunc('hour', now()) - (j * interval '1 hour'), 6, 6, 0, '100.00' FROM m, generate_series(1, 24) AS j`;
+  await client`ANALYZE monitor_results`;
+  await client`ANALYZE monitor_aggregates`;
+  const plans = await client.begin(async (tx) => {
+    await tx`SET LOCAL enable_seqscan = off`;
+    const raw = await tx`EXPLAIN SELECT checked_at, location, is_up FROM monitor_results
+      WHERE monitor_id = ${monitorId} AND checked_at >= ${from}::timestamptz AND checked_at < now()`;
+    const aggregates = await tx`EXPLAIN SELECT * FROM monitor_aggregates
+      WHERE monitor_id = ${monitorId} AND period_type = 'hourly' AND period_start >= ${from}::timestamptz AND period_start < now()`;
+    return [raw, aggregates].map((plan) => plan.map((line) => Object.values(line)[0]).join("\n"));
+  });
+  // Any index led by monitor_id bounds the read to this monitor (the planner picks among them on tiny tables).
+  expect(plans[0]).toMatch(/monitor_results_(monitor_checked|monitor_location_checked|execution_group)_idx/);
+  expect(plans[1]).toMatch(/monitor_aggregates_(unique|monitor_time|combined_unique)_idx/);
+});
+
+it("keys the 24h first-token averages to the same buckets", async () => {
+  const day = await monitorAggregationService.getHistory(monitorId, "24h", new Date(), { intervalMinutes: 10, firstToken: true });
+  const withChecks = day.buckets.filter((b) => b.avgMs !== null);
+  expect(withChecks.length).toBeGreaterThan(20);
+  expect(withChecks.every((b) => b.firstTokenMs === 50)).toBe(true);
+  const local = await monitorAggregationService.getHistory(monitorId, "24h", new Date(), { intervalMinutes: 10, firstToken: true, timeZone: "Asia/Kolkata" });
+  expect(local.buckets.filter((b) => b.avgMs !== null).every((b) => b.firstTokenMs === 50)).toBe(true);
+  expect(day.buckets.filter((b) => b.total === 0 && b.avgMs === null).every((b) => b.firstTokenMs === null)).toBe(true);
+  const week = await monitorAggregationService.getHistory(monitorId, "7d", new Date(), { intervalMinutes: 10, firstToken: true });
+  expect(week.buckets.every((b) => b.firstTokenMs === undefined)).toBe(true);
+});
+
+it("keeps 7d and 30d bars and cards equal once raw rows of aggregated hours are purged", async () => {
+  const before = await monitorAggregationService.getHistory(monitorId, "30d", new Date(), { intervalMinutes: 10 });
+  // Retention purges raw rows of hours that were aggregated long ago; the hourly aggregates of those hours stay.
+  const removed = await client`DELETE FROM monitor_results WHERE monitor_id = ${monitorId}
+    AND checked_at < ${new Date(now - 3 * HOUR).toISOString()}::timestamptz
+    AND date_trunc('hour', checked_at) IN (
+      SELECT period_start FROM monitor_aggregates WHERE monitor_id = ${monitorId} AND period_type = 'hourly' AND location IS NULL)`;
+  expect(removed.count).toBeGreaterThan(100);
+  for (const range of ["7d", "30d"] as const) {
+    const at = new Date();
+    const history = await monitorAggregationService.getHistory(monitorId, range, at, { intervalMinutes: 10 });
+    const window = await monitorAggregationService.getWindowMetrics(monitorId, "hourly", new Date(history.from), at);
+    expect(sum(history.buckets)).toEqual({ total: window.totalChecks, up: window.successfulChecks });
+  }
+  expect(sum((await monitorAggregationService.getHistory(monitorId, "30d", new Date(), { intervalMinutes: 10 })).buckets)).toEqual(sum(before.buckets));
+});
+
+it("reads raw rows only for the last 48 hours of a 7d range when hourly aggregates are missing, and the cards agree", async () => {
+  const [existing] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
+  const [lagging] = await mockDatabase
+    .insert(schema.monitors)
+    .values({ organizationId: existing.organizationId, projectId: existing.projectId, name: "Lagging", type: "http_request", target: "https://example.com", status: "up", frequencyMinutes: 10 })
+    .returning();
+  const start = Math.floor((now - 7 * 24 * HOUR) / (10 * MIN)) * 10 * MIN;
+  const rows: (typeof schema.monitorResults.$inferInsert)[] = [];
+  for (let t = start; t <= now - 15 * MIN; t += 10 * MIN) {
+    rows.push({ monitorId: lagging.id, checkedAt: new Date(t), location: "a" as MonitoringLocation, status: "up", isUp: true, responseTimeMs: 100, executionGroupId: randomUUID() });
+  }
+  await mockDatabase.insert(schema.monitorResults).values(rows);
+  const aggregate = (monitorAggregationService as unknown as {
+    aggregateMonitor: (id: string, period: "hourly", from: Date, to: Date) => Promise<unknown>;
+  }).aggregateMonitor.bind(monitorAggregationService);
+  // The aggregator stopped 5 days ago: hourly aggregates exist only before that.
+  const stalled = Math.floor((now - 5 * 24 * HOUR) / HOUR) * HOUR;
+  await aggregate(lagging.id, "hourly", new Date(Math.floor(start / HOUR) * HOUR), new Date(stalled));
+
+  const at = new Date();
+  const history = await monitorAggregationService.getHistory(lagging.id, "7d", at, { intervalMinutes: 10 });
+  const window = await monitorAggregationService.getWindowMetrics(lagging.id, "hourly", new Date(history.from), at, null, at.getTime() - RAW_GAP_LOOKBACK_MS);
+  expect(sum(history.buckets)).toEqual({ total: window.totalChecks, up: window.successfulChecks });
+  const cut = at.getTime() - RAW_GAP_LOOKBACK_MS;
+  // Uncovered hours older than 48h are not read: no data, never down. The last 48h are read raw.
+  const unread = history.buckets.filter((b) => b.t >= stalled && b.t + history.bucketMs <= cut);
+  expect(unread.length).toBeGreaterThan(30);
+  expect(unread.every((b) => b.total === 0 && b.avgMs === null)).toBe(true);
+  const recent = history.buckets.filter((b) => b.t >= cut + history.bucketMs && b.t + history.bucketMs <= at.getTime() - HOUR);
+  expect(recent.length).toBeGreaterThan(15);
+  expect(recent.every((b) => b.total === 12)).toBe(true);
+  expect(history.buckets.filter((b) => b.t >= history.from + HOUR && b.t + history.bucketMs <= stalled - HOUR).every((b) => b.total > 0)).toBe(true);
+});

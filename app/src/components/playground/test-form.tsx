@@ -23,6 +23,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { TESTS_QUERY_KEY, TEST_QUERY_KEY } from "@/hooks/use-tests";
 import { REQUIREMENTS_QUERY_KEY } from "@/hooks/use-requirements";
 import { DASHBOARD_QUERY_KEY } from "@/hooks/use-dashboard";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { useTags, useTestTags, useTagMutations, useSaveTestTags } from "@/hooks/use-tags";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { getRequirementDetailsPath } from "@/lib/requirements/url";
@@ -183,6 +184,7 @@ export function TestForm({
 }: TestFormProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const openedProjectId = useOpenedProjectId();
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [formChanged, setFormChanged] = useState(false);
@@ -594,7 +596,7 @@ export function TestForm({
             id: testId,
             ...updatedTestCase,
             // Note: requirementId is not passed for updates - the link is already established
-          });
+          }, openedProjectId);
 
           if (result.success) {
             // Save tags only when changed to avoid unnecessary API/DB work
@@ -628,7 +630,7 @@ export function TestForm({
           const result = await saveTest({
             ...updatedTestCase,
             requirementId: initialLinkedRequirement?.id,
-          });
+          }, openedProjectId);
 
           if (result.success && result.id) {
             // Save tags only when changed to avoid unnecessary API/DB work
