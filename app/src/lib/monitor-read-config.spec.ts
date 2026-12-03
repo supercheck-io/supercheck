@@ -70,6 +70,14 @@ describe('monitor target reads', () => {
     expect(monitorTargetForRead(null, false)).toBeNull();
     expect(monitorTargetForRead(undefined, false)).toBeUndefined();
   });
+  it('keeps measurement and limit parameters that merely mention a token', () => {
+    const target = 'https://example.com/stream?first_token_ms=800&max_tokens=64&access_token=xyz&token_max=s3cr3t&auth_sec=abc';
+    const masked = monitorTargetForRead(target, false);
+    expect(masked).toContain('first_token_ms=800');
+    expect(masked).toContain('max_tokens=64');
+    // A non-numeric value under such a name stays masked.
+    for (const secret of ['xyz', 's3cr3t', 'abc']) expect(masked).not.toContain(secret);
+  });
   it('marks masked userinfo so it is recognizable', () => {
     expect(monitorTargetForRead('https://user:pa55@example.com/', false)).toBe('https://REDACTED@example.com/');
   });
