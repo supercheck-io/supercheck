@@ -28,6 +28,8 @@ type MarkdownReportDialogProps = {
   description: string;
   downloadFilename: string;
   loadingMessage: string;
+  /** Why generation failed, from the stream's error event; replaces the empty-report text. */
+  error?: string;
 };
 
 /** A consistent, read-only Markdown report experience for AI-generated reports. */
@@ -40,6 +42,7 @@ export function MarkdownReportDialog({
   description,
   downloadFilename,
   loadingMessage,
+  error,
 }: MarkdownReportDialogProps) {
   const [view, setView] = useState<"report" | "source">("report");
   const [shown, setShown] = useState(content);
@@ -179,6 +182,12 @@ export function MarkdownReportDialog({
           </div>
         </DialogHeader>
 
+        {content && error ? (
+          <p role="alert" data-testid="report-error" className="mb-2 text-sm text-muted-foreground">
+            The analysis stopped early, so this report is incomplete: {error}
+          </p>
+        ) : null}
+
         <div className="min-h-0 flex-1 overflow-hidden rounded-md border">
           {content && view === "report" ? (
             <div
@@ -222,8 +231,10 @@ export function MarkdownReportDialog({
                   <Loader2 className="h-5 w-5 animate-spin" />
                   <span>{loadingMessage}</span>
                 </div>
+              ) : error ? (
+                <span data-testid="report-error">The analysis failed: {error}</span>
               ) : (
-                <span>No report available</span>
+                <span>The analysis returned no content. Try again.</span>
               )}
             </div>
           )}
