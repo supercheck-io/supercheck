@@ -1,15 +1,19 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+import { FEATURES } from "./test-fixtures";
 import { createWrapper } from "./test-wrapper";
 import { Welcome } from "./welcome";
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: jest.fn() }));
 const { toast } = jest.requireMock("sonner") as { toast: { error: jest.Mock } };
+const { useAppConfig } = jest.requireMock("@/hooks/use-app-config") as { useAppConfig: jest.Mock };
 
 const fetchMock = jest.fn();
 beforeEach(() => {
   fetchMock.mockReset();
   toast.error.mockReset();
+  useAppConfig.mockReturnValue({ setupFeatures: FEATURES });
   global.fetch = fetchMock as unknown as typeof fetch;
 });
 const respond = (body: unknown, status = 200) => fetchMock.mockResolvedValue({ ok: status < 400, status, json: async () => body });
@@ -102,6 +106,13 @@ describe("Welcome", () => {
     const sre = screen.getByRole("radio", { name: /SRE and platform/ }).closest("label")!;
     expect(sre).not.toHaveTextContent("Sidebar");
     expect(sre).toHaveTextContent("Setup starts with1Your app2Alerts3Monitors");
+  });
+
+  it("leaves a step whose feature is off out of the preview, like the wizard", () => {
+    useAppConfig.mockReturnValue({ setupFeatures: { ...FEATURES, aiTests: false } });
+    render(<Welcome mode="change" projectName="Web App" onDone={jest.fn()} />, { wrapper: createWrapper().Wrapper });
+    const qa = screen.getByRole("radio", { name: /QA engineers/ }).closest("label")!;
+    expect(qa).toHaveTextContent("Setup starts with1Your app2Alerts3Monitors");
   });
 
   it("does not touch the cached preferences until Save, and Cancel saves nothing", () => {

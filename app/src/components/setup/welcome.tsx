@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { IconChip, type IconTone } from "@/components/ui/icon-chip";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { useAppConfig } from "@/hooks/use-app-config";
 import { useSavePersona } from "@/hooks/use-project-setup";
 import { NAV } from "@/lib/nav-areas";
 import { PERSONA_OPTIONS, SETUP_STEP_SHORT_LABEL, isUserPersona, stepOrder, type UserPersona } from "@/lib/setup/persona";
@@ -34,7 +35,9 @@ const toPersona = (choice: Choice | null): UserPersona | null => (choice && choi
 
 /** What a choice changes: the first setup steps. */
 function ChoicePreview({ choice }: { choice: Choice }) {
-  const steps = stepOrder(toPersona(choice)).slice(0, 3);
+  // Same flag filter as the wizard, so the preview never names a step the wizard will not show.
+  const { setupFeatures } = useAppConfig();
+  const steps = stepOrder(toPersona(choice), (step) => (step === "tests" ? setupFeatures.aiTests : step === "aiSre" ? setupFeatures.aiSre : true)).slice(0, 3);
   return (
     <span className="mt-5 block border-t pt-4 text-xs">
       <span className="mb-2 block font-medium text-muted-foreground">Setup starts with</span>
