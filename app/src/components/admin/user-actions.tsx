@@ -112,7 +112,7 @@ export function UserActions({ user, onUserUpdate }: UserActionsProps) {
           )}
           <DropdownMenuItem
             onClick={() => setDeleteDialogOpen(true)}
-            className="text-destructive focus:text-destructive"
+            variant="destructive"
             disabled={isCurrentUser}
           >
             <Trash2 className="mr-2 h-4 w-4" />

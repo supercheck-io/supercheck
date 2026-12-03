@@ -93,7 +93,7 @@ function DescriptionWithPopover({
 }
 
 // Separate component for tags cell to fix React hooks issue
-const TagsCell = ({
+export const TagsCell = ({
   tags,
 }: {
   tags: Array<{ id: string; name: string; color: string | null }>;
@@ -132,8 +132,9 @@ const TagsCell = ({
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
-        <div
-          className="flex items-center gap-1 min-h-[24px] cursor-pointer"
+        <button
+          type="button"
+          className="flex items-center gap-1 min-h-[24px] cursor-pointer bg-transparent p-0"
           onMouseEnter={() => setIsOpen(true)}
           onMouseLeave={() => setIsOpen(false)}
         >
@@ -159,7 +160,7 @@ const TagsCell = ({
               +{remainingCount}
             </Badge>
           )}
-        </div>
+        </button>
       </PopoverTrigger>
 
       <PopoverContent className="flex justify-center items-center w-auto max-w-[500px]">

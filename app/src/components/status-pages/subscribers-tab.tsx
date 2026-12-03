@@ -75,6 +75,7 @@ import {
   resendWebhookVerification,
   rotateSubscriberWebhookSecret,
 } from "@/actions/get-status-page-subscribers";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 type Subscriber = {
   id: string;
@@ -321,7 +322,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
               />
             </div>
             <Button variant="outline" disabled size="sm">
-              <Download className="h-4 w-4 mr-2" />
+              <Download className={cn("h-4 w-4 mr-2", ACTION_ICON.download)} />
               Export CSV
             </Button>
           </div>
@@ -428,7 +429,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
             disabled={subscribers.length === 0}
             size="sm"
           >
-            <Download className="h-4 w-4 mr-2" />
+            <Download className={cn("h-4 w-4 mr-2", ACTION_ICON.download)} />
             Export CSV
           </Button>
         </div>
@@ -697,6 +698,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
                                 ? [{
                                     label: subscriber.mode === "webhook" ? "Resend challenge" : "Resend verification",
                                     icon: RefreshCw,
+                                    tone: "refresh" as const,
                                     onSelect: () =>
                                       subscriber.mode === "webhook"
                                         ? handleResendWebhookVerification(subscriber.id)
@@ -825,7 +827,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
               <Button variant="outline" onClick={async () => {
                 try { await navigator.clipboard.writeText(rotatedSecret!); toast.success("Secret copied"); }
                 catch { toast.error("Could not copy. Select and copy the secret manually."); }
-              }}><Copy className="mr-2 h-4 w-4" />Copy secret</Button>
+              }}><Copy className={cn("mr-2 h-4 w-4", ACTION_ICON.copy)} />Copy secret</Button>
               <AlertDialogAction onClick={() => setRotatedSecret(null)}>Done</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

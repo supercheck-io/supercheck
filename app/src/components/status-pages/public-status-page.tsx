@@ -62,13 +62,10 @@ type StatusPage = {
   allowRssFeed?: boolean | null;
   id: string;
   name: string;
-  subdomain: string;
-  status: string;
   pageDescription: string | null;
   headline: string | null;
   supportUrl: string | null;
   createdAt: Date | null;
-  updatedAt: Date | null;
   cssGreens: string | null;
   cssYellows: string | null;
   cssOranges: string | null;
@@ -110,13 +107,14 @@ type Incident = {
   resolvedAt: Date | null;
   scheduledFor?: Date | null;
   scheduledUntil?: Date | null;
+  /** Periods the incident was open, from its status history, used by the uptime bars. */
+  openIntervals?: Array<[string, string | null]>;
   latestUpdate: {
     body: string;
     createdAt: Date | null;
   } | null;
   affectedComponents?: Array<{
     id: string;
-    name: string;
     newStatus?: string | null;
   }>;
   updatedAt?: Date | null;
@@ -175,13 +173,18 @@ export function PublicStatusPage({
   });
 
   // force-dynamic page: the first render is when the data was read; kept so paging incidents does not move it.
-  // The zone name keeps the server's text honest after hydration.
   const [renderedAt] = useState(() => new Date());
   // The time the data was read: server render and hydration agree on it, so clock-dependent markup matches.
   const now = readAt ? new Date(readAt) : renderedAt;
+  // In the page's zone, like the incident times: the viewer's zone would make the server and client text differ.
   const updatedAtLabel = t.lastUpdated.replace(
     "{time}",
-    new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(renderedAt),
+    new Intl.DateTimeFormat(locale, {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: statusPageTimeZone(statusPage.timezone),
+      timeZoneName: "short",
+    }).format(now),
   );
 
   // A bar's date is its page-zone calendar day carried at UTC midnight, so it is formatted in UTC.

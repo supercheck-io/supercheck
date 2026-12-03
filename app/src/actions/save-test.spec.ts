@@ -52,6 +52,7 @@ jest.mock("@/utils/db", () => ({
   },
 }));
 jest.mock("@/lib/project-context", () => ({
+  PROJECT_MISMATCH_MESSAGE: "Project changed in another tab",
   requireProjectContext: async () => ({
     userId: "user",
     organizationId: "org",
@@ -310,5 +311,19 @@ describe("saveTest switching to agent", () => {
     const result = await saveTest({ id: "00000000-0000-4000-8000-000000000001", title: "T", type: "agent", script: "// agent" } as never);
     expect(result).toMatchObject({ success: false, error: "Execution queue temporarily unavailable" });
     expect(mockSet).not.toHaveBeenCalled();
+  });
+});
+
+describe("saveTest expected project", () => {
+  const input = { id: "00000000-0000-4000-8000-000000000001", title: "Renamed" };
+
+  it("refuses the save and writes nothing when another tab switched the project", async () => {
+    expect(await saveTest(input, "other-project")).toEqual({ id: "", success: false, error: "Project changed in another tab" });
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it("saves when the expected project is the active one", async () => {
+    expect((await saveTest(input, "project")).success).toBe(true);
+    expect(mockSet).toHaveBeenCalled();
   });
 });

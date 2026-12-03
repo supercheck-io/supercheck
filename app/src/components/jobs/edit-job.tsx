@@ -48,12 +48,13 @@ import { AlertSettings } from "@/components/alerts/alert-settings";
 import { CicdSettings } from "./cicd-settings";
 import { EditJobSkeleton } from "./edit-job-skeleton";
 import { UrlTriggerTooltip } from "./url-trigger-tooltip";
-import { useProjectContext } from "@/hooks/use-project-context";
+import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import { canDeleteJobs, canEditJobs } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateJobCaches, type Job, type JobTest } from "@/hooks/use-jobs";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 
 interface AlertConfiguration {
@@ -102,6 +103,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
 
   // Check permissions for job deletion
   const { currentProject } = useProjectContext();
+  const openedProjectId = useOpenedProjectId();
   const userRole = currentProject?.userRole ? normalizeRole(currentProject.userRole) : null;
   const canDeleteJob = userRole ? canDeleteJobs(userRole) : false;
   const canEditJob = userRole ? canEditJobs(userRole) : false;
@@ -336,7 +338,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
       };
 
       // Submit the job data
-      const response = await updateJob(finalJobData);
+      const response = await updateJob(finalJobData, openedProjectId);
 
       if (!response.success) {
         throw new Error(typeof response.error === 'string' ? response.error : response.message || "Failed to update job");
@@ -558,10 +560,10 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
               onClick={() => setShowDeleteDialog(true)}
               disabled={!canDeleteJob || isSubmitting || isDeleting}
               size="sm"
-              className={`flex items-center ${!canDeleteJob ? 'opacity-50 cursor-not-allowed text-muted-foreground' : 'text-failure hover:text-failure hover:bg-failure/10'}`}
+              className={`flex items-center ${!canDeleteJob ? 'opacity-50 cursor-not-allowed' : ''}`}
               title={canDeleteJob ? "Delete job" : "Insufficient permissions to delete jobs"}
             >
-              <Trash2 className="h-4 w-4 mr-2" />
+              <Trash2 className={`h-4 w-4 mr-2 ${ACTION_ICON.delete}`} />
               Delete
             </Button>
           </div>

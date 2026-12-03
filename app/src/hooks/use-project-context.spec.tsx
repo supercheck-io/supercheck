@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
-import { useProjectContextState, clearProjectsCache } from "./use-project-context";
+import React from "react";
+import { useProjectContextState, clearProjectsCache, ProjectContextProvider, useOpenedProjectId, useProjectContext } from "./use-project-context";
 import { announceProjectChange, reloadProjectContext } from "@/lib/project-navigation";
 
 jest.mock("@/lib/project-navigation", () => ({
@@ -43,5 +44,25 @@ describe("project switching", () => {
     expect(result.current.currentProject).toEqual(project);
     expect(reloadProjectContext).not.toHaveBeenCalled();
     expect(announceProjectChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("useOpenedProjectId", () => {
+  const originalFetch = global.fetch;
+  afterEach(() => { global.fetch = originalFetch; clearProjectsCache(); });
+
+  it("keeps the project the view opened in after the current project changes", async () => {
+    const invited = { ...project, id: "invited", organizationId: "team" };
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, project: invited }) });
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      <ProjectContextProvider initialProjects={[project, invited]} initialCurrentProject={project}>{children}</ProjectContextProvider>;
+    const { result } = renderHook(() => ({ opened: useOpenedProjectId(), context: useProjectContext() }), { wrapper });
+    await act(async () => { await result.current.context.switchProject("invited"); });
+    expect(result.current.context.currentProject?.id).toBe("invited");
+    expect(result.current.opened).toBe("project-1");
+  });
+
+  it("is undefined outside a project context, so no expected project is sent", () => {
+    expect(renderHook(() => useOpenedProjectId()).result.current).toBeUndefined();
   });
 });

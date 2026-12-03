@@ -73,6 +73,7 @@ import { createRequirementTestColumns } from "./requirement-test-columns";
 import { DocumentsList } from "./documents-list";
 import { NAV } from "@/lib/nav-areas";
 import { TYPE_CHIP, TYPE_HOVER_BORDER, typeTone } from "@/lib/type-tones";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 // GET /api/requirements caps pageSize at this value and the list sends none.
 const REQUIREMENTS_LIST_CAP = 500;
@@ -324,7 +325,7 @@ export default function RequirementsPage() {
                                                     variant="outline"
                                                     className="flex items-center gap-1.5 hover:bg-muted cursor-pointer font-normal text-xs py-0.5 h-8 px-3"
                                                 >
-                                                    <ExternalLink className="h-3 w-3" />
+                                                    <ExternalLink className={`h-3 w-3 ${ACTION_ICON.open}`} />
                                                     <span>{selectedRequirement.externalProvider || "External Link"}</span>
                                                 </Badge>
                                             </a>
@@ -336,7 +337,7 @@ export default function RequirementsPage() {
                                                 size="sm"
                                                 onClick={() => router.push(`/requirements/edit/${selectedRequirement.id}`)}
                                             >
-                                                <Pencil className="h-4 w-4 mr-2" />
+                                                <Pencil className={`h-4 w-4 mr-2 ${ACTION_ICON.edit}`} />
                                                 Edit
                                             </Button>
                                         )}

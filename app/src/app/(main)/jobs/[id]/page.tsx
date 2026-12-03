@@ -36,6 +36,7 @@ const getJobDetail = cache(async (id: string): Promise<{ job: ApiJob; summary: J
       updatedAt: jobs.updatedAt,
       projectId: jobs.projectId,
       organizationId: jobs.organizationId,
+      alertConfig: jobs.alertConfig,
     })
     .from(jobs)
     .where(and(eq(jobs.id, id), liveJob()))
@@ -71,6 +72,7 @@ const getJobDetail = cache(async (id: string): Promise<{ job: ApiJob; summary: J
       nextRunAt: iso(job.nextRunAt),
       createdAt: iso(job.createdAt),
       updatedAt: iso(job.updatedAt),
+      alertConfig: job.alertConfig,
       tests: testRows.map((test) => ({ id: test.id, title: test.title, name: test.title, type: test.type })),
     },
     summary,
@@ -96,10 +98,11 @@ export default async function JobDetailPage({ params }: JobPageProps) {
   ];
 
   return (
-    <div className="flex flex-1 flex-col">
+    // Desktop fits the window (no page scrollbar); data-fit-fill tells the run table's fit what is stretched space.
+    <div data-fit-viewport data-fit-fill className="flex min-h-0 flex-1 flex-col lg:min-h-[560px]">
       <PageBreadcrumbs items={breadcrumbs} />
-      <Card className="m-4 shadow-sm">
-        <CardContent className="p-4 sm:p-6">
+      <Card data-fit-fill className="m-4 flex min-h-0 flex-1 flex-col shadow-sm">
+        <CardContent data-fit-fill className="flex min-h-0 flex-1 flex-col p-4 sm:p-6 lg:p-4">
           <JobDetail initialJob={detail.job} summary={detail.summary} />
         </CardContent>
       </Card>

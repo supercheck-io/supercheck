@@ -12,6 +12,7 @@ import { DataTableTagFilter } from "@/components/tests/data-table-tag-filter";
 import { DataTableViewOptions } from "@/components/tests/data-table-view-options";
 import { UploadDocumentDialog } from "./upload-document-dialog";
 import { exportRequirementsCsv } from "@/actions/requirements";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface DataTableToolbarProps<TData> {
     table: Table<TData>;
@@ -111,7 +112,7 @@ export function DataTableToolbar<TData>({
                         {isExporting ? (
                             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                         ) : (
-                            <Download className="mr-2 h-4 w-4" />
+                            <Download className={`mr-2 h-4 w-4 ${ACTION_ICON.download}`} />
                         )}
                         Export
                     </Button>
@@ -122,7 +123,7 @@ export function DataTableToolbar<TData>({
                         disabled={!canCreateRequirement}
                         data-testid="upload-document-button"
                     >
-                        <Upload className="mr-2 h-4 w-4" />
+                        <Upload className={`mr-2 h-4 w-4 ${ACTION_ICON.upload}`} />
                         Upload
                     </Button>
                 </div>

@@ -3,6 +3,7 @@ import { decodeHostnameParam, requestHostname } from "@/lib/status-page-domain";
 import { getPublicStatusPageByCustomDomain } from "@/actions/get-public-status-page-by-custom-domain";
 import { getPublicComponents } from "@/actions/get-public-components";
 import { getPublicIncidents } from "@/actions/get-public-incidents";
+import { toPublicStatusPageProps } from "@/lib/status-pages/public-status-page-props";
 import { isStatusPageBrandingHidden } from "@/lib/feature-flags";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
@@ -116,11 +117,18 @@ export default async function CustomDomainStatusPage({
     throw new Error("Status page data is temporarily unavailable");
   }
 
+  // Only the fields the client renders go to the browser; the rest of the row stays on the server.
+  const publicProps = toPublicStatusPageProps({
+    statusPage,
+    components: componentsResult.components,
+    incidents: incidentsResult.incidents,
+  });
+
   return (
     <PublicStatusPage
-      statusPage={statusPage}
-      components={componentsResult.components}
-      incidents={incidentsResult.incidents}
+      statusPage={publicProps.statusPage}
+      components={publicProps.components}
+      incidents={publicProps.incidents}
       readAt={new Date().toISOString()}
         idOrSubdomain={hostname}
       hideBranding={isStatusPageBrandingHidden()}

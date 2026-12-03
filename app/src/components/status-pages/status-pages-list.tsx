@@ -67,6 +67,7 @@ import {
 } from "@/hooks/use-status-pages";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
 import { NAV } from "@/lib/nav-areas";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 // GET /api/status-pages returns at most this many rows and the list has no pagination.
 const STATUS_PAGES_LIST_CAP = 100;
@@ -504,7 +505,7 @@ export default function StatusPagesList() {
                                 href={`/status-pages/${page.id}`}
                                 className="cursor-pointer"
                               >
-                                <Settings className="h-4 w-4 mr-2" />
+                                <Settings className={`h-4 w-4 mr-2 ${ACTION_ICON.settings}`} />
                                 Manage
                               </Link>
                             </DropdownMenuItem>
@@ -515,7 +516,7 @@ export default function StatusPagesList() {
                                 rel="noopener noreferrer"
                                 className="cursor-pointer"
                               >
-                                <ExternalLink className="h-4 w-4 mr-2" />
+                                <ExternalLink className={`h-4 w-4 mr-2 ${ACTION_ICON.open}`} />
                                 View Page
                               </a>
                             </DropdownMenuItem>
@@ -523,14 +524,15 @@ export default function StatusPagesList() {
                               onClick={() => handleCopyUrl(page)}
                               className="cursor-pointer"
                             >
-                              <Copy className="h-4 w-4 mr-2" />
+                              <Copy className={`h-4 w-4 mr-2 ${ACTION_ICON.copy}`} />
                               Copy URL
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
                               onClick={() => handleDeleteClick(page)}
                               disabled={!canDelete}
-                              className="text-failure focus:text-failure cursor-pointer"
+                              variant="destructive"
+                              className="cursor-pointer"
                             >
                               <Trash2 className="h-4 w-4 mr-2" />
                               Delete
@@ -553,7 +555,7 @@ export default function StatusPagesList() {
                         onClick={() => handleCopyUrl(page)}
                         title="Copy URL"
                       >
-                        <Copy className="h-3 w-3" />
+                        <Copy className={`h-3 w-3 ${ACTION_ICON.copy}`} />
                       </Button>
                     </div>
 
@@ -566,7 +568,7 @@ export default function StatusPagesList() {
                         className="flex-1 h-9"
                       >
                         <Link href={`/status-pages/${page.id}`}>
-                          <Settings className="h-4 w-4 mr-1.5" />
+                          <Settings className={`h-4 w-4 mr-1.5 ${ACTION_ICON.settings}`} />
                           Manage
                         </Link>
                       </Button>
@@ -581,7 +583,7 @@ export default function StatusPagesList() {
                           target="_blank"
                           rel="noopener noreferrer"
                         >
-                          <ExternalLink className="h-4 w-4 mr-1.5" />
+                          <ExternalLink className={`h-4 w-4 mr-1.5 ${ACTION_ICON.open}`} />
                           View
                         </a>
                       </Button>

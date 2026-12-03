@@ -29,6 +29,7 @@ import { MemberSeats, type TeamMemberSeats } from "@/components/billing/member-s
 import { HardStopAlert } from "@/components/billing/hard-stop-alert";
 import { PlaywrightLogo } from "@/components/logo/playwright-logo";
 import { K6Logo } from "@/components/logo/k6-logo";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 interface SubscriptionData {
   organizationId?: string;
@@ -409,7 +410,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
               >
                 <CreditCard className="h-4 w-4 mr-2" />
                 {openingPortal ? "Opening..." : "Manage Subscription"}
-                <ExternalLink className="h-3.5 w-3.5 ml-2" />
+                <ExternalLink className={`h-3.5 w-3.5 ml-2 ${ACTION_ICON.open}`} />
               </Button>
             )}
           </div>
@@ -489,7 +490,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
                 percentage={data.usage.k6VuMinutes.percentage}
               />
               <UsageProgressBar
-                icon={<Sparkles className="h-5 w-5 text-amber-500" />}
+                icon={<Sparkles className="h-5 w-5 text-ai" />}
                 label="AI Credits"
                 used={data.usage.aiCredits.used}
                 included={data.usage.aiCredits.included}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ExternalLink, Eye, Tally4, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 type StatusPagePreviewProps = {
   statusPageId: string;
@@ -27,7 +28,7 @@ export function StatusPagePreview({ statusPageId, statusPageName }: StatusPagePr
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
       <DialogPrimitive.Trigger asChild>
         <Button variant="outline" className="border-2 hover:bg-muted">
-          <Eye className="mr-2 h-4 w-4" />
+          <Eye className={`mr-2 h-4 w-4 ${ACTION_ICON.open}`} />
           Preview
         </Button>
       </DialogPrimitive.Trigger>
@@ -46,7 +47,7 @@ export function StatusPagePreview({ statusPageId, statusPageName }: StatusPagePr
             <div className="flex shrink-0 items-center gap-2">
               <Button asChild variant="outline" size="sm">
                 <a href={previewUrl} target="_blank" rel="noopener noreferrer" aria-label="Open in new tab">
-                  <ExternalLink className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
+                  <ExternalLink className={`h-4 w-4 sm:mr-1.5 ${ACTION_ICON.open}`} aria-hidden="true" />
                   <span className="hidden sm:inline">Open in new tab</span>
                 </a>
               </Button>

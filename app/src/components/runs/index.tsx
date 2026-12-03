@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useCallback, useSyncExternalStore } from "react";
+import React, { useMemo, useCallback, useState, useSyncExternalStore } from "react";
 import { createColumns } from "./columns";
 import { DataTable } from "./data-table";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
@@ -51,8 +51,21 @@ function formatDuration(
   return typeof rawDuration === "string" ? rawDuration : null;
 }
 
-// The job page shows one job, so Job and Type repeat the header.
-const JOB_PAGE_HIDDEN_COLUMNS = { jobName: false, jobType: false };
+// The job page shows one job, so Job and Type repeat the header. Triggered by starts hidden (View shows it) so the
+// table fits beside the summary rail; Trigger still says how each run started.
+const JOB_PAGE_HIDDEN_COLUMNS = { jobName: false, jobType: false, triggeredBy: false };
+// Beside the summary rail the job page's table drops columns by its own width, not the window's (the sidebar and rail
+// take a varying share), so Run ID, Status and Started always fit without sideways scrolling. View turns them back on.
+const JOB_PAGE_HIDE_TRIGGER_BELOW = 640;
+const JOB_PAGE_HIDE_DURATION_BELOW = 520;
+const JOB_PAGE_COMPACT_BELOW = 480;
+export function jobPageHiddenColumns(width: number) {
+  return {
+    ...JOB_PAGE_HIDDEN_COLUMNS,
+    ...(width > 0 && width < JOB_PAGE_HIDE_TRIGGER_BELOW ? { trigger: false } : {}),
+    ...(width > 0 && width < JOB_PAGE_HIDE_DURATION_BELOW ? { duration: false } : {}),
+  };
+}
 // On a phone the job page shows Run ID, Status and Started, with the duration under Started, so nothing scrolls sideways.
 const JOB_PAGE_PHONE_HIDDEN_COLUMNS = { ...JOB_PAGE_HIDDEN_COLUMNS, trigger: false, triggeredBy: false, duration: false, actions: false };
 
@@ -86,6 +99,13 @@ export function Runs({ jobId, pageSize, emptyState }: RunsProps = {}) {
   // No pageSize specified = API returns all runs for client-side filtering
   const { runs: rawRuns, isLoading, isPending, isRestoring, error, invalidate } = useRuns(jobId ? { jobId } : {});
   const isMobile = useIsMobile();
+  const [tableWidth, setTableWidth] = useState(0);
+  const measureRef = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) => setTableWidth(Math.round(entry.contentRect.width)));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   // Transform runs data with memoization
   const runs = useMemo<TestRun[]>(() => {
@@ -116,7 +136,8 @@ export function Runs({ jobId, pageSize, emptyState }: RunsProps = {}) {
   }, [invalidate]);
 
   // Create columns with the refresh handler and permissions
-  const compact = Boolean(jobId) && isMobile;
+  // A phone, or a job page table squeezed beside the rail, gets the phone columns (duration under Started).
+  const compact = Boolean(jobId) && (isMobile || (tableWidth > 0 && tableWidth < JOB_PAGE_COMPACT_BELOW));
   const columns = createColumns(handleRunsChanged, canDelete, canCancel, compact);
 
   // Don't render until mounted and cache is restored
@@ -138,16 +159,18 @@ export function Runs({ jobId, pageSize, emptyState }: RunsProps = {}) {
   }
 
   return (
-    <div className="flex h-full flex-col space-y-4 w-full max-w-full overflow-x-hidden">
+    <div ref={jobId ? measureRef : undefined} className="flex h-full flex-col space-y-4 w-full max-w-full overflow-x-hidden">
       <ListCapNote count={runs.length} cap={RUNS_LIST_CAP} />
       <DataTable
         columns={columns}
         data={runs}
         onRowClick={handleRowClick}
         isLoading={isLoading}
-        initialColumnVisibility={jobId ? (compact ? JOB_PAGE_PHONE_HIDDEN_COLUMNS : JOB_PAGE_HIDDEN_COLUMNS) : {}}
-        minWidthClassName={compact ? "min-w-0" : undefined}
+        initialColumnVisibility={jobId ? (compact ? JOB_PAGE_PHONE_HIDDEN_COLUMNS : jobPageHiddenColumns(tableWidth)) : {}}
+        minWidthClassName={jobId ? "min-w-0" : undefined}
         fixedPageSize={pageSize}
+        // The job page shares the window with its header and rail, so it may show as few as 3 rows.
+        minFitRows={jobId ? 3 : undefined}
       />
     </div>
   );

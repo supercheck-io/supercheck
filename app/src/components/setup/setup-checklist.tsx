@@ -7,6 +7,7 @@ import { TableBadge } from "@/components/ui/table-badge";
 import { NAV } from "@/lib/nav-areas";
 import { ADMIN_TYPES, MONITOR_ICON, TYPE_TONE } from "@/lib/type-tones";
 import { CHECKLIST_GROUP_TITLES, type Checklist, type ChecklistGroup } from "@/lib/setup/checklist";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 const GROUPS: ChecklistGroup[] = ["watch", "prove", "fix", "team"];
 
@@ -72,7 +73,7 @@ export function SetupChecklist({ checklist }: { checklist: Checklist }) {
                   <span className="min-w-0 flex-1 text-sm">{step.title}</span>
                   <Button asChild variant="ghost" size="sm">
                     <Link href={step.href} {...(external ? { target: "_blank", rel: "noreferrer" } : {})}>
-                      Open {external ? <ExternalLink aria-hidden="true" /> : null}
+                      Open {external ? <ExternalLink aria-hidden="true" className={ACTION_ICON.open} /> : null}
                     </Link>
                   </Button>
                 </li>

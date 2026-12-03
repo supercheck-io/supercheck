@@ -40,7 +40,8 @@ import {
   type AlertConfig,
   type MonitorType,
 } from "@/db/schema";
-import { useProjectContext } from "@/hooks/use-project-context";
+import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
+import { PROJECT_HEADER } from "@/lib/project-header";
 import { canCreateNotifications } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { useAppConfig } from "@/hooks/use-app-config";
@@ -123,6 +124,7 @@ export function AlertSettings({
 
   // Get user permissions
   const { currentProject } = useProjectContext();
+  const openedProjectId = useOpenedProjectId();
   const normalizedRole = normalizeRole(currentProject?.userRole);
   const canCreate = canCreateNotifications(normalizedRole);
 
@@ -566,6 +568,7 @@ export function AlertSettings({
                               method: "POST",
                               headers: {
                                 "Content-Type": "application/json",
+                                ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}),
                               },
                               body: JSON.stringify({
                                 type: newProvider.type,

@@ -11,7 +11,7 @@ it("runs the chosen action and separates the destructive one", async () => {
     <RowActionsMenu
       label="Actions for API"
       actions={[
-        { label: "Edit", icon: Pencil, onSelect: onEdit },
+        { label: "Edit", icon: Pencil, tone: "edit", onSelect: onEdit },
         { label: "Delete", icon: Trash2, destructive: true, onSelect: onDelete },
       ]}
     />,
@@ -19,7 +19,8 @@ it("runs the chosen action and separates the destructive one", async () => {
   open();
   const del = await screen.findByRole("menuitem", { name: "Delete" });
   expect(screen.getByRole("separator")).toBeInTheDocument();
-  expect(del).toHaveClass("text-failure");
+  expect(del).toHaveAttribute("data-variant", "destructive");
+  expect(screen.getByRole("menuitem", { name: "Edit" }).querySelector("svg")).toHaveClass("text-action-edit");
   fireEvent.click(del);
   expect(onDelete).toHaveBeenCalledTimes(1);
   expect(onEdit).not.toHaveBeenCalled();

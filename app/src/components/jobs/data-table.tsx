@@ -26,7 +26,8 @@ export function DataTable<TData, TValue>(props: DataTableProps<TData, TValue>) {
     <GenericDataTable
       {...props}
       entityLabel="jobs"
-      initialColumnVisibility={{ id: false, createdAt: false, updatedAt: false, createdBy: false }}
+      // Description starts hidden (View shows it) so the row actions fit at 1440px with the sidebar open.
+      initialColumnVisibility={{ id: false, description: false, createdAt: false, updatedAt: false, createdBy: false }}
       skeletonColumns={6}
       meta={{
         globalFilterColumns: ["id", "name", "description", "status", "createdBy"],

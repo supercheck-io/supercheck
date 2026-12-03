@@ -5,6 +5,7 @@ import { getComponents } from "@/actions/get-components";
 import { getIncidents } from "@/actions/get-incidents";
 import { isStatusPageBrandingHidden } from "@/lib/feature-flags";
 import { withDailyMetrics } from "@/lib/status-page-daily-metrics";
+import { toPublicStatusPageProps } from "@/lib/status-pages/public-status-page-props";
 
 type PublicStatusPagePageProps = {
   params: Promise<{
@@ -51,11 +52,18 @@ export default async function PublicStatusPagePage({
     },
   );
 
+  // The preview renders the same client component: keep internal columns out of its payload too.
+  const publicProps = toPublicStatusPageProps({
+    statusPage: result.statusPage,
+    components,
+    incidents: incidentsResult.incidents,
+  });
+
   return (
     <PublicStatusPage
-      statusPage={result.statusPage}
-      components={components}
-      incidents={incidentsResult.incidents}
+      statusPage={publicProps.statusPage}
+      components={publicProps.components}
+      incidents={publicProps.incidents}
       readAt={new Date().toISOString()}
       idOrSubdomain={resolvedParams.id}
       hideBranding={isStatusPageBrandingHidden()}

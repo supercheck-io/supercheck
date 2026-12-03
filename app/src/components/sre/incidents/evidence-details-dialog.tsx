@@ -9,6 +9,7 @@ import { FormSheet, FormSheetBody, FormSheetContent, FormSheetDescription, FormS
 import { IconChip } from "@/components/ui/icon-chip";
 import { isSafeEvidenceSourceUri } from "@/lib/sre/evidence-source-uri";
 import { cn } from "@/lib/utils";
+import { ACTION_ICON } from "@/lib/action-icons";
 
 /** `children` replaces the default "View" button as the sheet trigger (for example a citation chip). */
 /** Saved incident evidence, or the evidence a Copilot reply cited. */
@@ -75,7 +76,7 @@ export function EvidenceDetailsDialog({ item, children }: { item: EvidenceDetail
             <Button asChild variant="outline" size="sm" className="shrink-0">
               <a href={item.sourceUri} target={external ? "_blank" : undefined} rel={external ? "noopener noreferrer" : undefined}>
                 Open original source
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                <ExternalLink className={`h-3.5 w-3.5 ${ACTION_ICON.open}`} aria-hidden="true" />
               </a>
             </Button>
           </FormSheetFooter>

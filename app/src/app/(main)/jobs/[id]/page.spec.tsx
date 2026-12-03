@@ -46,6 +46,7 @@ const jobRow = (projectId: string) => ({
   updatedAt: null,
   projectId,
   organizationId: "o1",
+  alertConfig: { enabled: true },
 });
 
 beforeEach(() => {
@@ -123,10 +124,12 @@ describe("a job in the active project", () => {
     // <div> -> [breadcrumbs, <Card>] -> <CardContent> -> <JobDetail>
     const card = (page.props.children as El[])[1];
     const detail = ((card.props.children as El).props.children as El).props as unknown as {
-      initialJob: { tests: Array<{ id: string }> };
+      initialJob: { tests: Array<{ id: string }>; alertConfig: unknown };
       summary: Record<string, unknown>;
     };
     expect(detail.initialJob.tests.map((t) => t.id)).toEqual(["t1"]);
+    // The header's alerts on/off reads the job's alert settings.
+    expect(detail.initialJob.alertConfig).toEqual({ enabled: true });
     expect(detail.summary).toMatchObject({
       runs30d: 5,
       finished30d: 4,

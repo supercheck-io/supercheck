@@ -7,7 +7,7 @@ import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import { loadConfig } from '../config/loader.js'
 import { discoverFiles } from '../utils/discovery.js'
 import { logger } from '../utils/logger.js'
-import { canRevealSecrets } from '../utils/redact.js'
+import { canRevealSecrets, redactText } from '../utils/redact.js'
 import { getOutputFormat, output, outputDetail, outputMutation, outputPagination } from '../output/formatter.js'
 import { requirePriority } from '../utils/priority.js'
 import { CLIError, ExitCode } from '../utils/errors.js'
@@ -236,13 +236,20 @@ testCommand
       'Fetching test details',
       () => client.get<Record<string, unknown>>(`/api/tests/${encodeURIComponent(id)}`, params),
     )
-    outputDetail(data)
     if (options.includeScript && getOutputFormat() === 'table' && typeof data.script === 'string') {
+      // The table row would tell the reader to pass --include-script again, and its length is the stored
+      // encoding: print the decoded source below and leave the row out.
       // Redaction can alter a script that is redirected to a file, so the exact source needs the same opt-in as other secrets.
+      const script = decodeStoredTestScript(data.script) ?? ''
       const exact = canRevealSecrets()
-      if (!exact) logger.warn('Script output is redacted. Use --show-secrets to print the exact script.')
-      logger.output(decodeStoredTestScript(data.script) ?? '', { redact: !exact })
+      const summary = { ...data }
+      delete summary.script
+      outputDetail(summary)
+      if (!exact && redactText(script) !== script) logger.warn('Script output is redacted. Use --show-secrets to print the exact script.')
+      logger.output(script, { redact: !exact })
+      return
     }
+    outputDetail(data)
   })
 
 testCommand
@@ -301,13 +308,14 @@ testCommand
     const created = (data as { test?: Record<string, unknown> }).test ?? data
     const createdId = (created as { id?: string }).id
     logger.success(`Test "${options.title}" created${createdId ? ` (${createdId})` : ''}`)
+    // The summary reports the script's real length, not the stored base64 encoding's.
+    if (typeof created.script === 'string') {
+      created.script = decodeStoredTestScript(created.script) ?? created.script
+    }
     // Machine output prints the test itself, the same shape as monitor/job create, so `.test.id` is not needed.
     if (getOutputFormat() !== 'json') {
       outputDetail(data)
       return
-    }
-    if (typeof created.script === 'string') {
-      created.script = decodeStoredTestScript(created.script) ?? created.script
     }
     outputDetail(created)
   })
@@ -393,8 +401,8 @@ testCommand
       () => client.patch<Record<string, unknown>>(`/api/tests/${encodeURIComponent(id)}`, body),
     )
     logger.success(`Test ${id} updated`)
-    // Same as create: machine output carries the script as plain text.
-    if (getOutputFormat() === 'json' && typeof data.script === 'string') {
+    // The summary reports the script's real length, not the stored base64 encoding's.
+    if (typeof data.script === 'string') {
       data.script = decodeStoredTestScript(data.script) ?? data.script
     }
     outputDetail(data)

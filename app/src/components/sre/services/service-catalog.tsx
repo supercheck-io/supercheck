@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Row } from "@tanstack/react-table";
 import { Boxes, List, Loader2, Network, Plus, Waypoints } from "lucide-react";
@@ -109,6 +109,29 @@ export function ServiceCatalog({
   const [editingService, setEditingService] =
     useState<SreServiceListItem | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
+
+  // Quick Create opens the form with ?create=true, like status pages and variables.
+  // The param is dropped when the form closes so the same link opens it again.
+  const hasProcessedCreateParam = useRef(false);
+  const handleFormOpenChange = (open: boolean) => {
+    setIsFormOpen(open);
+    if (open) return;
+    hasProcessedCreateParam.current = false;
+    if (searchParams.get("create") !== "true") return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("create");
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
+  useEffect(() => {
+    if (searchParams.get("create") === "true" && permissions.canCreate && !hasProcessedCreateParam.current) {
+      hasProcessedCreateParam.current = true;
+      queueMicrotask(() => {
+        setEditingService(null);
+        setIsFormOpen(true);
+      });
+    }
+  }, [searchParams, permissions.canCreate]);
   const [archivingService, setArchivingService] =
     useState<SreServiceListItem | null>(null);
   const [isArchiving, startArchiveTransition] = useTransition();
@@ -275,7 +298,7 @@ export function ServiceCatalog({
       {isFormOpen && (
         <ServiceFormDialog
           open={isFormOpen}
-          onOpenChange={setIsFormOpen}
+          onOpenChange={handleFormOpenChange}
           service={editingService}
           onSaved={handleSaved}
         />
