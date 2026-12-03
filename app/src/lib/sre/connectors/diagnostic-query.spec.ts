@@ -1,5 +1,5 @@
 import vm from "node:vm";
-import { boundedRegexTest, diagnosticQueryPatternDeadline, isOverBroadPattern, PatternBudgetError, renderDiagnosticQueryTemplate, validateDiagnosticQueryParameterSchema, validateTemplateFreeTextPositions, validateTemplatePlaceholderCoverage } from "./diagnostic-query";
+import { boundedRegexTest, createRunPatternBudget, diagnosticQueryPatternDeadline, isOverBroadPattern, PatternBudgetError, renderDiagnosticQueryTemplate, validateDiagnosticQueryParameterSchema, validateTemplateFreeTextPositions, validateTemplatePlaceholderCoverage } from "./diagnostic-query";
 
 const definition = {
   id: "018f0000-0000-7000-8000-000000000001",
@@ -466,6 +466,32 @@ describe("diagnostic query pattern time budget", () => {
       expect(() => boundedRegexTest("^[a-z]+$", "checkout", 50, performance.now() + 5)).toThrow(PatternBudgetError);
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it("shares one run budget across renders, counting failed renders too", () => {
+    const clock = steppingClock(100);
+    try {
+      const budget = createRunPatternBudget(450);
+      const render = () => budget.run((deadline) => renderDiagnosticQueryTemplate({ ...definition, parameterSchema: patterned, allowlist: {} }, { service: "checkout" }, deadline));
+      // Each render reads the clock a few times, so the run budget, not the 500 ms per-render cap, runs out.
+      expect(render().query).toContain("checkout");
+      expect(budget.exhausted).toBe(false);
+      expect(render).toThrow(BUDGET_ERROR);
+      expect(budget.exhausted).toBe(true);
+      expect(render).toThrow(BUDGET_ERROR);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("caps one render at the per-render budget even when the run has more left", () => {
+    const clock = jest.spyOn(performance, "now").mockReturnValue(1_000);
+    try {
+      expect(createRunPatternBudget(60_000).run((deadline) => deadline)).toBe(1_500);
+      expect(createRunPatternBudget(200).run((deadline) => deadline)).toBe(1_200);
+    } finally {
+      clock.mockRestore();
     }
   });
 

@@ -266,6 +266,29 @@ const regexContext = vm.createContext(Object.create(null));
 /** Deadline for one save or render; pass the same value to every check it runs. */
 export const diagnosticQueryPatternDeadline = () => performance.now() + PATTERN_BUDGET_MS;
 
+// One investigation run (up to 8 tool calls) or chat request shares this much pattern-check time across all its renders.
+const RUN_PATTERN_BUDGET_MS = 1_000;
+
+/** Pattern-check time for one run: each render gets at most PATTERN_BUDGET_MS of what the run has left. */
+export function createRunPatternBudget(totalMs = RUN_PATTERN_BUDGET_MS) {
+  let remaining = totalMs;
+  return {
+    get exhausted() {
+      return remaining <= 0;
+    },
+    run<T>(check: (deadline: number) => T): T {
+      const startedAt = performance.now();
+      try {
+        return check(Math.min(diagnosticQueryPatternDeadline(), startedAt + remaining));
+      } finally {
+        remaining -= performance.now() - startedAt;
+      }
+    },
+  };
+}
+
+export type RunPatternBudget = ReturnType<typeof createRunPatternBudget>;
+
 /**
  * Throws RegexTimeoutError when the pattern takes longer than timeoutMs on this input, and
  * PatternBudgetError when the shared deadline runs out first.
@@ -596,7 +619,8 @@ export function renderDiagnosticQueryTemplate(
 
   for (const name of Object.keys(parameters)) {
     if (!checked.has(name)) {
-      throw new Error(`Unexpected diagnostic query parameter "${name}"`);
+      // The name comes from the caller and can hold anything, so it stays out of the message and the audit row.
+      throw new Error("Unexpected diagnostic query parameter");
     }
   }
 
