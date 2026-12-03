@@ -64,6 +64,14 @@ describe("splunk provider", () => {
     expect(result.truncated).toBe(true);
   });
 
+  it("over-fetches log lines when the app asks for it, up to the log ceiling", async () => {
+    const { http, calls } = mockHttp([{ text: "" }, { text: "" }]);
+    await searchSplunk(makeContext(http, { secret: "t" }, endpoint), params("index=x", { maxRows: 5, logFetchRows: 100 }));
+    expect(new URLSearchParams(calls[0].body).get("search")).toBe("search index=x | head 101");
+    await searchSplunk(makeContext(http, { secret: "t" }, endpoint), params("index=x", { maxRows: 5, logFetchRows: 5000 }));
+    expect(new URLSearchParams(calls[1].body).get("count")).toBe("301");
+  });
+
   it("applies the row budget", async () => {
     const { http } = mockHttp([{ text: ndjson(...Array.from({ length: 5 }, (_, i) => ({ result: { count: String(i) } }))) }]);
     const result = await searchSplunk(makeContext(http, { secret: "t" }, endpoint), params("index=x | stats count", { maxRows: 2 }));

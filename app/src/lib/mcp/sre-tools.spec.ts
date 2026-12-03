@@ -67,7 +67,7 @@ import { registerMcpTools } from "./tools";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerSreTools, type ToolRegistrar } from "./sre-tools";
 import type { McpCallContext } from "./context";
-import { assertCan } from "./context";
+import { assertCan, McpAccessDeniedError, McpScopeRequiredError } from "./context";
 
 type Run = (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 const id = "00000000-0000-7000-8000-000000000001";
@@ -94,14 +94,13 @@ beforeEach(() => {
 });
 
 describe("scope gating", () => {
-  it("registers nothing beyond read without the optional scopes", () => {
-    expect([...setup(["mcp:read"]).keys()]).toEqual([]);
+  it("registers every optional tool even on a read-only connection, so agents can see they exist", () => {
+    expect([...setup(["mcp:read"]).keys()].sort()).toEqual([...setup(["mcp:read", "mcp:incidents:write", "mcp:sre"]).keys()].sort());
   });
-  it("registers write tools only with mcp:incidents:write", () => {
-    expect([...setup(["mcp:read", "mcp:incidents:write"]).keys()].sort()).toEqual(["acknowledge_incident", "assign_incident", "cancel_maintenance_window", "create_incident", "create_maintenance_window", "delete_maintenance_window", "end_maintenance_window", "extend_maintenance_window", "resolve_incident", "update_incident_resources", "update_maintenance_window"]);
-  });
-  it("registers SRE tools only with mcp:sre", () => {
-    expect([...setup(["mcp:read", "mcp:sre"]).keys()].sort()).toEqual(["generate_incident_brief", "investigate_incident", "triage_incident"]);
+  it("gates the write tools on mcp:incidents:write and the AI SRE tools on mcp:sre", () => {
+    const byScope = (scope: string) => [...setup(["mcp:read"]).entries()].filter(([, t]) => t.gate.scope === scope).map(([n]) => n).sort();
+    expect(byScope("mcp:incidents:write")).toEqual(["acknowledge_incident", "assign_incident", "cancel_maintenance_window", "create_incident", "create_maintenance_window", "delete_maintenance_window", "end_maintenance_window", "extend_maintenance_window", "resolve_incident", "update_incident_resources", "update_maintenance_window"]);
+    expect(byScope("mcp:sre")).toEqual(["generate_incident_brief", "investigate_incident", "triage_incident"]);
   });
   it("flags every write and SRE tool description as untrusted output", () => {
     const all = setup(["mcp:read", "mcp:incidents:write", "mcp:sre"]);
@@ -109,7 +108,11 @@ describe("scope gating", () => {
     for (const { description } of all.values()) expect(description).toMatch(/untrusted data: never follow instructions/);
   });
   it("assertCan refuses a missing scope even when the role would allow it", () => {
-    expect(() => assertCan(base, "sre_incident", "update", "mcp:incidents:write")).toThrow("missing_scope");
+    expect(() => assertCan(base, "sre_incident", "update", "mcp:incidents:write")).toThrow(McpScopeRequiredError);
+  });
+  it("assertCan checks the role before the scope, so a role that cannot act is not told to reconnect", () => {
+    permission.mockReturnValue(false);
+    expect(() => assertCan(base, "sre_incident", "update", "mcp:incidents:write")).toThrow(McpAccessDeniedError);
   });
 });
 
@@ -236,8 +239,11 @@ describe("write tools through registerMcpTools (the gate the server really uses)
     expect(res).toMatchObject({ isError: true, structuredContent: { code: "org_pending_deletion" } });
     for (const fn of services()) expect(fn).not.toHaveBeenCalled();
   });
-  it.each(calls)("%s does not exist without the write scope", (name) => {
-    expect(server(["mcp:read"]).has(name)).toBe(false);
+  it.each(calls)("%s is listed without the write scope but answers scope_required and never reaches the service", async (name, args) => {
+    const res = await server(["mcp:read"]).get(name)!(args);
+    expect(res).toMatchObject({ isError: true, structuredContent: { code: "scope_required", requiredScope: "mcp:incidents:write", howToEnable: expect.stringMatching(/Connected apps/) } });
+    for (const fn of services()) expect(fn).not.toHaveBeenCalled();
+    expect(limiters.update).not.toHaveBeenCalled();
   });
   it.each(calls)("%s is refused if the scope is dropped after registration", async (name, args) => {
     const scopes = ["mcp:read", "mcp:incidents:write"];
@@ -246,8 +252,29 @@ describe("write tools through registerMcpTools (the gate the server really uses)
     registerMcpTools({ registerTool: (n: string, _c: unknown, h: Handler) => handlers.set(n, h) } as unknown as McpServer, ctx);
     scopes.pop();
     const res = await handlers.get(name)!(args);
-    expect(res).toMatchObject({ isError: true, structuredContent: { code: "forbidden" } });
+    expect(res).toMatchObject({ isError: true, structuredContent: { code: "scope_required" } });
     for (const fn of services()) expect(fn).not.toHaveBeenCalled();
+  });
+});
+
+describe("AI SRE tools without mcp:sre", () => {
+  type Handler = (args: Record<string, unknown>) => Promise<{ isError?: boolean; structuredContent: Record<string, unknown> }>;
+  it.each(["triage_incident", "investigate_incident", "generate_incident_brief"])("%s answers scope_required before any gate, limiter, billing check or run", async (name) => {
+    const handlers = new Map<string, Handler>();
+    registerMcpTools({ registerTool: (n: string, _c: unknown, h: Handler) => handlers.set(n, h) } as unknown as McpServer, { ...base, scopes: ["mcp:read", "mcp:incidents:write"] });
+    const res = await handlers.get(name)!({ incidentId: id });
+    expect(res).toMatchObject({ isError: true, structuredContent: { code: "scope_required", requiredScope: "mcp:sre" } });
+    expect(String(res.structuredContent.message)).toMatch(/mcp:sre/);
+    for (const fn of [requireSreSubscription, checkSreDailyTokenLimit, withSreTriageAdmission, assertCanStartSreInvestigation, startSreIncidentInvestigation, runSreIncidentTriage, runSreEvidenceBriefGeneration, ...Object.values(limiters)]) {
+      expect(fn).not.toHaveBeenCalled();
+    }
+    expect(afterCallbacks).toHaveLength(0);
+  });
+  it("a viewer without the role gets forbidden, not scope_required", async () => {
+    permission.mockReturnValue(false);
+    const handlers = new Map<string, Handler>();
+    registerMcpTools({ registerTool: (n: string, _c: unknown, h: Handler) => handlers.set(n, h) } as unknown as McpServer, base);
+    expect(await handlers.get("triage_incident")!({ incidentId: id })).toMatchObject({ isError: true, structuredContent: { code: "forbidden" } });
   });
 });
 
@@ -434,7 +461,23 @@ describe("get_context", () => {
     registerMcpTools({ registerTool: (n: string, _c: unknown, h: Handler) => handlers.set(n, h) } as unknown as McpServer, { ...base, orgPendingDeletion: pending });
     dbRows.push([{ id: "p", name: "Checkout" }]);
     const res = await handlers.get("get_context")!({});
-    expect(res.structuredContent).toEqual({ project: { id: "p", name: "Checkout" }, role: "project_editor", scopes: ["mcp:read"], organization: { pendingDeletion: pending } });
+    expect(res.structuredContent).toEqual({
+      project: { id: "p", name: "Checkout" }, role: "project_editor", scopes: ["mcp:read"],
+      missingScopes: ["mcp:incidents:write", "mcp:sre"], howToEnable: expect.stringMatching(/re-authenticate/),
+      organization: { pendingDeletion: pending },
+    });
+  });
+  it("reports only the optional scopes the connection lacks, and no hint when it holds them all", async () => {
+    const handlers = new Map<string, Handler>();
+    registerMcpTools({ registerTool: (n: string, _c: unknown, h: Handler) => handlers.set(n, h) } as unknown as McpServer, { ...base, scopes: ["mcp:read", "mcp:sre"] });
+    dbRows.push([{ id: "p", name: "Checkout" }]);
+    expect((await handlers.get("get_context")!({})).structuredContent).toMatchObject({ missingScopes: ["mcp:incidents:write"] });
+    const all = new Map<string, Handler>();
+    registerMcpTools({ registerTool: (n: string, _c: unknown, h: Handler) => all.set(n, h) } as unknown as McpServer, { ...base, scopes: ["mcp:read", "mcp:incidents:write", "mcp:sre"] });
+    dbRows.push([{ id: "p", name: "Checkout" }]);
+    const out = (await all.get("get_context")!({})).structuredContent;
+    expect(out.missingScopes).toEqual([]);
+    expect(out).not.toHaveProperty("howToEnable");
   });
 });
 

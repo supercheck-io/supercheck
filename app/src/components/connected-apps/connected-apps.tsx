@@ -9,6 +9,8 @@ import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-stat
 import { ListErrorState } from "@/components/shared/list-states";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
 import { NAV } from "@/lib/nav-areas";
+import { PermissionIcon } from "@/components/mcp/permission-icon";
+import { MCP_PERMISSIONS } from "@/lib/mcp/config";
 import { TableBadge } from "@/components/ui/table-badge";
 import { TYPE_CHIP, type TypeTone } from "@/lib/type-tones";
 import { cn } from "@/lib/utils";
@@ -29,6 +31,7 @@ interface Connection {
   verifiedHost: string | null;
   redirectHosts: string[];
   projectName: string | null;
+  scopes: string[];
   connectedAt: string;
   lastActiveAt: string | null;
 }
@@ -173,8 +176,8 @@ export function ConnectedApps({ variant = "panel" }: { variant?: "page" | "panel
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                     <span className="inline-flex min-w-0 items-center gap-1.5">
                       <FolderOpen className="size-3.5 shrink-0" aria-hidden />
-                      Can read
-                      <span className="truncate font-medium text-foreground">{connection.projectName ?? "a project you can no longer access"}</span>
+                      <span className="sr-only">Project</span>
+                      <span className="truncate font-medium text-foreground">{connection.projectName ?? "A project you can no longer access"}</span>
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <Link2 className="size-3.5 shrink-0" aria-hidden />
@@ -185,6 +188,14 @@ export function ConnectedApps({ variant = "panel" }: { variant?: "page" | "panel
                       Last refreshed <When value={connection.lastActiveAt} fallback="never" />
                     </span>
                   </div>
+                  <ul className="flex flex-wrap gap-1" aria-label="Permissions">
+                    {MCP_PERMISSIONS.filter((permission) => connection.scopes.includes(permission.scope)).map((permission) => (
+                      <li key={permission.scope} className="inline-flex items-center gap-1 rounded-sm border bg-background px-1.5 py-0.5 text-xs text-foreground">
+                        <PermissionIcon scope={permission.scope} className="size-3" />
+                        {permission.label}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               </div>
               <Button

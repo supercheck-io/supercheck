@@ -37,6 +37,8 @@ const workerSettings = {
   lockDuration: 2 * 60 * 1000, // 2 minutes - schedulers are fast
   stalledInterval: 30000,
   maxStalledCount: 2,
+  // Per-minute completed/failed counts read by the worker's queue alerting.
+  metrics: { maxDataPoints: 60 },
 };
 
 /**

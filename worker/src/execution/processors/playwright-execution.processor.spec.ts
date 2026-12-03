@@ -1124,6 +1124,24 @@ describe('PlaywrightExecutionProcessor', () => {
 
   describe('Worker Events', () => {
     describe('onFailed', () => {
+      it('keeps the failure text on the [run-output] line only', () => {
+        const loggerSpy = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation();
+        processor.onFailed(
+          createMockJob(mockTestTask),
+          new UnrecoverableError('Received: Welcome John Smith'),
+        );
+        const lines = loggerSpy.mock.calls.map(([m]) => String(m));
+        expect(lines).toContainEqual(
+          expect.stringMatching(/failed \(UnrecoverableError\)$/),
+        );
+        for (const line of lines.filter((l) => l.includes('John Smith')))
+          expect(line.startsWith('[run-output]')).toBe(true);
+        expect(lines.some((l) => l.includes('John Smith'))).toBe(true);
+        loggerSpy.mockRestore();
+      });
+
       it('should log failed job', () => {
         const loggerSpy = jest
           .spyOn(Logger.prototype, 'error')

@@ -3344,8 +3344,12 @@ export class MonitorService {
         throw error;
       const responseTimeMs = Date.now() - startTime;
 
+      // A crashed test rethrows its message, which can quote customer run output.
       this.logger.error(
-        `[${monitorId}] Synthetic test execution failed: ${getErrorMessage(error)}`,
+        `[${monitorId}] Synthetic test execution failed (${error instanceof Error ? error.name : typeof error})`,
+      );
+      this.logger.error(
+        `[run-output] [${monitorId}] Synthetic test execution failed: ${getErrorMessage(error)}`,
         error instanceof Error ? error.stack : undefined,
       );
 
