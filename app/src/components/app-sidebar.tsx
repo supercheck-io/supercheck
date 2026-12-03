@@ -20,6 +20,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  SidebarSeparator,
 } from "@/components/ui/sidebar";
 import { useAdminStatus } from "@/hooks/use-admin-status";
 import { NAV } from "@/lib/nav-areas";
@@ -239,6 +240,8 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
         {layout.order.map((group) => groups[group])}
         <NavMain groupLabel="More" items={data.More} collapsible defaultOpen={false} />
       </SidebarContent>
+      {/* Keeps the pinned footer apart from the scrolling groups when they fill the height. */}
+      <SidebarSeparator className="data-[orientation=horizontal]:w-auto" />
       {adminItems.length > 0 && <NavMain groupLabel="Settings" items={adminItems} />}
       <NavMain groupLabel="" items={data.navSecondary} />
       <SidebarFooter>

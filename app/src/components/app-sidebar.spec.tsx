@@ -15,7 +15,7 @@ jest.mock("@/components/ui/sidebar", () => {
   const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return {
     Sidebar: Pass, SidebarContent: Pass, SidebarFooter: Pass, SidebarGroup: Pass, SidebarHeader: Pass,
-    SidebarMenu: Pass, SidebarMenuItem: Pass, SidebarRail: () => null,
+    SidebarMenu: Pass, SidebarMenuItem: Pass, SidebarRail: () => null, SidebarSeparator: () => null,
     SidebarMenuButton: ({ children, onClick, tooltip }: { children?: React.ReactNode; onClick?: () => void; tooltip?: string }) => (
       <button onClick={onClick} data-tooltip={tooltip}>{children}</button>
     ),

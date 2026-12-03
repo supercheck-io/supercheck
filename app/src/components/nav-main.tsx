@@ -278,6 +278,8 @@ export function NavMain({
     );
   }
 
+  const foldedAlerts = items.reduce((sum, item) => sum + (item.count?.kind === "alert" ? item.count.value : 0), 0);
+
   // Tighter than a static group, so folded groups read as one list of headings.
   return (
     <SidebarGroup className="py-1">
@@ -285,7 +287,15 @@ export function NavMain({
         <SidebarGroupLabel asChild>
           <CollapsibleTrigger aria-label={`Toggle ${groupLabel}`} className="w-full cursor-pointer">
             <span>{groupLabel}</span>
-            <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/group-collapsible:rotate-90" />
+            {!open && foldedAlerts > 0 && (
+              // A folded group still says something needs attention (a persona may fold Check or Respond).
+              <span className="ml-auto flex items-center gap-1.5 text-xs font-medium tabular-nums text-failure">
+                <span className="size-1.5 rounded-full bg-failure" aria-hidden="true" />
+                {foldedAlerts}
+                <span className="sr-only">need attention</span>
+              </span>
+            )}
+            <ChevronRight className={`${!open && foldedAlerts > 0 ? "ml-2" : "ml-auto"} transition-transform duration-200 group-data-[state=open]/group-collapsible:rotate-90`} />
           </CollapsibleTrigger>
         </SidebarGroupLabel>
         {/* forceMount + icon override: the icon rail has no label to reopen the group, so items stay reachable. */}

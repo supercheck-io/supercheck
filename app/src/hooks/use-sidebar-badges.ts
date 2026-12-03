@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 
 import { useExecutions } from "@/hooks/use-executions";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { MONITORS_QUERY_KEY } from "@/hooks/use-monitors";
 import { useOpenIncidents } from "@/hooks/use-open-incidents";
 import { useProjectContextSafe } from "@/hooks/use-project-context";
 
@@ -24,14 +23,15 @@ export interface SidebarBadges {
 }
 
 /**
- * Counts for the sidebar badges. Under MONITORS_QUERY_KEY, so monitor changes refresh it. Nothing
+ * Counts for the sidebar badges. Its own key, not under MONITORS_QUERY_KEY: the monitors list's
+ * optimistic updaters assume every entry there is a page of monitors. Nothing
  * is persisted and every count is 0 until hydration, so the server HTML and first render match.
  */
 export function useSidebarBadges(): SidebarBadges {
   const projectId = useProjectContextSafe()?.currentProject?.id ?? null;
   const hydrated = useHydrated();
   const { data: monitorsDown } = useQuery({
-    queryKey: [...MONITORS_QUERY_KEY, "down-count", projectId],
+    queryKey: ["sidebar-badges", "monitors-down", projectId],
     queryFn: () => fetchMonitorsDown(projectId!),
     enabled: !!projectId,
     staleTime: 30_000,

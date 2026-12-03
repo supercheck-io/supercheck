@@ -21,7 +21,7 @@ jest.mock("@/components/ui/sidebar", () => {
   const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return {
     Sidebar: Pass, SidebarContent: Pass, SidebarFooter: Pass, SidebarGroup: Pass, SidebarHeader: Pass,
-    SidebarMenu: Pass, SidebarMenuButton: Pass, SidebarMenuItem: Pass, SidebarRail: () => null,
+    SidebarMenu: Pass, SidebarMenuButton: Pass, SidebarMenuItem: Pass, SidebarRail: () => null, SidebarSeparator: () => null,
   };
 });
 type StubItem = { title: string; badge?: string; count?: { value: number; kind: string; label: string } };

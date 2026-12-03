@@ -62,3 +62,17 @@ describe("counts", () => {
     expect(screen.getByRole("link", { name: /Runs/ }).querySelector(".animate-spin")).not.toBeNull();
   });
 });
+
+describe("folded group with alerts", () => {
+  it("shows the sum of alert counts on the folded label, and hides it once open", () => {
+    const items: MenuItem[] = [
+      { title: "Monitors", url: "/monitors", icon: Globe, count: { value: 3, kind: "alert", label: "3 monitors down" } },
+      { title: "Runs", url: "/runs", icon: ClipboardList, count: { value: 2, kind: "active", label: "2 runs" } },
+    ];
+    render(<SidebarProvider><NavMain groupLabel="Check" items={items} collapsible defaultOpen={false} /></SidebarProvider>);
+    const trigger = screen.getByRole("button", { name: /toggle check/i });
+    expect(trigger).toHaveTextContent("3need attention");
+    fireEvent.click(trigger);
+    expect(trigger).not.toHaveTextContent("need attention");
+  });
+});

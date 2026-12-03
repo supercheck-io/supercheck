@@ -79,7 +79,7 @@ export function SidebarCreateMenu({ capabilities = {} }: { capabilities?: Partia
             <SidebarMenuButton
               tooltip="Create"
               aria-label="Create"
-              className="justify-center bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground data-[state=open]:bg-primary/90 data-[state=open]:text-primary-foreground"
+              className="bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground data-[state=open]:bg-primary/90 data-[state=open]:text-primary-foreground"
             >
               <Plus />
               <span>Create</span>
