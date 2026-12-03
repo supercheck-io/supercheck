@@ -23,6 +23,12 @@ const all = {
   canConfigureSreConnectors: true,
   canDeclareIncidents: true,
   canScheduleMaintenance: true,
+  canCreateTests: true,
+  canCreateJobs: true,
+  canCreateMonitors: true,
+  canCreateStatusPages: true,
+  canCreateVariables: true,
+  canCreateNotifications: true,
 };
 
 function openPalette(props: Parameters<typeof CommandSearch>[0]) {
@@ -87,12 +93,12 @@ describe("command palette", () => {
     mockMcpEnabled = false;
     const groups = openPalette({});
     const titles = groups.flatMap((g) => g.items.map((i) => i.title));
-    for (const hidden of ["Super Admin", "Organization", "Connected apps", "Copilot", "Services", "Integrations", "Project", "Member", "CLI Token", "Service", "Private Agent"]) {
+    // A viewer: no create actions at all, content included.
+    for (const hidden of ["Super Admin", "Organization", "Connected apps", "Copilot", "Services", "Integrations", "Project", "Member", "CLI Token", "Service", "Private Agent", "Browser Test", "Playwright Job", "HTTP Monitor", "Status Page", "Secret"]) {
       expect(titles).not.toContain(hidden);
     }
     // Settings keeps only Project setup, which every member can open.
     expect(groups.find((g) => g.heading === "Settings")?.items.map((i) => i.title)).toEqual(["Project setup"]);
     expect(groups.map((g) => g.heading)).not.toContain("Configure AI SRE");
-    expect(titles).toContain("Browser Test");
   });
 });

@@ -35,7 +35,8 @@ export function useSidebarBadges(): SidebarBadges {
     queryFn: () => fetchMonitorsDown(projectId!),
     enabled: !!projectId,
     staleTime: 30_000,
-    refetchInterval: BADGE_REFRESH_MS,
+    // A forbidden or failing count stays off until the next page load instead of polling every minute.
+    refetchInterval: (query) => (query.state.status === "error" ? false : BADGE_REFRESH_MS),
     retry: false,
     meta: { persist: false },
   });

@@ -16,6 +16,8 @@ import { CommunityLinks } from "@/components/community-links";
 import { isAdmin } from "@/lib/admin";
 import { ProjectContextProvider } from "@/hooks/use-project-context";
 import { Metadata } from "next/types";
+import { requireProjectContext } from "@/lib/project-context";
+import { NO_SHELL_CAPABILITIES, shellCapabilities } from "@/lib/create-capabilities";
 
 export const metadata: Metadata = {
   title: "Super Admin | Supercheck",
@@ -39,11 +41,16 @@ export default async function AdminLayout({
     redirect("/");
   }
 
+  // The Create menu and palette offer what the admin may do in their current project, as in the main app.
+  const capabilities = await requireProjectContext()
+    .then(shellCapabilities)
+    .catch(() => NO_SHELL_CAPABILITIES);
+
   return (
     <BreadcrumbProvider>
       <ProjectContextProvider>
         <SidebarProvider>
-          <AppSidebar />
+          <AppSidebar createCapabilities={capabilities} />
           <SidebarInset className="lg:h-svh lg:min-h-0">
             <header className="sticky top-0 z-10 flex h-14 min-w-0 shrink-0 items-center justify-between gap-2 border-b bg-background transition-[width,height] ease-linear group-has-[[data-collapsible=icon]]/sidebar-wrapper:h-12">
               <div className="flex min-w-0 flex-1 items-center gap-2 px-2 sm:px-4">
@@ -57,7 +64,7 @@ export default async function AdminLayout({
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1 px-2 sm:gap-4 sm:px-4">
-                <CommandSearch className="md:hidden" />
+                <CommandSearch {...capabilities} className="md:hidden" />
                 <div className="hidden lg:block">
                   <CommunityLinks />
                 </div>

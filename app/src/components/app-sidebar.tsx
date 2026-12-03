@@ -21,6 +21,7 @@ import {
   SidebarMenuItem,
   SidebarRail,
   SidebarSeparator,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { useAdminStatus } from "@/hooks/use-admin-status";
 import { NAV } from "@/lib/nav-areas";
@@ -189,6 +190,11 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
     return baseSettings;
   }, [isAdmin, isOrgAdmin, isAdminStatusLoaded]);
 
+  // On mobile the sidebar is a sheet: close it when a link inside is followed, so the new page is not hidden under it.
+  const { isMobile, setOpenMobile } = useSidebar();
+  const closeOnNavigate = (event: React.MouseEvent) => {
+    if (isMobile && (event.target as HTMLElement).closest("a[href]")) setOpenMobile(false);
+  };
   const { monitorsDown, openIncidents, activeRuns } = prefs.badges;
   // Dashboard is the home page, not part of a group: it always sits in the top block, above every group.
   const topItems: MenuItem[] = [
@@ -208,7 +214,7 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
     value: openIncidents, kind: "alert", label: `${plural(openIncidents, "open incident", "open incidents")}`,
   });
   return (
-    <Sidebar collapsible="icon" {...props}>
+    <Sidebar collapsible="icon" {...props} onClickCapture={closeOnNavigate}>
       <SidebarHeader className="group-data-[collapsible=icon]:px-0 border-t">
         <ProjectSwitcher />
       </SidebarHeader>

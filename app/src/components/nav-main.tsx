@@ -285,7 +285,7 @@ export function NavMain({
     <SidebarGroup className="py-1">
       <Collapsible open={open} onOpenChange={setUserOpen} className="group/group-collapsible">
         <SidebarGroupLabel asChild>
-          <CollapsibleTrigger aria-label={!open && foldedAlerts > 0 ? `Toggle ${groupLabel}, ${foldedAlerts} need attention` : `Toggle ${groupLabel}`} className="w-full cursor-pointer">
+          <CollapsibleTrigger aria-label={!open && foldedAlerts > 0 ? `Toggle ${groupLabel}, ${foldedAlerts} need attention` : `Toggle ${groupLabel}`} className="w-full cursor-pointer group-data-[collapsible=icon]:hidden">
             <span>{groupLabel}</span>
             {!open && foldedAlerts > 0 && (
               // A folded group still says something needs attention (a group with live counts may be folded).

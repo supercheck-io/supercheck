@@ -11,7 +11,8 @@ jest.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a>,
 }));
 
-const open = (capabilities = {}) => {
+const CONTENT = { canCreateTests: true, canCreateJobs: true, canCreateMonitors: true, canCreateStatusPages: true, canCreateVariables: true, canCreateNotifications: true };
+const open = (capabilities: Record<string, boolean> = CONTENT) => {
   render(<SidebarProvider><SidebarCreateMenu capabilities={capabilities} /></SidebarProvider>);
   // Radix opens dropdowns on pointerdown/keyboard, not click.
   fireEvent.keyDown(screen.getByRole("button", { name: "Create" }), { key: "Enter" });
@@ -22,7 +23,7 @@ beforeEach(() => { mockMobile = false; });
 
 describe("SidebarCreateMenu", () => {
   it("groups the menu like the sidebar and ends with All options", () => {
-    open({ canDeclareIncidents: true, canScheduleMaintenance: true });
+    open({ ...CONTENT, canDeclareIncidents: true, canScheduleMaintenance: true });
     expect(screen.getAllByRole("group").map((g) => g.querySelector("[data-slot=dropdown-menu-label]")?.textContent))
       .toEqual(["Check", "Respond", "Communicate"]);
     for (const name of ["Monitor", "Test", "Job", "Declare incident", "Schedule maintenance", "Status Page", "Notification channel"]) {
@@ -40,10 +41,16 @@ describe("SidebarCreateMenu", () => {
   });
 
   it("hides actions the user may not take, and a section left empty", () => {
-    open({});
+    open(CONTENT);
     expect(screen.queryByRole("menuitem", { name: "Declare incident" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Schedule maintenance" })).toBeNull();
     expect(screen.getAllByRole("group").map((g) => g.querySelector("[data-slot=dropdown-menu-label]")?.textContent))
       .toEqual(["Check", "Communicate"]);
+  });
+
+  it("offers a viewer nothing but All options", () => {
+    open({});
+    expect(screen.queryAllByRole("group")).toHaveLength(0);
+    expect(screen.getByRole("menuitem", { name: "All options" })).toBeInTheDocument();
   });
 });

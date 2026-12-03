@@ -11,10 +11,13 @@ jest.mock("@/components/sidebar-create-menu", () => ({
     <button data-testid="create-menu" data-capabilities={JSON.stringify(capabilities ?? null)}>Create</button>
   ),
 }));
+const mockSidebar = { isMobile: false, setOpenMobile: jest.fn() };
 jest.mock("@/components/ui/sidebar", () => {
   const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return {
-    Sidebar: Pass, SidebarContent: Pass, SidebarFooter: Pass, SidebarGroup: Pass, SidebarHeader: Pass,
+    Sidebar: ({ children, onClickCapture }: { children?: React.ReactNode; onClickCapture?: React.MouseEventHandler }) => <div onClickCapture={onClickCapture}>{children}</div>,
+    useSidebar: () => mockSidebar,
+    SidebarContent: Pass, SidebarFooter: Pass, SidebarGroup: Pass, SidebarHeader: Pass,
     SidebarMenu: Pass, SidebarMenuItem: Pass, SidebarRail: () => null, SidebarSeparator: () => null,
     SidebarMenuButton: ({ children, onClick, tooltip }: { children?: React.ReactNode; onClick?: () => void; tooltip?: string }) => (
       <button onClick={onClick} data-tooltip={tooltip}>{children}</button>
@@ -25,7 +28,7 @@ jest.mock("@/components/ui/sidebar", () => {
 jest.mock("@/components/nav-main", () => ({
   NavMain: ({ groupLabel, items }: { groupLabel: string; items: Array<{ title: string }> }) => (
     <section data-testid={`group-${groupLabel || "ungrouped"}`}>
-      {items.map((i) => <span key={i.title}>{i.title}</span>)}
+      {items.map((i) => <a key={i.title} href="#">{i.title}</a>)}
     </section>
   ),
 }));
@@ -62,6 +65,20 @@ describe("AppSidebar", () => {
     render(<AppSidebar />);
     fireEvent.click(screen.getByRole("button", { name: /Search/ }));
     expect(mockOpenCommandMenu).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes the mobile sheet when a link is followed, but not for other buttons", () => {
+    mockSidebar.isMobile = true;
+    mockSidebar.setOpenMobile.mockClear();
+    try {
+      render(<AppSidebar />);
+      fireEvent.click(screen.getByRole("button", { name: /Search/ }));
+      expect(mockSidebar.setOpenMobile).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText("Monitors"));
+      expect(mockSidebar.setOpenMobile).toHaveBeenCalledWith(false);
+    } finally {
+      mockSidebar.isMobile = false;
+    }
   });
 
   it("labels the org settings entry Organization, with no bare Admin item", () => {

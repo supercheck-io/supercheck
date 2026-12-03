@@ -22,6 +22,7 @@ jest.mock("@/components/ui/sidebar", () => {
   return {
     Sidebar: Pass, SidebarContent: Pass, SidebarFooter: Pass, SidebarGroup: Pass, SidebarHeader: Pass,
     SidebarMenu: Pass, SidebarMenuButton: Pass, SidebarMenuItem: Pass, SidebarRail: () => null, SidebarSeparator: () => null,
+    useSidebar: () => ({ isMobile: false, setOpenMobile: jest.fn() }),
   };
 });
 type StubItem = { title: string; badge?: string; count?: { value: number; kind: string; label: string } };
