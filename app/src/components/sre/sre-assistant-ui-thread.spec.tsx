@@ -173,6 +173,10 @@ describe("getQuickRepliesForAssistantText", () => {
     expect(getQuickRepliesForAssistantText(text).map((reply) => reply.label)).not.toContain("Retry read-only check");
   });
 
+  it("does not offer a chart for incident numbers", () => {
+    expect(getQuickRepliesForAssistantText("Acknowledging INC-1 (Checkout API latency above 2s) is waiting for you. INC-1")).toEqual([]);
+  });
+
   it("offers no evidence follow-ups for an answer that only mentions incidents", () => {
     expect(getQuickRepliesForAssistantText("No open incidents were found. There are no jobs in the project.")).toEqual([]);
   });

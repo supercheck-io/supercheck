@@ -39,7 +39,8 @@ export function getQuickRepliesForAssistantText(
   // Markdown list ordinals describe presentation, not observations. Strip them
   // before looking for a numeric series so a three-step checklist does not
   // incorrectly offer chart rendering.
-  const numericContent = content.replace(/^\s*\d+[.)]\s+/gm, "");
+  // Incident numbers (INC-12) are names, not values.
+  const numericContent = content.replace(/^\s*\d+[.)]\s+/gm, "").replace(/\bINC-\d+/gi, "");
   const numericValues =
     numericContent.match(/(?:^|[^\p{L}\p{N}_])[-+]?\d+(?:\.\d+)?%?/gu) ?? [];
   // Only Copilot's own lookups failing: an answer that reports failed runs or down monitors is not a failed check.

@@ -79,12 +79,15 @@ export function CopilotActionCard({ id }: { id: string }) {
         <h3 className="min-w-0 text-sm font-medium text-foreground">{action.preview.title}</h3>
         <TableBadge tone={badge.tone} compact>{badge.label}</TableBadge>
       </div>
-      <ul className="mt-1.5 space-y-0.5 text-xs text-muted-foreground">
-        {action.preview.effects.map((effect) => (
-          <li key={effect} className="break-words">{effect}</li>
-        ))}
-      </ul>
-      {action.outcome && !pending ? <p className="mt-2 text-xs text-foreground" role="status">{action.outcome}</p> : null}
+      {/* What it will do, while it waits; afterwards only the outcome, since the proposal's details may be stale. */}
+      {pending ? (
+        <ul className="mt-1.5 space-y-0.5 text-xs text-muted-foreground">
+          {action.preview.effects.map((effect) => (
+            <li key={effect} className="break-words">{effect}</li>
+          ))}
+        </ul>
+      ) : null}
+      {action.outcome && !pending ? <p className="mt-1.5 text-xs text-muted-foreground" role="status">{action.outcome}</p> : null}
       {error ? <p className="mt-2 text-xs text-destructive" role="alert">{error}</p> : null}
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
         {action.preview.href && action.status === "succeeded" ? (
