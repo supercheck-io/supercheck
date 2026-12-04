@@ -45,6 +45,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const result = await gate(request, params);
   if ("error" in result) return result.error;
+  // JSON only: a cross-site form post cannot send this content type without a preflight.
+  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+    return NextResponse.json({ error: "Send JSON" }, { status: 415 });
+  }
   const body = bodySchema.safeParse(await request.json().catch(() => null));
   if (!body.success) return NextResponse.json({ error: "Send decision confirm or cancel" }, { status: 400 });
   if (body.data.decision === "confirm") {

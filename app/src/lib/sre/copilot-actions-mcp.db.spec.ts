@@ -1,0 +1,109 @@
+/** @jest-environment node */
+// CI-only: needs TEST_DATABASE_URL (run with `npm run test:db`).
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { promisify } from "node:util";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { z } from "zod";
+
+// `var`, not `let`: an import below touches `db` while the module graph loads, before a `let` would exist.
+var mockDatabase: ReturnType<typeof drizzle> | undefined;
+jest.mock("@/utils/db", () => ({ get db() { return mockDatabase as ReturnType<typeof drizzle>; } }));
+
+// The real MCP tools run; only the services behind them are replaced, to check the arguments that reach them.
+jest.mock("@/lib/maintenance/windows", () => ({
+  ...jest.requireActual("@/lib/maintenance/windows"),
+  createMaintenanceWindow: jest.fn(async () => ({ ok: true, window: { id: "w1", state: "scheduled", occurrenceStartsAt: null, occurrenceEndsAt: null }, overlapsWith: [{ id: "w0", title: "Other" }] })),
+}));
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn(async () => undefined) }));
+jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(), queueLogger: { error: jest.fn() } }));
+
+import { createMaintenanceWindow } from "@/lib/maintenance/windows";
+import { logAuditEvent } from "@/lib/audit-logger";
+import { cancelPendingCopilotActions, decideCopilotAction, getCopilotAction, proposeCopilotAction } from "./copilot-actions";
+
+const APP_ROOT = path.resolve(__dirname, "../../..");
+const databaseName = `copilot_actions_mcp_${randomUUID().replaceAll("-", "")}`;
+let maintenance: ReturnType<typeof postgres>;
+let client: ReturnType<typeof postgres>;
+const org = randomUUID();
+const otherOrg = randomUUID();
+const project = randomUUID();
+const otherProject = randomUUID();
+const alice = randomUUID();
+const bob = randomUUID();
+const outsider = randomUUID();
+const incident = randomUUID();
+const foreignIncident = randomUUID();
+const conversation = randomUUID();
+
+const ctx = (userId = alice, userRole = "project_editor", projectId = project) => ({
+  userId,
+  organizationId: org,
+  orgPendingDeletion: false,
+  project: { id: projectId, userRole },
+});
+
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL required");
+  maintenance = postgres(process.env.TEST_DATABASE_URL, { max: 1, onnotice: () => {} });
+  await maintenance.unsafe(`CREATE DATABASE "${databaseName}"`);
+  const url = new URL(process.env.TEST_DATABASE_URL);
+  url.pathname = `/${databaseName}`;
+  await promisify(execFile)(process.execPath, [path.join(APP_ROOT, "scripts/db-migrate.js")], {
+    cwd: APP_ROOT,
+    env: { ...process.env, DATABASE_URL: url.toString(), SELF_HOSTED: "true", NODE_ENV: "test" },
+    timeout: 90_000,
+  });
+  client = postgres(url.toString(), { max: 10, onnotice: () => {} });
+  mockDatabase = drizzle(client);
+  await client.unsafe("SET session_replication_role = replica");
+  const now = new Date().toISOString();
+  for (const [id, slug] of [[org, "o1"], [otherOrg, "o2"]]) await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${id}, ${slug}, ${slug}, ${now})`;
+  await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${project}, ${org}, 'p', 'p'), (${otherProject}, ${org}, 'q', 'q')`;
+  for (const [id, name] of [[alice, "Alice"], [bob, "Bob"], [outsider, "Outsider Secret Name"]]) await client`INSERT INTO "user" (id, name, email) VALUES (${id}, ${name}, ${`${id}@example.com`})`;
+  await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${alice}, 'project_editor', ${now}), (${randomUUID()}, ${org}, ${bob}, 'project_editor', ${now}), (${randomUUID()}, ${otherOrg}, ${outsider}, 'org_owner', ${now})`;
+  await client`INSERT INTO sre_incidents (id, organization_id, project_id, incident_number, title, severity, status) VALUES (${incident}, ${org}, ${project}, 7, 'Checkout slow', 'sev2', 'triggered'), (${foreignIncident}, ${org}, ${otherProject}, 8, 'Other', 'sev3', 'triggered')`;
+  await client`INSERT INTO sre_chat_conversations (id, organization_id, project_id, user_id) VALUES (${conversation}, ${org}, ${project}, ${alice})`;
+});
+
+afterAll(async () => {
+  await client?.end({ timeout: 5 });
+  if (maintenance) {
+    await maintenance.unsafe(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
+    await maintenance.end({ timeout: 5 });
+  }
+});
+
+it("runs a confirmed maintenance window through the real MCP tool: one-off, no status page, audited", async () => {
+  const { actionId } = await proposeCopilotAction(ctx(), conversation, "create_maintenance_window", {
+    title: "Database upgrade", scope: "project", timezone: "Europe/Berlin", startsOn: "2026-12-05", localStartTime: "02:00", durationMinutes: 30,
+  });
+  const view = await decideCopilotAction(ctx(), actionId, "confirm");
+  expect(view).toEqual(expect.objectContaining({ status: "succeeded", outcome: "Scheduled. It overlaps 1 other maintenance window." }));
+  expect(createMaintenanceWindow).toHaveBeenCalledWith(
+    expect.objectContaining({ userId: alice, organizationId: org, project: { id: project, userRole: "project_editor" } }),
+    expect.objectContaining({ title: "Database upgrade", scope: "project", recurrence: "once", statusPages: [], timezone: "Europe/Berlin", startsOn: "2026-12-05", localStartTime: "02:00", durationMinutes: 30 }),
+    "mcp",
+  );
+  expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "mcp_tool_call", resource: "create_maintenance_window", metadata: expect.objectContaining({ clientId: "copilot" }) }));
+});
+
+it("refuses an impossible time before it reaches the card", async () => {
+  await expect(proposeCopilotAction(ctx(), conversation, "create_maintenance_window", {
+    title: "x", scope: "project", timezone: "Europe/Berlin", startsOn: "2026-02-30", localStartTime: "25:99", durationMinutes: 30,
+  })).rejects.toMatchObject({ code: "invalid" });
+});
+
+it("cancels the waiting proposals of a replaced reply, and only those", async () => {
+  const input = { title: "x", scope: "project", timezone: "Europe/Berlin", startsOn: "2026-12-05", localStartTime: "02:00", durationMinutes: 30 };
+  const first = await proposeCopilotAction(ctx(), conversation, "create_maintenance_window", input);
+  const second = await proposeCopilotAction(ctx(), conversation, "create_maintenance_window", input);
+  await cancelPendingCopilotActions(ctx(bob), [first.actionId]);
+  expect(await getCopilotAction(ctx(), first.actionId)).toEqual(expect.objectContaining({ status: "pending" }));
+  await cancelPendingCopilotActions(ctx(), [first.actionId]);
+  expect(await getCopilotAction(ctx(), first.actionId)).toEqual(expect.objectContaining({ status: "cancelled", outcome: expect.stringMatching(/regenerated/) }));
+  expect(await getCopilotAction(ctx(), second.actionId)).toEqual(expect.objectContaining({ status: "pending" }));
+});

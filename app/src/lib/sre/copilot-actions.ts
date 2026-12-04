@@ -14,6 +14,7 @@ export const COPILOT_ACTION_TTL_MS = 10 * 60 * 1000;
 /** Proposals one user may have waiting at once, so a looping model cannot pile up cards. */
 const MAX_PENDING_PER_USER = 3;
 const STUCK_AFTER_MS = 5 * 60 * 1000;
+const RESOLUTION_SHOWN = 500;
 
 export type CopilotActionContext = {
   userId: string;
@@ -37,7 +38,8 @@ export type CopilotActionPreview = {
 export type CopilotActionView = {
   id: string;
   tool: string;
-  status: SreCopilotActionStatus;
+  /** "unknown": it started but never reported back, so it may or may not have run. */
+  status: SreCopilotActionStatus | "unknown";
   preview: CopilotActionPreview;
   /** After a decision: a short outcome line. */
   outcome?: string;
@@ -64,7 +66,8 @@ export const COPILOT_ACTIONS = {
   resolve_incident: {
     gate: incidentGate,
     description: "Propose resolving an incident with a resolution summary the user can read before confirming.",
-    input: z.object({ id, resolutionSummary: z.string().trim().min(1).max(2000) }),
+    // No longer than the card shows in full, so nothing is written that the user did not see.
+    input: z.object({ id, resolutionSummary: z.string().trim().min(1).max(RESOLUTION_SHOWN) }),
   },
   create_maintenance_window: {
     gate: windowGate,
@@ -76,8 +79,8 @@ export const COPILOT_ACTIONS = {
       serviceIds: z.array(id).max(50).default([]),
       monitorIds: z.array(id).max(50).default([]),
       timezone: z.string().trim().min(1).max(64),
-      startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD local date"),
-      localStartTime: z.string().regex(/^\d{2}:\d{2}$/).describe("HH:MM local time"),
+      startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value), "Use a real YYYY-MM-DD date").describe("YYYY-MM-DD local date"),
+      localStartTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM").describe("HH:MM local time"),
       durationMinutes: z.number().int().min(5).max(10080),
     }),
   },
@@ -151,7 +154,7 @@ async function buildPreview(context: CopilotActionContext, tool: CopilotActionTo
         return { title: `Acknowledge ${label}`, effects: [`${incident.severity} · ${incident.status.replace(/_/g, " ")}`, "Assigns it to you if no one has it"], confirmLabel: "Acknowledge", href };
       }
       if (tool === "resolve_incident") {
-        return { title: `Resolve ${label}`, effects: [`Resolution: ${clip(args.resolutionSummary as string, 300)}`, "Sends the project's resolved notifications"], confirmLabel: "Resolve", href };
+        return { title: `Resolve ${label}`, effects: [`Resolution: ${args.resolutionSummary as string}`, "Sends the project's resolved notifications"], confirmLabel: "Resolve", href };
       }
       const assignee = args.assigneeUserId as string | null;
       let who = "no one";
@@ -164,7 +167,8 @@ async function buildPreview(context: CopilotActionContext, tool: CopilotActionTo
           .where(and(eq(member.userId, assignee), eq(member.organizationId, context.organizationId)))
           .limit(1);
         if (!person) throw new CopilotActionError("not_found", "That person was not found.");
-        who = clip(person.name || person.email, 80);
+        // Name and email: two members can share a display name.
+        who = clip(person.name ? `${person.name} (${person.email})` : person.email, 160);
       }
       const role = args.role === "commander" ? "commander" : "assignee";
       return { title: `Set ${role} of ${label}`, effects: [assignee ? `${role === "commander" ? "Commander" : "Assignee"}: ${who}` : `Removes the ${role}`], confirmLabel: assignee ? "Assign" : "Unassign", href };
@@ -213,12 +217,15 @@ export async function proposeCopilotAction(context: CopilotActionContext, conver
   const args = parsed.data as Record<string, unknown>;
   const preview = await buildPreview(context, tool, args);
   const now = new Date();
-  const [{ waiting }] = await db
-    .select({ waiting: sql<number>`count(*)::int` })
-    .from(sreCopilotActions)
-    .where(and(eq(sreCopilotActions.userId, context.userId), eq(sreCopilotActions.status, "pending"), gt(sreCopilotActions.expiresAt, now)));
-  if (waiting >= MAX_PENDING_PER_USER) throw new CopilotActionError("too_many", "Too many actions are waiting for confirmation. Confirm or cancel those first.");
-  const [row] = await db
+  // One user's proposals are counted and inserted under a lock: parallel tool calls in one step cannot pass the cap together.
+  const row = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`copilot-actions:${context.userId}`}))`);
+    const [{ waiting }] = await tx
+      .select({ waiting: sql<number>`count(*)::int` })
+      .from(sreCopilotActions)
+      .where(and(eq(sreCopilotActions.userId, context.userId), eq(sreCopilotActions.status, "pending"), gt(sreCopilotActions.expiresAt, now)));
+    if (waiting >= MAX_PENDING_PER_USER) throw new CopilotActionError("too_many", "Too many actions are waiting for confirmation. Confirm or cancel those first.");
+    const [inserted] = await tx
     .insert(sreCopilotActions)
     .values({
       organizationId: context.organizationId,
@@ -231,6 +238,8 @@ export async function proposeCopilotAction(context: CopilotActionContext, conver
       expiresAt: new Date(now.getTime() + COPILOT_ACTION_TTL_MS),
     })
     .returning({ id: sreCopilotActions.id });
+    return inserted;
+  });
   return { actionId: row.id, preview };
 }
 
@@ -238,12 +247,12 @@ type Row = typeof sreCopilotActions.$inferSelect;
 function toView(row: Row, now = new Date()): CopilotActionView {
   // A process that died mid-run leaves "executing"; after a few minutes report it failed instead of spinning forever.
   const stuck = row.status === "executing" && (row.decidedAt?.getTime() ?? 0) < now.getTime() - STUCK_AFTER_MS;
-  const status: SreCopilotActionStatus = row.status === "pending" && row.expiresAt <= now ? "expired" : stuck ? "failed" : row.status;
+  const status: CopilotActionView["status"] = row.status === "pending" && row.expiresAt <= now ? "expired" : stuck ? "unknown" : row.status;
   const outcome =
     typeof row.result?.outcome === "string"
       ? row.result.outcome
       : stuck
-        ? "The action did not finish. Check the item before trying again."
+        ? "This action never reported back, so it may or may not have run. Check the item before trying again."
         : status === "expired"
           ? "This proposal expired. Nothing was changed. Ask Copilot again."
           : undefined;
@@ -257,6 +266,23 @@ const ownRow = (context: CopilotActionContext, actionId: string) =>
     eq(sreCopilotActions.organizationId, context.organizationId),
     eq(sreCopilotActions.projectId, context.project.id),
   );
+
+/** Cancels the caller's waiting proposals among these ids (a regenerated reply replaces their cards). */
+export async function cancelPendingCopilotActions(context: CopilotActionContext, ids: string[]) {
+  if (!ids.length) return;
+  await db
+    .update(sreCopilotActions)
+    .set({ status: "cancelled", decidedAt: new Date(), result: { outcome: "Replaced by a regenerated reply. Nothing was changed." } })
+    .where(
+      and(
+        inArray(sreCopilotActions.id, ids),
+        eq(sreCopilotActions.userId, context.userId),
+        eq(sreCopilotActions.organizationId, context.organizationId),
+        eq(sreCopilotActions.projectId, context.project.id),
+        eq(sreCopilotActions.status, "pending"),
+      ),
+    );
+}
 
 /** The caller's own action in the current project, or null. */
 export async function getCopilotAction(context: CopilotActionContext, actionId: string): Promise<CopilotActionView | null> {
@@ -338,7 +364,8 @@ export async function decideCopilotAction(context: CopilotActionContext, actionI
           outcome = typeof content.message === "string" ? clip(content.message, 300) : outcome;
         } else {
           status = "succeeded";
-          outcome = `${DONE[tool]}.`;
+          const overlaps = Array.isArray(content.overlapsWith) ? content.overlapsWith.length : 0;
+          outcome = `${DONE[tool]}.${overlaps ? ` It overlaps ${overlaps} other maintenance window${overlaps === 1 ? "" : "s"}.` : ""}`;
         }
       } catch (error) {
         console.error("Copilot action failed", tool, error instanceof Error ? error.name : "error");
@@ -367,9 +394,10 @@ export async function recentCopilotActionOutcomes(conversationId: string, userId
     .where(and(eq(sreCopilotActions.conversationId, conversationId), eq(sreCopilotActions.userId, userId)))
     .orderBy(desc(sreCopilotActions.createdAt))
     .limit(limit);
+  // Tool, target id and status only: titles and messages can carry text from alerts, and this goes into the prompt.
   return rows.map((row) => {
-    const view = toView(row);
-    return `${view.preview.title}: ${view.status}${view.outcome ? ` (${view.outcome})` : ""}`;
+    const target = typeof row.args.id === "string" ? ` ${row.args.id}` : "";
+    return `${row.tool}${target}: ${toView(row).status}`;
   });
 }
 

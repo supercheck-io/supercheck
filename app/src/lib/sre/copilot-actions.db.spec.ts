@@ -103,7 +103,7 @@ it("refuses ids outside the project, and never names a person from another organ
   await expect(attempt).rejects.toMatchObject({ code: "not_found" });
   await expect(attempt).rejects.not.toThrow(/Outsider/);
   const { preview } = await proposeCopilotAction(ctx(), conversation, "assign_incident", { id: incident, assigneeUserId: bob });
-  expect(preview.effects).toEqual(["Assignee: Bob"]);
+  expect(preview.effects).toEqual([`Assignee: Bob (${bob}@example.com)`]);
 });
 
 it("confirms once: a second confirm or a parallel click does not run it again", async () => {
@@ -115,7 +115,8 @@ it("confirms once: a second confirm or a parallel click does not run it again", 
   expect(mockHandler).toHaveBeenCalledWith({ id: incident });
   expect(mockScopes).toEqual(["mcp:read", "mcp:incidents:write"]);
   expect(await getCopilotAction(ctx(), actionId)).toEqual(expect.objectContaining({ status: "succeeded", outcome: "Acknowledged." }));
-  expect(await recentCopilotActionOutcomes(conversation, alice)).toEqual(["Acknowledge INC-7: Checkout slow: succeeded (Acknowledged.)"]);
+  // Only tool, target id and status reach the prompt, never titles that alerts can write.
+  expect(await recentCopilotActionOutcomes(conversation, alice)).toEqual([`acknowledge_incident ${incident}: succeeded`]);
 });
 
 it("only the proposer, in the same project, can see or decide it", async () => {
@@ -153,13 +154,18 @@ it("applies the MCP tool's own argument limits before running it", async () => {
   expect(mockHandler).not.toHaveBeenCalled();
 });
 
-it("caps proposals waiting at once", async () => {
-  for (let i = 0; i < 3; i += 1) await proposeCopilotAction(ctx(), conversation, "acknowledge_incident", { id: incident });
-  await expect(proposeCopilotAction(ctx(), conversation, "acknowledge_incident", { id: incident })).rejects.toMatchObject({ code: "too_many" });
+it("caps proposals waiting at once, even when proposed in parallel", async () => {
+  const results = await Promise.allSettled(Array.from({ length: 6 }, () => proposeCopilotAction(ctx(), conversation, "acknowledge_incident", { id: incident })));
+  expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(3);
+  expect(results.filter((result) => result.status === "rejected")).toEqual(Array(3).fill(expect.objectContaining({ reason: expect.objectContaining({ code: "too_many" }) })));
+});
+
+it("refuses a resolution summary longer than the card shows", async () => {
+  await expect(proposeCopilotAction(ctx(), conversation, "resolve_incident", { id: incident, resolutionSummary: "x".repeat(501) })).rejects.toMatchObject({ code: "invalid" });
 });
 
 it("shows a run that never finished as failed after a while", async () => {
   const { actionId } = await proposeCopilotAction(ctx(), conversation, "acknowledge_incident", { id: incident });
   await client`UPDATE sre_copilot_actions SET status = 'executing', decided_at = now() - interval '10 minutes' WHERE id = ${actionId}`;
-  expect(await getCopilotAction(ctx(), actionId)).toEqual(expect.objectContaining({ status: "failed", outcome: expect.stringMatching(/did not finish/) }));
+  expect(await getCopilotAction(ctx(), actionId)).toEqual(expect.objectContaining({ status: "unknown", outcome: expect.stringMatching(/may or may not have run/) }));
 });

@@ -28,7 +28,8 @@ import { CopilotActionError, decideCopilotAction, getCopilotAction } from "@/lib
 
 const id = "0190e2a4-0000-7000-8000-000000000001";
 const params = (value = id) => ({ params: Promise.resolve({ id: value }) });
-const post = (body: unknown) => new NextRequest(`http://localhost/api/sre/chat/actions/${id}`, { method: "POST", body: JSON.stringify(body) });
+const post = (body: unknown, contentType = "application/json") =>
+  new NextRequest(`http://localhost/api/sre/chat/actions/${id}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": contentType } });
 const context = { userId: "u", organizationId: "o", orgPendingDeletion: false, project: { id: "p", userRole: "project_editor" } };
 
 beforeEach(() => {
@@ -76,6 +77,11 @@ it("maps a decided or expired action to 409", async () => {
   const response = await POST(post({ decision: "confirm" }), params());
   expect(response.status).toBe(409);
   expect(await response.json()).toEqual({ error: "This action was already decided.", code: "conflict" });
+});
+
+it("accepts JSON only", async () => {
+  expect((await POST(post({ decision: "confirm" }, "text/plain"), params())).status).toBe(415);
+  expect(decideCopilotAction).not.toHaveBeenCalled();
 });
 
 it("returns 404 for an action that is not the caller's", async () => {

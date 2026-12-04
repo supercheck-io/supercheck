@@ -14,6 +14,7 @@ const BADGE: Record<CopilotActionView["status"], { tone: TableBadgeTone; label: 
   failed: { tone: "danger", label: "Failed" },
   cancelled: { tone: "slate", label: "Cancelled" },
   expired: { tone: "slate", label: "Expired" },
+  unknown: { tone: "warning", label: "Unknown" },
 };
 
 async function request(id: string, init?: RequestInit): Promise<{ action?: CopilotActionView; error?: string }> {
@@ -43,6 +44,20 @@ export function CopilotActionCard({ id }: { id: string }) {
       active = false;
     };
   }, [id]);
+
+  // A waiting card turns expired on time, and one caught running (after a reload) checks back until it settles.
+  const status = action?.status;
+  const expiresAt = action?.expiresAt;
+  useEffect(() => {
+    if (status !== "pending" && status !== "executing") return;
+    const delay = status === "executing" ? 3000 : Math.max(0, Date.parse(expiresAt ?? "") - Date.now()) + 500;
+    const timer = window.setTimeout(() => {
+      void request(id).then((result) => {
+        if (result.action) setAction(result.action);
+      });
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [id, status, expiresAt]);
 
   async function decide(decision: "confirm" | "cancel") {
     setBusy(decision);

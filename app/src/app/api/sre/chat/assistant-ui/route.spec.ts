@@ -8,6 +8,7 @@ jest.mock("@/sre/tools/supercheck-read-tools", () => ({
 
 jest.mock("@/lib/sre/copilot-actions", () => ({
   COPILOT_ACTIONS_RULE: "Copilot actions rule",
+  cancelPendingCopilotActions: jest.fn(async () => undefined),
   createSreCopilotActionTools: jest.fn(() => ({ propose_acknowledge_incident: {} })),
   recentCopilotActionOutcomes: jest.fn(async () => []),
 }));
@@ -64,6 +65,7 @@ jest.mock("@/lib/auth-context", () => ({
 
 jest.mock("@/lib/rbac/middleware", () => ({
   checkPermissionWithContext: jest.fn(),
+  getImpersonationState: jest.fn(async () => "none"),
 }));
 
 jest.mock("@/lib/sre/sre-daily-token-limit", () => ({
@@ -275,6 +277,17 @@ describe("Copilot assistant-ui chat API", () => {
     }));
     expect(subscriptionService.blockUntilSubscribed).toHaveBeenCalledWith(expect.anything(), { allowTrial: false });
     expect(subscriptionService.requireValidPolarCustomer).toHaveBeenCalledWith(expect.anything(), { allowTrial: false });
+  });
+
+  it("offers no proposals while impersonating", async () => {
+    jest.mocked(jest.requireMock("@/lib/rbac/middleware").getImpersonationState).mockResolvedValueOnce("impersonated");
+    await POST(
+      new NextRequest("http://localhost/api/sre/chat/assistant-ui", {
+        method: "POST",
+        body: JSON.stringify({ id: "client-thread", messages: [{ id: "user-message", role: "user", parts: [{ type: "text", text: "Acknowledge INC-1" }] }] }),
+      }),
+    );
+    expect(Object.keys((jest.mocked(streamText).mock.calls[0]![0] as unknown as { tools: object }).tools)).not.toContain("propose_acknowledge_incident");
   });
 
   it("tells the model which proposed actions were decided in this chat", async () => {
