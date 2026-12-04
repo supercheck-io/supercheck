@@ -497,6 +497,18 @@ describe("Jobs route regressions", () => {
       expect((await response.json()).error).toBe('A job named "J" already exists in this project. Choose a different name.');
     });
 
+    it("answers 409, not 401, when the losing name is itself an authentication phrase", async () => {
+      const rows = [{ id: TEST_ID, type: "browser" }];
+      const chain: Record<string, unknown> = {};
+      for (const method of ["from", "where", "orderBy", "limit"]) chain[method] = () => chain;
+      chain.then = (resolve: (v: unknown[]) => unknown) => Promise.resolve(rows).then(resolve);
+      mockDb.select.mockReturnValue(chain);
+      const violation = Object.assign(new Error("duplicate key"), { code: "23505", constraint_name: "jobs_project_lower_name_idx" });
+      mockDb.transaction.mockRejectedValueOnce(Object.assign(new Error("Failed query"), { cause: violation }));
+      const response = await post({ name: "Authentication required" });
+      expect(response.status).toBe(409);
+    });
+
     it("answers 409 with the reason when the name is taken", async () => {
       mockDuplicateNameError.mockResolvedValueOnce('A job named "J" already exists in this project. Choose a different name.');
       const response = await post({});

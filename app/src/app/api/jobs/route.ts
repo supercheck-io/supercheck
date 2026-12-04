@@ -686,14 +686,14 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error) {
+    if (error instanceof NameConflictError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 409 });
+    }
     if (isAuthError(error)) {
       return NextResponse.json(
         { success: false, error: error instanceof Error ? error.message : "Authentication required" },
         { status: authErrorStatus(error) }
       );
-    }
-    if (error instanceof NameConflictError) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 409 });
     }
     console.error("Error creating job:", error);
     return NextResponse.json(

@@ -341,6 +341,9 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof NameConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     if (isAuthError(error)) {
       return NextResponse.json(
         { error: error instanceof Error ? error.message : "Authentication required" },
@@ -352,9 +355,6 @@ export async function POST(request: NextRequest) {
         { error: error.message, code: error.reason },
         { status: 402 }
       );
-    }
-    if (error instanceof NameConflictError) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
     }
     console.error("Error creating test:", error);
 

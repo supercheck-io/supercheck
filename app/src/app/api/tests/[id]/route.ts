@@ -266,6 +266,9 @@ export async function PUT(
 
     return NextResponse.json(updatedTest);
   } catch (error) {
+    if (error instanceof NameConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     if (isAuthError(error)) {
       return NextResponse.json(
         {
@@ -274,9 +277,6 @@ export async function PUT(
         },
         { status: authErrorStatus(error) },
       );
-    }
-    if (error instanceof NameConflictError) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
     }
     const pending = thrownStatusResponse(error);
     if (pending) return pending;
