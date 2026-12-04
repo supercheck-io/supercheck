@@ -13,6 +13,8 @@ export type SreInvestigationStep = {
   status: "ok" | "error" | "empty";
   /** Number of items returned, when the tool returns a list. */
   resultCount: number | null;
+  /** Rows a log search read before repeated lines were grouped; set only when it is more than resultCount. */
+  rawCount?: number;
   durationMs: number;
   /** Short reason a tool gave for its error (tools redact their own messages), so a failed step is debuggable. */
   error?: string;
@@ -77,6 +79,11 @@ function countResults(output: unknown): number | null {
   return null;
 }
 
+function rawRowCount(output: unknown, count: number | null): number | undefined {
+  const raw = output && typeof output === "object" ? (output as Record<string, unknown>).rawCount : undefined;
+  return typeof raw === "number" && count !== null && raw > count ? raw : undefined;
+}
+
 function outputStatus(output: unknown, count: number | null): SreInvestigationStep["status"] {
   if (output && typeof output === "object") {
     const record = output as Record<string, unknown>;
@@ -120,12 +127,14 @@ export function stepsFromModelStep(
           : result
             ? summarizeError(result.output)
             : undefined;
+    const rawCount = rawRowCount(result?.output, count);
     return {
       index: startIndex + offset,
       tool: call.toolName.slice(0, 80),
       args: summarizeToolArgs(call.input),
       status,
       resultCount: count,
+      ...(rawCount ? { rawCount } : {}),
       durationMs: perCall,
       ...(error ? { error } : {}),
     };
@@ -146,6 +155,7 @@ export function readStoredSteps(value: unknown): SreInvestigationStep[] {
         args: typeof e.args === "string" ? e.args : "",
         status: e.status === "error" || e.status === "empty" ? e.status : "ok",
         resultCount: typeof e.resultCount === "number" ? e.resultCount : null,
+        ...(typeof e.rawCount === "number" ? { rawCount: e.rawCount } : {}),
         durationMs: typeof e.durationMs === "number" ? e.durationMs : 0,
         ...(sanitizeReason(e.error) ? { error: sanitizeReason(e.error) } : {}),
       } satisfies SreInvestigationStep,

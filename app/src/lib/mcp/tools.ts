@@ -38,7 +38,7 @@ import { TEST_PRIORITIES } from "@/lib/validations/common";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { assertCan, assertCanView, MCP_ORG_PENDING_REASON, McpAccessDeniedError, McpScopeRequiredError, type McpCallContext } from "./context";
 import { MCP_HOW_TO_ENABLE, MCP_OPTIONAL_SCOPES, UNTRUSTED } from "./config";
-import { McpToolFailure, registerSreTools, type ToolRegistrar } from "./sre-tools";
+import { assertNoNul, McpToolFailure, registerSreTools, type ToolRegistrar } from "./sre-tools";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { safeJson, safeTarget, safeText } from "./redact";
@@ -174,6 +174,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
         let success = true;
         try {
           assertCan(ctx, gate.resource, gate.action, gate.scope);
+          assertNoNul(args);
           return ok(await run(args));
         } catch (error) {
           success = false;
@@ -362,13 +363,13 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   // statusLabel is the status the app shows (six values); `status` stays the stored value used by the filter.
   const lifecycleDto = (i: LifecycleRow) => ({ statusLabel: getDisplayStatus(i.status, i.acknowledgedAt).label, acknowledgedAt: iso(i.acknowledgedAt), mitigatedAt: iso(i.mitigatedAt) });
 
-  tool("list_incidents", "List incidents, newest first. `assignee` is `me`, `unassigned` or a user id." + UNTRUSTED, "sre_incident", { ...page, status: z.enum(INCIDENT_STATUSES).optional(), severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).optional(), assignee: z.union([z.literal("me"), z.literal("unassigned"), z.string().uuid()]).optional(), number: z.number().int().positive().optional().describe("incident number, e.g. 12 for INC-12"), since }, async ({ limit, cursor, status, severity, assignee, number, since: from }) => {
+  tool("list_incidents", "List incidents, newest first. `assignee` is `me`, `unassigned` or a user id." + UNTRUSTED, "sre_incident", { ...page, status: z.enum(INCIDENT_STATUSES).optional(), severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).optional(), assignee: z.union([z.literal("me"), z.literal("unassigned"), z.string().uuid()]).optional(), number: z.number().int().positive().optional().describe("incident number, only when the user wrote #12, INC-12 or \"incident 12\"; digits inside a title are not a number"), search: searchArg("title"), since }, async ({ limit, cursor, status, severity, assignee, number, search, since: from }) => {
     const assigneeFilter = assignee === "unassigned" ? isNull(sreIncidents.assigneeUserId) : assignee ? eq(sreIncidents.assigneeUserId, assignee === "me" ? ctx.userId : assignee) : undefined;
     const rows = await db
       .select({ id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, primaryServiceId: sreIncidents.primaryServiceId, primaryServiceName: sreServices.name, createdAt: sreIncidents.createdAt, resolvedAt: sreIncidents.resolvedAt, ...incidentLifecycle })
       .from(sreIncidents)
       .leftJoin(sreServices, eq(sreIncidents.primaryServiceId, sreServices.id))
-      .where(scope(sreIncidents, [cursor ? lt(sreIncidents.id, cursor) : undefined, status === "open" ? ne(sreIncidents.status, "resolved") : status ? eq(sreIncidents.status, status) : undefined, severity ? eq(sreIncidents.severity, severity) : undefined, assigneeFilter, number ? eq(sreIncidents.incidentNumber, number) : undefined, from ? gte(sreIncidents.createdAt, new Date(from)) : undefined]))
+      .where(scope(sreIncidents, [cursor ? lt(sreIncidents.id, cursor) : undefined, status === "open" ? ne(sreIncidents.status, "resolved") : status ? eq(sreIncidents.status, status) : undefined, severity ? eq(sreIncidents.severity, severity) : undefined, assigneeFilter, number ? eq(sreIncidents.incidentNumber, number) : undefined, search ? ilike(sreIncidents.title, likePattern(search)) : undefined, from ? gte(sreIncidents.createdAt, new Date(from)) : undefined]))
       .orderBy(desc(sreIncidents.id))
       .limit(limit + 1);
     const { items, nextCursor } = paged(rows, limit);

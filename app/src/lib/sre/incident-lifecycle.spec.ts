@@ -3,12 +3,17 @@
 const selectQueue: unknown[][] = [];
 const updateQueue: unknown[][] = [];
 const inserts: unknown[] = [];
+const locks: unknown[] = [];
 
 function chain(result: unknown[]) {
   const node: Record<string, unknown> = {};
   for (const name of ["from", "where", "limit", "leftJoin", "innerJoin", "orderBy", "set", "returning", "for"]) {
     node[name] = jest.fn(() => node);
   }
+  node.for = jest.fn((mode: unknown) => {
+    locks.push(mode);
+    return node;
+  });
   node.values = jest.fn((value: unknown) => {
     inserts.push(value);
     return node;
@@ -53,6 +58,7 @@ import {
   getSourceRecoveredAt,
   reopenRecentlyAutoResolved,
   resolveIncident,
+  unassignRevokedUser,
 } from "./incident-lifecycle";
 import { notifyIncidentEvent } from "./incident-notifier";
 import { watchIncident } from "./incident-watchers";
@@ -71,25 +77,28 @@ beforeEach(() => {
   selectQueue.length = 0;
   updateQueue.length = 0;
   inserts.length = 0;
+  locks.length = 0;
 });
 
 describe("assignIncident", () => {
   it("rejects a malformed or non-member assignee before touching the incident", async () => {
     expect(await assignIncident(actor, incidentId, "not-a-uuid")).toMatchObject({ ok: false, code: "invalid" });
-    selectQueue.push([]); // membership lookup finds nobody
+    // The two membership locks, the incident row, then the assignability lookup finds nobody.
+    selectQueue.push([], [], [{ current: null, status: "triggered" }], []);
     const result = await assignIncident(actor, incidentId, assignee);
     expect(result).toMatchObject({ ok: false, code: "invalid" });
     expect(executor.update).not.toHaveBeenCalled();
+    expect(inserts).toHaveLength(0);
     expect(notifyIncidentEvent).not.toHaveBeenCalled();
   });
 
   it("returns not_found for an incident outside the project", async () => {
-    selectQueue.push([{ id: assignee }], []);
+    selectQueue.push([{ id: "m" }], [{ id: "pm" }], []);
     expect(await assignIncident(actor, incidentId, assignee)).toMatchObject({ ok: false, code: "not_found" });
   });
 
   it("refuses to assign or set a commander on a resolved incident", async () => {
-    selectQueue.push([{ id: assignee }], [{ current: null, status: "resolved" }]);
+    selectQueue.push([{ id: "m" }], [{ id: "pm" }], [{ current: null, status: "resolved" }]);
     expect(await assignIncident(actor, incidentId, assignee)).toMatchObject({ ok: false, code: "conflict", error: expect.stringMatching(/reopen/i) });
     expect(executor.update).not.toHaveBeenCalled();
     expect(inserts).toHaveLength(0);
@@ -97,7 +106,7 @@ describe("assignIncident", () => {
   });
 
   it("assigns, records the timeline, audits and notifies once", async () => {
-    selectQueue.push([{ id: assignee }], [{ current: null }]);
+    selectQueue.push([{ id: "m" }], [{ id: "pm" }], [{ current: null }], [{ id: assignee }]);
     updateQueue.push([ref]);
     const result = await assignIncident(actor, incidentId, assignee);
     expect(result).toMatchObject({ ok: true, changed: true });
@@ -107,8 +116,15 @@ describe("assignIncident", () => {
     expect(watchIncident).toHaveBeenCalledWith(expect.anything(), incidentId, assignee);
   });
 
+  it("locks the assignee's membership rows before the incident row, the order removals use", async () => {
+    selectQueue.push([{ id: "m" }], [{ id: "pm" }], [{ current: null }], [{ id: assignee }]);
+    updateQueue.push([ref]);
+    await assignIncident(actor, incidentId, assignee);
+    expect(locks).toEqual(["share", "share", "update"]);
+  });
+
   it("does nothing when the assignee is unchanged", async () => {
-    selectQueue.push([{ id: assignee }], [{ current: assignee }], [ref]);
+    selectQueue.push([{ id: "m" }], [{ id: "pm" }], [{ current: assignee }], [{ id: assignee }], [ref]);
     updateQueue.push([]);
     expect(await assignIncident(actor, incidentId, assignee)).toMatchObject({ ok: true, changed: false });
     expect(inserts).toHaveLength(0);
@@ -123,13 +139,39 @@ describe("assignIncident", () => {
   });
 
   it("records commander changes separately and does not email them as assignees", async () => {
-    selectQueue.push([{ id: assignee }], [{ current: null }]);
+    selectQueue.push([{ id: "m" }], [{ id: "pm" }], [{ current: null }], [{ id: assignee }]);
     updateQueue.push([ref]);
     await assignIncident(actor, incidentId, assignee, "commander");
     expect(inserts[0]).toMatchObject({ eventData: { state: "commander_changed" } });
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "sre_incident_commander_set" }));
     expect(notifyIncidentEvent).not.toHaveBeenCalled();
   });
+});
+
+describe("unassignRevokedUser", () => {
+const input = { organizationId: actor.organizationId, projectIds: [actor.projectId], userId: "018f0000-0000-7000-8000-0000000000aa" };
+
+it("does nothing without projects", async () => {
+  await unassignRevokedUser(executor as never, { ...input, projectIds: [] });
+  expect(executor.update).not.toHaveBeenCalled();
+});
+
+it("clears the assignee and the commander of open incidents in one UPDATE and records a system timeline event for each", async () => {
+  updateQueue.push([{ id: "i1", wasAssignee: true, wasCommander: false }, { id: "i2", wasAssignee: true, wasCommander: true }, { id: "i3", wasAssignee: false, wasCommander: true }]);
+  await unassignRevokedUser(executor as never, input);
+  expect(executor.update).toHaveBeenCalledTimes(1);
+  const events = (inserts as Array<Array<Record<string, unknown>>>).flat();
+  expect(events.map((e) => [e.incidentId, (e.eventData as { state: string }).state, e.actorType])).toEqual([
+    ["i1", "assigned", "system"], ["i2", "assigned", "system"], ["i2", "commander_changed", "system"], ["i3", "commander_changed", "system"],
+  ]);
+  expect(events[0]!.eventData).toMatchObject({ previousAssigneeUserId: input.userId, assigneeUserId: null, reason: "access_revoked" });
+});
+
+it("writes no timeline event when the user held nothing", async () => {
+  updateQueue.push([]);
+  await unassignRevokedUser(executor as never, input);
+  expect(executor.insert).not.toHaveBeenCalled();
+});
 });
 
 describe("acknowledgeIncident", () => {
@@ -363,7 +405,7 @@ describe("reopenRecentlyAutoResolved", () => {
   });
 
   it("reopens an auto-resolved incident inside the 30 minute window", async () => {
-    selectQueue.push([latest()], [{ state: "resolved", automatic: "true" }]);
+    selectQueue.push([latest()], [{ state: "resolved", automatic: "true" }], [], [], [{ id: assignee }]); // two membership locks, then the assignee is still assignable
     updateQueue.push([{ id: incidentId }]);
     expect(await reopenRecentlyAutoResolved(executor as never, source)).toEqual({
       incidentId,
@@ -376,6 +418,19 @@ describe("reopenRecentlyAutoResolved", () => {
     const set = (executor.update as jest.Mock).mock.results[0].value.set.mock.calls[0][0];
     expect(set).toMatchObject({ status: "triggered", resolvedAt: null, renotifiedAt: null, renotifyCount: 0, renotifyStoppedAt: null, escalatedAt: null });
     expect(set).not.toHaveProperty("resolutionSummary");
+    // The owner's membership rows are share-locked (member, then project member) before the incident is updated.
+    expect(locks.slice(0, 2)).toEqual(["share", "share"]);
+    expect((executor.select as jest.Mock).mock.invocationCallOrder[3]).toBeLessThan((executor.update as jest.Mock).mock.invocationCallOrder[0]!);
+  });
+
+  it("clears an owner who lost access while the incident was closed, and reports no assignee", async () => {
+    // reopen lookup, last resolution, four membership locks, assignee check (no longer assignable), commander check (still assignable)
+    selectQueue.push([latest({ commanderUserId: "commander-1" })], [{ state: "resolved", automatic: "true" }], [], [], [], [], [], [{ id: "commander-1" }]);
+    updateQueue.push([{ id: incidentId }], [{ id: incidentId, wasAssignee: true, wasCommander: false }]);
+    expect(await reopenRecentlyAutoResolved(executor as never, source)).toMatchObject({ assigneeUserId: null, stale: false });
+    const events = (inserts as Array<Array<Record<string, unknown>>>).flat();
+    expect(events.map((e) => (e.eventData as { state: string }).state)).toEqual(["reopened", "assigned"]);
+    expect(events[1]!.eventData).toMatchObject({ previousAssigneeUserId: assignee, reason: "access_revoked" });
   });
 
   it("hands back a failure that fired before the resolve as stale, without reopening", async () => {

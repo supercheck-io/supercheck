@@ -182,7 +182,7 @@ describe("getSreIncidentDetails investigation summary", () => {
     (db.transaction as jest.Mock).mockImplementation(async () => { throw unique; });
     await expect(updateSreIncident({
       id: incidentId, title: "Checkout down", severity: "sev2", status: "investigating", primaryServiceId: null,
-    })).resolves.toEqual({ success: false, error: "Another incident is already open for the same source. Resolve or use that one instead." });
+    })).resolves.toEqual({ success: false, error: "Another incident is already open for the same source. Resolve or use that one instead.", conflict: true });
     expect(jest.requireMock("@/lib/audit-logger").logAuditEvent).not.toHaveBeenCalled();
 
     // Not a reopen: the same violation is gets the generic failure.

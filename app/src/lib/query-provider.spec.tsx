@@ -17,7 +17,7 @@ jest.mock("@tanstack/react-query", () => ({
 jest.mock("@/hooks/use-project-context", () => ({
   useProjectContext: () => ({ currentProject: { id: "project-1" }, loading: false }),
 }));
-jest.mock("next/navigation", () => ({ usePathname: () => "/" }));
+jest.mock("next/navigation", () => ({ usePathname: () => "/", useSelectedLayoutSegments: () => [] }));
 
 const CACHE_KEY = "supercheck-cache-v4:user-a";
 const fetchMock = jest.fn();

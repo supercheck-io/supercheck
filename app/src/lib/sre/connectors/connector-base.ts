@@ -53,6 +53,8 @@ export type ConnectorSearchParams = {
   timeWindow: ConnectorTimeWindow;
   budget: ConnectorBudget;
   filters?: Record<string, unknown>;
+  /** Generated count: evaluate once at the end of the window (one value), not as a series. Connectors without instant queries ignore it. */
+  instant?: boolean;
 };
 
 export type ConnectorEvidenceItem = {

@@ -1159,10 +1159,13 @@ export class ExecutionService implements OnModuleDestroy {
           `[${runId}] Report upload failed: ${uploadResult.error || 'Unknown error'}`,
         );
         s3Url = null;
-        overallSuccess = false;
-        finalError =
-          finalError ||
-          `Report upload failed: ${uploadResult.error || 'Unknown error'}`;
+        // A report the worker could not rebuild says nothing about the tests: keep their result.
+        if (uploadResult.error !== 'Report build failed') {
+          overallSuccess = false;
+          finalError =
+            finalError ||
+            `Report upload failed: ${uploadResult.error || 'Unknown error'}`;
+        }
       }
 
       // Before publishing final status, calculate duration
@@ -1377,7 +1380,7 @@ export class ExecutionService implements OnModuleDestroy {
 
     // Reports go to /tmp inside execution sandbox (extracted via fs.cp)
     const containerReportsDir = '/tmp/playwright-reports';
-    const containerHtmlReport = path.join(containerReportsDir, 'html');
+    const containerBlobReport = path.join(containerReportsDir, 'blob');
     const containerJsonResults = path.join(containerReportsDir, 'results.json');
 
     // Create a unique ID for this execution to prevent conflicts in parallel runs
@@ -1405,7 +1408,7 @@ export class ExecutionService implements OnModuleDestroy {
         PLAYWRIGHT_OUTPUT_DIR: containerReportsDir,
         // All artifacts and reports go to container /tmp (unmounted, extracted later)
         PLAYWRIGHT_ARTIFACTS_DIR: `${containerReportsDir}/artifacts-${executionId}`,
-        PLAYWRIGHT_HTML_REPORT: containerHtmlReport,
+        PLAYWRIGHT_BLOB_OUTPUT_DIR: containerBlobReport,
         // Set compilation cache directory to /tmp (writable tmpfs in container)
         PLAYWRIGHT_CACHE_DIR: '/tmp/.playwright-cache',
         // Set TMPDIR to container's /tmp
@@ -1461,10 +1464,7 @@ export class ExecutionService implements OnModuleDestroy {
         inlineScriptContent: testScript.scriptContent,
         inlineScriptFileName: testScript.fileName,
         additionalFiles, // Additional test files for job execution
-        ensureDirectories: [
-          containerReportsDir,
-          path.join(containerReportsDir, 'html'),
-        ],
+        ensureDirectories: [containerReportsDir, containerBlobReport],
         // Extract playwright-reports directory contents (trailing /. copies contents, not the directory itself)
         extractFromContainer: `${containerReportsDir}/.`,
         extractToHost: extractedReportsDir,

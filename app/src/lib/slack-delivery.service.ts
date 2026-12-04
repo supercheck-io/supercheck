@@ -345,6 +345,41 @@ export async function deliverSlackMessage(
 }
 
 /**
+ * Post one plain-text message to a Slack webhook. Single attempt, same host allow-list and
+ * pinned public fetch as incident delivery. Callers must not log `webhookUrl` (it is the credential).
+ */
+export async function deliverSlackText(
+  webhookUrl: string,
+  text: string,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const url = new URL(webhookUrl);
+    if (url.protocol !== "https:" || url.hostname !== "hooks.slack.com") {
+      return { success: false, error: "Invalid Slack webhook URL (must be https://hooks.slack.com)" };
+    }
+    const response = await fetchPublicEndpoint(webhookUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": "Supercheck/1.0 (Slack Notification)",
+      },
+      body: JSON.stringify({ text }),
+      signal: AbortSignal.timeout(SLACK_CONFIG.TIMEOUT_MS),
+    });
+    return response.status === 200
+      ? { success: true }
+      : { success: false, error: `HTTP ${response.status}` };
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : "Unknown error" };
+  }
+}
+
+/** Slack mrkdwn control characters in user-supplied text. */
+export function escapeSlackText(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/**
  * Should subscriber be quarantined based on failure count?
  */
 export function shouldQuarantine(failureCount: number): boolean {
