@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { duplicateNameError } from "@/lib/name-conflict";
+import { NameConflictError, rethrowNameConflict } from "@/lib/name-conflict-error";
 import { isTestPriority, MAX_SCRIPT_BODY_BYTES, MAX_SCRIPT_LENGTH } from "@/lib/validations/common";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 import { db } from "@/utils/db";
@@ -317,7 +318,8 @@ export async function POST(request: NextRequest) {
         createdAt: new Date(),
         updatedAt: new Date(),
       })
-      .returning();
+      .returning()
+      .catch(rethrowNameConflict("test", title));
 
     return NextResponse.json(
       {
@@ -350,6 +352,9 @@ export async function POST(request: NextRequest) {
         { error: error.message, code: error.reason },
         { status: 402 }
       );
+    }
+    if (error instanceof NameConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
     }
     console.error("Error creating test:", error);
 

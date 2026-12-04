@@ -1,5 +1,6 @@
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
 import { duplicateNameError } from "@/lib/name-conflict";
+import { NameConflictError, rethrowNameConflict } from "@/lib/name-conflict-error";
 import { NextRequest, NextResponse } from "next/server";
 import { isInvalidUuidError, isUuid } from "@/lib/uuid";
 import { isTestPriority, MAX_SCRIPT_BODY_BYTES, MAX_SCRIPT_LENGTH, MAX_DESCRIPTION_LENGTH } from "@/lib/validations/common";
@@ -260,7 +261,8 @@ export async function PUT(
           eq(tests.organizationId, context.organizationId),
         ),
       )
-      .returning();
+      .returning()
+      .catch(rethrowNameConflict("test", body.title ?? existingTest.title));
 
     return NextResponse.json(updatedTest);
   } catch (error) {
@@ -272,6 +274,9 @@ export async function PUT(
         },
         { status: authErrorStatus(error) },
       );
+    }
+    if (error instanceof NameConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
     }
     const pending = thrownStatusResponse(error);
     if (pending) return pending;

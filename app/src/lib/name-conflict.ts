@@ -2,13 +2,15 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { liveJob } from "@/lib/deletion/visibility";
 import { jobs, tests } from "@/db/schema";
+import { nameConflictMessage } from "@/lib/name-conflict-error";
 
 /**
  * Returns a message when another test or job in the project already uses this name
  * (compared trimmed and case-insensitively), otherwise null. On an update, pass the
  * item itself: keeping its current name is always allowed, so legacy duplicates stay editable.
- * shortcut: app-level check, so two saves in the same instant can still both win;
- * add a unique index once existing duplicates are cleaned up.
+ * This check gives the friendly message early; the unique indexes (`tests_project_lower_title_idx`,
+ * `jobs_project_lower_name_idx`) are the atomic guarantee, and writes map their violation through
+ * `isNameConflictViolation` (`name-conflict-error.ts`) to the same message.
  */
 export async function duplicateNameError(
   kind: "test" | "job",
@@ -36,5 +38,5 @@ export async function duplicateNameError(
     )
     .limit(1);
   if (!match) return null;
-  return `A ${kind} named "${name.trim()}" already exists in this project. Choose a different name.`;
+  return nameConflictMessage(kind, name);
 }

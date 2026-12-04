@@ -293,6 +293,17 @@ describe("PUT /api/tests/[id] request hardening", () => {
     expect(mockSet).not.toHaveBeenCalled();
   });
 
+  it("answers 409 when a concurrent rename wins the unique index after the name check passed", async () => {
+    const { db } = jest.requireMock("@/utils/db") as { db: { update: unknown } };
+    const original = db.update;
+    const violation = Object.assign(new Error("duplicate key"), { code: "23505", constraint_name: "tests_project_lower_title_idx" });
+    db.update = () => ({ set: () => ({ where: () => ({ returning: () => Promise.reject(violation) }) }) });
+    const res = await put(JSON.stringify({ title: "Hi" }));
+    db.update = original;
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('A test named "Hi" already exists in this project. Choose a different name.');
+  });
+
   it("skips the name check when the title is not sent, so a legacy duplicate stays editable", async () => {
     mockDuplicateNameError.mockClear();
     expect((await put(JSON.stringify({ description: "only this" }))).status).toBe(200);

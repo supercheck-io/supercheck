@@ -14,6 +14,7 @@ import {
   jsonb,
   uuid,
   index,
+  uniqueIndex,
   check,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -89,6 +90,8 @@ export const jobs = pgTable(
     // Index on created_at for sorting/pagination
     createdAtIdx: index("jobs_created_at_idx").on(table.createdAt),
     jobsCreatedByUserIdIdx: index("jobs_created_by_user_id_idx").on(table.createdByUserId),
+    // Atomic backstop for the app's duplicate-name check; a job being deleted frees its name.
+    projectLowerNameUnique: uniqueIndex("jobs_project_lower_name_idx").on(table.projectId, sql`lower(btrim(${table.name}))`).where(sql`deleting_at IS NULL`),
     jobsOrganizationIdRequired: check("jobs_organization_id_required_check", sql`organization_id IS NOT NULL`),
     jobsProjectIdRequired: check("jobs_project_id_required_check", sql`project_id IS NOT NULL`),
     jobsJobTypeCheck: check("jobs_job_type_check", sql`${table.jobType} IN ('playwright', 'k6')`),

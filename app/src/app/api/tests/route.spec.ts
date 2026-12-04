@@ -125,4 +125,20 @@ describe("test priority validation", () => {
     expect(response.status).toBe(400);
     expect((await response.json()).error).toContain("255");
   });
+
+  it("POST answers 409 with the friendly message when a concurrent save wins the unique index", async () => {
+    const { db } = jest.requireMock("@/utils/db") as { db: Record<string, unknown> };
+    const violation = Object.assign(new Error("duplicate key"), { code: "23505", constraint_name: "tests_project_lower_title_idx" });
+    db.insert = () => ({ values: () => ({ returning: () => Promise.reject(violation) }) });
+    const response = await POST(
+      new NextRequest("http://localhost/api/tests", {
+        method: "POST",
+        body: JSON.stringify({ title: " Checkout ", type: "browser", script: "test('a', async () => {});" }),
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    delete db.insert;
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe('A test named "Checkout" already exists in this project. Choose a different name.');
+  });
 });

@@ -11,6 +11,7 @@ import {
   timestamp,
   uuid,
   index,
+  uniqueIndex,
   check,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -69,6 +70,8 @@ export const tests = pgTable(
     // Index on created_at for sorting/pagination
     createdAtIdx: index("tests_created_at_idx").on(table.createdAt),
     testsCreatedByUserIdIdx: index("tests_created_by_user_id_idx").on(table.createdByUserId),
+    // Atomic backstop for the app's duplicate-name check (compared trimmed and case-insensitively).
+    projectLowerTitleUnique: uniqueIndex("tests_project_lower_title_idx").on(table.projectId, sql`lower(btrim(${table.title}))`),
     testsOrganizationIdRequired: check("tests_organization_id_required_check", sql`organization_id IS NOT NULL`),
     testsProjectIdRequired: check("tests_project_id_required_check", sql`project_id IS NOT NULL`),
     testsTypeCheck: check("tests_type_check", inValues(table.type, TEST_TYPE_VALUES)),

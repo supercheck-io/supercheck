@@ -1,5 +1,6 @@
 import { liveJob } from "@/lib/deletion/visibility";
 import { duplicateNameError } from "@/lib/name-conflict";
+import { NameConflictError, rethrowNameConflict } from "@/lib/name-conflict-error";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import {
@@ -637,7 +638,7 @@ export async function POST(request: NextRequest) {
         await tx.insert(jobTests).values(jobTestValues);
       }
 
-    });
+    }).catch(rethrowNameConflict("job", jobData.name));
 
     // If a cronSchedule is provided, set up the job scheduler
     let scheduledJobId = null;
@@ -690,6 +691,9 @@ export async function POST(request: NextRequest) {
         { success: false, error: error instanceof Error ? error.message : "Authentication required" },
         { status: authErrorStatus(error) }
       );
+    }
+    if (error instanceof NameConflictError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 409 });
     }
     console.error("Error creating job:", error);
     return NextResponse.json(
@@ -916,7 +920,7 @@ export async function PUT(request: Request) {
     if (!result.success) {
       return NextResponse.json(
         { success: false, error: result.message ?? (typeof result.error === "string" ? result.error : "Failed to update job") },
-        { status: result.message === JOB_CONFLICT_ERROR ? 409 : 400 }
+        { status: result.message === JOB_CONFLICT_ERROR || ("code" in result && result.code === "name_taken") ? 409 : 400 }
       );
     }
 
