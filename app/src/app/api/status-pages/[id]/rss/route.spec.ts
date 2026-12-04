@@ -1,0 +1,214 @@
+/** @jest-environment node */
+
+jest.mock("@/utils/db", () => ({
+  db: {
+    query: {
+      statusPages: { findFirst: jest.fn() },
+      incidents: { findMany: jest.fn() },
+    },
+  },
+}));
+jest.mock("@/lib/domain-utils", () => ({
+  getPublicStatusPageUrl: jest.fn(() => "https://status.example.test"),
+}));
+jest.mock("@/lib/status-page-domain", () => ({
+  getEffectiveStatusPageDomain: jest.fn(() => "status.example.test"),
+}));
+jest.mock("@/lib/status-page-translations", () => ({
+  getLocaleForLanguage: jest.fn(() => "en-US"),
+}));
+
+import { PgDialect } from "drizzle-orm/pg-core";
+import { db } from "@/utils/db";
+import { GET } from "./route";
+
+const pageId = "00000000-0000-4000-8000-000000000001";
+
+const statusPage = {
+  id: pageId,
+  name: "Acme Status",
+  subdomain: "acme",
+  customDomain: null,
+  customDomainVerified: false,
+  allowRssFeed: true,
+  pageDescription: "Live updates",
+  language: "en",
+  status: "published",
+};
+
+const incident = {
+  id: "incident-1",
+  statusPageId: pageId,
+  name: "API outage",
+  status: "investigating",
+  impact: "major",
+  body: "Investigating",
+  createdAt: new Date("2026-01-01T00:00:00.000Z"),
+  updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+  updates: [
+    {
+      id: "update-1",
+      body: "Working on it",
+      status: "investigating",
+      createdAt: new Date("2026-01-01T00:01:00.000Z"),
+      displayAt: new Date("2026-01-01T00:01:00.000Z"),
+    },
+  ],
+};
+
+const call = (id = pageId) =>
+  GET({} as never, { params: Promise.resolve({ id }) });
+
+describe("GET /api/status-pages/[id]/rss", () => {
+  const previousAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+
+  beforeAll(() => {
+    process.env.NEXT_PUBLIC_APP_URL = "https://app.example.test";
+  });
+
+  afterAll(() => {
+    if (previousAppUrl === undefined) {
+      delete process.env.NEXT_PUBLIC_APP_URL;
+    } else {
+      process.env.NEXT_PUBLIC_APP_URL = previousAppUrl;
+    }
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({
+      ...statusPage,
+    });
+    (db.query.incidents.findMany as jest.Mock).mockResolvedValue([{ ...incident }]);
+  });
+
+  it("returns 400 for a malformed status page id", async () => {
+    const response = await call("not-an-id");
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Invalid status page ID" });
+    expect(db.query.statusPages.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("accepts a compact uuid and normalises it", async () => {
+    const response = await call(pageId.replace(/-/g, ""));
+    expect(response.status).toBe(200);
+    const query = (db.query.statusPages.findFirst as jest.Mock).mock.calls[0][0];
+    const { params } = new PgDialect().sqlToQuery(query.where);
+    expect(params).toContain(pageId);
+  });
+
+  it("returns 404 when the page is missing or unpublished", async () => {
+    (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue(undefined);
+    const response = await call();
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "Status page not found" });
+    expect(db.query.incidents.findMany).not.toHaveBeenCalled();
+  });
+
+  it("only looks up published pages", async () => {
+    await call();
+    const query = (db.query.statusPages.findFirst as jest.Mock).mock.calls[0][0];
+    const { params } = new PgDialect().sqlToQuery(query.where);
+    expect(params).toContain("published");
+  });
+
+  it("returns 403 when the RSS feed is disabled", async () => {
+    (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({
+      ...statusPage,
+      allowRssFeed: false,
+    });
+    const response = await call();
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: "RSS feed is disabled for this status page",
+    });
+    expect(db.query.incidents.findMany).not.toHaveBeenCalled();
+  });
+
+  it("returns an RSS document with the XML content type", async () => {
+    const response = await call();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe(
+      "application/rss+xml; charset=utf-8",
+    );
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    const body = await response.text();
+    expect(body).toContain('<?xml version="1.0" encoding="UTF-8"?>');
+    expect(body).toContain("<rss version=\"2.0\"");
+    expect(body).toContain("<title>Acme Status - Status Updates</title>");
+    expect(body).toContain("<language>en-US</language>");
+    expect(body).toContain(
+      '<atom:link href="https://app.example.test/api/status-pages/' +
+        pageId +
+        '/rss" rel="self" type="application/rss+xml" />',
+    );
+    expect(body).toContain(
+      "<item><title>API outage</title><link>https://status.example.test/incidents/incident-1</link>",
+    );
+  });
+
+  it("escapes XML special characters in incident titles and updates", async () => {
+    (db.query.incidents.findMany as jest.Mock).mockResolvedValue([
+      {
+        ...incident,
+        name: "A < B & \"C\" 'D' > E",
+        impact: "major <all>",
+        updates: [
+          {
+            ...incident.updates[0],
+            body: "5 < 6 & \"quoted\"",
+            status: "investigating <now>",
+          },
+        ],
+      },
+    ]);
+
+    const body = await (await call()).text();
+    expect(body).toContain(
+      "<title>A &lt; B &amp; &quot;C&quot; &apos;D&apos; &gt; E</title>",
+    );
+    expect(body).not.toContain("<title>A < B");
+    expect(body).toContain(
+      "<category>major &lt;all&gt;</category>",
+    );
+    expect(body).toContain(
+      "<strong>Status:</strong> investigating &lt;now&gt;",
+    );
+    expect(body).toContain("<div>5 &lt; 6 &amp; &quot;quoted&quot;</div>");
+  });
+
+  it("falls back to the incident body when there are no updates", async () => {
+    (db.query.incidents.findMany as jest.Mock).mockResolvedValue([
+      {
+        ...incident,
+        name: "No update yet",
+        body: "Original <b>body</b> & more",
+        updates: [],
+      },
+    ]);
+
+    const body = await (await call()).text();
+    expect(body).toContain(
+      "<div>Original &lt;b&gt;body&lt;/b&gt; &amp; more</div>",
+    );
+    expect(body).toContain(
+      "urn:supercheck:incident-update:incident-1",
+    );
+  });
+
+  it("returns a generic 500 without leaking the failure", async () => {
+    (db.query.incidents.findMany as jest.Mock).mockRejectedValue(
+      new Error("postgres connection string leaked"),
+    );
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const response = await call();
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({
+        error: "Failed to generate RSS feed",
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

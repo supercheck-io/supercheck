@@ -51,16 +51,18 @@ test.describe('Project setup accessibility @setup', SIGN_UP_GATED, () => {
       .evaluateAll((els) => els.map((el) => (el.getAttribute('data-testid') ?? '').replace('setup-step-', '')));
     expect(steps).toEqual(expect.arrayContaining(REQUIRED_STEPS));
 
-    // Tab walks the rail in order; Enter selects the focused step and moves aria-current.
-    await stepButton(page, 'app').focus();
+    // Tab walks the rail in order; Enter selects the focused step, moves aria-current and puts focus on the step title.
+    let previous = 'app';
     for (const key of steps.slice(1)) {
+      await stepButton(page, previous).focus();
       await page.keyboard.press('Tab');
       await expect(stepButton(page, key)).toBeFocused();
       await page.keyboard.press('Enter');
       await expectStep(page, key);
       await expect(rail.locator('[aria-current="step"]')).toHaveCount(1);
-      await expect(page.getByRole('heading', { level: 2 })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 2 })).toBeFocused();
       await expectNoHorizontalScroll(page);
+      previous = key;
     }
   });
 });

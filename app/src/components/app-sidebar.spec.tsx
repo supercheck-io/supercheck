@@ -1,44 +1,85 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 
 let mockStatus = { isAdmin: false, isOrgAdmin: true, isLoading: false };
+const mockOpenCommandMenu = jest.fn();
 jest.mock("@/hooks/use-admin-status", () => ({ useAdminStatus: () => mockStatus }));
 jest.mock("@/components/project-switcher", () => ({ ProjectSwitcher: () => null }));
 jest.mock("@/components/impersonation-card", () => ({ ImpersonationCard: () => null }));
-jest.mock("next/link", () => ({
-  __esModule: true,
-  default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
+jest.mock("@/components/ui/command-search", () => ({ openCommandMenu: () => mockOpenCommandMenu() }));
+jest.mock("@/components/sidebar-create-menu", () => ({
+  SidebarCreateMenu: ({ capabilities }: { capabilities?: object }) => (
+    <button data-testid="create-menu" data-capabilities={JSON.stringify(capabilities ?? null)}>Create</button>
+  ),
 }));
+const mockSidebar = { isMobile: false, setOpenMobile: jest.fn() };
 jest.mock("@/components/ui/sidebar", () => {
   const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return {
-    Sidebar: Pass, SidebarContent: Pass, SidebarFooter: Pass, SidebarGroup: Pass, SidebarHeader: Pass,
-    SidebarMenu: Pass, SidebarMenuButton: Pass, SidebarMenuItem: Pass, SidebarRail: () => null,
+    // Like the mobile Sheet, the mock drops any props passed to Sidebar itself.
+    Sidebar: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+    useSidebar: () => mockSidebar,
+    SidebarContent: Pass, SidebarFooter: Pass, SidebarGroup: Pass, SidebarHeader: Pass,
+    SidebarMenu: Pass, SidebarMenuItem: Pass, SidebarRail: () => null, SidebarSeparator: () => null,
+    SidebarMenuButton: ({ children, onClick, tooltip }: { children?: React.ReactNode; onClick?: () => void; tooltip?: string }) => (
+      <button onClick={onClick} data-tooltip={tooltip}>{children}</button>
+    ),
   };
 });
-// Render each NavMain as a labelled region listing its top-level item titles.
+// Top-level stub: the real NavMain needs a QueryClient and project context.
 jest.mock("@/components/nav-main", () => ({
   NavMain: ({ groupLabel, items }: { groupLabel: string; items: Array<{ title: string }> }) => (
     <section data-testid={`group-${groupLabel || "ungrouped"}`}>
-      {items.map((i) => <span key={i.title}>{i.title}</span>)}
+      {items.map((i) => <a key={i.title} href="#">{i.title}</a>)}
     </section>
   ),
 }));
 
 import { AppSidebar } from "./app-sidebar";
 
-describe("AppSidebar", () => {
-  beforeEach(() => { mockStatus = { isAdmin: false, isOrgAdmin: true, isLoading: false }; });
+const groups = () => screen.getAllByTestId(/^group-/).map((g) => g.getAttribute("data-testid")!.slice(6));
 
-  it("puts Dashboard above every group, then Respond (Incidents first) and Communicate", () => {
+describe("AppSidebar", () => {
+  beforeEach(() => {
+    mockStatus = { isAdmin: false, isOrgAdmin: true, isLoading: false };
+    mockOpenCommandMenu.mockClear();
+  });
+
+  it("puts Dashboard on top, then Check, Respond, Communicate, a More group, Settings and Docs", () => {
     render(<AppSidebar />);
-    const groups = screen.getAllByTestId(/^group-/);
-    expect(groups[0]).toHaveAttribute("data-testid", "group-ungrouped");
-    expect(groups[0].textContent).toMatch(/^Dashboard/);
-    expect(groups[1]).toHaveAttribute("data-testid", "group-Respond");
-    expect(groups[1].textContent).toMatch(/^Incidents/);
-    expect(groups[2]).toHaveAttribute("data-testid", "group-Communicate");
-    expect(groups[2].textContent).toBe("Status PagesNotifications");
-    expect(screen.queryByText("Alerts")).toBeNull();
+    expect(groups()).toEqual(["ungrouped", "Check", "Respond", "Communicate", "More", "Settings", "ungrouped"]);
+    expect(screen.getAllByTestId("group-ungrouped")[0].textContent).toBe("Dashboard");
+    expect(screen.getByTestId("group-Check").textContent).toBe("MonitorsTestsJobsRuns");
+    expect(screen.getByTestId("group-Respond").textContent).toBe("IncidentsCopilot");
+    expect(screen.getByTestId("group-Communicate").textContent).toBe("Status PagesNotifications");
+    expect(screen.getByTestId("group-More").textContent).toBe("ServicesRequirementsVariables");
+    expect(screen.getAllByTestId("group-ungrouped")[1].textContent).toBe("Docs");
+  });
+
+  it("has one Create menu (gated by the given capabilities) and no per-group Create entries", () => {
+    render(<AppSidebar createCapabilities={{ canDeclareIncidents: true }} />);
+    expect(screen.getAllByTestId("create-menu")).toHaveLength(1);
+    expect(screen.getByTestId("create-menu")).toHaveAttribute("data-capabilities", '{"canDeclareIncidents":true}');
+    expect(screen.queryByText("Quick Create")).toBeNull();
+  });
+
+  it("opens the command palette from the Search entry", () => {
+    render(<AppSidebar />);
+    fireEvent.click(screen.getByRole("button", { name: /Search/ }));
+    expect(mockOpenCommandMenu).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes the mobile sheet when a link is followed, but not for other buttons", () => {
+    mockSidebar.isMobile = true;
+    mockSidebar.setOpenMobile.mockClear();
+    try {
+      render(<AppSidebar />);
+      fireEvent.click(screen.getByRole("button", { name: /Search/ }));
+      expect(mockSidebar.setOpenMobile).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText("Monitors"));
+      expect(mockSidebar.setOpenMobile).toHaveBeenCalledWith(false);
+    } finally {
+      mockSidebar.isMobile = false;
+    }
   });
 
   it("labels the org settings entry Organization, with no bare Admin item", () => {
@@ -46,5 +87,11 @@ describe("AppSidebar", () => {
     const settings = screen.getByTestId("group-Settings");
     expect(within(settings).getByText("Organization")).toBeInTheDocument();
     expect(screen.queryByText("Admin")).toBeNull();
+  });
+
+  it("shows no Settings group to members who are not admins", () => {
+    mockStatus = { isAdmin: false, isOrgAdmin: false, isLoading: false };
+    render(<AppSidebar />);
+    expect(screen.queryByTestId("group-Settings")).toBeNull();
   });
 });

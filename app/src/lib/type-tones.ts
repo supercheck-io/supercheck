@@ -5,7 +5,7 @@ import {
 
 /**
  * Single registry for the colour of a TYPE (test, monitor, job, variable, AI SRE setup, admin setup).
- * Areas (nav-areas.ts) say where you are; types say what a thing is. Every surface (sidebar, Quick Create,
+ * Areas (nav-areas.ts) say where you are; types say what a thing is. Every surface (sidebar, the Create menu,
  * Cmd+K, tables, pickers, dialogs) reads the tone from here, never an ad-hoc palette class.
  * Tests and monitors reuse the five original colours on purpose (API test and HTTP monitor are both teal).
  * Brand marks (Playwright, k6, Chrome) keep their own colours; their type tone tints the chip and text around them.

@@ -13,7 +13,7 @@ test.describe('Cross-cutting UI behavior @core', () => {
       if (!(await page.getByRole('dialog').isVisible())) await toggle.click();
       await expect(page.getByRole('link', { name: 'Tests', exact: true })).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 15_000 });
-    await expect(page.getByRole('link', { name: 'Monitors', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Monitors( \(|$)/ })).toBeVisible();
   });
 
   test('a list API failure renders an explicit error state without crashing navigation @high @negative', async ({ page }) => {

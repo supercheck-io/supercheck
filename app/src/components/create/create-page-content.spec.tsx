@@ -20,6 +20,12 @@ jest.mock("@/components/logo/playwright-logo", () => ({
 }));
 
 const allCapabilities: QuickCreateCapabilities = {
+  canCreateTests: true,
+  canCreateJobs: true,
+  canCreateMonitors: true,
+  canCreateStatusPages: true,
+  canCreateVariables: true,
+  canCreateNotifications: true,
   canCreateProjects: true,
   canInviteMembers: true,
   canCreateCliTokens: true,
@@ -62,6 +68,15 @@ describe("CreatePageContent", () => {
     render(<CreatePageContent capabilities={allCapabilities} />);
     fireEvent.click(screen.getByText("Service"));
     expect(push).toHaveBeenCalledWith("/services?create=true");
+  });
+
+  it("shows a viewer no create sections", () => {
+    const none = Object.fromEntries(Object.keys(allCapabilities).map((k) => [k, false])) as QuickCreateCapabilities;
+    render(<CreatePageContent capabilities={none} />);
+    expect(screen.getByText(/You have view access in this project/)).toBeInTheDocument();
+    for (const heading of ["Create New Test", "Create New Job", "Create New Monitor", "Create Status Page", "Create Variable", "Create Notification Provider"]) {
+      expect(screen.queryByText(heading)).not.toBeInTheDocument();
+    }
   });
 
   it("hides privileged setup shortcuts when capabilities are missing", () => {

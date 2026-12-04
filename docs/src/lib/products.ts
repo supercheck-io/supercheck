@@ -38,8 +38,8 @@ export const products: Product[] = [
     guide: { href: "/docs/app/monitor", label: "Read the monitor guide" },
     capabilities: [
       {
-        title: "Four lightweight check types",
-        body: "HTTP monitors check status codes, headers, authentication and response keywords. Website monitors add SSL certificate tracking. Ping monitors test TCP reachability on ports 443 and 80, and port monitors test TCP or UDP ports.",
+        title: "Six lightweight check types",
+        body: "HTTP monitors check status codes, headers, authentication and response keywords. Website monitors add SSL certificate tracking. Ping monitors test TCP reachability on ports 443 and 80, and port monitors test TCP or UDP ports. MCP monitors check a remote MCP server, AI endpoint monitors check an OpenAI-compatible chat API, and heartbeat monitors alert when a scheduled job stops pinging.",
       },
       {
         title: "Thresholds that limit noise",

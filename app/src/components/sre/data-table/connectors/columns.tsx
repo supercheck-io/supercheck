@@ -46,6 +46,12 @@ const riskTones: Record<SreConnectorListItem["riskLevel"], TableBadgeTone> = {
   critical: "danger",
 };
 
+/** The stored status has no "rejected" value, so a check that refused saved credentials is named from its result. */
+export function connectorStatusLabel(connector: Pick<SreConnectorListItem, "status" | "lastValidationStatus">) {
+  if (connector.status === "missing_credentials" && connector.lastValidationStatus === "invalid_credentials") return "credentials rejected";
+  return connector.status.replace(/_/g, " ");
+}
+
 function supportsEvidenceSearch(connector: SreConnectorListItem) {
   return (
     connector.status !== "disabled" &&
@@ -208,7 +214,7 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
             compact
             className="capitalize"
           >
-            {connector.status.replace(/_/g, " ")}
+            {connectorStatusLabel(connector)}
           </TableBadge>
           {connector.status !== "valid" && connector.lastValidationError && (
             <TruncatedTextWithTooltip
@@ -221,7 +227,8 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
         </div>
       );
     },
-    filterFn: (row, id, value) => value.includes(row.getValue(id)),
+    // Filters on what the badge shows, so "credentials rejected" is its own choice.
+    filterFn: (row, _id, value) => value.includes(connectorStatusLabel(row.original).replace(/ /g, "_")),
   },
   {
     accessorKey: "lastValidatedAt",

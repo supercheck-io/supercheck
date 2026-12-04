@@ -69,8 +69,25 @@ describe("SetupPage view selection", () => {
     expect(await screen.findByTestId("setup-wizard")).toBeTruthy();
   });
 
+  it("offers Start setup instead of opening it on a not-started project that already has data", async () => {
+    setupBody = { ...makeResponse({}, { status: "not_started", updatedAt: "t0" }), projectEmpty: false };
+    renderPage();
+    expect(await screen.findByRole("button", { name: /Start setup/ })).toBeTruthy();
+    expect(screen.queryByTestId("setup-wizard")).toBeNull();
+  });
+
   it("shows Welcome first for a creator who has not answered, then the wizard", async () => {
     prefsBody = { persona: null, seen: false };
+    renderPage();
+    expect(await screen.findByTestId("setup-welcome")).toBeTruthy();
+    prefsBody = { persona: null, seen: true };
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(await screen.findByTestId("setup-wizard")).toBeTruthy();
+  });
+
+  it("opens the wizard from Welcome even on a project that already has data", async () => {
+    prefsBody = { persona: null, seen: false };
+    setupBody = { ...makeResponse({}, { status: "not_started", updatedAt: "t0" }), projectEmpty: false };
     renderPage();
     expect(await screen.findByTestId("setup-welcome")).toBeTruthy();
     prefsBody = { persona: null, seen: true };
@@ -83,6 +100,49 @@ describe("SetupPage view selection", () => {
     useProjectContext.mockReturnValue(project("project_editor"));
     renderPage();
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/setup/welcome"));
+  });
+
+  it("stops waiting and explains when no project ever appears, even though each refresh toggles loading", () => {
+    jest.useFakeTimers();
+    try {
+      // Like the real context: a refresh sets loading, then clears it.
+      let loading = false;
+      const context = () => ({ currentProject: null, switchProject, refreshProjects: toggling, loading });
+      const toggling = jest.fn(() => {
+        loading = true;
+        view.rerender(<SetupPage />);
+        setTimeout(() => {
+          loading = false;
+          view.rerender(<SetupPage />);
+        }, 100);
+        return Promise.resolve();
+      });
+      useProjectContext.mockImplementation(context);
+      const view = renderPage();
+      for (let i = 0; i < 40; i++) {
+        act(() => {
+          jest.advanceTimersByTime(2000);
+        });
+      }
+      expect(toggling).toHaveBeenCalledTimes(15);
+      expect(screen.getByText("No project to set up")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("says the projects could not load, not that there are none, when loading failed", () => {
+    jest.useFakeTimers();
+    try {
+      useProjectContext.mockReturnValue({ currentProject: null, switchProject, refreshProjects, loading: false, error: "Failed to fetch projects" });
+      renderPage();
+      act(() => {
+        jest.advanceTimersByTime(2000 * 16 + 100);
+      });
+      expect(screen.getByText("Could not load your projects")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("asks for the project again while a fresh account has none yet", () => {
@@ -149,6 +209,22 @@ describe("SetupPage view selection", () => {
     setupBody = makeResponse({}, { status: "dismissed", updatedAt: "t2" });
     fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
     expect(await screen.findByText(/Getting started was dismissed/)).toBeTruthy();
+  });
+
+  it("asks a signed-out user to sign in again, without a Retry", async () => {
+    setupStatus = 401;
+    setupBody = { error: "Authentication required" };
+    renderPage();
+    expect(await screen.findByText("Your session has ended", {}, { timeout: 4000 })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("says the user has no access on a 403, without a Retry that cannot help", async () => {
+    setupStatus = 403;
+    setupBody = { error: "Insufficient permissions" };
+    renderPage();
+    expect(await screen.findByText("You can't open setup for this project", {}, { timeout: 4000 })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   it("shows an error with Retry when the state cannot be loaded", async () => {

@@ -38,7 +38,7 @@ test('stub agent', async ({ agent }) => {
 `).toString('base64');
 
 test.describe('Agent test @tests', () => {
-  test('Quick Create offers the Agent test and opens the Playground on it @high @positive', async ({ projectAdminPage: page }) => {
+  test('the Create page offers the Agent test and opens the Playground on it @high @positive', async ({ projectAdminPage: page }) => {
     await page.goto('/create');
     await waitForHydration(page);
     // Anchored: the SRE "Private Agent" card also contains "Agent".
