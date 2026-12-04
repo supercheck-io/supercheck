@@ -112,7 +112,6 @@ describe("post-mortem stale-save guard", () => {
     const id = await newIncident(original);
     const realSelect = mockDatabase.select.bind(mockDatabase) as (...args: unknown[]) => unknown;
     // Reopens the incident right after savePostmortem's first read resolves, before its update runs.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const wrap = (query: any): any => new Proxy(query, {
       get(target, prop) {
         if (prop === "then") {

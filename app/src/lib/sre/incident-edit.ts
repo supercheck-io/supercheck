@@ -238,7 +238,17 @@ export async function editIncident(actor: IncidentActor, input: EditIncidentInpu
     }
 
     return updatedIncident;
+  }).catch((error: unknown) => {
+    // An automatic incident keeps its source key while open, and the database allows one open incident per source,
+    // so reopening one whose source already has another open incident is refused instead of failing the request.
+    const e = error as { code?: string; cause?: { code?: string } } | null;
+    if (reopening && (e?.code === "23505" || e?.cause?.code === "23505")) return "source_open" as const;
+    throw error;
   });
+
+  if (incident === "source_open") {
+    return { success: false, error: "Another incident is already open for the same source. Resolve or use that one instead.", stale: true };
+  }
 
   if (!incident) {
     return { success: false, error: "This incident was changed by someone else. Refresh and try again.", stale: true };

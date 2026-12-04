@@ -77,4 +77,16 @@ describe("editIncident", () => {
     expect(clearOwners).not.toHaveBeenCalled();
     expect(lockOwners).not.toHaveBeenCalled();
   });
+
+  it("refuses a reopen that hits the one-open-incident-per-source index instead of throwing", async () => {
+    findIncident.mockResolvedValue({ ...current, status: "resolved", primaryServiceId: null, resolvedAt: new Date() });
+    returning.mockRejectedValueOnce(Object.assign(new Error("duplicate key"), { code: "23505" }));
+    const result = await editIncident(actor, { id: incidentId, status: "investigating" });
+    expect(result).toMatchObject({ success: false, stale: true, error: expect.stringContaining("already open") });
+  });
+
+  it("still throws a unique violation that is not a reopen", async () => {
+    returning.mockRejectedValueOnce(Object.assign(new Error("duplicate key"), { code: "23505" }));
+    await expect(editIncident(actor, { id: incidentId, severity: "sev1", primaryServiceId: null })).rejects.toThrow("duplicate key");
+  });
 });
