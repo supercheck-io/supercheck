@@ -306,6 +306,16 @@ describe("status page service", () => {
       expect((await setStatusPagePublished(ctx, pageId, "draft")).ok).toBe(true);
       expect(notifyStatusPageClosed).toHaveBeenCalledWith(pageId);
     });
+
+    it("sends no closing notice when a concurrent unpublish already took the page offline", async () => {
+      pageFindFirst.mockResolvedValue({ id: pageId, status: "published" });
+      chainResult.value = [{ id: pageId, name: "n", subdomain: "s", status: "draft" }];
+      const lost = makeChain();
+      lost.returning.mockResolvedValueOnce([]); // the guarded update matches no published row
+      update.mockReturnValueOnce(lost).mockReturnValueOnce(makeChain());
+      expect((await setStatusPagePublished(ctx, pageId, "draft")).ok).toBe(true);
+      expect(notifyStatusPageClosed).not.toHaveBeenCalled();
+    });
   });
 
   describe("checkPublishPreconditions", () => {

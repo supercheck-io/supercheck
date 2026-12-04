@@ -344,6 +344,18 @@ describe("public subscribe hardening", () => {
       logged.mockRestore();
     });
 
+    it("restores an unsubscribed row's purge date when the confirmation cannot be posted", async () => {
+      const purgeAt = new Date("2030-01-01T00:00:00.000Z");
+      const verifiedAt = new Date("2029-01-01T00:00:00.000Z");
+      row({ mode: "slack", endpoint: "https://hooks.slack.com/services/T/B/x", verifiedAt, purgeAt, updatedAt: new Date(0) });
+      jest.mocked(deliverSlackText).mockResolvedValueOnce({ success: false, error: "HTTP 404" });
+      const result = await slack();
+      expect(result.success).toBe(false);
+      // First write clears the purge date for the resend; the last one puts the row back.
+      expect(set.mock.calls[0][0]).toMatchObject({ purgeAt: null, verifiedAt: null });
+      expect(set.mock.calls.at(-1)![0]).toMatchObject({ purgeAt, verifiedAt });
+    });
+
     it("does not post to a channel again within the cooldown", async () => {
       row({ mode: "slack", endpoint: "https://hooks.slack.com/services/T/B/x", updatedAt: new Date() });
       claimedRows = [];

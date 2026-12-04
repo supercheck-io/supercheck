@@ -994,14 +994,26 @@ async function handleSlackSubscription(
       });
 
       const posted = await postSlackVerification(endpoint, statusPage.name as string, token);
-      return posted.success
-        ? {
-            success: true,
-            requiresVerification: true,
-            message: "Confirmation link posted to your Slack channel. Open it to start receiving notifications.",
-            subscriberId: existingSubscriber.id,
-          }
-        : { success: false, message: "Could not post to that Slack webhook. Check the URL and try again." };
+      if (!posted.success) {
+        // Put the row back as it was: an unsubscribed row must keep its purge date, or its webhook URL is stored forever.
+        await db
+          .update(statusPageSubscribers)
+          .set({
+            verificationTokenHash: existingSubscriber.verificationTokenHash,
+            verificationToken: existingSubscriber.verificationToken,
+            verifiedAt: existingSubscriber.verifiedAt,
+            purgeAt: existingSubscriber.purgeAt,
+            quarantinedAt: existingSubscriber.quarantinedAt,
+          })
+          .where(eq(statusPageSubscribers.id, existingSubscriber.id));
+        return { success: false, message: "Could not post to that Slack webhook. Check the URL and try again." };
+      }
+      return {
+        success: true,
+        requiresVerification: true,
+        message: "Confirmation link posted to your Slack channel. Open it to start receiving notifications.",
+        subscriberId: existingSubscriber.id,
+      };
     }
 
     // Create the Slack subscriber pending proof of channel access.

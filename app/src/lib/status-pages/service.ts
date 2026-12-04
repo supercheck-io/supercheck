@@ -640,6 +640,7 @@ export async function setStatusPagePublished(
   const publishing = target === "published";
   const verb = publishing ? "publish" : "unpublish";
   let wasPublished = false;
+  let wentOffline = false;
 
   try {
     if (!z.string().uuid().safeParse(statusPageId).success) {
@@ -677,7 +678,16 @@ export async function setStatusPagePublished(
       if (!published.ok) return fail("forbidden", published.denied.error);
       updatedStatusPage = published.value;
     } else {
-      updatedStatusPage = await write(db);
+      // Only the request that moves the row out of "published" notifies, so two simultaneous unpublishes send one notice.
+      const [moved] = wasPublished
+        ? await db
+            .update(statusPages)
+            .set({ status: target, updatedAt: new Date() })
+            .where(and(eq(statusPages.id, statusPageId), eq(statusPages.organizationId, organizationId), eq(statusPages.status, "published")))
+            .returning()
+        : [];
+      wentOffline = Boolean(moved);
+      updatedStatusPage = moved ?? (await write(db));
     }
 
     if (!updatedStatusPage) {
@@ -704,7 +714,7 @@ export async function setStatusPagePublished(
     });
 
     // Only a page that was live has subscribers expecting updates; draft -> archived sends nothing.
-    if (wasPublished) void notifyStatusPageClosed(statusPageId);
+    if (wentOffline) void notifyStatusPageClosed(statusPageId);
 
     return { ok: true, data: { statusPage: updatedStatusPage } };
   } catch (error) {
