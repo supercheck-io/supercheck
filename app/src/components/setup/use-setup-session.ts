@@ -232,17 +232,21 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
   // The other tab only notices a forced reclaim at its next throttled ownership check (30 s in create-runner).
   // Kept in sessionStorage so a reload of this tab right after a takeover still waits out the old tab.
   const reclaimKey = `supercheck:setup-reclaim-until:${projectId}`;
-  const [reclaimUntil, setReclaimUntil] = useState(() => {
-    if (typeof window === "undefined") return 0;
+  const [now, setNow] = useState(() => Date.now());
+  const [reclaimUntil, setReclaimUntil] = useState(0);
+  // Read after mount, so the first render matches the server's (storage is browser-only).
+  useEffect(() => {
     // Storage can be blocked (Safari "Block all cookies", partitioned frames); then the wait lives in memory only.
     try {
       const saved = Number(window.sessionStorage.getItem(reclaimKey));
-      return saved > Date.now() ? saved : 0;
+      if (saved > Date.now()) {
+        setNow(Date.now());
+        setReclaimUntil((current) => Math.max(current, saved));
+      }
     } catch {
-      return 0;
+      // Nothing saved to resume.
     }
-  });
-  const [now, setNow] = useState(() => Date.now());
+  }, [reclaimKey]);
   useEffect(() => {
     if (reclaimUntil <= Date.now()) return;
     const tick = setInterval(() => {
