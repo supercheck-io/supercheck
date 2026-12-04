@@ -164,6 +164,7 @@ describe("getQuickRepliesForAssistantText", () => {
     "The lookup is not available.",
     "Evidence search blocked.",
     "The evidence tool is unavailable.",
+    "**Connector check** failed with a timeout.",
   ])("offers a retry when Copilot's own lookup failed: %s", (text) => {
     expect(getQuickRepliesForAssistantText(text).map((reply) => reply.label)).toContain("Retry read-only check");
   });
