@@ -573,6 +573,23 @@ suite('heartbeat sweep (PostgreSQL)', () => {
     );
   });
 
+  it('claims a cron monitor at its stored due time, not a (fallback) interval later', async () => {
+    const id = await seedHeartbeat({ pingAgoMin: 20 });
+    // Daily fallback interval; the schedule says the next ping was due 5 minutes ago.
+    await client`UPDATE monitors SET frequency_minutes = 1440,
+      config = ${JSON.stringify({ heartbeat: { cron: '*/30 * * * *', graceMinutes: 1 } })}::jsonb WHERE id = ${id}`;
+    expect((await newSweep().claim(true)).rows.map((m) => m.id)).not.toContain(
+      id,
+    );
+    await setState(id, {
+      nextDueAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      dueFor: '*/30 * * * *|UTC',
+      dueGapMs: 30 * 60_000,
+    });
+    await client`UPDATE monitors SET heartbeat_state = heartbeat_state - 'leaseUntil' WHERE id = ${id}`;
+    expect((await newSweep().claim(true)).rows.map((m) => m.id)).toContain(id);
+  });
+
   it('two workers never evaluate the same monitor twice', async () => {
     const ids = await Promise.all([1, 2, 3].map(() => seedHeartbeat()));
     for (const id of ids) await ping(id);

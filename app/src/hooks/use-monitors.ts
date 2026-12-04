@@ -57,6 +57,9 @@ export interface Monitor {
     lastStartAt: string | null;
     nextExpectedAt: string | null;
     graceMinutes: number;
+    cron?: string | null;
+    timezone?: string | null;
+    lastExitCode?: number | null;
   };
 }
 

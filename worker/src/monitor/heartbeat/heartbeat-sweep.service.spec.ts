@@ -295,6 +295,87 @@ describe('decideHeartbeat', () => {
     expect(decideHeartbeat(resumed, T0, UP)).toEqual({ finish: {} });
   });
 
+  describe('cron schedule', () => {
+    // Daily 02:00 Europe/Berlin: the last ping was 6 h ago, the next one is due in 18 h; a 12 h interval would be overdue.
+    const cron = (
+      extra: Record<string, unknown> = {},
+      config: Monitor['config'] = null,
+    ) => {
+      const due = new Date(T0 + 18 * 60 * MIN).toISOString();
+      const m = pinged(6 * 60, {
+        nextDueAt: due,
+        dueFor: '0 2 * * *|Europe/Berlin',
+        dueGapMs: DAY,
+        ...extra,
+      });
+      return {
+        ...m,
+        frequencyMinutes: 60,
+        config: config ?? {
+          heartbeat: {
+            cron: '0 2 * * *',
+            timezone: 'Europe/Berlin',
+            graceMinutes: 30,
+          },
+        },
+      } as Monitor;
+    };
+
+    it('waits for the stored due time instead of last + interval', () => {
+      expect(decideHeartbeat(cron(), T0, UP)).toEqual({ finish: {} });
+      // The same monitor on a plain interval is long overdue.
+      expect(
+        decideHeartbeat({ ...cron(), config: null }, T0, UP).result?.kind,
+      ).toBe('missed');
+    });
+
+    it('warns late after the due time and misses after the grace period', () => {
+      const due = T0 + 18 * 60 * MIN;
+      expect(decideHeartbeat(cron(), due + 5 * MIN, UP).lateEpisodeKey).toBe(
+        `heartbeat_late:m1:${new Date(due + 30 * MIN).toISOString()}`,
+      );
+      expect(
+        decideHeartbeat(cron(), due + 29 * MIN, UP).result,
+      ).toBeUndefined();
+      expect(decideHeartbeat(cron(), due + 31 * MIN, UP).result?.kind).toBe(
+        'missed',
+      );
+    });
+
+    it('records one miss per schedule gap, not per fallback interval', () => {
+      const due = T0 + 18 * 60 * MIN;
+      const now = due + 2 * 60 * MIN;
+      const missedAt = new Date(now - 90 * MIN).toISOString();
+      expect(
+        decideHeartbeat(cron({ lastMissedAt: missedAt }), now, UP),
+      ).toEqual({ finish: {} });
+      expect(
+        decideHeartbeat(
+          cron({ lastMissedAt: new Date(now - DAY - MIN).toISOString() }),
+          now,
+          UP,
+        ).result?.kind,
+      ).toBe('missed');
+    });
+
+    it('ignores a due time stored for another schedule, or older than the resume anchor', () => {
+      expect(
+        decideHeartbeat(cron({ dueFor: '0 3 * * *|Europe/Berlin' }), T0, UP)
+          .result?.kind,
+      ).toBe('missed');
+      const anchored = cron({
+        anchorAt: new Date(T0 + 20 * 60 * MIN).toISOString(),
+      });
+      expect(decideHeartbeat(anchored, T0 + 21 * 60 * MIN, UP)).toEqual({
+        finish: {},
+      });
+      expect(
+        decideHeartbeat(cron({}, { heartbeat: { graceMinutes: 30 } }), T0, UP)
+          .result?.kind,
+      ).toBe('missed');
+    });
+  });
+
   it('writes intervals in readable units', () => {
     expect(formatMinutes(1)).toBe('1 minute');
     expect(formatMinutes(12)).toBe('12 minutes');

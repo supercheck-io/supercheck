@@ -67,6 +67,7 @@ import { loadCreators } from "@/lib/creators";
 import { MONITOR_READ_COLUMNS, monitorForResponse } from "@/lib/monitor-response";
 import { monitorsInMaintenance } from "@/lib/maintenance/predicate";
 import { buildHeartbeatPingUrl } from "@/lib/heartbeat/token";
+import { trialIntervalMinutes } from "@/lib/heartbeat/schedule";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
@@ -325,7 +326,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid frequency", details: syntheticCreateError }, { status: 400 });
     }
 
-    const trialIntervalError = await trialFrequencyError(organizationId, rawData.frequencyMinutes ?? 5);
+    const trialIntervalError = await trialFrequencyError(organizationId, trialIntervalMinutes(rawData.type, rawData.config, undefined, rawData.frequencyMinutes ?? 5));
     if (trialIntervalError) return trialIntervalError;
 
     // Validate target - all monitor types require a target except heartbeat (empty) and synthetic_test (the test id)
@@ -785,8 +786,9 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: "Invalid frequency", details: syntheticUpdateError }, { status: 400 });
     }
 
-    if (rawData.frequencyMinutes !== undefined) {
-      const trialIntervalError = await trialFrequencyError(monitorData[0].organizationId, rawData.frequencyMinutes);
+    const trialMinutes = trialIntervalMinutes(monitorData[0].type, rawData.config, monitorData[0].config, rawData.frequencyMinutes);
+    if (trialMinutes !== undefined) {
+      const trialIntervalError = await trialFrequencyError(monitorData[0].organizationId, trialMinutes);
       if (trialIntervalError) return trialIntervalError;
     }
 

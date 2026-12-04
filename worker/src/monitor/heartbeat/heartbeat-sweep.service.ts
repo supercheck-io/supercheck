@@ -189,6 +189,25 @@ export function decideHeartbeat(
   const anchor =
     toMs(state.anchorAt) ?? toMs(monitor.createdAt) ?? Number.NEGATIVE_INFINITY;
   const last = Math.max(lastPingAt, anchor);
+  // Cron schedule (app: lib/heartbeat/state.ts heartbeatCronDueMs): the due time the app stored with the ping, while it
+  // belongs to the current schedule and is newer than the anchor; otherwise the plain interval applies.
+  const rawCron: unknown = monitor.config?.heartbeat?.cron;
+  const rawZone: unknown = monitor.config?.heartbeat?.timezone;
+  const cron = typeof rawCron === 'string' ? rawCron.trim() : '';
+  const storedDue = toMs(state.nextDueAt);
+  const cronDue =
+    cron &&
+    storedDue !== null &&
+    storedDue > last &&
+    state.dueFor ===
+      `${cron}|${typeof rawZone === 'string' && rawZone ? rawZone : 'UTC'}`
+      ? storedDue
+      : null;
+  const cycleMs =
+    cronDue !== null && state.dueGapMs && state.dueGapMs > 0
+      ? state.dueGapMs
+      : intervalMs;
+  const baseDue = cronDue ?? last + intervalMs;
   const finish: HeartbeatFinish = {};
   let shift = state.deadlineShiftMs ?? 0;
   const outage = ingest.outage;
@@ -196,19 +215,19 @@ export function decideHeartbeat(
     // The ping was due by the end of the app outage (it may have been swallowed) and the deadline had not passed
     // before the outage began: wait one more interval after the outage, at most 24 h, then grace; once per outage.
     // A ping, create or resume after the outage, or a heartbeat not yet due (a 31-day one), is not affected.
-    const dueAt = last + intervalMs + shift;
+    const dueAt = baseDue + shift;
     const deadline = dueAt + graceMinutes * MINUTE_MS;
     if (dueAt <= outage.endMs && deadline >= outage.startMs) {
-      // lateAt = last + interval + shift = outageEnd + min(interval, 24 h)
+      // lateAt = baseDue + shift = outageEnd + min(interval, 24 h)
       shift = Math.max(
         shift,
-        outage.endMs + Math.min(intervalMs, DAY_MS) - last - intervalMs,
+        outage.endMs + Math.min(cycleMs, DAY_MS) - baseDue,
       );
       finish.deadlineShiftedFor = outage.id;
       finish.deadlineShiftMs = shift;
     }
   }
-  const lateAt = last + intervalMs + shift;
+  const lateAt = baseDue + shift;
   const deadline = lateAt + graceMinutes * MINUTE_MS;
 
   if (now > deadline) {
@@ -216,7 +235,7 @@ export function decideHeartbeat(
     // One missed row per interval, unless the last one's alert was held by maintenance that is over.
     if (
       lastMissedAt !== null &&
-      now - lastMissedAt < intervalMs &&
+      now - lastMissedAt < cycleMs &&
       !heldMissReleased
     )
       return { finish };
@@ -360,15 +379,21 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
     const last = sql`greatest((${hs}->>'lastPingAt')::timestamptz, coalesce((${hs}->>'anchorAt')::timestamptz, c.created_at))`;
     const shift = sql`coalesce((${hs}->>'deadlineShiftMs')::numeric, 0) * interval '1 millisecond'`;
     const grace = sql`coalesce((c.config->'heartbeat'->>'graceMinutes')::numeric, least(1440, greatest(5, round(c.frequency_minutes * 0.2))))`;
+    // A cron schedule's stored due time (never later than last + interval): without it a frequent cron would be
+    // claimed an interval late. No dueFor check here: a stale one only over-claims.
+    const baseDue = sql`CASE WHEN (${hs}->>'nextDueAt')::timestamptz > ${last}
+        THEN least((${hs}->>'nextDueAt')::timestamptz, ${last} + c.frequency_minutes * interval '1 minute')
+        ELSE ${last} + c.frequency_minutes * interval '1 minute' END`;
+    const cycle = sql`least(c.frequency_minutes * interval '1 minute', coalesce((${hs}->>'dueGapMs')::numeric, c.frequency_minutes * 60000) * interval '1 millisecond')`;
     // Looser than decideHeartbeat (no outage shift): over-claiming costs a no-op, under-claiming a missed alert.
     const overdue = detectMisses
       ? sql`OR (${hs}->>'lastPingAt' IS NOT NULL
-            AND now() > ${last} + c.frequency_minutes * interval '1 minute' + ${shift}
+            AND now() > ${baseDue} + ${shift}
             AND ((c.status = 'up' AND ${hs}->>'lateEpisodeKey' IS NULL)
-              OR (now() > ${last} + (c.frequency_minutes + ${grace}) * interval '1 minute' + ${shift}
+              OR (now() > ${baseDue} + ${grace} * interval '1 minute' + ${shift}
                 AND (${hs}->>'lastMissedAt' IS NULL
                   OR ${hs}->>'missHeld' = 'true'
-                  OR (${hs}->>'lastMissedAt')::timestamptz <= now() - c.frequency_minutes * interval '1 minute'))))`
+                  OR (${hs}->>'lastMissedAt')::timestamptz <= now() - ${cycle}))))`
       : sql``;
     const monitors = schema.monitors;
     const rows = await this.dbService.db

@@ -38,7 +38,12 @@ function respond(request: Request, status: number, body: string, extra: Record<s
  * answers the same `200 OK`, so a caller cannot tell a valid token from an invalid one (D16).
  * The body is never read. The token itself is never logged.
  */
-export async function handleHeartbeatPing(request: Request, token: string, kind: HeartbeatPingKind): Promise<Response> {
+export async function handleHeartbeatPing(
+  request: Request,
+  token: string,
+  kind: HeartbeatPingKind,
+  exitCode?: number,
+): Promise<Response> {
   const length = Number(request.headers.get("content-length") ?? 0);
   if (Number.isFinite(length) && length > HEARTBEAT_MAX_BODY_BYTES) return respond(request, 413, "Payload Too Large");
   // Link previewers only GET/HEAD; a POST from the same sender (e.g. a Slack workflow) is a real ping.
@@ -55,7 +60,7 @@ export async function handleHeartbeatPing(request: Request, token: string, kind:
   }
 
   try {
-    await recordHeartbeatPing(tokenHash, kind, request.headers.get("user-agent"));
+    await recordHeartbeatPing(tokenHash, kind, request.headers.get("user-agent"), exitCode);
   } catch (error) {
     // A DB error must not reveal anything either; the hash prefix is enough to correlate.
     logger.warn(

@@ -32,12 +32,65 @@ const FIELDS: DurationField[] = [
   },
 ];
 
-/** Heartbeat interval and grace period: a number plus a unit each. No target, method or locations. */
+/** Heartbeat schedule (interval or cron + time zone) and grace period. No target, method or locations. */
 export function HeartbeatFields({ form, editMode = false }: { form: UseFormReturn<FormValues>; editMode?: boolean }) {
+  const cronMode = form.watch("heartbeatConfig_mode") === "cron";
   return (
     <div className="space-y-4" data-testid="heartbeat-fields">
+      <FormField
+        control={form.control}
+        name="heartbeatConfig_mode"
+        render={({ field }) => (
+          <FormItem className="max-w-xs">
+            <FormLabel>Schedule</FormLabel>
+            <Select value={field.value ?? "interval"} onValueChange={field.onChange}>
+              <FormControl>
+                <SelectTrigger aria-label="Schedule type" data-testid="heartbeatConfig_mode">
+                  <SelectValue />
+                </SelectTrigger>
+              </FormControl>
+              <SelectContent>
+                <SelectItem value="interval">Every fixed interval</SelectItem>
+                <SelectItem value="cron">Cron expression</SelectItem>
+              </SelectContent>
+            </Select>
+          </FormItem>
+        )}
+      />
+      {cronMode && (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <FormField
+            control={form.control}
+            name="heartbeatConfig_cron"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Cron expression</FormLabel>
+                <FormControl>
+                  <Input className="font-mono" placeholder="0 2 * * *" data-testid="heartbeatConfig_cron" {...field} value={field.value ?? ""} />
+                </FormControl>
+                <FormDescription>Five fields: minute, hour, day of month, month, day of week.</FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="heartbeatConfig_timezone"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Time zone</FormLabel>
+                <FormControl>
+                  <Input placeholder="UTC" data-testid="heartbeatConfig_timezone" {...field} value={field.value ?? ""} />
+                </FormControl>
+                <FormDescription>IANA name, such as Europe/Berlin. Daylight saving follows this zone.</FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {FIELDS.map((field) => (
+        {FIELDS.filter((field) => !(cronMode && field.value === "heartbeatConfig_every")).map((field) => (
           <FormField
             key={field.value}
             control={form.control}

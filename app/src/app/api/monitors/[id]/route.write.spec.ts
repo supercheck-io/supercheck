@@ -318,6 +318,35 @@ describe("monitor PATCH alertConfig (c12)", () => {
   });
 });
 
+describe("cron heartbeats and the trial minimum interval", () => {
+  const trial = () => (jest.requireMock("@/lib/execution/trial-interval-response") as { trialIntervalErrorResponse: jest.Mock }).trialIntervalErrorResponse;
+  const heartbeat = { ...stored, type: "heartbeat", target: "", frequencyMinutes: 1440, config: { heartbeat: { cron: "0 2 * * *" } } };
+  beforeEach(() => {
+    findFirst.mockResolvedValue(heartbeat);
+    trial().mockClear();
+  });
+  it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s checks the new schedule's shortest gap and stops on a violation", async (method, handler) => {
+    trial().mockResolvedValueOnce(Response.json({ error: "interval" }, { status: 400 }));
+    const res = await call(handler, method, { config: { heartbeat: { cron: "* * * * *" } } });
+    expect(res.status).toBe(400);
+    expect(trial()).toHaveBeenCalledWith("org-1", 1);
+    expect(set).not.toHaveBeenCalled();
+  });
+  it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s lets an allowed schedule through", async (method, handler) => {
+    const res = await call(handler, method, { config: { heartbeat: { cron: "*/30 * * * *" } } });
+    expect(res.status).toBe(200);
+    expect(trial()).toHaveBeenCalledWith("org-1", 30);
+  });
+  it("PUT stores the interval derived from the cron, not the placeholder the edit form sends", async () => {
+    await call(PUT, "PUT", { config: { heartbeat: { cron: "0 2 * * *" } }, frequencyMinutes: 5 });
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ frequencyMinutes: 1440 }));
+  });
+  it("a rename that touches neither the interval nor the config is not checked", async () => {
+    await call(PATCH, "PATCH", { name: "Renamed" });
+    expect(trial()).not.toHaveBeenCalled();
+  });
+});
+
 describe("synthetic monitors keep the 5-minute minimum", () => {
   const synthetic = { ...stored, type: "synthetic_test", config: { testId: "t" } };
   it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s rejects a 1-minute synthetic frequency", async (method, handler) => {

@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { MonitorStatusIndicator } from "./monitor-status-indicator";
 import { displayMonitorType, monitorTypes } from "./data";
 import { maskUrlPassword } from "@/lib/mask-url-password";
-import { heartbeatGraceMinutes } from "@/lib/heartbeat/state";
+import { heartbeatGraceMinutes, heartbeatSchedule } from "@/lib/heartbeat/state";
 import { heartbeatScheduleLabel } from "./heartbeat-format";
 import { formatDurationMinutes } from "@/lib/date-utils";
 import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
@@ -93,7 +93,7 @@ export const columns: ColumnDef<Monitor>[] = [
       const mcpHost = type === "mcp_server" ? safeHost(target) : null;
       const isHeartbeat = type === "heartbeat";
       const displayValue = isHeartbeat
-        ? heartbeatScheduleLabel(frequencyMinutes, heartbeatGraceMinutes({ frequencyMinutes, config }))
+        ? heartbeatScheduleLabel(frequencyMinutes, heartbeatGraceMinutes({ frequencyMinutes, config }), heartbeatSchedule(config))
         : mcpHost ?? maskUrlPassword(target || legacyUrl || "—");
 
       // A schedule is prose, not a URL, so it is set in the body font, which also keeps it from truncating.
