@@ -178,7 +178,7 @@ async function buildPreview(context: CopilotActionContext, tool: CopilotActionTo
         if (!person) throw new CopilotActionError("not_found", "That person was not found.");
         // The same rule the confirm step applies, so the card never names someone it cannot assign.
         if (!(await isAssignableUser(context.organizationId, context.project.id, assignee))) {
-          throw new CopilotActionError("invalid", "Assignee must be an editor or admin of this project");
+          throw new CopilotActionError("invalid", `${args.role === "commander" ? "Commander" : "Assignee"} must be an editor or admin of this project`);
         }
         who = clip(person.name || person.email, 160);
       }
