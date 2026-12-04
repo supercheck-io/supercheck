@@ -4,10 +4,11 @@ import Link from "next/link";
 import { type SreServiceListItem } from "@/actions/sre-services";
 import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
 import { Button } from "@/components/ui/button";
-import { UUIDField } from "@/components/ui/uuid-field";
+import { toast } from "sonner";
 import { isSafeEvidenceSourceUri } from "@/lib/sre/evidence-source-uri";
 import {
   Archive,
+  Copy,
   Eye,
   GitBranch,
   MoreHorizontal,
@@ -47,18 +48,6 @@ function formatDate(value: Date | string) {
 }
 
 export const columns: ColumnDef<SreServiceListItem>[] = [
-  {
-    accessorKey: "id",
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="Service ID" />
-    ),
-    cell: ({ row }) => (
-      <div className="w-[90px]">
-        <UUIDField value={row.original.id} maxLength={8} />
-      </div>
-    ),
-    enableSorting: false,
-  },
   {
     accessorKey: "name",
     header: ({ column }) => (
@@ -215,6 +204,16 @@ export const columns: ColumnDef<SreServiceListItem>[] = [
                 <Eye className={`mr-2 h-4 w-4 ${ACTION_ICON.open}`} />
                 View details
               </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() =>
+                // No clipboard API on plain-HTTP self-hosted instances: say so instead of throwing.
+                (navigator.clipboard?.writeText(service.id) ?? Promise.reject(new Error("no clipboard")))
+                  .then(() => toast.success("Service ID copied"), () => toast.error("Could not copy the ID"))
+              }
+            >
+              <Copy className={`mr-2 h-4 w-4 ${ACTION_ICON.copy}`} />
+              Copy ID
             </DropdownMenuItem>
             {meta?.canUpdate && (
               <DropdownMenuItem onClick={() => meta?.onEdit?.(service)}>

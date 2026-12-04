@@ -166,7 +166,7 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
   const [mobileLimit, setMobileLimit] = useState(MOBILE_PAGE);
   const [confirm, setConfirm] = useState<{ window: MaintenanceWindowItem; action: "cancel" | "delete" } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  // ?new=1 (Quick Create, Cmd+K) opens the editor.
+  // ?new=1 (the Create menu, Cmd+K) opens the editor.
   const requested = canWrite && searchParams.get("new") === "1";
   const editorOpen = createOpen || requested;
   const setEditorOpen = (next: boolean) => {

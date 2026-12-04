@@ -39,7 +39,8 @@ export async function fetchOpenIncidents(projectId: string | null = null): Promi
   }
 }
 
-export function useOpenIncidents() {
+/** `refetchInterval` keeps a long-lived reader (the sidebar badge) current. */
+export function useOpenIncidents({ refetchInterval }: { refetchInterval?: number } = {}) {
   const { currentProject } = useProjectContext();
   const projectId = currentProject?.id ?? null;
 
@@ -53,6 +54,7 @@ export function useOpenIncidents() {
     // Live counts: the app-wide defaults (30 min stale, no refetch on mount, 24 h persistence)
     // would keep showing the incidents of an earlier visit.
     refetchOnMount: true,
+    refetchInterval,
     meta: { persist: false },
   });
 }

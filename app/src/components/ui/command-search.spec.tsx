@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 
-import { CommandSearch, COMMAND_NAV_SECTIONS } from "./command-search";
+import { CommandSearch, COMMAND_NAV_SECTIONS, openCommandMenu } from "./command-search";
 import { CREATE_ACTIONS, CREATE_GROUPS, createActionsFor } from "@/lib/create-actions";
 import { AREA_TEXT, NAV } from "@/lib/nav-areas";
 
@@ -11,6 +11,8 @@ jest.mock("@/hooks/use-admin-status", () => ({ useAdminStatus: () => mockAdmin }
 let mockMcpEnabled = true;
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isMcpEnabled: mockMcpEnabled }) }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+const mockSetOpenMobile = jest.fn();
+jest.mock("@/components/ui/sidebar", () => ({ useSidebar: () => ({ setOpenMobile: mockSetOpenMobile }) }));
 Element.prototype.scrollIntoView = jest.fn();
 
 const all = {
@@ -23,13 +25,19 @@ const all = {
   canConfigureSreConnectors: true,
   canDeclareIncidents: true,
   canScheduleMaintenance: true,
+  canCreateTests: true,
+  canCreateJobs: true,
+  canCreateMonitors: true,
+  canCreateStatusPages: true,
+  canCreateVariables: true,
+  canCreateNotifications: true,
 };
 
 function openPalette(props: Parameters<typeof CommandSearch>[0]) {
   render(<CommandSearch {...props} />);
   fireEvent.click(screen.getByRole("button", { name: /open command menu/i }));
   return Array.from(document.querySelectorAll("[cmdk-group]")).map((group) => ({
-    heading: group.querySelector("[cmdk-group-heading]")!.textContent,
+    heading: group.querySelector("[cmdk-group-heading]")?.textContent ?? "",
     items: Array.from(group.querySelectorAll("[cmdk-item]")).map((item) => ({
       title: item.textContent!,
       iconClass: item.querySelector("svg")?.getAttribute("class") ?? "",
@@ -43,11 +51,27 @@ describe("command palette", () => {
     mockMcpEnabled = true;
   });
 
-  it("orders groups like the sidebar, then Create like Quick Create", () => {
+  it("orders groups like the sidebar (Dashboard first, unlabelled), then Create like the /create page", () => {
     const sidebar = [...readFileSync(join(__dirname, "../app-sidebar.tsx"), "utf8").matchAll(/groupLabel="(\w+)"/g)].map((m) => m[1]);
-    const headings = openPalette(all).map((g) => g.heading);
-    expect(headings).toEqual([...sidebar, ...CREATE_GROUPS.map((g) => g.heading)]);
-    expect(sidebar).toEqual(["Respond", "Communicate", "Automate", "Monitor", "Settings"]);
+    const groups = openPalette(all);
+    expect(groups[0]).toEqual({ heading: "", items: [expect.objectContaining({ title: "Dashboard" })] });
+    expect(groups.slice(1).map((g) => g.heading)).toEqual([...sidebar, ...CREATE_GROUPS.map((g) => g.heading)]);
+    expect(sidebar).toEqual(["Check", "Respond", "Communicate", "More", "Settings"]);
+  });
+
+  it("opens from the sidebar Search entry", () => {
+    render(<CommandSearch />);
+    expect(document.querySelector("[cmdk-input]")).toBeNull();
+    act(() => openCommandMenu());
+    expect(document.querySelector("[cmdk-input]")).not.toBeNull();
+  });
+
+  it("closes the mobile sidebar sheet when a selection navigates", () => {
+    mockSetOpenMobile.mockClear();
+    openPalette(all);
+    expect(mockSetOpenMobile).not.toHaveBeenCalled();
+    fireEvent.click(Array.from(document.querySelectorAll("[cmdk-item]")).find((item) => item.textContent === "Dashboard")!);
+    expect(mockSetOpenMobile).toHaveBeenCalledWith(false);
   });
 
   it("shows every destination and create action once with its registry icon colour", () => {
@@ -79,12 +103,19 @@ describe("command palette", () => {
     mockMcpEnabled = false;
     const groups = openPalette({});
     const titles = groups.flatMap((g) => g.items.map((i) => i.title));
-    for (const hidden of ["Super Admin", "Organization", "Connected apps", "Copilot", "Services", "Integrations", "Project", "Member", "CLI Token", "Service", "Private Agent"]) {
+    // A viewer: no create actions at all, content included.
+    for (const hidden of ["Super Admin", "Organization", "Connected apps", "Copilot", "Services", "Integrations", "Project", "Member", "CLI Token", "Service", "Private Agent", "Browser Test", "Playwright Job", "HTTP Monitor", "Status Page", "Secret"]) {
       expect(titles).not.toContain(hidden);
     }
     // Settings keeps only Project setup, which every member can open.
     expect(groups.find((g) => g.heading === "Settings")?.items.map((i) => i.title)).toEqual(["Project setup"]);
     expect(groups.map((g) => g.heading)).not.toContain("Configure AI SRE");
-    expect(titles).toContain("Browser Test");
+  });
+
+  it("keeps Services for a project admin but hides organization-admin pages", () => {
+    Object.assign(mockAdmin, { isAdmin: false, isOrgAdmin: false });
+    const titles = openPalette({ ...all, canCreateProjects: false, canInviteMembers: false, canCreateCliTokens: false, canConfigureSreConnectors: false }).flatMap((g) => g.items.map((i) => i.title));
+    expect(titles).toContain("Services");
+    for (const hidden of ["Integrations", "Private agents", "Private Agent", "CLI Token", "Member"]) expect(titles).not.toContain(hidden);
   });
 });

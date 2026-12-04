@@ -83,6 +83,7 @@ const products = [
     shot: { src: "/screenshots/site/monitors-list.webp", alt: "Monitors list with HTTP, website, ping, port and synthetic monitors" },
     items: [
       "HTTP, website, ping and port checks",
+      "MCP server, AI endpoint and heartbeat monitors",
       "Checks from Europe, North America and Asia Pacific on Cloud",
       "Synthetic monitors that replay Playwright journeys",
       "Thresholds that cut noisy alerts",

@@ -72,27 +72,6 @@ export function stepOrder(
   return [...steps.filter(available), "review"];
 }
 
-export const SIDEBAR_GROUPS = ["Respond", "Communicate", "Automate", "Monitor"] as const;
-export type SidebarGroup = (typeof SIDEBAR_GROUPS)[number];
-
-export interface SidebarLayout {
-  order: SidebarGroup[];
-  /** Group that starts expanded; null means every group is expanded (today's sidebar). */
-  expanded: SidebarGroup | null;
-}
-
-const PERSONA_SIDEBAR: Record<UserPersona, SidebarLayout> = {
-  sre: { order: ["Respond", "Monitor", "Communicate", "Automate"], expanded: "Respond" },
-  qa: { order: ["Automate", "Communicate", "Respond", "Monitor"], expanded: "Automate" },
-  developer: { order: ["Automate", "Monitor", "Respond", "Communicate"], expanded: "Automate" },
-  leader: { order: [...SIDEBAR_GROUPS], expanded: null },
-};
-
-/** Sidebar group order and expansion. No persona = today's order, all expanded. */
-export function sidebarLayout(persona: UserPersona | null | undefined): SidebarLayout {
-  return persona ? PERSONA_SIDEBAR[persona] : { order: [...SIDEBAR_GROUPS], expanded: null };
-}
-
 /** Short step names for the persona previews (the wizard shows its own longer titles). */
 export const SETUP_STEP_SHORT_LABEL: Record<SetupStepKey, string> = {
   developer: "Terminal",
