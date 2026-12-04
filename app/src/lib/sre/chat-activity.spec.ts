@@ -21,6 +21,13 @@ describe("Copilot tool activity", () => {
     expect(JSON.stringify(rows)).not.toContain("secret free text");
   });
 
+  it("counts the list the tool is named for, not whichever array comes first", () => {
+    const [row] = extractToolActivity([
+      { type: "tool-list_maintenance_windows", state: "output-available", input: {}, output: { monitorIds: ["a", "b", "c"], maintenanceWindows: [{}] } },
+    ]);
+    expect(row.count).toBe(1);
+  });
+
   it("reads assistant-ui browser parts", () => {
     expect(extractToolActivity([
       { type: "tool-call", toolName: "listMonitorStatus", args: {}, result: { total: 7, totals: {} } },
