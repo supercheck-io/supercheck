@@ -45,7 +45,7 @@ export function getQuickRepliesForAssistantText(
     numericContent.match(/(?:^|[^\p{L}\p{N}_])[-+]?\d+(?:\.\d+)?%?/gu) ?? [];
   // Only Copilot's own lookups failing: an answer that reports failed runs or down monitors is not a failed check.
   const reportsFailedCheck =
-    /could not complete the read-only check|\b(?:connector|tool|copilot|query|search|lookup|loki|grafana|datadog|prometheus)\s+(?:(?:search|query|lookup|request|call|check)\s+)?(?:has\s+|was\s+|is\s+)?(?:errored|failed|timed out|unavailable|blocked)\b|(?:error|failure)\s+(?:occurred|while|during)/i.test(
+    /could not complete the read-only check|\bthe (?:read-only )?check could not run\b|\b(?:connector|tool|copilot|query|search|lookup|evidence|loki|grafana|datadog|prometheus)\s+(?:(?:search|query|lookup|request|call|check|tool)\s+)?(?:has\s+|was\s+|is\s+)?(?:errored|failed|timed out|unavailable|blocked|not available|could not run)\b|(?:error|failure)\s+(?:occurred|while|during)/i.test(
       content,
     );
 
