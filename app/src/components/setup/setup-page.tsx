@@ -31,7 +31,7 @@ export function SetupSkeleton() {
   );
 }
 
-function ErrorState({ message, onRetry, title = "Could not load project setup", backHref }: { message: string; onRetry?: () => void; title?: string; backHref?: string }) {
+function ErrorState({ message, onRetry, title = "Could not load project setup", backHref, backLabel = "Back to dashboard" }: { message: string; onRetry?: () => void; title?: string; backHref?: string; backLabel?: string }) {
   return (
     <Alert variant="error" data-testid="setup-error">
       <p className="text-sm font-semibold">{title}</p>
@@ -44,7 +44,7 @@ function ErrorState({ message, onRetry, title = "Could not load project setup", 
         ) : null}
         {backHref ? (
           <Link href={backHref} className="text-sm font-medium underline underline-offset-4">
-            Back to dashboard
+            {backLabel}
           </Link>
         ) : null}
       </div>
@@ -153,7 +153,10 @@ export function SetupPage() {
   if (setup.isError || prefs.isError || !setup.data || !prefs.data) {
     const status = (setup.error as { status?: number } | null)?.status;
     // No access is not a connection problem: say so, and do not suggest a retry that cannot help.
-    if (status === 401 || status === 403 || status === 404) {
+    if (status === 401) {
+      return <ErrorState title="Your session has ended" message="Sign in again to continue setup." backHref="/sign-in" backLabel="Sign in" />;
+    }
+    if (status === 403 || status === 404) {
       return <ErrorState title="You can't open setup for this project" message="Ask a project admin for access, or pick another project." backHref="/" />;
     }
     return <ErrorState message="Check your connection and try again." onRetry={() => { void setup.refetch(); void prefs.refetch(); }} />;

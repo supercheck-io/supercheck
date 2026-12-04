@@ -211,8 +211,16 @@ describe("SetupPage view selection", () => {
     expect(await screen.findByText(/Getting started was dismissed/)).toBeTruthy();
   });
 
-  it.each([401, 403])("says the user has no access on a %i, without a Retry that cannot help", async (status) => {
-    setupStatus = status;
+  it("asks a signed-out user to sign in again, without a Retry", async () => {
+    setupStatus = 401;
+    setupBody = { error: "Authentication required" };
+    renderPage();
+    expect(await screen.findByText("Your session has ended", {}, { timeout: 4000 })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("says the user has no access on a 403, without a Retry that cannot help", async () => {
+    setupStatus = 403;
     setupBody = { error: "Insufficient permissions" };
     renderPage();
     expect(await screen.findByText("You can't open setup for this project", {}, { timeout: 4000 })).toBeTruthy();

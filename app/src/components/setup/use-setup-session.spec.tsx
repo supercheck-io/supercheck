@@ -351,4 +351,20 @@ describe("useSetupLock release", () => {
     expect(result.current.reclaimWaitSeconds).toBe(0);
     spy.mockRestore();
   });
+
+  it("keeps the lock after Take over when the browser blocks saving the wait", async () => {
+    const spy = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("blocked", "SecurityError"); });
+    let posts = 0;
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => {
+      if (init.method !== "POST") return Promise.resolve(reply(204, null));
+      return ++posts === 1 ? Promise.resolve(reply(423, { lock: { userId: "u2", userName: "B", lockedAt: new Date().toISOString(), mine: false } })) : Promise.resolve(reply(200, { lock: null }));
+    });
+    const { result } = renderHook(() => useSetupLock(PROJECT_ID, true, null, TAB), { wrapper: createWrapper().Wrapper });
+    await act(async () => {});
+    let ok: unknown;
+    await act(async () => { ok = await result.current.takeOver(); });
+    expect(ok).not.toBe(false);
+    expect(result.current.holder).toBeNull();
+    spy.mockRestore();
+  });
 });
