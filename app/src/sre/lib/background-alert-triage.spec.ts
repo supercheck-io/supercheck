@@ -52,6 +52,8 @@ const tx = {
   select: jest.fn(() => chain(selectQueue.shift() ?? [])),
   insert: jest.fn(() => chain([])),
   update: jest.fn(() => chain([])),
+  // Savepoint: runs against the same mock.
+  transaction: (cb: (t: unknown) => unknown) => cb(tx),
 };
 jest.mock("@/utils/db", () => ({
   db: {

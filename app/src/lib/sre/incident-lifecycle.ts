@@ -947,7 +947,9 @@ export async function reopenRecentlyAutoResolved(
   if (lastResolution?.state !== "resolved" || lastResolution.automatic !== "true") return null;
 
   const now = new Date();
-  const [updated] = await tx
+  // Savepoint: another incident of the source may be open (one open incident per source index); the caller joins it.
+  const reopenedRows = await tx
+    .transaction((sp) => sp
     .update(sreIncidents)
     .set({
       status: "triggered",
@@ -972,7 +974,13 @@ export async function reopenRecentlyAutoResolved(
       updatedAt: now,
     })
     .where(and(eq(sreIncidents.id, latest.id), eq(sreIncidents.status, "resolved")))
-    .returning({ id: sreIncidents.id });
+    .returning({ id: sreIncidents.id }))
+    .catch((error: unknown) => {
+      const e = error as { code?: string; cause?: { code?: string } } | null;
+      if (e?.code === "23505" || e?.cause?.code === "23505") return null;
+      throw error;
+    });
+  const updated = reopenedRows?.[0];
   if (!updated) return null;
 
   await tx.insert(sreIncidentTimelineEvents).values({
