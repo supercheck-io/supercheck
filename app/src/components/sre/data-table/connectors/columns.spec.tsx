@@ -48,3 +48,15 @@ describe("connectorStatusLabel", () => {
     expect(connectorStatusLabel({ status: "unreachable", lastValidationStatus: "unreachable" })).toBe("unreachable");
   });
 });
+
+describe("connector status filter", () => {
+  const status = columns.find((candidate) => "accessorKey" in candidate && candidate.accessorKey === "status")!;
+  const matches = (original: Partial<SreConnectorListItem>, selected: string[]) =>
+    (status.filterFn as (row: unknown, id: string, value: string[]) => boolean)({ original }, "status", selected);
+  it("files rejected credentials under their own choice, apart from missing ones", () => {
+    const rejected = { status: "missing_credentials" as const, lastValidationStatus: "invalid_credentials" };
+    expect(matches(rejected, ["credentials_rejected"])).toBe(true);
+    expect(matches(rejected, ["missing_credentials"])).toBe(false);
+    expect(matches({ status: "missing_credentials", lastValidationStatus: null }, ["missing_credentials"])).toBe(true);
+  });
+});

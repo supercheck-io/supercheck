@@ -227,7 +227,8 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
         </div>
       );
     },
-    filterFn: (row, id, value) => value.includes(row.getValue(id)),
+    // Filters on what the badge shows, so "credentials rejected" is its own choice.
+    filterFn: (row, _id, value) => value.includes(connectorStatusLabel(row.original).replace(/ /g, "_")),
   },
   {
     accessorKey: "lastValidatedAt",
