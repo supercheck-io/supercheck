@@ -1478,6 +1478,9 @@ export function MonitorForm({
                   "Please fix the highlighted fields";
               })}
               ref={formRef}
+              // The schema validates every field with an inline message; the browser's own check (min on
+              // number inputs) would block submit first with a bubble that is easy to miss.
+              noValidate
               className="space-y-4"
             >
               {/* Monitor Name and Check Interval - aligned on same line */}
@@ -2195,9 +2198,12 @@ export function MonitorForm({
                                       {...field}
                                       value={field.value || ""}
                                       onChange={(e) => {
+                                        // Empty means the default; text the browser cannot parse (badInput) is reported, not replaced.
                                         const newValue = e.target.value
                                           ? parseInt(e.target.value)
-                                          : 30;
+                                          : e.target.validity?.badInput
+                                            ? ""
+                                            : 30;
                                         field.onChange(newValue);
                                       }}
                                     />
@@ -2397,11 +2403,8 @@ export function MonitorForm({
                               {...field}
                               onChange={(e) => {
                                 const value = parseInt(e.target.value);
-                                if (!isNaN(value)) {
-                                  field.onChange(value);
-                                } else {
-                                  field.onChange(443); // Default port
-                                }
+                                // Unparseable input stays empty so the schema reports it, instead of saving a guessed port.
+                                field.onChange(isNaN(value) ? "" : value);
                               }}
                             />
                           </FormControl>

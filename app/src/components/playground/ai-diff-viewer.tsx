@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect, useCallback } from "react";
+import { useRef, useEffect, useCallback, useLayoutEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Check, Sparkles, X, Loader2 } from "lucide-react";
@@ -36,6 +36,16 @@ export function AIDiffViewer({
   streamingContent = "",
 }: AIDiffViewerProps) {
   const editorRef = useRef<editor.IStandaloneDiffEditor | null>(null);
+  // True once the buffer differs from the text this dialog fed the editor, i.e. the person changed it
+  // (typing, cut, drop, replace). A half-applied stream must never be what Accept saves.
+  const userEdited = useRef(false);
+  const expectedText = useRef("");
+  // Layout effect: runs before the editor library's own effect applies the new text, so its edit is
+  // recognised as ours. A new stream or result starts unedited.
+  useLayoutEffect(() => {
+    expectedText.current = isStreaming ? streamingContent : fixedScript;
+    userEdited.current = false;
+  }, [isStreaming, streamingContent, fixedScript]);
   const monaco = useMonaco();
   const isMountedRef = useRef(true);
   const { resolvedTheme } = useTheme();
@@ -139,6 +149,9 @@ export function AIDiffViewer({
       };
 
       if (modifiedEditor) {
+        modifiedEditor.onDidChangeModelContent?.(() => {
+          if (modifiedEditor.getValue() !== expectedText.current) userEdited.current = true;
+        });
         modifiedEditor.updateOptions({
           scrollbar: scrollbarConfig,
           readOnly: false,
@@ -179,8 +192,8 @@ export function AIDiffViewer({
     try {
       let acceptedScript = fixedScript; // Default to the fixed script
 
-      // Try to get content from the modified editor if available
-      if (editorRef.current) {
+      // The editor's text only when the person changed it; otherwise the parsed fix, exactly as generated.
+      if (userEdited.current && editorRef.current) {
         const modifiedEditor = editorRef.current.getModifiedEditor?.();
         if (modifiedEditor && typeof modifiedEditor.getValue === "function") {
           const editorContent = modifiedEditor.getValue();

@@ -114,4 +114,30 @@ describe("SRE investigation prompt", () => {
     expect(buildSreInvestigationPrompt({ ...base, serviceId: id })).toContain(`pass exactly this): ${id}`);
     expect(buildSreInvestigationPrompt(base)).not.toContain("Primary service id");
   });
+
+  it("gives the model the current time and the incident start, so searches stay in range", () => {
+    const prompt = buildSreInvestigationPrompt({
+      incidentTitle: "checkout latency",
+      severity: "sev2",
+      status: "investigating",
+      evidenceCount: 0,
+      incidentStartedAt: new Date("2026-12-04T03:55:00Z"),
+      now: new Date("2026-12-04T04:10:00Z"),
+    });
+    expect(prompt).toContain("Current time (UTC): 2026-12-04T04:10:00.000Z");
+    expect(prompt).toContain("Incident opened at (UTC): 2026-12-04T03:55:00.000Z");
+  });
+
+  it("does not anchor searches on an incident opened beyond the 30-day search bound", () => {
+    const prompt = buildSreInvestigationPrompt({
+      incidentTitle: "old",
+      severity: "sev3",
+      status: "investigating",
+      evidenceCount: 0,
+      incidentStartedAt: new Date("2026-10-01T00:00:00Z"),
+      now: new Date("2026-12-04T00:00:00Z"),
+    });
+    expect(prompt).not.toContain("Incident opened at");
+    expect(prompt).toContain("Omit endAt in live searches");
+  });
 });

@@ -140,7 +140,8 @@ policyCommand.command('set')
   })
 
 const collect = (value: string, previous: string[] = []) => [...previous, value]
-const isUuid = (value: string) => z.string().uuid().safeParse(value).success
+// Shape only: a well-formed id the project does not have should reach the server and come back as not found.
+const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
 
 /** Resolves service UUIDs or names; the service list is fetched at most once per command. */
 function serviceResolver() {

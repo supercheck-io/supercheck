@@ -60,6 +60,7 @@ const incident = {
   severity: "sev1" as const,
   status: "investigating" as const,
   primaryServiceId: null,
+  createdAt: new Date("2026-12-01T10:00:00Z"),
   primaryServiceName: null,
   evidenceCount: 1,
   connectorEvidenceCount: 0,

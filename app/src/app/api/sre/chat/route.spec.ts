@@ -242,6 +242,9 @@ describe("SRE chat API", () => {
         getIncident: expect.any(Object),
       }),
     }));
+    // Project status tools follow the monitor and incident view permissions.
+    expect(Object.keys(mockRunSreAgent.mock.calls[0][0].tools).includes("listMonitorStatus")).toBe(permission);
+    expect(Object.keys(mockRunSreAgent.mock.calls[0][0].tools).includes("listRecentIncidents")).toBe(permission);
     expect(mockRunSreAgent.mock.calls[0][0].tools).not.toHaveProperty(
       "searchLiveConnectorEvidence",
     );

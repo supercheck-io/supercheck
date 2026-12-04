@@ -106,7 +106,8 @@ describe("DeclareIncidentDialog", () => {
   it("says the title is required instead of leaving Declare disabled", () => {
     render(<DeclareIncidentDialog open onOpenChange={jest.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Declare incident" }));
-    expect(mockToast.error).toHaveBeenCalledWith("Incident title is required");
+    expect(screen.getByText("Enter a title for the incident.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Title")).toHaveAttribute("aria-invalid", "true");
     expect(createManualSreIncident).not.toHaveBeenCalled();
   });
 

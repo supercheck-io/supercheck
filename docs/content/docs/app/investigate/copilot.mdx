@@ -19,7 +19,7 @@ Ask about your services, errors or logs from **Respond → Copilot**, or from an
 
 <Cards className="grid-cols-1 sm:grid-cols-2">
 <Card icon={<MessageSquare className="text-blue-500" />} title="General chat">
-Name the service to check. Copilot finds sources in your current project and asks if the service is unclear. Connector results are temporary and not added to incident evidence
+Name the service to check. Copilot finds sources in your current project and asks if the service is unclear. It can also answer which monitors are not up and list recent incidents, if your role can view them. Connector results are temporary and not added to incident evidence
 </Card>
 <Card icon={<Siren className="text-red-500" />} title="Incident chat">
 Uses the incident's saved evidence, similar past incidents and its linked service's connectors. Starts with three suggested questions; answers cite their evidence. **New chat** keeps the incident context. Results are saved on the incident
@@ -46,6 +46,7 @@ History is private to you within your organization and project. A stopped answer
 Ask one focused question, then review citations and evidence gaps before acting.
 
 - "Is checkout-api healthy? Check recent errors and latency."
+- "Which monitors are down right now?"
 - "Which evidence supports the leading hypothesis?"
 - "What should I check next to confirm this?"
 - "What changed before this started?" (incident chat)

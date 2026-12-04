@@ -36,6 +36,7 @@ import {
   STAGED_EVIDENCE_STAGES,
   validateStagedEvidenceTransition,
   validateStagedEvidenceQuery,
+  normalizeStagedEvidenceQuery,
   type ConnectorCredentialValue,
   type ConnectorDefinition,
   type ConnectorEvidenceItem,
@@ -761,6 +762,7 @@ export async function searchIncidentLiveConnectorEvidence(
       : null;
 
   if (stagedStage) {
+    input = { ...input, query: normalizeStagedEvidenceQuery({ connectorType: connector.type, stage: stagedStage, query: input.query }) };
     try {
       const previousCalls = await db
         .select({ toolName: sreInvestigationToolCalls.toolName })

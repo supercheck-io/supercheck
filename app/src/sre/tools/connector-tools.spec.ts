@@ -370,22 +370,17 @@ describe("MCP connectors in the AI tool layer", () => {
       }));
     });
 
-    it("keeps Loki usable after a statistics query without a metric function", async () => {
-      setup(lokiRow);
+    it("runs a plain Loki selector sent as statistics as its error count instead of rejecting it", async () => {
+      const { execute } = setup(lokiRow);
       const tools = createSreConnectorTools({ ...scope, serviceId, investigationRunId: "018f0000-0000-7000-8000-0000000000aa" });
       const result = await tools.searchLiveConnectorEvidence.execute!(
         { ...search, query: '{service_name="checkout-api"} |= "error"', stage: "statistics" },
         { toolCallId: "stats", messages: [] },
       );
-      expect(result).toMatchObject({ error: true, retryable: true, message: expect.stringContaining("count_over_time") });
-      // Same connector, corrected query: it must run, not be suppressed.
-      const { execute } = setup(lokiRow);
-      const again = await tools.searchLiveConnectorEvidence.execute!(
-        { ...search, query: 'sum(count_over_time({service_name="checkout-api"} |= "error" [5m]))', stage: "statistics" },
-        { toolCallId: "stats-2", messages: [] },
+      expect(result).not.toHaveProperty("error");
+      expect(execute).toHaveBeenCalledWith(
+        expect.objectContaining({ query: 'sum(count_over_time({service_name="checkout-api"} |= "error" [5m]))' }),
       );
-      expect(again).not.toHaveProperty("error");
-      expect(execute).toHaveBeenCalled();
     });
 
     it("keeps the connector usable after a stage-order mistake", async () => {
