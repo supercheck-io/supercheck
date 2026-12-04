@@ -1,12 +1,13 @@
 // Age-based purge of operational telemetry. Rows that carry user-visible history
-// (incident timeline, chat messages) are deliberately absent: they go with their parent via cascades.
+// (incident timeline, chat messages, Copilot action cards) are deliberately absent: they go with their parent via cascades.
 // Each rule carries its own protection predicate so a purge can never remove the row the UI still reads.
 
 export interface TelemetryRetentionRule {
   table: string;
   /** Column compared against the cutoff (indexed). */
   timeColumn: string;
-  envVar: string;
+  /** Optional override of `defaultDays`; a rule without one always uses its default. */
+  envVar?: string;
   defaultDays: number;
   /** Extra predicate written over alias `{a}`; only rows satisfying it are deleted. */
   protect?: string;
@@ -76,6 +77,13 @@ export const TELEMETRY_RETENTION_RULES: readonly TelemetryRetentionRule[] = [
     // receipt is mirrored onto a result row; keep receipts past that window so a purge never re-applies a group.
     minDays: 2,
   },
+  {
+    // Copilot chats idle this long; their messages and action cards go with them (cascade). Any new message
+    // moves updated_at, so a chat still in use is never removed. A small table: one row per chat.
+    table: "sre_chat_conversations",
+    timeColumn: "updated_at",
+    defaultDays: 90,
+  },
 ];
 
 /** Positive integer days from env; anything else falls back so a typo never deletes more than intended. */
@@ -83,7 +91,7 @@ export function resolveRetentionDays(
   rule: TelemetryRetentionRule,
   env: Record<string, string | undefined> = process.env,
 ): number {
-  const parsed = Number(env[rule.envVar]);
+  const parsed = rule.envVar ? Number(env[rule.envVar]) : Number.NaN;
   const days =
     Number.isInteger(parsed) && parsed >= 1 && parsed <= 3650
       ? parsed
