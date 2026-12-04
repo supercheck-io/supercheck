@@ -233,7 +233,9 @@ incidentCommand.command('resolve <id>')
     const { data } = await withSpinner('Resolving incident', () => createAuthenticatedClient().post<Record<string, unknown>>(`/api/sre/incidents/${encodeURIComponent(id)}/resolve`, { resolutionSummary: summary, comment: summary }, { retries: 0 }))
     if (data.alreadyResolved === true) logger.info(typeof data.message === 'string' ? data.message : 'Incident was already resolved')
     else logger.success('Incident resolved')
-    outputDetail(data)
+    // A false "Already Resolved" row in the table reads like a failure; JSON keeps the flag.
+    const { alreadyResolved, ...rest } = data
+    outputDetail(getOutputFormat() === 'json' || alreadyResolved === true ? data : rest)
   })
 
 async function setAssignee(id: string, assigneeUserId: string | null, commander: boolean | undefined): Promise<void> {

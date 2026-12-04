@@ -93,6 +93,13 @@ test('historical location metadata documents every projected field and its nulla
   assert.deepEqual(Object.keys(metadata.properties).sort(), [...fields].sort());
   assert.deepEqual([...metadata.required].sort(), [...fields].sort());
   for (const field of ['region', 'flag', 'coordinates']) {
-    assert.equal(metadata.properties[field].nullable, true);
+    const prop = metadata.properties[field];
+    const nullable = [].concat(prop.type ?? []).includes('null') || prop.anyOf?.some((s) => s.type === 'null');
+    assert.equal(nullable, true, field);
   }
+});
+
+test('the OpenAPI source is 3.1 only: no 3.0 nullable keyword', () => {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  assert.equal(/"nullable"\s*:/.test(readFileSync(resolve(root, 'openapi.json'), 'utf8')), false);
 });
