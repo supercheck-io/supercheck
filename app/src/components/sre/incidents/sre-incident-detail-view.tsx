@@ -204,8 +204,8 @@ export function SreIncidentDetailView({
                 Resolve incident
               </Button>
             )}
-            {(permissions.canUpdate || permissions.canInvestigate) && (
-              <DropdownMenu>
+            {/* Always offered: every project role may ask Copilot (read-only chat). */}
+            <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" size="icon" className="h-8 w-8" aria-label="More actions">
                     <MoreHorizontal className="h-4 w-4" />
@@ -219,17 +219,12 @@ export function SreIncidentDetailView({
                     <DropdownMenuItem onSelect={() => setShowCommander(true)}>Add commander</DropdownMenuItem>
                   )}
                   {needsAck && <DropdownMenuItem onSelect={() => setResolveOpen(true)}>Resolve incident</DropdownMenuItem>}
-                  {permissions.canInvestigate && (
-                    <>
-                      {permissions.canUpdate && <DropdownMenuSeparator />}
-                      <DropdownMenuItem asChild>
-                        <Link href={`/copilot?incident=${incident.id}`}>Ask Copilot</Link>
-                      </DropdownMenuItem>
-                    </>
-                  )}
+                  {permissions.canUpdate && <DropdownMenuSeparator />}
+                  <DropdownMenuItem asChild>
+                    <Link href={`/copilot?incident=${incident.id}`}>Ask Copilot</Link>
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-            )}
           </div>
         </div>
       </header>

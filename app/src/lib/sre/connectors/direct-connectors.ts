@@ -147,6 +147,12 @@ function dateFromUnixNs(value: string | number | undefined, fallback: Date) {
   return Number.isNaN(date.getTime()) ? fallback : date;
 }
 
+function dateFromUnixSeconds(value: string | number | undefined, fallback: Date) {
+  if (typeof value !== "string" && typeof value !== "number") return fallback;
+  const date = new Date(Number(value) * 1000);
+  return Number.isNaN(date.getTime()) ? fallback : date;
+}
+
 function dateFromValue(value: unknown, fallback: Date) {
   if (typeof value !== "string" && typeof value !== "number") return fallback;
   const parsed = new Date(value);
@@ -1632,6 +1638,8 @@ export class LokiConnector extends BaseDirectConnector {
       ? (payload as { data: { result: unknown[] } }).data.result
       : [];
     const entries: ConnectorEvidenceItem[] = [];
+    // The response type, not the query text, says whether these are metric samples or log lines.
+    const isMetricResult = (payload as { data?: { resultType?: unknown } }).data?.resultType === "matrix";
 
     for (const stream of streams) {
       const item = stream as {
@@ -1644,10 +1652,15 @@ export class LokiConnector extends BaseDirectConnector {
         .map(([key, value]) => `${key}=${value}`)
         .join(", ");
 
-      for (const [timestampNs, line] of item.values ?? []) {
+      // Metric (matrix) values are oldest-first with Unix-second timestamps; logs are newest-first in nanoseconds.
+      // Read metrics newest-first so the row cap keeps the latest values.
+      const values = isMetricResult ? [...(item.values ?? [])].reverse() : item.values ?? [];
+      for (const [timestampNs, line] of values) {
         if (entries.length >= rowCap) return entries;
 
-        const observedAt = dateFromUnixNs(timestampNs, params.timeWindow.end);
+        const observedAt = isMetricResult
+          ? dateFromUnixSeconds(timestampNs, params.timeWindow.end)
+          : dateFromUnixNs(timestampNs, params.timeWindow.end);
         const titleLine = clipRedacted(line.trim(), 160) || "Loki log line";
         const sourceUri = `${this.endpointUrl}/loki/api/v1/query_range?query=${encodeURIComponent(params.query)}&ts=${encodeURIComponent(timestampNs)}`;
 
@@ -1655,14 +1668,14 @@ export class LokiConnector extends BaseDirectConnector {
           id: evidenceId(this.id, sourceUri, titleLine),
           source: "loki",
           sourceUri,
-          title: isMetricQuery
+          title: isMetricResult
             ? `Loki statistic: ${titleLine}`
             : `Loki log: ${titleLine}`,
           summary:
             labelSummary ||
-            `LogQL ${isMetricQuery ? "statistic" : "match"} for ${params.query}`,
+            `LogQL ${isMetricResult ? "statistic" : "match"} for ${params.query}`,
           rawContent: line,
-          evidenceType: isMetricQuery ? "metric" : "log",
+          evidenceType: isMetricResult ? "metric" : "log",
           metadata: {
             timestamp: observedAt,
             severity: severityFromLogLine(line),

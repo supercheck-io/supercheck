@@ -45,4 +45,14 @@ describe("monitor form invalid submit", () => {
     expect(await screen.findByText(/Title must be at least 3 characters/)).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
   });
+
+  // A native min={1} check would block submit with only a browser bubble; the schema message must show instead.
+  it("shows the inline message for a heartbeat interval of 0", async () => {
+    const { container } = render(<MonitorForm hideAlerts monitorType="heartbeat" />);
+    expect(container.querySelector("form")).toHaveAttribute("novalidate");
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Nightly backup" } });
+    fireEvent.change(screen.getByLabelText("Expect a ping every"), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: /Next/ }));
+    expect(await screen.findByText("Enter a whole number from 1 minute to 31 days")).toBeInTheDocument();
+  });
 });

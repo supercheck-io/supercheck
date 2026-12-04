@@ -1,5 +1,11 @@
 /** @jest-environment node */
 // Permission denials ask whether the organization is pending deletion; these specs run without a database.
+jest.mock("@/sre/tools/supercheck-read-tools", () => ({
+  COPILOT_PROJECT_DATA_RULE: "Supercheck project data rule",
+  copilotTimeRule: () => "The current time is now.",
+  createSreCopilotProjectTools: jest.fn(() => ({ list_runs: {}, listMonitorStatus: {} })),
+}));
+
 jest.mock("@/lib/deletion/org-state", () => {
   const overrides: Record<string, unknown> = {
     isOrgPendingDeletion: async () => false,
@@ -198,6 +204,21 @@ describe("SRE chat API", () => {
     expect(prompt).not.toContain("junk");
   });
 
+  it("refuses to chat while the organization is pending deletion", async () => {
+    mockRequireProjectContext.mockResolvedValue({
+      userId: "018f0000-0000-7000-8000-000000000001",
+      organizationId: "018f0000-0000-7000-8000-000000000002",
+      orgPendingDeletion: true,
+      project: { id: "018f0000-0000-7000-8000-000000000003", name: "Prod", organizationId: "018f0000-0000-7000-8000-000000000002" },
+    });
+    const response = await POST(new NextRequest("http://localhost/api/sre/chat", {
+      method: "POST",
+      body: JSON.stringify({ message: "Investigate checkout latency" }),
+    }));
+    expect(response.status).toBe(403);
+    expect(mockCreateSreConversation).not.toHaveBeenCalled();
+  });
+
   it("rejects unauthorized users before creating conversations", async () => {
     mockCheckPermissionWithContext.mockReturnValue(false);
 
@@ -242,6 +263,10 @@ describe("SRE chat API", () => {
         getIncident: expect.any(Object),
       }),
     }));
+    // Supercheck project data is offered in every chat; each tool checks the role itself.
+    expect(mockRunSreAgent.mock.calls[0][0].tools).toHaveProperty("list_runs");
+    // The CLI chat stays read-only: it is never offered Copilot's propose tools.
+    expect(Object.keys(mockRunSreAgent.mock.calls[0][0].tools).filter((name) => name.startsWith("propose_"))).toEqual([]);
     expect(mockRunSreAgent.mock.calls[0][0].tools).not.toHaveProperty(
       "searchLiveConnectorEvidence",
     );

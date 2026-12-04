@@ -1,3 +1,4 @@
+import { withOptionalArguments } from "@/sre/tools/optional-arguments";
 import { streamText, stepCountIs, type LanguageModel, type ToolSet } from "ai";
 
 import { getActualModelName, getProviderModel, validateAIConfiguration } from "@/lib/ai/ai-provider";
@@ -76,7 +77,7 @@ export async function runSreAgent<TTools extends ToolSet = ToolSet>(input: RunSr
     model: input.model ?? getProviderModel(),
     system,
     prompt,
-    tools: input.tools,
+    tools: input.tools ? withOptionalArguments(input.tools) : undefined,
     stopWhen: stepCountIs(budget.maxSteps),
     ...(input.finalStepWithoutTools
       ? {

@@ -140,13 +140,15 @@ policyCommand.command('set')
   })
 
 const collect = (value: string, previous: string[] = []) => [...previous, value]
-const isUuid = (value: string) => z.string().uuid().safeParse(value).success
+// Shape only: a well-formed id the project does not have should reach the server and come back as not found.
+const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
 
 /** Resolves service UUIDs or names; the service list is fetched at most once per command. */
 function serviceResolver() {
   let services: Promise<{ services: Array<{ id: string; name: string }>; truncated?: boolean }> | undefined
   return async (value: string): Promise<string> => {
-    if (isUuid(value)) return value
+    // A service may be named like a UUID; only a valid RFC 4122 id skips the name lookup.
+    if (z.string().uuid().safeParse(value).success) return value
     services ??= createAuthenticatedClient().get<{ services: Array<{ id: string; name: string }>; truncated?: boolean }>('/api/sre/services').then((r) => r.data)
     const data = await services
     // A cut list could hide a second service with the same name, so a name only resolves against the full list.

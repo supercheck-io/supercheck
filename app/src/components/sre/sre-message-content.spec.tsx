@@ -224,6 +224,17 @@ describe("SreMessageContent", () => {
     expect(container.textContent).not.toContain("](#)");
   });
 
+  it("links Supercheck detail pages in the same tab, and nothing else that is relative", () => {
+    const id = "018f0000-0000-7000-8000-000000000001";
+    render(<SreMessageContent content={`[API](/monitors/${id}) [Run](/runs/${id}) [Req](/requirements/${id}) [x](/settings/${id}) [y](/monitors/../admin)`} />);
+    expect(screen.getByRole("link", { name: "API" })).toHaveAttribute("href", `/monitors/${id}`);
+    expect(screen.getByRole("link", { name: "API" })).not.toHaveAttribute("target");
+    expect(screen.getByRole("link", { name: "Run" })).toHaveAttribute("href", `/runs/${id}`);
+    expect(screen.getByRole("link", { name: "Req" })).toHaveAttribute("href", `/requirements/${id}`);
+    expect(screen.queryByRole("link", { name: "x" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "y" })).toBeNull();
+  });
+
   it("shows the real host when a link label names a different site", () => {
     render(<SreMessageContent content={"[docs.supercheck.io](https://evil.example/x) and [example.com/a](https://example.com/a)"} />);
     expect(screen.getByRole("link", { name: /docs\.supercheck\.io/ })).toHaveTextContent("(evil.example)");

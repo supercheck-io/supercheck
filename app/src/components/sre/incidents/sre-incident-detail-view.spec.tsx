@@ -706,12 +706,14 @@ describe("SreIncidentDetailView actions menu and primary button", () => {
     expect(within(screen.getByTestId("incident-ai-summary")).getByRole("button", { name: "Run investigation" })).toBeInTheDocument();
   });
 
-  it("shows viewers no actions menu, since every item needs update or investigate access", () => {
+  it("offers viewers only Ask Copilot in the actions menu", () => {
     const detail = detailFixture();
     detail.permissions.canUpdate = false;
     detail.permissions.canInvestigate = false;
     render(<SreIncidentDetailView detail={detail} services={[]} />);
-    expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
+    openMenu();
+    expect(screen.getByRole("menuitem", { name: "Ask Copilot" })).toHaveAttribute("href", `/copilot?incident=${detail.incident.id}`);
+    expect(screen.queryByRole("menuitem", { name: "Edit incident" })).not.toBeInTheDocument();
   });
 
   it("shows Acknowledge, then Resolve as the incident progresses", () => {

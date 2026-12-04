@@ -33,10 +33,16 @@ function mockModel(name: string) {
   let disposed = false;
   return { isDisposed: () => disposed, dispose: () => { disposed = true; disposeOrder.push(name); } };
 }
+// What the diff editor's modified side holds; tests set it to mimic a garbled programmatic stream.
+let mockEditorText = "";
+const mockEditorEvents: { change?: () => void } = {};
 function mockDiffEditor() {
   const listeners: (() => void)[] = [];
   const models = { original: mockModel("original"), modified: mockModel("modified") };
-  const inner = { updateOptions: jest.fn(), focus: jest.fn(), setScrollPosition: jest.fn(), getValue: () => "" };
+  const inner = {
+    updateOptions: jest.fn(), focus: jest.fn(), setScrollPosition: jest.fn(), getValue: () => mockEditorText,
+    onDidChangeModelContent: (fn: () => void) => { mockEditorEvents.change = fn; },
+  };
   return {
     getModel: () => models,
     getModifiedEditor: () => inner,
@@ -127,4 +133,30 @@ describe("AI review dialogs", () => {
     rerender(<AIDiffViewer {...common} isVisible={false} />);
     await waitFor(() => expect(disposeOrder).toEqual(["editor", "original", "modified"]));
   });
+
+  it("applies the generated fix, not a garbled editor buffer, unless the person changed it", () => {
+    const onAccept = jest.fn();
+    const fix = "await expect(page.locator('h1')).toBeVisible();";
+    const common = { originalScript: "a", fixedScript: fix, explanation: "", isVisible: true, onAccept, onReject: jest.fn(), onClose: jest.fn() };
+    // The editor reports a change whose text is what the dialog fed it: not an edit, even if the buffer is garbled later.
+    mockEditorText = fix;
+    const { rerender } = render(<AIDiffViewer {...common} />);
+    mockEditorEvents.change?.();
+    mockEditorText = "await expect(page.locator('h1')).\n});\ntoBeVisible();";
+    fireEvent.click(screen.getByRole("button", { name: "Accept & Apply" }));
+    expect(onAccept).toHaveBeenLastCalledWith(fix);
+    // A real change (any edit path) is kept.
+    mockEditorText = "await expect(page.locator('h2')).toBeVisible();";
+    mockEditorEvents.change?.();
+    fireEvent.click(screen.getByRole("button", { name: "Accept & Apply" }));
+    expect(onAccept).toHaveBeenLastCalledWith("await expect(page.locator('h2')).toBeVisible();");
+    // The next fix starts unedited.
+    const next = "await expect(page).toHaveTitle('Example');";
+    rerender(<AIDiffViewer {...common} fixedScript={next} />);
+    mockEditorText = "garbled";
+    fireEvent.click(screen.getByRole("button", { name: "Accept & Apply" }));
+    expect(onAccept).toHaveBeenLastCalledWith(next);
+    mockEditorText = "";
+  });
+
 });

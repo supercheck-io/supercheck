@@ -285,12 +285,17 @@ export function checkRolePermissionsClient(
   return true;
 }
 
-export function canInvestigateWithSreCopilot(role: string | null | undefined) {
+/** Copilot chat is read-only, so every project role may use it. */
+export function canUseSreCopilot(role: string | null | undefined) {
+  return Boolean(role && checkRolePermissionsClient(role, { sre_investigation: ["view"] }));
+}
+
+/** Whether Copilot may propose changes for this role; mirrors the gates in lib/sre/copilot-actions. */
+export function canProposeSreCopilotActions(role: string | null | undefined) {
   return Boolean(
     role &&
-      checkRolePermissionsClient(role, {
-        sre_investigation: ["investigate"],
-      }),
+      (checkRolePermissionsClient(role, { sre_incident: ["update"] }) ||
+        checkRolePermissionsClient(role, { monitor: ["update"] })),
   );
 }
 
