@@ -251,21 +251,14 @@ export class K6ErrorClassifier {
   static classifyError(errorMessage: string): K6ErrorClassification {
     const lowerMessage = errorMessage.toLowerCase();
 
-    for (const classification of Object.values(this.classifications)) {
-      // Check keyword matches
-      const keywordMatch = classification.keywords.some((keyword) =>
-        lowerMessage.includes(keyword.toLowerCase())
-      );
-
-      // Check pattern matches
-      const patternMatch = classification.patterns.some((pattern) =>
-        pattern.test(errorMessage)
-      );
-
-      if (keywordMatch || patternMatch) {
-        return classification;
-      }
-    }
+    const all = Object.values(this.classifications);
+    // A specific pattern (e.g. "check failed") outranks a generic keyword ("failed") of an earlier category.
+    const byPattern = all.find((classification) => classification.patterns.some((pattern) => pattern.test(errorMessage)));
+    if (byPattern) return byPattern;
+    const byKeyword = all.find((classification) =>
+      classification.keywords.some((keyword) => lowerMessage.includes(keyword.toLowerCase())),
+    );
+    if (byKeyword) return byKeyword;
 
     return this.classifications[K6FailureCategory.UNKNOWN];
   }
