@@ -107,7 +107,9 @@ export function AppStep({ response, draft, patchDraft, readOnly, scan, setScan }
           onBlur={() => setTouched(true)}
         />
         <p id="setup-app-url-help" className={invalid ? "text-xs text-failure" : "text-xs text-muted-foreground"}>
-          {invalid ? "Enter a full http or https address." : "The next steps suggest monitors for this address. Query strings are not stored."}
+          {invalid
+            ? `Enter a full http or https address. Until then, setup keeps ${draft.app?.url ? draft.app.url : "no address"}.`
+            : "The next steps suggest monitors for this address. Query strings are not stored."}
         </p>
       </div>
 

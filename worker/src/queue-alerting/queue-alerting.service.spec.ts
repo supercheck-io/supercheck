@@ -508,6 +508,114 @@ describe('QueueAlertingService', () => {
     });
   });
 
+  describe('stalledCounter tracking', () => {
+    function activeQueue(jobs: () => unknown[]) {
+      return {
+        getJobCounts: jest.fn().mockResolvedValue({ active: 1 }),
+        isPaused: jest.fn().mockResolvedValue(false),
+        getJobs: jest.fn((types: string[]) =>
+          Promise.resolve(types[0] === 'active' ? jobs() : []),
+        ),
+        getMetrics: jest.fn().mockResolvedValue(NO_METRICS),
+      } as unknown as Queue;
+    }
+    const job = (id: string, stalledCounter: number, ageMs: number) => ({
+      id,
+      stalledCounter,
+      processedOn: Date.now() - ageMs,
+    });
+
+    it('ignores a job that stalled once and recovered, but alerts on each new increase', async () => {
+      const service = createService();
+      let jobs = [job('a', 0, 30 * MINUTE)];
+      const queue = activeQueue(() => jobs);
+      const stalled = async () =>
+        (await service['collectQueueMetrics']('q', queue)).stalledActiveJobs;
+
+      expect(await stalled()).toBe(0);
+      jobs = [job('a', 1, 10 * 1000)];
+      expect(await stalled()).toBe(1);
+      jobs = [job('a', 1, 2 * MINUTE)];
+      expect(await stalled()).toBe(0);
+      jobs = [job('a', 2, 10 * 1000)];
+      expect(await stalled()).toBe(1);
+    });
+
+    it('records an old unseen stalled job silently (restart case)', async () => {
+      const service = createService();
+      const queue = activeQueue(() => [job('a', 1, 30 * MINUTE)]);
+      const result = await service['collectQueueMetrics']('q', queue);
+      expect(result.stalledActiveJobs).toBe(0);
+    });
+
+    it('alerts when a job rerun while watched is first sampled later', async () => {
+      jest.useFakeTimers({ now: NOW });
+      const service = createService();
+      let jobs = [job('b', 0, MINUTE)];
+      const queue = activeQueue(() => jobs);
+      await service['collectQueueMetrics']('q', queue);
+      // 'a' stalled and reran 3 minutes in, outside the sample; it is first
+      // seen 10 minutes in, long after the last check interval.
+      jest.setSystemTime(NOW + 10 * MINUTE);
+      jobs = [job('a', 1, 7 * MINUTE), job('b', 0, 11 * MINUTE)];
+      expect(
+        (await service['collectQueueMetrics']('q', queue)).stalledActiveJobs,
+      ).toBe(1);
+      // Seen now: no repeat alert while its counter stays at 1.
+      expect(
+        (await service['collectQueueMetrics']('q', queue)).stalledActiveJobs,
+      ).toBe(0);
+    });
+
+    it('still alerts for a recovered job running past the queue limit', async () => {
+      const service = createService();
+      const queue = activeQueue(() => [job('a', 1, 71 * MINUTE)]);
+      await service['collectQueueMetrics']('k6-global', queue);
+      const metrics = await service['collectQueueMetrics']('k6-global', queue);
+      expect(metrics.stalledActiveJobs).toBe(0);
+      expect(
+        service['evaluateThresholds'](metrics).map((a) => a.alertType),
+      ).toContain('QUEUE_STALLED');
+    });
+
+    it('keeps a baseline while a job is out of the sample, then prunes it', async () => {
+      jest.useFakeTimers({ now: NOW });
+      const service = createService();
+      let jobs = [job('a', 0, 30 * MINUTE), job('b', 0, MINUTE)];
+      const queue = activeQueue(() => jobs);
+      await service['collectQueueMetrics']('q', queue);
+      // 'a' leaves the sample but is still active and reran after one stall.
+      jobs = [job('b', 0, 2 * MINUTE)];
+      await service['collectQueueMetrics']('q', queue);
+      expect(service['seenStalledCounters'].get('q')!.get('a')?.counter).toBe(
+        0,
+      );
+      jobs = [job('a', 1, 2 * MINUTE), job('b', 0, 3 * MINUTE)];
+      expect(
+        (await service['collectQueueMetrics']('q', queue)).stalledActiveJobs,
+      ).toBe(1);
+      // Unseen for longer than the stall limit: dropped.
+      jobs = [job('b', 0, 4 * MINUTE)];
+      jest.setSystemTime(NOW + 2 * 60 * MINUTE);
+      await service['collectQueueMetrics']('q', queue);
+      expect([...service['seenStalledCounters'].get('q')!.keys()]).toEqual([
+        'b',
+      ]);
+    });
+
+    it('does not record baselines when a later read fails', async () => {
+      const service = createService();
+      const failing = {
+        ...activeQueue(() => [job('a', 1, 10 * 1000)]),
+        getMetrics: jest.fn().mockRejectedValue(new Error('redis down')),
+      } as unknown as Queue;
+      await expect(
+        service['collectQueueMetrics']('q', failing),
+      ).rejects.toThrow('redis down');
+      expect(service['seenStalledCounters'].has('q')).toBe(false);
+    });
+  });
+
   describe('failure-rate minimum volume', () => {
     // No local samples: the first check after a restart already has a rate.
     function lowTrafficService() {

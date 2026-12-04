@@ -15,7 +15,7 @@ import {
 } from "@/lib/ai/ai-provider";
 import { AISecurityService, AuthService } from "@/lib/ai/ai-security";
 import { checkSlidingWindowRateLimit } from "@/lib/sre/sre-rate-limiter";
-import { subscriptionService } from "@/lib/services/subscription-service";
+import { SubscriptionAccessDeniedError, subscriptionService } from "@/lib/services/subscription-service";
 import { parseSetupDraft } from "@/lib/setup/draft-schema";
 import { guardProject, readJsonBody } from "@/lib/setup/route-guard";
 import { db } from "@/utils/db";
@@ -88,8 +88,13 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     try {
       await subscriptionService.blockUntilSubscribed(organizationId, { allowTrial: false });
-    } catch {
-      return NextResponse.json({ error: "A paid plan is required for AI suggestions", code: "plan_required" }, { status: 402 });
+    } catch (error) {
+      // Only a real "no plan" is 402; a failed lookup must not tell a paying organization to buy a plan.
+      if (error instanceof SubscriptionAccessDeniedError) {
+        return NextResponse.json({ error: "A paid plan is required for AI suggestions", code: "plan_required" }, { status: 402 });
+      }
+      console.error("[setup] subscription check failed:", error instanceof Error ? error.message : error);
+      return NextResponse.json({ error: "Could not check your plan. Try again.", code: "plan_check_failed" }, { status: 503 });
     }
     if (!isAIProviderConfigured()) {
       return NextResponse.json({ error: "AI provider is not configured" }, { status: 503 });

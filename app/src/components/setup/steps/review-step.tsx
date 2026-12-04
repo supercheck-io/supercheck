@@ -192,8 +192,9 @@ export function ReviewStep({ response, features, permissions, draft, skipped, re
 
   return (
     <div className="space-y-4" data-testid="setup-review">
-      {readOnly ? <Alert variant="info">You have view access. Ask a project admin to create these items.</Alert> : null}
-      {waitSeconds > 0 ? <Alert variant="info" data-testid="setup-reclaim-wait">Waiting for the other tab to stop… {waitSeconds}s</Alert> : null}
+      {/* Only a permission problem gets this note; a lock held by another tab has its own banner above. */}
+      {!response.permissions.canEdit ? <Alert variant="info">You have view access. Ask a project admin to create these items.</Alert> : null}
+      {waitSeconds > 0 ? <Alert variant="info" data-testid="setup-reclaim-wait">Waiting for the previous session to stop… {waitSeconds}s</Alert> : null}
 
       {savedChannels + savedSecrets + savedConnectors > 0 ? (
         <section aria-labelledby="setup-saved" className="space-y-2">

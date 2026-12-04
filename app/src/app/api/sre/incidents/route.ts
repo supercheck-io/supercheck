@@ -95,7 +95,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireSreApiPermissions([{ resource: "sre_incident", action: "create" }]);
   if (!auth.success) return auth.response;
   let body: unknown;
-  const read = await readJsonBody(request, MAX_BODY_BYTES);
+  const read = await readJsonBody(request, MAX_BODY_BYTES, { rejectNul: true });
   if (read instanceof NextResponse) return read;
   body = read.body;
   try {
