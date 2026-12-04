@@ -132,6 +132,10 @@ export async function reconcilePolarSubscriptions(assertOwned: () => void): Prom
     assertOwned();
     cursor = org.id;
     try { await reconcilePolarSubscription(org.id); }
-    catch (error) { logger.error({ error, organizationId: org.id }, "Polar subscription reconciliation failed"); }
+    catch (error) {
+      // Sentry receives only the message of this log, so name the reason there (our own messages, no customer data).
+      const reason = error instanceof Error ? error.message.slice(0, 120) : "unknown error";
+      logger.error({ error, organizationId: org.id }, `Polar subscription reconciliation failed: ${reason}`);
+    }
   }
 }
