@@ -1,4 +1,5 @@
-import { execFileSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
+import * as net from 'net';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -6,6 +7,7 @@ import {
   assertZipWithinLimits,
   buildHtmlReportFromBlob,
   READ_GUARD,
+  sandboxedCommand,
 } from './trusted-report';
 
 // Runs the worker's real Playwright: a run writes its blob report, the worker rebuilds the HTML.
@@ -136,6 +138,124 @@ describe('buildHtmlReportFromBlob', () => {
       await report!.cleanup();
     }
   }, 90_000);
+
+  describe('sandboxed merge child', () => {
+    const run = (script: string, memoryMb?: number, guard = false) => {
+      const [cmd, args] = sandboxedCommand(
+        process.execPath,
+        [
+          ...(guard ? ['--require', path.join(root, 'guard.js')] : []),
+          '-e',
+          script,
+        ],
+        memoryMb,
+      );
+      return spawnSync(cmd, args, {
+        env: { PATH: process.env.PATH },
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+    };
+    const onLinux = process.platform === 'linux' ? it : it.skip;
+    const canUnshare =
+      process.platform === 'linux' &&
+      spawnSync('unshare', ['--user', '--map-root-user', '--net', 'true'])
+        .status === 0;
+
+    onLinux(
+      'kills only the child when a hostile report exhausts memory',
+      () => {
+        const alloc = (mb: number) =>
+          `Buffer.alloc(${mb} * 1024 * 1024).fill(1); console.log('alloc ok');`;
+        expect(run(alloc(32), 256).stdout).toContain('alloc ok');
+        const hog = run(alloc(1024), 256);
+        expect(hog.status).not.toBe(0);
+        expect(hog.stdout).not.toContain('alloc ok');
+      },
+    );
+
+    onLinux('fails closed when the memory limit cannot be set', () => {
+      const [cmd, args] = sandboxedCommand(
+        process.execPath,
+        ['-e', 'console.log("ran")'],
+        0,
+      );
+      args[3] = 'not-a-number';
+      const result = spawnSync(cmd, args, { encoding: 'utf8' });
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).not.toContain('ran');
+    });
+
+    it('refuses sockets and name lookups through the guard', async () => {
+      await fs.writeFile(path.join(root, 'guard.js'), READ_GUARD);
+      const server = net.createServer((socket) => socket.end('hi'));
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      const { port } = server.address() as net.AddressInfo;
+      try {
+        const script = `const net = require('net');
+          const c = (() => { try { net.connect(${port}, '127.0.0.1'); return 'connected'; } catch (e) { return e.message; } })();
+          let d; try { require('dns').lookup('example.com', () => {}); d = 'lookup'; } catch (e) { d = e.message; }
+          console.log(c + '|' + d);`;
+        const result = spawnSync(
+          process.execPath,
+          ['--require', path.join(root, 'guard.js'), '-e', script],
+          {
+            env: { MERGE_READ_ROOTS: JSON.stringify([root]) },
+            encoding: 'utf8',
+          },
+        );
+        expect(result.stdout.trim()).toBe('network blocked|network blocked');
+      } finally {
+        server.close();
+      }
+    });
+
+    (canUnshare ? it : it.skip)(
+      'gives the child an empty network namespace',
+      async () => {
+        const server = net.createServer((socket) => socket.end('hi'));
+        await new Promise<void>((resolve) =>
+          server.listen(0, '127.0.0.1', resolve),
+        );
+        const { port } = server.address() as net.AddressInfo;
+        try {
+          const result = run(
+            `require('net').connect(${port}, '127.0.0.1').on('connect', () => { console.log('reached'); process.exit(0); }).on('error', () => console.log('unreachable'));`,
+          );
+          expect(result.stdout.trim()).toBe('unreachable');
+        } finally {
+          server.close();
+        }
+      },
+    );
+
+    onLinux(
+      'cannot read a worker file outside its allowed directory',
+      async () => {
+        await fs.writeFile(path.join(root, 'guard.js'), READ_GUARD);
+        const secret = path.join(root, 'secret.txt');
+        await fs.writeFile(secret, 'SENTINEL_CANARY_123');
+        const [cmd, args] = sandboxedCommand(process.execPath, [
+          '--require',
+          path.join(root, 'guard.js'),
+          '-e',
+          `try { console.log(require('fs').readFileSync(${JSON.stringify(secret)}, 'utf8')); } catch (e) { console.log(e.message); }`,
+        ]);
+        const allowed = path.join(root, 'allowed');
+        await fs.mkdir(allowed);
+        const result = spawnSync(cmd, args, {
+          env: {
+            PATH: process.env.PATH,
+            MERGE_READ_ROOTS: JSON.stringify([allowed]),
+          },
+          encoding: 'utf8',
+        });
+        expect(result.stdout.trim()).toBe('read blocked');
+      },
+    );
+  });
 
   describe('read guard', () => {
     // Runs the guard in a child, as the merge does, and reports which reads were refused.

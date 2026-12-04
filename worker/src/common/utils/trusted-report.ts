@@ -7,6 +7,11 @@ import { promisify } from 'util';
 // Large job reports with many traces take a while to merge.
 const MERGE_TIMEOUT_MS = 300_000;
 
+// Hard OS cap on the merge child's writable memory (RLIMIT_DATA, KiB via `ulimit -d`), so a hostile
+// report kills only the child, never the worker. Sized above the V8 heap cap below plus the zip
+// buffers the entry caps allow; legitimate reports use a small fraction of it.
+export const MERGE_MEMORY_LIMIT_MB = 2304;
+
 // Upper bounds on what the blob zips may expand to; the merge buffers each entry in memory
 // (ZipFile.read peaks near twice the entry size) and the worker container has 3 GiB.
 // Real reports are far smaller: a trace zip is typically a few MiB to tens of MiB.
@@ -75,10 +80,44 @@ const guardCallback = (fn) => function (path, ...rest) {
 const guardPromise = (fn) => function (path, ...rest) {
   return allowed(path) ? fn.call(this, path, ...rest) : Promise.reject(denied());
 };
+// The merge needs no network: refuse sockets, datagrams and name lookups outright.
+const refused = () => { throw Object.assign(new Error('network blocked'), { code: 'EACCES' }); };
+require('net').Socket.prototype.connect = refused;
+require('dgram').createSocket = refused;
+require('dns').lookup = refused;
 for (const name of ['readFileSync', 'openSync', 'copyFileSync', 'createReadStream', 'cpSync']) fs[name] = guardSync(fs[name]);
 for (const name of ['readFile', 'open', 'copyFile', 'cp']) fs[name] = guardCallback(fs[name]);
 for (const name of ['readFile', 'open', 'copyFile', 'cp']) fs.promises[name] = guardPromise(fs.promises[name]);
 `;
+
+// Runs the merge behind the OS limits: `ulimit -d` (RLIMIT_DATA, enforced on Linux) fails closed if it
+// cannot be set, and `unshare` gives the child an empty network namespace through an unprivileged user
+// namespace. Where the host forbids user namespaces (seccomp, gVisor) it runs without, relying on the
+// network refusals in READ_GUARD. shortcut: no mount namespace, so the file view is still the guard's.
+const SANDBOX_SH = `ulimit -d "$1" || exit 1; shift
+NS="unshare --user --map-root-user --net"
+if $NS true 2>/dev/null; then exec $NS "$@"; fi
+exec "$@"`;
+
+export function sandboxedCommand(
+  command: string,
+  args: string[],
+  memoryLimitMb = MERGE_MEMORY_LIMIT_MB,
+): [string, string[]] {
+  // macOS (local development only) rejects the limit; the worker image is Linux.
+  if (process.platform !== 'linux') return [command, args];
+  return [
+    '/bin/sh',
+    [
+      '-c',
+      SANDBOX_SH,
+      'sandbox',
+      String(memoryLimitMb * 1024),
+      command,
+      ...args,
+    ],
+  ];
+}
 
 export interface TrustedReport {
   /** Fresh directory holding the HTML report (index.html, trace viewer, data/). */
@@ -176,8 +215,7 @@ export async function buildHtmlReportFromBlob(
       '..',
     );
     await promisify(execFile)(
-      process.execPath,
-      [
+      ...sandboxedCommand(process.execPath, [
         // Caps the child's heap below the worker's memory limit: a hostile entry kills only the child.
         '--max-old-space-size=1536',
         '--require',
@@ -187,7 +225,7 @@ export async function buildHtmlReportFromBlob(
         '--config',
         configPath,
         inputDir,
-      ],
+      ]),
       {
         cwd: workDir,
         // Nothing from the worker's environment (database, queue or storage credentials).
