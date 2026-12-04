@@ -428,7 +428,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     return { policy: { ...policy, autoInvestigateEnabledAt: iso(autoInvestigateEnabledAt) } };
   });
 
-  tool("list_maintenance_windows", "List maintenance windows: during one, covered monitors keep running but send no alerts, open no incidents and are left out of uptime. Filter by state (active, scheduled, past), by a monitor or by a service it covers." + UNTRUSTED, "monitor",
+  tool("list_maintenance_windows", "List maintenance windows: during one, covered monitors keep running but send no alerts, open no incidents and are left out of uptime. Omit state for every window; filter by state (active, scheduled, past) only when asked, or by a monitor or a service it covers." + UNTRUSTED, "monitor",
     { state: z.enum(["active", "scheduled", "past"]).optional(), monitorId: z.string().uuid().optional(), serviceId: z.string().uuid().optional() },
     async ({ state, monitorId, serviceId }) => {
       const result = await listMaintenanceWindows(

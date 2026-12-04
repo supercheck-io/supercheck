@@ -107,3 +107,25 @@ it("cancels the waiting proposals of a replaced reply, and only those", async ()
   expect(await getCopilotAction(ctx(), first.actionId)).toEqual(expect.objectContaining({ status: "cancelled", outcome: expect.stringMatching(/regenerated/) }));
   expect(await getCopilotAction(ctx(), second.actionId)).toEqual(expect.objectContaining({ status: "pending" }));
 });
+
+it("refuses cards that can only fail: extend or end a window that is not running, cancel one that is over", async () => {
+  await client`DELETE FROM sre_copilot_actions`;
+  const insert = async (startsInMinutes: number, extra = "") => {
+    const id = randomUUID();
+    await client.unsafe(
+      `INSERT INTO maintenance_windows (id, organization_id, project_id, title, scope, recurrence, timezone, local_start_time, duration_minutes, starts_on, occurrence_starts_at, occurrence_ends_at${extra ? ", cancelled_at" : ""})
+       VALUES ($1, $2, $3, 'w', 'project', 'once', 'UTC', '02:00', 30, '2026-12-05', now() + ($4 || ' minutes')::interval, now() + ($4 || ' minutes')::interval + interval '30 minutes'${extra ? ", now()" : ""})`,
+      [id, org, project, String(startsInMinutes)],
+    );
+    return id;
+  };
+  const scheduled = await insert(60);
+  const running = await insert(-10);
+  const cancelled = await insert(60, "cancelled");
+  await expect(proposeCopilotAction(ctx(), conversation, "extend_maintenance_window", { id: scheduled, byMinutes: 30 })).rejects.toMatchObject({ code: "invalid", message: expect.stringMatching(/Only an active window can be extended; this one is scheduled/) });
+  await expect(proposeCopilotAction(ctx(), conversation, "end_maintenance_window", { id: scheduled })).rejects.toMatchObject({ code: "invalid" });
+  await expect(proposeCopilotAction(ctx(), conversation, "cancel_maintenance_window", { id: cancelled })).rejects.toMatchObject({ code: "invalid", message: "This window is already over." });
+  await expect(proposeCopilotAction(ctx(), conversation, "cancel_maintenance_window", { id: running })).rejects.toMatchObject({ code: "invalid", message: expect.stringMatching(/end it instead/) });
+  expect(await proposeCopilotAction(ctx(), conversation, "extend_maintenance_window", { id: running, byMinutes: 30 })).toEqual(expect.objectContaining({ actionId: expect.any(String) }));
+  expect(await proposeCopilotAction(ctx(), conversation, "cancel_maintenance_window", { id: scheduled })).toEqual(expect.objectContaining({ actionId: expect.any(String) }));
+});
