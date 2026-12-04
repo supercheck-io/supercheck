@@ -51,7 +51,9 @@ export const windowInputSchema = z.object({
   targets: targetsSchema.default({ serviceIds: [], monitorIds: [] }),
   ...scheduleFields,
   /** Post a scheduled maintenance to these pages: once for a one-off window, once per occurrence for a series. */
-  statusPages: z.array(z.object({ statusPageId: uuid, componentIds: z.array(uuid).min(1).max(100) })).max(10).default([]),
+  statusPages: z.array(z.object({ statusPageId: uuid, componentIds: z.array(uuid).min(1).max(100) })).max(10)
+    .refine((pages) => new Set(pages.map((page) => page.statusPageId)).size === pages.length, "List each status page once")
+    .default([]),
   notifySubscribers: z.boolean().default(false),
 });
 export const windowUpdateSchema = z.object({

@@ -102,6 +102,12 @@ describe("publishing a recurring window to a status page", () => {
     expect(config).toMatchObject({ status_page_id: pageId, component_ids: [componentId], notify_subscribers: true });
   });
 
+  it("rejects the same status page listed twice instead of failing after the window is created", async () => {
+    const result = await createMaintenanceWindow(admin, daily(180, { statusPages: [...pages(), ...pages()] }), "api");
+    expect(result).toMatchObject({ ok: false, code: "invalid" });
+    expect(await client`SELECT id FROM maintenance_windows`).toHaveLength(0);
+  });
+
   it("posts each later occurrence exactly once, however often the tick runs", async () => {
     const window = await seriesOn(180);
     expect(await publishMaintenanceOccurrences()).toBe(0);
