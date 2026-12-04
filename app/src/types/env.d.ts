@@ -48,7 +48,6 @@ declare namespace NodeJS {
     PLAYGROUND_CLEANUP_CRON: string;
     PLAYGROUND_CLEANUP_MAX_AGE_HOURS: string;
 
-    // Self-Hosted Mode (single variable for both server and client)
     
     // Polar Payment Integration
     POLAR_ACCESS_TOKEN: string;
