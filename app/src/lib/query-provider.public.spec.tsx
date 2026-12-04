@@ -19,3 +19,16 @@ it("still checks the session everywhere else", async () => {
   await screen.findByText("app page");
   expect(mockUseSession).toHaveBeenCalled();
 });
+
+it("keeps a signed-in user's saved cache when the tab moves to a public page", async () => {
+  mockSegments = ["(main)", "monitors"];
+  mockUseSession.mockReturnValue({ data: { user: { id: "user-a" } }, isPending: false } as never);
+  const { rerender } = render(<QueryProvider><div>app page</div></QueryProvider>);
+  await screen.findByText("app page");
+  localStorage.setItem("supercheck-cache-v4:user-a", "{}");
+
+  mockSegments = ["(public)", "status"];
+  rerender(<QueryProvider><div>status page</div></QueryProvider>);
+  await screen.findByText("status page");
+  expect(localStorage.getItem("supercheck-cache-v4:user-a")).toBe("{}");
+});

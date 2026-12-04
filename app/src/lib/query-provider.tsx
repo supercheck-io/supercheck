@@ -200,7 +200,8 @@ export function QueryProvider({ children }: { children: ReactNode }) {
   const segments = useSelectedLayoutSegments();
   if (segments?.[0] === "(public)") {
     return (
-      <IdentityQueryProvider identity={null} pending={false} signedOut={false}>
+      // undefined, not null: a signed-in tab navigating here must not count as a sign-out and wipe its saved cache.
+      <IdentityQueryProvider identity={undefined} pending={false} signedOut={false}>
         {children}
       </IdentityQueryProvider>
     );
@@ -251,7 +252,7 @@ function IdentityQueryProvider({
   signedOut,
 }: {
   children: ReactNode;
-  identity: string | null;
+  identity: string | null | undefined;
   pending: boolean;
   signedOut: boolean;
 }) {
