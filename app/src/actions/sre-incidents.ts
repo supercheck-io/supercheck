@@ -78,6 +78,7 @@ import {
   reopenRecentlyAutoResolved,
 } from "@/lib/sre/incident-lifecycle";
 import { linkedAlertFields } from "@/lib/sre/incident-alert-snapshot";
+import { editIncident } from "@/lib/sre/incident-edit";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { checkSreIncidentUpdateRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { isWatchingIncident, watchIncident } from "@/lib/sre/incident-watchers";
@@ -140,12 +141,6 @@ type SreInvestigationStatus =
   | "aborted"
   | "timed_out";
 
-
-/** sev1 is the most urgent; a higher number is lower urgency. */
-function severityLowered(from: string | null | undefined, to: string) {
-  const rank = (severity: string | null | undefined) => Number(String(severity).replace("sev", ""));
-  return rank(to) > rank(from);
-}
 
 export type CreateSreIncidentFromAlertResult =
   | {
@@ -535,12 +530,6 @@ function deriveAlertStatus(type: string): SreAlertStatus {
 
 function sha256(value: string) {
   return createHash("sha256").update(value, "utf8").digest("hex");
-}
-
-function truncate(value: string, maxLength: number) {
-  return value.length > maxLength
-    ? `${value.slice(0, maxLength - 3)}...`
-    : value;
 }
 
 function formatValidationErrors(error: z.ZodError) {
@@ -1312,233 +1301,12 @@ export async function updateSreIncident(
       return { success: false, error: "Too many incident updates. Try again in a minute." };
     }
 
-    const current = await db.query.sreIncidents.findFirst({
-      where: and(
-        eq(sreIncidents.id, parsed.data.id),
-        eq(sreIncidents.organizationId, organizationId),
-        eq(sreIncidents.projectId, project.id),
-      ),
-    });
-
-    if (!current) {
-      return { success: false, error: "Incident not found or access denied" };
+    const result = await editIncident({ userId, organizationId, projectId: project.id }, parsed.data);
+    if (result.success) {
+      revalidatePath("/incidents");
+      revalidatePath(`/incidents/${parsed.data.id}`);
     }
-
-    const { expected } = parsed.data;
-    if (
-      expected &&
-      (expected.title !== current.title ||
-        expected.severity !== current.severity ||
-        expected.primaryServiceId !== current.primaryServiceId)
-    ) {
-      return { success: false, error: "This incident was changed by someone else. Refresh and try again.", stale: true };
-    }
-
-    // Omitted when the caller did not change it, so an edit never overwrites a concurrent status change.
-    const nextStatus = parsed.data.status ?? current.status;
-
-    if (nextStatus === "resolved" && current.status !== "resolved") {
-      return {
-        success: false,
-        error: "Use Resolve to close an incident with a resolution summary",
-        fieldErrors: { status: ["Use Resolve to close an incident"] },
-      };
-    }
-
-    if (parsed.data.primaryServiceId) {
-      const service = await db.query.sreServices.findFirst({
-        where: and(
-          eq(sreServices.id, parsed.data.primaryServiceId),
-          eq(sreServices.organizationId, organizationId),
-          eq(sreServices.projectId, project.id),
-        ),
-      });
-
-      if (!service || service.status === "merged") {
-        return {
-          success: false,
-          error: "Selected service is not available for this project",
-          fieldErrors: { primaryServiceId: ["Select a valid service"] },
-        };
-      }
-    }
-
-    // A save that changes nothing writes no timeline event and no audit entry.
-    if (
-      truncate(parsed.data.title, 500) === current.title &&
-      parsed.data.severity === current.severity &&
-      nextStatus === current.status &&
-      parsed.data.primaryServiceId === current.primaryServiceId
-    ) {
-      return {
-        success: true,
-        changed: false,
-        incident: { id: current.id, incidentNumber: current.incidentNumber, title: current.title },
-        message: "No changes to save",
-      };
-    }
-
-    const now = new Date();
-    const reopening = current.status === "resolved" && nextStatus !== "resolved";
-    const incident = await db.transaction(async (tx) => {
-      const [updatedIncident] = await tx
-        .update(sreIncidents)
-        .set({
-          title: truncate(parsed.data.title, 500),
-          severity: parsed.data.severity,
-          status: nextStatus,
-          primaryServiceId: parsed.data.primaryServiceId,
-          resolvedAt:
-            nextStatus === "resolved"
-              ? (current.resolvedAt ?? now)
-              : null,
-          // A reopened incident is no longer verified, and needs a fresh acknowledgement.
-          ...(reopening
-            ? {
-                verifiedAt: null,
-                mitigatedAt: null,
-                acknowledgedAt: null,
-                acknowledgedByUserId: null,
-                // Lets the unacknowledged reminder fire again for the reopened incident.
-                renotifiedAt: null,
-                renotifyCount: 0,
-                renotifyStoppedAt: null,
-                escalatedAt: null,
-                renotifyFailures: 0,
-                renotifyRetryAt: null,
-                escalateFailures: 0,
-                escalateRetryAt: null,
-                // A new open period counts its own alerts (none yet).
-                alertCount: 0,
-                reopenedAt: now,
-              }
-            : {}),
-          // After the reopen reset, so reopening straight to Monitoring still records mitigation.
-          ...(nextStatus === "verifying" && (reopening || !current.mitigatedAt)
-            ? { mitigatedAt: now }
-            : {}),
-          // A person lowering the severity (sev1 to sev3) has seen it: no more reminders or escalation this
-          // open period. Raising it never clears the stop.
-          ...(severityLowered(current.severity, parsed.data.severity) ? { renotifyStoppedAt: now } : {}),
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(sreIncidents.id, parsed.data.id),
-            eq(sreIncidents.organizationId, organizationId),
-            eq(sreIncidents.projectId, project.id),
-            // Optimistic guard: fail if a concurrent resolve/update changed the status since we read it.
-            eq(sreIncidents.status, current.status),
-            // Same for severity, so a stale read cannot report or store the wrong previous value.
-            eq(sreIncidents.severity, current.severity),
-            // Title and service too: updatedAt would conflict with unrelated bumps (new notes, watchers).
-            eq(sreIncidents.title, current.title),
-            current.primaryServiceId === null
-              ? isNull(sreIncidents.primaryServiceId)
-              : eq(sreIncidents.primaryServiceId, current.primaryServiceId),
-          ),
-        )
-        .returning({
-          id: sreIncidents.id,
-          incidentNumber: sreIncidents.incidentNumber,
-          title: sreIncidents.title,
-        });
-
-      if (!updatedIncident) {
-        return null;
-      }
-
-      await tx.insert(sreIncidentTimelineEvents).values({
-        incidentId: parsed.data.id,
-        eventType: "state_change",
-        eventData: {
-          state: "incident_updated",
-          previous: {
-            title: current.title,
-            severity: current.severity,
-            status: current.status,
-            primaryServiceId: current.primaryServiceId,
-          },
-          current: {
-            title: parsed.data.title,
-            severity: parsed.data.severity,
-            status: nextStatus,
-            primaryServiceId: parsed.data.primaryServiceId,
-          },
-        },
-        actorType: "user",
-        actorUserId: userId,
-        createdAt: now,
-      });
-      if (reopening) {
-        await tx.insert(sreIncidentTimelineEvents).values({
-          incidentId: parsed.data.id,
-          eventType: "state_change",
-          eventData: {
-            state: "reopened",
-            comment: "Reopened from the incident editor",
-            // Failures from before this resolve belong to the closed period (see recordRepeatAlert).
-            ...(current.resolvedAt ? { previousResolvedAt: current.resolvedAt.toISOString() } : {}),
-          },
-          actorType: "user",
-          actorUserId: userId,
-          createdAt: now,
-        });
-      }
-
-      return updatedIncident;
-    });
-
-    if (!incident) {
-      return { success: false, error: "This incident was changed by someone else. Refresh and try again.", stale: true };
-    }
-
-    await logAuditEvent({
-      userId,
-      organizationId,
-      action: "sre_incident_updated",
-      resource: "sre_incident",
-      resourceId: parsed.data.id,
-      metadata: {
-        projectId: project.id,
-        incidentNumber: incident.incidentNumber,
-        severity: parsed.data.severity,
-        status: nextStatus,
-        primaryServiceId: parsed.data.primaryServiceId,
-      },
-      success: true,
-    });
-
-    if (reopening) {
-      void notifyIncidentEvent({
-        organizationId,
-        projectId: project.id,
-        incidentId: parsed.data.id,
-        event: "reopened",
-        actorUserId: userId,
-        dedupeDiscriminator: String(now.getTime()),
-      }).catch(() => undefined);
-    }
-    if (parsed.data.severity !== current.severity) {
-      void notifyIncidentEvent({
-        organizationId,
-        projectId: project.id,
-        incidentId: parsed.data.id,
-        event: "severity_changed",
-        actorUserId: userId,
-        detail: `${current.severity.toUpperCase()} to ${parsed.data.severity.toUpperCase()}`,
-        dedupeDiscriminator: String(now.getTime()),
-      }).catch(() => undefined);
-    }
-
-    revalidatePath("/incidents");
-    revalidatePath(`/incidents/${parsed.data.id}`);
-
-    return {
-      success: true,
-      incident,
-      message: `Incident #${incident.incidentNumber} updated`,
-    };
+    return result;
   } catch (error) {
     logger.error({ error }, "Error updating SRE incident");
     return { success: false, error: "Failed to update incident" };

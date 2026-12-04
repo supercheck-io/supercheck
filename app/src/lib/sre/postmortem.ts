@@ -205,12 +205,15 @@ export async function generatePostmortemDraft(
 
 export function toStoredPostmortem(sections: PostmortemSections, previous?: SrePostmortem | null, generated = false): SrePostmortem {
   const now = new Date().toISOString();
+  // A save in the same millisecond as the one it replaces must still change the token the stale-save guard compares.
+  const previousMs = Date.parse(previous?.updatedAt ?? "");
+  const updatedAt = previousMs >= Date.parse(now) ? new Date(previousMs + 1).toISOString() : now;
   return {
     sections: Object.fromEntries(
       POSTMORTEM_SECTIONS.map(({ key }) => [key, sections[key].trim()]),
     ) as SrePostmortem["sections"],
     generatedAt: generated ? now : previous?.generatedAt,
-    updatedAt: now,
+    updatedAt,
   };
 }
 

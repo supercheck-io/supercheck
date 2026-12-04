@@ -26,8 +26,8 @@ describe("Copilot project status tools", () => {
       orderBy: () => list,
       limit: () =>
         Promise.resolve([
-          { name: "Nightly <export>", type: "heartbeat", status: "down", lastCheckAt: null },
-          { name: "Legacy TLS", type: "website", status: "down", lastCheckAt: new Date("2026-12-04T04:01:00Z") },
+          { id: "m1", name: "Nightly <export>", type: "heartbeat", status: "down", lastCheckAt: null },
+          { id: "m2", name: "Legacy TLS", type: "website", status: "down", lastCheckAt: new Date("2026-12-04T04:01:00Z") },
         ]),
     };
     mockDb.select.mockReturnValueOnce(counts).mockReturnValueOnce(list);
@@ -37,8 +37,8 @@ describe("Copilot project status tools", () => {
       totals: { up: 1, down: 2 },
       notUpTruncated: false,
       notUp: [
-        { name: "Nightly export", type: "heartbeat", status: "down", lastCheckAt: null },
-        { name: "Legacy TLS", type: "website", status: "down", lastCheckAt: "2026-12-04T04:01:00.000Z" },
+        { id: "m1", name: "Nightly export", type: "heartbeat", status: "down", lastCheckAt: null },
+        { id: "m2", name: "Legacy TLS", type: "website", status: "down", lastCheckAt: "2026-12-04T04:01:00.000Z" },
       ],
     });
   });
