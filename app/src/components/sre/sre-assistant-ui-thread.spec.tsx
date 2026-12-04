@@ -147,6 +147,37 @@ describe("getQuickRepliesForAssistantText", () => {
     );
   });
 
+  it("does not offer a retry when the answer reports failed runs or down monitors", () => {
+    const labels = getQuickRepliesForAssistantText(
+      "3 runs failed in the last 24 hours and the checkout monitor is unavailable.",
+    ).map((reply) => reply.label);
+    expect(labels).not.toContain("Retry read-only check");
+    expect(labels).not.toContain("Try without connectors");
+  });
+
+  it.each([
+    "Copilot could not complete the read-only check. No failed connector result was treated as evidence.",
+    "The Grafana search timed out.",
+    "Loki is unavailable right now.",
+    "The Datadog query failed with a 502.",
+    "The check could not run.",
+    "The lookup is not available.",
+    "Evidence search blocked.",
+    "The evidence tool is unavailable.",
+    "**Connector check** failed with a timeout.",
+  ])("offers a retry when Copilot's own lookup failed: %s", (text) => {
+    expect(getQuickRepliesForAssistantText(text).map((reply) => reply.label)).toContain("Retry read-only check");
+  });
+
+  it.each([
+    "The health check failed at 10:02.",
+    "Monitor request error rate is 4%.",
+    "The query returned 4 failed runs in the last 24h.",
+    "The Datadog query shows an error rate of 4%.",
+  ])("does not offer a retry for a reported result: %s", (text) => {
+    expect(getQuickRepliesForAssistantText(text).map((reply) => reply.label)).not.toContain("Retry read-only check");
+  });
+
   it("offers connector recovery and evidence follow-ups in general chats too", () => {
     expect(
       getQuickRepliesForAssistantText("Connector check failed with a timeout."),
@@ -278,6 +309,11 @@ describe("InterruptedNotice", () => {
     expect(screen.queryByText("Reply was interrupted.")).not.toBeInTheDocument();
     rerender(<InterruptedNotice status={{ type: "complete" }} />);
     expect(screen.queryByText("Reply was interrupted.")).not.toBeInTheDocument();
+  });
+
+  it("says when a live answer ran out of length", () => {
+    render(<InterruptedNotice status={{ type: "complete" }} lengthLimited />);
+    expect(screen.getByText(/reached its length limit/)).toBeInTheDocument();
   });
 
   it("shows when the server flagged the reply as interrupted", () => {

@@ -71,7 +71,7 @@ function safeChartText(value: unknown, maxLength: number) {
 }
 
 // In-app detail pages Copilot may link to: fixed paths with a UUID only, so a model cannot build any other target.
-const APP_LINK = /^\/(monitors|playground|runs|jobs|incidents|status-pages|services)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const APP_LINK = /^\/(monitors|playground|runs|jobs|incidents|status-pages|services|requirements)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function isWebUrl(value: string | undefined): value is string {
   if (!value || !/^https?:\/\//i.test(value)) return false;

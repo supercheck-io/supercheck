@@ -2,6 +2,7 @@
 // Permission denials ask whether the organization is pending deletion; these specs run without a database.
 jest.mock("@/sre/tools/supercheck-read-tools", () => ({
   COPILOT_PROJECT_DATA_RULE: "Supercheck project data rule",
+  copilotTimeRule: () => "The current time is now.",
   createSreCopilotProjectTools: jest.fn(() => ({ list_runs: {}, listMonitorStatus: {} })),
 }));
 
@@ -418,6 +419,30 @@ describe("Copilot assistant-ui chat API", () => {
     );
   });
 
+  it("saves a cut-off answer with a note that it reached the length limit", async () => {
+    assistantResponseText = "| run | status |";
+    streamFinishReason = "length";
+    await send({ messages: [userTurn("u1", "q")] });
+    await onFinishPromise;
+    expect(mockAppendSreMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ content: expect.stringMatching(/^\| run \| status \|[\s\S]*length limit/) }),
+    );
+  });
+
+  it.each([
+    ["with text", "Partial answer", "Partial answer\n\n_This answer reached its length limit. Ask Copilot to continue._"],
+    ["without text", "", "This answer reached its length limit before any text. Ask a narrower question."],
+  ])("stores a length-limited reply %s as length-limited, never as a failed check", async (_name, text, stored) => {
+    assistantResponseText = text;
+    streamFinishReason = "length";
+    await POST(new NextRequest("http://localhost/api/sre/chat/assistant-ui", {
+      method: "POST",
+      body: JSON.stringify({ messages: [{ id: "user-message", role: "user", parts: [{ type: "text", text: "q" }] }] }),
+    }));
+    await onFinishPromise;
+    expect(mockAppendSreMessage).toHaveBeenLastCalledWith(expect.objectContaining({ role: "assistant", content: stored }));
+  });
+
   it("persists a sanitized explanation when the model finishes without text", async () => {
     assistantResponseText = "";
 
@@ -454,6 +479,8 @@ describe("Copilot assistant-ui chat API", () => {
       expect.objectContaining({ interrupted: true }),
     );
     expect(options.messageMetadata({ part: { type: "finish" } })).not.toHaveProperty("interrupted");
+    expect(options.messageMetadata({ part: { type: "finish", finishReason: "stop" } })).not.toHaveProperty("lengthLimited");
+    expect(options.messageMetadata({ part: { type: "finish", finishReason: "length" } })).toEqual(expect.objectContaining({ lengthLimited: true }));
   });
 
   it.each([
