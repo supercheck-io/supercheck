@@ -6,9 +6,16 @@ import {
   purgeTelemetryTable,
 } from "./telemetry-retention";
 
+import { DEFAULT_DELIVERY_RETENTION_DAYS } from "./incident-notifications/delivery-worker";
+
 const rule = TELEMETRY_RETENTION_RULES[0];
 
 describe("telemetry retention config", () => {
+  it("purges notification events on the same window as their delivery rows", () => {
+    const events = TELEMETRY_RETENTION_RULES.find((r) => r.table === "status_page_notification_events")!;
+    expect(events.defaultDays).toBe(DEFAULT_DELIVERY_RETENTION_DAYS);
+  });
+
   it("keeps the monitor alert receipts at least two days", () => {
     const receipts = TELEMETRY_RETENTION_RULES.find((r) => r.table === "monitor_group_evaluations")!;
     expect(receipts.defaultDays).toBeGreaterThanOrEqual(2);
