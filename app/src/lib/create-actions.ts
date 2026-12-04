@@ -11,13 +11,15 @@ import { AREA_TEXT, NAV } from "@/lib/nav-areas";
 import { ADMIN_TYPES, MONITOR_ICON, TYPE_TEXT, TYPE_TEXT_FORCE, VARIABLE_TYPES, typeTone, type TypeTone } from "@/lib/type-tones";
 
 /**
- * Every "create" destination, in Quick Create order. The sidebar Create menus and the Cmd+K Create
+ * Every "create" destination, in /create page order. The sidebar Create menu and the Cmd+K Create
  * section render from this list, so an action has one icon and one colour everywhere (DESIGN.md).
  * `text` is "" for brand marks (Playwright, k6) that keep their own colours.
  */
 type Icon = LucideIcon | ComponentType<{ className?: string }>;
 
-export type CreateCapability = "incidents" | "maintenance" | "sreServices" | "sreConnectors" | "projects" | "members" | "cliTokens";
+export type CreateCapability =
+  | "incidents" | "maintenance" | "sreServices" | "sreConnectors" | "projects" | "members" | "cliTokens"
+  | "tests" | "jobs" | "monitors" | "statusPages" | "variables" | "notifications";
 export type CreateCapabilities = {
   canDeclareIncidents: boolean;
   canScheduleMaintenance: boolean;
@@ -26,6 +28,12 @@ export type CreateCapabilities = {
   canCreateCliTokens: boolean;
   canCreateSreServices: boolean;
   canConfigureSreConnectors: boolean;
+  canCreateTests: boolean;
+  canCreateJobs: boolean;
+  canCreateMonitors: boolean;
+  canCreateStatusPages: boolean;
+  canCreateVariables: boolean;
+  canCreateNotifications: boolean;
 };
 export const CAPABILITY_FLAG: Record<CreateCapability, keyof CreateCapabilities> = {
   incidents: "canDeclareIncidents",
@@ -35,6 +43,12 @@ export const CAPABILITY_FLAG: Record<CreateCapability, keyof CreateCapabilities>
   projects: "canCreateProjects",
   members: "canInviteMembers",
   cliTokens: "canCreateCliTokens",
+  tests: "canCreateTests",
+  jobs: "canCreateJobs",
+  monitors: "canCreateMonitors",
+  statusPages: "canCreateStatusPages",
+  variables: "canCreateVariables",
+  notifications: "canCreateNotifications",
 };
 
 export type CreateGroupId =
@@ -53,7 +67,7 @@ export type CreateAction = {
   gate?: CreateCapability;
 };
 
-/** Group headings, in Quick Create order. */
+/** Group headings, in /create page order. */
 export const CREATE_GROUPS: Array<{ id: CreateGroupId; heading: string }> = [
   { id: "respond", heading: "Respond to an incident" },
   { id: "tests", heading: "Create test" },
@@ -68,12 +82,12 @@ export const CREATE_GROUPS: Array<{ id: CreateGroupId; heading: string }> = [
 
 const typed = (tone: TypeTone) => ({ text: TYPE_TEXT[tone], force: TYPE_TEXT_FORCE[tone] });
 const test = (key: keyof typeof import("@/lib/type-tones").TYPE_TONE.test, title: string, icon: Icon): CreateAction => ({
-  id: `test-${key}`, group: "tests", title, url: `/playground?scriptType=${key}`, icon, ...typed(typeTone("test", key)),
+  id: `test-${key}`, group: "tests", title, url: `/playground?scriptType=${key}`, icon, ...typed(typeTone("test", key)), gate: "tests",
 });
 const monitor = (
   key: keyof typeof import("@/lib/type-tones").TYPE_TONE.monitor, title: string, icon: Icon, brand = false,
 ): CreateAction => ({
-  id: `monitor-${key}`, group: "monitors", title, url: `/monitors/create?type=${key}`, icon,
+  id: `monitor-${key}`, group: "monitors", title, url: `/monitors/create?type=${key}`, icon, gate: "monitors",
   ...(brand ? { text: "", force: "" } : typed(typeTone("monitor", key))),
 });
 
@@ -95,8 +109,8 @@ export const CREATE_ACTIONS: CreateAction[] = [
   // The k6 mark keeps its brand purple.
   { ...test("performance", "Performance Test", K6Logo), text: "", force: "" },
 
-  { id: "job-playwright", group: "jobs", title: "Playwright Job", url: "/jobs/create/playwright", icon: PlaywrightLogo, text: "", force: "" },
-  { id: "job-k6", group: "jobs", title: "k6 Performance Job", url: "/jobs/create/k6", icon: K6Logo, text: "", force: "" },
+  { id: "job-playwright", group: "jobs", title: "Playwright Job", url: "/jobs/create/playwright", icon: PlaywrightLogo, text: "", force: "", gate: "jobs" },
+  { id: "job-k6", group: "jobs", title: "k6 Performance Job", url: "/jobs/create/k6", icon: K6Logo, text: "", force: "", gate: "jobs" },
 
   { id: "sre-service", group: "sre", title: "Service", url: "/services?create=true", icon: NAV.services.icon, ...typed(typeTone("sre", "service")), gate: "sreServices" },
   { id: "sre-integration", group: "sre", title: "Integration", url: "/org-admin?tab=integrations", icon: NAV.integrations.icon, ...typed(typeTone("sre", "integration")), gate: "sreConnectors" },
@@ -117,19 +131,19 @@ export const CREATE_ACTIONS: CreateAction[] = [
 
   {
     id: "status-page", group: "statusPages", title: "Status Page", url: "/status-pages?create=true", icon: NAV.statusPages.icon,
-    text: AREA_TEXT[NAV.statusPages.tone], force: "",
+    text: AREA_TEXT[NAV.statusPages.tone], force: "", gate: "statusPages",
   },
 
   ...(["variable", "secret", "file"] as const).map((key): CreateAction => ({
     id: `variable-${key}`, group: "variables", title: VARIABLE_TYPES[key].label,
     url: key === "variable" ? "/variables?create=true" : `/variables?create=true&type=${key}`,
-    icon: VARIABLE_TYPES[key].icon, ...typed(VARIABLE_TYPES[key].tone),
+    icon: VARIABLE_TYPES[key].icon, ...typed(VARIABLE_TYPES[key].tone), gate: "variables",
   })),
 
   // Provider colours are a per-feature brand map (alerts/data.tsx).
   ...notificationProviders.map((p): CreateAction => ({
     id: `notification-${p.type}`, group: "notifications", title: p.label,
-    url: `/notifications?create=true&type=${p.type}`, icon: p.icon, text: p.color, force: p.color,
+    url: `/notifications?create=true&type=${p.type}`, icon: p.icon, text: p.color, force: p.color, gate: "notifications",
   })),
 ];
 

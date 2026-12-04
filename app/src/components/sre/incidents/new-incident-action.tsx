@@ -12,7 +12,7 @@ import { AREA_TEXT, NAV } from "@/lib/nav-areas";
 
 /**
  * "Declare incident" button (permission gated) plus the declare dialog. On the incidents page `?new=1`
- * (Quick Create and Cmd+K) opens it; service and monitor pages pass `defaults` too.
+ * (the Create menu and Cmd+K) opens it; service and monitor pages pass `defaults` too.
  */
 export function NewIncidentAction({ defaults, variant = "page" }: { defaults?: DeclareIncidentDefaults; variant?: "page" | "detail" }) {
   const router = useRouter();

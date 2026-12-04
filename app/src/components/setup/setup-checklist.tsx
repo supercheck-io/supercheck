@@ -11,7 +11,7 @@ import { ACTION_ICON } from "@/lib/action-icons";
 
 const GROUPS: ChecklistGroup[] = ["watch", "prove", "fix", "team"];
 
-/** Each item wears the icon and tone of the page it opens, from the same registries as the sidebar and Quick Create. */
+/** Each item wears the icon and tone of the page it opens, from the same registries as the sidebar and the Create menu. */
 export const CHECKLIST_ICONS: Record<string, { icon: LucideIcon; tone: IconTone }> = {
   monitors: NAV.monitors,
   alerts: NAV.notifications,

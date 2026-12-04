@@ -187,6 +187,10 @@ it("refuses a non-MCP connector endpoint with a non-http scheme or a query strin
     success: false,
     error: "Connector endpoint must use http or https",
   });
+  expect(await createSreConnector({ ...prometheus, endpointUrl: "https://user:pass@example.com/api" })).toMatchObject({
+    success: false,
+    error: expect.stringContaining("must not include a username or password"),
+  });
   expect(await createSreConnector({ ...prometheus, endpointUrl: "https://example.com/api?token=secret123" })).toMatchObject({
     success: false,
     error: "The endpoint URL must not include a query string or fragment",

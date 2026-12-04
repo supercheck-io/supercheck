@@ -142,7 +142,9 @@ describe("incident lifecycle routes", () => {
 
   it("resolve rejects a missing or oversized summary with 400", async () => {
     expect((await resolve(post({}), params)).status).toBe(400);
-    expect((await resolve(post({ comment: "x".repeat(2001) }), params)).status).toBe(400);
+    const tooLong = await resolve(post({ comment: "x".repeat(2001) }), params);
+    expect(tooLong.status).toBe(400);
+    expect((await tooLong.json()).error).toMatch(/must be 2000 characters or fewer/);
     expect((await resolve(new NextRequest("https://example.com/x", { method: "POST", body: "{" }), params)).status).toBe(400);
     expect(lifecycle.resolveIncident).not.toHaveBeenCalled();
   });
@@ -160,6 +162,9 @@ describe("incident lifecycle routes", () => {
 
   it("assign validates the body and passes role through", async () => {
     expect((await assign(post({ assigneeUserId: "nope" }), params)).status).toBe(400);
+    const badRole = await assign(post({ assigneeUserId: null, role: "owner" }), params);
+    expect(badRole.status).toBe(400);
+    expect((await badRole.json()).error).toBe('role must be "assignee" or "commander"');
     lifecycle.assignIncident.mockResolvedValue({ ok: true, incident: { id, incidentNumber: 3, title: "t" }, changed: true });
     const assignee = "018f0000-0000-7000-8000-0000000000e1";
     expect((await assign(post({ assigneeUserId: assignee, role: "commander" }), params)).status).toBe(200);

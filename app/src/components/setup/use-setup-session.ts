@@ -18,6 +18,9 @@ type Tracked = {
 };
 type TrackedKey = keyof Tracked;
 
+/** Lock answers that mean this user can no longer write setup here. */
+const LOST_ACCESS = new Set([401, 403, 404]);
+
 export type SaveState = "idle" | "saving" | "saved" | "error";
 
 type StepMark = "completed" | "skipped" | "none";
@@ -44,7 +47,7 @@ const RATE_LIMIT_RETRIES = 3;
 const RETRY_AFTER_CAP_S = 30;
 /** Rapid recordCreated calls within this window share one save. */
 const RECORD_COALESCE_MS = 50;
-/** Just past the runner's 30 s ownership-check gap, so a forced-out tab has stopped before this one creates. */
+/** Just past the runner's 30 s ownership-check gap, so a forced-out or taken-over tab has stopped before this one creates. */
 const RECLAIM_WAIT_MS = 35_000;
 
 /** PUT, waiting out a 429 for its Retry-After (capped) up to three times; nothing was written, so the same body is safe to resend. */
@@ -87,7 +90,7 @@ export function useSetupSession(projectId: string, initial: SetupStateDto, lockT
     timer.current = null;
     // Each flush reports its own outcome, so a caller is never told about a later save.
     const run = chain.current.then(async (): Promise<boolean> => {
-      // A second attempt only follows a 409 whose merge left local created ids to re-save.
+      // A second attempt only follows a 409 whose merge left local changes (created ids, marks, status) to re-save.
       for (let attempt = 0; attempt < 2; attempt++) {
         if (dirty.current.size === 0) return lastSaveOk.current;
         const keys = [...dirty.current];
@@ -115,6 +118,12 @@ export function useSetupSession(projectId: string, initial: SetupStateDto, lockT
             return false;
           }
           const server = failure.body.state;
+          // Dismiss, Finish and the opt-out are the user's own actions: keep them and save them again.
+          // The wizard's automatic start (in_progress) is not: it must never reopen a setup dismissed elsewhere.
+          const pendingFields = keys.filter(
+            (k): k is "status" | "statusPageOptOut" => k === "statusPageOptOut" || (k === "status" && latest.current.status !== "in_progress"),
+          );
+          const pending = Object.fromEntries(pendingFields.map((k) => [k, latest.current[k]]));
           // Ids this tab created must survive the reload, or a re-run would create them again.
           const local = latest.current.draft.created ?? {};
           const unsaved = Object.entries(local).some(([key, id]) => server.draft.created?.[key] !== id);
@@ -141,20 +150,21 @@ export function useSetupSession(projectId: string, initial: SetupStateDto, lockT
           };
           // A server-side write of what this tab already holds (AI suggestions) is not "somewhere else".
           const same = keys.every((k) => k === "draft") && JSON.stringify({ ...server.draft, created: undefined }) === JSON.stringify({ ...latest.current.draft, created: undefined });
-          latest.current = fromState({ ...server, draft: merged, skipped: mergedSkipped });
+          latest.current = { ...fromState({ ...server, draft: merged, skipped: mergedSkipped }), ...pending };
           baseMarks.current = { completed: server.draft.completed, skipped: server.skipped };
           updatedAt.current = server.updatedAt;
           setState(latest.current);
           if (!same) toast.error("Setup was changed somewhere else. Your view was reloaded with the saved version.");
           const keepCompleted = merged.completed !== undefined && (server.draft.completed === undefined || !sameSet(mergedCompleted, server.draft.completed));
           const keepSkipped = !sameSet(mergedSkipped, server.skipped);
-          if (!unsaved && !keepReqs && !keepCompleted && !keepSkipped) {
+          if (!unsaved && !keepReqs && !keepCompleted && !keepSkipped && pendingFields.length === 0) {
             lastSaveOk.current = true;
             setSaveState("idle");
             return true;
           }
           dirty.current.add("draft");
           if (keepSkipped) dirty.current.add("skipped");
+          for (const key of pendingFields) dirty.current.add(key);
         }
       }
       lastSaveOk.current = false;
@@ -215,12 +225,28 @@ export function useSetupSession(projectId: string, initial: SetupStateDto, lockT
 /** Take the lock on mount (silently only from an idle tab of the same user), heartbeat every 60 s, release on unmount. Another holder makes it read-only. */
 export function useSetupLock(projectId: string, enabled: boolean, initialHolder: SetupLockInfo | null, lockToken: string) {
   const [holder, setHolder] = useState<SetupLockInfo | null>(initialHolder && !initialHolder.mine ? initialHolder : null);
+  const [denied, setDenied] = useState(false);
   const held = useRef(false);
   // Claims in flight, from the heartbeat and from Use here / Take over: pagehide must release any of them.
   const pendingClaims = useRef(0);
   // The other tab only notices a forced reclaim at its next throttled ownership check (30 s in create-runner).
-  const [reclaimUntil, setReclaimUntil] = useState(0);
+  // Kept in sessionStorage so a reload of this tab right after a takeover still waits out the old tab.
+  const reclaimKey = `supercheck:setup-reclaim-until:${projectId}`;
   const [now, setNow] = useState(() => Date.now());
+  const [reclaimUntil, setReclaimUntil] = useState(0);
+  // Read after mount, so the first render matches the server's (storage is browser-only).
+  useEffect(() => {
+    // Storage can be blocked (Safari "Block all cookies", partitioned frames); then the wait lives in memory only.
+    try {
+      const saved = Number(window.sessionStorage.getItem(reclaimKey));
+      if (saved > Date.now()) {
+        setNow(Date.now());
+        setReclaimUntil((current) => Math.max(current, saved));
+      }
+    } catch {
+      // Nothing saved to resume.
+    }
+  }, [reclaimKey]);
   useEffect(() => {
     if (reclaimUntil <= Date.now()) return;
     const tick = setInterval(() => {
@@ -252,17 +278,26 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
         if (res.ok) {
           held.current = true;
           setHolder(null);
-          if (!takeover) {
-            setNow(Date.now());
-            setReclaimUntil(Date.now() + RECLAIM_WAIT_MS);
+          setDenied(false);
+          // Takeover waits too: the previous holder may still be mid-Create until its next ownership check.
+          const until = Date.now() + RECLAIM_WAIT_MS;
+          setNow(Date.now());
+          setReclaimUntil(until);
+          try {
+            window.sessionStorage.setItem(reclaimKey, String(until));
+          } catch {
+            // Blocked storage: the lock is still this tab's; only a reload loses the wait.
           }
+        } else if (LOST_ACCESS.has(res.status)) {
+          held.current = false;
+          setDenied(true);
         }
         return res.ok;
       } finally {
         pendingClaims.current -= 1;
       }
     },
-    [url, post],
+    [url, post, reclaimKey],
   );
 
   useEffect(() => {
@@ -290,10 +325,17 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
         if (res.status === 423) {
           const body = (await res.json().catch(() => ({}))) as { lock?: SetupLockInfo };
           held.current = false;
+          // A 423 comes after the access check, so access is back: show the lock, not the denied banner.
+          setDenied(false);
           setHolder(body.lock ?? { userId: "", userName: null, lockedAt: new Date().toISOString(), mine: false });
         } else if (res.ok) {
           held.current = true;
           setHolder(null);
+          setDenied(false);
+        } else if (LOST_ACCESS.has(res.status)) {
+          // Signed out, no longer allowed to edit, or the project is gone (404): stop writing, like a lost lock.
+          held.current = false;
+          setDenied(true);
         }
       } catch {
         // A missed heartbeat is retried on the next tick; the lock expires only after 15 minutes.
@@ -317,6 +359,11 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
   const heartbeat = useCallback(async () => {
     try {
       const res = await fetch(url, post());
+      if (LOST_ACCESS.has(res.status)) {
+        held.current = false;
+        setDenied(true);
+        return false;
+      }
       if (res.status !== 423) return true;
       const body = (await res.json().catch(() => ({}))) as { lock?: SetupLockInfo };
       held.current = false;
@@ -346,5 +393,5 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
   }, [claim]);
 
   const reclaimWaitSeconds = Math.max(0, Math.ceil((reclaimUntil - now) / 1000));
-  return { holder, readOnly: holder !== null, takeOver, useHere, heartbeat, reclaimWaitSeconds };
+  return { holder, denied, readOnly: holder !== null || denied, takeOver, useHere, heartbeat, reclaimWaitSeconds };
 }

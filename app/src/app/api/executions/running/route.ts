@@ -22,6 +22,7 @@ interface ExecutionItem {
   startedAt: Date | null;
   queuePosition?: number;
   source: 'job' | 'playground';
+  projectId?: string;
   projectName?: string;
 }
 
@@ -62,6 +63,7 @@ export async function GET() {
         status: runs.status,
         startedAt: runs.startedAt,
         metadata: runs.metadata,
+        projectId: runs.projectId,
         projectName: projects.name,
         location: runs.location, // Added location for correct queue lookup
       })
@@ -162,6 +164,7 @@ export async function GET() {
         status,
         startedAt: status === 'running' ? startedAt : null,
         source,
+        projectId: run.projectId ?? undefined,
         projectName,
       };
     };

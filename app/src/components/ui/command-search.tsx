@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { useSidebar } from "@/components/ui/sidebar";
 import { SearchIcon } from "lucide-react";
 
 import {
@@ -33,15 +34,29 @@ import { useAppConfig } from "@/hooks/use-app-config";
 type NavId = keyof typeof NAV;
 type Gate = "investigate" | "configure" | "orgAdmin" | "superAdmin" | "mcp";
 
-/** Destinations in sidebar order (Respond, Communicate, Automate, Monitor, Settings). */
+/** The sidebar's Search entry opens the same palette by dispatching this event. */
+const OPEN_COMMAND_MENU_EVENT = "supercheck:open-command-menu";
+export function openCommandMenu(): void {
+  window.dispatchEvent(new Event(OPEN_COMMAND_MENU_EVENT));
+}
+
+/** Destinations in sidebar order: Dashboard (no heading), then Check, Respond, Communicate, More, Settings. */
 export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: NavId; url: string; gate?: Gate }> }> = [
+  { heading: "", items: [{ id: "dashboard", url: "/" }] },
+  {
+    heading: "Check",
+    items: [
+      { id: "monitors", url: "/monitors" },
+      { id: "tests", url: "/tests" },
+      { id: "jobs", url: "/jobs" },
+      { id: "runs", url: "/runs" },
+    ],
+  },
   {
     heading: "Respond",
     items: [
-      { id: "dashboard", url: "/" },
       { id: "incidents", url: "/incidents" },
       { id: "copilot", url: "/copilot" },
-      { id: "services", url: "/services", gate: "configure" },
     ],
   },
   {
@@ -53,16 +68,13 @@ export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: N
     ],
   },
   {
-    heading: "Automate",
+    heading: "More",
     items: [
+      { id: "services", url: "/services", gate: "configure" },
       { id: "requirements", url: "/requirements" },
-      { id: "tests", url: "/tests" },
-      { id: "jobs", url: "/jobs" },
-      { id: "runs", url: "/runs" },
       { id: "variables", url: "/variables" },
     ],
   },
-  { heading: "Monitor", items: [{ id: "monitors", url: "/monitors" }] },
   {
     heading: "Settings",
     items: [
@@ -71,9 +83,9 @@ export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: N
       { id: "connectedApps", url: "/connected-apps", gate: "mcp" },
       { id: "organization", url: "/org-admin", gate: "orgAdmin" },
       { id: "superAdmin", url: "/super-admin", gate: "superAdmin" },
-      { id: "integrations", url: "/org-admin?tab=integrations", gate: "configure" },
-      { id: "savedQueries", url: "/org-admin?tab=integrations&section=saved-queries", gate: "configure" },
-      { id: "privateAgents", url: "/org-admin?tab=private-agents", gate: "configure" },
+      { id: "integrations", url: "/org-admin?tab=integrations", gate: "orgAdmin" },
+      { id: "savedQueries", url: "/org-admin?tab=integrations&section=saved-queries", gate: "orgAdmin" },
+      { id: "privateAgents", url: "/org-admin?tab=private-agents", gate: "orgAdmin" },
     ],
   },
 ];
@@ -103,8 +115,11 @@ export function CommandSearch({
     mcp: isMcpEnabled,
   };
 
+  // On mobile the sidebar is a modal sheet; close it so the destination is not left covered.
+  const { setOpenMobile } = useSidebar();
   const go = (url: string) => {
     setOpen(false);
+    setOpenMobile(false);
     router.push(url);
   };
 
@@ -124,8 +139,13 @@ export function CommandSearch({
       }
     };
 
+    const openFromSidebar = () => setOpen(true);
     document.addEventListener("keydown", down);
-    return () => document.removeEventListener("keydown", down);
+    window.addEventListener(OPEN_COMMAND_MENU_EVENT, openFromSidebar);
+    return () => {
+      document.removeEventListener("keydown", down);
+      window.removeEventListener(OPEN_COMMAND_MENU_EVENT, openFromSidebar);
+    };
   }, [open]);
 
   return (
@@ -163,11 +183,11 @@ export function CommandSearch({
                 const visible = items.filter((item) => !item.gate || allowed[item.gate]);
                 if (visible.length === 0) return null;
                 return (
-                  <CommandGroup key={heading} heading={heading}>
+                  <CommandGroup key={heading || "home"} heading={heading || undefined}>
                     {visible.map(({ id, url }) => {
                       const { title, icon: Icon, tone } = NAV[id];
                       return (
-                        <CommandItem key={id} value={`${heading} ${title}`} onSelect={() => go(url)}>
+                        <CommandItem key={id} value={`${heading} ${title}`.trim()} onSelect={() => go(url)}>
                           <Icon className={`mr-2 h-4 w-4 ${AREA_TEXT[tone]}`} />
                           <span>{title}</span>
                         </CommandItem>
