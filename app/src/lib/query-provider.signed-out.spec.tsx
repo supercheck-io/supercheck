@@ -3,6 +3,7 @@ import { QueryProvider } from "./query-provider";
 
 // Its own file: the provider keeps module state per page load, so this must start fresh.
 let mockSession: { data: null; isPending: boolean; error?: Error } = { data: null, isPending: false };
+jest.mock("next/navigation", () => ({ useSelectedLayoutSegments: () => [] }));
 jest.mock("@/utils/auth-client", () => ({ useSession: () => mockSession }));
 
 const CACHE_KEY = "supercheck-cache-v4:user-a";

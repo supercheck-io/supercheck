@@ -14,6 +14,7 @@ jest.mock("drizzle-orm", () => ({
   ...jest.requireActual("drizzle-orm"),
   eq: (_column: unknown, value: unknown) => ({ eq: value }),
   and: (...conditions: unknown[]) => ({ and: conditions }),
+  inArray: (_column: unknown, values: unknown) => ({ inArray: values }),
 }));
 jest.mock("@/lib/deletion/visibility", () => ({ liveRunOfLiveJob: () => "live-run-of-live-job" }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: jest.fn(() => true) }));
@@ -43,10 +44,18 @@ it("returns app routes instead of the stored storage URLs", async () => {
   });
 });
 
+it("answers with the run's status while the worker has not written the k6 row yet", async () => {
+  mockLimit.mockResolvedValueOnce([]).mockResolvedValueOnce([{ status: "running", startedAt: null, location: null }]);
+  const res = await get();
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({ runId, status: "running", runStatus: "running" });
+});
+
 it("is 404 when the run is not in the caller's project, and scopes the lookup to project and organization", async () => {
   mockLimit.mockResolvedValue([]);
+  mockWhereCalls.length = 0;
   expect((await get()).status).toBe(404);
-  const values = JSON.stringify(mockWhereCalls.at(-1));
+  const values = JSON.stringify(mockWhereCalls[0]);
   expect(values).toContain('"p1"');
   expect(values).toContain('"org-1"');
   expect(values).toContain(runId);
