@@ -1,0 +1,51 @@
+/** @jest-environment node */
+import { extractToolActivity, parseToolActivity, summarizeToolActivity, toolActivityFromAttachments, toolProgressLabel } from "./chat-activity";
+
+describe("Copilot tool activity", () => {
+  it("reads AI SDK server parts: filters, counts, forbidden, errors and connector tools", () => {
+    const rows = extractToolActivity([
+      { type: "text", text: "hi" },
+      { type: "tool-list_runs", state: "output-available", input: { status: "failed", since: "2026-12-03T05:00:00Z", jobId: "x" }, output: { runs: [{}, {}, {}], nextCursor: null } },
+      { type: "tool-get_monitor", state: "output-available", input: { id: "m" }, output: { monitor: {} } },
+      { type: "tool-list_status_pages", state: "output-available", input: {}, output: { code: "forbidden", message: "You cannot view this resource" } },
+      { type: "dynamic-tool", toolName: "searchLiveConnectorEvidence", state: "output-error", input: { query: "secret free text" } },
+      { type: "tool-list_incidents", state: "input-available", input: { number: 12 } },
+    ]);
+    expect(rows).toEqual([
+      { label: "Runs", detail: "failed · since 2026-12-03 05:00", status: "done", count: 3 },
+      { label: "Monitor", status: "done" },
+      { label: "Status pages", status: "forbidden" },
+      { label: "Live source results", status: "error" },
+      { label: "Incidents", detail: "INC-12", status: "running" },
+    ].map((row) => ({ detail: undefined, count: undefined, ...row })));
+    expect(JSON.stringify(rows)).not.toContain("secret free text");
+  });
+
+  it("reads assistant-ui browser parts", () => {
+    expect(extractToolActivity([
+      { type: "tool-call", toolName: "listMonitorStatus", args: {}, result: { total: 7, totals: {} } },
+      { type: "tool-call", toolName: "get_run", args: { id: "r" } },
+    ])).toEqual([
+      { label: "Monitors", detail: undefined, status: "done", count: 7 },
+      { label: "Run", detail: undefined, status: "running", count: undefined },
+    ]);
+  });
+
+  it("summarizes once per thing read and flags what could not be read", () => {
+    expect(summarizeToolActivity([
+      { label: "Runs", status: "done" },
+      { label: "Runs", status: "done" },
+      { label: "Status pages", status: "forbidden" },
+    ])).toBe("Looked up runs, status pages · 1 could not be read");
+    expect(summarizeToolActivity([])).toBe("");
+    expect(toolProgressLabel("list_runs")).toBe("Checking runs…");
+    expect(toolProgressLabel("unknownTool")).toBe("Checking other lookups…");
+  });
+
+  it("keeps only valid, finished rows from stored JSON", () => {
+    expect(parseToolActivity([{ label: "Runs", status: "done", count: 2, extra: "x" }, { label: "x", status: "running" }, "bad", { label: 1, status: "done" }]))
+      .toEqual([{ label: "Runs", status: "done", count: 2 }]);
+    expect(toolActivityFromAttachments([{ type: "citations", items: [] }, { type: "tool_activity", items: [{ label: "Run", status: "error" }] }]))
+      .toEqual([{ label: "Run", status: "error" }]);
+  });
+});

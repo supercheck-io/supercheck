@@ -1,5 +1,6 @@
 "use server";
 
+import { toolActivityFromAttachments, type SreToolActivity } from "@/lib/sre/chat-activity";
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
 import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -33,6 +34,8 @@ export type SreCopilotChatHistory = {
     interrupted?: boolean;
     /** Evidence the reply cites, saved with it so its footnotes open after a reload. */
     citations?: SreChatCitation[];
+    /** What the reply looked up (labels, filters, counts; no results). */
+    activity?: SreToolActivity[];
   }>;
 };
 
@@ -127,6 +130,7 @@ export async function getSreCopilotChatHistories(incidentId?: string | null): Pr
       messages: (rowsByConversation.get(conversation.id) ?? []).flatMap((message) => {
         if ((message.role !== "user" && message.role !== "assistant") || !message.content) return [];
         const citations = message.role === "assistant" ? citationsFromAttachments(message.attachments) : [];
+        const activity = message.role === "assistant" ? toolActivityFromAttachments(message.attachments) : [];
         return [
           {
             id: message.id,
@@ -135,6 +139,7 @@ export async function getSreCopilotChatHistories(incidentId?: string | null): Pr
             modelId: message.modelId,
             interrupted: message.attachments?.some((item) => item.type === SRE_MESSAGE_INTERRUPTED) || undefined,
             ...(citations.length ? { citations } : {}),
+            ...(activity.length ? { activity } : {}),
           },
         ];
       }),

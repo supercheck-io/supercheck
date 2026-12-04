@@ -38,6 +38,8 @@ import {
 } from "@/sre/lib/session-store";
 import { SRE_CHART_PROMPT_LINES } from "@/sre/lib/chart-contract";
 import { SRE_ERROR_QUERY_RULE } from "@/lib/sre/connectors/agent-query-guidance";
+import { withOptionalArguments } from "@/sre/tools/optional-arguments";
+import { extractToolActivity, SRE_ACTIVITY_ATTACHMENT } from "@/lib/sre/chat-activity";
 import { extractCitations, SRE_CITATIONS_ATTACHMENT, type SreChatCitation } from "@/lib/sre/chat-citations";
 import { createSreConnectorTools } from "@/sre/tools/connector-tools";
 import { COPILOT_PROJECT_DATA_RULE, copilotTimeRule, COPILOT_PROJECT_LINK_RULE, createSreCopilotProjectTools } from "@/sre/tools/supercheck-read-tools";
@@ -130,7 +132,13 @@ function authErrorResponse(error: unknown) {
 }
 
 function citationAttachments(citations: SreChatCitation[]) {
-  return citations.length ? { attachments: [{ type: SRE_CITATIONS_ATTACHMENT, items: citations }] } : {};
+  return citations.length ? [{ type: SRE_CITATIONS_ATTACHMENT, items: citations }] : [];
+}
+
+/** What the reply looked up, without results, so its activity line survives a reload. Running calls are left out. */
+function activityAttachments(parts: unknown) {
+  const items = extractToolActivity(parts).filter((row) => row.status !== "running");
+  return items.length ? [{ type: SRE_ACTIVITY_ATTACHMENT, items }] : [];
 }
 
 function getTextFromUiMessage(message: SreAssistantUiMessage) {
@@ -605,7 +613,7 @@ export async function POST(request: NextRequest) {
     model: getProviderModel(),
     system,
     messages: await convertToModelMessages(promptMessages),
-    tools: {
+    tools: withOptionalArguments({
       ...(conversation.incidentId
         ? {
             ...createSreEvidenceTools({
@@ -628,7 +636,7 @@ export async function POST(request: NextRequest) {
       ...(liveConnectorToolsEnabled
         ? createSreConnectorTools(connectorToolScope)
         : {}),
-    },
+    }),
     stopWhen: stepCountIs(budget.maxSteps),
     // The last allowed step cannot call tools, so the model answers from what it gathered.
     prepareStep: ({ stepNumber }) =>
@@ -684,7 +692,7 @@ export async function POST(request: NextRequest) {
               conversationId: activeConversationId,
               role: "assistant",
               content: partial || "This reply was interrupted before it finished.",
-              attachments: [{ type: SRE_MESSAGE_INTERRUPTED }],
+              attachments: [{ type: SRE_MESSAGE_INTERRUPTED }, ...activityAttachments(responseMessage.parts)],
               modelId,
             },
             // The partial regeneration replaces its target, as a finished one does, so a reload shows one reply.
@@ -717,7 +725,10 @@ export async function POST(request: NextRequest) {
             content: assistantText,
             modelId,
             // The cited evidence from this reply's own tool results, so its footnotes still open after a reload.
-            ...citationAttachments(extractCitations(responseMessage.parts, assistantText)),
+            attachments: [
+              ...citationAttachments(extractCitations(responseMessage.parts, assistantText)),
+              ...activityAttachments(responseMessage.parts),
+            ],
           },
           ...(regenerating && regenerateTargetId ? [{ supersedeMessageId: regenerateTargetId }] : []),
         );

@@ -68,7 +68,7 @@ export function getQuickRepliesForAssistantText(
 
   if (
     !reportsMissingEvidence &&
-    /(evidence|incident|investigat|root cause|hypothesis|theory)/.test(
+    /(evidence|investigat|root cause|hypothesis|theory)/.test(
       normalized,
     )
   ) {

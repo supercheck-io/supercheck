@@ -98,6 +98,10 @@ export function CopilotChatHelp() {
                 If evidence is unavailable, it should say so and suggest the
                 next safe checks instead of presenting invented values.
               </li>
+              <li>
+                The line above each answer lists what Copilot looked up. Select
+                it to see each lookup and what it found.
+              </li>
             </ul>
           </section>
 
