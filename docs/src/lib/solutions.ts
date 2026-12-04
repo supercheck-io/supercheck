@@ -294,7 +294,7 @@ claude mcp add --transport http supercheck \\
     title: "See what is tested, monitored and who owns it",
     intro:
       "Supercheck keeps tests, monitors, incidents and status pages in one organization, with a project for each team, role-based access and an audit log.",
-    guide: { href: "/docs/app/admin", label: "Read the admin guide" },
+    guide: { href: "/docs/app/admin/organization", label: "Read the admin guide" },
     problems: [
       {
         title: "Coverage is an estimate",

@@ -15,3 +15,7 @@
 /docs/app/architecture     /docs/app/deployment    301
 /docs/app/architecture/    /docs/app/deployment    301
 
+
+# Settings hub retired; the sidebar lists its pages directly
+/docs/app/admin     /docs/app/admin/organization    301
+/docs/app/admin/    /docs/app/admin/organization    301
