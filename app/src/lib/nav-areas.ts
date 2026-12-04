@@ -9,7 +9,7 @@ import { TYPE_ACTIVE_ICON, TYPE_TEXT, TYPE_TONE } from "@/lib/type-tones";
 
 /**
  * Single source of truth for each destination's icon and area colour (DESIGN.md).
- * The sidebar, command palette, Quick Create and page headers all read from here.
+ * The sidebar, command palette, the Create menu and page headers all read from here.
  */
 type NavEntry = { title: string; icon: LucideIcon; tone: NavTone };
 

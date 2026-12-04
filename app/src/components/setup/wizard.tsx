@@ -115,6 +115,16 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
   const key = steps[index];
   const meta = STEP_META[key] as StepMeta;
 
+  // After the user moves to another step, put focus on its title so keyboard and screen-reader users land on it.
+  // Only user navigation sets this: a step change from late-loading feature flags must not steal focus.
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const focusTitle = useRef(false);
+  useEffect(() => {
+    if (!focusTitle.current) return;
+    focusTitle.current = false;
+    titleRef.current?.focus();
+  }, [key]);
+
   const { status, patch } = session;
   useEffect(() => {
     if (status === "not_started" && !readOnly) patch({ status: "in_progress" });
@@ -123,6 +133,7 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
   // A draft saved before ticks were stored has no `completed`: until it is first written, steps before the current one (not skipped) count as done.
   const completedSteps = session.draft.completed ?? steps.filter((s, i) => i < index && !session.skipped.includes(s));
   const goTo = (step: SetupStepKey) => {
+    focusTitle.current = step !== key;
     if (readOnly) return setLocalStep(step);
     // Moving the current step would change the legacy fallback, so store what counts as done now.
     if (!session.draft.completed) session.patchDraft((draft) => ({ ...draft, completed: completedSteps }));
@@ -137,6 +148,7 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
     if (mode === "skip") completed.delete(key);
     else completed.add(key);
     session.patchDraft((draft) => ({ ...draft, completed: [...completed] }));
+    focusTitle.current = steps[target] !== key;
     session.patch({ currentStep: steps[target], skipped: [...skipped] });
   };
 
@@ -186,7 +198,12 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
 
   return (
     <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1" data-fit-viewport data-testid="setup-wizard">
-      {lock.holder?.sameUser ? (
+      {lock.denied ? (
+        <Alert variant="warning" data-testid="setup-denied">
+          <p className="text-sm font-semibold">You can no longer edit setup</p>
+          <p className="text-sm">You were signed out or your access to this project changed. Reload the page to continue; nothing more is saved here until then.</p>
+        </Alert>
+      ) : lock.holder?.sameUser ? (
         <Alert variant="warning" data-testid="setup-other-tab">
           <p className="text-sm font-semibold">Setup is open in another tab</p>
           <p className="text-sm">Only one tab can run setup at a time, so nothing is created twice. You can look around here, but nothing can be changed.</p>
@@ -259,8 +276,10 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
                     data-testid={`setup-step-${stepKey}`}
                     aria-current={current ? "step" : undefined}
                     onClick={() => goTo(stepKey)}
+                    // Leaving Review unmounts it and stops a running Create; "Stop and leave" is the way out.
+                    disabled={creating && !current}
                     className={cn(
-                      "flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2 py-2 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                      "flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2 py-2 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
                       current && "bg-accent font-medium",
                     )}
                   >
@@ -286,7 +305,7 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
           <div className="flex shrink-0 items-start gap-3">
             <IconChip icon={meta.icon} tone={meta.tone} size="md" className="mt-0.5" />
             <div className="min-w-0">
-              <h2 id="setup-step-title" className="text-base font-semibold">
+              <h2 id="setup-step-title" ref={titleRef} tabIndex={-1} className="text-base font-semibold outline-none">
                 {meta.title}
               </h2>
               <p className="text-xs text-muted-foreground">
@@ -319,7 +338,7 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t pt-4">
-            <Button type="button" variant="outline" disabled={index === 0} onClick={() => go(index - 1, "back")}>
+            <Button type="button" variant="outline" disabled={index === 0 || creating} onClick={() => go(index - 1, "back")}>
               Back
             </Button>
             {key !== "review" ? (

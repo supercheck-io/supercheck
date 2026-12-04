@@ -110,7 +110,7 @@ export function ServiceCatalog({
     useState<SreServiceListItem | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
 
-  // Quick Create opens the form with ?create=true, like status pages and variables.
+  // the Create menu opens the form with ?create=true, like status pages and variables.
   // The param is dropped when the form closes so the same link opens it again.
   const hasProcessedCreateParam = useRef(false);
   const handleFormOpenChange = (open: boolean) => {
@@ -202,7 +202,7 @@ export function ServiceCatalog({
         title="Services"
         icon={NAV.services.icon}
         tone={NAV.services.tone}
-        description="Link monitors and jobs to services for investigation context."
+        description="Group monitors and jobs by the service they check, so investigations know what is related."
         actions={
           services.length > 0 ? (
             <>

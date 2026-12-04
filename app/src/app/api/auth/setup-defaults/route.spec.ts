@@ -180,13 +180,21 @@ describe("POST /api/auth/setup-defaults", () => {
   });
 
   describe("pending invitation", () => {
+    const invitationWhere = jest.fn();
+    /** Whether a drizzle condition tree carries this value as a bound parameter (walks its chunks, skipping cycles). */
+    const bindsValue = (node: unknown, value: string, seen = new Set<unknown>()): boolean => {
+      if (node === value) return true;
+      if (!node || typeof node !== "object" || seen.has(node)) return false;
+      seen.add(node);
+      return Object.values(node as Record<string, unknown>).some((child) => bindsValue(child, value, seen));
+    };
     const arrange = (role: string, invitations: unknown[]) => {
       mockGetCurrentUser.mockResolvedValue({ id: "user-1", email: "owner@example.com", name: "Owner", role });
       (auth.api.getSession as unknown as jest.Mock).mockResolvedValue({ session: { token: "t" }, user: { id: "user-1", banned: false } });
       mockDb.select.mockReset()
         .mockReturnValueOnce(selectResult([{ emailVerified: true }], true))
         .mockReturnValueOnce(selectResult([]))
-        .mockReturnValueOnce({ from: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), orderBy: jest.fn().mockReturnThis(), limit: jest.fn().mockResolvedValue(invitations) });
+        .mockReturnValueOnce({ from: jest.fn().mockReturnThis(), where: invitationWhere.mockReset().mockReturnThis(), orderBy: jest.fn().mockReturnThis(), limit: jest.fn().mockResolvedValue(invitations) });
       mockDb.transaction.mockReset().mockRejectedValue(new Error("reached creation"));
     };
 
@@ -195,6 +203,8 @@ describe("POST /api/auth/setup-defaults", () => {
       const body = await (await POST(request())).json();
       expect(body.pendingInvitationId).toBe("inv-1");
       expect(mockDb.transaction).not.toHaveBeenCalled();
+      // The invitation is found by the user's email, never by an id.
+      expect(bindsValue(invitationWhere.mock.calls[0][0], "owner@example.com")).toBe(true);
     });
 
     it("ignores a pending invitation for a platform administrator and creates their default organization", async () => {

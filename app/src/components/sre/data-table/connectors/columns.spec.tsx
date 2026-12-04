@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import type { SreConnectorListItem } from "@/actions/sre-connectors";
-import { columns } from "./columns";
+import { columns, connectorStatusLabel } from "./columns";
 
 type CellRenderer = (context: { row: { original: SreConnectorListItem } }) => React.ReactNode;
 
@@ -36,5 +36,27 @@ describe("connector status column", () => {
   it("hides the error when the connector is valid", () => {
     renderStatus({ status: "valid", lastValidationError: "old error" });
     expect(screen.queryByText("old error")).not.toBeInTheDocument();
+  });
+});
+
+describe("connectorStatusLabel", () => {
+  it("says credentials were rejected when the last check refused saved ones", () => {
+    expect(connectorStatusLabel({ status: "missing_credentials", lastValidationStatus: "invalid_credentials" })).toBe("credentials rejected");
+  });
+  it("keeps missing credentials when none were checked, and other statuses as they are", () => {
+    expect(connectorStatusLabel({ status: "missing_credentials", lastValidationStatus: null })).toBe("missing credentials");
+    expect(connectorStatusLabel({ status: "unreachable", lastValidationStatus: "unreachable" })).toBe("unreachable");
+  });
+});
+
+describe("connector status filter", () => {
+  const status = columns.find((candidate) => "accessorKey" in candidate && candidate.accessorKey === "status")!;
+  const matches = (original: Partial<SreConnectorListItem>, selected: string[]) =>
+    (status.filterFn as (row: unknown, id: string, value: string[]) => boolean)({ original }, "status", selected);
+  it("files rejected credentials under their own choice, apart from missing ones", () => {
+    const rejected = { status: "missing_credentials" as const, lastValidationStatus: "invalid_credentials" };
+    expect(matches(rejected, ["credentials_rejected"])).toBe(true);
+    expect(matches(rejected, ["missing_credentials"])).toBe(false);
+    expect(matches({ status: "missing_credentials", lastValidationStatus: null }, ["missing_credentials"])).toBe(true);
   });
 });
