@@ -23,6 +23,8 @@ export interface Test {
   projectId: string;
   organizationId: string;
   tags?: Array<{ id: string; name: string; color: string | null }>;
+  flakyRuns?: number;
+  flakyWindowRuns?: number;
 }
 
 export interface TestsResponse extends PaginatedResponse<Test> {}

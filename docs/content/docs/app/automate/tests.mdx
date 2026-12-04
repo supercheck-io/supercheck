@@ -85,6 +85,10 @@ Each test type page has a working example: [browser](/docs/app/automate/browser-
 
 Color-coded, project-scoped tags organize and filter tests. Create a custom tag with a color, filter by tag in the list, and select several tests to apply or remove tags in bulk.
 
+## Flaky rate
+
+The **Flaky (30d)** column on the Tests list shows how often a test passed only after a retry in [job](/docs/app/automate/jobs) runs of the last 30 days. A rate needs at least 5 recorded runs and turns amber from 10%. Runs from before retries were recorded, and runs from the Playground, are not counted.
+
 ## Execution limits
 
 | Test type | Maximum runtime per execution |

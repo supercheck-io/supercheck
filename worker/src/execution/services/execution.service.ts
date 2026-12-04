@@ -1187,9 +1187,14 @@ export class ExecutionService implements OnModuleDestroy {
         testScripts.map((ts) => ts.id),
         report,
       );
+      const testRetries = await this.readJobTestRetries(
+        extractedReportsDir,
+        testScripts.map((ts) => ts.id),
+        report,
+      );
       // Always written: an empty object replaces stale statuses from an earlier attempt of a re-driven run.
       await this.dbService
-        .mergeRunMetadata(runId, { testStatuses })
+        .mergeRunMetadata(runId, { testStatuses, testRetries })
         .catch((err: unknown) =>
           this.logger.warn(
             `[${runId}] Failed to store per-test statuses: ${err instanceof Error ? err.message : String(err)}`,
@@ -1715,6 +1720,55 @@ export class ExecutionService implements OnModuleDestroy {
       return {};
     }
     return statuses;
+  }
+
+  /**
+   * Per job test: retries Playwright used and whether it passed only after a failed attempt (flaky).
+   * Written as runs.metadata.testRetries; {} when the report is unusable.
+   */
+  private async readJobTestRetries(
+    extractedReportsDir: string,
+    testIds: string[],
+    report: Promise<PlaywrightReport> = this.loadPlaywrightReport(
+      extractedReportsDir,
+    ),
+  ): Promise<Record<string, { retries: number; flaky: boolean }>> {
+    const known = new Set(testIds);
+    const result: Record<string, { retries: number; flaky: boolean }> = {};
+    try {
+      const parsed = await report;
+      const visit = (node: unknown, file?: string) => {
+        if (!node || typeof node !== 'object') return;
+        const obj = node as Record<string, unknown>;
+        const currentFile = typeof obj.file === 'string' ? obj.file : file;
+        const testId = currentFile
+          ?.split(/[\\/]/)
+          .pop()
+          ?.match(/^\d+-(.+?)(?:\.agent)?\.spec\.ts$/)?.[1];
+        if (testId && known.has(testId) && Array.isArray(obj.tests)) {
+          for (const test of obj.tests as PlaywrightTestEntry[]) {
+            if (!test) continue;
+            const attempts = Array.isArray(test.results)
+              ? test.results.length
+              : 1;
+            const entry = (result[testId] ??= { retries: 0, flaky: false });
+            entry.retries += Math.max(attempts - 1, 0);
+            entry.flaky ||=
+              this.determinePlaywrightTestOutcome(test) === 'flaky';
+          }
+        }
+        for (const key of ['suites', 'projects', 'specs']) {
+          const children = obj[key];
+          if (Array.isArray(children)) {
+            children.forEach((child) => visit(child, currentFile));
+          }
+        }
+      };
+      visit(parsed);
+    } catch {
+      return {};
+    }
+    return result;
   }
 
   private detectPlaywrightFailure(node: unknown): boolean {

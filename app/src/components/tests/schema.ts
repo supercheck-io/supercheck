@@ -18,6 +18,9 @@ export const testSchema = z.object({
   priority: z.enum(["low", "medium", "high"]).default("medium"),
   type: z.enum(["browser", "api", "custom", "database", "agent", "performance"]).default("browser"),
   tags: z.array(tagSchema).default([]),
+  // Job runs of the last 30 days that included this test, and how many passed only after a retry.
+  flakyRuns: z.number().optional(),
+  flakyWindowRuns: z.number().optional(),
   createdAt: z.string().optional(),
   updatedAt: z.string().optional(),
 });
