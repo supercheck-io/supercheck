@@ -21,4 +21,5 @@ ALTER TABLE "sre_copilot_actions" ADD CONSTRAINT "sre_copilot_actions_conversati
 CREATE INDEX "sre_copilot_actions_conversation_created_idx" ON "sre_copilot_actions" USING btree ("conversation_id","created_at");--> statement-breakpoint
 CREATE INDEX "sre_copilot_actions_user_status_idx" ON "sre_copilot_actions" USING btree ("user_id","status");--> statement-breakpoint
 CREATE INDEX "sre_copilot_actions_organization_id_idx" ON "sre_copilot_actions" USING btree ("organization_id");--> statement-breakpoint
-CREATE INDEX "sre_copilot_actions_project_id_idx" ON "sre_copilot_actions" USING btree ("project_id");
+CREATE INDEX "sre_copilot_actions_project_id_idx" ON "sre_copilot_actions" USING btree ("project_id");--> statement-breakpoint
+ALTER TABLE "sre_copilot_actions" ADD CONSTRAINT "sre_copilot_actions_status_check" CHECK ("sre_copilot_actions"."status" IN ('pending', 'executing', 'succeeded', 'failed', 'cancelled', 'expired'));
