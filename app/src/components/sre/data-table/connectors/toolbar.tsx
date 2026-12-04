@@ -94,6 +94,7 @@ export function ConnectorsToolbar<TData>({
                 { value: "configured", label: "Configured" },
                 { value: "unreachable", label: "Unreachable" },
                 { value: "missing_credentials", label: "Missing credentials" },
+                { value: "credentials_rejected", label: "Credentials rejected" },
                 { value: "disabled", label: "Disabled" },
               ]}
             />

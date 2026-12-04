@@ -46,7 +46,10 @@ jest.mock("@/lib/ai/ai-security", () => {
   const actual = jest.requireActual("@/lib/ai/ai-security");
   return { ...actual, AuthService: { checkRateLimit: jest.fn() } };
 });
-jest.mock("@/lib/services/subscription-service", () => ({ subscriptionService: { blockUntilSubscribed: jest.fn() } }));
+jest.mock("@/lib/services/subscription-service", () => {
+  class SubscriptionAccessDeniedError extends Error {}
+  return { SubscriptionAccessDeniedError, subscriptionService: { blockUntilSubscribed: jest.fn() } };
+});
 jest.mock("@/lib/setup/setup-state", () => ({ claimAiRun: jest.fn(), releaseAiRun: jest.fn(), getSetupState: jest.fn(), saveSuggestions: jest.fn() }));
 
 import { generateText } from "ai";
@@ -57,7 +60,7 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { reserveAICredit } from "@/lib/ai/ai-credit-reservation";
 import { isAIProviderConfigured } from "@/lib/ai/ai-provider";
 import { AuthService } from "@/lib/ai/ai-security";
-import { subscriptionService } from "@/lib/services/subscription-service";
+import { SubscriptionAccessDeniedError, subscriptionService } from "@/lib/services/subscription-service";
 import { aiRateLimiter } from "@/lib/ai/ai-rate-limiter";
 import { claimAiRun, getSetupState, releaseAiRun, saveSuggestions } from "@/lib/setup/setup-state";
 import { parseSetupDraft } from "@/lib/setup/draft-schema";
@@ -125,8 +128,16 @@ describe("guards", () => {
 });
 
 describe("gates", () => {
+  it("503 plan_check_failed, not 402, when the plan lookup throws", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    (subscriptionService.blockUntilSubscribed as jest.Mock).mockRejectedValue(new Error("polar timeout"));
+    const res = await POST(req(), params);
+    expect(res.status).toBe(503);
+    expect((await res.json()).code).toBe("plan_check_failed");
+  });
+
   it("402 plan_required when the trial is locked", async () => {
-    (subscriptionService.blockUntilSubscribed as jest.Mock).mockRejectedValue(new Error("no"));
+    (subscriptionService.blockUntilSubscribed as jest.Mock).mockRejectedValue(new SubscriptionAccessDeniedError("no", "trial_expired" as never));
     const res = await POST(req(), params);
     expect(res.status).toBe(402);
     expect((await res.json()).code).toBe("plan_required");

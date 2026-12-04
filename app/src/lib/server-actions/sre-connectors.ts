@@ -353,8 +353,10 @@ function normalizeEndpointUrl(value: string | null | undefined, connectorType?: 
     );
   }
 
-  url.username = "";
-  url.password = "";
+  // Dropping them silently would save a connector that then fails to authenticate; credentials go in their own field.
+  if (url.username || url.password) {
+    throw new EndpointInputError("The endpoint URL must not include a username or password; enter credentials in the credentials field");
+  }
   return url.toString().replace(/\/$/, "");
 }
 

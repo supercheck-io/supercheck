@@ -32,7 +32,7 @@ test.describe('MCP monitor @monitors', { annotation: { type: ENV_GATED, descript
     return new URL(page.url()).pathname.split('/').pop() as string;
   }
 
-  test('creates from Quick Create with Save and test and lists the tools @high @positive', async ({ projectAdminPage: page, cleanup }) => {
+  test('creates from the Create page with Save and test and lists the tools @high @positive', async ({ projectAdminPage: page, cleanup }) => {
     const request = page.request;
     const token = `e2e-token-${Date.now()}`;
     const stub = await startMcpStub(token);

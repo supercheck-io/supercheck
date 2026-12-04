@@ -45,7 +45,7 @@ export interface NavMenu {
   groups: NavGroup[];
 }
 
-// Product groups mirror the app and docs sidebars (Automate, Monitor, Respond, Communicate).
+// Product groups follow the docs sections (Automate, Monitor, Respond, Communicate); the app sidebar puts Automate and Monitor together under Check.
 export const productMenu: NavMenu = {
   label: "Product",
   groups: [

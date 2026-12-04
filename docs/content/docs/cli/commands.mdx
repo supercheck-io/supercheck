@@ -96,8 +96,6 @@ Delete commands (`job`, `test`, `monitor`, `run`, `requirement`, `var`, `tag`, `
 
 An operation that needs confirmation exits `3` when declined or when input closes (`ABORTED`). In a non-interactive session it exits `3` with `CONFIRMATION_REQUIRED`. Review the plan, then pass `--force` to apply the authorized change.
 
-A missing required flag is a usage error: the command exits `1` and prints its usage (`INVALID_ARGUMENT` under `--json`).
-
 `validate` exits `3` when the config lists no tests or resources at all, and `test run --all` exits `3` when it finds no local tests.
 
 A missing required flag is a usage error from the CLI parser: it exits `1` and names the missing option (`INVALID_ARGUMENT` under `--json`). Run the command with `--help` for its usage.
