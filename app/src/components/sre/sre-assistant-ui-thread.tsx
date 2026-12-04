@@ -516,8 +516,10 @@ function UserMessage() {
  * empty get one here.
  */
 export function emptyCopilotReplyError(finish: { hasText: boolean; isAbort: boolean; isError: boolean; isDisconnect: boolean }) {
-  if (finish.hasText || finish.isAbort || finish.isError) return null;
+  if (finish.hasText || finish.isAbort) return null;
+  // The SDK marks a dropped connection as an error too; this replaces the browser's raw "Failed to fetch".
   if (finish.isDisconnect) return "The connection to Copilot was lost before it answered. Check your connection and try again.";
+  if (finish.isError) return null;
   return "Copilot could not complete the read-only check. No failed connector result was treated as evidence.";
 }
 
@@ -902,7 +904,7 @@ export function SreAssistantUiThread({
       if (!isActiveRef.current) {
         return;
       }
-      const emptyReplyError = emptyCopilotReplyError({ hasText: message.role !== "assistant" || Boolean(textFromUiMessage(message)), isAbort, isError, isDisconnect });
+      const emptyReplyError = emptyCopilotReplyError({ hasText: message.role !== "assistant" || Boolean(textFromUiMessage(message)) || messageActionIds(message).length > 0, isAbort, isError, isDisconnect });
       if (emptyReplyError) onError(emptyReplyError);
       const resolvedConversationId = message.metadata?.conversationId;
       if (!resolvedConversationId) {
