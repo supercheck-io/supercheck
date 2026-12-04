@@ -41,6 +41,7 @@ import {
   filterSecretVariablesToUsedKeys,
   filterFileVariablesToUsedKeys,
 } from '../../common/utils/script-analysis';
+import { pruneK6Output } from '../../common/utils/k6-output';
 import { VariableResolverService } from '../../common/services/variable-resolver.service';
 
 // Utility function to safely get error message
@@ -719,6 +720,8 @@ export class K6ExecutionService {
 
       // Fail closed: a scrub error aborts the upload.
       await scrubSecretsFromReportDir(extractedReportsDir, runtimeSecrets);
+      // Drop anything the script wrote that is not an expected k6 artifact.
+      await pruneK6Output(extractedReportsDir);
       await this.s3Service.uploadDirectory(
         extractedReportsDir,
         s3KeyPrefix,
