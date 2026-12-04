@@ -810,6 +810,8 @@ describe("Copilot connector service scope", () => {
                 observedAt: "2026-10-09T00:00:00Z",
                 resultHash: "a".repeat(64),
               },
+              // Fails the schema: not counted as a raw row.
+              { id: "malformed" },
             ],
           },
         },
@@ -839,6 +841,7 @@ describe("Copilot connector service scope", () => {
       expect(result).toMatchObject({
         persisted: Boolean(incidentId),
         executionMode: "private_agent",
+        rawCount: 1,
         evidence: [{ id: incidentId ? "saved-evidence" : "provider-evidence" }],
       });
       if (incidentId) {

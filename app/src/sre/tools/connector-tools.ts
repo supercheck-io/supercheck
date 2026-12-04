@@ -50,7 +50,7 @@ import {
 } from "@/lib/sre/connectors/agent-query-guidance";
 import { summarizeJobSpec } from "@/lib/sre/connectors/endpoint-policy";
 import { isValidKubernetesLabelSelector } from "@/lib/sre/connectors/kubernetes-label-selector";
-import { normalizePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
+import { normalizePrivateAgentEvidenceSummaries, parsePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
 import { joinPrivateAgentJob, releasePrivateAgentJobWaiter } from "@/lib/sre/private-agent-job-cancel";
 import { waitForPrivateAgentConnectorJob } from "@/lib/sre/private-agent-job-waiter";
 import { ConnectorQueryRejectedError } from "@/lib/sre/connectors/providers/provider-query-guards";
@@ -486,7 +486,16 @@ export async function collectPrivateAgentEvidence(input: {
         )
         .limit(1);
       if (existing) {
-        persisted.push(existing);
+        // A repeat run can group more lines under the same representative: the model gets the fresh count.
+        const [refreshed] =
+          existing.summary === item.summary
+            ? [existing]
+            : await tx
+                .update(sreEvidenceItems)
+                .set({ summary: item.summary, rawContentExcerpt: item.summary.slice(0, 4000) })
+                .where(eq(sreEvidenceItems.id, existing.id))
+                .returning();
+        persisted.push(refreshed);
         continue;
       }
 
@@ -1061,9 +1070,8 @@ export async function searchIncidentLiveConnectorEvidence(
         privateAgentJobId: jobId,
         queued: false,
         evidence: persistedEvidence.map(summarizeEvidenceItem),
-        rawCount: Array.isArray(waitResult.job.resultSummary?.evidence)
-          ? waitResult.job.resultSummary.evidence.length
-          : persistedEvidence.length,
+        // Rows that passed the schema, before repeated log lines were grouped.
+        rawCount: parsePrivateAgentEvidenceSummaries(waitResult.job.resultSummary, Math.min(params.budget.maxRows, MAX_TOOL_ROWS)).length,
         truncated,
         persisted: Boolean(scope.incidentId),
         message: `${scope.incidentId ? "Persisted" : "Returned"} ${persistedEvidence.length} connector evidence item(s)${windowClamped ? ` (searched ${searchedWindow}; the connector's maximum window is ${requestedWindowMinutes} minutes)` : ""}`,

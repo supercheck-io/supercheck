@@ -1,4 +1,4 @@
-import { normalizePrivateAgentEvidenceSummaries } from "./connector-job-evidence";
+import { normalizePrivateAgentEvidenceSummaries, parsePrivateAgentEvidenceSummaries } from "./connector-job-evidence";
 
 describe("normalizePrivateAgentEvidenceSummaries", () => {
   it("returns bounded sanitized Private Agent evidence summaries", () => {
@@ -91,5 +91,30 @@ describe("normalizePrivateAgentEvidenceSummaries", () => {
     expect(result.map((item) => item.id)).toEqual(["a1", "b1"]);
     expect(result[0].summary).toBe("×3 · first 10:01:00 · last 10:05:00 UTC · logs - checkout - error - score 6.03");
     expect(result[1].summary).toBe("logs - checkout - error - score 6.03");
+  });
+
+  it("notes that other fields may differ when grouped titles were cut by the agent", () => {
+    const long = "x".repeat(160);
+    const line = (id: string, at: string) => ({
+      id,
+      sourceUri: `https://loki.example/q?ts=${id}`,
+      title: `Loki log: ${long}`,
+      summary: "app=checkout - error",
+      evidenceType: "log",
+      observedAt: at,
+      resultHash: id.padEnd(64, "0"),
+    });
+    const [grouped] = normalizePrivateAgentEvidenceSummaries({
+      evidence: [line("a", "2026-12-03T10:05:00.000Z"), line("b", "2026-12-03T10:01:00.000Z")],
+    });
+    expect(grouped.summary).toBe("×2 · first 10:01:00 · last 10:05:00 UTC · other fields may differ · app=checkout - error");
+  });
+
+  it("parses without grouping and skips rows that fail the schema", () => {
+    const row = { sourceUri: "https://x.example", title: "t", summary: "s", evidenceType: "log", observedAt: "2026-12-03T10:00:00.000Z" };
+    const rows = parsePrivateAgentEvidenceSummaries({
+      evidence: [{ ...row, id: "1", resultHash: "a".repeat(64) }, { ...row, id: "2", resultHash: "b".repeat(64) }, { id: "bad" }],
+    });
+    expect(rows).toHaveLength(2);
   });
 });

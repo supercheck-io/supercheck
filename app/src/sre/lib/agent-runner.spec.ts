@@ -172,12 +172,14 @@ describe("runSreAgent", () => {
       tools: { lookup: tool({ description: "d", inputSchema: z.object({}), execute: async () => "ok" }) },
       budget: { maxSteps: 2, maxOutputTokens: 100, timeoutMs: 10_000 },
       finalStepWithoutTools: true,
+      finalStepNotice: "Investigation is partial: answer now.",
     });
+    expect(result.stepLimitReached).toBe(true);
     expect(result.text).toBe("Answer from gathered results.");
     expect(model.doStreamCalls[0]!.toolChoice).not.toEqual({ type: "none" });
     expect(model.doStreamCalls[1]!.toolChoice).toEqual({ type: "none" });
-    expect(JSON.stringify(model.doStreamCalls[1]!.prompt)).toContain("investigation is partial");
-    expect(JSON.stringify(model.doStreamCalls[0]!.prompt)).not.toContain("investigation is partial");
+    expect(JSON.stringify(model.doStreamCalls[1]!.prompt)).toContain("Investigation is partial");
+    expect(JSON.stringify(model.doStreamCalls[0]!.prompt)).not.toContain("Investigation is partial");
     expect(recordSreTokenUsage).toHaveBeenCalledTimes(2);
   });
 

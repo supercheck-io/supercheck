@@ -24,9 +24,17 @@ export function normalizePrivateAgentEvidenceSummaries(
   resultSummary: Record<string, unknown> | null | undefined,
   maxItems = 100
 ): PrivateAgentEvidenceSummary[] {
+  return compactPrivateAgentLogs(parsePrivateAgentEvidenceSummaries(resultSummary, maxItems));
+}
+
+/** The rows that passed the schema, redacted, before repeated log lines are grouped. */
+export function parsePrivateAgentEvidenceSummaries(
+  resultSummary: Record<string, unknown> | null | undefined,
+  maxItems = 100
+): PrivateAgentEvidenceSummary[] {
   const evidence = Array.isArray(resultSummary?.evidence) ? resultSummary.evidence : [];
 
-  return compactPrivateAgentLogs(evidence.slice(0, maxItems).flatMap((item) => {
+  return evidence.slice(0, maxItems).flatMap((item) => {
     const parsed = privateAgentEvidenceSummarySchema.safeParse(item);
     if (!parsed.success) {
       return [];
@@ -46,8 +54,12 @@ export function normalizePrivateAgentEvidenceSummaries(
       summary: redactConnectorText(summary),
       observedAtDate,
     }];
-  }));
+  });
 }
+
+// The Private Agent cuts a log line at 160 characters; lines that differ only after the cut look identical.
+const AGENT_LOG_LINE_CHARS = 160;
+const isCutLogTitle = (title: string) => title.slice(title.indexOf(":") + 1).trim().length >= AGENT_LOG_LINE_CHARS;
 
 /**
  * Repeated log lines of one result become one item, like direct connectors: lines that are the same after masking
@@ -76,7 +88,8 @@ function compactPrivateAgentLogs(items: PrivateAgentEvidenceSummary[]): PrivateA
     const time = (item: PrivateAgentEvidenceSummary) => item.observedAtDate.getTime();
     const newest = group.reduce((latest, item) => (time(item) > time(latest) ? item : latest));
     const first = group.reduce((oldest, item) => (time(item) < time(oldest) ? item : oldest));
-    const seen = `×${group.length} · ${formatSeen(first.observedAtDate, newest.observedAtDate)}`;
+    const cut = group.some((item) => isCutLogTitle(item.title));
+    const seen = `×${group.length} · ${formatSeen(first.observedAtDate, newest.observedAtDate)}${cut ? " · other fields may differ" : ""}`;
     return { ...newest, summary: (newest.summary ? `${seen} · ${newest.summary}` : seen).slice(0, 2000) };
   });
 }

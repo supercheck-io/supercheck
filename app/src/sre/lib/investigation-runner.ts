@@ -381,6 +381,8 @@ export async function executeSreIncidentInvestigation(
         timeoutMs: 90_000,
       },
       finalStepWithoutTools: true,
+      finalStepNotice:
+        "The tool budget is spent. Answer now from the evidence gathered so far, with outcome inconclusive unless the evidence already proves a cause. Say in the conclusion that the investigation is partial, and list what was not checked in nextChecks.",
       onStepFinish: async ({ event, elapsedMs }) => {
         const added = stepsFromModelStep(
           event as Parameters<typeof stepsFromModelStep>[0],
@@ -414,13 +416,16 @@ export async function executeSreIncidentInvestigation(
     const structured = parsed.ok ? parsed.output : null;
     // A JSON answer that failed validation must not be shown to responders as if it were a report.
     const unreadable = !structured && /^\s*(```(?:json)?\s*)?\{/.test(result.text);
-    const reportText = structured
+    // A capped run answered from partial evidence: say so, and never let it set the incident's cause or confidence.
+    const partial = result.stepLimitReached === true;
+    const partialPrefix = partial ? "Partial: step limit reached. " : "";
+    const reportText = partialPrefix + (structured
       ? formatInvestigationMarkdown(structured)
       : unreadable
         ? "The investigation finished, but its result could not be validated. Run it again for a structured report."
-        : result.text;
-    const headline = (structured?.conclusion ?? reportText).slice(0, 2000);
-    const confidence = structured ? structured.confidence.toFixed(4) : null;
+        : result.text);
+    const headline = (partialPrefix + (structured?.conclusion ?? reportText)).slice(0, 2000);
+    const confidence = structured && !partial ? structured.confidence.toFixed(4) : null;
 
     await db.transaction(async (tx) => {
       const completed = await tx
@@ -450,6 +455,7 @@ export async function executeSreIncidentInvestigation(
               : null,
             modelUsage: result.usage,
             finishReason: result.finishReason,
+            stepLimitReached: partial,
             evidenceCount,
             connectorEvidenceCount: Number(
               incident.connectorEvidenceCount ?? 0,
@@ -467,7 +473,7 @@ export async function executeSreIncidentInvestigation(
         .update(sreIncidents)
         .set({
           // Keep the last readable conclusion when this run's output was unreadable.
-          ...(unreadable ? {} : { rootCauseSummary: headline, confidenceScore: confidence }),
+          ...(unreadable || partial ? {} : { rootCauseSummary: headline, confidenceScore: confidence }),
           updatedAt: new Date(),
         })
         .where(
@@ -488,7 +494,8 @@ export async function executeSreIncidentInvestigation(
           modelId: result.modelId,
           finishReason: result.finishReason,
           liveConnectorsEnabled,
-          outcome: structured?.outcome ?? null,
+          outcome: partial ? null : structured?.outcome ?? null,
+          partial,
         },
         actorType: "agent",
         agentRunId: investigationRunId,
@@ -502,8 +509,8 @@ export async function executeSreIncidentInvestigation(
       incidentId: incident.id,
       event: "ai_finding",
       // Chat channels and webhooks get the confidence label only; the email also states the finding.
-      detail: confidenceNotificationDetail(structured),
-      emailDetail: findingEmailDetail(structured),
+      detail: confidenceNotificationDetail(partial ? null : structured),
+      emailDetail: findingEmailDetail(partial ? null : structured),
       dedupeDiscriminator: investigationRunId,
     });
 
