@@ -184,6 +184,15 @@ describe("TestsStep", () => {
     expect(screen.queryByRole("button", { name: /Suggest/ })).toBeNull();
   });
 
+  it("keeps Suggest when the plan check fails, so the user can retry", async () => {
+    fetchMock.mockReturnValue(json({ error: "Could not check your plan. Try again.", code: "plan_check_failed" }, 503));
+    render(<TestsStep {...mk({ scan })} />);
+    suggest();
+    expect(await screen.findByText("Could not check your plan. Try again.")).toBeTruthy();
+    expect(screen.queryByTestId("setup-tests-unavailable")).toBeNull();
+    expect(screen.getByRole("button", { name: /Suggest/ })).toBeTruthy();
+  });
+
   it("handles credits exhausted, other errors and network failures, and allows retry", async () => {
     fetchMock.mockReturnValueOnce(json({ code: "credits_exhausted" }, 402));
     render(<TestsStep {...mk({ scan })} />);

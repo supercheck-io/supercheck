@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
 
       if (!userData?.emailVerified) {
         console.log(
-          `[setup-defaults] Skipping for unverified email: ${currentUser.email}`,
+          `[setup-defaults] Skipping for unverified email, user ${currentUser.id}`,
         );
         return NextResponse.json(
           {
@@ -110,7 +110,7 @@ export async function POST(request: NextRequest) {
 
     if (recentInvitation) {
       console.log(
-        `User ${currentUser.email} was recently invited - not creating default organization`,
+        `User ${currentUser.id} was recently invited - not creating default organization`,
       );
       return NextResponse.json({
         success: true,
@@ -238,7 +238,7 @@ export async function POST(request: NextRequest) {
     if (result.existed) {
       // Organization was created by another concurrent call
       console.log(
-        `[setup-defaults] Race condition detected - org already exists for user ${currentUser.email}`,
+        `[setup-defaults] Race condition detected - org already exists for user ${currentUser.id}`,
       );
       // Still ensure Polar customer exists in cloud mode
       if (isCloudHosted()) {
@@ -253,7 +253,7 @@ export async function POST(request: NextRequest) {
     }
 
     console.log(
-      `✅ Created default org "${result.organization!.name}" and project "${result.project!.name}" for user ${currentUser.email}`,
+      `✅ Created default org ${result.organization!.id} and project ${result.project!.id} for user ${currentUser.id}`,
     );
 
     // Create Polar customer and link to organization (CLOUD MODE ONLY)

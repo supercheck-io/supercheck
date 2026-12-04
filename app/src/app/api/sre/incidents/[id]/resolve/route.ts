@@ -10,8 +10,8 @@ import { describeStatusPagePublish, publishSreResolutionToStatusPages } from "@/
 // `comment` is the original field name and stays accepted; it is stored as the resolution summary.
 const bodySchema = z
   .object({
-    comment: z.string().trim().min(1).max(MAX_RESOLUTION_SUMMARY_LENGTH).optional(),
-    resolutionSummary: z.string().trim().min(1).max(MAX_RESOLUTION_SUMMARY_LENGTH).optional(),
+    comment: z.string().trim().min(1).max(MAX_RESOLUTION_SUMMARY_LENGTH, `The resolution summary must be ${MAX_RESOLUTION_SUMMARY_LENGTH} characters or fewer`).optional(),
+    resolutionSummary: z.string().trim().min(1).max(MAX_RESOLUTION_SUMMARY_LENGTH, `The resolution summary must be ${MAX_RESOLUTION_SUMMARY_LENGTH} characters or fewer`).optional(),
     /** Also resolve every open public incident linked to this incident. Off by default so existing callers publish nothing. */
     publishToStatusPages: z.boolean().optional(),
   })
@@ -26,11 +26,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!auth.success) return auth.response;
   try {
     const parsedId = z.string().uuid().transform((id) => id.toLowerCase()).safeParse((await params).id);
-    const read = await readJsonBody(request, 64 * 1024);
-    if (read instanceof NextResponse && read.status === 413) return read;
-    const parsedBody = bodySchema.safeParse(read instanceof NextResponse ? null : read.body);
-    if (!parsedId.success || !parsedBody.success) {
-      return NextResponse.json({ error: "A valid incident ID and resolution summary are required" }, { status: 400 });
+    const read = await readJsonBody(request, 64 * 1024, { rejectNul: true });
+    // Too large, unparseable or carrying NUL: the reader's answer already says which.
+    if (read instanceof NextResponse) return read;
+    const parsedBody = bodySchema.safeParse(read.body);
+    if (!parsedId.success) return NextResponse.json({ error: "A valid incident ID is required" }, { status: 400 });
+    if (!parsedBody.success) {
+      const tooLong = parsedBody.error.issues.find((issue) => issue.code === "too_big");
+      return NextResponse.json({ error: tooLong?.message ?? "A resolution summary is required" }, { status: 400 });
     }
     const limited = await requireSreIncidentUpdateRateLimit(auth.context.userId, parsedId.data);
     if (limited) return limited;

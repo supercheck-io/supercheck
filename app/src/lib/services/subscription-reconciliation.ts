@@ -118,6 +118,9 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
   });
 }
 
+const OWN_ERRORS = /^(Polar reconciliation lookup failed \(\d{3}\)|Polar customer state binding mismatch|Multiple Polar subscriptions require manual reconciliation|Polar subscription binding mismatch|Unknown Polar subscription (product|status)|Invalid Polar subscription period|Polar subscription changed during reconciliation; retry|Retired Polar subscription cannot be restored|A replacement subscription must grant paid access|Polar reconciliation snapshot may be stale; retry)$/;
+const isOwnReconciliationError = (message: string) => OWN_ERRORS.test(message);
+
 /** Rotate over bound customers, with a per-pass time/row bound and no network calls under a DB lock. */
 export async function reconcilePolarSubscriptions(assertOwned: () => void): Promise<void> {
   if (!isPolarEnabled()) return;
@@ -132,6 +135,11 @@ export async function reconcilePolarSubscriptions(assertOwned: () => void): Prom
     assertOwned();
     cursor = org.id;
     try { await reconcilePolarSubscription(org.id); }
-    catch (error) { logger.error({ error, organizationId: org.id }, "Polar subscription reconciliation failed"); }
+    catch (error) {
+      // Sentry receives only this log's message, so name the reason there: only our own messages, never an error text
+      // that could echo provider data (a JSON parse error quotes the body it failed on).
+      const reason = error instanceof Error && isOwnReconciliationError(error.message) ? error.message : error instanceof Error ? error.name : "unknown error";
+      logger.error({ error, organizationId: org.id }, `Polar subscription reconciliation failed: ${reason}`);
+    }
   }
 }

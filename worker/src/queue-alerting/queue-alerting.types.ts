@@ -18,7 +18,7 @@ export interface QueueMetrics {
   failureRate: number;
   /** processedOn of the oldest sampled active job; null when none are active. */
   oldestActiveStartedAt: number | null;
-  /** Sampled active jobs BullMQ has caught stalling (stalledCounter > 0). */
+  /** Sampled active jobs that stalled since the previous check (their BullMQ stalledCounter went up, or a first-seen job was rerun while watched). */
   stalledActiveJobs: number;
   timestamp: Date;
 }

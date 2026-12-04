@@ -40,6 +40,53 @@ describe("useSetupSession flush", () => {
   });
 });
 
+describe("useSetupSession 409 with a status change", () => {
+  it("keeps a Dismiss through a conflict and saves it on the server version", async () => {
+    const server = makeResponse({}, { status: "in_progress", updatedAt: "t-server" });
+    fetchMock.mockResolvedValueOnce(reply(409, { error: "conflict", state: server.state }));
+    fetchMock.mockResolvedValueOnce(reply(200, makeResponse({}, { status: "dismissed", updatedAt: "t-new" })));
+    const { result } = setup();
+    act(() => result.current.patch({ status: "dismissed" }));
+    let ok = false;
+    await act(async () => { ok = await result.current.flush(); });
+    const sent = puts();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({ status: "dismissed", expectedUpdatedAt: "t-server" });
+    expect(ok).toBe(true);
+  });
+});
+
+describe("useSetupSession 409 with the automatic start", () => {
+  it("does not reopen a setup that another tab dismissed", async () => {
+    const server = makeResponse({}, { status: "dismissed", updatedAt: "t-server" });
+    fetchMock.mockResolvedValueOnce(reply(409, { error: "conflict", state: server.state }));
+    const { result } = setup();
+    act(() => result.current.patch({ status: "in_progress" }));
+    let ok = false;
+    await act(async () => { ok = await result.current.flush(); });
+    expect(puts()).toHaveLength(1);
+    expect(ok).toBe(true);
+    expect(result.current.status).toBe("dismissed");
+  });
+});
+
+describe("useSetupSession 409 twice with a status change", () => {
+  it("stops after the second conflict, keeps the Dismiss pending and reports the failure", async () => {
+    const server = makeResponse({}, { status: "in_progress", updatedAt: "t-server" });
+    fetchMock.mockResolvedValue(reply(409, { error: "conflict", state: server.state }));
+    const { result } = setup();
+    act(() => result.current.patch({ status: "dismissed" }));
+    let ok = true;
+    await act(async () => { ok = await result.current.flush(); });
+    expect(ok).toBe(false);
+    expect(puts()).toHaveLength(2);
+    expect(result.current.saveState).toBe("error");
+    fetchMock.mockResolvedValueOnce(reply(200, makeResponse({}, { status: "dismissed", updatedAt: "t-new" })));
+    await act(async () => { ok = await result.current.flush(); });
+    expect(puts()[2].status).toBe("dismissed");
+  });
+});
+
 describe("useSetupSession recordCreated", () => {
   it("keeps a locally created id through a 409 and re-saves it on the server version", async () => {
     const server = makeResponse({}, { status: "in_progress", updatedAt: "t-server", draft: { created: { "monitor:other": ID_B } } });
@@ -282,5 +329,42 @@ describe("useSetupLock release", () => {
     act(() => void result.current.takeOver());
     window.dispatchEvent(new Event("pagehide"));
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
+  });
+
+  it("shows the denied state at once when Take over finds access revoked", async () => {
+    let posts = 0;
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => {
+      if (init.method !== "POST") return Promise.resolve(reply(204, null));
+      return ++posts === 1 ? Promise.resolve(reply(423, { lock: { userId: "u2", userName: "B", lockedAt: new Date().toISOString(), mine: false } })) : Promise.resolve(reply(403, { error: "no" }));
+    });
+    const { result } = renderHook(() => useSetupLock(PROJECT_ID, true, null, TAB), { wrapper: createWrapper().Wrapper });
+    await act(async () => {});
+    await act(async () => void (await result.current.takeOver()));
+    expect(result.current.denied).toBe(true);
+  });
+
+  it("works when the browser blocks sessionStorage", async () => {
+    const spy = jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new DOMException("blocked", "SecurityError"); });
+    fetchMock.mockImplementation(() => Promise.resolve(reply(200, { lock: null })));
+    const { result } = renderHook(() => useSetupLock(PROJECT_ID, true, null, TAB), { wrapper: createWrapper().Wrapper });
+    await act(async () => {});
+    expect(result.current.reclaimWaitSeconds).toBe(0);
+    spy.mockRestore();
+  });
+
+  it("keeps the lock after Take over when the browser blocks saving the wait", async () => {
+    const spy = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("blocked", "SecurityError"); });
+    let posts = 0;
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => {
+      if (init.method !== "POST") return Promise.resolve(reply(204, null));
+      return ++posts === 1 ? Promise.resolve(reply(423, { lock: { userId: "u2", userName: "B", lockedAt: new Date().toISOString(), mine: false } })) : Promise.resolve(reply(200, { lock: null }));
+    });
+    const { result } = renderHook(() => useSetupLock(PROJECT_ID, true, null, TAB), { wrapper: createWrapper().Wrapper });
+    await act(async () => {});
+    let ok: unknown;
+    await act(async () => { ok = await result.current.takeOver(); });
+    expect(ok).not.toBe(false);
+    expect(result.current.holder).toBeNull();
+    spy.mockRestore();
   });
 });
