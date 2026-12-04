@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { cronFallbackMinutes, isValidTimeZone, nextCronOccurrence, nextDueAfterPing, validateHeartbeatSchedule } from "./schedule";
+import { cronFallbackMinutes, cronShortestMinutes, trialIntervalMinutes, isValidTimeZone, nextCronOccurrence, nextDueAfterPing, validateHeartbeatSchedule } from "./schedule";
 
 const ms = (iso: string) => new Date(iso).getTime();
 const iso = (value: number | null) => (value === null ? null : new Date(value).toISOString());
@@ -132,5 +132,25 @@ describe("cronFallbackMinutes", () => {
   it("is null for an interval monitor or a schedule that cannot be evaluated", () => {
     expect(cronFallbackMinutes(null)).toBeNull();
     expect(cronFallbackMinutes({ cron: "bad", timezone: "UTC" })).toBeNull();
+  });
+});
+
+describe("trial interval for a cron heartbeat", () => {
+  const now = ms("2026-01-05T12:00:00Z");
+  it("is the shortest gap, rounded down to whole minutes", () => {
+    expect(cronShortestMinutes({ cron: "* * * * *", timezone: "UTC" }, now)).toBe(1);
+    expect(cronShortestMinutes({ cron: "0 9 * * 1-5", timezone: "UTC" }, now)).toBe(1440);
+    expect(cronShortestMinutes({ cron: "0,5 * * * *", timezone: "UTC" }, now)).toBe(5);
+    expect(cronShortestMinutes(null)).toBeNull();
+  });
+
+  it("replaces the sent interval for a cron heartbeat only, and skips writes that touch neither", () => {
+    const cron = { heartbeat: { cron: "* * * * *" } };
+    expect(trialIntervalMinutes("heartbeat", cron, undefined, 1440)).toBe(1);
+    expect(trialIntervalMinutes("heartbeat", undefined, cron, 1440)).toBe(1);
+    expect(trialIntervalMinutes("heartbeat", undefined, cron, undefined)).toBeUndefined();
+    expect(trialIntervalMinutes("heartbeat", { heartbeat: { graceMinutes: 5 } }, cron, undefined)).toBeUndefined();
+    expect(trialIntervalMinutes("heartbeat", { heartbeat: { graceMinutes: 5 } }, cron, 60)).toBe(60);
+    expect(trialIntervalMinutes("http_request", cron, undefined, 5)).toBe(5);
   });
 });

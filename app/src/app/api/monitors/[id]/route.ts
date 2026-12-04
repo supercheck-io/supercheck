@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { executionConfig, MonitorTargetChangedError, secretStateUnchanged, updateMonitorHandler } from "@/lib/monitor-service";
 import { reconcileMonitorSchedule } from "@/lib/monitor-schedule-reconcile";
 import { resumeRefusalResponse, withResumeWithinPlan, ResumeRefusedError } from "@/lib/middleware/plan-enforcement";
+import { trialIntervalMinutes } from "@/lib/heartbeat/schedule";
 import { monitorResumeBlockedResponse, trialIntervalErrorResponse } from "@/lib/execution/trial-interval-response";
 import { monitorConfigForRead, monitorTargetForRead, monitorResultForRead } from "@/lib/monitor-read-config";
 import { monitorForResponse, WITHOUT_HEARTBEAT_TOKEN } from "@/lib/monitor-response";
@@ -276,8 +277,9 @@ export async function PUT(
       return NextResponse.json({ error: "Invalid frequency", details: syntheticError }, { status: 400 });
     }
 
-    if (rawData.frequencyMinutes !== undefined) {
-      const trialIntervalError = await trialIntervalErrorResponse(currentMonitor.organizationId, rawData.frequencyMinutes);
+    const trialMinutes = trialIntervalMinutes(currentMonitor.type, rawData.config, currentMonitor.config, rawData.frequencyMinutes);
+    if (trialMinutes !== undefined) {
+      const trialIntervalError = await trialIntervalErrorResponse(currentMonitor.organizationId, trialMinutes);
       if (trialIntervalError) return trialIntervalError;
     }
 
@@ -698,8 +700,9 @@ export async function PATCH(
       return NextResponse.json({ error: "Invalid frequency", details: syntheticError }, { status: 400 });
     }
 
-    if (rawData.frequencyMinutes !== undefined) {
-      const trialIntervalError = await trialIntervalErrorResponse(currentMonitor.organizationId, rawData.frequencyMinutes);
+    const trialMinutes = trialIntervalMinutes(currentMonitor.type, rawData.config, currentMonitor.config, rawData.frequencyMinutes);
+    if (trialMinutes !== undefined) {
+      const trialIntervalError = await trialIntervalErrorResponse(currentMonitor.organizationId, trialMinutes);
       if (trialIntervalError) return trialIntervalError;
     }
 

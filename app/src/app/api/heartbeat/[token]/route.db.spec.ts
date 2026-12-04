@@ -17,7 +17,8 @@ jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ warn: (...a: unk
 
 import { GET, HEAD, POST } from "./route";
 import { POST as ACTION } from "./[action]/route";
-import { createHeartbeatTokenColumns } from "@/lib/heartbeat/token";
+import { createHeartbeatTokenColumns, hashHeartbeatToken } from "@/lib/heartbeat/token";
+import { cronDueFor } from "@/lib/heartbeat/ping";
 
 const execFileAsync = promisify(execFile);
 const dbName = `heartbeat_ping_${randomUUID().replaceAll("-", "")}`;
@@ -164,4 +165,19 @@ it("a cron monitor stores its next due time, schedule key and gap with each ping
   await mockDatabase.update(schema.monitors).set({ config: {} }).where(eq(schema.monitors.id, cron.id));
   await call(GET, cron.token);
   expect((await read(cron.id)).state).not.toHaveProperty("nextDueAt");
+});
+
+it("the cron read on the ping path matches the UPDATE's filters: pending-deletion, paused, disabled and deleting monitors read nothing", async () => {
+  const cron = { heartbeat: { cron: "0 2 * * *", timezone: "UTC" } };
+  const [pendingOrg] = await mockDatabase.insert(schema.organization).values({ name: "Leaving 2", createdAt: new Date(), deletionRequestedAt: new Date() }).returning();
+  const [pendingProject] = await mockDatabase.insert(schema.projects).values({ organizationId: pendingOrg.id, name: "L2" }).returning();
+  const live = await heartbeat({ config: cron });
+  expect(await cronDueFor(hashHeartbeatToken(live.token))).toMatchObject({ dueFor: "0 2 * * *|UTC" });
+  for (const hidden of [
+    await heartbeat({ config: cron }, pendingOrg.id, pendingProject.id),
+    await heartbeat({ config: cron, enabled: false }),
+    await heartbeat({ config: cron, deletingAt: new Date() }),
+  ]) {
+    expect(await cronDueFor(hashHeartbeatToken(hidden.token))).toBeNull();
+  }
 });

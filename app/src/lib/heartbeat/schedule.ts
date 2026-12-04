@@ -1,6 +1,7 @@
 import { CronExpressionParser } from "cron-parser";
 import { validateJobCron } from "@/lib/job-cron-validation";
-import { HEARTBEAT_MAX_INTERVAL_MINUTES, type HeartbeatSchedule } from "./state";
+import type { MonitorConfig } from "@/db/schema/types";
+import { HEARTBEAT_MAX_INTERVAL_MINUTES, heartbeatSchedule, type HeartbeatSchedule } from "./state";
 
 const MINUTE_MS = 60_000;
 // Twice the 31-day maximum gap: a later occurrence counts as "never".
@@ -76,20 +77,49 @@ export function nextDueAfterPing(
   return after === null ? null : { nextDueAt, dueGapMs: after - nextDueAt };
 }
 
+/** The next 13 gaps of a schedule in ms (empty when it cannot be evaluated). */
+function upcomingGaps(schedule: HeartbeatSchedule, now: number): number[] {
+  const gaps: number[] = [];
+  let previous = nextCronOccurrence(schedule, now);
+  for (let i = 0; previous !== null && i < GAPS_CHECKED; i++) {
+    const next = nextCronOccurrence(schedule, previous);
+    if (next === null) return [];
+    gaps.push(next - previous);
+    previous = next;
+  }
+  return gaps;
+}
+
 /**
  * `frequencyMinutes` for a cron heartbeat: the longest of the next 13 gaps in whole minutes, clamped to 1..31 days.
  * It is the fallback deadline (after a resume or a schedule edit, before the next ping) and the status-page
  * staleness unit, so it must never be shorter than the real gap. Null for an interval monitor or a bad schedule.
  */
 export function cronFallbackMinutes(schedule: HeartbeatSchedule | null, now: number = Date.now()): number | null {
-  if (!schedule) return null;
-  let previous = nextCronOccurrence(schedule, now);
-  let longest = 0;
-  for (let i = 0; previous !== null && i < GAPS_CHECKED; i++) {
-    const next = nextCronOccurrence(schedule, previous);
-    if (next === null) return null;
-    longest = Math.max(longest, next - previous);
-    previous = next;
-  }
-  return longest ? Math.min(HEARTBEAT_MAX_INTERVAL_MINUTES, Math.max(1, Math.ceil(longest / MINUTE_MS))) : null;
+  const gaps = schedule ? upcomingGaps(schedule, now) : [];
+  return gaps.length
+    ? Math.min(HEARTBEAT_MAX_INTERVAL_MINUTES, Math.max(1, Math.ceil(Math.max(...gaps) / MINUTE_MS)))
+    : null;
+}
+
+/** The shortest of the next 13 gaps in whole minutes (rounded down), for the plan's minimum check interval. */
+export function cronShortestMinutes(schedule: HeartbeatSchedule | null, now: number = Date.now()): number | null {
+  const gaps = schedule ? upcomingGaps(schedule, now) : [];
+  return gaps.length ? Math.max(1, Math.floor(Math.min(...gaps) / MINUTE_MS)) : null;
+}
+
+/**
+ * The interval the trial minimum applies to on a monitor write: a cron heartbeat's shortest gap, else the sent
+ * `frequencyMinutes`. Undefined (no check) when the write touches neither the interval nor the config.
+ */
+export function trialIntervalMinutes(
+  type: string | undefined,
+  sentConfig: unknown,
+  storedConfig: unknown,
+  frequencyMinutes: unknown,
+): unknown {
+  if (frequencyMinutes === undefined && sentConfig === undefined) return undefined;
+  const config = (sentConfig ?? storedConfig) as MonitorConfig | null | undefined;
+  const shortest = type === "heartbeat" ? cronShortestMinutes(heartbeatSchedule(config)) : null;
+  return shortest ?? frequencyMinutes;
 }

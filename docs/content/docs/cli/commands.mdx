@@ -395,7 +395,7 @@ supercheck monitor update <monitor-id> --interval-minutes 1 --active false
 | `--every` | Heartbeat | — | Expected ping interval: `5m`, `1h`, `1d` (1 minute to 31 days) |
 | `--grace` | No | 20% of the interval, 5 min to 1 day | How late a ping may be before the monitor goes down (1 minute to 1 day). Heartbeat only |
 | `--cron` | Heartbeat, instead of `--every` | — | 5-field cron schedule for the expected pings, such as `0 2 * * *`. The interval is derived from the schedule |
-| `--timezone` | No | `UTC` | IANA time zone for `--cron`, such as `Europe/Berlin`. Needs `--cron` |
+| `--timezone` | No | `UTC` | IANA time zone for `--cron`, such as `Europe/Berlin`. Needs `--cron`. On update, `--cron ""` or any interval flag on a cron heartbeat switches it back to an interval |
 | `--timeout` | No | `30` (`60` with the preset) | Request timeout in seconds (1-3600; 5-120 with the preset; 5-60 for MCP monitors). Must not exceed `--interval-minutes` × 60. On update, only a change that widens an existing excess is refused |
 | `--method` | No | `GET` | `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`. Only `POST` is accepted with `--preset`; other methods are refused |
 | `--preset` | No | — | `ai-endpoint`: check an OpenAI-compatible chat-completions endpoint (`http_request` only) |

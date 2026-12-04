@@ -569,7 +569,7 @@ monitorCommand
 
     const body: Record<string, unknown> = {}
     if (options.name !== undefined) body.name = options.name
-    const needsExisting = options.url !== undefined || options.grace !== undefined || options.cron !== undefined || options.timezone !== undefined || UPDATE_CHECK_FLAGS.some((key) => options[key] !== undefined)
+    const needsExisting = options.url !== undefined || options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined || options.grace !== undefined || options.cron !== undefined || options.timezone !== undefined || UPDATE_CHECK_FLAGS.some((key) => options[key] !== undefined)
     const existing = needsExisting
       ? (await client.get<ExistingMonitor>(`/api/monitors/${encodeURIComponent(id)}`)).data
       : undefined
@@ -597,13 +597,22 @@ monitorCommand
     const config: Record<string, unknown> = {}
     if (options.timeout !== undefined) config.timeoutSeconds = parseIntStrict(options.timeout, '--timeout', { min: 1, max: 3600 })
     if (options.method !== undefined) config.method = normalizeHttpMethod(options.method)
-    if (options.grace !== undefined || options.cron !== undefined || options.timezone !== undefined) {
+    // Back to an interval: `--cron ""` or any interval flag on a heartbeat drops the cron and time zone.
+    const intervalFlag = options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined
+    if (options.cron && intervalFlag) throw new CLIError('Use either --cron or an interval (--every), not both.', ExitCode.ConfigError)
+    if (options.cron === '' && options.timezone) throw new CLIError('--timezone needs a --cron expression.', ExitCode.ConfigError)
+    const clearsCron = existing?.type === 'heartbeat' && (options.cron === '' || intervalFlag)
+    if (options.grace !== undefined || options.cron || options.timezone !== undefined || clearsCron) {
       // The server replaces config.heartbeat, so a partial edit carries the stored values over.
-      const stored = ((existing?.config as Record<string, unknown> | undefined)?.heartbeat ?? {}) as Record<string, unknown>
+      const stored = { ...(((existing?.config as Record<string, unknown> | undefined)?.heartbeat ?? {}) as Record<string, unknown>) }
+      if (clearsCron) {
+        delete stored.cron
+        delete stored.timezone
+      }
       config.heartbeat = {
         ...stored,
         ...(options.grace !== undefined ? { graceMinutes: parseDurationMinutes(options.grace, '--grace', HEARTBEAT_MAX_GRACE_MINUTES) } : {}),
-        ...(options.cron !== undefined ? { cron: options.cron } : {}),
+        ...(options.cron ? { cron: options.cron } : {}),
         ...(options.timezone !== undefined ? { timezone: options.timezone } : {}),
       }
     }

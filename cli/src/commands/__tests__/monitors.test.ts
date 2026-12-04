@@ -170,6 +170,40 @@ describe('monitor update heartbeat fields', () => {
   })
 })
 
+describe('monitor update switches a cron heartbeat back to an interval', () => {
+  const stored = { id: MONITOR_ID, type: 'heartbeat', config: { heartbeat: { graceMinutes: 15, cron: '0 2 * * *', timezone: 'Europe/Berlin' } } }
+  beforeEach(() => {
+    mockGet.mockResolvedValue({ data: stored })
+    mockPatch.mockResolvedValue({ data: { id: MONITOR_ID } })
+  })
+
+  it.each([
+    [['--every', '2h'], { frequencyMinutes: 120 }],
+    [['--interval-minutes', '30'], { frequencyMinutes: 30 }],
+    [['--interval', '600'], { frequencyMinutes: 10 }],
+  ])('%j drops the cron and time zone and keeps the grace', async (flags, frequency) => {
+    await run('update', MONITOR_ID, ...flags)
+    expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, { ...frequency, config: { heartbeat: { graceMinutes: 15 } } })
+  })
+
+  it('--cron "" does the same without touching the interval', async () => {
+    await run('update', MONITOR_ID, '--cron', '')
+    expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, { config: { heartbeat: { graceMinutes: 15 } } })
+  })
+
+  it('rejects --cron with an interval, and a time zone with an empty cron, before any request', async () => {
+    await expect(run('update', MONITOR_ID, '--cron', '0 3 * * *', '--every', '1h')).rejects.toThrow('either --cron or an interval')
+    await expect(run('update', MONITOR_ID, '--cron', '', '--timezone', 'UTC')).rejects.toThrow('--timezone needs a --cron')
+    expect(mockPatch).not.toHaveBeenCalled()
+  })
+
+  it('leaves another monitor type alone', async () => {
+    mockGet.mockResolvedValue({ data: { id: MONITOR_ID, type: 'http_request', config: {} } })
+    await run('update', MONITOR_ID, '--interval-minutes', '5')
+    expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, { frequencyMinutes: 5 })
+  })
+})
+
 describe('monitor heartbeat-url', () => {
   it('reveals with GET', async () => {
     mockGet.mockResolvedValue({ data: { pingUrl: PING_URL } })

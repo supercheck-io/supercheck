@@ -753,6 +753,18 @@ describe("heartbeat monitors (B6, B7)", () => {
     expect(insertWithinPlanLimit).toHaveBeenLastCalledWith(expect.objectContaining({ resource: "monitors", check: checkMonitorLimit }));
   });
 
+  it("applies the trial minimum to a cron heartbeat's shortest gap, not the sent interval", async () => {
+    const { trialIntervalErrorResponse } = jest.requireMock("@/lib/execution/trial-interval-response") as { trialIntervalErrorResponse: jest.Mock };
+    trialIntervalErrorResponse.mockResolvedValueOnce(Response.json({ error: "interval" }, { status: 400 }));
+    const rejected = await create({ frequencyMinutes: 1440, config: { heartbeat: { cron: "* * * * *" } } });
+    expect(rejected.status).toBe(400);
+    expect(trialIntervalErrorResponse).toHaveBeenLastCalledWith("org-1", 1);
+    expect(insertMonitorRecord).not.toHaveBeenCalled();
+    const allowed = await create({ frequencyMinutes: 1440, config: { heartbeat: { cron: "*/30 * * * *" } } });
+    expect(allowed.status).toBe(201);
+    expect(trialIntervalErrorResponse).toHaveBeenLastCalledWith("org-1", 30);
+  });
+
   it("collection PUT refuses a type change to heartbeat and never returns the token columns", async () => {
     dbSelect.mockReturnValue({ from: () => ({ where: () => ({ limit: async () => [{ ...row, organizationId: "org-1", projectId: "project-1", alertConfig: null }] }) }) });
     monitorResumeBlockedResponse.mockResolvedValue(null);

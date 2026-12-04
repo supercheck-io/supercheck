@@ -8,11 +8,11 @@ import { notInPendingOrganization } from "@/lib/deletion/visibility";
 export type HeartbeatPingKind = "ping" | "start" | "fail";
 
 /** Cron monitors: the next due time after a ping now (a read before the single UPDATE; a concurrent edit is caught by the `dueFor` key), computed from the stored schedule (null for interval monitors). */
-async function cronDueFor(tokenHash: string) {
+export async function cronDueFor(tokenHash: string) {
   const [row] = await db
     .select({ frequencyMinutes: monitors.frequencyMinutes, config: monitors.config })
     .from(monitors)
-    .where(and(eq(monitors.heartbeatTokenHash, tokenHash), eq(monitors.type, "heartbeat"), eq(monitors.enabled, true), isNull(monitors.deletingAt)))
+    .where(and(eq(monitors.heartbeatTokenHash, tokenHash), eq(monitors.type, "heartbeat"), eq(monitors.enabled, true), isNull(monitors.deletingAt), notInPendingOrganization(monitors.organizationId)))
     .limit(1);
   const schedule = row ? heartbeatSchedule(row.config) : null;
   const due = row && schedule ? nextDueAfterPing(schedule, Date.now(), heartbeatGraceMinutes(row)) : null;
