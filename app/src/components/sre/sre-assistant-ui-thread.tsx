@@ -290,13 +290,16 @@ export const LENGTH_NOTICE = "This answer reached its length limit. Ask Copilot 
 export function InterruptedNotice({
   status,
   interrupted = false,
+  lengthLimited = false,
 }: {
   status?: { type: string; reason?: string };
   /** The server ended the reply (time budget or abort) and said so in the message metadata. */
   interrupted?: boolean;
+  /** The server said the answer used its whole output budget (assistant-ui does not report this as a status). */
+  lengthLimited?: boolean;
 }) {
   // The model used its whole answer length: say so, so a cut-off table is not read as complete.
-  if (status?.type === "incomplete" && status.reason === "length") {
+  if (lengthLimited) {
     return <p className="mt-2 whitespace-pre-wrap">{LENGTH_NOTICE}</p>;
   }
   if (!interrupted && !(status?.type === "incomplete" && status.reason === "cancelled")) return null;
@@ -308,7 +311,10 @@ function LiveInterruptedNotice() {
   const interrupted = useAuiState(
     (state) => state.message.metadata?.custom?.interrupted === true,
   );
-  return <InterruptedNotice status={status} interrupted={interrupted} />;
+  const lengthLimited = useAuiState(
+    (state) => state.message.metadata?.custom?.lengthLimited === true,
+  );
+  return <InterruptedNotice status={status} interrupted={interrupted} lengthLimited={lengthLimited} />;
 }
 
 function AssistantMessage() {

@@ -51,6 +51,8 @@ type SreAssistantUiMessageMetadata = {
   assistantMessageId?: string;
   modelId?: string;
   interrupted?: boolean;
+  /** The answer used its whole output budget. */
+  lengthLimited?: boolean;
 };
 
 type SreAssistantUiMessage = UIMessage<SreAssistantUiMessageMetadata>;
@@ -660,6 +662,7 @@ export async function POST(request: NextRequest) {
         conversationId: activeConversationId,
         assistantMessageId,
         modelId,
+        ...(part.finishReason === "length" ? { lengthLimited: true } : {}),
       };
     },
     onError: () =>

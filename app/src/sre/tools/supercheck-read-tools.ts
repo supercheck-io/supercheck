@@ -27,35 +27,45 @@ type Handler = (args: unknown) => Promise<{ structuredContent?: Record<string, u
 // Keeps one tool call (e.g. a 500-event timeline) from filling the model's context or the org's token budget.
 const MAX_RESULT_CHARS = 16_000;
 function capResult(result: Record<string, unknown>): Record<string, unknown> {
-  if (JSON.stringify(result).length <= MAX_RESULT_CHARS) return result;
-  // Drop whole items from the end of the result's lists, so the model still gets valid, complete rows.
+  const size = JSON.stringify(result).length;
+  if (size <= MAX_RESULT_CHARS) return result;
+  // Drop whole items from the result's top-level lists, so the model still gets valid, complete rows.
   const trimmed: Record<string, unknown> = { ...result };
   const lists = Object.keys(trimmed).filter((key) => Array.isArray(trimmed[key]));
-  const shown: Record<string, number> = {};
-  // First cut each list in proportion to the overflow, then drop single items until it fits.
-  const ratio = MAX_RESULT_CHARS / JSON.stringify(result).length;
-  for (const key of lists) {
-    const items = trimmed[key] as unknown[];
-    trimmed[key] = items.slice(0, Math.max(1, Math.floor(items.length * ratio)));
-    if ((trimmed[key] as unknown[]).length < items.length) shown[key] = (trimmed[key] as unknown[]).length;
-  }
+  // A timeline is oldest first; its newest events matter most, so keep its end.
+  const keepEnd = (key: string) => key === "events";
+  const cut = (key: string, count: number) => {
+    const items = result[key] as unknown[];
+    trimmed[key] = keepEnd(key) ? items.slice(items.length - count) : items.slice(0, count);
+  };
+  // First cut each list in proportion to the room left for lists, then drop single items until it fits.
+  const listChars = lists.reduce((sum, key) => sum + JSON.stringify(result[key]).length, 0);
+  const ratio = Math.max(0, MAX_RESULT_CHARS - (size - listChars)) / Math.max(1, listChars);
+  for (const key of lists) cut(key, Math.max(1, Math.floor((result[key] as unknown[]).length * ratio)));
   while (JSON.stringify(trimmed).length > MAX_RESULT_CHARS) {
     const longest = lists.filter((key) => (trimmed[key] as unknown[]).length > 1).sort((a, b) => (trimmed[b] as unknown[]).length - (trimmed[a] as unknown[]).length)[0];
     if (!longest) break;
-    (trimmed[longest] as unknown[]).pop();
-    shown[longest] = (trimmed[longest] as unknown[]).length;
+    cut(longest, (trimmed[longest] as unknown[]).length - 1);
   }
-  if (JSON.stringify(trimmed).length <= MAX_RESULT_CHARS) {
+  const shortened = lists.filter((key) => (trimmed[key] as unknown[]).length < (result[key] as unknown[]).length);
+  if (shortened.length > 0 && JSON.stringify(trimmed).length <= MAX_RESULT_CHARS) {
+    // A paged list's cursor must point at the last row kept, or the next page would skip the dropped rows.
+    if (typeof result.nextCursor === "string" || result.nextCursor === null) {
+      const pagedList = shortened.find((key) => !keepEnd(key));
+      const last = pagedList ? (trimmed[pagedList] as Array<{ id?: unknown }>).at(-1) : undefined;
+      if (typeof last?.id === "string") trimmed.nextCursor = last.id;
+    }
+    const parts = shortened.map((key) => `${keepEnd(key) ? "newest" : "first"} ${(trimmed[key] as unknown[]).length} of ${(result[key] as unknown[]).length} ${key}`);
     return {
       ...trimmed,
       truncated: true,
-      note: `Only part of the result fits: ${Object.entries(shown).map(([key, count]) => `first ${count} of ${(result[key] as unknown[]).length} ${key}`).join(", ")}. Ask for fewer items or add a filter to see the rest.`,
+      note: `Only part of the result fits: ${parts.join(", ")}.${"nextCursor" in trimmed ? " Pass nextCursor for the next rows, or add a filter." : ""}`,
     };
   }
-  // shortcut: a single oversized field is cut mid-text; only reachable for timeline-sized payloads.
+  // shortcut: nested lists or one huge field are cut mid-text; give those tools their own paging if it matters.
   return {
     truncated: true,
-    note: "Result cut to its first 16,000 characters. Ask for fewer items (a smaller limit or a filter) to see all of it.",
+    note: "Result cut to its first 16,000 characters.",
     partialJson: JSON.stringify(result).slice(0, MAX_RESULT_CHARS),
   };
 }
@@ -90,7 +100,7 @@ export const COPILOT_PROJECT_DATA_RULE =
 
 /** The current time, so "last 24 hours" becomes a since filter. Minutes only, to keep the prompt stable within a minute. */
 export const copilotTimeRule = (now = new Date()) =>
-  `The current time is ${now.toISOString().slice(0, 16)}Z (UTC).`;
+  `The current time is ${now.toISOString().slice(0, 16)}:00Z (UTC).`;
 
 /** Web chat only: the CLI prints replies as plain text, where a relative link is dead. */
 export const COPILOT_PROJECT_LINK_RULE =

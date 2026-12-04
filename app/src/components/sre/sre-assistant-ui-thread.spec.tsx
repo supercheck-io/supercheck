@@ -155,6 +155,19 @@ describe("getQuickRepliesForAssistantText", () => {
     expect(labels).not.toContain("Try without connectors");
   });
 
+  it.each([
+    "Copilot could not complete the read-only check. No failed connector result was treated as evidence.",
+    "The Grafana search timed out.",
+    "Loki is unavailable right now.",
+    "The Datadog query failed with a 502.",
+  ])("offers a retry when Copilot's own lookup failed: %s", (text) => {
+    expect(getQuickRepliesForAssistantText(text).map((reply) => reply.label)).toContain("Retry read-only check");
+  });
+
+  it.each(["The health check failed at 10:02.", "Monitor request error rate is 4%."])("does not offer a retry for a reported result: %s", (text) => {
+    expect(getQuickRepliesForAssistantText(text).map((reply) => reply.label)).not.toContain("Retry read-only check");
+  });
+
   it("offers connector recovery and evidence follow-ups in general chats too", () => {
     expect(
       getQuickRepliesForAssistantText("Connector check failed with a timeout."),
@@ -289,7 +302,7 @@ describe("InterruptedNotice", () => {
   });
 
   it("says when a live answer ran out of length", () => {
-    render(<InterruptedNotice status={{ type: "incomplete", reason: "length" }} />);
+    render(<InterruptedNotice status={{ type: "complete" }} lengthLimited />);
     expect(screen.getByText(/reached its length limit/)).toBeInTheDocument();
   });
 

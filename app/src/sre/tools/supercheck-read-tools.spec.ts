@@ -1,3 +1,4 @@
+import { z } from "zod";
 /** @jest-environment node */
 
 const mockRegistered: { name: string; readOnly: boolean; handler: jest.Mock }[] = [];
@@ -65,11 +66,24 @@ describe("Copilot Supercheck read tools", () => {
     expect(result.truncated).toBe(true);
     expect(result.events.length).toBeGreaterThan(10);
     expect(result.events.length).toBeLessThan(100);
-    expect(result.events[0]).toEqual(events[0]);
-    expect(result.note).toContain(`first ${result.events.length} of 100 events`);
+    expect(result.events.at(-1)).toEqual(events[99]);
+    expect(result.note).toContain(`newest ${result.events.length} of 100 events`);
   });
 
   it("gives the model the current time to the minute, in UTC", () => {
-    expect(copilotTimeRule(new Date("2026-12-04T05:06:59.123Z"))).toBe("The current time is 2026-12-04T05:06Z (UTC).");
+    expect(copilotTimeRule(new Date("2026-12-04T05:06:59.123Z"))).toBe("The current time is 2026-12-04T05:06:00Z (UTC).");
+  });
+
+  it("moves nextCursor to the last run kept, so the next page does not skip the dropped rows", async () => {
+    const runs = Array.from({ length: 50 }, (_, i) => ({ id: `run-${i}`, error: "x".repeat(600) }));
+    mockRegistered.push({ name: "list_runs", readOnly: true, handler: jest.fn().mockResolvedValue({ structuredContent: { runs, nextCursor: "run-49" } }) });
+    const result = (await createSreCopilotProjectTools(context).list_runs.execute!({}, { toolCallId: "t", messages: [] })) as { runs: Array<{ id: string }>; nextCursor: string };
+    expect(result.runs.length).toBeLessThan(50);
+    expect(result.nextCursor).toBe(result.runs.at(-1)!.id);
+  });
+
+  it("prints a time the list filters accept", () => {
+    const iso = copilotTimeRule(new Date()).match(/\d{4}-\S+Z/)![0];
+    expect(z.string().datetime({ offset: true }).safeParse(iso).success).toBe(true);
   });
 });

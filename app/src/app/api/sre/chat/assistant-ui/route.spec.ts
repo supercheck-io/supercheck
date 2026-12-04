@@ -465,6 +465,8 @@ describe("Copilot assistant-ui chat API", () => {
       expect.objectContaining({ interrupted: true }),
     );
     expect(options.messageMetadata({ part: { type: "finish" } })).not.toHaveProperty("interrupted");
+    expect(options.messageMetadata({ part: { type: "finish", finishReason: "stop" } })).not.toHaveProperty("lengthLimited");
+    expect(options.messageMetadata({ part: { type: "finish", finishReason: "length" } })).toEqual(expect.objectContaining({ lengthLimited: true }));
   });
 
   it.each([
