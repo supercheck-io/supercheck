@@ -5,6 +5,7 @@ import * as path from 'path';
 import {
   assertZipWithinLimits,
   buildHtmlReportFromBlob,
+  READ_GUARD,
 } from './trusted-report';
 
 // Runs the worker's real Playwright: a run writes its blob report, the worker rebuilds the HTML.
@@ -111,6 +112,88 @@ describe('buildHtmlReportFromBlob', () => {
       await report!.cleanup();
     }
   }, 90_000);
+
+  it('skips a symlink the run left in the blob directory', async () => {
+    const out = await runPlaywright();
+    const canary = path.join(root, 'secret.txt');
+    await fs.writeFile(canary, 'SENTINEL_CANARY_123');
+    await fs.symlink(canary, path.join(out, 'blob', 'evil.zip'));
+    const report = await buildHtmlReportFromBlob(path.join(out, 'blob'));
+    try {
+      expect(report).not.toBeNull();
+      const files = execFileSync(
+        'grep',
+        ['-rl', 'SENTINEL_CANARY_123', report!.dir],
+        { stdio: ['ignore', 'pipe', 'ignore'] },
+      )
+        .toString()
+        .trim().length;
+      expect(files).toBe(0);
+    } catch (error) {
+      // grep exits 1 when nothing matches.
+      expect((error as { status?: number }).status).toBe(1);
+    } finally {
+      await report!.cleanup();
+    }
+  }, 90_000);
+
+  describe('read guard', () => {
+    // Runs the guard in a child, as the merge does, and reports which reads were refused.
+    function probe(allowedDir: string, targets: string[]) {
+      const guard = path.join(root, 'guard.js');
+      return fs.writeFile(guard, READ_GUARD).then(() => {
+        const script = `
+          const fs = require('fs');
+          const blocked = (fn) => Promise.resolve().then(fn).then(() => false, (e) => e.code === 'ENOENT' && e.message === 'read blocked');
+          (async () => {
+            const out = {};
+            for (const t of JSON.parse(process.argv[1])) {
+              out[t] = {
+                readFileSync: await blocked(() => fs.readFileSync(t)),
+                openSync: await blocked(() => fs.openSync(t, 'r')),
+                copyFileSync: await blocked(() => fs.copyFileSync(t, t + '.copy')),
+                promisesReadFile: await blocked(() => fs.promises.readFile(t)),
+                fsPromisesModule: await blocked(() => require('fs/promises').readFile(t)),
+                promisesOpen: await blocked(() => fs.promises.open(t)),
+                readFile: await blocked(() => new Promise((res, rej) => fs.readFile(t, (e) => (e ? rej(e) : res())))),
+                createReadStream: await blocked(() => { fs.createReadStream(t).on('error', () => {}); }),
+              };
+            }
+            console.log(JSON.stringify(out));
+          })();`;
+        return JSON.parse(
+          execFileSync(
+            process.execPath,
+            ['--require', guard, '-e', script, JSON.stringify(targets)],
+            {
+              env: { MERGE_READ_ROOTS: JSON.stringify([allowedDir]) },
+            },
+          ).toString(),
+        ) as Record<string, Record<string, boolean>>;
+      });
+    }
+
+    it('refuses reads outside the allowed directory, including through a symlink inside it', async () => {
+      const allowedDir = path.join(root, 'allowed');
+      await fs.mkdir(allowedDir);
+      const outside = path.join(root, 'outside.txt');
+      await fs.writeFile(outside, 'x');
+      await fs.writeFile(path.join(allowedDir, 'ok.txt'), 'x');
+      await fs.symlink(outside, path.join(allowedDir, 'link.txt'));
+      const result = await probe(allowedDir, [
+        outside,
+        path.join(allowedDir, 'link.txt'),
+        path.join(allowedDir, '..', 'outside.txt'),
+        path.join(allowedDir, 'ok.txt'),
+      ]);
+      for (const [target, apis] of Object.entries(result)) {
+        const shouldBlock = !target.endsWith('ok.txt');
+        for (const [api, wasBlocked] of Object.entries(apis)) {
+          expect([target, api, wasBlocked]).toEqual([target, api, shouldBlock]);
+        }
+      }
+    });
+  });
 
   it('returns null when the run wrote no blob report', async () => {
     await expect(

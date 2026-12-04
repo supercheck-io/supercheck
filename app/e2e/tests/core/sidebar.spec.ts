@@ -83,8 +83,8 @@ test.describe('Sidebar navigation @core @critical', () => {
     }).toPass({ timeout: 15_000 });
 
     const sheet = page.getByRole('dialog');
-    // A down monitor adds "(1 monitor down)" to the link's accessible name.
-    const monitorsLink = sheet.getByRole('link', { name: /^Monitors\b/ }).first();
+    // The name gains a status badge ("Monitors (1 monitor down)") when other tests leave a monitor down.
+    const monitorsLink = sheet.getByRole('link', { name: /^Monitors(?: \(.*\))?$/ });
     await expect(monitorsLink).toBeVisible();
     await monitorsLink.click();
     await expect(page).toHaveURL(/\/monitors$/);

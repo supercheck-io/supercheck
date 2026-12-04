@@ -48,19 +48,36 @@ const MERGE_CONFIG = `module.exports = {
 // would read worker files (credentials, service-account token). This preload, loaded in the merge
 // child only, makes fs.readFileSync fail for any path outside the merge's own directory and the
 // installed packages. Security boundary: keep it in step with the reporter's reads.
-const READ_GUARD = `const fs = require('fs');
+export const READ_GUARD = `const fs = require('fs');
 const path = require('path');
-const roots = JSON.parse(process.env.MERGE_READ_ROOTS);
-const read = fs.readFileSync;
-fs.readFileSync = function (target, ...rest) {
-  if (typeof target !== 'number') {
-    const resolved = path.resolve(String(target instanceof URL ? target.pathname : target));
-    if (!roots.some((root) => resolved === root || resolved.startsWith(root + path.sep))) {
-      throw Object.assign(new Error('read blocked'), { code: 'ENOENT' });
-    }
-  }
-  return read.call(this, target, ...rest);
+const real = fs.realpathSync.native;
+const inside = (target, root) => target === root || target.startsWith(root + path.sep);
+const roots = JSON.parse(process.env.MERGE_READ_ROOTS).flatMap((root) => [root, real(root)]);
+const denied = () => Object.assign(new Error('read blocked'), { code: 'ENOENT' });
+// Resolves symlinks first, so a link inside an allowed directory that points outside is refused.
+const allowed = (target) => {
+  if (typeof target === 'number' || !(typeof target === 'string' || Buffer.isBuffer(target) || target instanceof URL)) return true;
+  const resolved = path.resolve(target instanceof URL ? target.pathname : String(target));
+  let canonical = resolved;
+  try { canonical = real(resolved); } catch {}
+  return roots.some((root) => inside(resolved, root)) && roots.some((root) => inside(canonical, root));
 };
+const guardSync = (fn) => function (path, ...rest) {
+  if (!allowed(path)) throw denied();
+  return fn.call(this, path, ...rest);
+};
+const guardCallback = (fn) => function (path, ...rest) {
+  if (allowed(path)) return fn.call(this, path, ...rest);
+  const callback = rest.find((arg) => typeof arg === 'function');
+  if (callback) return process.nextTick(callback, denied());
+  throw denied();
+};
+const guardPromise = (fn) => function (path, ...rest) {
+  return allowed(path) ? fn.call(this, path, ...rest) : Promise.reject(denied());
+};
+for (const name of ['readFileSync', 'openSync', 'copyFileSync', 'createReadStream', 'cpSync']) fs[name] = guardSync(fs[name]);
+for (const name of ['readFile', 'open', 'copyFile', 'cp']) fs[name] = guardCallback(fs[name]);
+for (const name of ['readFile', 'open', 'copyFile', 'cp']) fs.promises[name] = guardPromise(fs.promises[name]);
 `;
 
 export interface TrustedReport {
@@ -161,6 +178,8 @@ export async function buildHtmlReportFromBlob(
     await promisify(execFile)(
       process.execPath,
       [
+        // Caps the child's heap below the worker's memory limit: a hostile entry kills only the child.
+        '--max-old-space-size=1536',
         '--require',
         guardPath,
         require.resolve('@playwright/test/cli'),
