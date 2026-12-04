@@ -1,5 +1,10 @@
 /** @jest-environment node */
 // Permission denials ask whether the organization is pending deletion; these specs run without a database.
+jest.mock("@/sre/tools/supercheck-read-tools", () => ({
+  COPILOT_PROJECT_DATA_RULE: "Supercheck project data rule",
+  createSreCopilotProjectTools: jest.fn(() => ({ list_runs: {}, listMonitorStatus: {} })),
+}));
+
 jest.mock("@/lib/deletion/org-state", () => {
   const overrides: Record<string, unknown> = {
     isOrgPendingDeletion: async () => false,
@@ -242,6 +247,8 @@ describe("SRE chat API", () => {
         getIncident: expect.any(Object),
       }),
     }));
+    // Supercheck project data is offered in every chat; each tool checks the role itself.
+    expect(mockRunSreAgent.mock.calls[0][0].tools).toHaveProperty("list_runs");
     expect(mockRunSreAgent.mock.calls[0][0].tools).not.toHaveProperty(
       "searchLiveConnectorEvidence",
     );

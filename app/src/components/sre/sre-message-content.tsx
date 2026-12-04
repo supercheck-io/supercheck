@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { useRef, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -68,6 +69,9 @@ function safeChartText(value: unknown, maxLength: number) {
   const trimmed = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
   return trimmed ? trimmed.slice(0, maxLength) : null;
 }
+
+// In-app detail pages Copilot may link to: fixed paths with a UUID only, so a model cannot build any other target.
+const APP_LINK = /^\/(monitors|playground|runs|jobs|incidents|status-pages|services)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function isWebUrl(value: string | undefined): value is string {
   if (!value || !/^https?:\/\//i.test(value)) return false;
@@ -238,7 +242,11 @@ function renderInlineMarkdown(source: string, citations?: CitationContext) {
       const [, label, href] = link;
       // Models emit placeholder targets like "(#)"; only real web links become anchors.
       nodes.push(
-        isWebUrl(href) ? (
+        APP_LINK.test(href) ? (
+          <Link key={`${part}-${index}`} href={href} className="underline underline-offset-4 hover:text-foreground">
+            {label}
+          </Link>
+        ) : isWebUrl(href) ? (
           <a
             key={`${part}-${index}`}
             href={href}

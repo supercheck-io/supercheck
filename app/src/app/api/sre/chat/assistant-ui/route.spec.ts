@@ -1,5 +1,10 @@
 /** @jest-environment node */
 // Permission denials ask whether the organization is pending deletion; these specs run without a database.
+jest.mock("@/sre/tools/supercheck-read-tools", () => ({
+  COPILOT_PROJECT_DATA_RULE: "Supercheck project data rule",
+  createSreCopilotProjectTools: jest.fn(() => ({ list_runs: {}, listMonitorStatus: {} })),
+}));
+
 jest.mock("@/lib/deletion/org-state", () => {
   const overrides: Record<string, unknown> = {
     isOrgPendingDeletion: async () => false,
@@ -398,9 +403,9 @@ describe("Copilot assistant-ui chat API", () => {
       prepareStep: (o: { stepNumber: number }) => unknown;
       stopWhen: { maxSteps: number };
     };
-    expect(stopWhen.maxSteps).toBe(4);
-    expect(prepareStep({ stepNumber: 2 })).toBeUndefined();
-    expect(prepareStep({ stepNumber: 3 })).toEqual({ toolChoice: "none" });
+    expect(stopWhen.maxSteps).toBe(6);
+    expect(prepareStep({ stepNumber: 4 })).toBeUndefined();
+    expect(prepareStep({ stepNumber: 5 })).toEqual({ toolChoice: "none" });
   });
 
   it("saves a tool-call-limit message when the capped turn ends without text", async () => {

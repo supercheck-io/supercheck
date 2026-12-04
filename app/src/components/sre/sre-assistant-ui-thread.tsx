@@ -59,6 +59,14 @@ const STARTER_TONES: IconTone[] = ["sky", "blue", "amber", "emerald"];
 
 const STANDALONE_STARTERS = [
   {
+    label: "What is failing right now?",
+    prompt: "Which monitors are not up, and which test runs failed in the last 24 hours?",
+  },
+  {
+    label: "Summarise open incidents",
+    prompt: "Summarise the open incidents in this project, newest first, with severity and service.",
+  },
+  {
     label: "Triage a service issue",
     prompt: "Help me triage this service issue: ",
   },
@@ -434,7 +442,7 @@ function EmptyThread({
             description={
               incidentId
                 ? "Answers use this incident's saved evidence and cite it. Pick a question or ask your own."
-                : "Ask about a service, describe a symptom, or paste evidence. Copilot can check available sources and suggest next steps."
+                : "Ask about your monitors, tests, runs and incidents, a service, or a symptom. Copilot reads your project and available sources and suggests next steps."
             }
             className="min-h-[320px]"
             action={

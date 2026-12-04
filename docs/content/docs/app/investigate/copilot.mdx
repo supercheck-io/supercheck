@@ -4,7 +4,7 @@ description: Ask operational questions using incident evidence and connected sou
 icon: Bot
 ---
 
-Ask about your services, errors or logs from **Respond → Copilot**, or from an incident with **Ask Copilot**. Copilot is read-only: it gathers evidence and suggests checks but cannot change your systems.
+Ask about your monitors, tests, runs, incidents, services, errors or logs from **Respond → Copilot**, or from an incident with **Ask Copilot**. Copilot is read-only: it gathers evidence and suggests checks but cannot change your systems.
 
 ![Copilot Chat](/screenshots/sre-copilot-chat.png)
 
@@ -19,7 +19,7 @@ Ask about your services, errors or logs from **Respond → Copilot**, or from an
 
 <Cards className="grid-cols-1 sm:grid-cols-2">
 <Card icon={<MessageSquare className="text-blue-500" />} title="General chat">
-Name the service to check. Copilot finds sources in your current project and asks if the service is unclear. Connector results are temporary and not added to incident evidence
+Name the service to check. Copilot finds sources in your current project and asks if the service is unclear. It also reads your project's tests, jobs, runs, monitors, incidents, status pages and services, as far as your role can view them, and links the items it names. Connector results are temporary and not added to incident evidence
 </Card>
 <Card icon={<Siren className="text-red-500" />} title="Incident chat">
 Uses the incident's saved evidence, similar past incidents and its linked service's connectors. Starts with three suggested questions; answers cite their evidence. **New chat** keeps the incident context. Results are saved on the incident
@@ -46,6 +46,9 @@ History is private to you within your organization and project. A stopped answer
 Ask one focused question, then review citations and evidence gaps before acting.
 
 - "Is checkout-api healthy? Check recent errors and latency."
+- "Which monitors are down right now?"
+- "Why did the last run of the checkout job fail?"
+- "Which incidents were resolved this week, and how?"
 - "Which evidence supports the leading hypothesis?"
 - "What should I check next to confirm this?"
 - "What changed before this started?" (incident chat)
@@ -55,7 +58,7 @@ Ask one focused question, then review citations and evidence gaps before acting.
 |---|---|
 | **Message length** | 4,000 characters, applied to the newest message only. Earlier replies in the chat can be longer |
 | **Conversation length** | Very long chats drop their oldest turns from what Copilot reads. A chat that is too large is rejected with *Copilot chat history is too large* |
-| **Tool calls per reply** | Up to 4. If Copilot still cannot answer, it says *Copilot reached its tool-call limit for this turn.* Ask a narrower question |
+| **Tool calls per reply** | Up to 5 rounds of lookups. If Copilot still cannot answer, it says *Copilot reached its tool-call limit for this turn.* Ask a narrower question |
 | **Rate** | 30 messages per minute per person |
 | **Images, videos and files** | Not supported. Paste relevant text instead |
 

@@ -4,9 +4,11 @@ import { SupportChat } from "./support-chat";
 
 let mockUserId: string | null = "u1";
 
-jest.mock("next/navigation", () => ({ usePathname: () => "/dashboard" }));
+let mockSegments: string[] = [];
+const mockUseSession = jest.fn();
+jest.mock("next/navigation", () => ({ usePathname: () => "/dashboard", useSelectedLayoutSegments: () => mockSegments }));
 jest.mock("@/utils/auth-client", () => ({
-  useSession: () => ({
+  useSession: () => (mockUseSession(), {
     data: mockUserId
       ? { user: { id: mockUserId, email: `${mockUserId}@example.com` }, session: {} }
       : null,
@@ -34,6 +36,7 @@ describe("SupportChat identity requests", () => {
     fetchMock.mockReset();
     mockUserId = "u1";
     mockIdle = true;
+    mockSegments = ["(main)"];
     mockImpersonation.mockReturnValue({ isImpersonating: false, isKnown: true });
     global.fetch = fetchMock;
   });
@@ -73,6 +76,24 @@ describe("SupportChat identity requests", () => {
     } else {
       expect(widgetMock).not.toHaveBeenCalled();
     }
+  });
+
+  it("still clears the old user's chat after a public status page sits between the two users", () => {
+    fetchMock.mockResolvedValue(response({ enabled: false, baseUrl: null, websiteToken: null }));
+    const { rerender } = render(<SupportChat />);
+    mockSegments = ["(public)"];
+    rerender(<SupportChat />);
+    mockUserId = "u2";
+    mockSegments = ["(main)"];
+    rerender(<SupportChat />);
+    expect(resetChatwootSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for no session or config on a public status page, whatever host serves it", () => {
+    mockSegments = ["(public)", "status", "abc"];
+    render(<SupportChat />);
+    expect(mockUseSession).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("reads its config only once the browser is idle", async () => {

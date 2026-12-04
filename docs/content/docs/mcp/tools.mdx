@@ -23,7 +23,7 @@ Read tools are marked `readOnlyHint: true`. Optional tools are not, and `delete_
 | `get_context` | project | none | The connected project, your role, the scopes this connection holds, `missingScopes` (optional scopes it lacks) with `howToEnable` when any are missing, and `organization.pendingDeletion` (when `true` the organization is scheduled for deletion: reads work, writes return `org_pending_deletion`) |
 | `list_tests` | tests | `limit`, `cursor`, `type`, `priority`, `search` | `id`, `title`, `type`, `priority`, `updatedAt` (no scripts) |
 | `get_test` | tests | `id` | Metadata and description for one test (no script) |
-| `list_jobs` | jobs | `limit`, `cursor` | `id`, `name`, `jobType`, `status`, `cronSchedule`, `lastRunAt`, `nextRunAt` (no alert settings) |
+| `list_jobs` | jobs | `limit`, `cursor`, `search` | `id`, `name`, `jobType`, `status`, `cronSchedule`, `lastRunAt`, `nextRunAt` (no alert settings) |
 | `get_job` | jobs | `id` | One job plus its test IDs (up to 100) and which alerts are on (`enabled`, `alertOnFailure`, `alertOnSuccess`, `alertOnTimeout`, `incidentEnabled`, `incidentSeverity`, `autoResolveIncident`). No notification channels, trigger keys or scripts |
 | `list_runs` | runs | `limit`, `cursor`, `status`, `jobId` | Recent runs, newest first: `status`, `trigger`, `location`, `durationMs`, start and end. Includes runs of a test executed on its own (`jobId` is `null`), which the app's Runs page and `supercheck run list` leave out |
 | `get_run` | runs | `id` | One run plus a redacted, truncated `error` excerpt. For agent tests, also the pass rate, attempts, token totals, slowest attempt, tool names and failure messages. Failure messages are clipped to 200 characters and may quote the agent's reply; prompts and replies are never returned (they stay only in the saved report) |
@@ -93,7 +93,7 @@ Invalid arguments (an `id` that is not a UUID, or a `limit` outside 1 to 50) ret
 
 `get_incident` takes the incident `id` from `list_incidents`, not the incident number.
 
-Filters are optional and combine with paging. `list_runs` accepts `status` (`queued`, `running`, `passed`, `failed`, `error`, `blocked`) and `jobId`; `list_tests` accepts `type` (`browser`, `performance`, `api`, `database`, `custom`, `agent`), `priority` and `search` (case-insensitive title match); `list_incidents` accepts `severity` (`sev1` to `sev4`) and `status` (stored values, not `statusLabel`: `open` for every unresolved incident, or one of `triggered`, `investigating`, `identified`, `recommendations_ready`, `user_applying_fix`, `verifying`, `resolved`) and `assignee` (`me`, `unassigned` or a user id); `list_requirements` accepts `coverageStatus`; `list_investigations` accepts `incidentId`.
+Filters are optional and combine with paging. `list_runs` accepts `status` (`queued`, `running`, `passed`, `failed`, `error`, `blocked`) and `jobId`; `list_jobs` accepts `search` (case-insensitive name match); `list_tests` accepts `type` (`browser`, `performance`, `api`, `database`, `custom`, `agent`), `priority` and `search` (case-insensitive title match); `list_incidents` accepts `severity` (`sev1` to `sev4`) and `status` (stored values, not `statusLabel`: `open` for every unresolved incident, or one of `triggered`, `investigating`, `identified`, `recommendations_ready`, `user_applying_fix`, `verifying`, `resolved`) and `assignee` (`me`, `unassigned` or a user id); `list_requirements` accepts `coverageStatus`; `list_investigations` accepts `incidentId`.
 
 </Accordion>
 <Accordion title="AI SRE" id="ai-sre">

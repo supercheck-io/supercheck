@@ -51,3 +51,25 @@ describe("staged connector evidence", () => {
     })).not.toThrow();
   });
 });
+
+describe("normalizeStagedEvidenceQuery", () => {
+  const { normalizeStagedEvidenceQuery } = jest.requireActual("./staged-evidence") as typeof import("./staged-evidence");
+  it("turns a plain Loki selector sent as statistics into its count", () => {
+    const query = normalizeStagedEvidenceQuery({ connectorType: "loki", stage: "statistics", query: '{service_name="tracking"} |= "error"', windowMinutes: 10 });
+    expect(query).toBe('sum(count_over_time({service_name="tracking"} |= "error" [10m]))');
+    expect(() => validateStagedEvidenceQuery({ connectorType: "loki", stage: "statistics", query })).not.toThrow();
+  });
+  it("counts a selector whose filter text contains #", () => {
+    const query = normalizeStagedEvidenceQuery({ connectorType: "loki", stage: "statistics", query: '{app="x"} |= "#" |= `a#b`', windowMinutes: 10 });
+    expect(query).toBe('sum(count_over_time({app="x"} |= "#" |= `a#b` [10m]))');
+  });
+  it("leaves metric queries, other stages and other connectors alone", () => {
+    const metric = "sum(rate({app=\"x\"}[5m]))";
+    expect(normalizeStagedEvidenceQuery({ connectorType: "loki", stage: "statistics", query: metric, windowMinutes: 10 })).toBe(metric);
+    expect(normalizeStagedEvidenceQuery({ connectorType: "loki", stage: "sample", query: '{app="x"}', windowMinutes: 10 })).toBe('{app="x"}');
+    expect(normalizeStagedEvidenceQuery({ connectorType: "elasticsearch", stage: "statistics", query: "{x}", windowMinutes: 10 })).toBe("{x}");
+    for (const query of ['{app="x"} | unwrap latency', '{app="x"} # note']) {
+      expect(normalizeStagedEvidenceQuery({ connectorType: "loki", stage: "statistics", query, windowMinutes: 15 })).toBe(query);
+    }
+  });
+});

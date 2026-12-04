@@ -40,6 +40,7 @@ import { SRE_CHART_PROMPT_LINES } from "@/sre/lib/chart-contract";
 import { SRE_ERROR_QUERY_RULE } from "@/lib/sre/connectors/agent-query-guidance";
 import { extractCitations, SRE_CITATIONS_ATTACHMENT, type SreChatCitation } from "@/lib/sre/chat-citations";
 import { createSreConnectorTools } from "@/sre/tools/connector-tools";
+import { COPILOT_PROJECT_DATA_RULE, COPILOT_PROJECT_LINK_RULE, createSreCopilotProjectTools } from "@/sre/tools/supercheck-read-tools";
 import { createSreSimilarIncidentTools } from "@/sre/tools/similar-incident-tools";
 import { createSreEvidenceTools, createSreIncidentTool } from "@/sre/tools/evidence-tools";
 import { requireSreSameOriginRequest, requireSreSubscription } from "../../_auth";
@@ -205,6 +206,7 @@ function buildAssistantUiSystemPrompt(input: {
       ? "- Call getIncident first for the incident's title, severity, status, start time and service. Anchor live connector searches on its reopenedAt when set, otherwise its startedAt (pass endAt a little after it), instead of searching only the last hour."
       : null,
     "- This chat is read-only. Do not suggest production mutations or destructive commands.",
+    `- ${COPILOT_PROJECT_DATA_RULE} ${COPILOT_PROJECT_LINK_RULE}`,
     input.incidentId
       ? "- Use available stored evidence tools before making incident-specific claims. Cite the evidence ids you rely on, written as evidence <id>. For \"have we seen this before\" questions call findSimilarIncidents and say that past incidents may be unrelated."
       : "- If no incident is scoped, do not claim incident evidence was inspected.",
@@ -392,10 +394,11 @@ export async function POST(request: NextRequest) {
   }
 
   // Checked before anything is saved, so a rejected message leaves no orphan turn.
+  // Five tool steps plus a final answer: project questions chain lookups (job → its runs → one run).
   const budget = resolveSreAgentBudget({
-    maxSteps: 4,
+    maxSteps: 6,
     maxOutputTokens: 1200,
-    timeoutMs: 45_000,
+    timeoutMs: 60_000,
   });
   const liveConnectorToolsEnabled =
     parsed.data.useLiveConnectorTools && canInvestigateConnectors;
@@ -618,6 +621,7 @@ export async function POST(request: NextRequest) {
             }),
           }
         : {}),
+      ...createSreCopilotProjectTools(context),
       ...(liveConnectorToolsEnabled
         ? createSreConnectorTools(connectorToolScope)
         : {}),
