@@ -257,10 +257,10 @@ test.describe("AI SRE investigation surfaces @aisre @critical", () => {
     await expect(composer).toBeEnabled({ timeout: 30_000 });
     await expect(composer).toHaveAttribute("maxlength", "4000");
     await page
-      .getByRole("button", { name: "Review evidence", exact: true })
+      .getByRole("button", { name: "Triage a service issue", exact: true })
       .click();
     await expect(composer).toHaveValue(
-      "Review this evidence and explain what it supports: ",
+      "Help me triage this service issue: ",
     );
     await expect(page.getByLabel("User message")).toHaveCount(0);
     await expect(page.getByText("Read-only", { exact: true })).toBeVisible();

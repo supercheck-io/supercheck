@@ -28,6 +28,10 @@ import {
   Copy,
   BarChart3,
   Search,
+  CheckCircle2,
+  Lock,
+  AlertCircle,
+  CircleSlash,
 } from "lucide-react";
 
 import type { SreCopilotChatHistory } from "@/actions/sre-ai";
@@ -47,6 +51,15 @@ import { UserAvatar } from "@/components/ui/user-cell";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { canUseSreLiveConnectors } from "@/lib/rbac/permissions-client";
 import { extractCitations, parseCitations, type SreChatCitation } from "@/lib/sre/chat-citations";
+import {
+  extractToolActivity,
+  parseToolActivity,
+  settleToolActivity,
+  summarizeToolActivity,
+  toolProgressLabel,
+  type SreToolActivity,
+} from "@/lib/sre/chat-activity";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useSession } from "@/utils/auth-client";
 import { ACTION_ICON } from "@/lib/action-icons";
 
@@ -67,17 +80,12 @@ const STANDALONE_STARTERS = [
     prompt: "Summarise the open incidents in this project, newest first, with severity and service.",
   },
   {
+    label: "Which jobs failed this week?",
+    prompt: "Which jobs had failed runs in the last 7 days? For each, give the latest error and link the run.",
+  },
+  {
     label: "Triage a service issue",
     prompt: "Help me triage this service issue: ",
-  },
-  {
-    label: "Review evidence",
-    prompt: "Review this evidence and explain what it supports: ",
-  },
-  {
-    label: "Choose next checks",
-    prompt:
-      "Given this symptom, list the safest read-only checks and explain what each result would tell me: ",
   },
 ] as const;
 
@@ -184,10 +192,11 @@ export function historyMessagesToUiMessages(
     id: message.id,
     role: message.role,
     metadata:
-      message.modelId || message.citations?.length
+      message.modelId || message.citations?.length || message.activity?.length
         ? {
             ...(message.modelId ? { modelId: message.modelId } : {}),
             ...(message.citations?.length ? { citations: message.citations } : {}),
+            ...(message.activity?.length ? { activity: message.activity } : {}),
           }
         : undefined,
     parts: [
@@ -253,6 +262,7 @@ export function uiMessagesToHistoryMessages(
         content,
         modelId: message.metadata?.modelId ?? null,
         ...(message.role === "assistant" ? citationsField(messageCitations(message, content)) : {}),
+        ...(message.role === "assistant" ? activityField(messageActivity(message)) : {}),
       },
     ];
   });
@@ -270,6 +280,70 @@ function messageCitations(message: { metadata?: unknown; parts?: unknown; conten
   const merged = new Map<string, SreChatCitation>();
   for (const item of [...parseCitations(saved), ...fromTools]) merged.set(item.id, item);
   return [...merged.values()];
+}
+
+function activityField(activity: SreToolActivity[]) {
+  return activity.length ? { activity } : {};
+}
+
+/** The reply's own tool calls while it streams; the saved rows after a reload. */
+function messageActivity(message: { metadata?: unknown; parts?: unknown; content?: unknown }) {
+  const live = extractToolActivity(message.parts ?? message.content);
+  if (live.length) return live;
+  const metadata = message.metadata as { activity?: unknown; custom?: { activity?: unknown } } | undefined;
+  return parseToolActivity(metadata?.custom?.activity ?? metadata?.activity);
+}
+
+const ACTIVITY_STATUS: Record<SreToolActivity["status"], { icon: typeof CheckCircle2; className: string; text: (row: SreToolActivity) => string }> = {
+  running: { icon: Loader2, className: "animate-spin text-muted-foreground", text: () => "Checking" },
+  stopped: { icon: CircleSlash, className: "text-muted-foreground", text: () => "Stopped" },
+  done: { icon: CheckCircle2, className: "text-emerald-600 dark:text-emerald-400", text: (row) => (row.count === undefined ? "Read" : `${row.count}${row.more ? "+" : ""} found`) },
+  forbidden: { icon: Lock, className: "text-amber-600 dark:text-amber-400", text: () => "Your role can't view this" },
+  not_found: { icon: CircleSlash, className: "text-muted-foreground", text: () => "Not found" },
+  error: { icon: AlertCircle, className: "text-red-600 dark:text-red-400", text: () => "Could not read" },
+};
+
+/** One collapsed line naming what the reply read; expands to a row per lookup. */
+export function ToolActivityLine({ rows }: { rows: SreToolActivity[] }) {
+  const [open, setOpen] = useState(false);
+  if (!rows.length) return null;
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="mb-2">
+      <CollapsibleTrigger asChild>
+        <button
+          type="button"
+          className="flex max-w-full items-center gap-1.5 rounded-md text-left text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="truncate">{summarizeToolActivity(rows)}</span>
+          <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+        </button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul className="mt-2 divide-y rounded-lg border bg-muted/30 text-xs" aria-label="Lookups for this answer">
+          {rows.map((row, index) => {
+            const status = ACTIVITY_STATUS[row.status];
+            const Icon = status.icon;
+            return (
+              <li key={index} className="flex items-center gap-2 px-3 py-1.5">
+                <Icon className={`h-3.5 w-3.5 shrink-0 ${status.className}`} aria-hidden="true" />
+                <span className="font-medium text-foreground">{row.label}</span>
+                {row.detail ? <span className="min-w-0 truncate text-muted-foreground">{row.detail}</span> : null}
+                <span className="ml-auto shrink-0 text-muted-foreground">{status.text(row)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function LiveToolActivity() {
+  const message = useAuiState((state) => state.message);
+  const replyRunning = useAuiState((state) => state.message.status?.type === "running");
+  const rows = useMemo(() => settleToolActivity(messageActivity(message), replyRunning), [message, replyRunning]);
+  return <ToolActivityLine rows={rows} />;
 }
 
 function AssistantTextPart() {
@@ -317,6 +391,8 @@ function LiveInterruptedNotice() {
   return <InterruptedNotice status={status} interrupted={interrupted} lengthLimited={lengthLimited} />;
 }
 
+const NoToolPart = () => null;
+
 function AssistantMessage() {
   return (
     <MessagePrimitive.Root
@@ -330,7 +406,9 @@ function AssistantMessage() {
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <TableBadge tone="slate" compact>Copilot</TableBadge>
         </div>
-        <MessagePrimitive.Content components={{ Text: AssistantTextPart }} />
+        <LiveToolActivity />
+        {/* Tool calls show as the activity line above, not inline between steps. */}
+        <MessagePrimitive.Content components={{ Text: AssistantTextPart, tools: { Override: NoToolPart } }} />
         <LiveInterruptedNotice />
         <ActionBarPrimitive.Root
           hideWhenRunning
@@ -404,7 +482,20 @@ function UserMessage() {
   );
 }
 
+/** What Copilot is doing before any answer text appears; empty once text streams (the text is the progress). */
+export function thinkingLabel(messages: ReadonlyArray<{ role: string; content?: unknown; parts?: unknown }>) {
+  const last = messages.at(-1);
+  if (!last || last.role !== "assistant") return "Reading your question…";
+  if (textFromThreadMessage(last)) return "";
+  const parts = (Array.isArray(last.parts) ? last.parts : Array.isArray(last.content) ? last.content : []) as Array<Record<string, unknown>>;
+  const pending = [...parts].reverse().find((part) => part.type === "tool-call" && part.result === undefined);
+  if (pending && typeof pending.toolName === "string") return toolProgressLabel(pending.toolName);
+  return "Preparing the answer…";
+}
+
 function AssistantThinking() {
+  const label = useAuiState((state) => (state.thread.isRunning ? thinkingLabel(state.thread.messages) : ""));
+  if (!label) return null;
   return (
     <ThreadPrimitive.If running>
       <div
@@ -419,9 +510,7 @@ function AssistantThinking() {
           <div className="flex flex-wrap items-center gap-2">
             <TableBadge tone="slate" compact>Copilot</TableBadge>
             <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-            <span className="text-sm text-muted-foreground">
-              Reading the context and preparing a response...
-            </span>
+            <span className="text-sm text-muted-foreground">{label}</span>
           </div>
         </div>
       </div>

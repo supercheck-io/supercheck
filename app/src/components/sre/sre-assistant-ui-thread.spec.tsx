@@ -5,7 +5,7 @@ import {
   getQuickRepliesForAssistantText,
 } from "./sre-generative-ui";
 import { CopilotChatHelp } from "./sre-copilot-chat-help";
-import { INCIDENT_STARTERS, SreAssistantUiThread, historyMessagesToUiMessages, InterruptedNotice, isReplyReplacedError } from "./sre-assistant-ui-thread";
+import { INCIDENT_STARTERS, SreAssistantUiThread, historyMessagesToUiMessages, InterruptedNotice, isReplyReplacedError, thinkingLabel, ToolActivityLine, uiMessagesToHistoryMessages } from "./sre-assistant-ui-thread";
 import { AssistantChatTransport, useChatRuntime } from "@assistant-ui/react-ai-sdk";
 import { useProjectContext } from "@/hooks/use-project-context";
 
@@ -178,6 +178,10 @@ describe("getQuickRepliesForAssistantText", () => {
     expect(getQuickRepliesForAssistantText(text).map((reply) => reply.label)).not.toContain("Retry read-only check");
   });
 
+  it("offers no evidence follow-ups for an answer that only mentions incidents", () => {
+    expect(getQuickRepliesForAssistantText("No open incidents were found. There are no jobs in the project.")).toEqual([]);
+  });
+
   it("offers connector recovery and evidence follow-ups in general chats too", () => {
     expect(
       getQuickRepliesForAssistantText("Connector check failed with a timeout."),
@@ -327,5 +331,43 @@ describe("isReplyReplacedError", () => {
     expect(isReplyReplacedError(new Error(JSON.stringify({ error: "x", code: "reply_replaced" })))).toBe(true);
     expect(isReplyReplacedError(new Error(JSON.stringify({ error: "Copilot message to regenerate was not found" })))).toBe(false);
     expect(isReplyReplacedError(new Error("network down"))).toBe(false);
+  });
+});
+
+describe("ToolActivityLine", () => {
+  it("shows one summary line that expands to a row per lookup, with plain status words", () => {
+    render(<ToolActivityLine rows={[
+      { label: "Runs", detail: "failed · since 2026-12-03 05:00", status: "done", count: 3 },
+      { label: "Status pages", status: "forbidden" },
+    ]} />);
+    const toggle = screen.getByRole("button", { name: "Looked up runs, status pages · 1 could not be read" });
+    expect(screen.queryByRole("list", { name: "Lookups for this answer" })).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByText("3 found")).toBeInTheDocument();
+    expect(screen.getByText("failed · since 2026-12-03 05:00")).toBeInTheDocument();
+    expect(screen.getByText("Your role can't view this")).toBeInTheDocument();
+  });
+
+  it("renders nothing without lookups", () => {
+    const { container } = render(<ToolActivityLine rows={[]} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("thinkingLabel", () => {
+  it("names the running lookup, and goes quiet once answer text streams", () => {
+    expect(thinkingLabel([{ role: "user", content: [] }])).toBe("Reading your question…");
+    expect(thinkingLabel([{ role: "assistant", content: [{ type: "tool-call", toolName: "list_runs", args: {} }] }])).toBe("Checking runs…");
+    expect(thinkingLabel([{ role: "assistant", content: [{ type: "tool-call", toolName: "list_runs", args: {}, result: {} }] }])).toBe("Preparing the answer…");
+    expect(thinkingLabel([{ role: "assistant", content: [{ type: "text", text: "Three runs" }] }])).toBe("");
+  });
+});
+
+describe("activity in history", () => {
+  it("keeps saved lookups through reload and back", () => {
+    const activity = [{ label: "Runs", status: "done" as const, count: 2 }];
+    const [ui] = historyMessagesToUiMessages([{ id: "a", role: "assistant", content: "Two runs", modelId: null, activity }]);
+    expect(ui.metadata).toEqual(expect.objectContaining({ activity }));
+    expect(uiMessagesToHistoryMessages([ui])[0]).toEqual(expect.objectContaining({ activity }));
   });
 });

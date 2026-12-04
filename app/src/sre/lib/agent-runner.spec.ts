@@ -112,6 +112,38 @@ describe("runSreAgent", () => {
     expect(stepEvents).toHaveLength(1);
   });
 
+  it("sends tools to an OpenAI model as non-strict, so optional arguments stay optional", async () => {
+    const original = process.env.AI_PROVIDER;
+    process.env.AI_PROVIDER = "openai";
+    const model = new MockLanguageModelV3({
+      doStream: async (): Promise<LanguageModelV3StreamResult> => ({
+        stream: simulateReadableStream({
+          chunks: [
+            { type: "stream-start", warnings: [] },
+            { type: "text-start", id: "t" },
+            { type: "text-delta", id: "t", delta: "ok" },
+            { type: "text-end", id: "t" },
+            { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } } },
+          ] as LanguageModelV3StreamPart[],
+        }),
+      }),
+    });
+    try {
+      await runSreAgent({
+        model,
+        validateConfiguration: false,
+        system: "s",
+        prompt: "p",
+        tools: { lookup: tool({ description: "Look up", inputSchema: z.object({ since: z.string().optional() }), execute: async () => ({}) }) },
+        budget: { maxSteps: 2, maxOutputTokens: 100, timeoutMs: 10_000 },
+      });
+    } finally {
+      if (original === undefined) delete process.env.AI_PROVIDER;
+      else process.env.AI_PROVIDER = original;
+    }
+    expect(model.doStreamCalls[0]?.tools).toEqual([expect.objectContaining({ name: "lookup", strict: false })]);
+  });
+
   it("with finalStepWithoutTools the last step forbids tools and still answers, counting its usage", async () => {
     const usage = { inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 5, text: 5, reasoning: 0 } };
     let call = 0;

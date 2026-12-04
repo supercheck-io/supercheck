@@ -171,6 +171,7 @@ const { createSreConnectorTools: mockCreateSreConnectorTools } =
 describe("Copilot assistant-ui chat API", () => {
   let finishMetadata: Record<string, unknown> | undefined;
   let assistantResponseText: string;
+  let extraResponseParts: unknown[] = [];
   let streamOnError: ((error: unknown) => string) | undefined;
   let onFinishPromise: Promise<void> | undefined;
   let streamAborted = false;
@@ -182,6 +183,7 @@ describe("Copilot assistant-ui chat API", () => {
     jest.mocked(subscriptionService.requireValidPolarCustomer).mockReset().mockResolvedValue();
     jest.clearAllMocks();
     assistantResponseText = "Read-only guidance";
+    extraResponseParts = [];
     streamOnError = undefined;
     onFinishPromise = undefined;
     streamAborted = false;
@@ -229,9 +231,10 @@ describe("Copilot assistant-ui chat API", () => {
               metadata: {
                 conversationId: "018f0000-0000-7000-8000-000000000004",
               },
-              parts: assistantResponseText
-                ? [{ type: "text", text: assistantResponseText }]
-                : [],
+              parts: [
+                ...extraResponseParts,
+                ...(assistantResponseText ? [{ type: "text", text: assistantResponseText }] : []),
+              ],
             },
             messages: [],
             isContinuation: false,
@@ -417,6 +420,19 @@ describe("Copilot assistant-ui chat API", () => {
     expect(mockAppendSreMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({ content: expect.stringContaining("tool-call limit") }),
     );
+  });
+
+  it("saves what the reply looked up, without results, so the activity line survives a reload", async () => {
+    assistantResponseText = "Three runs failed.";
+    extraResponseParts = [
+      { type: "tool-list_runs", state: "output-available", input: { status: "failed" }, output: { runs: [{ id: "r1", error: "secret" }, { id: "r2" }, { id: "r3" }] } },
+      { type: "tool-get_run", state: "input-available", input: { id: "r1" } },
+    ];
+    await send({ messages: [userTurn("u1", "q")] });
+    await onFinishPromise;
+    const saved = mockAppendSreMessage.mock.lastCall![0] as { attachments: Array<{ type: string; items: unknown[] }> };
+    expect(saved.attachments).toEqual([{ type: "tool_activity", items: [{ label: "Runs", detail: "failed", status: "done", count: 3 }] }]);
+    expect(JSON.stringify(saved.attachments)).not.toContain("secret");
   });
 
   it("saves a cut-off answer with a note that it reached the length limit", async () => {
