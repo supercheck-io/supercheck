@@ -14,44 +14,39 @@ describe('buildHtmlReportFromBlob', () => {
   });
   afterEach(() => fs.rm(root, { recursive: true, force: true }));
 
-  function runPlaywright() {
+  // A browserless run with a minimal config (blob reporter only), so it needs nothing from the
+  // container image: no browsers, projects or worker config.
+  async function runPlaywright() {
     const testDir = path.join(root, 'tests');
     const out = path.join(root, 'out');
-    return fs
-      .mkdir(testDir)
-      .then(() =>
-        fs.writeFile(
-          path.join(testDir, 'a.spec.js'),
-          "const { test, expect } = require('@playwright/test');\ntest('x', async ({ page }) => { await page.setContent('<h1>hi</h1>'); await expect(page.locator('h1')).toHaveText('hi'); });\n",
-        ),
-      )
-      .then(() => {
-        execFileSync(
-          process.execPath,
-          [
-            require.resolve('@playwright/test/cli'),
-            'test',
-            path.join(testDir, 'a.spec.js'),
-            `--config=${path.join(workerRoot, 'playwright.config.js')}`,
-          ],
-          {
-            cwd: workerRoot,
-            stdio: 'ignore',
-            env: {
-              // Not the jest environment: Playwright refuses to run under JEST_WORKER_ID.
-              PATH: process.env.PATH,
-              HOME: process.env.HOME,
-              PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH,
-              PLAYWRIGHT_TEST_DIR: testDir,
-              PLAYWRIGHT_OUTPUT_DIR: out,
-              PLAYWRIGHT_BLOB_OUTPUT_DIR: path.join(out, 'blob'),
-              PLAYWRIGHT_TRACE: 'on',
-              NODE_PATH: path.join(workerRoot, 'node_modules'),
-            },
-          },
-        );
-        return out;
-      });
+    await fs.mkdir(testDir);
+    await fs.writeFile(
+      path.join(testDir, 'a.spec.js'),
+      "const { test } = require('@playwright/test');\ntest('x', async () => { await test.info().attach('note.txt', { body: 'hello', contentType: 'text/plain' }); await test.info().attach('trace', { body: 'zip', contentType: 'application/zip' }); });\n",
+    );
+    await fs.writeFile(
+      path.join(root, 'pw.config.js'),
+      `module.exports = { testDir: ${JSON.stringify(testDir)}, reporter: [['blob', { outputDir: ${JSON.stringify(path.join(out, 'blob'))}, fileName: 'report.zip' }]] };\n`,
+    );
+    execFileSync(
+      process.execPath,
+      [
+        require.resolve('@playwright/test/cli'),
+        'test',
+        `--config=${path.join(root, 'pw.config.js')}`,
+      ],
+      {
+        cwd: root,
+        stdio: 'ignore',
+        env: {
+          // Not the jest environment: Playwright refuses to run under JEST_WORKER_ID.
+          PATH: process.env.PATH,
+          HOME: root,
+          NODE_PATH: path.join(workerRoot, 'node_modules'),
+        },
+      },
+    );
+    return out;
   }
 
   it('builds the report from the blob and ignores HTML the run wrote itself', async () => {
@@ -70,7 +65,7 @@ describe('buildHtmlReportFromBlob', () => {
       );
       expect(index).not.toContain('PLANTED-HTML');
       expect(index).toContain('Playwright Test Report');
-      // Trace viewer and attachments come with the rebuilt report.
+      // The trace viewer and attachments come with the rebuilt report.
       await fs.access(path.join(report!.dir, 'trace', 'index.html'));
       expect(
         (await fs.readdir(path.join(report!.dir, 'data'))).length,
