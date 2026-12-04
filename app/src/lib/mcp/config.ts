@@ -40,9 +40,10 @@ export const MCP_PERMISSIONS = [
   {
     scope: MCP_INCIDENTS_WRITE_SCOPE,
     label: "Manage incidents",
-    description: "Declare, assign, acknowledge and resolve incidents as you, and schedule maintenance.",
+    description: "Declare, assign, acknowledge, update, annotate and resolve incidents as you, and schedule maintenance.",
     tools: [
-      "create_incident", "assign_incident", "acknowledge_incident", "resolve_incident", "update_incident_resources",
+      "create_incident", "assign_incident", "acknowledge_incident", "resolve_incident", "add_incident_note", "update_incident",
+      "save_incident_postmortem", "update_incident_resources",
       "create_maintenance_window", "update_maintenance_window", "extend_maintenance_window", "end_maintenance_window",
       "cancel_maintenance_window", "delete_maintenance_window",
     ],

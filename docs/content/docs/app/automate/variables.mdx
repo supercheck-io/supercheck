@@ -229,7 +229,11 @@ Store credentials as **Secrets** to encrypt saved values. Editing a secret start
 <Accordions>
 <Accordion title="Changing the encryption key" id="encryption-key">
 
-Secrets are encrypted with the instance's `SECRET_ENCRYPTION_KEY`. If you change it, existing secrets can no longer be decrypted, and runs that use them fail. Key rotation is not supported yet. Re-enter each secret after changing the key, and do not change it on an instance that has secrets you need.
+Secrets are encrypted with the instance's `SECRET_ENCRYPTION_KEY`. Secrets saved from this version on record which key encrypted them. To rotate, set the variable to the new key, a comma, then the old key (`NEW_KEY,OLD_KEY`) on the app and every worker. New and edited secrets use the new key, and existing secrets stay readable through the old one. Only the current key and one previous key are accepted.
+
+If you replace the key without keeping the old one, existing secrets can no longer be decrypted and runs that use them fail. Re-enter each secret in that case.
+
+Upgrade the app and every worker before you rotate: earlier versions read the whole value as one key. Nothing moves to the new key on its own: an item moves when you re-enter its value and save. This covers every encrypted item, not only variables: connector credentials, notification channel secrets, status page webhook secrets, heartbeat URLs and the MCP endpoint secret. Keep the old key in the list until you have re-saved all of them, and treat it as permanent until then. If the old key was exposed, remove it once you have re-saved everything, because anyone who can write to the database could forge secrets under a key that is still listed. Unsubscribe links in status page emails stay valid after a rotation while the old key is listed.
 
 </Accordion>
 </Accordions>

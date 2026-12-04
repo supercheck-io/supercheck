@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HEARTBEAT_MAX_GRACE_MINUTES } from "@/lib/heartbeat/state";
+import { validateHeartbeatSchedule } from "@/lib/heartbeat/schedule";
 
 const monitorTypeSchema = z.enum([
   "http_request",
@@ -325,6 +326,8 @@ export function validateMonitorConfiguration({
           `config.heartbeat.graceMinutes must be a whole number between 1 and ${HEARTBEAT_MAX_GRACE_MINUTES}`,
         );
       }
+      const scheduleError = validateHeartbeatSchedule(heartbeat.cron, heartbeat.timezone);
+      if (scheduleError) return invalid("Invalid monitor configuration", scheduleError);
     }
     return { success: true };
   }

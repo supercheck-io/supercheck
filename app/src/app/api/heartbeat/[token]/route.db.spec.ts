@@ -17,7 +17,8 @@ jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ warn: (...a: unk
 
 import { GET, HEAD, POST } from "./route";
 import { POST as ACTION } from "./[action]/route";
-import { createHeartbeatTokenColumns } from "@/lib/heartbeat/token";
+import { createHeartbeatTokenColumns, hashHeartbeatToken } from "@/lib/heartbeat/token";
+import { cronDueFor } from "@/lib/heartbeat/ping";
 
 const execFileAsync = promisify(execFile);
 const dbName = `heartbeat_ping_${randomUUID().replaceAll("-", "")}`;
@@ -131,4 +132,52 @@ it("never logs the token, the monitor name or the organization", async () => {
   await call(GET, token);
   const logged = JSON.stringify(mockLog.mock.calls);
   for (const secret of [token, "Nightly backup", orgId]) expect(logged).not.toContain(secret);
+});
+
+it("/<exit code> records the code, 0 as a success ping and 1-255 as a failure; a later plain ping clears it", async () => {
+  const { id, token } = await heartbeat();
+  expect((await callAction(token, "7")).status).toBe(200);
+  let { state } = await read(id);
+  expect(state).toMatchObject({ lastPingKind: "fail", lastExitCode: 7, pingSeq: 1, failSeq: 1 });
+  expect((await callAction(token, "0")).status).toBe(200);
+  ({ state } = await read(id));
+  expect(state).toMatchObject({ lastPingKind: "ping", lastExitCode: 0, pingSeq: 2, failSeq: 1 });
+  expect((await call(GET, token)).status).toBe(200);
+  ({ state } = await read(id));
+  expect(state?.lastExitCode).toBeUndefined();
+  expect((await callAction(token, "256")).status).toBe(404);
+  expect((await read(id)).state?.pingSeq).toBe(3);
+});
+
+it("a cron monitor stores its next due time, schedule key and gap with each ping; an interval monitor stores none", async () => {
+  const cron = await heartbeat({ config: { heartbeat: { cron: "0 2 * * *", timezone: "Europe/Berlin", graceMinutes: 10 } } });
+  const interval = await heartbeat();
+  await call(GET, cron.token);
+  await call(GET, interval.token);
+  const { state } = await read(cron.id);
+  expect(state).toMatchObject({ dueFor: "0 2 * * *|Europe/Berlin", dueGapMs: expect.any(Number) });
+  expect(new Date(state!.nextDueAt!).getTime()).toBeGreaterThan(Date.now());
+  expect(new Date(state!.nextDueAt!).getUTCMinutes()).toBe(0);
+  const plain = (await read(interval.id)).state;
+  expect(plain).not.toHaveProperty("nextDueAt");
+  expect(plain).not.toHaveProperty("dueFor");
+  // Switching to an interval clears the stored due time on the next ping.
+  await mockDatabase.update(schema.monitors).set({ config: {} }).where(eq(schema.monitors.id, cron.id));
+  await call(GET, cron.token);
+  expect((await read(cron.id)).state).not.toHaveProperty("nextDueAt");
+});
+
+it("the cron read on the ping path matches the UPDATE's filters: pending-deletion, paused, disabled and deleting monitors read nothing", async () => {
+  const cron = { heartbeat: { cron: "0 2 * * *", timezone: "UTC" } };
+  const [pendingOrg] = await mockDatabase.insert(schema.organization).values({ name: "Leaving 2", createdAt: new Date(), deletionRequestedAt: new Date() }).returning();
+  const [pendingProject] = await mockDatabase.insert(schema.projects).values({ organizationId: pendingOrg.id, name: "L2" }).returning();
+  const live = await heartbeat({ config: cron });
+  expect(await cronDueFor(hashHeartbeatToken(live.token))).toMatchObject({ dueFor: "0 2 * * *|UTC" });
+  for (const hidden of [
+    await heartbeat({ config: cron }, pendingOrg.id, pendingProject.id),
+    await heartbeat({ config: cron, enabled: false }),
+    await heartbeat({ config: cron, deletingAt: new Date() }),
+  ]) {
+    expect(await cronDueFor(hashHeartbeatToken(hidden.token))).toBeNull();
+  }
 });

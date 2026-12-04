@@ -675,6 +675,12 @@ export function ReportViewer({
                   return;
                 }
 
+                // A sandboxed report (k6) runs in an opaque origin and cannot be read; it loaded, so show it.
+                if (!iframe.contentDocument) {
+                  setIsReportLoading(false);
+                  return;
+                }
+
                 // Check for JSON error response by examining body content
                 if (iframe.contentWindow?.document.body.textContent) {
                   const bodyText =

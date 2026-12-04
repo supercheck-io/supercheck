@@ -1,5 +1,6 @@
 import { isCredentialOwnerActive } from "@/lib/security/credential-owner";
 import { duplicateNameError } from "@/lib/name-conflict";
+import { NameConflictError, rethrowNameConflict } from "@/lib/name-conflict-error";
 import { NextRequest, NextResponse } from "next/server";
 import { defaultKeyHasher } from "@better-auth/api-key";
 import { z } from "zod";
@@ -294,7 +295,8 @@ export async function POST(request: NextRequest) {
         createdAt: new Date(),
         updatedAt: new Date(),
       })
-      .returning({ id: tests.id });
+      .returning({ id: tests.id })
+      .catch(rethrowNameConflict("test", data.name));
 
     const testId = newTest.id;
 
@@ -335,6 +337,9 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof NameConflictError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 409 });
+    }
     logger.error({ err: error }, "Failed to save recording");
 
     return NextResponse.json(

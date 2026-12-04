@@ -3,6 +3,19 @@ import type { HeartbeatState, MonitorConfig } from "@/db/schema/types";
 export const HEARTBEAT_MAX_INTERVAL_MINUTES = 44640; // 31 days
 export const HEARTBEAT_MAX_GRACE_MINUTES = 1440;
 
+export type HeartbeatSchedule = { cron: string; timezone: string };
+
+/** The cron schedule of a heartbeat, or null when it uses a plain interval. The time zone defaults to UTC. */
+export function heartbeatSchedule(config: MonitorConfig | null | undefined): HeartbeatSchedule | null {
+  const { cron, timezone } = config?.heartbeat ?? {};
+  // Rows written before validation may hold any JSON here.
+  const expression = typeof cron === "string" ? cron.trim() : "";
+  return expression ? { cron: expression, timezone: typeof timezone === "string" && timezone ? timezone : "UTC" } : null;
+}
+
+/** Stored with `nextDueAt`; a due time computed for a different schedule is ignored. */
+export const heartbeatScheduleKey = (schedule: HeartbeatSchedule) => `${schedule.cron}|${schedule.timezone}`;
+
 export type HeartbeatDisplayState = "pending" | "up" | "late" | "down" | "paused";
 
 /** Default grace: 20% of the interval, at least 5 minutes, at most 1 day. */
@@ -46,13 +59,32 @@ export function heartbeatLastAt(monitor: HeartbeatMonitorLike): number | null {
   return anchor === null ? ping : Math.max(ping, anchor);
 }
 
-/** When the next ping is expected (`last + interval`), or null when nothing anchors it yet. */
+/**
+ * The stored cron due time while it belongs to the current schedule and is newer than the last anchor
+ * (a resume or an edit moves the anchor past a stale one), else null: the interval applies.
+ */
+export function heartbeatCronDueMs(monitor: HeartbeatMonitorLike): number | null {
+  const schedule = heartbeatSchedule(monitor.config);
+  const state = monitor.heartbeatState;
+  const due = toMs(state?.nextDueAt);
+  const last = heartbeatLastAt(monitor);
+  if (!schedule || due === null || state?.dueFor !== heartbeatScheduleKey(schedule)) return null;
+  return last !== null && due > last ? due : null;
+}
+
+/** When the next ping is expected (cron due time, else `last + interval`), or null when nothing anchors it yet. */
 export function heartbeatNextExpectedAt(monitor: HeartbeatMonitorLike): Date | null {
   const last = heartbeatLastAt(monitor);
   if (last === null) return null;
+  const cronDue = heartbeatCronDueMs(monitor);
+  if (cronDue !== null) return new Date(cronDue + deadlineShiftMs(monitor));
+  return new Date(last + monitor.frequencyMinutes * 60_000 + deadlineShiftMs(monitor));
+}
+
+function deadlineShiftMs(monitor: HeartbeatMonitorLike): number {
   // The worker moves the deadline after an app outage (deadlineShiftMs); the badge follows it, never "Late" early.
   const shift = Number(monitor.heartbeatState?.deadlineShiftMs ?? 0);
-  return new Date(last + monitor.frequencyMinutes * 60_000 + (Number.isFinite(shift) && shift > 0 ? shift : 0));
+  return Number.isFinite(shift) && shift > 0 ? shift : 0;
 }
 
 /**
@@ -81,5 +113,8 @@ export function heartbeatSummary(monitor: HeartbeatMonitorLike & { type: string 
     // Never pinged stays pending and never alerts, so there is no deadline to report (anchor + interval would be a false "overdue").
     nextExpectedAt: lastPingAt ? (heartbeatNextExpectedAt(monitor)?.toISOString() ?? null) : null,
     graceMinutes: heartbeatGraceMinutes(monitor),
+    cron: heartbeatSchedule(monitor.config)?.cron ?? null,
+    timezone: heartbeatSchedule(monitor.config)?.timezone ?? null,
+    lastExitCode: typeof state.lastExitCode === "number" ? state.lastExitCode : null,
   };
 }

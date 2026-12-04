@@ -29,12 +29,22 @@ describe("heartbeat format helpers", () => {
       heartbeatConfig_everyUnit: "hours",
       heartbeatConfig_grace: "10",
       heartbeatConfig_graceUnit: "minutes",
+      heartbeatConfig_mode: "interval",
+      heartbeatConfig_cron: "",
+      heartbeatConfig_timezone: "UTC",
+    });
+    expect(heartbeatFormValues(60, 10, { cron: "0 2 * * *", timezone: "Europe/Berlin" })).toMatchObject({
+      heartbeatConfig_mode: "cron",
+      heartbeatConfig_cron: "0 2 * * *",
+      heartbeatConfig_timezone: "Europe/Berlin",
     });
   });
 
   it("labels the schedule for the list and detail page", () => {
     expect(heartbeatScheduleLabel(60, 10)).toBe("Every 1 h, grace 10 min");
     expect(heartbeatScheduleLabel(1530, 30)).toBe("Every 1 d 1 h 30 min, grace 30 min");
+    expect(heartbeatScheduleLabel(60, 10, { cron: "0 2 * * *", timezone: "Europe/Berlin" })).toBe("Cron 0 2 * * * (Europe/Berlin), grace 10 min");
+    expect(heartbeatScheduleLabel(60, 10, { cron: "0 2 * * *" })).toBe("Cron 0 2 * * * (UTC), grace 10 min");
     expect(formatHeartbeatMinutes(0)).toBe("0 min");
   });
 

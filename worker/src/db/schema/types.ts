@@ -233,7 +233,7 @@ export type MonitorConfig = {
   /** Worker-owned; clients cannot write it. */
   mcpState?: McpMonitorState;
   /** Heartbeat monitors only: how late a ping may be before the monitor goes down. */
-  heartbeat?: { graceMinutes?: number };
+  heartbeat?: { graceMinutes?: number; cron?: string; timezone?: string };
   port?: number;
   protocol?: 'tcp' | 'udp';
   expectClosed?: boolean; // When true, monitor passes if port is closed (connection refused)
@@ -292,6 +292,12 @@ export type HeartbeatState = {
   failSeq?: number;
   lastFailAt?: string;
   lastUserAgent?: string;
+  /** Exit code from `/<code>` (0-255) on the newest ping; cleared by a ping without one. */
+  lastExitCode?: number;
+  /** Cron schedules: the next ping due after the last ping, the schedule it was computed for, and the gap after it. */
+  nextDueAt?: string;
+  dueFor?: string;
+  dueGapMs?: number;
   evaluatedSeq?: number;
   evaluatedFailSeq?: number;
   leaseUntil?: string;

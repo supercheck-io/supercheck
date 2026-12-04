@@ -508,12 +508,17 @@ export async function GET(request: Request) {
       // is loaded by the in-app viewer (a same-origin iframe, which needs same-origin access for trace
       // data). Top-level, cross-site, prefetch and header-less requests are all sandboxed.
       // Residual risk: the in-app viewer iframe itself keeps allow-same-origin (tracked separately).
+      // k6 runs user code that can write any file in its output, so a k6 document never gets the
+      // same-origin exception; the k6 report works fine in an opaque origin.
+      const isK6Entity =
+        reportResult.entityType === "k6_test" || reportResult.entityType === "k6_job";
       if (
         isGeneratedDocument &&
-        !(
-          request.headers.get("sec-fetch-dest") === "iframe" &&
-          request.headers.get("sec-fetch-site") === "same-origin"
-        )
+        (isK6Entity ||
+          !(
+            request.headers.get("sec-fetch-dest") === "iframe" &&
+            request.headers.get("sec-fetch-site") === "same-origin"
+          ))
       ) {
         headers.set(
           "Content-Security-Policy",

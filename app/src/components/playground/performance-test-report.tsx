@@ -216,7 +216,13 @@ export function PerformanceTestReport({
 
         while (retries < maxRetries && !details) {
           try {
-            details = await fetchK6RunDetails(runId);
+            const fetched = await fetchK6RunDetails(runId);
+            // The run row can still say queued/running just after completion; keep retrying.
+            const pending =
+              !!fetched &&
+              !fetched.reportS3Url &&
+              ["queued", "running"].includes(fetched.runStatus ?? fetched.status ?? "");
+            details = pending ? null : fetched;
             if (details && details.reportS3Url) {
               break; // Report is ready, no need to retry
             }

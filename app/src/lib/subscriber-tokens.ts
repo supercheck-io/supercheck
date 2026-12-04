@@ -1,14 +1,14 @@
 import crypto from "node:crypto";
 import { eq, type SQL } from "drizzle-orm";
 import { statusPageSubscribers } from "@/db/schema";
-import { deriveSigningKey } from "@/lib/security/secret-crypto";
+import { deriveSigningKey, deriveVerificationKeys } from "@/lib/security/secret-crypto";
 import { decryptValue, encryptValue } from "@/lib/encryption";
 
 /**
  * Status page subscriber secrets.
  * - Verification tokens are stored only as a SHA-256 hash (never log a raw token).
  * - Unsubscribe links are signed: `<subscriberId>.<signature>`, nothing is stored. The key derives
- *   from SECRET_ENCRYPTION_KEY, so rotating it invalidates previously sent signed unsubscribe links.
+ *   from SECRET_ENCRYPTION_KEY, so links signed under the previous key still verify after a rotation.
  * - Webhook signing secrets are encrypted with SECRET_ENCRYPTION_KEY; a missing key throws.
  */
 
@@ -20,11 +20,14 @@ const SIGNED_TOKEN = new RegExp(`^(${UUID})\\.([A-Za-z0-9_-]{43})$`, "i");
 export const hashVerificationToken = (token: string) =>
   crypto.createHash("sha256").update(token, "utf8").digest("hex");
 
-const sign = (subscriberId: string) =>
+const signWith = (key: Buffer, subscriberId: string) =>
   crypto
-    .createHmac("sha256", deriveSigningKey(SIGNING_CONTEXT))
+    .createHmac("sha256", key)
     .update(`unsubscribe:${subscriberId.toLowerCase()}`)
     .digest("base64url");
+
+const sign = (subscriberId: string) =>
+  signWith(deriveSigningKey(SIGNING_CONTEXT), subscriberId);
 
 export const signUnsubscribeToken = (subscriberId: string) =>
   `${subscriberId}.${sign(subscriberId)}`;
@@ -34,10 +37,11 @@ export function verifyUnsubscribeToken(token: string): string | null {
   const match = SIGNED_TOKEN.exec(token);
   if (!match) return null;
   const given = Buffer.from(match[2]);
-  const expected = Buffer.from(sign(match[1]));
-  return given.length === expected.length && crypto.timingSafeEqual(given, expected)
-    ? match[1].toLowerCase()
-    : null;
+  const authentic = deriveVerificationKeys(SIGNING_CONTEXT).some((key) => {
+    const expected = Buffer.from(signWith(key, match[1]));
+    return given.length === expected.length && crypto.timingSafeEqual(given, expected);
+  });
+  return authentic ? match[1].toLowerCase() : null;
 }
 
 /** Row condition for a signed unsubscribe token; null when the token is malformed or forged. */

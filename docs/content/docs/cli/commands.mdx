@@ -364,10 +364,10 @@ Extracting requirements from an uploaded document (PDF, DOCX, Markdown or TXT) w
 | `monitor results <monitor-id>` | Recent check results | `--page` (1), `--limit` (20) |
 | `monitor stats <monitor-id>` | Performance statistics | — |
 | `monitor create` | Create a monitor | `--name` (required), `--url`, `--type`, and the options in [the flag table](#supercheck-monitor-create) |
-| `monitor update <monitor-id>` | Update a monitor | `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--timeout`, `--method`, `--active`, AI endpoint and MCP monitor options, `--dry-run` |
+| `monitor update <monitor-id>` | Update a monitor | `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--cron`, `--timezone`, `--timeout`, `--method`, `--active`, AI endpoint and MCP monitor options, `--dry-run` |
 | `monitor delete <monitor-id>` | Delete with confirmation | `--force` |
 | `monitor heartbeat-url <monitor-id>` | Show a heartbeat monitor's ping URL, or replace it | `--rotate`, `--force` |
-| `heartbeat ping <url>` | Send one ping from a cron job or script; no login needed | `--start`, `--fail` |
+| `heartbeat ping <url>` | Send one ping from a cron job or script; no login needed | `--start`, `--fail`, `--exit-code` |
 
 ```bash
 supercheck monitor create --name "API Health" --url https://api.example.com/health --type http_request --interval-minutes 5
@@ -394,6 +394,8 @@ supercheck monitor update <monitor-id> --interval-minutes 1 --active false
 | `--interval-minutes` | No | `5` | Check interval in minutes (1–1440; at least 5 for `synthetic_test`) |
 | `--every` | Heartbeat | — | Expected ping interval: `5m`, `1h`, `1d` (1 minute to 31 days) |
 | `--grace` | No | 20% of the interval, 5 min to 1 day | How late a ping may be before the monitor goes down (1 minute to 1 day). Heartbeat only |
+| `--cron` | Heartbeat, instead of `--every` | — | 5-field cron schedule for the expected pings, such as `0 2 * * *`. The interval is derived from the schedule |
+| `--timezone` | No | `UTC` | IANA time zone for `--cron`, such as `Europe/Berlin`. Needs `--cron`. On update, `--cron ""` or any interval flag on a cron heartbeat switches it back to an interval |
 | `--timeout` | No | `30` (`60` with the preset) | Request timeout in seconds (1-3600; 5-120 with the preset; 5-60 for MCP monitors). Must not exceed `--interval-minutes` × 60. On update, only a change that widens an existing excess is refused |
 | `--method` | No | `GET` | `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`. Only `POST` is accepted with `--preset`; other methods are refused |
 | `--preset` | No | — | `ai-endpoint`: check an OpenAI-compatible chat-completions endpoint (`http_request` only) |
@@ -549,11 +551,14 @@ AI SRE commands use the active project from the CLI token and follow your role's
 | `incident create` (alias `declare`) | Declare an incident by hand | `--title` (required), `--severity`, `--service`, `--affected-service`, `--monitor`, `--summary`, `--commander`, `--status-page`, `--component`, `--impact` (`none`, `minor`, `major`, `critical`; default `minor`), `--message`, `--notify` (the last three need `--status-page`) |
 | `incident resources <ref>` | List the services and monitors an incident affects; change them with the flags | `--add-service`, `--remove-service`, `--add-monitor`, `--remove-monitor` |
 | `incident postmortem <ref>` | Print the post-mortem as markdown (`--json` returns the sections too) | — |
+| `incident postmortem-save <ref>` | Save post-mortem sections of a resolved incident; sections you do not pass are kept. Fails with a conflict if someone saved the post-mortem after the command read it | `--summary`, `--impact`, `--timeline`, `--root-cause`, `--contributing-factors`, `--follow-ups` (each up to 4000 characters) |
 | `incident policy get` | Show the project's incident policy (reminders and escalation) | — |
 | `incident policy set` | Change reminders and escalation; omitted flags are kept | `--first-reminder <min\|off>`, `--repeat <min\|off>`, `--max <1-10>`, `--escalate-after <min\|off>`, `--escalate-channel <id>`, `--escalate-member <user-id>` |
 | `incident assign <ref>` | Assign the incident, or its commander, to a project editor or admin | `--user <user-id\|me>` (required), `--commander` |
 | `incident unassign <ref>` | Clear the assignee (or commander) | `--commander` |
 | `incident ack <ref>` | Acknowledge an incident | — |
+| `incident note <ref> "<text>"` | Add a note to the timeline (up to 2000 characters; never posts to a status page) | — |
+| `incident status <ref> <status>` | Change the status: `triggered`, `investigating`, `identified`, `recommendations_ready`, `user_applying_fix` or `verifying`. Use `resolve` to resolve | — |
 | `incident resolve <ref>` | Resolve with a required summary | `--summary` (`--comment` is an alias), `--force` |
 | `sre triage <ref>` | Classify an incident | — |
 | `sre investigate <ref>` | Start an asynchronous deep investigation | `--live-connectors` |
@@ -613,7 +618,7 @@ During a window monitors keep running, but alerts, incidents and reminders are m
 | `maintenance cancel <id>` | Cancel a scheduled window, or the rest of a recurring one | — |
 | `maintenance delete <id>` | Delete a window that is not active; a completed or cancelled one with a status-page post resolves the post | `--force` |
 
-`--start` is the local start in `--timezone` (default: your machine's zone). On `update`, `--start` without `--timezone` uses the window's zone. A one-off window can show on a status page with `--status-page <id> --component <id>`, set at create only. When a saved window overlaps another, `create`, `update` and `extend` warn which ones (also `overlapsWith` in `--json`); an identical live window is refused, unless the new one shows on a status page the live one is not on.
+`--start` is the local start in `--timezone` (default: your machine's zone). On `update`, `--start` without `--timezone` uses the window's zone. A window can show on a status page with `--status-page <id> --component <id>` (once for a one-off window, per occurrence for a repeating one), set at create only; `--notify` also sends reminders 24 hours and 1 hour before each start. When a saved window overlaps another, `create`, `update` and `extend` warn which ones (also `overlapsWith` in `--json`); an identical live window is refused, unless the new one shows on a status page the live one is not on.
 
 ```bash
 supercheck maintenance create --title "DB upgrade" --monitor <monitor-uuid> \

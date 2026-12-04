@@ -1103,7 +1103,10 @@ export function MonitorDetailClient({
                     {isHeartbeat && heartbeat ? (
                       <>
                         <span data-testid="monitor-heartbeat-subtitle">
-                          Every {formatHeartbeatMinutes(monitor.frequencyMinutes)} · grace {formatHeartbeatMinutes(heartbeat.graceMinutes)}
+                          {heartbeat.cron
+                            ? `Cron ${heartbeat.cron} (${heartbeat.timezone || "UTC"})`
+                            : `Every ${formatHeartbeatMinutes(monitor.frequencyMinutes)}`}{" "}
+                          · grace {formatHeartbeatMinutes(heartbeat.graceMinutes)}
                         </span>
                       </>
                     ) : aiEndpoint ? (

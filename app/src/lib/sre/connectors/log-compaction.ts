@@ -144,7 +144,7 @@ function groupKey(item: ConnectorEvidenceItem): { key: string; partial: boolean 
   return { key, partial };
 }
 
-function formatSeen(first: Date, last: Date) {
+export function formatSeen(first: Date, last: Date) {
   const iso = (date: Date) => (Number.isNaN(date.getTime()) ? null : date.toISOString());
   const [from, to] = [iso(first), iso(last)];
   const sameDay = Boolean(from && to && from.slice(0, 10) === to.slice(0, 10));

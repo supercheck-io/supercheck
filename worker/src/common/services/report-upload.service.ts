@@ -9,8 +9,11 @@ import { existsSync } from 'fs';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { S3Service } from '../../execution/services/s3.service';
-import { pathExists } from '../utils/file-search';
 import { scrubSecretsFromReportDir } from '../utils/secret-stream';
+import {
+  buildHtmlReportFromBlob,
+  type TrustedReport,
+} from '../utils/trusted-report';
 
 export interface ReportUploadResult {
   success: boolean;
@@ -29,6 +32,13 @@ export interface ReportUploadOptions {
   secrets?: Record<string, string>;
 }
 
+// Test code controls file names, so an error message can carry a secret: log only its class and code.
+function safeError(error: unknown): string {
+  if (!(error instanceof Error)) return 'unknown error';
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? `${error.name} ${code}` : error.name;
+}
+
 /**
  * Service responsible for uploading Playwright HTML reports to S3
  * Handles generated report processing, uploading, and cleanup
@@ -44,7 +54,8 @@ export class ReportUploadService {
 
   /**
    * Upload a Playwright report to S3
-   * Uploads the configured reporter's extracted HTML directory
+   * Builds the HTML report from the run's blob report with the worker's own Playwright and
+   * uploads that. The test container never supplies any served HTML or script.
    *
    * @param options Report upload configuration
    * @returns Upload result with S3 URL or error
@@ -52,8 +63,38 @@ export class ReportUploadService {
   async uploadReport(
     options: ReportUploadOptions,
   ): Promise<ReportUploadResult> {
+    const { runDir, testId, entityType } = options;
+    const testBucket = this.s3Service.getBucketForEntityType(entityType);
+    // The container writes only a blob report (data and attachments). The HTML report and trace
+    // viewer are rebuilt here, so nothing the test wrote is ever served as report HTML.
+    let report: TrustedReport | null;
+    try {
+      report = await buildHtmlReportFromBlob(path.join(runDir, 'blob'));
+    } catch (error) {
+      // Fail closed: never upload HTML the container wrote. Log only the error class: the merge
+      // message can echo a file name from the test container, which may carry a secret value.
+      this.logger.error(
+        `HTML report build failed for test ${testId}: ${safeError(error)}`,
+      );
+      return { success: false, reportUrl: null, error: 'Report build failed' };
+    }
+    if (!report) {
+      this.logger.warn(`No blob report found for test ${testId}`);
+      return { success: false, reportUrl: null, error: 'Report not found' };
+    }
+    try {
+      return await this._scrubAndUpload(report.dir, options, testBucket);
+    } finally {
+      await report.cleanup();
+    }
+  }
+
+  private async _scrubAndUpload(
+    reportDir: string,
+    options: ReportUploadOptions,
+    testBucket: string,
+  ): Promise<ReportUploadResult> {
     const {
-      runDir,
       testId,
       executionId,
       s3ReportKeyPrefix,
@@ -61,21 +102,13 @@ export class ReportUploadService {
       processReportFiles = true,
       secrets,
     } = options;
-    const testBucket = this.s3Service.getBucketForEntityType(entityType);
-    // Only trust the configured reporter output; other extracted HTML may be test-authored.
-    const reportDir = path.join(runDir, 'html');
-    if (!(await pathExists(reportDir))) {
-      this.logger.warn(`No generated HTML report found for test ${testId}`);
-      return { success: false, reportUrl: null, error: 'Report not found' };
-    }
-
     if (secrets) {
       try {
         await scrubSecretsFromReportDir(reportDir, secrets);
       } catch (error) {
         // Fail closed: never upload a report we could not scrub.
         this.logger.error(
-          `Report secret scrubbing failed for test ${testId}: ${error instanceof Error ? error.message : String(error)}`,
+          `Report secret scrubbing failed for test ${testId}: ${safeError(error)}`,
         );
         return {
           success: false,
@@ -152,11 +185,11 @@ export class ReportUploadService {
       return { success: true };
     } catch (error) {
       this.logger.error(
-        `Report upload failed from ${dirPath} for test ${testId}: ${error instanceof Error ? error.message : String(error)}`,
+        `Report upload failed from ${dirPath} for test ${testId}: ${safeError(error)}`,
       );
       return {
         success: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: 'Report upload failed',
       };
     }
   }
@@ -185,7 +218,7 @@ export class ReportUploadService {
       await fs.writeFile(indexPath, htmlContent, 'utf-8');
     } catch (error) {
       this.logger.warn(
-        `Failed to process report files for execution ${executionId}: ${error instanceof Error ? error.message : String(error)}`,
+        `Failed to process report files for execution ${executionId}: ${safeError(error)}`,
       );
       // Non-critical error, continue with upload
     }

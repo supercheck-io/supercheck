@@ -299,6 +299,86 @@ paths:
             fired)"
         "404":
           description: Incident not found in the active project
+    patch:
+      operationId: updateSreIncident
+      summary: Change an incident's status or details
+      description: "Changes the status, title, severity or primary service, with the
+        same rules as the incident editor. Fields left out keep their stored
+        value. Moving a resolved incident to another status reopens it; to
+        resolve an incident use the resolve endpoint, which takes a summary. A
+        call that changes nothing returns `changed: false`."
+      tags:
+        - AI SRE
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - triggered
+                    - investigating
+                    - identified
+                    - recommendations_ready
+                    - user_applying_fix
+                    - verifying
+                    - resolved
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                severity:
+                  type: string
+                  enum:
+                    - sev1
+                    - sev2
+                    - sev3
+                    - sev4
+                primaryServiceId:
+                  type:
+                    - string
+                    - "null"
+                  format: uuid
+              description: At least one field is required. Unknown fields are rejected.
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  incident:
+                    type: object
+                  changed:
+                    type: boolean
+                  message:
+                    type: string
+        "400":
+          description: Invalid ID or body, status `resolved` (use the resolve endpoint),
+            or a service that is not available in the project
+        "401":
+          description: Authentication required
+        "403":
+          description: Insufficient permission
+        "404":
+          description: Incident not found in the active project
+        "409":
+          description: The incident was changed by someone else; try again
+        "429":
+          description: Too many incident updates
   /api/sre/incidents/{id}/timeline:
     get:
       operationId: getSreIncidentTimeline
@@ -399,6 +479,88 @@ paths:
           description: Incident not found in the active project
       description: Read-only. Sections are `summary`, `impact`, `timeline`,
         `root_cause`, `contributing_factors` and `follow_ups`.
+    put:
+      operationId: saveSreIncidentPostmortem
+      summary: Save an incident post-mortem
+      description: Saves the post-mortem sections of a resolved incident and records
+        an audit event. A section left out is saved empty, so send every section
+        you want to keep. Send expectedUpdatedAt (the updatedAt from the GET
+        response) to reject the save with 409 when the post-mortem changed since
+        you read it. Only saves that send it are protected; a save without it
+        overwrites.
+      tags:
+        - AI SRE
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sections:
+                  type: object
+                  properties:
+                    summary:
+                      type: string
+                      maxLength: 4000
+                    impact:
+                      type: string
+                      maxLength: 4000
+                    timeline:
+                      type: string
+                      maxLength: 4000
+                    root_cause:
+                      type: string
+                      maxLength: 4000
+                    contributing_factors:
+                      type: string
+                      maxLength: 4000
+                    follow_ups:
+                      type: string
+                      maxLength: 4000
+                  additionalProperties: false
+                expectedUpdatedAt:
+                  type:
+                    - string
+                    - "null"
+                  maxLength: 64
+                  description: "The updatedAt of the post-mortem you read (send null only when GET
+                    returned postmortem: null; omit the field to skip the
+                    check). The save fails with 409 if it changed since."
+              required:
+                - sections
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  postmortem:
+                    type: object
+        "400":
+          description: Invalid ID or body, or a section over 4000 characters
+        "401":
+          description: Authentication required
+        "403":
+          description: Insufficient permission
+        "404":
+          description: Incident not found in the active project
+        "409":
+          description: The incident is not resolved yet, or expectedUpdatedAt no longer
+            matches because the post-mortem changed
+        "429":
+          description: Too many incident updates
   /api/sre/incidents/{id}/resolve:
     post:
       operationId: resolveSreIncident
@@ -7458,14 +7620,17 @@ paths:
         required: true
         schema:
           type: string
-          enum:
-            - start
-            - fail
+          pattern: ^(start|fail|0|[1-9][0-9]{0,2})$
+          example: fail
+          description: "`start`, `fail`, or an exit code from 0 to 255 written without a
+            sign or leading zeros."
         description: "`start` records that a run began (the next ping reports its
-          duration); `fail` marks the monitor down at once."
+          duration); `fail` marks the monitor down at once; `0` is a success
+          ping and `1` to `255` a failure, and the code is shown on the monitor.
+          Anything else is a 404."
     get:
       operationId: heartbeatActionGet
-      summary: Report a heartbeat run start or failure
+      summary: Report a heartbeat run start, failure or exit code
       description: "Public endpoint called by your job when it finishes. No
         authentication: the token in the URL identifies the monitor. GET, POST
         and HEAD are accepted; the body is ignored. See /docs/app/heartbeat."
@@ -7482,7 +7647,8 @@ paths:
                 type: string
                 example: OK
         "404":
-          description: Unknown action.
+          description: "Unknown action: not `start`, `fail` or an integer exit code from 0
+            to 255."
         "413":
           description: "`Content-Length` over 10 000 bytes. The body is never read or
             stored."
@@ -7498,7 +7664,7 @@ paths:
           description: The ping could not be recorded; retry after `Retry-After`.
     post:
       operationId: heartbeatActionPost
-      summary: Report a heartbeat run start or failure
+      summary: Report a heartbeat run start, failure or exit code
       description: "Public endpoint called by your job when it finishes. No
         authentication: the token in the URL identifies the monitor. GET, POST
         and HEAD are accepted; the body is ignored. See /docs/app/heartbeat."
@@ -7515,7 +7681,8 @@ paths:
                 type: string
                 example: OK
         "404":
-          description: Unknown action.
+          description: "Unknown action: not `start`, `fail` or an integer exit code from 0
+            to 255."
         "413":
           description: "`Content-Length` over 10 000 bytes. The body is never read or
             stored."
@@ -7531,7 +7698,7 @@ paths:
           description: The ping could not be recorded; retry after `Retry-After`.
     head:
       operationId: heartbeatActionHead
-      summary: Report a heartbeat run start or failure
+      summary: Report a heartbeat run start, failure or exit code
       description: "Public endpoint called by your job when it finishes. No
         authentication: the token in the URL identifies the monitor. GET, POST
         and HEAD are accepted; the body is ignored. See /docs/app/heartbeat."
@@ -7548,7 +7715,8 @@ paths:
                 type: string
                 example: OK
         "404":
-          description: Unknown action.
+          description: "Unknown action: not `start`, `fail` or an integer exit code from 0
+            to 255."
         "413":
           description: "`Content-Length` over 10 000 bytes. The body is never read or
             stored."
@@ -7774,7 +7942,9 @@ paths:
                   description: "Monthly: 1-28, or -1 for the last day"
                 statusPages:
                   type: array
-                  description: One-off windows only
+                  description: "Status pages to post the maintenance to: once for a one-off
+                    window, once per occurrence for a recurring one (the next
+                    occurrence is posted after the current one ends)"
                   items:
                     type: object
                     properties:
@@ -7789,6 +7959,9 @@ paths:
                 notifySubscribers:
                   type: boolean
                   default: false
+                  description: "With statusPages: whether subscribers get notices at creation,
+                    start and end, and reminders 24 hours and 1 hour before each
+                    start"
       responses:
         "201":
           description: Scheduled; warning status_page_failed if only the status page post
@@ -8626,6 +8799,60 @@ paths:
             already
         "429":
           description: Too many maintenance changes; see Retry-After
+  /api/sre/incidents/{id}/notes:
+    post:
+      operationId: addSreIncidentNote
+      summary: Add a note to an incident
+      description: Adds a note to the incident timeline, as the incident editor does,
+        and emails the incident's owner, commander and watchers. It never
+        notifies notification channels or posts to a status page. Needs
+        permission to update incidents.
+      tags:
+        - AI SRE
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+              required:
+                - text
+      responses:
+        "200":
+          description: Note added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  incident:
+                    type: object
+                  message:
+                    type: string
+        "400":
+          description: Invalid ID or body
+        "401":
+          description: Authentication required
+        "403":
+          description: Insufficient permission
+        "404":
+          description: Incident not found in the active project
+        "429":
+          description: Too many incident updates
 components:
   securitySchemes:
     bearerAuth:
@@ -10374,6 +10601,18 @@ components:
               maximum: 1440
               description: "How late a ping may be before the monitor goes down. Default: 20%
                 of the interval, at least 5 minutes, at most 1440."
+            cron:
+              type: string
+              maxLength: 100
+              description: 5-field cron schedule for the expected pings, such as `0 2 * * *`.
+                It must fire at least every 31 days. Omit for a plain interval
+                (`frequencyMinutes`). With a cron, the server sets
+                `frequencyMinutes` to the schedule's longest gap.
+            timezone:
+              type: string
+              description: IANA time zone for `cron`, such as `Europe/Berlin`. Default `UTC`.
+                Requires `cron`.
+              example: Europe/Berlin
       additionalProperties: true
     MonitorAlertConfig:
       type: object
@@ -11743,8 +11982,9 @@ components:
             - string
             - "null"
           format: date-time
-          description: When the next ping is due (last ping or resume, plus the interval).
-            Null until the first ping.
+          description: "When the next ping is due: the next cron time after the last ping
+            for a cron schedule, otherwise the last ping or resume plus the
+            interval. Null until the first ping."
         graceMinutes:
           type: integer
           description: How late a ping may be before the monitor goes down.
@@ -11753,6 +11993,24 @@ components:
           format: uri
           description: Only in the `POST /api/monitors` response that created the monitor.
             Later, use `GET /api/monitors/{id}/heartbeat-url`.
+        cron:
+          type:
+            - string
+            - "null"
+          description: Cron schedule, or null for an interval monitor.
+        timezone:
+          type:
+            - string
+            - "null"
+          description: Time zone of the cron schedule, or null for an interval monitor.
+        lastExitCode:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 255
+          description: Exit code reported by the newest `/<exit code>` ping; null when it
+            carried none.
     Project:
       type: object
       properties:

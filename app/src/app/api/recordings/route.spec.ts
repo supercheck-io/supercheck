@@ -367,6 +367,14 @@ describe("Recordings API Route", () => {
       expect(query.params).toContain("active");
     });
 
+    it("returns 409 with the friendly message when a concurrent save wins the unique index", async () => {
+      const violation = Object.assign(new Error("duplicate key"), { code: "23505", constraint_name: "tests_project_lower_title_idx" });
+      mockDb.insert.mockReturnValue({ values: () => ({ returning: () => Promise.reject(violation) }) });
+      const response = await post("import { test } from '@playwright/test';");
+      expect(response.status).toBe(409);
+      expect((await response.json()).error).toMatch(/^A test named ".+" already exists in this project\. Choose a different name\.$/);
+    });
+
     it("returns 404 and saves nothing when the project is not active", async () => {
       projectQuery.limit.mockResolvedValue([]);
       const response = await post("import { test } from '@playwright/test';");

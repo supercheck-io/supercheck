@@ -285,6 +285,31 @@ describe("updateMonitorHandler write safety", () => {
   });
 });
 
+describe("cron heartbeat interval", () => {
+  const ids = { organizationId: "00000000-0000-4000-8000-000000000001", projectId: "00000000-0000-4000-8000-000000000002" };
+  it("insert stores the schedule's longest gap as frequencyMinutes, and keeps the sent one for an interval heartbeat", async () => {
+    const values = jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue([{}]) });
+    const ex = { insert: jest.fn().mockReturnValue({ values }) };
+    const heartbeat = { name: "h", type: "heartbeat", target: "", ...ids };
+    await insertMonitorRecord({ ...heartbeat, frequencyMinutes: 60, config: { heartbeat: { cron: "0 2 * * *", timezone: "UTC" } } } as never, ex as never);
+    expect(values).toHaveBeenLastCalledWith(expect.objectContaining({ frequencyMinutes: 1440 }));
+    await insertMonitorRecord({ ...heartbeat, frequencyMinutes: 60, config: { heartbeat: { graceMinutes: 5 } } } as never, ex as never);
+    expect(values).toHaveBeenLastCalledWith(expect.objectContaining({ frequencyMinutes: 60 }));
+  });
+
+  it("update re-derives it from the stored cron when only the interval is sent", async () => {
+    jest.clearAllMocks();
+    (reconcileMonitorSchedule as jest.Mock).mockReset().mockResolvedValue(undefined);
+    (db.transaction as jest.Mock).mockReset().mockResolvedValue(undefined);
+    const existing = { id: "h1", projectId: "p", organizationId: "o", type: "heartbeat", target: "", config: { heartbeat: { cron: "*/10 * * * *" } }, frequencyMinutes: 10, enabled: true, status: "up", scheduledJobId: null };
+    (db.query.monitors.findFirst as jest.Mock).mockResolvedValue(existing);
+    const chain = { set: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), returning: jest.fn().mockResolvedValue([existing]) };
+    (db.update as jest.Mock).mockReturnValue(chain);
+    await updateMonitorHandler("h1", { frequencyMinutes: 1 });
+    expect(chain.set).toHaveBeenCalledWith(expect.objectContaining({ frequencyMinutes: 10 }));
+  });
+});
+
 describe("insertMonitorRecord enabled flag", () => {
   const base = { name: "m", type: "http_request", target: "https://example.com", frequencyMinutes: 5, organizationId: "00000000-0000-4000-8000-000000000001", projectId: "00000000-0000-4000-8000-000000000002" };
   const executor = () => {

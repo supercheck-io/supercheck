@@ -28,6 +28,8 @@ export type RunSreAgentInput<TTools extends ToolSet = ToolSet> = {
   abortSignal?: AbortSignal;
   /** Forbid tools on the last step so a capped run still ends with an answer. */
   finalStepWithoutTools?: boolean;
+  /** Added to the system prompt on that last step, in the caller's wording. */
+  finalStepNotice?: string;
 };
 
 export type SreAgentUsage = {
@@ -68,6 +70,7 @@ export async function runSreAgent<TTools extends ToolSet = ToolSet>(input: RunSr
 
   const startedAt = Date.now();
   let stepIndex = 0;
+  let stepLimitReached = false;
   const modelId = getActualModelName();
   const abortSignal = AbortSignal.any([
     AbortSignal.timeout(budget.timeoutMs),
@@ -82,7 +85,15 @@ export async function runSreAgent<TTools extends ToolSet = ToolSet>(input: RunSr
     ...(input.finalStepWithoutTools
       ? {
           prepareStep: ({ stepNumber }: { stepNumber: number }) =>
-            stepNumber === budget.maxSteps - 1 ? { toolChoice: "none" as const } : undefined,
+            {
+              if (stepNumber !== budget.maxSteps - 1) return undefined;
+              // Reaching the last step of a multi-step budget means every earlier step used tools.
+              stepLimitReached = stepNumber > 0;
+              return {
+                toolChoice: "none" as const,
+                ...(input.finalStepNotice ? { system: `${system}\n\n${input.finalStepNotice}` } : {}),
+              };
+            },
         }
       : {}),
     maxOutputTokens: budget.maxOutputTokens,
@@ -139,5 +150,6 @@ export async function runSreAgent<TTools extends ToolSet = ToolSet>(input: RunSr
     text: normalizedText,
     usage: runUsage,
     finishReason,
+    stepLimitReached,
   };
 }

@@ -1,5 +1,6 @@
 import { liveJob } from "@/lib/deletion/visibility";
 import { duplicateNameError } from "@/lib/name-conflict";
+import { isNameConflictViolation, nameConflictMessage } from "@/lib/name-conflict-error";
 import "server-only";
 
 import { db } from "@/utils/db";
@@ -558,6 +559,10 @@ export async function updateJob(data: UpdateJobData, contextOverride?: UpdateJob
       };
     } catch (dbError) {
       if (dbError instanceof JobConflictError) return { success: false, message: JOB_CONFLICT_ERROR, error: JOB_CONFLICT_ERROR };
+      if (isNameConflictViolation(dbError)) {
+        const message = nameConflictMessage("job", validatedData.name);
+        return { success: false, message, error: message, code: "name_taken" as const };
+      }
       console.error(`Database error:`, dbError);
       return {
         success: false,

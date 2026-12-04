@@ -25,6 +25,7 @@ export type MaintenanceWindowItem = {
   occurrenceEndsAt: string | null;
   targets: Array<{ type: "service" | "monitor"; id: string }>;
   statusPageIncidentIds: string[];
+  published: boolean;
 };
 
 /** Maintenance windows of the current project, optionally only those covering one monitor. */

@@ -279,6 +279,18 @@ sudo bash install.sh --upgrade
 
 Replace `v1.6.0` with the target release. The upgrade dumps the database to `/var/backups/supercheck/`, applies migrations and checks health; expect a few minutes of downtime. It stops if tracked files were edited, so keep your changes in `.env`. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers).
 
+<Callout type="warn">
+Releases that make test and job names unique per project add two unique indexes after the main migration. If your database already holds two tests (or two live jobs) with the same name in one project, compared trimmed and case-insensitively, that index is not built: the upgrade log shows `Deferred migration ... failed` naming the index, the app keeps running, and the build is retried on every deploy. Nothing is renamed for you. List the duplicate groups (project ids and counts only), rename the extra items in the app, then redeploy:
+
+```sql
+SELECT project_id, count(*) FROM tests
+GROUP BY project_id, lower(normalize(btrim(title, E' \t\r\n'), NFC)) HAVING count(*) > 1;
+
+SELECT project_id, count(*) FROM jobs WHERE deleting_at IS NULL
+GROUP BY project_id, lower(normalize(btrim(name, E' \t\r\n'), NFC)) HAVING count(*) > 1;
+```
+</Callout>
+
 Every upgrade must re-run `setup-k3s.sh` (`--upgrade` does this; with a manual update run it yourself). It refreshes the execution policy (NetworkPolicy, RBAC, quota) that keeps test runs off your host and private networks. To refresh only those manifests, without touching K3s or gVisor, run `sudo bash setup-k3s.sh --execution-plane-only`. An outdated policy is not harmless: each run first checks that it cannot reach the Kubernetes API and refuses to start otherwise.
 
 <Callout type="warn">

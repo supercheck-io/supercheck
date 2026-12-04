@@ -67,6 +67,12 @@ describe('maintenance CLI', () => {
     expect(mockWarn).toHaveBeenCalled()
   })
 
+  it('posts a repeating window to a status page', async () => {
+    mockPost.mockResolvedValue({ data: { window: { id: id(9) } } })
+    await run('create', '--title', 'Nightly', '--project', '--start', '2026-11-20 02:00', '--duration', '30', '--timezone', 'UTC', '--repeat', 'daily', '--status-page', id(3), '--component', id(4), '--notify')
+    expect(mockPost.mock.calls[0]![1]).toMatchObject({ recurrence: 'daily', statusPages: [{ statusPageId: id(3), componentIds: [id(4)] }], notifySubscribers: true })
+  })
+
   it.each([
     [['create', '--title', 'x', '--start', '2026-11-20 02:00', '--duration', '1h'], 'exactly one scope'],
     [['create', '--title', 'x', '--project', '--monitor', id(1), '--start', '2026-11-20 02:00', '--duration', '1h'], 'exactly one scope'],
@@ -74,7 +80,6 @@ describe('maintenance CLI', () => {
     [['create', '--title', 'x', '--project', '--start', 'tomorrow', '--duration', '1h'], '--start must look like'],
     [['create', '--title', 'x', '--project', '--start', '2026-11-20 02:00', '--duration', '1h', '--repeat', 'weekly'], 'needs --days'],
     [['create', '--title', 'x', '--project', '--start', '2026-11-20 02:00', '--duration', '1h', '--repeat', 'monthly', '--day', '31'], '--day 1-28'],
-    [['create', '--title', 'x', '--project', '--start', '2026-11-20 02:00', '--duration', '1h', '--repeat', 'daily', '--status-page', id(3), '--component', id(4)], 'Only one-off'],
     [['end', 'nope'], 'UUID'],
   ])('rejects %j before calling the API', async (args, message) => {
     await expect(run(...args)).rejects.toThrow(message)

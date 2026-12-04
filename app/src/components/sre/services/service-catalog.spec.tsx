@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import type { SreServiceListItem } from "@/actions/sre-services";
 
@@ -77,6 +77,25 @@ describe("ServiceCatalog", () => {
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "List" }));
     expect(mockReplace).toHaveBeenLastCalledWith("/services", { scroll: false });
+  });
+
+  it("shows each service's incidents over the last 30 days, and a dash for a row without a count", async () => {
+    render(
+      <ServiceCatalog
+        initialServices={[
+          { ...service, incidents30d: 4 },
+          { ...service, id: "quiet", name: "quiet-api", incidents30d: 0 },
+          { ...service, id: "fresh", name: "fresh-api" },
+        ]}
+        loadError={null}
+      />,
+    );
+    await screen.findByText("checkout-api");
+    expect(screen.getByText("Incidents (30d)")).toBeInTheDocument();
+    expect(screen.getByTitle("4 in the last 30 days")).toHaveTextContent("4");
+    expect(screen.getByTitle("0 in the last 30 days")).toHaveTextContent("0");
+    const freshRow = screen.getByText("fresh-api").closest("tr") as HTMLElement;
+    expect(within(freshRow).getByText("-", { selector: "span.tabular-nums" })).toBeInTheDocument();
   });
 
   it("keeps the no-services empty state, without the view toggle, in map view", () => {

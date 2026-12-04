@@ -25,7 +25,7 @@ describe("getSreServices expected project", () => {
   });
 
   it("reads the active project's services when it matches", async () => {
-    mockSelect.mockReturnValue({ from: () => ({ where: () => ({ orderBy: async () => [] }) }) });
+    mockSelect.mockReturnValue({ from: () => ({ where: () => ({ orderBy: async () => [], groupBy: async () => [] }) }) });
     expect(await getSreServices("p1")).toEqual({ success: true, services: [] });
   });
 });

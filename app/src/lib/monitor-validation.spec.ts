@@ -361,6 +361,27 @@ describe("validateMonitorConfiguration heartbeat (B6)", () => {
     });
   });
 
+  it("accepts a cron schedule with an IANA time zone", () => {
+    const heartbeat = { cron: "0 2 * * *", timezone: "Europe/Berlin", graceMinutes: 10 };
+    expect(validateMonitorConfiguration({ type: "heartbeat", target: "", config: { heartbeat } })).toEqual({ success: true });
+    expect(validateMonitorConfiguration({ type: "heartbeat", target: "", config: { heartbeat: { cron: "*/5 * * * *" } } })).toEqual({ success: true });
+  });
+
+  it.each([
+    [{ cron: "nope" }, "config.heartbeat.cron"],
+    [{ cron: "0 0 2 * * *" }, "config.heartbeat.cron"],
+    [{ cron: 5 }, "config.heartbeat.cron"],
+    [{ cron: "0 0 1 1 *" }, "31 days"],
+    [{ cron: "0 2 * * *", timezone: "Mars/Olympus" }, "config.heartbeat.timezone"],
+    [{ cron: "0 2 * * *", timezone: 3 }, "config.heartbeat.timezone"],
+    [{ timezone: "Europe/Berlin" }, "needs config.heartbeat.cron"],
+  ])("rejects heartbeat schedule %j", (heartbeat, text) => {
+    expect(validateMonitorConfiguration({ type: "heartbeat", target: "", config: { heartbeat } })).toMatchObject({
+      success: false,
+      details: expect.stringContaining(text),
+    });
+  });
+
   it("rejects a heartbeat setting that is not an object", () => {
     expect(validateMonitorConfiguration({ type: "heartbeat", target: "", config: { heartbeat: 5 } })).toMatchObject({ success: false });
   });

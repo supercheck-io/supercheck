@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { duplicateNameError } from "@/lib/name-conflict";
+import { NameConflictError, rethrowNameConflict } from "@/lib/name-conflict-error";
 import { isTestPriority, MAX_SCRIPT_BODY_BYTES, MAX_SCRIPT_LENGTH } from "@/lib/validations/common";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 import { db } from "@/utils/db";
@@ -12,6 +13,7 @@ import type { TestType } from "@/db/schema/types";
 import { validateTestScript, normalizeTestType, parseTestType, isTestTypeOmitted, INVALID_TEST_TYPE_MESSAGE } from "@/lib/script-type-validator";
 import { decodeStoredTestScript, encodeStoredTestScript } from "@/lib/test-script";
 import { loadCreators } from "@/lib/creators";
+import { loadTestFlakyStats } from "@/lib/test-flaky-rate";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
@@ -151,6 +153,15 @@ export async function GET(request: NextRequest) {
     });
 
     const creatorOf = await loadCreators(allTests.map((test) => test.createdByUserId));
+    // Only the Tests table asks for flaky stats (?include=flaky); the prefetch and the pickers skip the query.
+    // Best effort: a failed stats query must not take the list down, so its fields are null ("unavailable").
+    let flakyStats: Awaited<ReturnType<typeof loadTestFlakyStats>> | null | undefined;
+    if (searchParams.get("include") === "flaky") {
+      flakyStats = await loadTestFlakyStats(targetProjectId, testIds).catch((error) => {
+        console.error("Error loading flaky stats:", error);
+        return null;
+      });
+    }
 
     // Map the database results to the expected format
     // PERFORMANCE OPTIMIZATION: Only decode scripts when explicitly requested
@@ -173,6 +184,10 @@ export async function GET(request: NextRequest) {
           // Only include script field when requested (reduces payload significantly)
           ...(includeScript && { script }),
           tags: testTagsMap.get(test.id) || [], // Include tags
+          ...(flakyStats !== undefined && {
+            flakyRuns: flakyStats ? (flakyStats.get(test.id)?.flakyRuns ?? 0) : null,
+            flakyWindowRuns: flakyStats ? (flakyStats.get(test.id)?.runs ?? 0) : null,
+          }),
           ...creatorOf(test.createdByUserId),
           createdAt: test.createdAt
             ? new Date(test.createdAt).toISOString()
@@ -317,7 +332,8 @@ export async function POST(request: NextRequest) {
         createdAt: new Date(),
         updatedAt: new Date(),
       })
-      .returning();
+      .returning()
+      .catch(rethrowNameConflict("test", title));
 
     return NextResponse.json(
       {
@@ -339,6 +355,9 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof NameConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     if (isAuthError(error)) {
       return NextResponse.json(
         { error: error instanceof Error ? error.message : "Authentication required" },

@@ -12,6 +12,8 @@ import { toast } from "sonner";
 
 import {
   archiveSreCopilotChat,
+  getSreCopilotChatMessages,
+  searchSreCopilotChats,
   type SreCopilotChatHistory,
 } from "@/actions/sre-ai";
 import { SreAssistantUiThread } from "@/components/sre/sre-assistant-ui-thread";
@@ -62,6 +64,8 @@ function formatHistoryDate(value: string) {
   }).format(date);
 }
 
+const SEARCH_DEBOUNCE_MS = 300;
+
 // Stable reference: an inline `[]` default would re-trigger the history-sync effect on every render.
 const NO_HISTORIES: SreCopilotChatHistory[] = [];
 
@@ -89,6 +93,17 @@ export function SreAiConsole({
   const [activeMessages, setActiveMessages] = useState<
     SreCopilotChatHistory["messages"]
   >(initialHistory?.messages ?? []);
+  const [activeHasEarlier, setActiveHasEarlier] = useState(initialHistory?.hasEarlier ?? false);
+  const [isLoadingEarlier, setIsLoadingEarlier] = useState(false);
+  // Oldest row already fetched; null until a page loads, when the oldest shown message stands in for it.
+  const [earlierCursor, setEarlierCursor] = useState<string | null>(null);
+  // The chat on screen, so a "load earlier" reply that arrives after a switch is dropped.
+  const activeConversationRef = useRef(conversationId);
+  useEffect(() => {
+    activeConversationRef.current = conversationId;
+  }, [conversationId]);
+  const earlierPages = useRef(0);
+  const [searchResults, setSearchResults] = useState<SreCopilotChatHistory[] | null>(null);
   const [error, setError] = useState<string | null>(loadError);
   const [threadKey, setThreadKey] = useState(
     initialHistory?.conversationId ?? "new",
@@ -110,6 +125,8 @@ export function SreAiConsole({
     // Only the chat that asked for the reload: a switch while the refresh was pending must not receive its messages.
     if (saved && conversationId === pendingReload.conversationId) {
       setActiveMessages(saved.messages);
+      setActiveHasEarlier(saved.hasEarlier ?? false);
+      setEarlierCursor(null);
       setThreadKey(`${saved.conversationId}:reload-${pendingReload.reloads}`);
     }
   }
@@ -122,26 +139,42 @@ export function SreAiConsole({
     onHistoriesChange?.(histories);
   }, [histories, onHistoriesChange]);
 
+  // Messages are searched on the server (the list only holds each chat's newest messages); until
+  // that answers, titles are matched locally.
+  const trimmedQuery = historyQuery.trim();
+  useEffect(() => {
+    setSearchResults(null);
+    if (trimmedQuery.length < 2) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const result = await searchSreCopilotChats({ query: trimmedQuery }).catch(() => null);
+      if (!cancelled && result?.success) setSearchResults(result.histories);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [trimmedQuery]);
+
   const filteredHistories = useMemo(() => {
-    const query = historyQuery.trim().toLowerCase();
-    if (!query) {
+    if (!trimmedQuery) {
       return histories;
     }
+    if (searchResults) {
+      return searchResults;
+    }
 
-    return histories.filter((history) =>
-      [history.title, ...history.messages.map((message) => message.content)]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-        .includes(query),
-    );
-  }, [histories, historyQuery]);
+    const query = trimmedQuery.toLowerCase();
+    return histories.filter((history) => history.title?.toLowerCase().includes(query));
+  }, [histories, trimmedQuery, searchResults]);
 
   const startNewChat = () => {
     setPendingReload(null);
     setIsHistoryOpen(false);
     setConversationId(null);
     setActiveMessages([]);
+    setActiveHasEarlier(false);
+    setEarlierCursor(null);
     setError(null);
     setThreadKey(`new-${Date.now()}`);
   };
@@ -169,8 +202,35 @@ export function SreAiConsole({
         : "/copilot",
     );
     setActiveMessages(history.messages);
+    setActiveHasEarlier(history.hasEarlier ?? false);
+    setEarlierCursor(null);
     setError(null);
     setThreadKey(history.conversationId);
+  };
+
+  const loadEarlierMessages = async () => {
+    const before = earlierCursor ?? activeMessages[0]?.id;
+    if (!conversationId || !before || isLoadingEarlier) {
+      return;
+    }
+
+    setIsLoadingEarlier(true);
+    const result = await getSreCopilotChatMessages({ conversationId, before }).catch(() => null);
+    setIsLoadingEarlier(false);
+    if (activeConversationRef.current !== conversationId) {
+      return;
+    }
+    if (!result?.success) {
+      toast.error(result?.error ?? "Failed to load earlier messages");
+      return;
+    }
+
+    // The thread owns its messages once mounted, so it is remounted with the older page in front.
+    earlierPages.current += 1;
+    setActiveMessages((current) => [...result.messages, ...current]);
+    setActiveHasEarlier(result.hasEarlier);
+    setEarlierCursor(result.cursor);
+    setThreadKey(`${conversationId}:earlier-${earlierPages.current}`);
   };
 
   const archiveCurrentChat = () => {
@@ -211,6 +271,7 @@ export function SreAiConsole({
           title: input.title,
           incidentId,
           updatedAt: new Date().toISOString(),
+          hasEarlier: input.conversationId === conversationId && activeHasEarlier,
           messages: input.messages,
         },
         ...withoutActive,
@@ -349,7 +410,22 @@ export function SreAiConsole({
           </div>
         )}
 
-        <section className="min-h-0 flex-1 overflow-hidden">
+        <section className="relative min-h-0 flex-1 overflow-hidden">
+          {conversationId && activeHasEarlier && (
+            <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="pointer-events-auto bg-background shadow-sm"
+                onClick={loadEarlierMessages}
+                disabled={isLoadingEarlier}
+              >
+                {isLoadingEarlier && <Spinner className="mr-2 h-4 w-4" />}
+                Load earlier messages
+              </Button>
+            </div>
+          )}
           <SreAssistantUiThread
             key={threadKey}
             conversationId={conversationId}

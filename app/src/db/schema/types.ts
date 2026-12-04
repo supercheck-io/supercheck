@@ -202,7 +202,7 @@ export type MonitorConfig = {
     warnTotalTokens?: number;
   };
   /** Heartbeat monitors only: how late a ping may be before the monitor goes down. */
-  heartbeat?: { graceMinutes?: number };
+  heartbeat?: { graceMinutes?: number; cron?: string; timezone?: string };
   /** Worker-owned; clients cannot write it. */
   aiEndpointState?: {
     lastServedModel?: string;
@@ -265,6 +265,12 @@ export type HeartbeatState = {
   lastFailAt?: string;
   evaluatedFailSeq?: number;
   lastUserAgent?: string;
+  /** Exit code from `/<code>` (0-255) on the newest ping; cleared by a ping without one. */
+  lastExitCode?: number;
+  /** Cron schedules: the next ping due after the last ping, the schedule it was computed for, and the gap after it. */
+  nextDueAt?: string;
+  dueFor?: string;
+  dueGapMs?: number;
   evaluatedSeq?: number;
   leaseUntil?: string;
   lateEpisodeKey?: string;
