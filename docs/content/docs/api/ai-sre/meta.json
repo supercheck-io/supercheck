@@ -19,7 +19,10 @@
     "streamSreEvidenceBrief",
     "acknowledgeSreIncident",
     "assignSreIncident",
+    "addSreIncidentNote",
+    "saveSreIncidentPostmortem",
     "updateIncidentPolicy",
+    "updateSreIncident",
     "updateSreIncidentResources"
   ]
 }

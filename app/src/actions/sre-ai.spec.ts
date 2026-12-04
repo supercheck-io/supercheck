@@ -19,12 +19,17 @@ jest.mock("@/utils/db", () => ({
   },
 }));
 
-import type { SQL } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { archiveSreConversation } from "@/sre/lib/session-store";
-import { getSreCopilotChatHistories, archiveSreCopilotChat } from "./sre-ai";
+import {
+  archiveSreCopilotChat,
+  getSreCopilotChatHistories,
+  getSreCopilotChatMessages,
+  searchSreCopilotChats,
+} from "./sre-ai";
 
 const { db } = jest.requireMock("@/utils/db");
 const context = {
@@ -195,4 +200,152 @@ it("does not archive an inaccessible conversation", async () => {
     success: false,
   });
   expect(archiveSreConversation).not.toHaveBeenCalled();
+});
+
+describe("history paging", () => {
+  const conversation = { id: conversationId, incidentId: null, title: "Chat", updatedAt: new Date("2026-10-09") };
+  const messageRow = (n: number, extra: Record<string, unknown> = {}) => ({
+    id: `m${String(n).padStart(3, "0")}`, conversationId, role: "user", content: `message ${n}`, modelId: null, attachments: null, createdAt: new Date(n), ...extra,
+  });
+  const historyWithRows = async (count: number) => {
+    db.select
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => ({ limit: async () => [conversation] }) }) }) })
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ as: () => ({ rank: "rank", createdAt: "createdAt", id: "id" }) }) }) })
+      .mockReturnValueOnce({
+        from: () => ({ where: () => ({ orderBy: async () => Array.from({ length: count }, (_, i) => messageRow(i + 1)) }) }),
+      });
+    return getSreCopilotChatHistories();
+  };
+
+  it("sends the newest 20 messages per chat and flags older ones", async () => {
+    const result = await historyWithRows(21); // the query asks for 21: one extra proves there is more
+    expect(result).toMatchObject({ success: true, histories: [{ hasEarlier: true }] });
+    const [history] = (result as { histories: Array<{ messages: Array<{ id: string }> }> }).histories;
+    expect(history.messages).toHaveLength(20);
+    expect(history.messages[0].id).toBe("m002"); // the extra, oldest row is dropped
+    expect(history.messages[19].id).toBe("m021");
+  });
+
+  it("does not flag older messages when the chat fits in one page", async () => {
+    const result = await historyWithRows(20);
+    expect(result).toMatchObject({ success: true, histories: [{ hasEarlier: false }] });
+    expect((result as { histories: Array<{ messages: unknown[] }> }).histories[0].messages).toHaveLength(20);
+  });
+
+  describe("getSreCopilotChatMessages", () => {
+    const input = { conversationId, before: "018f0000-0000-7000-8000-0000000000bb" };
+    const lookup = (found: boolean, whereSpy = jest.fn()) =>
+      db.select.mockReturnValueOnce({
+        from: () => ({ where: (query: SQL) => { whereSpy(query); return { limit: async () => (found ? [{ id: conversationId }] : []) }; } }),
+      });
+    const page = (rows: unknown[], whereSpy = jest.fn()) =>
+      db.select.mockReturnValueOnce({
+        from: () => ({ where: (query: SQL) => { whereSpy(query); return { orderBy: () => ({ limit: async () => rows }) }; } }),
+      });
+
+    it("returns one page oldest first and says whether more remain", async () => {
+      const lookupWhere = jest.fn();
+      const pageWhere = jest.fn();
+      lookup(true, lookupWhere);
+      // 51 rows newest first: a full page of 50 plus the probe row.
+      page(Array.from({ length: 51 }, (_, i) => messageRow(100 - i)), pageWhere);
+      const result = await getSreCopilotChatMessages(input);
+      expect(result.success).toBe(true);
+      if (!result.success) return;
+      expect(result.hasEarlier).toBe(true);
+      expect(result.messages).toHaveLength(50);
+      expect(result.messages[0].id).toBe("m051");
+      expect(result.messages[49].id).toBe("m100");
+      expect(result.cursor).toBe("m051"); // oldest row of the page
+
+      const scope = new PgDialect().sqlToQuery(lookupWhere.mock.calls[0][0]);
+      expect(scope.params).toEqual(expect.arrayContaining([context.userId, context.organizationId, context.project.id, conversationId]));
+      const query = new PgDialect().sqlToQuery(pageWhere.mock.calls[0][0]);
+      expect(query.params).toEqual(expect.arrayContaining([conversationId, input.before]));
+      expect(query.sql).toContain("<"); // keyset cursor on (created_at, id)
+      expect(query.sql).toContain("@>"); // superseded replies stay hidden
+    });
+
+    it("reports no earlier messages on the last page and skips unusable rows", async () => {
+      lookup(true);
+      page([messageRow(3), messageRow(2, { content: "" }), messageRow(1, { role: "tool" })]);
+      expect(await getSreCopilotChatMessages(input)).toMatchObject({
+        success: true,
+        hasEarlier: false,
+        cursor: "m001",
+        messages: [{ id: "m003" }],
+      });
+    });
+
+    it("does not read messages of a chat the caller does not own", async () => {
+      lookup(false);
+      expect(await getSreCopilotChatMessages(input)).toMatchObject({ success: false, messages: [] });
+      expect(db.select).toHaveBeenCalledTimes(1);
+    });
+
+    it("rejects a viewer without access and malformed ids before touching the database", async () => {
+      jest.mocked(checkPermissionWithContext).mockReturnValue(false);
+      expect(await getSreCopilotChatMessages(input)).toMatchObject({ success: false, messages: [] });
+      jest.mocked(checkPermissionWithContext).mockReturnValue(true);
+      expect(await getSreCopilotChatMessages({ conversationId: "nope", before: input.before })).toMatchObject({ success: false });
+      expect(await getSreCopilotChatMessages({ conversationId, before: "nope" })).toMatchObject({ success: false });
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it("returns a safe error when the query fails", async () => {
+      const spy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+      db.select.mockImplementationOnce(() => { throw new Error("db down: secret detail"); });
+      const result = await getSreCopilotChatMessages(input);
+      expect(result).toEqual({ success: false, error: "Failed to load earlier messages", messages: [] });
+      spy.mockRestore();
+    });
+  });
+
+  describe("searchSreCopilotChats", () => {
+    const searchChain = (conversations: unknown[], whereSpy = jest.fn()) => {
+      db.select
+        .mockReturnValueOnce({
+          from: () => ({ where: (query: SQL) => { whereSpy(query); return { orderBy: () => ({ limit: async () => conversations }) }; } }),
+        })
+        .mockReturnValueOnce({ from: () => ({ where: () => sql`select 1` }) }); // the message EXISTS subquery
+    };
+
+    it("searches titles and message text within the caller's chats and returns them as history", async () => {
+      const whereSpy = jest.fn();
+      searchChain([conversation], whereSpy);
+      db.select
+        .mockReturnValueOnce({ from: () => ({ where: () => ({ as: () => ({ rank: "rank", createdAt: "createdAt", id: "id" }) }) }) })
+        .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: async () => [messageRow(1)] }) }) });
+      const result = await searchSreCopilotChats({ query: "  pool  " });
+      expect(result).toMatchObject({ success: true, histories: [{ conversationId, hasEarlier: false, messages: [{ id: "m001" }] }] });
+      const query = new PgDialect().sqlToQuery(whereSpy.mock.calls[0][0]);
+      expect(query.params).toEqual(expect.arrayContaining([context.userId, context.organizationId, context.project.id, "active", "%pool%"]));
+      expect(query.sql).toContain("ilike");
+      expect(query.sql).toContain("exists");
+    });
+
+    it("matches LIKE wildcards in the query literally", async () => {
+      const whereSpy = jest.fn();
+      searchChain([], whereSpy);
+      await searchSreCopilotChats({ query: "100%_\\done" });
+      const query = new PgDialect().sqlToQuery(whereSpy.mock.calls[0][0]);
+      expect(query.params).toContain("%100\\%\\_\\\\done%");
+    });
+
+    it("rejects an empty or oversized query and a viewer without access", async () => {
+      expect(await searchSreCopilotChats({ query: "   " })).toMatchObject({ success: false, histories: [] });
+      expect(await searchSreCopilotChats({ query: "x" })).toMatchObject({ success: false });
+      expect(await searchSreCopilotChats({ query: "x".repeat(101) })).toMatchObject({ success: false });
+      jest.mocked(checkPermissionWithContext).mockReturnValue(false);
+      expect(await searchSreCopilotChats({ query: "pool" })).toMatchObject({ success: false, histories: [] });
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it("returns a safe error when the search fails", async () => {
+      const spy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+      db.select.mockImplementationOnce(() => { throw new Error("boom"); });
+      expect(await searchSreCopilotChats({ query: "pool" })).toEqual({ success: false, error: "Failed to search SRE AI chats", histories: [] });
+      spy.mockRestore();
+    });
+  });
 });
