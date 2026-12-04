@@ -447,6 +447,11 @@ export const sreIncidents = pgTable(
     /** Same for the escalation step. */
     escalateFailures: smallint("escalate_failures").notNull().default(0),
     escalateRetryAt: timestamp("escalate_retry_at", { withTimezone: true }),
+    /**
+     * "<sourceType>:<sourceId>" for an incident opened automatically from a source's failure; null otherwise.
+     * Never cleared: the partial unique index below only counts it while the incident is not resolved.
+     */
+    openSourceKey: varchar("open_source_key", { length: 80 }),
     /** Alerts folded into this incident: 1 at open, +1 for each repeat alert while it stays open. */
     alertCount: integer("alert_count").notNull().default(1),
     /** When the latest alert (the opening one or a repeat) fired. */
@@ -458,6 +463,10 @@ export const sreIncidents = pgTable(
   },
   (table) => ({
     orgIncidentNumberUniqueIdx: uniqueIndex("sre_incidents_org_incident_number_unique_idx").on(table.organizationId, table.incidentNumber),
+    // At most one open automatic incident per source (a person-declared incident has no key).
+    openSourceKeyUniqueIdx: uniqueIndex("sre_incidents_open_source_key_unique_idx")
+      .on(table.openSourceKey)
+      .where(sql`open_source_key IS NOT NULL AND status <> 'resolved'`),
     projectStatusIdx: index("sre_incidents_project_status_idx").on(table.projectId, table.status),
     projectSeverityIdx: index("sre_incidents_project_severity_idx").on(table.projectId, table.severity),
     primaryServiceStatusIdx: index("sre_incidents_primary_service_status_idx").on(table.primaryServiceId, table.status),
