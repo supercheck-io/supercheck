@@ -115,6 +115,35 @@ describe("generateSrePostmortem", () => {
   });
 });
 
+describe("generateSrePostmortem stale guard", () => {
+  const edited = { sections: {}, updatedAt: "2026-10-01T12:00:00.000Z" };
+  it("keeps a human edit saved after the version the caller read, before spending a draft", async () => {
+    queue.push([{ ...resolved, postmortem: edited }]);
+    const result = await generateSrePostmortem({ incidentId, expectedUpdatedAt: "2026-10-01T11:00:00.000Z" });
+    expect(result).toEqual({ success: false, stale: true, error: expect.stringContaining("Reload") });
+    expect(rate).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+    expect(updates).toHaveLength(0);
+  });
+
+  it("answers stale instead of re-deriving when a save lands during generation", async () => {
+    updateRows = [];
+    queue.push([{ ...resolved, postmortem: edited }], [], [], [{ count: 0 }], []);
+    const result = await generateSrePostmortem({ incidentId, expectedUpdatedAt: edited.updatedAt });
+    expect(result).toMatchObject({ success: false, stale: true });
+    expect(updates).toHaveLength(1);
+    expect(new PgDialect().sqlToQuery(wheres.at(-1) as never).params).toContain(edited.updatedAt);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("regenerates when the caller read the stored version, or no post-mortem", async () => {
+    queue.push([{ ...resolved, postmortem: edited }], [], [], [{ count: 0 }], []);
+    expect(await generateSrePostmortem({ incidentId, expectedUpdatedAt: edited.updatedAt })).toMatchObject({ success: true });
+    queue.push([resolved], [], [], [{ count: 0 }], []);
+    expect(await generateSrePostmortem({ incidentId, expectedUpdatedAt: null })).toMatchObject({ success: true });
+  });
+});
+
 describe("generateSrePostmortem timeline", () => {
   it("labels lifecycle events and keeps the opening events of a long incident", async () => {
     const at = (n: number) => new Date(`2026-10-01T10:0${n}:00Z`);

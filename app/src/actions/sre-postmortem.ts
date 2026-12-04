@@ -25,7 +25,7 @@ import {
   type PostmortemContext,
 } from "@/lib/sre/postmortem";
 import { expectedUpdatedAtSchema } from "@/lib/sre/postmortem-format";
-import { postmortemUnchanged, savePostmortem } from "@/lib/sre/postmortem-save";
+import { POSTMORTEM_STALE_ERROR, postmortemAtToken, postmortemUnchanged, savePostmortem } from "@/lib/sre/postmortem-save";
 import { checkSrePostmortemRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { isNoEvidenceBrief, storedRootCause, withoutNoEvidenceNotice } from "@/lib/sre/evidence-brief-summary";
 import { loadTimelineRefs } from "@/lib/sre/timeline-refs";
@@ -40,7 +40,7 @@ const logger = createLogger({ module: "sre-postmortem" }) as {
 const HEAD_EVENTS = 50;
 const TAIL_EVENTS = 150;
 
-const generateSchema = z.object({ incidentId: z.string().uuid() });
+const generateSchema = z.object({ incidentId: z.string().uuid(), expectedUpdatedAt: expectedUpdatedAtSchema });
 const saveSchema = z.object({ incidentId: z.string().uuid(), sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema });
 
 export type SrePostmortemActionResult =
@@ -82,7 +82,10 @@ async function loadResolvedIncident(organizationId: string, projectId: string, i
   return incident ?? null;
 }
 
-/** Builds a draft from the timeline, resolution, hypotheses and evidence, and stores it. */
+/**
+ * Builds a draft from the timeline, resolution, hypotheses and evidence, and stores it. With `expectedUpdatedAt` (the version
+ * the caller is looking at, null if none), a post-mortem changed since is kept and the call answers `stale`; without it the draft replaces it.
+ */
 export async function generateSrePostmortem(
   input: z.input<typeof generateSchema>,
 ): Promise<SrePostmortemActionResult> {
@@ -95,6 +98,11 @@ export async function generateSrePostmortem(
     const incident = await loadResolvedIncident(auth.organizationId, auth.projectId, parsed.data.incidentId);
     if (!incident) return { success: false, error: "Incident not found or access denied" };
     if (incident.status !== "resolved") return { success: false, error: "Resolve the incident before drafting a post-mortem" };
+
+    const expected = parsed.data.expectedUpdatedAt;
+    const stale = { success: false, stale: true, error: POSTMORTEM_STALE_ERROR } as const;
+    // Checked before the model call, so a regenerate that cannot be stored costs neither a draft nor a rate-limit slot.
+    if (expected !== undefined && (incident.postmortem?.updatedAt ?? null) !== expected) return stale;
 
     const limit = await checkSrePostmortemRateLimit(auth.userId, incident.id);
     if (!limit.allowed) {
@@ -210,11 +218,13 @@ export async function generateSrePostmortem(
             eq(sreIncidents.id, incident.id),
             eq(sreIncidents.organizationId, auth.organizationId),
             eq(sreIncidents.projectId, auth.projectId),
-            postmortemUnchanged(previous),
+            expected === undefined ? postmortemUnchanged(previous) : postmortemAtToken(expected),
           ),
         )
         .returning({ id: sreIncidents.id });
       if (updated.length > 0) break;
+      // The caller's version is gone: another save landed during generation, and re-reading would overwrite it.
+      if (expected !== undefined) return stale;
       if (attempt >= 2) return { success: false, error: "The post-mortem changed while it was being generated. Try again." };
       previous = (await loadResolvedIncident(auth.organizationId, auth.projectId, incident.id))?.postmortem ?? null;
       postmortem = toStoredPostmortem(draft.sections, previous, true);

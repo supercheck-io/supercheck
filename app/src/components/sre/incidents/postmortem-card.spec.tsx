@@ -33,7 +33,7 @@ describe("PostmortemCard", () => {
     render(<PostmortemCard {...base} postmortem={null} canEdit />);
     expect(screen.getByText("No post-mortem yet")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Generate post-mortem draft" }));
-    await waitFor(() => expect(generate).toHaveBeenCalledWith({ incidentId: "i1" }));
+    await waitFor(() => expect(generate).toHaveBeenCalledWith({ incidentId: "i1", expectedUpdatedAt: null }));
     expect(await screen.findByRole("region", { name: "Root cause" })).toHaveTextContent("R");
     expect(screen.getByRole("region", { name: /Follow-ups/ })).toHaveTextContent("Alert on p95");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
@@ -90,6 +90,16 @@ describe("PostmortemCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Regenerate draft" }));
     fireEvent.click(await screen.findByRole("button", { name: "Replace draft" }));
     await waitFor(() => expect(generate).toHaveBeenCalledWith({ incidentId: "i1" }));
+  });
+
+  it("sends the version it shows when regenerating and offers a reload when that draft is stale", async () => {
+    generate.mockResolvedValue({ success: false, stale: true, error: "changed by someone else. Reload" });
+    const { toast } = jest.requireMock("sonner");
+    render(<PostmortemCard {...base} postmortem={{ ...stored, updatedAt: "2026-12-01T10:00:00.000Z" }} canEdit />);
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate draft" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Replace draft" }));
+    await waitFor(() => expect(generate).toHaveBeenCalledWith({ incidentId: "i1", expectedUpdatedAt: "2026-12-01T10:00:00.000Z" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("changed by someone else. Reload", expect.objectContaining({ action: expect.objectContaining({ label: "Reload" }) })));
   });
 
   it("saves edits with follow-ups serialized as a bullet list, then returns to the document", async () => {

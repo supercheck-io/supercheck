@@ -113,6 +113,31 @@ export async function isAssignableUser(
   return rows.length > 0;
 }
 
+/** Of the given projects, those where the user is no longer assignable: `isAssignableUser` for each, in one query. */
+export async function unassignableProjectIds(
+  organizationId: string,
+  projectIds: string[],
+  userId: string,
+  executor: Executor = db,
+) {
+  if (!isUuid(userId) || projectIds.length === 0) return isUuid(userId) ? [] : projectIds;
+  const rows = await executor
+    .select({ orgRole: member.role, projectId: projectMembers.projectId, projectRole: projectMembers.role })
+    .from(member)
+    .innerJoin(user, eq(user.id, member.userId))
+    .leftJoin(projectMembers, and(eq(projectMembers.userId, member.userId), inArray(projectMembers.projectId, projectIds)))
+    .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId)));
+  if (rows.length === 0) return projectIds;
+  if (ORG_WIDE_ROLES.includes(rows[0].orgRole)) return [];
+  // lower-of-two, as in listAssignableUsers: the org role must also allow writes
+  const writable = new Set(
+    PROJECT_WRITE_ROLES.includes(rows[0].orgRole)
+      ? rows.filter((r) => r.projectRole && PROJECT_WRITE_ROLES.includes(r.projectRole)).map((r) => r.projectId)
+      : [],
+  );
+  return projectIds.filter((id) => !writable.has(id));
+}
+
 /**
  * Default owner for a new incident: the service's owner user, then its primary
  * user-type owner. Returns null (unassigned) when none is a current assignable member.
@@ -153,6 +178,8 @@ export async function getDefaultAssigneeId(
     if (isUuid(owner.ownerRef)) candidates.push(owner.ownerRef);
   }
 
+  // Membership rows first, as assignIncident does: a role change in flight is waited for, not raced. Needs a transaction to hold.
+  await lockOwnerMemberships(executor, { organizationId: input.organizationId, projectId: input.projectId, userIds: candidates });
   for (const candidate of candidates) {
     if (
       await isAssignableUser(
@@ -418,6 +445,8 @@ export async function acknowledgeIncident(
 > {
   const now = new Date();
   const result = await db.transaction(async (tx) => {
+    // Membership rows before the incident row, as assignIncident takes them (see lockOwnerMemberships).
+    await lockOwnerMemberships(tx, { organizationId: actor.organizationId, projectId: actor.projectId, userIds: [actor.userId] });
     // Acknowledging may claim an unassigned incident, but only for someone who can hold it.
     const canOwn = await isAssignableUser(actor.organizationId, actor.projectId, actor.userId, tx);
     // Guarded update: only the first acknowledgement of an unresolved incident stamps it.
