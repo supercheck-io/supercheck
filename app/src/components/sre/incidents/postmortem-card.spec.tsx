@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn().mockResolvedValue(undefined) }) }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p1" }) }));
@@ -118,6 +118,20 @@ describe("PostmortemCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save post-mortem" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Each section must be 4000 characters or fewer"));
     expect(screen.getByLabelText("Summary")).toBeInTheDocument();
+  });
+
+  it("sends the version it started from and tells the editor to reload when the save is stale", async () => {
+    save.mockResolvedValue({ success: false, stale: true, error: "changed by someone else. Reload" });
+    const { toast } = jest.requireMock("sonner");
+    render(<PostmortemCard {...base} postmortem={{ ...stored, updatedAt: "2026-12-01T10:00:00.000Z" }} canEdit />);
+    openEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Save post-mortem" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("changed by someone else. Reload", expect.objectContaining({ action: expect.objectContaining({ label: "Reload" }) })));
+    expect(save.mock.calls[0][0]).toEqual(expect.objectContaining({ expectedUpdatedAt: "2026-12-01T10:00:00.000Z" }));
+    expect(screen.getByLabelText("Summary")).toBeInTheDocument();
+    // Reload drops the edit.
+    act(() => toast.error.mock.calls[0][1].action.onClick());
+    await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
   });
 
   it("shows stored follow-ups in full, not the editor's one-line list", () => {

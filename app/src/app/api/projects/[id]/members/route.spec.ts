@@ -157,3 +157,31 @@ it("refuses an oversize member body with 413 before parsing, for POST and PUT", 
   expect((await PUT(H.declaredOversizeRequest(url, "PUT", 20_000), params)).status).toBe(413);
   expect(insert).not.toHaveBeenCalled();
 });
+
+describe("changing a project member role", () => {
+  const userId = "6f0c2b1e-1b7d-4c3a-9d2e-5a4b3c2d1e0f";
+  const projectId = "93ce4a2e-7846-5b60-b753-1ab3563f0fce";
+  const change = () => PUT(new NextRequest(`http://localhost/api/projects/${projectId}/members`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId, role: "project_viewer" }) }), { params: Promise.resolve({ id: projectId }) });
+  const updateTx = () => ({
+    select: () => ({ from: () => ({ where: () => ({ for: lock }) }) }),
+    update: () => ({ set: () => ({ where: () => ({ returning: async () => [{ id: "assignment-1", role: "project_viewer" }] }) }) }),
+  });
+  beforeEach(() => {
+    (db.select as jest.Mock).mockReset().mockReturnValueOnce(rows([{ organizationId: "org-1" }]));
+    lock.mockResolvedValue([{ role: "project_admin" }]);
+    (db.transaction as jest.Mock).mockImplementation(async fn => fn(updateTx()));
+  });
+
+  it("unassigns open incidents when the new role can no longer be assigned, after locking membership", async () => {
+    (isAssignableUser as jest.Mock).mockResolvedValue(false);
+    expect((await change()).status).toBe(200);
+    expect(unassignRevokedUser).toHaveBeenCalledWith(expect.anything(), { organizationId: "org-1", projectIds: [projectId], userId });
+    expect(lock.mock.invocationCallOrder[0]).toBeLessThan((isAssignableUser as jest.Mock).mock.invocationCallOrder[0]);
+  });
+
+  it("keeps incidents when the new role is still assignable", async () => {
+    (isAssignableUser as jest.Mock).mockResolvedValue(true);
+    expect((await change()).status).toBe(200);
+    expect(unassignRevokedUser).not.toHaveBeenCalled();
+  });
+});

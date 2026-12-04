@@ -484,7 +484,10 @@ paths:
       summary: Save an incident post-mortem
       description: Saves the post-mortem sections of a resolved incident and records
         an audit event. A section left out is saved empty, so send every section
-        you want to keep.
+        you want to keep. Send expectedUpdatedAt (the updatedAt from the GET
+        response) to reject the save with 409 when the post-mortem changed since
+        you read it. Only saves that send it are protected; a save without it
+        overwrites.
       tags:
         - AI SRE
       parameters:
@@ -523,6 +526,14 @@ paths:
                       type: string
                       maxLength: 4000
                   additionalProperties: false
+                expectedUpdatedAt:
+                  type:
+                    - string
+                    - "null"
+                  maxLength: 64
+                  description: "The updatedAt of the post-mortem you read (send null only when GET
+                    returned postmortem: null; omit the field to skip the
+                    check). The save fails with 409 if it changed since."
               required:
                 - sections
       responses:
@@ -546,7 +557,8 @@ paths:
         "404":
           description: Incident not found in the active project
         "409":
-          description: The incident is not resolved yet
+          description: The incident is not resolved yet, or expectedUpdatedAt no longer
+            matches because the post-mortem changed
         "429":
           description: Too many incident updates
   /api/sre/incidents/{id}/resolve:

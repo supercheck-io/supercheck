@@ -77,6 +77,7 @@ describe("PUT /api/sre/incidents/[id]/postmortem", () => {
       { organizationId: "org-1", projectId: "project-1", userId: "user-1" },
       incidentId,
       { summary: "It broke.", impact: "", timeline: "", root_cause: "", contributing_factors: "", follow_ups: "" },
+      undefined,
     );
   });
 
@@ -93,5 +94,17 @@ describe("PUT /api/sre/incidents/[id]/postmortem", () => {
     const res = await call({ sections: {} });
     expect(res.status).toBe(500);
     expect(JSON.stringify(await res.json())).not.toContain("db password");
+  });
+
+  it("passes expectedUpdatedAt to the save and answers 409 when it is stale", async () => {
+    mockSave.mockResolvedValue({ ok: false, code: "conflict", stale: true, error: "changed" });
+    const res = await call({ sections: { summary: "x" }, expectedUpdatedAt: "2026-12-01T10:00:00.000Z" });
+    expect(res.status).toBe(409);
+    expect(mockSave.mock.calls[0][3]).toBe("2026-12-01T10:00:00.000Z");
+  });
+
+  it("rejects a non-string expectedUpdatedAt", async () => {
+    expect((await call({ sections: {}, expectedUpdatedAt: 5 })).status).toBe(400);
+    expect(mockSave).not.toHaveBeenCalled();
   });
 });

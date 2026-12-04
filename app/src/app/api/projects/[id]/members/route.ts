@@ -307,6 +307,8 @@ export async function PUT(
           eq(projectMembers.userId, targetUserId)
         ))
         .returning();
+      // A downgrade (editor -> viewer) removes the right to act on incidents: clear them after the membership lock above, the order assignIncident uses.
+      if (updated && !(await isAssignableUser(organizationId, projectId, targetUserId, tx))) await unassignRevokedUser(tx, { organizationId, projectIds: [projectId], userId: targetUserId });
       return { updated } as const;
     });
     if ("error" in outcome) {

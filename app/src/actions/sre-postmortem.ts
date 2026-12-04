@@ -24,6 +24,7 @@ import {
   toStoredPostmortem,
   type PostmortemContext,
 } from "@/lib/sre/postmortem";
+import { expectedUpdatedAtSchema } from "@/lib/sre/postmortem-format";
 import { savePostmortem } from "@/lib/sre/postmortem-save";
 import { checkSrePostmortemRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { isNoEvidenceBrief, storedRootCause, withoutNoEvidenceNotice } from "@/lib/sre/evidence-brief-summary";
@@ -40,11 +41,11 @@ const HEAD_EVENTS = 50;
 const TAIL_EVENTS = 150;
 
 const generateSchema = z.object({ incidentId: z.string().uuid() });
-const saveSchema = z.object({ incidentId: z.string().uuid(), sections: postmortemSectionsSchema });
+const saveSchema = z.object({ incidentId: z.string().uuid(), sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema });
 
 export type SrePostmortemActionResult =
   | { success: true; postmortem: ReturnType<typeof toStoredPostmortem>; source?: "ai" | "template" }
-  | { success: false; error: string };
+  | { success: false; error: string; stale?: true };
 
 async function guard() {
   const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
@@ -235,8 +236,8 @@ export async function saveSrePostmortem(
     const auth = await guard();
     if (!auth) return { success: false, error: "Insufficient permissions to edit a post-mortem" };
 
-    const saved = await savePostmortem(auth, parsed.data.incidentId, parsed.data.sections);
-    if (!saved.ok) return { success: false, error: saved.error };
+    const saved = await savePostmortem(auth, parsed.data.incidentId, parsed.data.sections, parsed.data.expectedUpdatedAt);
+    if (!saved.ok) return { success: false, error: saved.error, ...(saved.stale && { stale: true as const }) };
     revalidatePath(`/incidents/${parsed.data.incidentId}`);
     return { success: true, postmortem: saved.postmortem };
   } catch (error) {

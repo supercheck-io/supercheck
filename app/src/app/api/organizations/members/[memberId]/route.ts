@@ -10,7 +10,7 @@ import { logAuditEvent } from '@/lib/audit-logger';
 import { disableTriggerKeysForMember } from '@/lib/security/disable-trigger-keys';
 import { cancelPendingInvitesByInviter } from '@/lib/security/cancel-pending-invites';
 import { updateMemberSchema } from '@/lib/validations/member';
-import { unassignRevokedUser } from '@/lib/sre/incident-lifecycle';
+import { isAssignableUser, unassignRevokedUser } from '@/lib/sre/incident-lifecycle';
 
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
@@ -250,6 +250,15 @@ export async function PUT(
             }))
           );
         }
+      }
+
+      // A downgrade can end the right to act on incidents: clear them once assignments are final (membership is locked above, the order assignIncident uses).
+      if (role !== 'org_admin' && organizationProjects.length > 0) {
+        const revokedProjectIds: string[] = [];
+        for (const { id } of organizationProjects) {
+          if (!(await isAssignableUser(organizationId, id, resolvedParams.memberId, tx))) revokedProjectIds.push(id);
+        }
+        if (revokedProjectIds.length) await unassignRevokedUser(tx, { organizationId, projectIds: revokedProjectIds, userId: resolvedParams.memberId });
       }
     });
 

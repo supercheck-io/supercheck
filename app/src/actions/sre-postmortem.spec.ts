@@ -32,6 +32,7 @@ jest.mock("@/lib/sre/timeline-refs", () => {
 const queue: unknown[][] = [];
 const wheres: unknown[] = [];
 const updates: unknown[] = [];
+let updateRows: unknown[] = [{ id: "row" }];
 const limits: unknown[] = [];
 function chain(result: unknown[]) {
   const c: Record<string, unknown> = {};
@@ -46,7 +47,7 @@ jest.mock("@/utils/db", () => ({
   db: {
     select: () => chain(queue.shift() ?? []),
     transaction: (fn: (tx: unknown) => unknown, config: unknown) => { txConfigs.push(config); return fn({ select: () => chain(queue.shift() ?? []) }); },
-    update: () => ({ set: (v: unknown) => { updates.push(v); return { where: (w: unknown) => { wheres.push(w); return Promise.resolve(); } }; } }),
+    update: () => ({ set: (v: unknown) => { updates.push(v); return { where: (w: unknown) => { wheres.push(w); return Object.assign(Promise.resolve(), { returning: () => Promise.resolve(updateRows) }); } }; } }),
   },
 }));
 
@@ -62,7 +63,7 @@ const sections = { summary: "S", impact: "", timeline: "", root_cause: "", contr
 
 beforeEach(() => {
   jest.clearAllMocks();
-  queue.length = 0; wheres.length = 0; updates.length = 0;
+  queue.length = 0; wheres.length = 0; updates.length = 0; updateRows = [{ id: "row" }];
   perm.mockReturnValue(true);
   rate.mockResolvedValue({ allowed: true, remaining: 4 });
   generate.mockResolvedValue({ sections, source: "template" });
@@ -205,5 +206,15 @@ describe("saveSrePostmortem", () => {
     const updateWhere = new PgDialect().sqlToQuery(wheres.at(-1) as never).params;
     expect(updateWhere).toEqual(expect.arrayContaining([incidentId, ctx.organizationId, ctx.project.id]));
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: "sre_postmortem_saved", userId: ctx.userId, resourceId: incidentId }));
+  });
+
+  it("sends the version it read and reports a stale save with a reload message", async () => {
+    queue.push([{ ...resolved, postmortem: { sections: {}, updatedAt: "2026-10-01T12:00:00.000Z" } }]);
+    updateRows = [];
+    const result = await saveSrePostmortem({ incidentId, sections, expectedUpdatedAt: "2026-10-01T11:00:00.000Z" });
+    expect(result).toEqual({ success: false, stale: true, error: expect.stringContaining("Reload") });
+    const params = new PgDialect().sqlToQuery(wheres.at(-1) as never).params;
+    expect(params).toContain("2026-10-01T11:00:00.000Z");
+    expect(audit).not.toHaveBeenCalled();
   });
 });
