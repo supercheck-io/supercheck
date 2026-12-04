@@ -62,7 +62,9 @@ export function normalizeStagedEvidenceQuery(input: { connectorType: string; sta
   if (input.connectorType !== "loki" || input.stage !== "statistics") return query;
   if (/\b(?:count_over_time|rate|bytes_rate|bytes_over_time)\s*\(/i.test(query)) return query;
   // unwrap needs a numeric function and a # comment would swallow the closing brackets: leave those to validation.
-  return query.startsWith("{") && !/\|\s*unwrap\b|#/.test(query) ? `sum(count_over_time(${query} [${Math.max(1, Math.round(input.windowMinutes))}m]))` : query;
+  // A # inside a quoted string is filter text, not a comment.
+  const code = query.replace(/"(?:\\.|[^"\\])*"|`[^`]*`/g, '""');
+  return query.startsWith("{") && !/\|\s*unwrap\b|#/.test(code) ? `sum(count_over_time(${query} [${Math.max(1, Math.round(input.windowMinutes))}m]))` : query;
 }
 
 export function validateStagedEvidenceQuery(input: {
