@@ -54,7 +54,7 @@ export type PrivateAgentSreConnectorJobSpec = {
   timeWindow: { start: string; end: string };
   budget: ConnectorSearchParams["budget"];
   filters: Record<string, unknown>;
-  /** Generated count, evaluated once at timeWindow.end. Only set when true; agents that predate it ignore it. */
+  /** Generated count, evaluated once at timeWindow.end. Only set when true; agents that predate it ignore it, so start is end - 1 ms. */
   instant?: true;
 };
 
@@ -85,6 +85,10 @@ export function sreConnectorJobIdempotencyKey(
 export function buildSreConnectorJobSpec(
   request: PrivateAgentRouteRequest,
 ): PrivateAgentSreConnectorJobSpec {
+  const { start, end } = request.params.timeWindow;
+  // An agent that predates `instant` runs query_range over start..end: a 1 ms window gives it a single sample (the
+  // query's own [Nm] range sets what is counted), so its result is still one value. Newer agents read only `end`.
+  const specStart = request.params.instant ? new Date(end.getTime() - 1) : start;
   return {
     jobClass: "sre_connector_query",
     organizationId: request.organizationId,
@@ -98,8 +102,8 @@ export function buildSreConnectorJobSpec(
     serviceId: request.params.serviceId,
     query: request.params.query,
     timeWindow: {
-      start: request.params.timeWindow.start.toISOString(),
-      end: request.params.timeWindow.end.toISOString(),
+      start: specStart.toISOString(),
+      end: end.toISOString(),
     },
     budget: request.params.budget,
     filters: request.params.filters ?? {},

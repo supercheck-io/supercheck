@@ -94,6 +94,10 @@ describe("routeSreConnectorQuery", () => {
     const instant = route({ instant: true });
     if (!plain.routed || !instant.routed) throw new Error("expected routed");
     expect(instant.jobSpec.instant).toBe(true);
+    expect(instant.jobSpec.timeWindow.end).toBe(plain.jobSpec.timeWindow.end);
+    // An older agent ignores the flag and runs query_range over this window: it must hold a single step.
+    expect(Date.parse(instant.jobSpec.timeWindow.end) - Date.parse(instant.jobSpec.timeWindow.start)).toBe(1);
+    expect(Date.parse(plain.jobSpec.timeWindow.end) - Date.parse(plain.jobSpec.timeWindow.start)).toBeGreaterThan(1);
     expect(plain.jobSpec).not.toHaveProperty("instant");
     expect(instant.idempotencyKey).not.toBe(plain.idempotencyKey);
   });
