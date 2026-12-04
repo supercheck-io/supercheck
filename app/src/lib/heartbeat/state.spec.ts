@@ -5,6 +5,7 @@ import {
   heartbeatGraceMinutes,
   heartbeatLastAt,
   heartbeatNextExpectedAt,
+  heartbeatSchedule,
   heartbeatSummary,
   HEARTBEAT_MAX_GRACE_MINUTES,
 } from "./state";
@@ -81,6 +82,9 @@ describe("heartbeatSummary", () => {
       lastStartAt: "2026-01-01T09:59:00.000Z",
       nextExpectedAt: "2026-01-01T11:00:00.000Z",
       graceMinutes: 12,
+      cron: null,
+      timezone: null,
+      lastExitCode: null,
     });
     expect(heartbeatSummary(monitor({ heartbeatState: null, createdAt: null }))).toMatchObject({ lastPingAt: null, lastPingKind: null, lastStartAt: null, nextExpectedAt: null });
     // Never pinged but created earlier: anchor + interval would read as overdue, yet it stays pending
@@ -112,5 +116,48 @@ describe("heartbeatSummary", () => {
       .toMatchObject({ lastPingAt: null, lastStartAt: null, nextExpectedAt: null });
     expect(heartbeatSummary(monitor({ heartbeatState: { lastPingAt: "garbage", lastStartAt: "garbage" } })))
       .toMatchObject({ lastPingAt: null, lastStartAt: null, nextExpectedAt: null });
+  });
+});
+
+describe("heartbeat cron schedule", () => {
+  const cronConfig = { heartbeat: { cron: "0 2 * * *", timezone: "Europe/Berlin", graceMinutes: 10 } };
+  const cronState = (overrides: Record<string, unknown> = {}) => ({
+    lastPingAt: "2026-01-02T01:00:20.000Z",
+    lastPingKind: "ping" as const,
+    nextDueAt: "2026-01-03T01:00:00.000Z",
+    dueFor: "0 2 * * *|Europe/Berlin",
+    lastExitCode: 3,
+    ...overrides,
+  });
+
+  it("expects the next ping at the stored cron due time, not last + interval", () => {
+    const m = monitor({ config: cronConfig, heartbeatState: cronState() });
+    expect(heartbeatNextExpectedAt(m)?.toISOString()).toBe("2026-01-03T01:00:00.000Z");
+    expect(heartbeatSummary(m, at("2026-01-02T12:00:00Z"))).toMatchObject({
+      state: "up",
+      cron: "0 2 * * *",
+      timezone: "Europe/Berlin",
+      lastExitCode: 3,
+      nextExpectedAt: "2026-01-03T01:00:00.000Z",
+    });
+    expect(heartbeatDisplayState(m, at("2026-01-03T01:00:01Z"))).toBe("late");
+  });
+
+  it("falls back to the interval when the due time belongs to another schedule or is older than the anchor", () => {
+    const interval = new Date("2026-01-02T01:00:20.000Z").getTime() + 60 * 60_000;
+    const other = monitor({ config: cronConfig, heartbeatState: cronState({ dueFor: "0 3 * * *|Europe/Berlin" }) });
+    expect(heartbeatNextExpectedAt(other)?.getTime()).toBe(interval);
+    const resumed = monitor({ config: cronConfig, heartbeatState: cronState({ anchorAt: "2026-01-04T00:00:00.000Z" }) });
+    expect(heartbeatNextExpectedAt(resumed)?.getTime()).toBe(new Date("2026-01-04T01:00:00.000Z").getTime());
+    const interval2 = monitor({ config: null, heartbeatState: cronState() });
+    expect(heartbeatNextExpectedAt(interval2)?.getTime()).toBe(interval);
+  });
+});
+
+describe("heartbeatSchedule with legacy config", () => {
+  it("ignores a non-string cron or time zone instead of throwing", () => {
+    expect(heartbeatSchedule({ heartbeat: { cron: 5 as unknown as string } })).toBeNull();
+    expect(heartbeatSchedule({ heartbeat: { cron: "0 2 * * *", timezone: {} as unknown as string } })).toEqual({ cron: "0 2 * * *", timezone: "UTC" });
+    expect(() => heartbeatSummary(monitor({ config: { heartbeat: { cron: {} as unknown as string } } }))).not.toThrow();
   });
 });

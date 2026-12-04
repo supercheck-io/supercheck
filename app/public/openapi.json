@@ -10642,17 +10642,16 @@
           "required": true,
           "schema": {
             "type": "string",
-            "enum": [
-              "start",
-              "fail"
-            ]
+            "pattern": "^(start|fail|0|[1-9][0-9]{0,2})$",
+            "example": "fail",
+            "description": "`start`, `fail`, or an exit code from 0 to 255 written without a sign or leading zeros."
           },
-          "description": "`start` records that a run began (the next ping reports its duration); `fail` marks the monitor down at once."
+          "description": "`start` records that a run began (the next ping reports its duration); `fail` marks the monitor down at once; `0` is a success ping and `1` to `255` a failure, and the code is shown on the monitor. Anything else is a 404."
         }
       ],
       "get": {
         "operationId": "heartbeatActionGet",
-        "summary": "Report a heartbeat run start or failure",
+        "summary": "Report a heartbeat run start, failure or exit code",
         "description": "Public endpoint called by your job when it finishes. No authentication: the token in the URL identifies the monitor. GET, POST and HEAD are accepted; the body is ignored. See /docs/app/heartbeat.",
         "tags": [
           "Monitors"
@@ -10688,13 +10687,13 @@
             "description": "The ping could not be recorded; retry after `Retry-After`."
           },
           "404": {
-            "description": "Unknown action."
+            "description": "Unknown action: not `start`, `fail` or an integer exit code from 0 to 255."
           }
         }
       },
       "post": {
         "operationId": "heartbeatActionPost",
-        "summary": "Report a heartbeat run start or failure",
+        "summary": "Report a heartbeat run start, failure or exit code",
         "description": "Public endpoint called by your job when it finishes. No authentication: the token in the URL identifies the monitor. GET, POST and HEAD are accepted; the body is ignored. See /docs/app/heartbeat.",
         "tags": [
           "Monitors"
@@ -10730,13 +10729,13 @@
             "description": "The ping could not be recorded; retry after `Retry-After`."
           },
           "404": {
-            "description": "Unknown action."
+            "description": "Unknown action: not `start`, `fail` or an integer exit code from 0 to 255."
           }
         }
       },
       "head": {
         "operationId": "heartbeatActionHead",
-        "summary": "Report a heartbeat run start or failure",
+        "summary": "Report a heartbeat run start, failure or exit code",
         "description": "Public endpoint called by your job when it finishes. No authentication: the token in the URL identifies the monitor. GET, POST and HEAD are accepted; the body is ignored. See /docs/app/heartbeat.",
         "tags": [
           "Monitors"
@@ -10772,7 +10771,7 @@
             "description": "The ping could not be recorded; retry after `Retry-After`."
           },
           "404": {
-            "description": "Unknown action."
+            "description": "Unknown action: not `start`, `fail` or an integer exit code from 0 to 255."
           }
         }
       }
@@ -14626,6 +14625,16 @@
                 "minimum": 1,
                 "maximum": 1440,
                 "description": "How late a ping may be before the monitor goes down. Default: 20% of the interval, at least 5 minutes, at most 1440."
+              },
+              "cron": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "5-field cron schedule for the expected pings, such as `0 2 * * *`. It must fire at least every 31 days. Omit for a plain interval (`frequencyMinutes`). With a cron, the server sets `frequencyMinutes` to the schedule's longest gap."
+              },
+              "timezone": {
+                "type": "string",
+                "description": "IANA time zone for `cron`, such as `Europe/Berlin`. Default `UTC`. Requires `cron`.",
+                "example": "Europe/Berlin"
               }
             }
           }
@@ -16403,7 +16412,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When the next ping is due (last ping or resume, plus the interval). Null until the first ping."
+            "description": "When the next ping is due: the next cron time after the last ping for a cron schedule, otherwise the last ping or resume plus the interval. Null until the first ping."
           },
           "graceMinutes": {
             "type": "integer",
@@ -16413,6 +16422,29 @@
             "type": "string",
             "format": "uri",
             "description": "Only in the `POST /api/monitors` response that created the monitor. Later, use `GET /api/monitors/{id}/heartbeat-url`."
+          },
+          "cron": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cron schedule, or null for an interval monitor."
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Time zone of the cron schedule, or null for an interval monitor."
+          },
+          "lastExitCode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Exit code reported by the newest `/<exit code>` ping; null when it carried none."
           }
         }
       },

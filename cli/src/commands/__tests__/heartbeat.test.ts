@@ -49,6 +49,9 @@ describe('buildPingRequestUrl', () => {
 
   it('keeps a pasted /start or /fail suffix and rejects a contradicting flag', () => {
     expect(buildPingRequestUrl(`${BASE}/fail`).toString()).toBe(`${BASE}/fail`)
+    expect(buildPingRequestUrl(BASE, '42').toString()).toBe(`${BASE}/42`)
+    expect(buildPingRequestUrl(`${BASE}/3`).toString()).toBe(`${BASE}/3`)
+    expect(() => buildPingRequestUrl(`${BASE}/3`, '4')).toThrow('/3')
     expect(buildPingRequestUrl(`${BASE}/start`, 'start').toString()).toBe(`${BASE}/start`)
     expect(() => buildPingRequestUrl(`${BASE}/fail`, 'start')).toThrow('/fail')
   })
@@ -68,6 +71,8 @@ describe('buildPingRequestUrl', () => {
     'https://app.example.com/api/monitors/' + TOKEN,
     'https://app.example.com/api/heartbeat/hb_short',
     `https://app.example.com/api/heartbeat/${TOKEN}/other`,
+    `https://app.example.com/api/heartbeat/${TOKEN}/256`,
+    `https://app.example.com/api/heartbeat/${TOKEN}/007`,
     `https://user:pw@app.example.com/api/heartbeat/${TOKEN}`,
   ])('rejects %p without echoing the token', (raw) => {
     let message = ''
@@ -103,7 +108,21 @@ describe('heartbeat ping', () => {
   })
 
   it('rejects --start with --fail before any request', async () => {
-    await expect(ping(BASE, '--start', '--fail')).rejects.toThrow('either --start or --fail')
+    await expect(ping(BASE, '--start', '--fail')).rejects.toThrow('only one of --start, --fail and --exit-code')
+    await expect(ping(BASE, '--fail', '--exit-code', '2')).rejects.toThrow('only one of')
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it('--exit-code hits /<code>, and reports the code as the kind', async () => {
+    mockFetch.mockResolvedValue(new Response('OK', { status: 200 }))
+    await ping(BASE, '--exit-code', '0')
+    reset(heartbeatCommand)
+    await ping(BASE, '--exit-code', '137')
+    expect(mockFetch.mock.calls.map(([url]) => String(url))).toEqual([`${BASE}/0`, `${BASE}/137`])
+  })
+
+  it.each(['256', '-1', '1.5', 'abc', ''])('rejects --exit-code %p before any request', async (code) => {
+    await expect(ping(BASE, '--exit-code', code)).rejects.toThrow('--exit-code')
     expect(mockFetch).not.toHaveBeenCalled()
   })
 

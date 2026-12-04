@@ -53,10 +53,38 @@ describe("monitor form heartbeat validation", () => {
   it("still requires a target for other monitor types", () => {
     expect(issuePaths({ name: "Site", type: "http_request", target: "" })).toContain("target");
   });
+
+  const cron = (expression: string, timezone: string, every = "") => ({
+    ...heartbeat(every, "hours", "10"),
+    heartbeatConfig_mode: "cron" as const,
+    heartbeatConfig_cron: expression,
+    heartbeatConfig_timezone: timezone,
+  });
+
+  it("accepts a cron schedule in a time zone without a usable interval", () => {
+    expect(issuePaths(cron("0 2 * * *", "Europe/Berlin"))).toEqual([]);
+    expect(issuePaths(cron("*/15 * * * 1-5", ""))).toEqual([]);
+  });
+
+  it.each([
+    ["", "UTC", "heartbeatConfig_cron"],
+    ["not a cron", "UTC", "heartbeatConfig_cron"],
+    ["0 0 2 * * *", "UTC", "heartbeatConfig_cron"],
+    ["0 0 1 1 *", "UTC", "heartbeatConfig_cron"],
+    ["0 2 * * *", "Mars/Olympus", "heartbeatConfig_timezone"],
+  ] as const)("rejects cron %j in %j", (expression, timezone, path) => {
+    expect(issuePaths(cron(expression, timezone))).toEqual([path]);
+  });
+
+  it("ignores a stale cron while the interval mode is selected", () => {
+    expect(issuePaths({ ...heartbeat("1", "hours", "10"), heartbeatConfig_mode: "interval", heartbeatConfig_cron: "garbage" })).toEqual([]);
+  });
 });
 
-function Harness({ editMode }: { editMode?: boolean }) {
-  const form = useForm<FormValues>({ defaultValues: heartbeat("1", "hours", "12") as FormValues });
+function Harness({ editMode, mode = "interval" }: { editMode?: boolean; mode?: "interval" | "cron" }) {
+  const form = useForm<FormValues>({
+    defaultValues: { ...heartbeat("1", "hours", "12"), heartbeatConfig_mode: mode, heartbeatConfig_cron: "", heartbeatConfig_timezone: "UTC" } as FormValues,
+  });
   return (
     <Form {...form}>
       <HeartbeatFields form={form} editMode={editMode} />
@@ -91,6 +119,20 @@ describe("HeartbeatFields", () => {
     expect(screen.getByRole("combobox", { name: "Grace period unit" })).toHaveTextContent("minutes");
     expect(screen.getByText("How late a ping may be before the monitor goes down.")).toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent("The ping URL appears after you create the monitor.");
+  });
+
+  it("shows the cron expression and time zone, and hides the interval, in cron mode", () => {
+    const { unmount } = render(<Harness />);
+    expect(screen.queryByLabelText("Cron expression")).toBeNull();
+    expect(screen.getByLabelText("Expect a ping every")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Schedule type" })).toHaveTextContent("Every fixed interval");
+    unmount();
+    render(<Harness mode="cron" />);
+    expect(screen.getByLabelText("Cron expression")).toBeInTheDocument();
+    expect(screen.getByLabelText("Time zone")).toHaveValue("UTC");
+    expect(screen.queryByLabelText("Expect a ping every")).toBeNull();
+    expect(screen.getByLabelText("Grace period")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Schedule type" })).toHaveTextContent("Cron expression");
   });
 
   it("drops the create-only note when editing", () => {

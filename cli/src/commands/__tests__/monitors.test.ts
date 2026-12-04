@@ -137,11 +137,36 @@ describe('monitor create rejects inputs the server always rejects', () => {
   })
 })
 
+describe('monitor create --type heartbeat with --cron', () => {
+  it('sends the cron and time zone, with a fallback interval when --every is omitted', async () => {
+    mockPost.mockResolvedValue({ data: { id: MONITOR_ID, heartbeat: {}, pingUrl: PING_URL } })
+    await run('create', '--name', 'Nightly', '--type', 'heartbeat', '--cron', '0 2 * * *', '--timezone', 'Europe/Berlin', '--grace', '10m')
+    expect(mockPost).toHaveBeenCalledWith('/api/monitors', {
+      name: 'Nightly', target: '', type: 'heartbeat', frequencyMinutes: 60,
+      config: { heartbeat: { graceMinutes: 10, cron: '0 2 * * *', timezone: 'Europe/Berlin' } },
+    })
+  })
+
+  it('needs --every or --cron, and --timezone needs --cron', async () => {
+    await expect(run('create', '--name', 'N', '--type', 'heartbeat')).rejects.toThrow('--every or --cron')
+    await expect(run('create', '--name', 'N', '--type', 'heartbeat', '--every', '1h', '--timezone', 'UTC')).rejects.toThrow('--timezone needs --cron')
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+})
+
 describe('monitor update heartbeat fields', () => {
   it('sends --every and --grace in minutes', async () => {
+    mockGet.mockResolvedValue({ data: { id: MONITOR_ID, type: 'heartbeat', config: {} } })
     mockPatch.mockResolvedValue({ data: { id: MONITOR_ID } })
     await run('update', MONITOR_ID, '--every', '2d', '--grace', '2h')
     expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, { frequencyMinutes: 2880, config: { heartbeat: { graceMinutes: 120 } } })
+  })
+
+  it('sets a cron schedule and keeps the stored grace and time zone it does not touch', async () => {
+    mockGet.mockResolvedValue({ data: { id: MONITOR_ID, type: 'heartbeat', config: { heartbeat: { graceMinutes: 15, timezone: 'Europe/Berlin' } } } })
+    mockPatch.mockResolvedValue({ data: { id: MONITOR_ID } })
+    await run('update', MONITOR_ID, '--cron', '0 2 * * *')
+    expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, { config: { heartbeat: { graceMinutes: 15, timezone: 'Europe/Berlin', cron: '0 2 * * *' } } })
   })
 })
 

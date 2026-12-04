@@ -236,7 +236,7 @@ Resources match by database `id`. Pulled resources carry it; new ones omit it an
 | `target` | `string` | URL or host to monitor. Omit for `heartbeat` |
 | `frequencyMinutes` | `number` | Check interval in minutes; for `heartbeat`, the expected ping interval (1 to 44640, 31 days) |
 | `enabled` | `boolean` | Whether the monitor is active |
-| `config` | `object` | Monitor-specific config (`method`, `timeoutSeconds`, `expectedStatusCodes`, `locationConfig`, `auth`, `aiEndpoint`, `mcp`; `heartbeat.graceMinutes` for heartbeat monitors) |
+| `config` | `object` | Monitor-specific config (`method`, `timeoutSeconds`, `expectedStatusCodes`, `locationConfig`, `auth`, `aiEndpoint`, `mcp`; `heartbeat.graceMinutes`, `heartbeat.cron` and `heartbeat.timezone` for heartbeat monitors) |
 | `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs), `alertOnFailure`, `alertOnRecovery`, `alertOnTimeout`, `alertOnSslExpiration`, `failureThreshold`, `recoveryThreshold` (positive integers), `customMessage`, `warnings`. Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident` (see below) |
 | `tags` | `string[]` | Tag names assigned to the monitor. Omit to leave remote tags unchanged; names compare case-insensitively and must exist in the project or under `tags[]` |
 
@@ -295,6 +295,8 @@ Monitors reference project secrets by name, so a pulled config holds no credenti
 | Field | Description |
 |---|---|
 | `config.heartbeat.graceMinutes` | How late a ping may be before the monitor goes down, 1 to 1440. Omit for the default: 20% of the interval, at least 5 minutes and at most 1 day |
+| `config.heartbeat.cron` | 5-field cron schedule for the expected pings, such as `0 2 * * *`; it fires at least every 31 days. Omit for a plain interval (`frequencyMinutes`). With a cron, the server sets `frequencyMinutes` to the schedule's longest gap |
+| `config.heartbeat.timezone` | IANA time zone for `cron`, such as `Europe/Berlin`. Default `UTC`; needs `cron` |
 | `alertConfig.warnings` | Warning-only alerts by kind. `heartbeat_late: true` notifies your channels when a ping is late but inside the grace period; warnings never open an incident. An unset kind takes its default: `heartbeat_late` is off; the MCP kinds (`mcp_tools_changed`, `mcp_slow`), AI endpoint kinds (`ai_slow_first_token`, `ai_model_changed`, `ai_tokens_high`) and the synthetic agent kind (`agent_run_failed`) are on, so set them to `false` to turn them off. `pull` writes only toggles that differ from the default |
 
 The ping URL is a secret and never part of the config. `deploy` prints it once when it creates a heartbeat monitor, but not with `--json` or `--quiet`; `supercheck monitor heartbeat-url <id>` shows it. `pull` never writes the URL or runtime state (last ping, late or down), and `diff` ignores them. See [Heartbeat monitors](/docs/app/heartbeat).

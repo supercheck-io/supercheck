@@ -132,3 +132,36 @@ it("never logs the token, the monitor name or the organization", async () => {
   const logged = JSON.stringify(mockLog.mock.calls);
   for (const secret of [token, "Nightly backup", orgId]) expect(logged).not.toContain(secret);
 });
+
+it("/<exit code> records the code, 0 as a success ping and 1-255 as a failure; a later plain ping clears it", async () => {
+  const { id, token } = await heartbeat();
+  expect((await callAction(token, "7")).status).toBe(200);
+  let { state } = await read(id);
+  expect(state).toMatchObject({ lastPingKind: "fail", lastExitCode: 7, pingSeq: 1, failSeq: 1 });
+  expect((await callAction(token, "0")).status).toBe(200);
+  ({ state } = await read(id));
+  expect(state).toMatchObject({ lastPingKind: "ping", lastExitCode: 0, pingSeq: 2, failSeq: 1 });
+  expect((await call(GET, token)).status).toBe(200);
+  ({ state } = await read(id));
+  expect(state?.lastExitCode).toBeUndefined();
+  expect((await callAction(token, "256")).status).toBe(404);
+  expect((await read(id)).state?.pingSeq).toBe(3);
+});
+
+it("a cron monitor stores its next due time, schedule key and gap with each ping; an interval monitor stores none", async () => {
+  const cron = await heartbeat({ config: { heartbeat: { cron: "0 2 * * *", timezone: "Europe/Berlin", graceMinutes: 10 } } });
+  const interval = await heartbeat();
+  await call(GET, cron.token);
+  await call(GET, interval.token);
+  const { state } = await read(cron.id);
+  expect(state).toMatchObject({ dueFor: "0 2 * * *|Europe/Berlin", dueGapMs: expect.any(Number) });
+  expect(new Date(state!.nextDueAt!).getTime()).toBeGreaterThan(Date.now());
+  expect(new Date(state!.nextDueAt!).getUTCMinutes()).toBe(0);
+  const plain = (await read(interval.id)).state;
+  expect(plain).not.toHaveProperty("nextDueAt");
+  expect(plain).not.toHaveProperty("dueFor");
+  // Switching to an interval clears the stored due time on the next ping.
+  await mockDatabase.update(schema.monitors).set({ config: {} }).where(eq(schema.monitors.id, cron.id));
+  await call(GET, cron.token);
+  expect((await read(cron.id)).state).not.toHaveProperty("nextDueAt");
+});

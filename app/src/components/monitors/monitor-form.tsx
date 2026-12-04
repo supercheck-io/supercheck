@@ -79,6 +79,7 @@ import { OptionalSection } from "./optional-section";
 import { HeartbeatFields } from "./heartbeat-fields";
 import { heartbeatToMinutes, type HeartbeatUnit } from "./heartbeat-format";
 import { HEARTBEAT_MAX_GRACE_MINUTES, HEARTBEAT_MAX_INTERVAL_MINUTES } from "@/lib/heartbeat/state";
+import { isValidTimeZone, validateHeartbeatSchedule } from "@/lib/heartbeat/schedule";
 import { hasWarningOn } from "@/lib/alerts/warning-kinds";
 
 // Defaults a new AI Endpoint Monitor starts with.
@@ -156,6 +157,10 @@ export const formSchema = z
     heartbeatConfig_everyUnit: z.enum(["minutes", "hours", "days"]).optional(),
     heartbeatConfig_grace: z.string().optional(),
     heartbeatConfig_graceUnit: z.enum(["minutes", "hours", "days"]).optional(),
+    // Heartbeat schedule: a plain interval, or a 5-field cron expression in an IANA time zone
+    heartbeatConfig_mode: z.enum(["interval", "cron"]).optional(),
+    heartbeatConfig_cron: z.string().optional(),
+    heartbeatConfig_timezone: z.string().optional(),
     // Optional fields that may be required based on type
     // HTTP Request specific
     httpConfig_method: z
@@ -246,7 +251,22 @@ export const formSchema = z
     // Heartbeat: no target; the job calls the ping URL. Interval 1 min to 31 days, grace 1 min to 1 day.
     if (data.type === "heartbeat") {
       const every = heartbeatToMinutes(data.heartbeatConfig_every ?? "", data.heartbeatConfig_everyUnit ?? "hours");
-      if (!(every >= 1 && every <= HEARTBEAT_MAX_INTERVAL_MINUTES)) {
+      const cronMode = data.heartbeatConfig_mode === "cron";
+      if (cronMode) {
+        const scheduleError = validateHeartbeatSchedule(
+          data.heartbeatConfig_cron?.trim() || undefined,
+          data.heartbeatConfig_timezone?.trim() || undefined,
+        );
+        if (scheduleError || !data.heartbeatConfig_cron?.trim()) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Enter a 5-field cron expression (for example 0 2 * * *) and an IANA time zone (for example Europe/Berlin)",
+            path: [data.heartbeatConfig_cron?.trim() && !isValidTimeZone(data.heartbeatConfig_timezone?.trim() || "UTC") ? "heartbeatConfig_timezone" : "heartbeatConfig_cron"],
+          });
+        }
+      }
+      // The interval is the fallback for a cron schedule, so it is only checked in interval mode.
+      if (!cronMode && !(every >= 1 && every <= HEARTBEAT_MAX_INTERVAL_MINUTES)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "Enter a whole number from 1 minute to 31 days",
@@ -440,6 +460,9 @@ const HEARTBEAT_FORM_DEFAULTS = {
   heartbeatConfig_everyUnit: "hours",
   heartbeatConfig_grace: "12",
   heartbeatConfig_graceUnit: "minutes",
+  heartbeatConfig_mode: "interval",
+  heartbeatConfig_cron: "",
+  heartbeatConfig_timezone: "UTC",
 } satisfies Partial<FormValues>;
 
 // Default values for creating a new monitor
@@ -1090,10 +1113,16 @@ export function MonitorForm({
       config = buildMcpConfig(sanitizedData);
     } else if (data.type === "heartbeat") {
       apiData.target = "";
-      apiData.frequencyMinutes = heartbeatToMinutes(data.heartbeatConfig_every ?? "", data.heartbeatConfig_everyUnit ?? "hours");
+      // In cron mode the server derives the interval from the schedule; send any valid value (the hidden field may be blank).
+      const every = heartbeatToMinutes(data.heartbeatConfig_every ?? "", data.heartbeatConfig_everyUnit ?? "hours");
+      apiData.frequencyMinutes =
+        data.heartbeatConfig_mode === "cron" && !(every >= 1 && every <= HEARTBEAT_MAX_INTERVAL_MINUTES) ? 60 : every;
       config = {
         heartbeat: {
           graceMinutes: heartbeatToMinutes(data.heartbeatConfig_grace ?? "", data.heartbeatConfig_graceUnit ?? "minutes"),
+          ...(data.heartbeatConfig_mode === "cron"
+            ? { cron: data.heartbeatConfig_cron?.trim(), timezone: data.heartbeatConfig_timezone?.trim() || "UTC" }
+            : {}),
         },
       };
     } else if (sanitizedData.type === "synthetic_test") {

@@ -27,6 +27,8 @@ stateDiagram-v2
 | **Down** | No ping within interval + grace, or `/fail` | Failure alert and a sev2 incident (severity and incidents are configurable in the alert settings). The next ping sends a recovery alert and resolves the incident, unless someone acknowledged it |
 | **Paused** | Monitoring is off | None. Pings are accepted and ignored |
 
+With a cron schedule, the next ping is due at the next cron time after the last ping, evaluated in the monitor's time zone, so daylight saving changes move the deadline with the clock. A local time that does not exist (spring forward) fires after the gap, and a repeated one (fall back) fires once. A job that finishes shortly before its slot (up to the grace period, at most 15 minutes or half the gap between slots) is not held to that slot. A schedule must be a 5-field expression that fires at least every 31 days. The monitor's interval is set to the longest gap of the schedule, and is the deadline for a resumed or just-edited monitor until its next ping.
+
 The clock starts at the newest of the last ping, creation and last resume. One missed run is one failure: a silent monitor records one **Missed** entry per interval, though one still overdue when a maintenance window ends can record another sooner. Alerts are held back during [maintenance windows](/docs/app/monitor#maintenance-windows); if the job is still missing at the end, the failure alert goes out within about 3 minutes.
 
 ## Create a heartbeat monitor
@@ -36,7 +38,7 @@ The clock starts at the newest of the last ping, creation and last resume. One m
 Select **Create → Monitor → Heartbeat Monitor** at the top of the sidebar.
 </Step>
 <Step>
-Set **Expect a ping every** to how often the job runs, from 1 minute to 31 days.
+Set **Schedule** to **Every fixed interval** and **Expect a ping every** to how often the job runs, from 1 minute to 31 days. Or choose **Cron expression** to follow a schedule such as `0 2 * * 1-5`, and set the **Time zone** (an IANA name such as `Europe/Berlin`, default `UTC`).
 </Step>
 <Step>
 Set **Grace period**, how late a ping may be, from 1 minute to 1 day. The default is 20% of the interval, at least 5 minutes and at most 1 day.
@@ -48,7 +50,7 @@ Choose notification channels, save, then copy the ping URL into your job.
 
 ![Create a heartbeat monitor](/screenshots/create-heartbeat-monitor.png)
 
-From the terminal, use `supercheck monitor create --name "Nightly backup" --type heartbeat --every 1d --grace 1h`. The CLI prints the URL once and omits it with `--json` or `--quiet`. See [CLI commands](/docs/cli/commands#monitors).
+From the terminal, use `supercheck monitor create --name "Nightly backup" --type heartbeat --every 1d --grace 1h`, or `--cron "0 2 * * *" --timezone Europe/Berlin` instead of `--every`. The CLI prints the URL once and omits it with `--json` or `--quiet`. See [CLI commands](/docs/cli/commands#monitors).
 
 ## The ping URL
 
@@ -79,6 +81,7 @@ Ping at the end of a successful run:
 |---|---|
 | `<ping URL>/start` | The job started. The next ping records the duration (**Run duration**), and the page shows **Running** until it arrives. State is unchanged |
 | `<ping URL>/fail` | The job failed. The monitor goes down at once, without the grace period |
+| `<ping URL>/<exit code>` | The job's exit code, a whole number from 0 to 255 written without a sign or leading zeros. `0` counts as a success ping and `1` to 255 as `/fail`. The monitor shows the last exit code. Anything else returns `404` |
 
 ```bash
 URL=https://<your-app>/api/heartbeat/hb_...
@@ -92,7 +95,11 @@ fi
 
 Until a job calls `/start`, the monitor page shows **Failed (24h)** (missed or failed pings out of all pings in the last 24 hours) in place of **Last run**, and the ping history has no **Run duration** column.
 
-`supercheck heartbeat ping "$URL"` (with `--start` or `--fail`) does the same with retries and exit codes, and needs no login.
+```bash
+/usr/local/bin/backup.sh; curl -fsS -m 10 --retry 5 -o /dev/null "$URL/$?"
+```
+
+`supercheck heartbeat ping "$URL"` (with `--start`, `--fail` or `--exit-code <n>`) does the same with retries and exit codes, and needs no login.
 
 ## Status pages and self-hosting
 
