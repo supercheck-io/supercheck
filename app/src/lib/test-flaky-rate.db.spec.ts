@@ -10,14 +10,16 @@ import { loadTestFlakyStats } from "./test-flaky-rate";
 const databaseName = `flaky_rate_${randomUUID().replaceAll("-", "")}`;
 const P1 = randomUUID();
 const P2 = randomUUID();
+const LIVE_JOB = randomUUID();
+const DELETING_JOB = randomUUID();
 const A = randomUUID();
 const B = randomUUID();
 let maintenance: ReturnType<typeof postgres>;
 let client: ReturnType<typeof postgres>;
 
-const run = (projectId: string, metadata: unknown, daysAgo = 1) =>
-  client`INSERT INTO runs (id, project_id, metadata, created_at)
-    VALUES (${randomUUID()}, ${projectId}, ${JSON.stringify(metadata)}::jsonb, now() - make_interval(days => ${daysAgo}))`;
+const run = (projectId: string, metadata: unknown, daysAgo = 1, jobId: string | null = null) =>
+  client`INSERT INTO runs (id, job_id, project_id, metadata, created_at)
+    VALUES (${randomUUID()}, ${jobId}, ${projectId}, ${JSON.stringify(metadata)}::jsonb, now() - make_interval(days => ${daysAgo}))`;
 const entry = (flaky: boolean) => ({ retries: flaky ? 1 : 0, flaky });
 
 beforeAll(async () => {
@@ -27,7 +29,8 @@ beforeAll(async () => {
   const url = new URL(process.env.TEST_DATABASE_URL); url.pathname = `/${databaseName}`;
   client = postgres(url.toString(), { max: 1 });
   mockDatabase = drizzle(client);
-  await client.unsafe(`CREATE TABLE runs (id uuid PRIMARY KEY, project_id uuid, metadata jsonb, created_at timestamptz)`);
+  await client.unsafe(`CREATE TABLE jobs (id uuid PRIMARY KEY, deleting_at timestamptz);
+    CREATE TABLE runs (id uuid PRIMARY KEY, job_id uuid, project_id uuid, metadata jsonb, created_at timestamptz)`);
 
   await run(P1, { testRetries: { [A]: entry(true), [B]: entry(false) } });
   await run(P1, { testRetries: { [A]: entry(false) } });
@@ -36,6 +39,9 @@ beforeAll(async () => {
   await run(P1, { testStatuses: { [A]: "passed" } }); // recorded before retries existed
   await run(P1, { testRetries: "oops" }); // not an object
   await run(P1, { testRetries: [1] }); // not an object
+  await client`INSERT INTO jobs VALUES (${LIVE_JOB}, NULL), (${DELETING_JOB}, now())`;
+  await run(P1, { testRetries: { [A]: entry(true) } }, 1, LIVE_JOB);
+  await run(P1, { testRetries: { [A]: entry(true) } }, 1, DELETING_JOB); // job being deleted
   await run(P2, { testRetries: { [A]: entry(true) } }); // other project
 });
 afterAll(async () => {
@@ -49,7 +55,7 @@ afterAll(async () => {
 describe("loadTestFlakyStats against Postgres", () => {
   it("counts runs and flaky runs per test inside the window, ignoring malformed and missing data", async () => {
     const stats = await loadTestFlakyStats(P1, [A, B]);
-    expect(stats.get(A)).toEqual({ runs: 3, flakyRuns: 2 });
+    expect(stats.get(A)).toEqual({ runs: 4, flakyRuns: 3 });
     expect(stats.get(B)).toEqual({ runs: 1, flakyRuns: 0 });
   });
 

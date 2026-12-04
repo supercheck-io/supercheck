@@ -22,7 +22,8 @@ describe("loadTestFlakyStats", () => {
     expect(stats.get("t1")).toEqual({ runs: 10, flakyRuns: 3 });
     expect(stats.has("t2")).toBe(false);
     const query = new PgDialect().sqlToQuery(execute.mock.calls[0][0]);
-    expect(query.sql).toContain("r.project_id =");
+    expect(query.sql).toContain("runs.project_id =");
+    expect(query.sql).toContain("deleting_at IS NOT NULL");
     expect(query.sql).toContain("testRetries");
     expect(query.sql).toContain("unnest(array[");
     expect(query.params).toEqual(["t1", "t2", "p1", FLAKY_WINDOW_DAYS]);

@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/utils/db";
+import { runs } from "@/db/schema";
+import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 
 export const FLAKY_WINDOW_DAYS = 30;
 
@@ -22,13 +24,14 @@ export async function loadTestFlakyStats(
   const rows = await db.execute<{ test_id: string; runs: number; flaky_runs: number }>(sql`
     select t.id as test_id,
            count(*)::int as runs,
-           (count(*) filter (where r.metadata->'testRetries'->t.id->>'flaky' = 'true'))::int as flaky_runs
-    from runs r
+           (count(*) filter (where runs.metadata->'testRetries'->t.id->>'flaky' = 'true'))::int as flaky_runs
+    from runs
     cross join unnest(array[${sql.join(testIds.map((id) => sql`${id}`), sql`, `)}]::text[]) as t(id)
-    where r.project_id = ${projectId}
-      and r.created_at >= now() - make_interval(days => ${FLAKY_WINDOW_DAYS})
-      and jsonb_typeof(r.metadata->'testRetries') = 'object'
-      and r.metadata->'testRetries' ? t.id
+    where runs.project_id = ${projectId}
+      and runs.created_at >= now() - make_interval(days => ${FLAKY_WINDOW_DAYS})
+      and ${liveRunOfLiveJob(runs.jobId)}
+      and jsonb_typeof(runs.metadata->'testRetries') = 'object'
+      and runs.metadata->'testRetries' ? t.id
     group by t.id
   `);
   return new Map(
