@@ -3,14 +3,16 @@ import { jest, describe, it, expect, beforeEach } from '@jest/globals'
 const mockGet = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
 const mockPost = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
 const mockPatch = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
+const mockPut = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
 const mockOutput = jest.fn<(...args: unknown[]) => void>()
 const mockOutputDetail = jest.fn<(...args: unknown[]) => void>()
 const mockFormat = jest.fn(() => 'json')
 const mockSuccess = jest.fn<(...args: unknown[]) => void>()
+const mockInfo = jest.fn<(...args: unknown[]) => void>()
 const mockWarn = jest.fn<(...args: unknown[]) => void>()
 
 jest.unstable_mockModule('../../api/authenticated-client.js', () => ({
-  createAuthenticatedClient: () => ({ get: mockGet, post: mockPost, patch: mockPatch, getBaseUrl: () => 'https://app.example.com' }),
+  createAuthenticatedClient: () => ({ get: mockGet, post: mockPost, patch: mockPatch, put: mockPut, getBaseUrl: () => 'https://app.example.com' }),
 }))
 jest.unstable_mockModule('../../output/formatter.js', () => ({
   output: mockOutput,
@@ -18,7 +20,7 @@ jest.unstable_mockModule('../../output/formatter.js', () => ({
   getOutputFormat: () => mockFormat(),
 }))
 jest.unstable_mockModule('../../utils/logger.js', () => ({
-  logger: { info: jest.fn(), success: mockSuccess, warn: mockWarn, error: jest.fn(), newline: jest.fn(), header: jest.fn() },
+  logger: { info: mockInfo, success: mockSuccess, warn: mockWarn, error: jest.fn(), newline: jest.fn(), header: jest.fn() },
 }))
 jest.unstable_mockModule('../../utils/spinner.js', () => ({
   withSpinner: async (_text: string, fn: () => Promise<unknown>) => fn(),
@@ -159,5 +161,63 @@ describe('incident resources and postmortem', () => {
     expect(write).toHaveBeenCalledWith('# PM\n]8;;https://evilclick[0m31m\tok\n')
     write.mockRestore()
     mockFormat.mockReturnValue('json')
+  })
+})
+
+describe('incident note, status and postmortem-save', () => {
+  const runSub = (...args: string[]) => incidentCommand.parseAsync(['node', 'incident', ...args])
+  beforeEach(() => {
+    jest.resetAllMocks()
+    mockFormat.mockReturnValue('json')
+    const command = incidentCommand.commands.find((c) => c.name() === 'postmortem-save')!
+    for (const option of command.options) command.setOptionValue(option.attributeName(), option.defaultValue)
+  })
+
+  it('posts a note once, without retries', async () => {
+    mockPost.mockResolvedValueOnce({ data: { success: true, message: 'Note added to incident #4' } })
+    await runSub('note', id(9), 'Rolled back the deploy')
+    expect(mockPost).toHaveBeenCalledWith(`/api/sre/incidents/${id(9)}/notes`, { text: 'Rolled back the deploy' }, { retries: 0 })
+    expect(mockSuccess).toHaveBeenCalledWith('Note added to incident #4')
+  })
+
+  it('refuses an empty note before any request', async () => {
+    await expect(runSub('note', id(9), '   ')).rejects.toThrow('cannot be empty')
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('patches the status and reports an unchanged one', async () => {
+    mockPatch.mockResolvedValueOnce({ data: { success: true, changed: true, message: 'Incident #4 updated' } })
+    await runSub('status', id(9), 'identified')
+    expect(mockPatch).toHaveBeenCalledWith(`/api/sre/incidents/${id(9)}`, { status: 'identified' })
+    mockPatch.mockResolvedValueOnce({ data: { success: true, changed: false, message: 'No changes to save' } })
+    await runSub('status', id(9), 'identified')
+    expect(mockInfo).toHaveBeenCalledWith('Incident already had that status')
+  })
+
+  it('rejects resolved and unknown statuses', async () => {
+    const command = incidentCommand.commands.find((c) => c.name() === 'status')!
+    command.exitOverride().configureOutput({ writeErr: () => undefined })
+    await expect(runSub('status', id(9), 'resolved')).rejects.toThrow()
+    expect(mockPatch).not.toHaveBeenCalled()
+  })
+
+  it('merges the passed sections over the stored post-mortem before saving', async () => {
+    mockGet.mockResolvedValueOnce({ data: { success: true, postmortem: { sections: { summary: 'old', impact: 'kept' }, updatedAt: '2026-12-01T10:00:00.000Z' } } })
+    mockPut.mockResolvedValueOnce({ data: { success: true, postmortem: {} } })
+    await runSub('postmortem-save', id(9), '--summary', 'new', '--root-cause', 'Bad config')
+    expect(mockPut).toHaveBeenCalledWith(`/api/sre/incidents/${id(9)}/postmortem`, { sections: { summary: 'new', impact: 'kept', root_cause: 'Bad config' }, expectedUpdatedAt: '2026-12-01T10:00:00.000Z' })
+    expect(mockSuccess).toHaveBeenCalledWith('Post-mortem saved')
+  })
+
+  it('sends null when no post-mortem exists yet, so a save that raced one is rejected', async () => {
+    mockGet.mockResolvedValueOnce({ data: { success: true, postmortem: null } })
+    mockPut.mockResolvedValueOnce({ data: { success: true, postmortem: {} } })
+    await runSub('postmortem-save', id(9), '--summary', 'new')
+    expect(mockPut).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ expectedUpdatedAt: null }))
+  })
+
+  it('needs at least one section', async () => {
+    await expect(runSub('postmortem-save', id(9))).rejects.toThrow('No sections to save')
+    expect(mockPut).not.toHaveBeenCalled()
   })
 })
