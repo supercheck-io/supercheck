@@ -380,6 +380,7 @@ export async function executeSreIncidentInvestigation(
         maxOutputTokens: 3000,
         timeoutMs: 90_000,
       },
+      finalStepWithoutTools: true,
       onStepFinish: async ({ event, elapsedMs }) => {
         const added = stepsFromModelStep(
           event as Parameters<typeof stepsFromModelStep>[0],

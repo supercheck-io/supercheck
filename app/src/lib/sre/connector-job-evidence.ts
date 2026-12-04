@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { safeEvidenceSourceUri } from "@/lib/sre/evidence-source-uri";
 import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
+import { formatSeen, normalizeLogMessage } from "@/lib/sre/connectors/log-compaction";
 
 const evidenceTypes = ["metric", "log", "trace", "artifact", "deployment", "event", "document", "topology"] as const;
 
@@ -25,7 +26,7 @@ export function normalizePrivateAgentEvidenceSummaries(
 ): PrivateAgentEvidenceSummary[] {
   const evidence = Array.isArray(resultSummary?.evidence) ? resultSummary.evidence : [];
 
-  return evidence.slice(0, maxItems).flatMap((item) => {
+  return compactPrivateAgentLogs(evidence.slice(0, maxItems).flatMap((item) => {
     const parsed = privateAgentEvidenceSummarySchema.safeParse(item);
     if (!parsed.success) {
       return [];
@@ -45,5 +46,37 @@ export function normalizePrivateAgentEvidenceSummaries(
       summary: redactConnectorText(summary),
       observedAtDate,
     }];
+  }));
+}
+
+/**
+ * Repeated log lines of one result become one item, like direct connectors: lines that are the same after masking
+ * volatile values, with the same labels (the search score is ignored). The newest line represents the group.
+ * Private Agent summaries carry no severity or raw line, so the title and summary are what is compared.
+ */
+function compactPrivateAgentLogs(items: PrivateAgentEvidenceSummary[]): PrivateAgentEvidenceSummary[] {
+  const groups = new Map<string, PrivateAgentEvidenceSummary[]>();
+  const out: Array<PrivateAgentEvidenceSummary[]> = [];
+  for (const item of items) {
+    if (item.evidenceType !== "log") {
+      out.push([item]);
+      continue;
+    }
+    const key = JSON.stringify([normalizeLogMessage(item.title), item.summary.replace(/ [-·] score \d+(?:\.\d+)?$/, "")]);
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else {
+      const created = [item];
+      groups.set(key, created);
+      out.push(created);
+    }
+  }
+  return out.map((group) => {
+    if (group.length === 1) return group[0];
+    const time = (item: PrivateAgentEvidenceSummary) => item.observedAtDate.getTime();
+    const newest = group.reduce((latest, item) => (time(item) > time(latest) ? item : latest));
+    const first = group.reduce((oldest, item) => (time(item) < time(oldest) ? item : oldest));
+    const seen = `×${group.length} · ${formatSeen(first.observedAtDate, newest.observedAtDate)}`;
+    return { ...newest, summary: (newest.summary ? `${seen} · ${newest.summary}` : seen).slice(0, 2000) };
   });
 }

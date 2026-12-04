@@ -379,8 +379,22 @@ describe("MCP connectors in the AI tool layer", () => {
       );
       expect(result).not.toHaveProperty("error");
       expect(execute).toHaveBeenCalledWith(
-        expect.objectContaining({ query: 'sum(count_over_time({service_name="checkout-api"} |= "error" [15m]))' }),
+        expect.objectContaining({ query: 'sum(count_over_time({service_name="checkout-api"} |= "error" [15m]))', instant: true }),
       );
+    });
+
+    it("keeps a metric query the model wrote as a range query, and a plain search too", async () => {
+      const { execute } = setup(lokiRow);
+      const tools = createSreConnectorTools({ ...scope, serviceId, investigationRunId: "018f0000-0000-7000-8000-0000000000aa" });
+      await tools.searchLiveConnectorEvidence.execute!(
+        { ...search, query: 'sum(count_over_time({service_name="checkout-api"}[5m]))', stage: "statistics" },
+        { toolCallId: "own-metric", messages: [] },
+      );
+      await tools.searchLiveConnectorEvidence.execute!(
+        { ...search, query: '{service_name="checkout-api"}' },
+        { toolCallId: "plain", messages: [] },
+      );
+      expect(execute.mock.calls.map(([params]) => params.instant)).toEqual([undefined, undefined]);
     });
 
     it("keeps the connector usable after a stage-order mistake", async () => {

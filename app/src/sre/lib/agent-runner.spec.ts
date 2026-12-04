@@ -176,6 +176,8 @@ describe("runSreAgent", () => {
     expect(result.text).toBe("Answer from gathered results.");
     expect(model.doStreamCalls[0]!.toolChoice).not.toEqual({ type: "none" });
     expect(model.doStreamCalls[1]!.toolChoice).toEqual({ type: "none" });
+    expect(JSON.stringify(model.doStreamCalls[1]!.prompt)).toContain("investigation is partial");
+    expect(JSON.stringify(model.doStreamCalls[0]!.prompt)).not.toContain("investigation is partial");
     expect(recordSreTokenUsage).toHaveBeenCalledTimes(2);
   });
 

@@ -25,6 +25,23 @@ describe("summarizeToolArgs", () => {
 });
 
 describe("stepsFromModelStep", () => {
+  it("records the raw rows only when grouping kept fewer items", () => {
+    const call = (id: string) => ({ toolCallId: id, toolName: "searchLiveConnectorEvidence", input: { limit: 25 } });
+    const steps = stepsFromModelStep(
+      {
+        toolCalls: [call("g"), call("p")],
+        toolResults: [
+          { toolCallId: "g", output: { evidence: [{}, {}], rawCount: 90 } },
+          { toolCallId: "p", output: { evidence: [{}, {}], rawCount: 2 } },
+        ],
+      },
+      0,
+      10,
+    );
+    expect(steps[0]).toMatchObject({ resultCount: 2, rawCount: 90 });
+    expect(steps[1]).not.toHaveProperty("rawCount");
+  });
+
   it("maps calls to status, count and duration without storing results", () => {
     const steps = stepsFromModelStep(
       {

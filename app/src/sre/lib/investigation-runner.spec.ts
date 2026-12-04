@@ -199,6 +199,7 @@ describe("executeSreIncidentInvestigation failure persistence", () => {
     expect(runSreAgent).toHaveBeenLastCalledWith(
       expect.objectContaining({
         budget: { maxSteps: steps, maxOutputTokens: 3000, timeoutMs: 90_000 },
+        finalStepWithoutTools: true,
       }),
     );
   });

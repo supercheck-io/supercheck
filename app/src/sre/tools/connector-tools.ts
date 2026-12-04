@@ -761,10 +761,14 @@ export async function searchIncidentLiveConnectorEvidence(
       ? input.stage
       : null;
 
+  // A generated count is one value for the window, evaluated at its end.
+  let generatedCount = false;
   if (stagedStage) {
     // The same window the search uses below, so a rewritten count covers what was asked for.
     const windowMinutes = boundedStageWindowMinutes(stagedStage, Math.min(input.timeWindowMinutes, connector.defaultTimeWindowMinutes));
-    input = { ...input, query: normalizeStagedEvidenceQuery({ connectorType: connector.type, stage: stagedStage, query: input.query, windowMinutes }) };
+    const query = normalizeStagedEvidenceQuery({ connectorType: connector.type, stage: stagedStage, query: input.query, windowMinutes });
+    generatedCount = query !== input.query.trim();
+    input = { ...input, query };
     try {
       const previousCalls = await db
         .select({ toolName: sreInvestigationToolCalls.toolName })
@@ -862,6 +866,7 @@ export async function searchIncidentLiveConnectorEvidence(
       maxCost: 0,
     },
     filters: input.namespace ? { namespace: input.namespace } : undefined,
+    ...(generatedCount ? { instant: true } : {}),
   };
   const definition = buildConnectorDefinition(
     connector,
@@ -1056,6 +1061,9 @@ export async function searchIncidentLiveConnectorEvidence(
         privateAgentJobId: jobId,
         queued: false,
         evidence: persistedEvidence.map(summarizeEvidenceItem),
+        rawCount: Array.isArray(waitResult.job.resultSummary?.evidence)
+          ? waitResult.job.resultSummary.evidence.length
+          : persistedEvidence.length,
         truncated,
         persisted: Boolean(scope.incidentId),
         message: `${scope.incidentId ? "Persisted" : "Returned"} ${persistedEvidence.length} connector evidence item(s)${windowClamped ? ` (searched ${searchedWindow}; the connector's maximum window is ${requestedWindowMinutes} minutes)` : ""}`,
@@ -1171,6 +1179,7 @@ export async function searchIncidentLiveConnectorEvidence(
       queued: false,
       stage: stagedStage,
       evidence: insertedEvidence.map(summarizeEvidenceItem),
+      rawCount: sanitized.rawCount,
       truncated: sanitized.truncated,
       persisted: Boolean(scope.incidentId),
       message: `${scope.incidentId ? "Persisted" : "Returned"} ${insertedEvidence.length} connector evidence item(s)${rawRows}${
