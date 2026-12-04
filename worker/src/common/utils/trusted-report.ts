@@ -7,10 +7,12 @@ import { promisify } from 'util';
 // Large job reports with many traces take a while to merge.
 const MERGE_TIMEOUT_MS = 300_000;
 
-// Hard OS cap on the merge child's writable memory (RLIMIT_DATA, KiB via `ulimit -d`), so a hostile
-// report kills only the child, never the worker. Sized above the V8 heap cap below plus the zip
-// buffers the entry caps allow; legitimate reports use a small fraction of it.
+// Hard OS caps on the merge child, so a hostile report kills only the child, never the worker.
+// RLIMIT_DATA (`ulimit -d`) counts writable memory on a Linux kernel; gVisor, which the worker
+// runs under, enforces only RLIMIT_AS (`ulimit -v`) for mmap, so both are set. Sized above the V8
+// heap cap below plus the zip buffers the entry caps allow; real reports use a small fraction.
 export const MERGE_MEMORY_LIMIT_MB = 2304;
+export const MERGE_ADDRESS_SPACE_LIMIT_MB = 3072;
 
 // Upper bounds on what the blob zips may expand to; the merge buffers each entry in memory
 // (ZipFile.read peaks near twice the entry size) and the worker container has 3 GiB.
@@ -80,7 +82,8 @@ const guardCallback = (fn) => function (path, ...rest) {
 const guardPromise = (fn) => function (path, ...rest) {
   return allowed(path) ? fn.call(this, path, ...rest) : Promise.reject(denied());
 };
-// The merge needs no network: refuse sockets, datagrams and name lookups outright.
+// The merge needs no network: refuse sockets, datagrams and dns.lookup. Defence in depth only; the
+// kernel namespace is the boundary, and code running in the child could reach DNS another way.
 const refused = () => { throw Object.assign(new Error('network blocked'), { code: 'EACCES' }); };
 require('net').Socket.prototype.connect = refused;
 require('dgram').createSocket = refused;
@@ -90,11 +93,10 @@ for (const name of ['readFile', 'open', 'copyFile', 'cp']) fs[name] = guardCallb
 for (const name of ['readFile', 'open', 'copyFile', 'cp']) fs.promises[name] = guardPromise(fs.promises[name]);
 `;
 
-// Runs the merge behind the OS limits: `ulimit -d` (RLIMIT_DATA, enforced on Linux) fails closed if it
-// cannot be set, and `unshare` gives the child an empty network namespace through an unprivileged user
+// Runs the merge behind the OS limits: `ulimit -d` and `-v` fail closed if they cannot be set, and `unshare` gives the child an empty network namespace through an unprivileged user
 // namespace. Where the host forbids user namespaces (seccomp, gVisor) it runs without, relying on the
 // network refusals in READ_GUARD. shortcut: no mount namespace, so the file view is still the guard's.
-const SANDBOX_SH = `ulimit -d "$1" || exit 1; shift
+const SANDBOX_SH = `ulimit -d "$1" || exit 1; ulimit -v "$2" || exit 1; shift 2
 NS="unshare --user --map-root-user --net"
 if $NS true 2>/dev/null; then exec $NS "$@"; fi
 exec "$@"`;
@@ -103,6 +105,7 @@ export function sandboxedCommand(
   command: string,
   args: string[],
   memoryLimitMb = MERGE_MEMORY_LIMIT_MB,
+  addressSpaceMb = MERGE_ADDRESS_SPACE_LIMIT_MB,
 ): [string, string[]] {
   // macOS (local development only) rejects the limit; the worker image is Linux.
   if (process.platform !== 'linux') return [command, args];
@@ -113,6 +116,7 @@ export function sandboxedCommand(
       SANDBOX_SH,
       'sandbox',
       String(memoryLimitMb * 1024),
+      String(addressSpaceMb * 1024),
       command,
       ...args,
     ],

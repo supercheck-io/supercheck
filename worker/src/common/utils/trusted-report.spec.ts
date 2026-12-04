@@ -174,6 +174,20 @@ describe('buildHtmlReportFromBlob', () => {
       },
     );
 
+    onLinux('sets both the data and address-space limits', () => {
+      const [cmd, args] = sandboxedCommand(
+        '/bin/sh',
+        ['-c', 'ulimit -d; ulimit -v'],
+        100,
+        200,
+      );
+      const out = spawnSync(cmd, args, { encoding: 'utf8' });
+      expect(out.stdout.trim().split('\n')).toEqual([
+        String(100 * 1024),
+        String(200 * 1024),
+      ]);
+    });
+
     onLinux('fails closed when the memory limit cannot be set', () => {
       const [cmd, args] = sandboxedCommand(
         process.execPath,
