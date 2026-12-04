@@ -22,8 +22,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const parsedId = z.string().uuid().transform((id) => id.toLowerCase()).safeParse((await params).id);
     const read = await readJsonBody(request, 64 * 1024, { rejectNul: true });
-    if (read instanceof NextResponse && read.status === 413) return read;
-    const parsedBody = bodySchema.safeParse(read instanceof NextResponse ? null : read.body);
+    // Too large, unparseable or carrying NUL: the reader's answer already says which.
+    if (read instanceof NextResponse) return read;
+    const parsedBody = bodySchema.safeParse(read.body);
     if (!parsedId.success) return NextResponse.json({ error: "A valid incident ID is required" }, { status: 400 });
     if (!parsedBody.success) {
       const badRole = parsedBody.error.issues.find((issue) => issue.path[0] === "role");

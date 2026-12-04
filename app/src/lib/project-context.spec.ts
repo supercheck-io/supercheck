@@ -170,11 +170,11 @@ describe("requireProjectContext expected-project header", () => {
     expect(foreign).toMatchObject({ code: "PROJECT_ACCESS_DENIED" });
   });
 
-  it("keeps a database failure a server error, not an access denial", async () => {
+  it.each(["Internal auth error", "Invalid session", "User is banned"])("keeps %s its own failure, not an access denial", async (reason) => {
     withHeaders({ "x-project-id": "project-x" });
-    mockGetUnifiedAuthContext.mockResolvedValue({ isValid: false, error: "Internal auth error" });
+    mockGetUnifiedAuthContext.mockResolvedValue({ isValid: false, error: reason });
     const error = await requireProjectContext().catch((caught: Error & { code?: string }) => caught);
-    expect(error).toMatchObject({ message: "Internal auth error" });
+    expect(error).toMatchObject({ message: reason });
     expect((error as { code?: string }).code).toBeUndefined();
   });
 });

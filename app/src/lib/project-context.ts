@@ -475,8 +475,8 @@ export async function requireProjectContext(): Promise<ProjectAuthContext> {
   if (!ctx.isValid) {
      // A requested project the caller cannot use fails exactly like one that does not exist, so the answer never
      // reveals that another organization's project id is real.
-     // A database failure stays a server error: it happens whether or not the project exists, so it reveals nothing.
-     if (requestedProjectId && ctx.error !== "Internal auth error") {
+     // Only a foreign project is folded into the missing-project answer; session and database failures keep their own.
+     if (requestedProjectId && ctx.error === "Not a member of this project's organization") {
        throw new ProjectAccessDeniedError("Access denied: You do not have access to the requested project.");
      }
      throw new Error(ctx.error || "Authentication failed");
