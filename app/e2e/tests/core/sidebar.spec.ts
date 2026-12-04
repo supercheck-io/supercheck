@@ -43,7 +43,9 @@ test.describe('Sidebar navigation @core @critical', () => {
     await waitForHydration(page);
 
     for (const destination of GROUP_DESTINATIONS) {
-      await page.getByRole('link', { name: destination.link, exact: true }).first().click();
+      // A link's name gains its badge ("Incidents (1 open incident)") when other tests leave items open.
+      const name = new RegExp(`^${destination.link}(?: \\(.*\\))?$`);
+      await page.getByRole('link', { name }).first().click();
       await expect(page, `${destination.group} → ${destination.link}`).toHaveURL(destination.url);
       await expect(destination.ready(page)).toBeVisible();
     }
