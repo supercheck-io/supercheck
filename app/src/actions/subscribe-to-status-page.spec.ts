@@ -27,11 +27,17 @@ jest.mock("@/lib/webhook-utils", () => ({
   generateWebhookSecret: jest.fn(() => "test-webhook-secret"),
 }));
 
+jest.mock("@/lib/slack-delivery.service", () => ({
+  ...jest.requireActual("@/lib/slack-delivery.service"),
+  deliverSlackText: jest.fn(async () => ({ success: true })),
+}));
+
 jest.mock("@/lib/incident-notifications/webhook-verification", () => ({
   sendWebhookChallenge: jest.fn(async () => ({ verified: true })),
 }));
 
 import { db } from "@/utils/db";
+import { deliverSlackText } from "@/lib/slack-delivery.service";
 import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
 import { subscribeToStatusPage } from "./subscribe-to-status-page";
 
@@ -132,7 +138,7 @@ describe("subscribeToStatusPage", () => {
       const result = await subscribe();
       expect(result.success).toBe(true);
       expect(set).toHaveBeenCalledWith(expect.objectContaining({ quarantinedAt: null, webhookFailures: 0 }));
-      if (mode === "webhook") expect(set).toHaveBeenCalledWith(expect.objectContaining({ verifiedAt: null }));
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ verifiedAt: null }));
     });
 
     it("reactivates a row inside its unsubscribe grace period", async () => {
@@ -281,5 +287,51 @@ describe("public subscribe hardening", () => {
     });
     expect(result).toEqual({ success: false, message: "This incident is no longer available." });
     expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  describe("Slack channel verification", () => {
+    const slack = () =>
+      subscribeToStatusPage({
+        statusPageId: pageId, subscriptionMode: "slack", endpoint: "https://hooks.slack.com/services/T/B/x",
+        subscribeToAllComponents: true, subscribeToAllIncidents: false,
+      });
+    const insertReturning = (row: Record<string, unknown>) => {
+      const values = jest.fn().mockReturnValue({ returning: async () => [row] });
+      (mockDb.insert as jest.Mock).mockReturnValue({ values });
+      return values;
+    };
+
+    it("stores a new Slack subscriber unverified and posts a confirmation link carrying the token", async () => {
+      (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(undefined);
+      const values = insertReturning({ id: "00000000-0000-4000-8000-000000000888" });
+      const result = await slack();
+      expect(result).toMatchObject({ success: true, requiresVerification: true });
+      const stored = values.mock.calls[0][0];
+      expect(stored).toMatchObject({ mode: "slack", verifiedAt: null });
+      expect(stored.verificationTokenHash).toEqual(expect.any(String));
+      const [url, text] = jest.mocked(deliverSlackText).mock.calls[0];
+      expect(url).toBe("https://hooks.slack.com/services/T/B/x");
+      expect(text).toMatch(/\/status\/verify\/[0-9a-f]{64}/);
+    });
+
+    it("reports failure when the confirmation message cannot be posted", async () => {
+      (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(undefined);
+      insertReturning({ id: "00000000-0000-4000-8000-000000000888" });
+      jest.mocked(deliverSlackText).mockResolvedValueOnce({ success: false, error: "HTTP 404" });
+      const where = jest.fn().mockResolvedValue(undefined);
+      (mockDb.delete as jest.Mock).mockReturnValue({ where });
+      const result = await slack();
+      expect(result.success).toBe(false);
+      expect(where).toHaveBeenCalled(); // the pending row is removed so a retry is not blocked
+      expect(JSON.stringify(result)).not.toContain("hooks.slack.com");
+    });
+
+    it("does not post to a channel again within the cooldown", async () => {
+      row({ mode: "slack", endpoint: "https://hooks.slack.com/services/T/B/x", updatedAt: new Date() });
+      claimedRows = [];
+      const result = await slack();
+      expect(result.success).toBe(false);
+      expect(deliverSlackText).not.toHaveBeenCalled();
+    });
   });
 });

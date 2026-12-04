@@ -21,6 +21,7 @@ import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
 import { statusPageEmailLogoUrl } from "@/lib/incident-notifications/status-page-email-logo";
 import { generateWebhookSecret } from "@/lib/webhook-utils";
 import { encryptWebhookSecret, hashVerificationToken } from "@/lib/subscriber-tokens";
+import { deliverSlackText, escapeSlackText } from "@/lib/slack-delivery.service";
 import { sendWebhookChallenge } from "@/lib/incident-notifications/webhook-verification";
 import { checkSubscriberLimit } from "@/lib/middleware/plan-enforcement";
 import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
@@ -115,6 +116,17 @@ async function sendVerificationEmail(params: {
       error: error instanceof Error ? error.message : "Unknown error"
     };
   }
+}
+
+/**
+ * Slack webhooks cannot echo a token, so the proof is a link posted into the channel: only someone who can
+ * read that channel can open it. The link uses the same verification route (24h, plan-limit check) as email.
+ */
+async function postSlackVerification(endpoint: string, statusPageName: string, token: string) {
+  return deliverSlackText(
+    endpoint,
+    `Someone asked to send incident updates for "${escapeSlackText(statusPageName)}" to this channel. To confirm, open ${emailAppUrl()}/status/verify/${token} (valid for 24 hours). If this was not you, ignore this message.`,
+  );
 }
 
 async function enforceSubscriberLimit(params: {
@@ -931,16 +943,30 @@ async function handleSlackSubscription(
           };
         }
       }
-      await db
+      // Anyone can submit this URL, so the cooldown check and the update are one atomic statement.
+      const token = generateHexToken();
+      const claimed = await db
         .update(statusPageSubscribers)
         .set({
-          verifiedAt: new Date(),
+          verificationTokenHash: hashVerificationToken(token),
+          verificationToken: null,
+          verifiedAt: null, // always re-prove channel access
           purgeAt: null,
           quarantinedAt: null,
           webhookFailures: 0,
           updatedAt: new Date(),
         })
-        .where(eq(statusPageSubscribers.id, existingSubscriber.id));
+        .where(and(
+          eq(statusPageSubscribers.id, existingSubscriber.id),
+          or(
+            isNull(statusPageSubscribers.updatedAt),
+            lt(statusPageSubscribers.updatedAt, new Date(Date.now() - VERIFICATION_RESEND_COOLDOWN_MS)),
+          ),
+        ))
+        .returning({ id: statusPageSubscribers.id });
+      if (claimed.length === 0) {
+        return { success: false, message: "This Slack webhook was submitted recently. Please try again in a few minutes." };
+      }
 
       await syncComponentSubscriptions({
         subscriberId: existingSubscriber.id,
@@ -956,14 +982,19 @@ async function handleSlackSubscription(
         selectedIncidentIds: data.selectedIncidentIds,
       });
 
-      return {
-        success: true,
-        message: "Slack subscription updated successfully",
-        subscriberId: existingSubscriber.id,
-      };
+      const posted = await postSlackVerification(endpoint, statusPage.name as string, token);
+      return posted.success
+        ? {
+            success: true,
+            requiresVerification: true,
+            message: "Confirmation link posted to your Slack channel. Open it to start receiving notifications.",
+            subscriberId: existingSubscriber.id,
+          }
+        : { success: false, message: "Could not post to that Slack webhook. Check the URL and try again." };
     }
 
-    // Create Slack subscriber (immediately verified - no email verification needed)
+    // Create the Slack subscriber pending proof of channel access.
+    const verificationToken = generateHexToken();
     const inserted = await insertVerifiedSubscriberWithinLimit({
       statusPageId: statusPage.id as string,
       organizationId: statusPage.organizationId as string | null,
@@ -972,7 +1003,8 @@ async function handleSlackSubscription(
         endpoint,
         mode: "slack",
         skipConfirmationNotification: false,
-        verifiedAt: new Date(), // Slack subscriptions are immediately verified
+        verificationTokenHash: hashVerificationToken(verificationToken),
+        verifiedAt: null,
         createdAt: new Date(),
         updatedAt: new Date(),
       },
@@ -999,9 +1031,16 @@ async function handleSlackSubscription(
     // Revalidate the public page
     revalidatePath(`/status/${statusPage.id as string}`);
 
+    const posted = await postSlackVerification(endpoint, statusPage.name as string, verificationToken);
+    if (!posted.success) {
+      // Drop the unusable row so a corrected retry is not held by the resubmit cooldown.
+      await db.delete(statusPageSubscribers).where(eq(statusPageSubscribers.id, subscriber.id));
+      return { success: false, message: "Could not post to that Slack webhook. Check the URL and try again." };
+    }
     return {
       success: true,
-      message: "Slack subscription successful! Your channel will now receive incident notifications.",
+      requiresVerification: true,
+      message: "Confirmation link posted to your Slack channel. Open it to start receiving notifications.",
       subscriberId: subscriber.id,
     };
   } catch (error) {

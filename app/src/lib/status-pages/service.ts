@@ -7,6 +7,7 @@
  * custom-domain rules, cross-project checks, aggregation, audit logging)
  * lives here so both paths behave identically.
  */
+import { notifyStatusPageClosed } from "@/lib/incident-notifications/notify-status-page-closed";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { randomUUID } from "crypto";
 import { z } from "zod";
@@ -638,6 +639,7 @@ export async function setStatusPagePublished(
   const { userId, organizationId, projectId } = ctx;
   const publishing = target === "published";
   const verb = publishing ? "publish" : "unpublish";
+  let wasPublished = false;
 
   try {
     if (!z.string().uuid().safeParse(statusPageId).success) {
@@ -650,6 +652,7 @@ export async function setStatusPagePublished(
     } else {
       // SECURITY: Verify ownership
       const statusPage = await findOwnedStatusPage(ctx, statusPageId);
+      wasPublished = statusPage?.status === "published";
       if (!statusPage) {
         console.warn(
           `[SECURITY] User ${userId} attempted to ${verb} status page ${statusPageId} without ownership`
@@ -699,6 +702,9 @@ export async function setStatusPagePublished(
       },
       success: true,
     });
+
+    // Only a page that was live has subscribers expecting updates; draft -> archived sends nothing.
+    if (wasPublished) void notifyStatusPageClosed(statusPageId);
 
     return { ok: true, data: { statusPage: updatedStatusPage } };
   } catch (error) {
