@@ -17,8 +17,8 @@ Supercheck brings Playwright test automation, k6 performance testing, uptime and
 ## What Supercheck includes
 
 - **Test automation:** browser, API, database, custom, agent (test your own AI agent), and k6 performance tests, with AI-assisted creation and failure analysis.
-- **Monitoring:** HTTP, website and SSL, ping, port, MCP and heartbeat monitors, AI endpoint checks, and scheduled synthetic browser checks.
-- **Investigation:** run logs, screenshots, traces, linked artifacts, and read-only AI SRE investigation over Supercheck evidence and configured connectors.
+- **Monitoring:** HTTP, website and SSL, ping, port, MCP and heartbeat monitors, AI endpoint checks, scheduled synthetic browser checks, and maintenance windows.
+- **Investigation:** run logs, screenshots, traces, linked artifacts, and a read-only AI SRE Copilot and investigations over Supercheck evidence and configured connectors.
 - **Communication:** alerts through email, Slack, Discord, Telegram, Microsoft Teams, and webhooks, plus public status pages and subscriber notifications.
 - **Governance:** organizations, projects, six RBAC roles, API keys, audit trails, requirements traceability, and coverage snapshots.
 - **Secure execution:** isolated execution environments, network restrictions, and resource limits for Playwright and k6 workloads.
@@ -40,7 +40,7 @@ Write, record and run end-to-end and load tests.
 
 Know when something breaks before your users tell you.
 
-<img src="docs/public/screenshots/site/monitors-list.webp" alt="Monitors list with HTTP, website, ping, port and synthetic monitors" width="100%">
+<img src="docs/public/screenshots/site/monitors-list.webp" alt="Monitors list with HTTP, website, port, heartbeat, MCP, AI endpoint and synthetic monitors" width="100%">
 
 </td>
 </tr>
@@ -51,7 +51,7 @@ Know when something breaks before your users tell you.
 
 Failing monitors and jobs open an incident you can work from (on by default, per check), with AI SRE investigations that cite their evidence.
 
-<img src="docs/public/screenshots/incident-evidence-brief.png" alt="AI SRE investigation with a cited conclusion, next steps and validated and ruled-out hypotheses" width="100%">
+<img src="docs/public/screenshots/incident-evidence-brief.png" alt="AI SRE investigation of a resolved incident with a conclusion, suggested checks and hypotheses" width="100%">
 
 </td>
 <td width="50%" valign="top">
@@ -60,7 +60,7 @@ Failing monitors and jobs open an incident you can work from (on by default, per
 
 Tell your team first, then tell your users.
 
-<img src="docs/public/screenshots/site/status-page-public.webp" alt="Public status page with a partial outage banner and 90 days of uptime per component" width="100%">
+<img src="docs/public/screenshots/site/status-page-public.webp" alt="Public status page with a degraded performance banner, an active incident and 90 days of uptime per component" width="100%">
 
 </td>
 </tr>
@@ -71,7 +71,7 @@ Tell your team first, then tell your users.
 
 Run k6 load tests and compare two runs side by side.
 
-<img src="docs/public/screenshots/site/dashboard-k6-report-comparison.webp" alt="Comparison of two k6 run reports side by side" width="100%">
+<img src="docs/public/screenshots/site/dashboard-k6-report-comparison.webp" alt="Run comparison dialog showing two k6 reports side by side" width="100%">
 
 </td>
 <td width="50%" valign="top">
