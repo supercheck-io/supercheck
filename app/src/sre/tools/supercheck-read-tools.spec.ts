@@ -82,6 +82,15 @@ describe("Copilot Supercheck read tools", () => {
     expect(result.nextCursor).toBe(result.runs.at(-1)!.id);
   });
 
+  it("drops a cursor it cannot move, instead of one that skips the rows it cut", async () => {
+    const runs = Array.from({ length: 50 }, (_, i) => ({ runId: `run-${i}`, error: "x".repeat(600) }));
+    mockRegistered.push({ name: "list_runs", readOnly: true, handler: jest.fn().mockResolvedValue({ structuredContent: { runs, nextCursor: "run-49" } }) });
+    const result = (await createSreCopilotProjectTools(context).list_runs.execute!({}, { toolCallId: "t", messages: [] })) as { runs: unknown[]; nextCursor?: string; note: string };
+    expect(result.runs.length).toBeLessThan(50);
+    expect(result).not.toHaveProperty("nextCursor");
+    expect(result.note).toMatch(/Add a filter/);
+  });
+
   it("prints a time the list filters accept", () => {
     const iso = copilotTimeRule(new Date()).match(/\d{4}-\S+Z/)![0];
     expect(z.string().datetime({ offset: true }).safeParse(iso).success).toBe(true);
