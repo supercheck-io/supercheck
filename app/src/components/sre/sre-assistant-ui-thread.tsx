@@ -510,6 +510,17 @@ function UserMessage() {
 }
 
 /** What Copilot is doing before any answer text appears; empty once text streams (the text is the progress). */
+/**
+ * The banner for a reply that ended without text. A stop shows the interrupted notice and an error has already shown
+ * its own message (quota, rate limit, replaced reply), so only a lost connection or a reply that simply came back
+ * empty get one here.
+ */
+export function emptyCopilotReplyError(finish: { hasText: boolean; isAbort: boolean; isError: boolean; isDisconnect: boolean }) {
+  if (finish.hasText || finish.isAbort || finish.isError) return null;
+  if (finish.isDisconnect) return "The connection to Copilot was lost before it answered. Check your connection and try again.";
+  return "Copilot could not complete the read-only check. No failed connector result was treated as evidence.";
+}
+
 export function thinkingLabel(messages: ReadonlyArray<{ role: string; content?: unknown; parts?: unknown }>) {
   const last = messages.at(-1);
   if (!last || last.role !== "assistant") return "Reading your question…";
@@ -727,6 +738,12 @@ function SreComposer({
               <ShieldCheck className="h-3.5 w-3.5" />
               {canProposeActions ? "Asks before changes" : "Read-only"}
             </span>
+            {/* The textarea stops at the limit; say so before a paste is cut silently. */}
+            {composer.value.length >= SRE_COPILOT_MESSAGE_MAX_LENGTH * 0.9 ? (
+              <span className={`ml-2 tabular-nums ${composer.value.length >= SRE_COPILOT_MESSAGE_MAX_LENGTH ? "text-destructive" : ""}`} aria-live="polite">
+                {composer.value.length.toLocaleString("en-US")} / {SRE_COPILOT_MESSAGE_MAX_LENGTH.toLocaleString("en-US")} characters
+              </span>
+            ) : null}
           </div>
           {canUseLiveConnectors ? (
             <div className="flex shrink-0 items-center gap-2">
@@ -878,18 +895,15 @@ export function SreAssistantUiThread({
       onError(formatCopilotError(error));
       if (isReplyReplacedError(error)) onReplyReplaced?.();
     },
-    onFinish: ({ message, messages, isAbort }) => {
+    onFinish: ({ message, messages, isAbort, isError, isDisconnect }) => {
       // A regeneration stopped before any text is not stored and the replaced reply stays, so keep naming that reply.
       const emptyStoppedRegeneration = isAbort && lastAssistant.regenerating && !textFromUiMessage(message);
       if (message.role === "assistant" && !emptyStoppedRegeneration) lastAssistant.set(message.id);
       if (!isActiveRef.current) {
         return;
       }
-      if (message.role === "assistant" && !textFromUiMessage(message)) {
-        onError(
-          "Copilot could not complete the read-only check. No failed connector result was treated as evidence.",
-        );
-      }
+      const emptyReplyError = emptyCopilotReplyError({ hasText: message.role !== "assistant" || Boolean(textFromUiMessage(message)), isAbort, isError, isDisconnect });
+      if (emptyReplyError) onError(emptyReplyError);
       const resolvedConversationId = message.metadata?.conversationId;
       if (!resolvedConversationId) {
         return;

@@ -7,6 +7,7 @@ import { MCP_INCIDENTS_WRITE_SCOPE, MCP_READ_SCOPE } from "@/lib/mcp/config";
 import { registerMcpTools } from "@/lib/mcp/tools";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { PROPOSE_TOOL_PREFIX } from "@/lib/sre/chat-action-ids";
+import { windowState } from "@/lib/maintenance/windows";
 import { db } from "@/utils/db";
 
 /** A proposal waits this long for the user's decision; after that it can no longer run. */
@@ -123,7 +124,14 @@ async function incidentFor(context: CopilotActionContext, incidentId: string) {
 
 async function windowFor(context: CopilotActionContext, windowId: string) {
   const [row] = await db
-    .select({ title: maintenanceWindows.title })
+    .select({
+      title: maintenanceWindows.title,
+      recurrence: maintenanceWindows.recurrence,
+      cancelledAt: maintenanceWindows.cancelledAt,
+      completedAt: maintenanceWindows.completedAt,
+      occurrenceStartsAt: maintenanceWindows.occurrenceStartsAt,
+      occurrenceEndsAt: maintenanceWindows.occurrenceEndsAt,
+    })
     .from(maintenanceWindows)
     .where(and(eq(maintenanceWindows.id, windowId), eq(maintenanceWindows.organizationId, context.organizationId), eq(maintenanceWindows.projectId, context.project.id)))
     .limit(1);
@@ -199,6 +207,15 @@ async function buildPreview(context: CopilotActionContext, tool: CopilotActionTo
     case "cancel_maintenance_window": {
       const window = await windowFor(context, args.id as string);
       const name = clip(window.title, 100);
+      // The same state rules the action applies, so a card that can only fail is never shown.
+      const state = windowState(window);
+      if ((tool === "end_maintenance_window" || tool === "extend_maintenance_window") && state !== "active") {
+        throw new CopilotActionError("invalid", `Only an active window can be ${tool === "end_maintenance_window" ? "ended" : "extended"}; this one is ${state}.${state === "scheduled" ? " Cancel it and schedule a new one to change its time." : ""}`);
+      }
+      if (tool === "cancel_maintenance_window") {
+        if (state === "completed" || state === "cancelled") throw new CopilotActionError("invalid", "This window is already over.");
+        if (state === "active" && window.recurrence === "once") throw new CopilotActionError("invalid", "This window is running now: end it instead of cancelling it.");
+      }
       if (tool === "end_maintenance_window") return { title: `End maintenance: ${name}`, effects: ["Alerts resume at once"], confirmLabel: "End now", href: "/monitors?tab=maintenance" };
       if (tool === "extend_maintenance_window") return { title: `Extend maintenance: ${name}`, effects: [`Adds ${args.byMinutes as number} minutes`], confirmLabel: "Extend", href: "/monitors?tab=maintenance" };
       return { title: `Cancel maintenance: ${name}`, effects: ["The window will not start, or a recurring one stops"], confirmLabel: "Cancel window", href: "/monitors?tab=maintenance" };
@@ -224,7 +241,7 @@ export async function proposeCopilotAction(context: CopilotActionContext, conver
       .select({ waiting: sql<number>`count(*)::int` })
       .from(sreCopilotActions)
       .where(and(eq(sreCopilotActions.userId, context.userId), eq(sreCopilotActions.status, "pending"), gt(sreCopilotActions.expiresAt, now)));
-    if (waiting >= MAX_PENDING_PER_USER) throw new CopilotActionError("too_many", "Too many actions are waiting for confirmation. Confirm or cancel those first.");
+    if (waiting >= MAX_PENDING_PER_USER) throw new CopilotActionError("too_many", "Too many actions are waiting for confirmation. Confirm or cancel the waiting cards first (they are in this chat or earlier ones under History), or wait 10 minutes for them to expire.");
     const [inserted] = await tx
     .insert(sreCopilotActions)
     .values({
