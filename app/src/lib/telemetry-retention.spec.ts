@@ -13,19 +13,19 @@ describe("telemetry retention config", () => {
   it("uses the default for missing or invalid values and honours valid ones", () => {
     expect(resolveRetentionDays(rule, {})).toBe(rule.defaultDays);
     for (const bad of ["", "0", "-3", "1.5", "abc", "99999"])
-      expect(resolveRetentionDays(rule, { [rule.envVar]: bad })).toBe(rule.defaultDays);
-    expect(resolveRetentionDays(rule, { [rule.envVar]: "14" })).toBe(14);
+      expect(resolveRetentionDays(rule, { [rule.envVar!]: bad })).toBe(rule.defaultDays);
+    expect(resolveRetentionDays(rule, { [rule.envVar!]: "14" })).toBe(14);
   });
 
   it("raises a setting below a rule's minimum to that minimum", () => {
     const receipts = TELEMETRY_RETENTION_RULES.find((r) => r.table === "monitor_group_evaluations")!;
     expect(receipts.minDays).toBe(2);
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-    expect(resolveRetentionDays(receipts, { [receipts.envVar]: "1" })).toBe(2);
+    expect(resolveRetentionDays(receipts, { [receipts.envVar!]: "1" })).toBe(2);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("MONITOR_GROUP_EVALUATION_RETENTION_DAYS=1 is below the minimum 2"));
     warn.mockRestore();
-    expect(resolveRetentionDays(receipts, { [receipts.envVar]: "2" })).toBe(2);
-    expect(resolveRetentionDays(receipts, { [receipts.envVar]: "30" })).toBe(30);
+    expect(resolveRetentionDays(receipts, { [receipts.envVar!]: "2" })).toBe(2);
+    expect(resolveRetentionDays(receipts, { [receipts.envVar!]: "30" })).toBe(30);
     expect(resolveRetentionDays(receipts, {})).toBe(14);
   });
 
@@ -61,5 +61,14 @@ describe("telemetry retention config", () => {
     const run = jest.fn(async () => [{ picked: 1, deleted: 1, last_time: "2020-01-01", last_id: "00000000-0000-0000-0000-000000000001" }]);
     const small = { ...rule, minSafetyLimit: 3 };
     expect(await purgeTelemetryTable(run, small, { days: 7, batchSize: 1, maxRecords: 1 })).toBe(3);
+  });
+});
+
+describe("Copilot chat retention", () => {
+  const chats = TELEMETRY_RETENTION_RULES.find((r) => r.table === "sre_chat_conversations")!;
+  it("removes chats idle for 90 days, with no setting to change it", () => {
+    expect(chats).toMatchObject({ timeColumn: "updated_at", defaultDays: 90 });
+    expect(chats.envVar).toBeUndefined();
+    expect(resolveRetentionDays(chats, {})).toBe(90);
   });
 });

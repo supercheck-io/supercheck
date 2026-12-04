@@ -1313,6 +1313,8 @@ export const sreChatConversations = pgTable(
   },
   (table) => ({
     userUpdatedAtIdx: index("sre_chat_conversations_user_updated_at_idx").on(table.userId, table.updatedAt),
+    // Serves the age-based retention purge, which filters by updated_at alone.
+    updatedAtIdx: index("sre_chat_conversations_updated_at_idx").on(table.updatedAt),
     incidentIdIdx: index("sre_chat_conversations_incident_id_idx").on(table.incidentId),
     projectStatusIdx: index("sre_chat_conversations_project_status_idx").on(table.projectId, table.status),
     sreChatConversationsOrganizationIdIdx: index("sre_chat_conversations_organization_id_idx").on(table.organizationId),
