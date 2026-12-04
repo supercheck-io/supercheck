@@ -158,7 +158,7 @@ describe("status value checks on a fresh database", () => {
     expect(await codeOf(fresh`UPDATE plan_limits SET plan = 'bogus' WHERE plan = 'plus'`)).toBe("23514");
     const tenant = await seedTenant(fresh);
     const test = (type: string) => fresh`INSERT INTO tests (id, title, type, organization_id, project_id)
-      VALUES (${randomUUID()}, 't', ${type}, ${tenant.org}, ${tenant.project})`;
+      VALUES (${randomUUID()}, ${randomUUID()}, ${type}, ${tenant.org}, ${tenant.project})`;
     expect(await codeOf(test("bogus"))).toBe("23514");
     expect(await codeOf(test("api"))).toBe("accepted");
     expect(await codeOf(test("agent"))).toBe("accepted");
@@ -192,7 +192,7 @@ describe("existing data that violates a constraint", () => {
 
     const tenant = await seedTenant(dirty);
     const test = (type: string) => dirty`INSERT INTO tests (id, title, type, organization_id, project_id)
-      VALUES (${randomUUID()}, 'x', ${type}, ${tenant.org}, ${tenant.project})`;
+      VALUES (${randomUUID()}, ${randomUUID()}, ${type}, ${tenant.org}, ${tenant.project})`;
     await test("legacy_type");
 
     for (const f of heldBack) cpSync(path.join(MIGRATIONS_DIR, f), path.join(before, "src/db/migrations", f));
