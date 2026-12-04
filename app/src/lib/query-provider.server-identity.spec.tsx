@@ -5,6 +5,7 @@ import { QueryProvider, shouldRetryQuery, useSeedServerIdentity } from "./query-
 
 // Its own file: the provider keeps module state per page load, so this must start fresh.
 let mockSession: { data: { user: { id: string } } | null; isPending: boolean; error?: Error } = { data: null, isPending: true };
+jest.mock("next/navigation", () => ({ useSelectedLayoutSegments: () => [] }));
 jest.mock("@/utils/auth-client", () => ({ useSession: () => mockSession }));
 
 const CACHE_KEY = "supercheck-cache-v4:user-a";
