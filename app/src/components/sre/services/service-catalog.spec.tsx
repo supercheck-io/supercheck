@@ -184,6 +184,19 @@ describe("ServiceCatalog", () => {
     expect(screen.getAllByRole("row")[1]).toHaveTextContent("a-inventory");
   });
 
+  it("leads with the title (no ID column) and copies the ID from the row menu", async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(<ServiceCatalog initialServices={[service]} loadError={null} />);
+    expect(screen.queryByRole("columnheader", { name: /Service ID/ })).toBeNull();
+    expect(screen.getAllByRole("columnheader")[0]).toHaveTextContent("Title");
+    expect(screen.getByText(/Group monitors and jobs by the service they check/)).toBeInTheDocument();
+    const trigger = screen.getAllByRole("button").find((b) => b.getAttribute("aria-haspopup") === "menu" && b.closest("tr"))!;
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Copy ID" }));
+    expect(writeText).toHaveBeenCalledWith(service.id);
+  });
+
   it("defaults to read-only controls", () => {
     render(<ServiceCatalog initialServices={[service]} loadError={null} />);
     expect(

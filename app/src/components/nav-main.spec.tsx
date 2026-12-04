@@ -16,7 +16,7 @@ it("marks the current page's link active and tints its icon with the group's are
   render(
     <SidebarProvider>
       <NavMain
-        groupLabel="Monitor"
+        groupLabel="Respond"
         items={[
           { title: "Monitors", url: "/monitors", icon: Globe },
           { title: "Incidents", url: "/incidents", icon: Siren },
@@ -27,7 +27,7 @@ it("marks the current page's link active and tints its icon with the group's are
 
   const active = screen.getByRole("link", { name: "Monitors" });
   expect(active).toHaveAttribute("data-active", "true");
-  expect(active.className).toContain("[&[data-active=true]>svg]:text-monitor");
+  expect(active.className).toContain("[&[data-active=true]>svg]:text-respond");
   expect(screen.getByRole("link", { name: "Incidents" })).toHaveAttribute("data-active", "false");
 });
 

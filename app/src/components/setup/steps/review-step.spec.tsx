@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-import { makeStepProps, PROJECT_ID } from "../test-fixtures";
+import { makeResponse, makeStepProps, PROJECT_ID } from "../test-fixtures";
 import { ReviewStep, type ReviewStepProps } from "./review-step";
 
 jest.mock("@/actions/create-component", () => ({ createComponent: jest.fn(async () => ({ success: true, component: { id: "c1" } })) }));
@@ -250,8 +250,15 @@ describe("ReviewStep", () => {
   });
 
   it("disables Create for viewers with a reason", () => {
-    setup({ readOnly: true });
+    const response = makeResponse();
+    setup({ readOnly: true, response: { ...response, permissions: { ...response.permissions, canEdit: false } } });
     expect(screen.getByText(/You have view access/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Create 6 items" })).toBeDisabled();
+  });
+
+  it("does not blame permissions when only another tab holds the lock", () => {
+    setup({ readOnly: true });
+    expect(screen.queryByText(/You have view access/)).toBeNull();
     expect(screen.getByRole("button", { name: "Create 6 items" })).toBeDisabled();
   });
 });
