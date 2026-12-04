@@ -1607,20 +1607,25 @@ export class LokiConnector extends BaseDirectConnector {
   ): Promise<ConnectorEvidenceItem[]> {
     if (!this.endpointUrl) throw new Error("Loki endpoint URL is required");
 
-    const url = new URL(`${this.endpointUrl}/loki/api/v1/query_range`);
+    const url = new URL(`${this.endpointUrl}/loki/api/v1/${params.instant ? "query" : "query_range"}`);
     const isMetricQuery =
       /\b(?:[a-z_]+_over_time|rate|rate_counter|bytes_rate)\s*\(/i.test(
         params.query,
       );
     url.searchParams.set("query", params.query);
-    url.searchParams.set(
-      "start",
-      String(params.timeWindow.start.getTime() * 1_000_000),
-    );
-    url.searchParams.set(
-      "end",
-      String(params.timeWindow.end.getTime() * 1_000_000),
-    );
+    if (params.instant) {
+      // One value for exactly the window: the query's own [Nm] range ends at this time.
+      url.searchParams.set("time", String(params.timeWindow.end.getTime() * 1_000_000));
+    } else {
+      url.searchParams.set(
+        "start",
+        String(params.timeWindow.start.getTime() * 1_000_000),
+      );
+      url.searchParams.set(
+        "end",
+        String(params.timeWindow.end.getTime() * 1_000_000),
+      );
+    }
     url.searchParams.set("direction", "backward");
     // Log queries over-fetch; sanitizeConnectorEvidence compacts repeats and applies maxRows.
     const { result: payload, rows: rowCap } = await withLogFetchFallback(
@@ -1639,13 +1644,15 @@ export class LokiConnector extends BaseDirectConnector {
       : [];
     const entries: ConnectorEvidenceItem[] = [];
     // The response type, not the query text, says whether these are metric samples or log lines.
-    const isMetricResult = (payload as { data?: { resultType?: unknown } }).data?.resultType === "matrix";
+    const resultType = (payload as { data?: { resultType?: unknown } }).data?.resultType;
+    const isMetricResult = resultType === "matrix" || resultType === "vector";
 
     for (const stream of streams) {
       const item = stream as {
         stream?: Record<string, string>;
         metric?: Record<string, string>;
         values?: Array<[string, string]>;
+        value?: [string, string];
       };
       const labels = item.stream ?? item.metric ?? {};
       const labelSummary = Object.entries(labels)
@@ -1654,7 +1661,8 @@ export class LokiConnector extends BaseDirectConnector {
 
       // Metric (matrix) values are oldest-first with Unix-second timestamps; logs are newest-first in nanoseconds.
       // Read metrics newest-first so the row cap keeps the latest values.
-      const values = isMetricResult ? [...(item.values ?? [])].reverse() : item.values ?? [];
+      // An instant (vector) result is one [time, value] pair per series.
+      const values = item.value ? [item.value] : isMetricResult ? [...(item.values ?? [])].reverse() : item.values ?? [];
       for (const [timestampNs, line] of values) {
         if (entries.length >= rowCap) return entries;
 
@@ -1662,7 +1670,7 @@ export class LokiConnector extends BaseDirectConnector {
           ? dateFromUnixSeconds(timestampNs, params.timeWindow.end)
           : dateFromUnixNs(timestampNs, params.timeWindow.end);
         const titleLine = clipRedacted(line.trim(), 160) || "Loki log line";
-        const sourceUri = `${this.endpointUrl}/loki/api/v1/query_range?query=${encodeURIComponent(params.query)}&ts=${encodeURIComponent(timestampNs)}`;
+        const sourceUri = `${this.endpointUrl}/loki/api/v1/${params.instant ? "query" : "query_range"}?query=${encodeURIComponent(params.query)}&ts=${encodeURIComponent(timestampNs)}`;
 
         entries.push({
           id: evidenceId(this.id, sourceUri, titleLine),

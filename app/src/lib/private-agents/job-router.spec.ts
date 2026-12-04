@@ -80,6 +80,24 @@ describe("routeSreConnectorQuery", () => {
     }
   });
 
+  it("passes a generated count's instant flag to the agent only when set, with its own idempotency key", () => {
+    const route = (extra: object) =>
+      routeSreConnectorQuery({
+        organizationId: "org_1",
+        projectId: "project_1",
+        connector,
+        params: { ...params, ...extra },
+        agents: [agent],
+        now: new Date("2026-06-21T10:10:00.000Z"),
+      });
+    const plain = route({});
+    const instant = route({ instant: true });
+    if (!plain.routed || !instant.routed) throw new Error("expected routed");
+    expect(instant.jobSpec.instant).toBe(true);
+    expect(plain.jobSpec).not.toHaveProperty("instant");
+    expect(instant.idempotencyKey).not.toBe(plain.idempotencyKey);
+  });
+
   it("gives identical searches a few milliseconds apart one idempotency key but keeps each exact window", () => {
     const at = (end: number, minutes = 10, now = new Date(end)) =>
       routeSreConnectorQuery({
