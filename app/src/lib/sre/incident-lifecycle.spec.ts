@@ -81,8 +81,8 @@ beforeEach(() => {
 describe("assignIncident", () => {
   it("rejects a malformed or non-member assignee before touching the incident", async () => {
     expect(await assignIncident(actor, incidentId, "not-a-uuid")).toMatchObject({ ok: false, code: "invalid" });
-    // Incident row, the two membership locks, then the assignability lookup finds nobody.
-    selectQueue.push([{ current: null, status: "triggered" }], [], [], []);
+    // The two membership locks, the incident row, then the assignability lookup finds nobody.
+    selectQueue.push([], [], [{ current: null, status: "triggered" }], []);
     const result = await assignIncident(actor, incidentId, assignee);
     expect(result).toMatchObject({ ok: false, code: "invalid" });
     expect(executor.update).not.toHaveBeenCalled();
@@ -91,12 +91,12 @@ describe("assignIncident", () => {
   });
 
   it("returns not_found for an incident outside the project", async () => {
-    selectQueue.push([]);
+    selectQueue.push([{ id: "m" }], [{ id: "pm" }], []);
     expect(await assignIncident(actor, incidentId, assignee)).toMatchObject({ ok: false, code: "not_found" });
   });
 
   it("refuses to assign or set a commander on a resolved incident", async () => {
-    selectQueue.push([{ current: null, status: "resolved" }]);
+    selectQueue.push([{ id: "m" }], [{ id: "pm" }], [{ current: null, status: "resolved" }]);
     expect(await assignIncident(actor, incidentId, assignee)).toMatchObject({ ok: false, code: "conflict", error: expect.stringMatching(/reopen/i) });
     expect(executor.update).not.toHaveBeenCalled();
     expect(inserts).toHaveLength(0);
@@ -104,7 +104,7 @@ describe("assignIncident", () => {
   });
 
   it("assigns, records the timeline, audits and notifies once", async () => {
-    selectQueue.push([{ current: null }], [{ id: "m" }], [{ id: "pm" }], [{ id: assignee }]);
+    selectQueue.push([{ id: "m" }], [{ id: "pm" }], [{ current: null }], [{ id: assignee }]);
     updateQueue.push([ref]);
     const result = await assignIncident(actor, incidentId, assignee);
     expect(result).toMatchObject({ ok: true, changed: true });
@@ -114,15 +114,15 @@ describe("assignIncident", () => {
     expect(watchIncident).toHaveBeenCalledWith(expect.anything(), incidentId, assignee);
   });
 
-  it("locks the incident, then the assignee's membership rows, before checking they can be assigned", async () => {
-    selectQueue.push([{ current: null }], [{ id: "m" }], [{ id: "pm" }], [{ id: assignee }]);
+  it("locks the assignee's membership rows before the incident row, the order removals use", async () => {
+    selectQueue.push([{ id: "m" }], [{ id: "pm" }], [{ current: null }], [{ id: assignee }]);
     updateQueue.push([ref]);
     await assignIncident(actor, incidentId, assignee);
-    expect(locks).toEqual(["update", "share", "share"]);
+    expect(locks).toEqual(["share", "share", "update"]);
   });
 
   it("does nothing when the assignee is unchanged", async () => {
-    selectQueue.push([{ current: assignee }], [{ id: "m" }], [{ id: "pm" }], [{ id: assignee }], [ref]);
+    selectQueue.push([{ id: "m" }], [{ id: "pm" }], [{ current: assignee }], [{ id: assignee }], [ref]);
     updateQueue.push([]);
     expect(await assignIncident(actor, incidentId, assignee)).toMatchObject({ ok: true, changed: false });
     expect(inserts).toHaveLength(0);
@@ -137,7 +137,7 @@ describe("assignIncident", () => {
   });
 
   it("records commander changes separately and does not email them as assignees", async () => {
-    selectQueue.push([{ current: null }], [{ id: "m" }], [{ id: "pm" }], [{ id: assignee }]);
+    selectQueue.push([{ id: "m" }], [{ id: "pm" }], [{ current: null }], [{ id: assignee }]);
     updateQueue.push([ref]);
     await assignIncident(actor, incidentId, assignee, "commander");
     expect(inserts[0]).toMatchObject({ eventData: { state: "commander_changed" } });

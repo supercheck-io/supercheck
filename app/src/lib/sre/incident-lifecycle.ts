@@ -228,6 +228,15 @@ export async function assignIncident(
   }
   const now = new Date();
   const result = await db.transaction(async (tx) => {
+    // Membership rows first, then the incident row: removals lock in the same order, so the two cannot deadlock.
+    // The shared locks make a concurrent removal wait for this commit and then unassign, and a removal that
+    // committed first is seen by the check below.
+    if (assigneeUserId) {
+      await tx.select({ id: member.id }).from(member)
+        .where(and(eq(member.userId, assigneeUserId), eq(member.organizationId, actor.organizationId))).for("share");
+      await tx.select({ id: projectMembers.id }).from(projectMembers)
+        .where(and(eq(projectMembers.userId, assigneeUserId), eq(projectMembers.projectId, actor.projectId))).for("share");
+    }
     const [before] = await tx
       .select({ current: column, status: sreIncidents.status })
       .from(sreIncidents)
@@ -239,12 +248,6 @@ export async function assignIncident(
     if (before.status === "resolved") return "resolved" as const;
 
     if (assigneeUserId) {
-      // Shared locks on the target's membership rows: a concurrent removal waits for this commit and then
-      // unassigns, and one that committed first is seen by the check below.
-      await tx.select({ id: member.id }).from(member)
-        .where(and(eq(member.userId, assigneeUserId), eq(member.organizationId, actor.organizationId))).for("share");
-      await tx.select({ id: projectMembers.id }).from(projectMembers)
-        .where(and(eq(projectMembers.userId, assigneeUserId), eq(projectMembers.projectId, actor.projectId))).for("share");
       if (!(await isAssignableUser(actor.organizationId, actor.projectId, assigneeUserId, tx))) {
         return "not_assignable" as const;
       }
