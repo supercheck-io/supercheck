@@ -46,9 +46,16 @@ it("returns app routes instead of the stored storage URLs", async () => {
 
 it("answers with the run's status while the worker has not written the k6 row yet", async () => {
   mockLimit.mockResolvedValueOnce([]).mockResolvedValueOnce([{ status: "running", startedAt: null, location: null }]);
+  mockWhereCalls.length = 0;
   const res = await get();
   expect(res.status).toBe(200);
   expect(await res.json()).toMatchObject({ runId, status: "running", runStatus: "running" });
+  // The fallback only answers for live runs of the caller's project.
+  const fallback = JSON.stringify(mockWhereCalls[1]);
+  expect(fallback).toContain('"p1"');
+  expect(fallback).toContain(runId);
+  expect(fallback).toContain('"queued"');
+  expect(fallback).toContain('"running"');
 });
 
 it("is 404 when the run is not in the caller's project, and scopes the lookup to project and organization", async () => {
