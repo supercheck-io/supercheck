@@ -6,6 +6,9 @@ const RAW_KEY_LENGTH = 32;
 const DERIVED_KEY_LENGTH = 16; // AES-128
 const IV_LENGTH = 12;
 const HKDF_INFO = Buffer.from('supercheck:secret:v1');
+const KEY_ID_LABEL = Buffer.from('supercheck:secret:kid:v1');
+const KEY_ID_PATTERN = /^[0-9a-f]{8}$/;
+const MAX_KEYS = 2; // current key plus one previous key
 
 export type SecretEnvelope = {
   encrypted: true;
@@ -16,6 +19,7 @@ export type SecretEnvelope = {
 
 type RawEnvelope = {
   v: 1;
+  kid?: string; // id of the key that encrypted it; absent on ciphertexts written before key ids
   iv: string;
   tag: string;
   data: string;
@@ -25,26 +29,67 @@ type EncryptionOptions = {
   context?: string;
 };
 
+type KeyEntry = { id: string; base: Buffer };
+
 let placeholderWarned = false;
 
-function selectKey(): Buffer {
-  const key = process.env[KEY_ENV];
+// Short, non-reversible id recorded in each envelope so decrypt can pick the right key.
+function keyIdOf(base: Buffer): string {
+  return crypto
+    .createHash('sha256')
+    .update(KEY_ID_LABEL)
+    .update(base)
+    .digest('hex')
+    .slice(0, 8);
+}
 
-  if (!key) {
+// "current" or "current,previous". A value with a part shorter than a valid key is one
+// legacy key that happens to contain a comma, so existing installs keep working.
+function splitKeys(value: string): string[] {
+  if (!value.includes(',')) return [value];
+  const parts = value.split(',').map((part) => part.trim());
+  if (parts.some((part) => part.length < RAW_KEY_LENGTH)) return [value];
+  if (parts.length > MAX_KEYS) {
     throw new Error(
-      `${KEY_ENV} environment variable is not set. Please configure it to enable encryption.`,
+      `${KEY_ENV} accepts at most the current key and one previous key.`,
     );
   }
+  return parts;
+}
 
+function resolveKey(key: string): Buffer {
   if (key.length < RAW_KEY_LENGTH) {
     throw new Error(
       `${KEY_ENV} must be at least ${RAW_KEY_LENGTH} characters long.`,
     );
   }
 
-  // Existing installs may still run on the old compose default and hold data encrypted
-  // with it, so rejecting it would make that data unreadable. Warn instead.
-  const isPlaceholder = /change[_-]?this/i.test(key);
+  const buffer =
+    /^[0-9a-fA-F]+$/.test(key) && key.length >= RAW_KEY_LENGTH * 2
+      ? Buffer.from(key.slice(0, RAW_KEY_LENGTH * 2), 'hex')
+      : Buffer.from(key, 'utf8');
+
+  if (buffer.length < RAW_KEY_LENGTH) {
+    throw new Error(
+      `${KEY_ENV} must resolve to at least ${RAW_KEY_LENGTH} bytes of key material.`,
+    );
+  }
+
+  return buffer.subarray(0, RAW_KEY_LENGTH);
+}
+
+function getKeyring(): { current: KeyEntry; candidates: KeyEntry[] } {
+  const value = process.env[KEY_ENV];
+
+  if (!value) {
+    throw new Error(
+      `${KEY_ENV} environment variable is not set. Please configure it to enable encryption.`,
+    );
+  }
+
+  const [currentRaw, previousRaw] = splitKeys(value);
+
+  const isPlaceholder = /change[_-]?this/i.test(currentRaw);
   // Cloud production never legitimately uses the compose default.
   if (
     isPlaceholder &&
@@ -62,18 +107,17 @@ function selectKey(): Buffer {
     );
   }
 
-  const buffer =
-    /^[0-9a-fA-F]+$/.test(key) && key.length >= RAW_KEY_LENGTH * 2
-      ? Buffer.from(key.slice(0, RAW_KEY_LENGTH * 2), 'hex')
-      : Buffer.from(key, 'utf8');
+  const currentBase = resolveKey(currentRaw);
+  const current = { id: keyIdOf(currentBase), base: currentBase };
+  const candidates = [current];
 
-  if (buffer.length < RAW_KEY_LENGTH) {
-    throw new Error(
-      `${KEY_ENV} must resolve to at least ${RAW_KEY_LENGTH} bytes of key material.`,
-    );
+  if (previousRaw !== undefined) {
+    const previousBase = resolveKey(previousRaw);
+    const previous = { id: keyIdOf(previousBase), base: previousBase };
+    if (previous.id !== current.id) candidates.push(previous);
   }
 
-  return buffer.subarray(0, RAW_KEY_LENGTH);
+  return { current, candidates };
 }
 
 function deriveKey(baseKey: Buffer, context?: string): Buffer {
@@ -105,6 +149,8 @@ function decodeEnvelope(payload: string): RawEnvelope {
     !parsed ||
     typeof parsed !== 'object' ||
     parsed.v !== 1 ||
+    (parsed.kid !== undefined &&
+      (typeof parsed.kid !== 'string' || !KEY_ID_PATTERN.test(parsed.kid))) ||
     typeof parsed.iv !== 'string' ||
     typeof parsed.tag !== 'string' ||
     typeof parsed.data !== 'string'
@@ -117,15 +163,15 @@ function decodeEnvelope(payload: string): RawEnvelope {
 
 /** Fail-fast startup check: throws for a placeholder key in cloud production; a missing key is left to first use. */
 export function assertSecretKeyUsable(): void {
-  if (process.env[KEY_ENV]) selectKey();
+  if (process.env[KEY_ENV]) getKeyring();
 }
 
 export function encryptSecret(
   value: string,
   options: EncryptionOptions = {},
 ): SecretEnvelope {
-  const baseKey = selectKey();
-  const key = deriveKey(baseKey, options.context);
+  const { current } = getKeyring();
+  const key = deriveKey(current.base, options.context);
 
   const iv = crypto.randomBytes(IV_LENGTH);
   const cipher = crypto.createCipheriv('aes-128-gcm', key, iv);
@@ -141,6 +187,7 @@ export function encryptSecret(
     iv: iv.toString('base64'),
     tag: tag.toString('base64'),
     data: ciphertext.toString('base64'),
+    kid: current.id,
   });
 
   return {
@@ -159,22 +206,62 @@ export function decryptSecret(
     throw new Error('Invalid encrypted envelope');
   }
 
-  const baseKey = selectKey();
-  const key = deriveKey(
-    baseKey,
-    options.context ?? envelope.context ?? undefined,
-  );
+  const { candidates } = getKeyring();
+  const context = options.context ?? envelope.context ?? undefined;
 
   const raw = decodeEnvelope(envelope.payload);
   const iv = Buffer.from(raw.iv, 'base64');
   const tag = Buffer.from(raw.tag, 'base64');
   const data = Buffer.from(raw.data, 'base64');
 
-  const decipher = crypto.createDecipheriv('aes-128-gcm', key, iv);
-  decipher.setAuthTag(tag);
+  // With a key id, only that key may be used. Without one (written before key ids),
+  // try each configured key; GCM authentication rejects the wrong ones.
+  let tryKeys = candidates;
+  if (raw.kid !== undefined) {
+    const match = candidates.find((entry) => entry.id === raw.kid);
+    if (!match) {
+      throw new Error(
+        'Encrypted payload was written with a key that is not configured.',
+      );
+    }
+    tryKeys = [match];
+  }
 
-  const plaintext = Buffer.concat([decipher.update(data), decipher.final()]);
-  return plaintext.toString('utf8');
+  let lastError: unknown;
+  for (const entry of tryKeys) {
+    try {
+      const decipher = crypto.createDecipheriv(
+        'aes-128-gcm',
+        deriveKey(entry.base, context),
+        iv,
+      );
+      decipher.setAuthTag(tag);
+      return Buffer.concat([decipher.update(data), decipher.final()]).toString(
+        'utf8',
+      );
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
+
+/**
+ * Re-encrypts an envelope under the current key. Returns null when it already uses the
+ * current key, so a batch job can skip rows that need no write.
+ */
+export function reencryptSecret(
+  envelope: SecretEnvelope,
+  options: EncryptionOptions = {},
+): SecretEnvelope | null {
+  if (!envelope?.encrypted) {
+    throw new Error('Invalid encrypted envelope');
+  }
+  if (decodeEnvelope(envelope.payload).kid === getKeyring().current.id) {
+    return null;
+  }
+  const context = options.context ?? envelope.context ?? undefined;
+  return encryptSecret(decryptSecret(envelope, { context }), { context });
 }
 
 export function encryptJson<T>(

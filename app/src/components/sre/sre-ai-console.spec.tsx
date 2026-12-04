@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-import { archiveSreCopilotChat } from "@/actions/sre-ai";
+import {
+  archiveSreCopilotChat,
+  getSreCopilotChatMessages,
+  searchSreCopilotChats,
+} from "@/actions/sre-ai";
 import { SreAiConsole } from "./sre-ai-console";
 
 jest.mock("next/navigation", () => ({
@@ -9,6 +13,8 @@ jest.mock("next/navigation", () => ({
 
 jest.mock("@/actions/sre-ai", () => ({
   archiveSreCopilotChat: jest.fn(),
+  getSreCopilotChatMessages: jest.fn(),
+  searchSreCopilotChats: jest.fn(),
 }));
 
 const mockToastError = jest.fn();
@@ -178,7 +184,19 @@ describe("SreAiConsole", () => {
     );
   });
 
-  it("renders chat history and switches conversations", () => {
+  it("renders chat history and switches conversations", async () => {
+    jest.mocked(searchSreCopilotChats).mockResolvedValue({
+      success: true,
+      histories: [
+        {
+          conversationId: "018f0000-0000-7000-8000-000000000002",
+          incidentId: null,
+          title: "Search incident",
+          updatedAt: "2026-06-24T11:00:00.000Z",
+          messages: [{ id: "m2", role: "assistant", content: "Check search index health.", modelId: "test-model" }],
+        },
+      ],
+    });
     render(
       <SreAiConsole
         initialHistories={[
@@ -224,10 +242,11 @@ describe("SreAiConsole", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Search history" }), {
       target: { value: "search index" },
     });
-    expect(
-      screen.queryByText("Checkout investigation"),
-    ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText("Search incident"));
+    // Message text is searched on the server, so the match arrives asynchronously.
+    await waitFor(() =>
+      expect(searchSreCopilotChats).toHaveBeenCalledWith({ query: "search index" }),
+    );
+    fireEvent.click(await screen.findByText("Search incident"));
 
     expect(screen.getByText("Check search index health.")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -284,6 +303,91 @@ describe("SreAiConsole", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "History" }));
     expect(screen.getByText("Date unavailable")).toBeInTheDocument();
+  });
+
+  describe("server search and earlier messages", () => {
+    const history = (overrides: Record<string, unknown> = {}) => ({
+      conversationId: "018f0000-0000-7000-8000-000000000001",
+      incidentId: null,
+      title: "Checkout investigation",
+      updatedAt: "2026-06-24T10:00:00.000Z",
+      messages: [{ id: "m5", role: "user" as const, content: "newest question", modelId: null }],
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      jest.mocked(searchSreCopilotChats).mockReset();
+      jest.mocked(getSreCopilotChatMessages).mockReset();
+    });
+
+    it("matches titles locally until the server search answers, and shows its answer", async () => {
+      let resolveSearch: (value: Awaited<ReturnType<typeof searchSreCopilotChats>>) => void = () => undefined;
+      jest.mocked(searchSreCopilotChats).mockReturnValue(new Promise((resolve) => { resolveSearch = resolve; }));
+      render(<SreAiConsole initialHistories={[history(), history({ conversationId: "c2", title: "Other" })]} />);
+      fireEvent.click(screen.getByRole("button", { name: "History" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Search history" }), { target: { value: "checkout" } });
+
+      expect(screen.queryByText("Other")).not.toBeInTheDocument();
+      await waitFor(() => expect(searchSreCopilotChats).toHaveBeenCalledWith({ query: "checkout" }));
+      resolveSearch({ success: true, histories: [history({ conversationId: "c3", title: "Found in a message" })] });
+      expect(await screen.findByText("Found in a message")).toBeInTheDocument();
+      expect(screen.queryByText("Checkout investigation")).not.toBeInTheDocument();
+    });
+
+    it("keeps the title matches when the server search fails and never searches an empty query", async () => {
+      jest.mocked(searchSreCopilotChats).mockRejectedValue(new Error("down"));
+      render(<SreAiConsole initialHistories={[history()]} />);
+      fireEvent.click(screen.getByRole("button", { name: "History" }));
+      const box = screen.getByRole("textbox", { name: "Search history" });
+      fireEvent.change(box, { target: { value: "   " } });
+      fireEvent.change(box, { target: { value: "checkout" } });
+      await waitFor(() => expect(searchSreCopilotChats).toHaveBeenCalledTimes(1));
+      expect(screen.getAllByText("Checkout investigation").length).toBeGreaterThan(0);
+    });
+
+    it("hides Load earlier messages when the chat has no older messages", () => {
+      render(<SreAiConsole initialHistories={[history()]} />);
+      expect(screen.queryByRole("button", { name: "Load earlier messages" })).not.toBeInTheDocument();
+    });
+
+    it("pages older messages in front of the loaded ones, using the oldest id as the cursor", async () => {
+      jest.mocked(getSreCopilotChatMessages)
+        .mockResolvedValueOnce({ success: true, hasEarlier: true, messages: [{ id: "m3", role: "user", content: "older question", modelId: null }] })
+        .mockResolvedValueOnce({ success: true, hasEarlier: false, messages: [{ id: "m1", role: "user", content: "oldest question", modelId: null }] });
+      render(<SreAiConsole initialHistories={[history({ hasEarlier: true })]} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Load earlier messages" }));
+      expect(await screen.findByText("older question")).toBeInTheDocument();
+      expect(getSreCopilotChatMessages).toHaveBeenLastCalledWith({ conversationId: "018f0000-0000-7000-8000-000000000001", before: "m5" });
+      expect(screen.getByText("newest question")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Load earlier messages" }));
+      expect(await screen.findByText("oldest question")).toBeInTheDocument();
+      expect(getSreCopilotChatMessages).toHaveBeenLastCalledWith({ conversationId: "018f0000-0000-7000-8000-000000000001", before: "m3" });
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Load earlier messages" })).not.toBeInTheDocument());
+    });
+
+    it("keeps the loaded messages and toasts when loading earlier messages fails", async () => {
+      mockToastError.mockClear();
+      jest.mocked(getSreCopilotChatMessages).mockResolvedValue({ success: false, error: "Failed to load earlier messages", messages: [] });
+      render(<SreAiConsole initialHistories={[history({ hasEarlier: true })]} />);
+      fireEvent.click(screen.getByRole("button", { name: "Load earlier messages" }));
+      await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("Failed to load earlier messages"));
+      expect(screen.getByText("newest question")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Load earlier messages" })).toBeEnabled();
+    });
+
+    it("drops an earlier page that arrives after the user switched chats", async () => {
+      let resolvePage: (value: Awaited<ReturnType<typeof getSreCopilotChatMessages>>) => void = () => undefined;
+      jest.mocked(getSreCopilotChatMessages).mockReturnValue(new Promise((resolve) => { resolvePage = resolve; }));
+      render(<SreAiConsole initialHistories={[history({ hasEarlier: true })]} />);
+      fireEvent.click(screen.getByRole("button", { name: "Load earlier messages" }));
+      fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+      resolvePage({ success: true, hasEarlier: false, messages: [{ id: "m3", role: "user", content: "stale page", modelId: null }] });
+      await waitFor(() => expect(getSreCopilotChatMessages).toHaveBeenCalled());
+      await Promise.resolve();
+      expect(screen.queryByText("stale page")).not.toBeInTheDocument();
+    });
   });
 
   it("archives the current chat and removes it from searchable history", async () => {
