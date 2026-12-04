@@ -50,13 +50,14 @@ export async function savePostmortem(
     if (incident.status !== "resolved") return { ok: false, code: "conflict", error: "Post-mortems are available once the incident is resolved" };
 
     const postmortem = toStoredPostmortem(sections, incident.postmortem);
-    // The check sits in the UPDATE itself, so a save that lands between our read and write cannot be overwritten.
+    // The checks sit in the UPDATE itself, so a save that lands between our read and write cannot be overwritten, and a reopen cannot be missed.
     const unchanged =
       expectedUpdatedAt === undefined ? postmortemUnchanged(incident.postmortem)
       : expectedUpdatedAt === null ? isNull(sreIncidents.postmortem)
       : sql`${sreIncidents.postmortem}->>'updatedAt' = ${expectedUpdatedAt}`;
-    const updated = await db.update(sreIncidents).set({ postmortem, updatedAt: new Date() }).where(and(where, unchanged)).returning({ id: sreIncidents.id });
+    const updated = await db.update(sreIncidents).set({ postmortem, updatedAt: new Date() }).where(and(where, eq(sreIncidents.status, "resolved"), unchanged)).returning({ id: sreIncidents.id });
     if (updated.length === 0) {
+      // Reopened between the read and the write: the next read reports it (or, with a token, the save is refused as stale).
       if (expectedUpdatedAt === undefined) continue;
       break;
     }

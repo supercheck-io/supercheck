@@ -108,4 +108,26 @@ describe("post-mortem stale-save guard", () => {
     expect(tokens.length).toBeGreaterThan(0);
     expect(new Set(tokens).size).toBe(tokens.length);
   });
+  it("refuses a save when the incident is reopened between the read and the write", async () => {
+    const id = await newIncident(original);
+    const realSelect = mockDatabase.select.bind(mockDatabase) as (...args: unknown[]) => unknown;
+    // Reopens the incident right after savePostmortem's first read resolves, before its update runs.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const wrap = (query: any): any => new Proxy(query, {
+      get(target, prop) {
+        if (prop === "then") {
+          return (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
+            Promise.resolve(target)
+              .then(async (rows) => { await client`UPDATE sre_incidents SET status = 'investigating' WHERE id = ${id}`; return rows; })
+              .then(resolve, reject);
+        }
+        const value = target[prop];
+        return typeof value === "function" ? (...args: unknown[]) => wrap(value.apply(target, args)) : value;
+      },
+    });
+    jest.spyOn(mockDatabase, "select").mockImplementationOnce(((...args: unknown[]) => wrap(realSelect(...args))) as never);
+    const result = await savePostmortem(actor, id, sections("late"));
+    expect(result).toMatchObject({ ok: false, code: "conflict" });
+    expect(await stored(id)).toEqual(original);
+  });
 });
