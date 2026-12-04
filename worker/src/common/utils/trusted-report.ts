@@ -3,24 +3,28 @@ import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
 import { promisify } from 'util';
+import { Logger } from '@nestjs/common';
 
 // Large job reports with many traces take a while to merge.
 const MERGE_TIMEOUT_MS = 300_000;
 
 // Hard OS caps on the merge child, so a hostile report kills only the child, never the worker.
-// RLIMIT_DATA (`ulimit -d`) counts writable memory on a Linux kernel; gVisor, which the worker
-// runs under, enforces only RLIMIT_AS (`ulimit -v`) for mmap, so both are set. Sized above the V8
-// heap cap below plus the zip buffers the entry caps allow; real reports use a small fraction.
-export const MERGE_MEMORY_LIMIT_MB = 2304;
-export const MERGE_ADDRESS_SPACE_LIMIT_MB = 3072;
+// The worker container has 3 GiB (compose and the Kubernetes worker spec); the caps leave it at
+// least 1.5 GiB. The Kubernetes worker pod runs under gVisor, which enforces only RLIMIT_AS
+// (`ulimit -v`) on mmap, not RLIMIT_DATA, so both are set: DATA binds on a plain Linux kernel
+// (docker compose), AS binds under gVisor. Measured on the worker image (Node 26) and Node 24
+// merging blobs at the zip caps below (peak VmData / VmSize): 512 MiB of attachments about
+// 1.0 GiB / 2.1 GiB, so DATA has 50% and AS about 20% headroom; real reports are tens of MiB.
+export const MERGE_MEMORY_LIMIT_MB = 1536;
+export const MERGE_ADDRESS_SPACE_LIMIT_MB = 2560;
 
 // Upper bounds on what the blob zips may expand to; the merge buffers each entry in memory
-// (ZipFile.read peaks near twice the entry size) and the worker container has 3 GiB.
+// (ZipFile.read peaks near twice the entry size) and the merge child's memory caps are sized to them.
 // Real reports are far smaller: a trace zip is typically a few MiB to tens of MiB.
 const MAX_ZIP_ENTRIES = 20_000;
-const MAX_ENTRY_INFLATED_BYTES = 256 * 1024 ** 2;
+const MAX_ENTRY_INFLATED_BYTES = 128 * 1024 ** 2;
 // Across every zip of one report.
-const MAX_TOTAL_INFLATED_BYTES = 1024 ** 3;
+const MAX_TOTAL_INFLATED_BYTES = 512 * 1024 ** 2;
 
 // The slice of Playwright's bundled zip reader used here (it ships no types).
 interface ZipReader {
@@ -96,9 +100,11 @@ for (const name of ['readFile', 'open', 'copyFile', 'cp']) fs.promises[name] = g
 // Runs the merge behind the OS limits: `ulimit -d` and `-v` fail closed if they cannot be set, and `unshare` gives the child an empty network namespace through an unprivileged user
 // namespace. Where the host forbids user namespaces (seccomp, gVisor) it runs without, relying on the
 // network refusals in READ_GUARD. shortcut: no mount namespace, so the file view is still the guard's.
+const NO_NETNS_MARKER = 'merge-sandbox:no-network-namespace';
 const SANDBOX_SH = `ulimit -d "$1" || exit 1; ulimit -v "$2" || exit 1; shift 2
 NS="unshare --user --map-root-user --net"
 if $NS true 2>/dev/null; then exec $NS "$@"; fi
+echo ${NO_NETNS_MARKER} >&2
 exec "$@"`;
 
 export function sandboxedCommand(
@@ -121,6 +127,18 @@ export function sandboxedCommand(
       ...args,
     ],
   ];
+}
+
+const logger = new Logger('TrustedReport');
+let warnedNoNetns = false;
+// Logs once per process, with no path or report detail, that the child runs without the network namespace.
+function noteSandboxFallback(stderr: unknown): void {
+  if (warnedNoNetns || typeof stderr !== 'string') return;
+  if (!stderr.includes(NO_NETNS_MARKER)) return;
+  warnedNoNetns = true;
+  logger.warn(
+    'Report merge network namespace unavailable on this host; relying on the in-process network guard',
+  );
 }
 
 export interface TrustedReport {
@@ -218,7 +236,7 @@ export async function buildHtmlReportFromBlob(
       '..',
       '..',
     );
-    await promisify(execFile)(
+    const { stderr } = await promisify(execFile)(
       ...sandboxedCommand(process.execPath, [
         // Caps the child's heap below the worker's memory limit: a hostile entry kills only the child.
         '--max-old-space-size=1536',
@@ -248,9 +266,11 @@ export async function buildHtmlReportFromBlob(
         maxBuffer: 1024 * 1024,
       },
     );
+    noteSandboxFallback(stderr);
     await fs.access(path.join(outDir, 'index.html'));
     return { dir: outDir, cleanup };
   } catch (error) {
+    noteSandboxFallback((error as { stderr?: unknown }).stderr);
     await cleanup();
     throw error;
   }

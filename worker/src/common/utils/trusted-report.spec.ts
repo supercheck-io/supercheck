@@ -140,15 +140,16 @@ describe('buildHtmlReportFromBlob', () => {
   }, 90_000);
 
   describe('sandboxed merge child', () => {
-    const run = (script: string, memoryMb?: number, guard = false) => {
+    const run = (
+      script: string,
+      memoryMb?: number,
+      addressSpaceMb?: number,
+    ) => {
       const [cmd, args] = sandboxedCommand(
         process.execPath,
-        [
-          ...(guard ? ['--require', path.join(root, 'guard.js')] : []),
-          '-e',
-          script,
-        ],
+        ['-e', script],
         memoryMb,
+        addressSpaceMb,
       );
       return spawnSync(cmd, args, {
         env: { PATH: process.env.PATH },
@@ -167,10 +168,24 @@ describe('buildHtmlReportFromBlob', () => {
       () => {
         const alloc = (mb: number) =>
           `Buffer.alloc(${mb} * 1024 * 1024).fill(1); console.log('alloc ok');`;
-        expect(run(alloc(32), 256).stdout).toContain('alloc ok');
-        const hog = run(alloc(1024), 256);
+        // Caps well above any Node's startup floor (about 400 MiB of data), so the hog dies of its allocation.
+        const ok = run(alloc(32), 1024, 4096);
+        expect([ok.status, ok.stdout.trim()]).toEqual([0, 'alloc ok']);
+        const hog = run(alloc(2048), 1024, 4096);
         expect(hog.status).not.toBe(0);
         expect(hog.stdout).not.toContain('alloc ok');
+        expect(hog.stderr).toMatch(/allocation failed|out of memory/i);
+      },
+    );
+
+    onLinux(
+      'says so on stderr when the network namespace is unavailable',
+      () => {
+        if (canUnshare) return;
+        const [cmd, args] = sandboxedCommand('/bin/true', []);
+        expect(spawnSync(cmd, args, { encoding: 'utf8' }).stderr).toContain(
+          'merge-sandbox:no-network-namespace',
+        );
       },
     );
 
@@ -403,15 +418,15 @@ describe('buildHtmlReportFromBlob', () => {
     it('rejects a zip whose entries add up past the total cap', async () => {
       await expect(
         assertZipWithinLimits(
-          await plainZip('sum.zip', Array(6).fill(200 * MiB)),
+          await plainZip('sum.zip', Array(6).fill(100 * MiB)),
         ),
       ).rejects.toThrow('too large');
     });
 
     it('counts every zip of a report together', async () => {
       const budget = { entries: 0, inflatedBytes: 0 };
-      const a = await plainZip('a.zip', Array(3).fill(200 * MiB));
-      const b = await plainZip('b.zip', Array(3).fill(200 * MiB));
+      const a = await plainZip('a.zip', Array(3).fill(100 * MiB));
+      const b = await plainZip('b.zip', Array(3).fill(100 * MiB));
       await assertZipWithinLimits(a, budget);
       await expect(assertZipWithinLimits(b, budget)).rejects.toThrow(
         'too large',
@@ -425,7 +440,7 @@ describe('buildHtmlReportFromBlob', () => {
     });
 
     it('reads the directory Playwright reads when a Zip64 locator hides it behind a decoy', async () => {
-      const real = records(Array(6).fill(200 * MiB));
+      const real = records(Array(6).fill(100 * MiB));
       const decoy = records([1]);
       const zip64End = Buffer.alloc(56);
       zip64End.writeUInt32LE(0x06064b50, 0);
