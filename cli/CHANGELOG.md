@@ -4,6 +4,10 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Added
+
+- `incident note <ref> "<text>"`, `incident status <ref> <status>` and `incident postmortem-save <ref>` (`--summary`, `--impact`, `--timeline`, `--root-cause`, `--contributing-factors`, `--follow-ups`; sections you do not pass are kept). They need a server released after 1.6.0.
+
 ## [0.6.0] - 2026-12-03
 
 This release adds heartbeat and MCP monitors, the AI endpoint preset, agent tests, incident declaration, reminders and escalation, maintenance windows and post-mortems, and PagerDuty notification channels.
