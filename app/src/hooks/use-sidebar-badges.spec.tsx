@@ -30,10 +30,10 @@ const wrapper = ({ children }: { children: React.ReactNode }) => (
 );
 
 describe("useSidebarBadges", () => {
-  it("counts monitors down, open incidents and active job runs (not playground runs, not other projects) for the current project", async () => {
+  it("counts monitors down, open incidents and active job runs (not playground runs, not other or unknown projects) for the current project", async () => {
     const { result } = renderHook(() => useSidebarBadges(), { wrapper });
     await waitFor(() => expect(result.current.monitorsDown).toBe(3));
-    expect(result.current).toEqual({ monitorsDown: 3, openIncidents: 2, activeRuns: 3 });
+    expect(result.current).toEqual({ monitorsDown: 3, openIncidents: 2, activeRuns: 2 });
     expect(fetchMock).toHaveBeenCalledWith("/api/monitors/down-count", { headers: { "x-project-id": "p1" } });
   });
 

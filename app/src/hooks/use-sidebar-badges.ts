@@ -51,6 +51,6 @@ export function useSidebarBadges(): SidebarBadges {
     openIncidents: incidents?.available ? incidents.incidents.length : 0,
     // Only job runs: playground and single-test executions never appear on the Runs page.
     // The runs feed is org-wide for org admins; the badge, like the Runs page, counts this project only.
-    activeRuns: [...running, ...queued].filter((item) => item.jobId !== null && (!item.projectId || item.projectId === projectId)).length,
+    activeRuns: [...running, ...queued].filter((item) => item.jobId !== null && item.projectId === projectId).length,
   };
 }
