@@ -152,7 +152,15 @@ describe("processSreBackgroundAlertTriageJob", () => {
       expect(startSreIncidentTriage).not.toHaveBeenCalled();
     });
 
-    const FAILURE_JOB = {
+    it("fails the job when the unique index rejects the insert but no open incident of the source exists", async () => {
+    selectQueue.push([alertRow()]);
+    freshIncidentQueue();
+    (jest.spyOn(tx, "transaction") as unknown as jest.SpyInstance).mockRejectedValueOnce(Object.assign(new Error("duplicate key"), { code: "23505" }));
+    await expect(processSreBackgroundAlertTriageJob(JOB)).rejects.toThrow("Open incident for source vanished after a unique violation");
+    expect(notifyIncidentEvent).not.toHaveBeenCalled();
+  });
+
+  const FAILURE_JOB = {
       sourceFailure: {
         sourceType: "monitor",
         sourceId: "018f0000-0000-7000-8000-0000000000aa",
