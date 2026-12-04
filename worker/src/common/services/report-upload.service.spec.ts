@@ -118,7 +118,9 @@ describe('ReportUploadService', () => {
       '<script>x</script>',
     );
     const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation();
-    buildReport.mockRejectedValue(new Error('No metadata event found in SECRET-VALUE.zip'));
+    buildReport.mockRejectedValue(
+      new Error('No metadata event found in SECRET-VALUE.zip'),
+    );
 
     const result = await service.uploadReport({
       runDir,

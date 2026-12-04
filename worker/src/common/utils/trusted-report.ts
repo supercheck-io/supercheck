@@ -38,26 +38,42 @@ export async function assertZipWithinLimits(file: string): Promise<void> {
     const tail = Buffer.alloc(tailLength);
     await handle.read(tail, 0, tailLength, size - tailLength);
     const eocd = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-    if (eocd < 0 || eocd + 22 > tailLength) throw new Error('Not a zip archive');
+    if (eocd < 0 || eocd + 22 > tailLength)
+      throw new Error('Not a zip archive');
     const entries = tail.readUInt16LE(eocd + 10);
     const directorySize = tail.readUInt32LE(eocd + 12);
     const directoryOffset = tail.readUInt32LE(eocd + 16);
-    if (entries === 0xffff || directorySize === 0xffffffff || directoryOffset === 0xffffffff) {
+    if (
+      entries === 0xffff ||
+      directorySize === 0xffffffff ||
+      directoryOffset === 0xffffffff
+    ) {
       throw new Error('Zip64 archive refused');
     }
-    if (entries > MAX_ZIP_ENTRIES || directorySize > MAX_CENTRAL_DIRECTORY_BYTES) {
+    if (
+      entries > MAX_ZIP_ENTRIES ||
+      directorySize > MAX_CENTRAL_DIRECTORY_BYTES
+    ) {
       throw new Error('Zip has too many entries');
     }
     const directory = Buffer.alloc(directorySize);
     await handle.read(directory, 0, directorySize, directoryOffset);
     let inflated = 0;
     for (let at = 0, seen = 0; seen < entries; seen += 1) {
-      if (at + 46 > directory.length || directory.readUInt32LE(at) !== 0x02014b50) {
+      if (
+        at + 46 > directory.length ||
+        directory.readUInt32LE(at) !== 0x02014b50
+      ) {
         throw new Error('Corrupt zip directory');
       }
       inflated += directory.readUInt32LE(at + 24);
-      if (inflated > MAX_ZIP_INFLATED_BYTES) throw new Error('Zip inflates past the limit');
-      at += 46 + directory.readUInt16LE(at + 28) + directory.readUInt16LE(at + 30) + directory.readUInt16LE(at + 32);
+      if (inflated > MAX_ZIP_INFLATED_BYTES)
+        throw new Error('Zip inflates past the limit');
+      at +=
+        46 +
+        directory.readUInt16LE(at + 28) +
+        directory.readUInt16LE(at + 30) +
+        directory.readUInt16LE(at + 32);
     }
   } finally {
     await handle.close();

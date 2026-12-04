@@ -2,7 +2,10 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
-import { assertZipWithinLimits, buildHtmlReportFromBlob } from './trusted-report';
+import {
+  assertZipWithinLimits,
+  buildHtmlReportFromBlob,
+} from './trusted-report';
 
 // Runs the worker's real Playwright: a run writes its blob report, the worker rebuilds the HTML.
 describe('buildHtmlReportFromBlob', () => {
@@ -121,16 +124,22 @@ describe('buildHtmlReportFromBlob', () => {
     }
 
     it('accepts an ordinary archive', async () => {
-      await expect(assertZipWithinLimits(await zipDeclaring([10, 2000]))).resolves.toBeUndefined();
+      await expect(
+        assertZipWithinLimits(await zipDeclaring([10, 2000])),
+      ).resolves.toBeUndefined();
     });
 
     it('rejects an archive that declares more than 2 GiB inflated', async () => {
       const gib = 1024 ** 3;
-      await expect(assertZipWithinLimits(await zipDeclaring([gib, gib, 1]))).rejects.toThrow('limit');
+      await expect(
+        assertZipWithinLimits(await zipDeclaring([gib, gib, 1])),
+      ).rejects.toThrow('limit');
     });
 
     it('rejects a Zip64 archive and a file that is not a zip', async () => {
-      await expect(assertZipWithinLimits(await zipDeclaring([1], 0xffff))).rejects.toThrow('Zip64');
+      await expect(
+        assertZipWithinLimits(await zipDeclaring([1], 0xffff)),
+      ).rejects.toThrow('Zip64');
       const junk = path.join(root, 'junk.zip');
       await fs.writeFile(junk, 'not a zip');
       await expect(assertZipWithinLimits(junk)).rejects.toThrow('Not a zip');
