@@ -59,6 +59,8 @@ import {
   toolProgressLabel,
   type SreToolActivity,
 } from "@/lib/sre/chat-activity";
+import { extractActionIds, parseActionIds } from "@/lib/sre/chat-action-ids";
+import { CopilotActionCard } from "@/components/sre/sre-copilot-action-card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useSession } from "@/utils/auth-client";
 import { ACTION_ICON } from "@/lib/action-icons";
@@ -113,6 +115,8 @@ export type SreAssistantUiMessageMetadata = {
   modelId?: string;
   /** Evidence a saved reply cites (a live reply reads its own tool results instead). */
   citations?: SreChatCitation[];
+  /** Copilot actions a saved reply proposed (a live reply reads its own tool results instead). */
+  actions?: string[];
 };
 
 export type SreAssistantUiMessage = UIMessage<SreAssistantUiMessageMetadata>;
@@ -192,11 +196,12 @@ export function historyMessagesToUiMessages(
     id: message.id,
     role: message.role,
     metadata:
-      message.modelId || message.citations?.length || message.activity?.length
+      message.modelId || message.citations?.length || message.activity?.length || message.actions?.length
         ? {
             ...(message.modelId ? { modelId: message.modelId } : {}),
             ...(message.citations?.length ? { citations: message.citations } : {}),
             ...(message.activity?.length ? { activity: message.activity } : {}),
+            ...(message.actions?.length ? { actions: message.actions } : {}),
           }
         : undefined,
     parts: [
@@ -263,6 +268,7 @@ export function uiMessagesToHistoryMessages(
         modelId: message.metadata?.modelId ?? null,
         ...(message.role === "assistant" ? citationsField(messageCitations(message, content)) : {}),
         ...(message.role === "assistant" ? activityField(messageActivity(message)) : {}),
+        ...(message.role === "assistant" ? actionsField(messageActionIds(message)) : {}),
       },
     ];
   });
@@ -280,6 +286,26 @@ function messageCitations(message: { metadata?: unknown; parts?: unknown; conten
   const merged = new Map<string, SreChatCitation>();
   for (const item of [...parseCitations(saved), ...fromTools]) merged.set(item.id, item);
   return [...merged.values()];
+}
+
+function actionsField(actions: string[]) {
+  return actions.length ? { actions } : {};
+}
+
+/** Proposals in the reply's own tool results while it streams; the saved ids after a reload. */
+function messageActionIds(message: { metadata?: unknown; parts?: unknown; content?: unknown }) {
+  const live = extractActionIds(message.parts ?? message.content);
+  if (live.length) return live;
+  const metadata = message.metadata as { actions?: unknown; custom?: { actions?: unknown } } | undefined;
+  return parseActionIds(metadata?.custom?.actions ?? metadata?.actions);
+}
+
+function LiveActionCards() {
+  const message = useAuiState((state) => state.message);
+  const ids = useMemo(() => messageActionIds(message), [message]);
+  // Keyed by a string so a streaming message does not re-mount the cards on every chunk.
+  const key = ids.join(",");
+  return key ? <div>{key.split(",").map((id) => <CopilotActionCard key={id} id={id} />)}</div> : null;
 }
 
 function activityField(activity: SreToolActivity[]) {
@@ -409,6 +435,7 @@ function AssistantMessage() {
         <LiveToolActivity />
         {/* Tool calls show as the activity line above, not inline between steps. */}
         <MessagePrimitive.Content components={{ Text: AssistantTextPart, tools: { Override: NoToolPart } }} />
+        <LiveActionCards />
         <LiveInterruptedNotice />
         <ActionBarPrimitive.Root
           hideWhenRunning
@@ -483,6 +510,19 @@ function UserMessage() {
 }
 
 /** What Copilot is doing before any answer text appears; empty once text streams (the text is the progress). */
+/**
+ * The banner for a reply that ended without text. A stop shows the interrupted notice and an error has already shown
+ * its own message (quota, rate limit, replaced reply), so only a lost connection or a reply that simply came back
+ * empty get one here.
+ */
+export function emptyCopilotReplyError(finish: { hasText: boolean; isAbort: boolean; isError: boolean; isDisconnect: boolean }) {
+  if (finish.hasText || finish.isAbort) return null;
+  // The SDK marks a dropped connection as an error too; this replaces the browser's raw "Failed to fetch".
+  if (finish.isDisconnect) return "The connection to Copilot was lost before it answered. Check your connection and try again.";
+  if (finish.isError) return null;
+  return "Copilot could not complete the read-only check. No failed connector result was treated as evidence.";
+}
+
 export function thinkingLabel(messages: ReadonlyArray<{ role: string; content?: unknown; parts?: unknown }>) {
   const last = messages.at(-1);
   if (!last || last.role !== "assistant") return "Reading your question…";
@@ -697,8 +737,14 @@ function SreComposer({
           <div className="min-w-0 flex-1 text-xs text-muted-foreground">
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-emerald-700 dark:text-emerald-300">
               <ShieldCheck className="h-3.5 w-3.5" />
-              Read-only
+              Asks before changes
             </span>
+            {/* The textarea stops at the limit; say so before a paste is cut silently. */}
+            {composer.value.length >= SRE_COPILOT_MESSAGE_MAX_LENGTH * 0.9 ? (
+              <span className={`ml-2 tabular-nums ${composer.value.length >= SRE_COPILOT_MESSAGE_MAX_LENGTH ? "text-destructive" : ""}`} aria-live="polite">
+                {composer.value.length.toLocaleString("en-US")} / {SRE_COPILOT_MESSAGE_MAX_LENGTH.toLocaleString("en-US")} characters
+              </span>
+            ) : null}
           </div>
           {canUseLiveConnectors ? (
             <div className="flex shrink-0 items-center gap-2">
@@ -850,18 +896,15 @@ export function SreAssistantUiThread({
       onError(formatCopilotError(error));
       if (isReplyReplacedError(error)) onReplyReplaced?.();
     },
-    onFinish: ({ message, messages, isAbort }) => {
+    onFinish: ({ message, messages, isAbort, isError, isDisconnect }) => {
       // A regeneration stopped before any text is not stored and the replaced reply stays, so keep naming that reply.
       const emptyStoppedRegeneration = isAbort && lastAssistant.regenerating && !textFromUiMessage(message);
       if (message.role === "assistant" && !emptyStoppedRegeneration) lastAssistant.set(message.id);
       if (!isActiveRef.current) {
         return;
       }
-      if (message.role === "assistant" && !textFromUiMessage(message)) {
-        onError(
-          "Copilot could not complete the read-only check. No failed connector result was treated as evidence.",
-        );
-      }
+      const emptyReplyError = emptyCopilotReplyError({ hasText: message.role !== "assistant" || Boolean(textFromUiMessage(message)) || messageActionIds(message).length > 0, isAbort, isError, isDisconnect });
+      if (emptyReplyError) onError(emptyReplyError);
       const resolvedConversationId = message.metadata?.conversationId;
       if (!resolvedConversationId) {
         return;

@@ -58,6 +58,7 @@ const nounsFor = (tool: string): [string, string] => NOUNS[tool] ?? ["other look
 
 /** The label a running lookup shows: "Checking runs…". */
 export function toolProgressLabel(tool: string) {
+  if (tool.startsWith("propose_")) return "Preparing an action for you to confirm…";
   return `Checking ${nounsFor(tool)[0]}…`;
 }
 
@@ -129,7 +130,8 @@ export function extractToolActivity(parts: unknown): SreToolActivity[] {
     let tool: string | undefined;
     if (type === "tool-call" || type === "dynamic-tool") tool = typeof record.toolName === "string" ? record.toolName : undefined;
     else if (type.startsWith("tool-")) tool = type.slice(5);
-    if (!tool) continue;
+    // Proposals show as their own confirmation card, not as a lookup.
+    if (!tool || tool.startsWith("propose_")) continue;
     const output = record.output ?? record.result;
     const failed = record.state === "output-error" || record.isError === true;
     const done = record.state === "output-available" || record.state === "output-error" || record.result !== undefined;

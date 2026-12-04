@@ -5,7 +5,7 @@ import {
   getQuickRepliesForAssistantText,
 } from "./sre-generative-ui";
 import { CopilotChatHelp } from "./sre-copilot-chat-help";
-import { INCIDENT_STARTERS, SreAssistantUiThread, historyMessagesToUiMessages, InterruptedNotice, isReplyReplacedError, thinkingLabel, ToolActivityLine, uiMessagesToHistoryMessages } from "./sre-assistant-ui-thread";
+import { INCIDENT_STARTERS, SreAssistantUiThread, emptyCopilotReplyError, historyMessagesToUiMessages, InterruptedNotice, isReplyReplacedError, thinkingLabel, ToolActivityLine, uiMessagesToHistoryMessages } from "./sre-assistant-ui-thread";
 import { AssistantChatTransport, useChatRuntime } from "@assistant-ui/react-ai-sdk";
 import { useProjectContext } from "@/hooks/use-project-context";
 
@@ -85,11 +85,11 @@ describe("CopilotChatHelp", () => {
     expect(
       screen.getByText(/saved evidence from that incident/i),
     ).toBeInTheDocument();
-    expect(screen.getByText("Read-only by design")).toBeInTheDocument();
+    expect(screen.getByText("Asks before any change")).toBeInTheDocument();
     expect(screen.getByText("Live sources")).toBeInTheDocument();
     expect(
       screen.getByText(
-        /cannot restart workloads, edit configuration, delete data/i,
+        /nothing changes until you confirm it/i,
       ),
     ).toBeInTheDocument();
   });
@@ -176,6 +176,10 @@ describe("getQuickRepliesForAssistantText", () => {
     "The Datadog query shows an error rate of 4%.",
   ])("does not offer a retry for a reported result: %s", (text) => {
     expect(getQuickRepliesForAssistantText(text).map((reply) => reply.label)).not.toContain("Retry read-only check");
+  });
+
+  it("does not offer a chart for incident numbers", () => {
+    expect(getQuickRepliesForAssistantText("Acknowledging INC-1 (Checkout API latency above 2s) is waiting for you. INC-1")).toEqual([]);
   });
 
   it("offers no evidence follow-ups for an answer that only mentions incidents", () => {
@@ -369,5 +373,20 @@ describe("activity in history", () => {
     const [ui] = historyMessagesToUiMessages([{ id: "a", role: "assistant", content: "Two runs", modelId: null, activity }]);
     expect(ui.metadata).toEqual(expect.objectContaining({ activity }));
     expect(uiMessagesToHistoryMessages([ui])[0]).toEqual(expect.objectContaining({ activity }));
+  });
+});
+
+describe("emptyCopilotReplyError", () => {
+  const base = { hasText: false, isAbort: false, isError: false, isDisconnect: false };
+  it("says nothing when the reply has text, was stopped, or already showed its own error", () => {
+    expect(emptyCopilotReplyError({ ...base, hasText: true })).toBeNull();
+    expect(emptyCopilotReplyError({ ...base, isAbort: true })).toBeNull();
+    expect(emptyCopilotReplyError({ ...base, isError: true })).toBeNull();
+  });
+  it("names a lost connection instead of blaming a connector", () => {
+    expect(emptyCopilotReplyError({ ...base, isError: true, isDisconnect: true })).toMatch(/connection to Copilot was lost/);
+  });
+  it("keeps the read-only check message for a reply that came back empty", () => {
+    expect(emptyCopilotReplyError(base)).toMatch(/could not complete the read-only check/);
   });
 });

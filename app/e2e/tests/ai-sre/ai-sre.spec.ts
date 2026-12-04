@@ -263,7 +263,7 @@ test.describe("AI SRE investigation surfaces @aisre @critical", () => {
       "Help me triage this service issue: ",
     );
     await expect(page.getByLabel("User message")).toHaveCount(0);
-    await expect(page.getByText("Read-only", { exact: true })).toBeVisible();
+    await expect(page.getByText("Asks before changes", { exact: true })).toBeVisible();
   });
 
   for (const query of [
