@@ -74,6 +74,7 @@ test.describe("AI SRE service catalog @aisre @critical", () => {
         "Owner",
         "Repository",
         "Status",
+        "Incidents (30d)",
         "",
       ]);
       await expect(row).toBeVisible();
