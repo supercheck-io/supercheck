@@ -501,6 +501,20 @@ describe("Copilot assistant-ui chat API", () => {
     );
   });
 
+  it.each([
+    ["with text", "Partial answer", "Partial answer\n\n_This answer reached its length limit. Ask Copilot to continue._"],
+    ["without text", "", "This answer reached its length limit before any text. Ask a narrower question."],
+  ])("stores a length-limited reply %s as length-limited, never as a failed check", async (_name, text, stored) => {
+    assistantResponseText = text;
+    streamFinishReason = "length";
+    await POST(new NextRequest("http://localhost/api/sre/chat/assistant-ui", {
+      method: "POST",
+      body: JSON.stringify({ messages: [{ id: "user-message", role: "user", parts: [{ type: "text", text: "q" }] }] }),
+    }));
+    await onFinishPromise;
+    expect(mockAppendSreMessage).toHaveBeenLastCalledWith(expect.objectContaining({ role: "assistant", content: stored }));
+  });
+
   it("persists a sanitized explanation when the model finishes without text", async () => {
     assistantResponseText = "";
 
