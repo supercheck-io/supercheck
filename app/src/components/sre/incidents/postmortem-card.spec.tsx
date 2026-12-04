@@ -89,7 +89,7 @@ describe("PostmortemCard", () => {
     expect(generate).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Regenerate draft" }));
     fireEvent.click(await screen.findByRole("button", { name: "Replace draft" }));
-    await waitFor(() => expect(generate).toHaveBeenCalledWith({ incidentId: "i1" }));
+    await waitFor(() => expect(generate).toHaveBeenCalledWith({ incidentId: "i1", expectedUpdatedAt: null }));
   });
 
   it("sends the version it shows when regenerating and offers a reload when that draft is stale", async () => {
@@ -114,6 +114,8 @@ describe("PostmortemCard", () => {
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(save.mock.calls[0][0]).toEqual({
       incidentId: "i1",
+      // A stored post-mortem without a token (legacy) sends null, so the guard still applies.
+      expectedUpdatedAt: null,
       sections: expect.objectContaining({ summary: "New summary", follow_ups: "- Alert on p95\n- Write runbook" }),
     });
     expect(await screen.findByRole("region", { name: "Summary" })).toHaveTextContent("New summary");

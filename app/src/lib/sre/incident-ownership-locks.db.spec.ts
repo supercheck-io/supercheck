@@ -119,7 +119,7 @@ it("a manual incident does not take a commander downgraded while it was being cr
   expect(await client`SELECT id FROM sre_incidents WHERE title = 't' AND commander_user_id = ${x}`).toHaveLength(0);
 });
 
-it("unassignableProjectIds answers like isAssignableUser for every project, in one query", async () => {
+it("unassignableProjectIds answers like isAssignableUser for every org and project role pair, in one query", async () => {
   await client`INSERT INTO project_members (id, user_id, project_id, role) VALUES (${randomUUID()}, ${x}, ${otherProject}, 'project_viewer') ON CONFLICT DO NOTHING`;
   const ids = [project, otherProject];
   const expected = async (user: string) => {
@@ -128,14 +128,20 @@ it("unassignableProjectIds answers like isAssignableUser for every project, in o
     return out;
   };
   const select = jest.spyOn(mockDatabase, "select");
-  for (const role of ["project_editor", "project_viewer", "org_admin"]) {
-    await client`UPDATE member SET role = ${role} WHERE user_id = ${x}`;
-    await client`UPDATE project_members SET role = ${role === "project_editor" ? "project_editor" : "project_viewer"} WHERE user_id = ${x}`;
-    const want = await expected(x);
-    select.mockClear();
-    expect(await unassignableProjectIds(org, ids, x, mockDatabase as never)).toEqual(want);
-    expect(select).toHaveBeenCalledTimes(1);
+  const orgRoles = ["org_owner", "org_admin", "project_admin", "project_editor", "project_viewer"];
+  const projectRoles = ["project_admin", "project_editor", "project_viewer"];
+  for (const orgRole of orgRoles) {
+    for (const projectRole of projectRoles) {
+      await client`UPDATE member SET role = ${orgRole} WHERE user_id = ${x}`;
+      // The other project keeps a viewer role, so the answer differs per project.
+      await client`UPDATE project_members SET role = ${projectRole} WHERE user_id = ${x} AND project_id = ${project}`;
+      const want = await expected(x);
+      select.mockClear();
+      expect({ orgRole, projectRole, got: await unassignableProjectIds(org, ids, x, mockDatabase as never) }).toEqual({ orgRole, projectRole, got: want });
+      expect(select).toHaveBeenCalledTimes(1);
+    }
   }
+  expect(await unassignableProjectIds(org, [], x, mockDatabase as never)).toEqual([]);
   expect(await unassignableProjectIds(org, ids, randomUUID(), mockDatabase as never)).toEqual(ids);
   expect(await unassignableProjectIds(org, ids, "not-a-uuid", mockDatabase as never)).toEqual(ids);
   select.mockRestore();

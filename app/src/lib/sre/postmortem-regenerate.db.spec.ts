@@ -63,6 +63,7 @@ afterAll(async () => {
   }
 });
 
+const reopened = { success: false, error: "Resolve the incident before drafting a post-mortem" };
 describe.each([["with a version token", original.updatedAt], ["without one", undefined]])("regenerate reopened mid-generation, %s", (_label, token) => {
   it("is refused and writes nothing", async () => {
     const id = randomUUID();
@@ -70,8 +71,28 @@ describe.each([["with a version token", original.updatedAt], ["without one", und
       VALUES (${id}, ${org}, ${project}, ${Math.floor(Math.random() * 1_000_000_000)}, 't', 'sev2', 'resolved', ${JSON.stringify(original)}::jsonb)`;
     reopen = () => client`UPDATE sre_incidents SET status = 'investigating' WHERE id = ${id}`;
     const result = await generateSrePostmortem({ incidentId: id, ...(token && { expectedUpdatedAt: token }) });
-    expect(result).toMatchObject({ success: false });
+    expect(result).toEqual(reopened);
     const [row] = await client`SELECT postmortem FROM sre_incidents WHERE id = ${id}`;
     expect(row!.postmortem).toEqual(original);
   });
+});
+
+it("answers stale and writes nothing when a save lands during generation", async () => {
+  const id = randomUUID();
+  await client`INSERT INTO sre_incidents (id, organization_id, project_id, incident_number, title, severity, status, postmortem)
+    VALUES (${id}, ${org}, ${project}, ${Math.floor(Math.random() * 1_000_000_000)}, 't', 'sev2', 'resolved', ${JSON.stringify(original)}::jsonb)`;
+  const newer = { sections: { summary: "later edit" }, updatedAt: "2026-12-01T11:00:00.000Z" };
+  reopen = () => client`UPDATE sre_incidents SET postmortem = ${JSON.stringify(newer)}::jsonb WHERE id = ${id}`;
+  const result = await generateSrePostmortem({ incidentId: id, expectedUpdatedAt: original.updatedAt });
+  expect(result).toEqual({ success: false, stale: true, error: expect.stringContaining("Reload") });
+  expect((await client`SELECT postmortem FROM sre_incidents WHERE id = ${id}`)[0]!.postmortem).toEqual(newer);
+});
+
+it("regenerates a legacy post-mortem without updatedAt when the caller sends null", async () => {
+  const id = randomUUID();
+  await client`INSERT INTO sre_incidents (id, organization_id, project_id, incident_number, title, severity, status, postmortem)
+    VALUES (${id}, ${org}, ${project}, ${Math.floor(Math.random() * 1_000_000_000)}, 't', 'sev2', 'resolved', ${JSON.stringify({ sections: { summary: "old" } })}::jsonb)`;
+  reopen = async () => undefined;
+  expect(await generateSrePostmortem({ incidentId: id, expectedUpdatedAt: null })).toMatchObject({ success: true });
+  expect((await client`SELECT postmortem FROM sre_incidents WHERE id = ${id}`)[0]!.postmortem.sections.summary).toBe("draft");
 });

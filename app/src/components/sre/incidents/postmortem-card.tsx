@@ -199,7 +199,7 @@ export function PostmortemCard({
   const generate = () => {
     setConfirmReplace(false);
     startTransition(async () => {
-      const result = await generateSrePostmortem({ incidentId, expectedUpdatedAt: saved ? saved.updatedAt : null }).catch(() => null);
+      const result = await generateSrePostmortem({ incidentId, expectedUpdatedAt: saved?.updatedAt ?? null }).catch(() => null);
       if (!result?.success) {
         if (result?.stale) return reloadOnStale(result.error);
         toast.error(result?.error ?? "Failed to generate the draft");
@@ -228,7 +228,7 @@ export function PostmortemCard({
   const save = () =>
     startTransition(async () => {
       // `saved` is the version this edit started from; the server rejects the save if it changed since.
-      const result = await saveSrePostmortem({ incidentId, sections: currentSections(), expectedUpdatedAt: saved ? saved.updatedAt : null }).catch(() => null);
+      const result = await saveSrePostmortem({ incidentId, sections: currentSections(), expectedUpdatedAt: saved?.updatedAt ?? null }).catch(() => null);
       if (!result?.success) {
         if (result?.stale) return reloadOnStale(result.error);
         toast.error(result?.error ?? "Failed to save the post-mortem");

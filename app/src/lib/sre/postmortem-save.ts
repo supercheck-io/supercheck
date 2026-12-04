@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 
 import { sreIncidents } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -22,9 +22,9 @@ export function postmortemUnchanged(previous: SrePostmortem | null | undefined) 
     : sql`${sreIncidents.postmortem}->>'updatedAt' is null`;
 }
 
-/** The row still holds the post-mortem version the caller read: its `updatedAt` token (null: it read none). */
+/** The row still holds the post-mortem version the caller read: its `updatedAt` token (null: it read none, or a legacy one without a token). */
 export function postmortemAtToken(expectedUpdatedAt: string | null) {
-  return expectedUpdatedAt === null ? isNull(sreIncidents.postmortem) : sql`${sreIncidents.postmortem}->>'updatedAt' = ${expectedUpdatedAt}`;
+  return expectedUpdatedAt === null ? or(isNull(sreIncidents.postmortem), sql`${sreIncidents.postmortem}->>'updatedAt' is null`)! : sql`${sreIncidents.postmortem}->>'updatedAt' = ${expectedUpdatedAt}`;
 }
 
 /**
