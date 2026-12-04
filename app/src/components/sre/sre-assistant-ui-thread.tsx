@@ -685,8 +685,9 @@ function SreComposer({
 }) {
   const composer = unstable_useComposerInput();
   const impersonation = useImpersonationStatus();
+  const userRole = useProjectContext().currentProject?.userRole;
   // The server never proposes changes while impersonating, so the badge waits for a known, non-impersonating session.
-  const canProposeActions = impersonation.isKnown && !impersonation.isImpersonating && canProposeSreCopilotActions(useProjectContext().currentProject?.userRole);
+  const canProposeActions = impersonation.isKnown && !impersonation.isImpersonating && canProposeSreCopilotActions(userRole);
 
   function sendComposerMessage() {
     const messageText = composer.value.trim();
