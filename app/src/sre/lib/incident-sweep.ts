@@ -1,7 +1,7 @@
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
 import { and, eq, gte, isNull, ne, sql } from "drizzle-orm";
 
-import { jobs, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
+import { alertHistory, jobs, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
 import { recoverableTrigger } from "@/lib/sre/incident-lifecycle";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
@@ -11,6 +11,7 @@ import {
   startAutomaticIncidentTriage,
 } from "@/sre/lib/background-alert-triage";
 import { STALE_RUN_AFTER_MS, failStaleSreInvestigationRunsForIncident, failStaleSreRuns } from "@/sre/lib/stale-run-recovery";
+import { enqueueSreAlertTriageJob } from "@/sre/lib/background-alert-triage-queue";
 import { db } from "@/utils/db";
 
 const logger = createLogger({ module: "sre-incident-sweep" }) as {
@@ -29,6 +30,13 @@ const TICK_BUDGET_MS = 60_000;
 const RECOVERY_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 // Only recent incidents are re-triaged: a late-enabled gate must not spend AI credits on old ones.
 const RETRIAGE_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
+
+// Alerts older than the grace are past the worker's own enqueue retries; older than the window are left alone.
+const MISSED_ALERT_GRACE_MS = 10 * 60 * 1000;
+const MISSED_ALERT_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+// Per project, so one noisy project cannot crowd out the rest.
+const MISSED_ALERT_PER_PROJECT = 10;
+const MISSED_ALERT_TYPES = ["monitor_failure", "job_failed", "job_timeout", "ssl_expiring"];
 
 type AlertConfig = { autoResolveIncident?: boolean; recoveryThreshold?: number } | null;
 type SourceType = "monitor" | "job";
@@ -61,7 +69,11 @@ export async function sweepSreIncidents(now = new Date()) {
       logger.error({ error }, "Incident re-triage failed");
       return 0;
     });
-    return { failedStale, reconciled, retriaged };
+    const requeued = await requeueMissedAlerts(now, Date.now() + TICK_BUDGET_MS / 2).catch((error) => {
+      logger.error({ error }, "Missed alert requeue failed");
+      return 0;
+    });
+    return { failedStale, reconciled, retriaged, requeued };
   });
 }
 
@@ -261,6 +273,58 @@ export async function retriageStaleRuns(now = new Date(), deadline = Infinity): 
       else if (!started.skipped) logger.warn({ incidentId: incident.id }, "Incident re-triage could not start");
     } catch (error) {
       logger.error({ error, incidentId: incident.id }, "Incident re-triage failed for an incident");
+    }
+  }
+  return count;
+}
+
+/**
+ * Re-enqueues recent delivered failure alerts that never produced an incident (Redis was down for every worker
+ * retry). alert_history has no incident link, so "covered" means an incident of the same source whose latest alert is
+ * not older than the row. The job id is the worker's own (sre-alert-triage-<id>), so a row whose job still exists is a
+ * no-op, and the processor dedups by source, so a row that raced into an incident is not duplicated.
+ * shortcut: a later alert on the source hides an earlier missed one, which the incident already covers.
+ */
+export async function requeueMissedAlerts(now = new Date(), deadline = Infinity): Promise<number> {
+  const rows = await db.execute<{ id: string }>(sql`
+    select id from (
+      select ah.id, row_number() over (partition by coalesce(m.project_id, j.project_id) order by ah.sent_at) rn
+      from ${alertHistory} ah
+      left join ${monitors} m on m.id = ah.monitor_id
+      left join ${jobs} j on j.id = ah.job_id
+      where ah.status in ('sent', 'failed')
+        and ah.type in (${sql.join(MISSED_ALERT_TYPES.map((type) => sql`${type}`), sql`, `)})
+        and ah.sent_at >= ${new Date(now.getTime() - MISSED_ALERT_MAX_AGE_MS).toISOString()}::timestamptz
+        and ah.sent_at < ${new Date(now.getTime() - MISSED_ALERT_GRACE_MS).toISOString()}::timestamptz
+        and coalesce(m.organization_id, j.organization_id) is not null
+        and (ah.monitor_id is null or (${liveMonitor("m")}))
+        and (ah.job_id is null or (${liveJob("j")}))
+        -- Sources the processor skips on purpose never get an incident; they must not hold the batch slots.
+        and (m.id is null or (m.status <> 'paused' and m.enabled is not false))
+        and coalesce(m.alert_config, j.alert_config)->>'incidentEnabled' is distinct from 'false'
+        and not exists (
+          select 1 from ${sreIncidentAlerts} ia
+          join ${sreIncidents} i on i.id = ia.incident_id
+          join ${sreAlertEvents} e on e.id = ia.alert_event_id
+          where i.organization_id = coalesce(m.organization_id, j.organization_id)
+            and i.project_id = coalesce(m.project_id, j.project_id)
+            and e.source_type = case when ah.monitor_id is not null then 'monitor' else 'job' end
+            and e.source_id = coalesce(ah.monitor_id, ah.job_id)
+            and coalesce(i.last_alert_at, i.created_at) >= ah.sent_at
+        )
+    ) c
+    where rn <= ${MISSED_ALERT_PER_PROJECT}
+    order by id
+    limit ${BATCH * 4}`);
+  let count = 0;
+  for (const row of rows) {
+    if (Date.now() > deadline) break;
+    try {
+      if (await enqueueSreAlertTriageJob({ alertHistoryId: row.id })) count++;
+    } catch (error) {
+      // Redis is still down: the rest would fail the same way; the next tick retries.
+      logger.error({ error }, "Missed alert requeue stopped");
+      break;
     }
   }
   return count;

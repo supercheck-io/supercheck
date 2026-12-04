@@ -91,7 +91,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       { id: parsedId.data, ...parsedBody.data },
     );
     if (!result.success) {
-      const status = result.stale ? 409 : result.notFound ? 404 : 400;
+      const status = result.stale || result.conflict ? 409 : result.notFound ? 404 : 400;
       return NextResponse.json({ error: result.error, ...(result.fieldErrors ? { fieldErrors: result.fieldErrors } : {}) }, { status });
     }
     return NextResponse.json({ success: true, incident: result.incident, changed: result.changed !== false, message: result.message });
