@@ -17,7 +17,8 @@ jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/utils/auth", () => ({ auth: {} }));
 
 import { publishMaintenanceOccurrences, sendMaintenanceReminders } from "./status-page-posts";
-import { advanceMaintenanceWindows, createMaintenanceWindow, updateMaintenanceWindow } from "./windows";
+import { createStatusPageIncident } from "@/lib/status-page-incident-core";
+import { advanceMaintenanceWindows, createMaintenanceWindow, getMaintenanceWindow, updateMaintenanceWindow } from "./windows";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
 const databaseName = `maintenance_posts_${randomUUID().replaceAll("-", "")}`;
@@ -144,6 +145,52 @@ describe("publishing a recurring window to a status page", () => {
     expect(await updateMaintenanceWindow(admin, window.id, { notifySubscribers: true }, "api")).toMatchObject({ ok: true });
     const [config] = await client`SELECT notify_subscribers FROM maintenance_window_status_pages WHERE window_id = ${window.id}`;
     expect(config!.notify_subscribers).toBe(true);
+  });
+});
+
+describe("published state, tenancy and the actor path", () => {
+  it("reports a series as published between occurrences, when no post is open and none is listed", async () => {
+    const window = await seriesOn(180);
+    await client`UPDATE incidents SET status = 'resolved' WHERE maintenance_window_id = ${window.id}`;
+    const got = await getMaintenanceWindow(admin, window.id);
+    expect(got).toMatchObject({ ok: true, window: { published: true, statusPageIncidentIds: [] } });
+    const plain = await createMaintenanceWindow(admin, daily(300), "api");
+    expect(plain).toMatchObject({ ok: true, window: { published: false } });
+    await client`UPDATE maintenance_windows SET cancelled_at = now() WHERE id = ${window.id}`;
+    expect(await getMaintenanceWindow(admin, window.id)).toMatchObject({ ok: true, window: { published: false } });
+  });
+
+  it("skips a status page that no longer belongs to the window's project", async () => {
+    const window = await seriesOn(180);
+    const otherProject = uuidv7();
+    await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${otherProject}, ${org}, 'q', ${otherProject})`;
+    await client`UPDATE status_pages SET project_id = ${otherProject} WHERE id = ${pageId}`;
+    try {
+      const later = new Date(window.occurrenceEndsAt!.getTime() + 11 * MIN);
+      await advanceMaintenanceWindows(later);
+      expect(await publishMaintenanceOccurrences(later)).toBe(0);
+      expect(await posts(window.id)).toHaveLength(1);
+    } finally {
+      await client`UPDATE status_pages SET project_id = ${project} WHERE id = ${pageId}`;
+      await client`DELETE FROM projects WHERE id = ${otherProject}`;
+    }
+  });
+
+  it("keeps the actor path writing the same rows: a scheduled post without reminders, its first update, creation event and component link", async () => {
+    const start = new Date(Date.now() + 5 * HOUR);
+    const result = await createStatusPageIncident(admin, {
+      statusPageId: pageId, name: "Manual maintenance", status: "scheduled", scheduledFor: start, scheduledUntil: new Date(start.getTime() + HOUR),
+      impact: "minor", affectedComponentIds: [componentId], componentStatus: "under_maintenance", deliverNotifications: true,
+    });
+    if (!result.success) throw new Error(result.message);
+    const id = result.incident.id;
+    const [row] = await client`SELECT status, scheduled_remind_prior, maintenance_window_id, deliver_notifications, created_by_user_id FROM incidents WHERE id = ${id}`;
+    expect(row).toMatchObject({ status: "scheduled", scheduled_remind_prior: false, maintenance_window_id: null, deliver_notifications: true, created_by_user_id: user });
+    expect(await client`SELECT status, created_by_user_id FROM incident_updates WHERE incident_id = ${id}`).toMatchObject([{ status: "scheduled", created_by_user_id: user }]);
+    expect(await client`SELECT is_creation FROM status_page_notification_events WHERE incident_id = ${id}`).toMatchObject([{ is_creation: true }]);
+    expect(await client`SELECT new_status FROM incident_components WHERE incident_id = ${id}`).toMatchObject([{ new_status: "under_maintenance" }]);
+    // Never reminded: it is not a window post.
+    expect(await sendMaintenanceReminders(new Date(start.getTime() - 30 * MIN))).toBe(0);
   });
 });
 

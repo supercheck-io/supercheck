@@ -71,7 +71,7 @@ export function MaintenanceWindowDialog({
   const isScheduleLocked = () => editing?.recurrence === "once"
     && (editing.state === "active" || (editing.occurrenceStartsAt !== null && Date.parse(editing.occurrenceStartsAt) <= Date.now()));
   const scheduleLocked = isScheduleLocked();
-  const repeatLocked = scheduleLocked || Boolean(editing?.statusPageIncidentIds.length);
+  const repeatLocked = scheduleLocked || Boolean(editing?.published);
   const canPostPublicly = !isEdit && Boolean(currentProject?.userRole && checkRolePermissionsClient(currentProject.userRole, { status_page: ["update"] }));
   const start = nextHour();
   const [title, setTitle] = useState(editing?.title ?? "");

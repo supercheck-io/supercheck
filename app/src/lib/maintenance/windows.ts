@@ -77,6 +77,8 @@ export type MaintenanceWindowView = Omit<WindowRow, "localStartTime"> & {
   state: WindowState;
   targets: Array<{ type: "service" | "monitor"; id: string }>;
   statusPageIncidentIds: string[];
+  /** On a status page as far as writes are concerned: an open post, or (while live) a saved series link. */
+  published: boolean;
 };
 
 /** A live window the saved one overlaps, named for the warning shown to the person who saved it. */
@@ -157,15 +159,16 @@ function scopedWindow(actor: StatusPageIncidentActor, id: string) {
 async function toViews(rows: WindowRow[], now = new Date()): Promise<MaintenanceWindowView[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((row) => row.id);
-  const [targets, pages] = await Promise.all([
+  const [targets, pages, links] = await Promise.all([
     db.select({ windowId: maintenanceWindowTargets.windowId, type: maintenanceWindowTargets.targetType, id: maintenanceWindowTargets.targetId })
       .from(maintenanceWindowTargets).where(inArray(maintenanceWindowTargets.windowId, ids)),
     // A series posts every occurrence: only its open posts are listed, so the response does not grow for ever.
-    db.select({ windowId: statusPageIncidents.maintenanceWindowId, id: statusPageIncidents.id })
+    db.select({ windowId: statusPageIncidents.maintenanceWindowId, id: statusPageIncidents.id, status: statusPageIncidents.status })
       .from(statusPageIncidents).where(and(
         inArray(statusPageIncidents.maintenanceWindowId, ids),
         or(ne(statusPageIncidents.status, "resolved"), inArray(statusPageIncidents.maintenanceWindowId, rows.filter((row) => row.recurrence === "once").map((row) => row.id))),
       )),
+    db.select({ windowId: maintenanceWindowStatusPages.windowId }).from(maintenanceWindowStatusPages).where(inArray(maintenanceWindowStatusPages.windowId, ids)),
   ]);
   return rows.map((row) => ({
     ...row,
@@ -173,6 +176,9 @@ async function toViews(rows: WindowRow[], now = new Date()): Promise<Maintenance
     state: windowState(row, now),
     targets: targets.filter((t) => t.windowId === row.id).map(({ type, id }) => ({ type, id })),
     statusPageIncidentIds: pages.filter((p) => p.windowId === row.id).map((p) => p.id),
+    // Same rule as loadForWrite: a series link counts only while the window is live.
+    published: pages.some((p) => p.windowId === row.id && p.status !== "resolved")
+      || (links.some((l) => l.windowId === row.id) && !["completed", "cancelled"].includes(windowState(row, now))),
   }));
 }
 

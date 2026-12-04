@@ -449,14 +449,12 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     );
     if (!result.ok) throw new McpToolFailure(result.code, result.error);
     const w = result.window;
-    // Only a post that is not resolved blocks MCP edits and deletes, so that is what onStatusPage reports.
-    const [livePost] = w.statusPageIncidentIds.length === 0 ? [] : await db.select({ id: statusPageIncidents.id }).from(statusPageIncidents)
-      .where(and(inArray(statusPageIncidents.id, w.statusPageIncidentIds), ne(statusPageIncidents.status, "resolved"))).limit(1);
+    // What blocks MCP edits and deletes: an open post, or a live series that is posted between occurrences.
     return { window: {
       id: w.id, title: safeText(w.title, 200), description: safeText(w.description, 2000), state: w.state, scope: w.scope, recurrence: w.recurrence,
       timezone: w.timezone, startsOn: w.startsOn, endsOn: w.endsOn, localStartTime: w.localStartTime, durationMinutes: w.durationMinutes,
       weekdays: w.weekdays, monthDay: w.monthDay, occurrenceStartsAt: iso(w.occurrenceStartsAt), occurrenceEndsAt: iso(w.occurrenceEndsAt),
-      targets: w.targets, onStatusPage: Boolean(livePost),
+      targets: w.targets, onStatusPage: w.published,
     } };
   });
 

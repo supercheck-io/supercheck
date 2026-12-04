@@ -191,7 +191,7 @@ describe("MaintenanceWindowDialog", () => {
   const stored = {
     id: "w-9", title: "DB upgrade", description: null, state: "scheduled" as const, scope: "monitors" as const, recurrence: "once" as const,
     timezone: "UTC", localStartTime: "22:00:00", durationMinutes: 240, startsOn: "2099-11-20", endsOn: null, weekdays: null, monthDay: null,
-    occurrenceStartsAt: "2099-11-20T22:00:00Z", occurrenceEndsAt: "2099-11-21T02:00:00Z", targets: [{ type: "monitor" as const, id: "m-1" }], statusPageIncidentIds: [],
+    occurrenceStartsAt: "2099-11-20T22:00:00Z", occurrenceEndsAt: "2099-11-21T02:00:00Z", targets: [{ type: "monitor" as const, id: "m-1" }], statusPageIncidentIds: [], published: false,
   };
 
   it("edits a scheduled window with a PATCH and no status page fields", async () => {
@@ -256,13 +256,18 @@ describe("MaintenanceWindowDialog", () => {
 
   it("keeps the repeat setting of a status page window but still sends its other schedule fields", async () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, window: { id: "w-9" } }) });
-    render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} window={{ ...stored, statusPageIncidentIds: ["i-1"] }} />);
+    render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} window={{ ...stored, statusPageIncidentIds: ["i-1"], published: true }} />);
     expect(screen.getByRole("combobox", { name: "Repeats" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const body = JSON.parse((fetchMock.mock.calls[0]![1] as { body: string }).body);
     expect(body).not.toHaveProperty("recurrence");
     expect(body).toMatchObject({ durationMinutes: 240, weekdays: null, monthDay: null });
+  });
+
+  it("locks the repeat setting of a published series that has no post open between occurrences", () => {
+    render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} window={{ ...stored, recurrence: "daily", statusPageIncidentIds: [], published: true }} />);
+    expect(screen.getByRole("combobox", { name: "Repeats" })).toBeDisabled();
   });
 
   it("locks the schedule of a one-off that started while the dialog was open", async () => {
