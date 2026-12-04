@@ -66,7 +66,7 @@ export function MaintenanceWindowDialog({
   const { projectId, currentProject } = useProjectContext();
   const isEdit = Boolean(editing);
   // The API refuses schedule changes to a one-off window in progress (end or extend it instead),
-  // and a window posted to a status page must stay one-off.
+  // and a window posted to a status page keeps its repeat setting.
   // Also true once a scheduled one-off has started while the dialog was open (the row object is not refreshed).
   const isScheduleLocked = () => editing?.recurrence === "once"
     && (editing.state === "active" || (editing.occurrenceStartsAt !== null && Date.parse(editing.occurrenceStartsAt) <= Date.now()));
@@ -95,8 +95,7 @@ export function MaintenanceWindowDialog({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
-  // The status page controls show only for a one-off; hidden, they neither block nor post.
-  const posting = canPostPublicly && publish && recurrence === "once";
+  const posting = canPostPublicly && publish;
 
   // Also loaded for a whole-project window, so the preview can count what it mutes.
   const monitors = useAllMonitors(open && scope !== "services");
@@ -400,7 +399,7 @@ export function MaintenanceWindowDialog({
             <Label htmlFor="mw-description">Notes</Label>
             <Textarea id="mw-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} maxLength={2000} />
           </div>
-          {canPostPublicly && recurrence === "once" && (
+          {canPostPublicly && (
             <div className="space-y-3 rounded-md border p-3">
               <div className="flex items-center justify-between gap-3">
                 <Label htmlFor="mw-publish">Show on a status page</Label>
@@ -429,7 +428,7 @@ export function MaintenanceWindowDialog({
                     </fieldset>
                   )}
                   <div className="flex items-center justify-between gap-3">
-                    <Label htmlFor="mw-notify">Notify subscribers at creation, start and end</Label>
+                    <Label htmlFor="mw-notify">Notify subscribers at creation, start and end, with reminders before each start</Label>
                     <Switch id="mw-notify" checked={notify} onCheckedChange={setNotify} />
                   </div>
                 </>
