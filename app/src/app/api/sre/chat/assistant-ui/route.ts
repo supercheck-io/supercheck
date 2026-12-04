@@ -241,6 +241,8 @@ function buildAssistantUiSystemPrompt(input: {
     .join("\n");
 }
 
+const LENGTH_LIMIT_NOTICE = "\n\n_This answer reached its length limit. Ask Copilot to continue._";
+
 export async function POST(request: NextRequest) {
   const sameOriginError = requireSreSameOriginRequest(request);
   if (sameOriginError) {
@@ -494,11 +496,13 @@ export async function POST(request: NextRequest) {
       const verified = claimed.filter((message) => {
         if (message.role === "user") return true;
         const row = stored.get(message.id);
+        const text = getTextFromUiMessage(message);
         return (
           row?.role === "assistant" &&
           !isInterrupted(row) &&
           !isSreMessageSuperseded(row) &&
-          row.content?.trim() === getTextFromUiMessage(message)
+          // A length-limited reply is stored with a notice the client never streamed.
+          [text, `${text}${LENGTH_LIMIT_NOTICE}`].includes(row.content?.trim() ?? "")
         );
       });
       const hadAssistantTurns = claimed.some((message) => message.role === "assistant");
@@ -706,8 +710,10 @@ export async function POST(request: NextRequest) {
 
       const streamedText = getTextFromUiMessage(responseMessage);
       const assistantText =
-        (streamedText && finishReason === "length"
-          ? `${streamedText}\n\n_This answer reached its length limit. Ask Copilot to continue._`
+        (finishReason === "length"
+          ? streamedText
+            ? `${streamedText}${LENGTH_LIMIT_NOTICE}`
+            : "This answer reached its length limit before any text. Ask a narrower question."
           : streamedText) ||
         (finishReason === "tool-calls"
           ? "Copilot reached its tool-call limit for this turn. Ask a narrower question or continue."
