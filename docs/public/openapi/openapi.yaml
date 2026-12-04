@@ -8781,8 +8781,9 @@ paths:
       operationId: addSreIncidentNote
       summary: Add a note to an incident
       description: Adds a note to the incident timeline, as the incident editor does,
-        and notifies the project's incident channels. It never posts to a status
-        page. Needs permission to update incidents.
+        and emails the incident's owner, commander and watchers. It never
+        notifies notification channels or posts to a status page. Needs
+        permission to update incidents.
       tags:
         - AI SRE
       parameters:
