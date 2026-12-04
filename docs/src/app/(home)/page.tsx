@@ -80,7 +80,7 @@ const products = [
     icon: Globe,
     summary: "Know when something breaks before your users tell you.",
     href: "/docs/app/monitor",
-    shot: { src: "/screenshots/site/monitors-list.webp", alt: "Monitors list with HTTP, website, ping, port and synthetic monitors" },
+    shot: { src: "/screenshots/site/monitors-list.webp", alt: "Monitors list with HTTP, website, port, heartbeat, MCP, AI endpoint and synthetic monitors" },
     items: [
       "HTTP, website, ping and port checks",
       "MCP server, AI endpoint and heartbeat monitors",
@@ -110,7 +110,7 @@ const products = [
     icon: Radio,
     summary: "Tell your team first, then tell your users.",
     href: "/docs/app/communicate",
-    shot: { src: "/screenshots/site/status-page-public.webp", alt: "Public status page with a partial outage banner and 90 days of uptime per component" },
+    shot: { src: "/screenshots/site/status-page-public.webp", alt: "Public status page with a degraded performance banner, an active incident and 90 days of uptime per component" },
     items: [
       "Notifications by email, Slack, Teams, Discord, Telegram and webhooks",
       "Public status pages on your own domain",
