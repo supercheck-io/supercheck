@@ -1342,6 +1342,38 @@ export const sreChatMessages = pgTable(
   })
 );
 
+/** Copilot action lifecycle: proposed by the model, then confirmed or cancelled by the user; never run without a confirm. */
+export type SreCopilotActionStatus = "pending" | "executing" | "succeeded" | "failed" | "cancelled" | "expired";
+
+/**
+ * An action Copilot proposed in a chat (acknowledge an incident, schedule maintenance, ...). It runs only when the
+ * user who proposed it confirms it before it expires, through the same MCP handler, role check and audit as MCP.
+ */
+export const sreCopilotActions = pgTable(
+  "sre_copilot_actions",
+  {
+    id: uuidPk(),
+    organizationId: uuid("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id").notNull().references(() => sreChatConversations.id, { onDelete: "cascade" }),
+    tool: varchar("tool", { length: 64 }).notNull(),
+    args: jsonb("args").$type<Record<string, unknown>>().notNull(),
+    preview: jsonb("preview").$type<Record<string, unknown>>().notNull(),
+    status: varchar("status", { length: 15 }).$type<SreCopilotActionStatus>().notNull().default("pending"),
+    result: jsonb("result").$type<Record<string, unknown>>(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    conversationCreatedIdx: index("sre_copilot_actions_conversation_created_idx").on(table.conversationId, table.createdAt),
+    userStatusIdx: index("sre_copilot_actions_user_status_idx").on(table.userId, table.status),
+    organizationIdIdx: index("sre_copilot_actions_organization_id_idx").on(table.organizationId),
+    projectIdIdx: index("sre_copilot_actions_project_id_idx").on(table.projectId),
+  })
+);
+
 export const sreInvestigationReports = pgTable(
   "sre_investigation_reports",
   {

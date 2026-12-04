@@ -38,6 +38,8 @@ import {
 } from "@/sre/lib/session-store";
 import { SRE_CHART_PROMPT_LINES } from "@/sre/lib/chart-contract";
 import { SRE_ERROR_QUERY_RULE } from "@/lib/sre/connectors/agent-query-guidance";
+import { COPILOT_ACTIONS_RULE, createSreCopilotActionTools, recentCopilotActionOutcomes } from "@/lib/sre/copilot-actions";
+import { extractActionIds, SRE_ACTIONS_ATTACHMENT } from "@/lib/sre/chat-action-ids";
 import { withOptionalArguments } from "@/sre/tools/optional-arguments";
 import { extractToolActivity, SRE_ACTIVITY_ATTACHMENT } from "@/lib/sre/chat-activity";
 import { extractCitations, SRE_CITATIONS_ATTACHMENT, type SreChatCitation } from "@/lib/sre/chat-citations";
@@ -136,6 +138,11 @@ function citationAttachments(citations: SreChatCitation[]) {
 }
 
 /** What the reply looked up, without results, so its activity line survives a reload. Running calls are left out. */
+function actionAttachments(parts: unknown) {
+  const ids = extractActionIds(parts);
+  return ids.length ? [{ type: SRE_ACTIONS_ATTACHMENT, ids }] : [];
+}
+
 function activityAttachments(parts: unknown) {
   const items = extractToolActivity(parts).filter((row) => row.status !== "running");
   return items.length ? [{ type: SRE_ACTIVITY_ATTACHMENT, items }] : [];
@@ -215,7 +222,8 @@ function buildAssistantUiSystemPrompt(input: {
     input.incidentId
       ? "- Call getIncident first for the incident's title, severity, status, start time and service. Anchor live connector searches on its reopenedAt when set, otherwise its startedAt (pass endAt a little after it), instead of searching only the last hour."
       : null,
-    "- This chat is read-only. Do not suggest production mutations or destructive commands.",
+    "- Do not suggest production mutations or destructive commands on the user's systems.",
+    `- ${COPILOT_ACTIONS_RULE}`,
     `- ${COPILOT_PROJECT_DATA_RULE} ${copilotTimeRule()} ${COPILOT_PROJECT_LINK_RULE}`,
     input.incidentId
       ? "- Use available stored evidence tools before making incident-specific claims. Cite the evidence ids you rely on, written as evidence <id>. For \"have we seen this before\" questions call findSimilarIncidents and say that past incidents may be unrelated."
@@ -609,9 +617,13 @@ export async function POST(request: NextRequest) {
   const modelId = getActualModelName();
   const activeConversationId = conversation.id;
   const assistantMessageId = randomUUID();
+  // The model must not claim an action ran unless it did: give it this chat's latest decisions.
+  const actionOutcomes = await recentCopilotActionOutcomes(activeConversationId, context.userId);
   const result = streamText({
     model: getProviderModel(),
-    system,
+    system: actionOutcomes.length
+      ? `${system}\n- Actions proposed in this chat, newest first (status is final unless pending): ${actionOutcomes.join("; ")}`
+      : system,
     messages: await convertToModelMessages(promptMessages),
     tools: withOptionalArguments({
       ...(conversation.incidentId
@@ -633,6 +645,7 @@ export async function POST(request: NextRequest) {
           }
         : {}),
       ...createSreCopilotProjectTools(context),
+      ...createSreCopilotActionTools(context, activeConversationId),
       ...(liveConnectorToolsEnabled
         ? createSreConnectorTools(connectorToolScope)
         : {}),
@@ -692,7 +705,7 @@ export async function POST(request: NextRequest) {
               conversationId: activeConversationId,
               role: "assistant",
               content: partial || "This reply was interrupted before it finished.",
-              attachments: [{ type: SRE_MESSAGE_INTERRUPTED }, ...activityAttachments(responseMessage.parts)],
+              attachments: [{ type: SRE_MESSAGE_INTERRUPTED }, ...activityAttachments(responseMessage.parts), ...actionAttachments(responseMessage.parts)],
               modelId,
             },
             // The partial regeneration replaces its target, as a finished one does, so a reload shows one reply.
@@ -728,6 +741,7 @@ export async function POST(request: NextRequest) {
             attachments: [
               ...citationAttachments(extractCitations(responseMessage.parts, assistantText)),
               ...activityAttachments(responseMessage.parts),
+              ...actionAttachments(responseMessage.parts),
             ],
           },
           ...(regenerating && regenerateTargetId ? [{ supersedeMessageId: regenerateTargetId }] : []),

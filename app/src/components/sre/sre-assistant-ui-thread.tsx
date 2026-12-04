@@ -58,6 +58,8 @@ import {
   toolProgressLabel,
   type SreToolActivity,
 } from "@/lib/sre/chat-activity";
+import { extractActionIds, parseActionIds } from "@/lib/sre/chat-action-ids";
+import { CopilotActionCard } from "@/components/sre/sre-copilot-action-card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useSession } from "@/utils/auth-client";
 import { ACTION_ICON } from "@/lib/action-icons";
@@ -112,6 +114,8 @@ export type SreAssistantUiMessageMetadata = {
   modelId?: string;
   /** Evidence a saved reply cites (a live reply reads its own tool results instead). */
   citations?: SreChatCitation[];
+  /** Copilot actions a saved reply proposed (a live reply reads its own tool results instead). */
+  actions?: string[];
 };
 
 export type SreAssistantUiMessage = UIMessage<SreAssistantUiMessageMetadata>;
@@ -191,11 +195,12 @@ export function historyMessagesToUiMessages(
     id: message.id,
     role: message.role,
     metadata:
-      message.modelId || message.citations?.length || message.activity?.length
+      message.modelId || message.citations?.length || message.activity?.length || message.actions?.length
         ? {
             ...(message.modelId ? { modelId: message.modelId } : {}),
             ...(message.citations?.length ? { citations: message.citations } : {}),
             ...(message.activity?.length ? { activity: message.activity } : {}),
+            ...(message.actions?.length ? { actions: message.actions } : {}),
           }
         : undefined,
     parts: [
@@ -262,6 +267,7 @@ export function uiMessagesToHistoryMessages(
         modelId: message.metadata?.modelId ?? null,
         ...(message.role === "assistant" ? citationsField(messageCitations(message, content)) : {}),
         ...(message.role === "assistant" ? activityField(messageActivity(message)) : {}),
+        ...(message.role === "assistant" ? actionsField(messageActionIds(message)) : {}),
       },
     ];
   });
@@ -279,6 +285,26 @@ function messageCitations(message: { metadata?: unknown; parts?: unknown; conten
   const merged = new Map<string, SreChatCitation>();
   for (const item of [...parseCitations(saved), ...fromTools]) merged.set(item.id, item);
   return [...merged.values()];
+}
+
+function actionsField(actions: string[]) {
+  return actions.length ? { actions } : {};
+}
+
+/** Proposals in the reply's own tool results while it streams; the saved ids after a reload. */
+function messageActionIds(message: { metadata?: unknown; parts?: unknown; content?: unknown }) {
+  const live = extractActionIds(message.parts ?? message.content);
+  if (live.length) return live;
+  const metadata = message.metadata as { actions?: unknown; custom?: { actions?: unknown } } | undefined;
+  return parseActionIds(metadata?.custom?.actions ?? metadata?.actions);
+}
+
+function LiveActionCards() {
+  const message = useAuiState((state) => state.message);
+  const ids = useMemo(() => messageActionIds(message), [message]);
+  // Keyed by a string so a streaming message does not re-mount the cards on every chunk.
+  const key = ids.join(",");
+  return key ? <div>{key.split(",").map((id) => <CopilotActionCard key={id} id={id} />)}</div> : null;
 }
 
 function activityField(activity: SreToolActivity[]) {
@@ -406,6 +432,7 @@ function AssistantMessage() {
         <LiveToolActivity />
         {/* Tool calls show as the activity line above, not inline between steps. */}
         <MessagePrimitive.Content components={{ Text: AssistantTextPart, tools: { Override: NoToolPart } }} />
+        <LiveActionCards />
         <LiveInterruptedNotice />
         <ActionBarPrimitive.Root
           hideWhenRunning
