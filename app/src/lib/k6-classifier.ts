@@ -96,7 +96,6 @@ export class K6ErrorClassifier {
         /threshold.*exceeded/i,
         /p9[59].*exceeded/i,
         /duration.*threshold/i,
-        /response\s+time.*exceeded/i,
       ],
       severity: "medium",
     },
@@ -175,8 +174,7 @@ export class K6ErrorClassifier {
         "service unavailable",
       ],
       patterns: [
-        // A status code, not a duration such as "500 ms".
-        /\b50[0-9]\b(?!\s*(?:ms|s|sec|seconds|milliseconds)\b)/i,
+        /50[0-9]\s+/i,
         /internal\s+server\s+error/i,
         /bad\s+gateway/i,
         /service\s+unavailable/i,
@@ -253,14 +251,21 @@ export class K6ErrorClassifier {
   static classifyError(errorMessage: string): K6ErrorClassification {
     const lowerMessage = errorMessage.toLowerCase();
 
-    const all = Object.values(this.classifications);
-    // A specific pattern (e.g. "check failed") outranks a generic keyword ("failed") of an earlier category.
-    const byPattern = all.find((classification) => classification.patterns.some((pattern) => pattern.test(errorMessage)));
-    if (byPattern) return byPattern;
-    const byKeyword = all.find((classification) =>
-      classification.keywords.some((keyword) => lowerMessage.includes(keyword.toLowerCase())),
-    );
-    if (byKeyword) return byKeyword;
+    for (const classification of Object.values(this.classifications)) {
+      // Check keyword matches
+      const keywordMatch = classification.keywords.some((keyword) =>
+        lowerMessage.includes(keyword.toLowerCase())
+      );
+
+      // Check pattern matches
+      const patternMatch = classification.patterns.some((pattern) =>
+        pattern.test(errorMessage)
+      );
+
+      if (keywordMatch || patternMatch) {
+        return classification;
+      }
+    }
 
     return this.classifications[K6FailureCategory.UNKNOWN];
   }
