@@ -104,12 +104,14 @@ describe("command palette", () => {
     const groups = openPalette({});
     const titles = groups.flatMap((g) => g.items.map((i) => i.title));
     // A viewer: no create actions at all, content included.
-    for (const hidden of ["Super Admin", "Organization", "Connected apps", "Copilot", "Services", "Integrations", "Project", "Member", "CLI Token", "Service", "Private Agent", "Browser Test", "Playwright Job", "HTTP Monitor", "Status Page", "Secret"]) {
+    for (const hidden of ["Super Admin", "Organization", "Connected apps", "Services", "Integrations", "Project", "Member", "CLI Token", "Service", "Private Agent", "Browser Test", "Playwright Job", "HTTP Monitor", "Status Page", "Secret"]) {
       expect(titles).not.toContain(hidden);
     }
     // Settings keeps only Project setup, which every member can open.
     expect(groups.find((g) => g.heading === "Settings")?.items.map((i) => i.title)).toEqual(["Project setup"]);
     expect(groups.map((g) => g.heading)).not.toContain("Configure AI SRE");
+    // Copilot chat is read-only, so every role gets it.
+    expect(titles).toContain("Copilot");
   });
 
   it("keeps Services for a project admin but hides organization-admin pages", () => {

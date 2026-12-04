@@ -38,7 +38,7 @@ import {
 } from "@/sre/lib/session-store";
 import { SRE_CHART_PROMPT_LINES } from "@/sre/lib/chart-contract";
 import { SRE_ERROR_QUERY_RULE } from "@/lib/sre/connectors/agent-query-guidance";
-import { cancelPendingCopilotActions, COPILOT_ACTIONS_RULE, createSreCopilotActionTools, recentCopilotActionOutcomes } from "@/lib/sre/copilot-actions";
+import { cancelPendingCopilotActions, COPILOT_ACTIONS_RULE, createSreCopilotActionTools, hasCopilotActions, recentCopilotActionOutcomes } from "@/lib/sre/copilot-actions";
 import { actionIdsFromAttachments, extractActionIds, SRE_ACTIONS_ATTACHMENT } from "@/lib/sre/chat-action-ids";
 import { withOptionalArguments } from "@/sre/tools/optional-arguments";
 import { extractToolActivity, SRE_ACTIVITY_ATTACHMENT } from "@/lib/sre/chat-activity";
@@ -210,6 +210,7 @@ function buildAssistantUiSystemPrompt(input: {
   projectName: string;
   incidentId: string | null;
   liveConnectorToolsEnabled: boolean;
+  canProposeActions: boolean;
 }) {
   return [
     buildSreTriageSystemPrompt(),
@@ -223,7 +224,9 @@ function buildAssistantUiSystemPrompt(input: {
       ? "- Call getIncident first for the incident's title, severity, status, start time and service. Anchor live connector searches on its reopenedAt when set, otherwise its startedAt (pass endAt a little after it), instead of searching only the last hour."
       : null,
     "- Do not suggest production mutations or destructive commands on the user's systems.",
-    `- ${COPILOT_ACTIONS_RULE}`,
+    input.canProposeActions
+      ? `- ${COPILOT_ACTIONS_RULE}`
+      : "- You cannot change anything in Supercheck for this user. When they ask for a change, say so and name where in Supercheck someone with edit access makes it.",
     `- ${COPILOT_PROJECT_DATA_RULE} ${copilotTimeRule()} ${COPILOT_PROJECT_LINK_RULE}`,
     input.incidentId
       ? "- Use available stored evidence tools before making incident-specific claims. Cite the evidence ids you rely on, written as evidence <id>. For \"have we seen this before\" questions call findSimilarIncidents and say that past incidents may be unrelated."
@@ -275,9 +278,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const canInvestigate = checkPermissionWithContext(
+  // Chat itself is read-only, so every project role may use it; changes go through confirm cards, which only
+  // roles that may make the change get.
+  const canUseCopilot = checkPermissionWithContext(
     "sre_investigation",
-    "investigate",
+    "view",
     {
       userId: context.userId,
       organizationId: context.organizationId,
@@ -296,8 +301,12 @@ export async function POST(request: NextRequest) {
     },
   );
 
-  if (!canInvestigate) {
+  if (!canUseCopilot) {
     return await permissionDeniedResponse(context.organizationId, "Insufficient permissions to use Copilot");
+  }
+  // `view` passes the pending-deletion guard, but a chat writes rows and spends tokens.
+  if (context.orgPendingDeletion) {
+    return await permissionDeniedResponse(context.organizationId, "This organization is scheduled for deletion and is read-only");
   }
 
   const subscriptionError = await requireSreSubscription(context.organizationId, { allowTrial: false });
@@ -423,10 +432,14 @@ export async function POST(request: NextRequest) {
   });
   const liveConnectorToolsEnabled =
     parsed.data.useLiveConnectorTools && canInvestigateConnectors;
+  // An impersonating admin gets no proposals: a card would wait in the user's own chat for them to confirm.
+  const impersonation = await getImpersonationState();
+  const canProposeActions = impersonation === "none" && hasCopilotActions(context);
   const system = buildAssistantUiSystemPrompt({
     projectName: context.project.name,
     incidentId: requestedIncidentId,
     liveConnectorToolsEnabled,
+    canProposeActions,
   });
   try {
     assertSreAgentPromptWithinBudget(`${system}\n\n${latestUserText}`, budget);
@@ -624,11 +637,7 @@ export async function POST(request: NextRequest) {
   const activeConversationId = conversation.id;
   const assistantMessageId = randomUUID();
   // The model must not claim an action ran unless it did: give it this chat's latest decisions.
-  const [actionOutcomes, impersonation] = await Promise.all([
-    recentCopilotActionOutcomes(activeConversationId, context.userId),
-    getImpersonationState(),
-  ]);
-  const proposalsAllowed = impersonation === "none";
+  const actionOutcomes = await recentCopilotActionOutcomes(activeConversationId, context.userId);
   const result = streamText({
     model: getProviderModel(),
     system: actionOutcomes.length
@@ -655,8 +664,7 @@ export async function POST(request: NextRequest) {
           }
         : {}),
       ...createSreCopilotProjectTools(context),
-      // An impersonating admin gets no proposals: a card would wait in the user's own chat for them to confirm.
-      ...(proposalsAllowed ? createSreCopilotActionTools(context, activeConversationId) : {}),
+      ...(canProposeActions ? createSreCopilotActionTools(context, activeConversationId) : {}),
       ...(liveConnectorToolsEnabled
         ? createSreConnectorTools(connectorToolScope)
         : {}),

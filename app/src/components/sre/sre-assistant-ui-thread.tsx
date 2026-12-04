@@ -1,5 +1,6 @@
 "use client";
 
+import { useImpersonationStatus } from "@/hooks/use-impersonation-status";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { UIMessage } from "ai";
 import {
@@ -49,7 +50,7 @@ import { Switch } from "@/components/ui/switch";
 import { TableBadge } from "@/components/ui/table-badge";
 import { UserAvatar } from "@/components/ui/user-cell";
 import { useProjectContext } from "@/hooks/use-project-context";
-import { canUseSreLiveConnectors } from "@/lib/rbac/permissions-client";
+import { canProposeSreCopilotActions, canUseSreLiveConnectors } from "@/lib/rbac/permissions-client";
 import { extractCitations, parseCitations, type SreChatCitation } from "@/lib/sre/chat-citations";
 import {
   extractToolActivity,
@@ -683,6 +684,10 @@ function SreComposer({
   onClearError: () => void;
 }) {
   const composer = unstable_useComposerInput();
+  const impersonation = useImpersonationStatus();
+  const userRole = useProjectContext().currentProject?.userRole;
+  // The server never proposes changes while impersonating, so the badge waits for a known, non-impersonating session.
+  const canProposeActions = impersonation.isKnown && !impersonation.isImpersonating && canProposeSreCopilotActions(userRole);
 
   function sendComposerMessage() {
     const messageText = composer.value.trim();
@@ -737,7 +742,7 @@ function SreComposer({
           <div className="min-w-0 flex-1 text-xs text-muted-foreground">
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-emerald-700 dark:text-emerald-300">
               <ShieldCheck className="h-3.5 w-3.5" />
-              Asks before changes
+              {canProposeActions ? "Asks before changes" : "Read-only"}
             </span>
             {/* The textarea stops at the limit; say so before a paste is cut silently. */}
             {composer.value.length >= SRE_COPILOT_MESSAGE_MAX_LENGTH * 0.9 ? (

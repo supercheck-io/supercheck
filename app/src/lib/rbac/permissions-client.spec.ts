@@ -1,11 +1,18 @@
-import { Role, canInvestigateWithSreCopilot, canUseSreLiveConnectors } from "./permissions-client";
+import { Role, canProposeSreCopilotActions, canUseSreCopilot, canUseSreLiveConnectors } from "./permissions-client";
 
 describe("AI SRE client permission helpers", () => {
-  it("allows Copilot investigation for editors and admins, but not viewers", () => {
-    expect(canInvestigateWithSreCopilot(Role.PROJECT_ADMIN)).toBe(true);
-    expect(canInvestigateWithSreCopilot(Role.PROJECT_EDITOR)).toBe(true);
-    expect(canInvestigateWithSreCopilot(Role.PROJECT_VIEWER)).toBe(false);
-    expect(canInvestigateWithSreCopilot(undefined)).toBe(false);
+  it("opens Copilot chat to every project role, viewers included", () => {
+    expect(canUseSreCopilot(Role.PROJECT_ADMIN)).toBe(true);
+    expect(canUseSreCopilot(Role.PROJECT_EDITOR)).toBe(true);
+    expect(canUseSreCopilot(Role.PROJECT_VIEWER)).toBe(true);
+    expect(canUseSreCopilot(undefined)).toBe(false);
+  });
+
+  it("offers Copilot changes only to roles that may make them", () => {
+    expect(canProposeSreCopilotActions(Role.PROJECT_EDITOR)).toBe(true);
+    expect(canProposeSreCopilotActions(Role.ORG_OWNER)).toBe(true);
+    expect(canProposeSreCopilotActions(Role.PROJECT_VIEWER)).toBe(false);
+    expect(canProposeSreCopilotActions(undefined)).toBe(false);
   });
 
   it("allows live connector tools only for roles with connector investigate permission", () => {
