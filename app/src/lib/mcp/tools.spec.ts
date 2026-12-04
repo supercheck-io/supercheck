@@ -312,6 +312,10 @@ describe("MCP tools", () => {
     queue.push([]);
     await handlers.get("list_incidents")!({ limit: 5, number: 12, since: "2026-12-01T00:00:00Z" });
     expect(lastWhere().params).toContain(12);
+    queue.push([]);
+    await handlers.get("list_incidents")!({ limit: 5, search: "qa28-copilot_action" });
+    expect(lastWhere().sql).toMatch(/"title" ilike/i);
+    expect(lastWhere().params).toContain("%qa28-copilot\\_action%");
     expect(schemas.get("list_runs")!.since.safeParse("yesterday").success).toBe(false);
     expect(schemas.get("list_monitors")!.status.safeParse("sideways").success).toBe(false);
   });

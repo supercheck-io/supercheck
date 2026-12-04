@@ -529,8 +529,9 @@ export function thinkingLabel(messages: ReadonlyArray<{ role: string; content?: 
   if (!last || last.role !== "assistant") return "Reading your question…";
   if (textFromThreadMessage(last)) return "";
   const parts = (Array.isArray(last.parts) ? last.parts : Array.isArray(last.content) ? last.content : []) as Array<Record<string, unknown>>;
-  const pending = [...parts].reverse().find((part) => part.type === "tool-call" && part.result === undefined);
-  if (pending && typeof pending.toolName === "string") return toolProgressLabel(pending.toolName);
+  // Lookups finish in milliseconds and the model then takes seconds to write, so the newest lookup keeps naming the wait.
+  const latest = [...parts].reverse().find((part) => part.type === "tool-call" && typeof part.toolName === "string");
+  if (latest) return toolProgressLabel(latest.toolName as string, latest.result !== undefined);
   return "Preparing the answer…";
 }
 
