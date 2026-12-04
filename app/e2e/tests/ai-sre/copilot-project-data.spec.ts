@@ -9,7 +9,7 @@ import { waitForHydration } from '../../utils/hydration';
 // instead of the console, and this spec then reports an env-gated skip rather than a failure.
 // SRE_ENABLED=false is not visible before a send, so only the page gates can be detected here.
 const COPILOT_UNAVAILABLE =
-  'Copilot is unavailable on this deployment (plan without Copilot or no investigation permission)';
+  'Copilot is unavailable on this deployment (plan without Copilot)';
 const COMPOSER_PLACEHOLDER = 'Describe a symptom or paste evidence...';
 
 async function openCopilot(page: Page): Promise<Locator> {
@@ -17,7 +17,8 @@ async function openCopilot(page: Page): Promise<Locator> {
   await waitForHydration(page);
 
   const composer = page.getByPlaceholder(COMPOSER_PLACEHOLDER);
-  const gate = page.getByText(/Copilot needs a paid plan|Read-only access/).first();
+  // Only the plan gate is environmental; a project admin seeing a permission gate is a regression.
+  const gate = page.getByText('Copilot needs a paid plan').first();
   await expect(composer.or(gate)).toBeVisible({ timeout: 30_000 });
   test.skip(await gate.isVisible(), COPILOT_UNAVAILABLE);
 

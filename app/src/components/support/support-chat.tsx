@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useIdle } from "@/hooks/use-idle";
 import { usePathname, useSelectedLayoutSegments } from "next/navigation";
@@ -56,11 +56,13 @@ export function SupportChat() {
     // Public status pages (including subdomain and custom-domain hosts, which are rewritten so the browser path is
     // "/") have no session and no /api/auth there: skip the widget before it asks for either.
     const segments = useSelectedLayoutSegments();
+    // Held here so a visit to a public page (which unmounts the inner widget) still sees a user switch on return.
+    const previousUserIdRef = useRef<string | null>(null);
     if (segments[0] === "(public)") return null;
-    return <SupportChatInner />;
+    return <SupportChatInner previousUserIdRef={previousUserIdRef} />;
 }
 
-function SupportChatInner() {
+function SupportChatInner({ previousUserIdRef }: { previousUserIdRef: RefObject<string | null> }) {
     const { data: session } = useSession();
     const isHydrated = useHydrated();
     // The widget is not page content: its config is read once the page's own requests have gone out.
@@ -70,7 +72,6 @@ function SupportChatInner() {
     // Identity token is per user: store it with the id it was issued for
     const [identity, setIdentity] = useState<{ userId: string; token: string | null } | null>(null);
     const userId = session?.user?.id ?? null;
-    const previousUserId = useRef<string | null>(null);
 
     // Check if current route is an external/public page
     // The in-app status page preview renders the public page, so it hides the widget too.
@@ -130,11 +131,11 @@ function SupportChatInner() {
 
     // Clear the Chatwoot contact session on logout or when a different user signs in
     useEffect(() => {
-        if (previousUserId.current && previousUserId.current !== userId) {
+        if (previousUserIdRef.current && previousUserIdRef.current !== userId) {
             resetChatwootSession();
         }
-        previousUserId.current = userId;
-    }, [userId]);
+        previousUserIdRef.current = userId;
+    }, [userId, previousUserIdRef]);
 
     // Don't render if:
     // 1. Not hydrated yet (avoid hydration mismatch)
