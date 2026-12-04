@@ -189,9 +189,9 @@ test.describe("AI SRE incident, brief, and investigation lifecycle @aisre @criti
         ).toHaveCount(0);
       }
       await viewerPage.goto("/copilot", { waitUntil: "domcontentloaded" });
-      await expect(
-        viewerPage.getByText("Read-only access", { exact: true }),
-      ).toBeVisible({ timeout: 30_000 });
+      // Viewers may ask Copilot, read-only: the composer says so instead of a no-access gate.
+      await expect(viewerPage.getByText("Read-only", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+      await expect(viewerPage.getByText("Read-only access", { exact: true })).toHaveCount(0);
 
       await page.goto("/copilot/investigations");
       await expect(page).toHaveURL(/\/incidents$/);
