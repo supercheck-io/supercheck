@@ -1735,6 +1735,7 @@ export class ExecutionService implements OnModuleDestroy {
   ): Promise<Record<string, { retries: number; flaky: boolean }>> {
     const known = new Set(testIds);
     const result: Record<string, { retries: number; flaky: boolean }> = {};
+    const hardFailed = new Set<string>();
     try {
       const parsed = await report;
       const visit = (node: unknown, file?: string) => {
@@ -1748,13 +1749,16 @@ export class ExecutionService implements OnModuleDestroy {
         if (testId && known.has(testId) && Array.isArray(obj.tests)) {
           for (const test of obj.tests as PlaywrightTestEntry[]) {
             if (!test) continue;
+            const outcome = this.determinePlaywrightTestOutcome(test);
+            // Skipped tests and empty results ran no attempt worth recording.
+            if (outcome === 'unknown') continue;
             const attempts = Array.isArray(test.results)
               ? test.results.length
               : 1;
             const entry = (result[testId] ??= { retries: 0, flaky: false });
             entry.retries += Math.max(attempts - 1, 0);
-            entry.flaky ||=
-              this.determinePlaywrightTestOutcome(test) === 'flaky';
+            if (this.isPlaywrightTestFailure(test)) hardFailed.add(testId);
+            if (outcome === 'flaky') entry.flaky = true;
           }
         }
         for (const key of ['suites', 'projects', 'specs']) {
@@ -1768,6 +1772,8 @@ export class ExecutionService implements OnModuleDestroy {
     } catch {
       return {};
     }
+    // A test with any hard-failing entry failed the run, so a retry elsewhere does not make it flaky.
+    for (const id of hardFailed) result[id].flaky = false;
     return result;
   }
 

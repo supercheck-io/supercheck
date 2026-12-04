@@ -6,8 +6,12 @@ export const FLAKY_MIN_RUNS = 5;
 export const FLAKY_WARN_RATE = 0.1;
 
 /** Share of recent job runs in which the test passed only after a retry. */
-export function FlakyRateCell({ runs, flakyRuns }: { runs: number; flakyRuns: number }) {
-  if (runs === 0) {
+export function FlakyRateCell({ runs, flakyRuns }: { runs?: number | null; flakyRuns: number }) {
+  // null: the stats query failed, as opposed to a test that simply has no recorded runs.
+  if (runs === null) {
+    return <span className="text-sm text-muted-foreground">Unavailable</span>;
+  }
+  if (!runs) {
     return <span className="text-sm text-muted-foreground">No data</span>;
   }
   const detail = `${flakyRuns} of ${runs} runs passed only after a retry`;

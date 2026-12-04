@@ -18,18 +18,18 @@ export async function loadTestFlakyStats(
   testIds: string[],
 ): Promise<Map<string, TestFlakyStats>> {
   if (testIds.length === 0) return new Map();
+  // Probes only the requested ids in each run's testRetries instead of expanding every entry.
   const rows = await db.execute<{ test_id: string; runs: number; flaky_runs: number }>(sql`
-    select e.key as test_id,
+    select t.id as test_id,
            count(*)::int as runs,
-           (count(*) filter (where e.value->>'flaky' = 'true'))::int as flaky_runs
+           (count(*) filter (where r.metadata->'testRetries'->t.id->>'flaky' = 'true'))::int as flaky_runs
     from runs r
-    cross join lateral jsonb_each(
-      case when jsonb_typeof(r.metadata->'testRetries') = 'object' then r.metadata->'testRetries' else '{}'::jsonb end
-    ) as e
+    cross join unnest(array[${sql.join(testIds.map((id) => sql`${id}`), sql`, `)}]::text[]) as t(id)
     where r.project_id = ${projectId}
       and r.created_at >= now() - make_interval(days => ${FLAKY_WINDOW_DAYS})
-      and e.key in (${sql.join(testIds.map((id) => sql`${id}`), sql`, `)})
-    group by e.key
+      and jsonb_typeof(r.metadata->'testRetries') = 'object'
+      and r.metadata->'testRetries' ? t.id
+    group by t.id
   `);
   return new Map(
     rows.map((row) => [row.test_id, { runs: row.runs, flakyRuns: row.flaky_runs }]),

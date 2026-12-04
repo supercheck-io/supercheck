@@ -8,6 +8,11 @@ describe("FlakyRateCell", () => {
     expect(screen.getByText("No data")).toBeInTheDocument();
   });
 
+  it("says unavailable when the stats query failed", () => {
+    render(<FlakyRateCell runs={null} flakyRuns={0} />);
+    expect(screen.getByText("Unavailable")).toBeInTheDocument();
+  });
+
   it("shows counts, not a rate, below the minimum sample", () => {
     render(<FlakyRateCell runs={4} flakyRuns={2} />);
     expect(screen.getByText("2/4 runs")).toBeInTheDocument();

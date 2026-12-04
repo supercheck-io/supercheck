@@ -152,8 +152,15 @@ export async function GET(request: NextRequest) {
     });
 
     const creatorOf = await loadCreators(allTests.map((test) => test.createdByUserId));
-    // Best effort: a failed stats query must not take the list down.
-    const flakyStats = await loadTestFlakyStats(targetProjectId, testIds).catch(() => new Map());
+    // Only the Tests table asks for flaky stats (?include=flaky); the prefetch and the pickers skip the query.
+    // Best effort: a failed stats query must not take the list down, so its fields are null ("unavailable").
+    let flakyStats: Awaited<ReturnType<typeof loadTestFlakyStats>> | null | undefined;
+    if (searchParams.get("include") === "flaky") {
+      flakyStats = await loadTestFlakyStats(targetProjectId, testIds).catch((error) => {
+        console.error("Error loading flaky stats:", error);
+        return null;
+      });
+    }
 
     // Map the database results to the expected format
     // PERFORMANCE OPTIMIZATION: Only decode scripts when explicitly requested
@@ -176,8 +183,10 @@ export async function GET(request: NextRequest) {
           // Only include script field when requested (reduces payload significantly)
           ...(includeScript && { script }),
           tags: testTagsMap.get(test.id) || [], // Include tags
-          flakyRuns: flakyStats.get(test.id)?.flakyRuns ?? 0,
-          flakyWindowRuns: flakyStats.get(test.id)?.runs ?? 0,
+          ...(flakyStats !== undefined && {
+            flakyRuns: flakyStats ? (flakyStats.get(test.id)?.flakyRuns ?? 0) : null,
+            flakyWindowRuns: flakyStats ? (flakyStats.get(test.id)?.runs ?? 0) : null,
+          }),
           ...creatorOf(test.createdByUserId),
           createdAt: test.createdAt
             ? new Date(test.createdAt).toISOString()

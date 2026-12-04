@@ -327,11 +327,13 @@ export const columns: ColumnDef<Test>[] = [
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Flaky (30d)" />
     ),
+    // No data is undefined, which sortUndefined keeps last in either direction.
     accessorFn: (test) =>
-      test.flakyWindowRuns ? (test.flakyRuns ?? 0) / test.flakyWindowRuns : null,
+      test.flakyWindowRuns ? (test.flakyRuns ?? 0) / test.flakyWindowRuns : undefined,
+    sortUndefined: "last",
     cell: ({ row }) => (
       <FlakyRateCell
-        runs={row.original.flakyWindowRuns ?? 0}
+        runs={row.original.flakyWindowRuns}
         flakyRuns={row.original.flakyRuns ?? 0}
       />
     ),

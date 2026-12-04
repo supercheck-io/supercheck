@@ -616,6 +616,47 @@ describe('ExecutionService per-test retries for job runs', () => {
     });
   });
 
+  it('never calls a test flaky when another of its entries hard-failed', async () => {
+    writeResults(directory, {
+      suites: [
+        {
+          file: `001-${A}.spec.ts`,
+          specs: [
+            {
+              tests: [
+                test('a-chromium', ['failed', 'passed']),
+                test('a-firefox', ['failed', 'failed']),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    await expect(read()).resolves.toEqual({
+      [A]: { retries: 2, flaky: false },
+    });
+  });
+
+  it('writes no entry for a skipped test or one without results', async () => {
+    writeResults(directory, {
+      suites: [
+        {
+          file: `001-${A}.spec.ts`,
+          specs: [{ tests: [test('skipped', ['skipped']), test('empty', [])] }],
+        },
+        {
+          file: `002-${B}.spec.ts`,
+          specs: [{ tests: [test('b', ['passed'])] }],
+        },
+      ],
+    });
+
+    await expect(read()).resolves.toEqual({
+      [B]: { retries: 0, flaky: false },
+    });
+  });
+
   it('returns an empty object when the report is missing', async () => {
     await expect(read()).resolves.toEqual({});
   });

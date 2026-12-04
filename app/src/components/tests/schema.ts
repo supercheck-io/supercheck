@@ -19,8 +19,9 @@ export const testSchema = z.object({
   type: z.enum(["browser", "api", "custom", "database", "agent", "performance"]).default("browser"),
   tags: z.array(tagSchema).default([]),
   // Job runs of the last 30 days that included this test, and how many passed only after a retry.
-  flakyRuns: z.number().optional(),
-  flakyWindowRuns: z.number().optional(),
+  // Only sent with ?include=flaky; null when the stats query failed.
+  flakyRuns: z.number().nullable().optional(),
+  flakyWindowRuns: z.number().nullable().optional(),
   createdAt: z.string().optional(),
   updatedAt: z.string().optional(),
 });

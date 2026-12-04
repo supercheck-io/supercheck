@@ -23,8 +23,8 @@ export interface Test {
   projectId: string;
   organizationId: string;
   tags?: Array<{ id: string; name: string; color: string | null }>;
-  flakyRuns?: number;
-  flakyWindowRuns?: number;
+  flakyRuns?: number | null;
+  flakyWindowRuns?: number | null;
 }
 
 export interface TestsResponse extends PaginatedResponse<Test> {}
@@ -64,6 +64,8 @@ export interface UseTestsOptions {
   enabled?: boolean;
   /** The list is persisted to localStorage, so keep this false unless scripts are needed on screen. */
   includeScript?: boolean;
+  /** `flaky` adds 30-day flaky counts. Part of the query key, so the app-load prefetch (no include) stays cheap. */
+  include?: "flaky";
   limit?: number;
   page?: number;
 }

@@ -24,6 +24,7 @@ describe("loadTestFlakyStats", () => {
     const query = new PgDialect().sqlToQuery(execute.mock.calls[0][0]);
     expect(query.sql).toContain("r.project_id =");
     expect(query.sql).toContain("testRetries");
-    expect(query.params).toEqual(["p1", FLAKY_WINDOW_DAYS, "t1", "t2"]);
+    expect(query.sql).toContain("unnest(array[");
+    expect(query.params).toEqual(["t1", "t2", "p1", FLAKY_WINDOW_DAYS]);
   });
 });
