@@ -107,7 +107,7 @@ describe("generateSrePostmortem", () => {
   // The token is derived from the version read, so a save landing mid-generation makes the write re-derive it from the new row.
   it("re-reads and retries when the post-mortem changed during generation, then gives up", async () => {
     updateRows = [];
-    queue.push([resolved], [], [], [{ count: 0 }], [], [resolved], [resolved]);
+    queue.push([resolved], [], [], [{ count: 0 }], [], [], [resolved], [resolved], [resolved]);
     const result = await generateSrePostmortem({ incidentId });
     expect(result).toEqual({ success: false, error: expect.stringContaining("changed while") });
     expect(updates).toHaveLength(3);
@@ -128,11 +128,11 @@ describe("generateSrePostmortem stale guard", () => {
 
   it("answers stale instead of re-deriving when a save lands during generation", async () => {
     updateRows = [];
-    queue.push([{ ...resolved, postmortem: edited }], [], [], [{ count: 0 }], []);
+    queue.push([{ ...resolved, postmortem: edited }], [], [], [{ count: 0 }], [], [], [{ ...resolved, postmortem: edited }]);
     const result = await generateSrePostmortem({ incidentId, expectedUpdatedAt: edited.updatedAt });
     expect(result).toMatchObject({ success: false, stale: true });
     expect(updates).toHaveLength(1);
-    expect(new PgDialect().sqlToQuery(wheres.at(-1) as never).params).toContain(edited.updatedAt);
+    expect(new PgDialect().sqlToQuery(wheres.at(-2) as never).params).toContain(edited.updatedAt);
     expect(audit).not.toHaveBeenCalled();
   });
 

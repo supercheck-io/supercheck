@@ -218,15 +218,20 @@ export async function generateSrePostmortem(
             eq(sreIncidents.id, incident.id),
             eq(sreIncidents.organizationId, auth.organizationId),
             eq(sreIncidents.projectId, auth.projectId),
+            // Like savePostmortem: a reopen during generation must not receive a draft.
+            eq(sreIncidents.status, "resolved"),
             expected === undefined ? postmortemUnchanged(previous) : postmortemAtToken(expected),
           ),
         )
         .returning({ id: sreIncidents.id });
       if (updated.length > 0) break;
+      const current = await loadResolvedIncident(auth.organizationId, auth.projectId, incident.id);
+      if (!current) return { success: false, error: "Incident not found or access denied" };
+      if (current.status !== "resolved") return { success: false, error: "Resolve the incident before drafting a post-mortem" };
       // The caller's version is gone: another save landed during generation, and re-reading would overwrite it.
       if (expected !== undefined) return stale;
       if (attempt >= 2) return { success: false, error: "The post-mortem changed while it was being generated. Try again." };
-      previous = (await loadResolvedIncident(auth.organizationId, auth.projectId, incident.id))?.postmortem ?? null;
+      previous = current.postmortem;
       postmortem = toStoredPostmortem(draft.sections, previous, true);
     }
     await logAuditEvent({
