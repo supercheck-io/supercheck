@@ -8,6 +8,8 @@ const MINUTE_MS = 60_000;
 const SEARCH_WINDOW_MS = 62 * 24 * 60 * MINUTE_MS;
 const GAPS_CHECKED = 13;
 const MAX_EARLY_MS = 15 * MINUTE_MS;
+// A monthly cron in a DST zone spans 31 days plus the clock change (Oct 1 to Nov 1 in Europe).
+const DST_SLACK_MS = 2 * 60 * MINUTE_MS;
 export const HEARTBEAT_MAX_CRON_LENGTH = 100;
 
 export function isValidTimeZone(timezone: string): boolean {
@@ -52,7 +54,7 @@ export function validateHeartbeatSchedule(cron: unknown, timezone: unknown, now:
   if (previous === null) return tooSparse;
   for (let i = 0; i < GAPS_CHECKED; i++) {
     const next = nextCronOccurrence(schedule, previous);
-    if (next === null || next - previous > HEARTBEAT_MAX_INTERVAL_MINUTES * MINUTE_MS) return tooSparse;
+    if (next === null || next - previous > HEARTBEAT_MAX_INTERVAL_MINUTES * MINUTE_MS + DST_SLACK_MS) return tooSparse;
     previous = next;
   }
   return null;

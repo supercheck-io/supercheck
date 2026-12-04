@@ -28,6 +28,13 @@ describe("validateHeartbeatSchedule", () => {
     expect(validateHeartbeatSchedule(cron, zone)).toEqual(expect.any(String));
   });
 
+  it("accepts a monthly cron in a daylight-saving zone: Oct 1 to Nov 1 is 31 days plus the clock change", () => {
+    const now = ms("2026-12-05T00:00:00Z");
+    expect(validateHeartbeatSchedule("0 0 1 * *", "Europe/Berlin", now)).toBeNull();
+    expect(validateHeartbeatSchedule("0 3 1 * *", "Europe/Berlin", now)).toBeNull();
+    expect(validateHeartbeatSchedule("0 0 31 * *", "Europe/Berlin", now)).not.toBeNull();
+  });
+
   it("rejects a time zone without a cron", () => {
     expect(validateHeartbeatSchedule(undefined, "Europe/Berlin")).toMatch(/needs config.heartbeat.cron/);
   });
