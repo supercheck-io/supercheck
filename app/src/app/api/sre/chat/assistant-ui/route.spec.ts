@@ -6,6 +6,12 @@ jest.mock("@/sre/tools/supercheck-read-tools", () => ({
   createSreCopilotProjectTools: jest.fn(() => ({ list_runs: {}, listMonitorStatus: {} })),
 }));
 
+jest.mock("@/lib/sre/copilot-actions", () => ({
+  COPILOT_ACTIONS_RULE: "Copilot actions rule",
+  createSreCopilotActionTools: jest.fn(() => ({ propose_acknowledge_incident: {} })),
+  recentCopilotActionOutcomes: jest.fn(async () => []),
+}));
+
 jest.mock("@/lib/deletion/org-state", () => {
   const overrides: Record<string, unknown> = {
     isOrgPendingDeletion: async () => false,
@@ -271,6 +277,17 @@ describe("Copilot assistant-ui chat API", () => {
     expect(subscriptionService.requireValidPolarCustomer).toHaveBeenCalledWith(expect.anything(), { allowTrial: false });
   });
 
+  it("tells the model which proposed actions were decided in this chat", async () => {
+    jest.mocked(jest.requireMock("@/lib/sre/copilot-actions").recentCopilotActionOutcomes).mockResolvedValueOnce(["Acknowledge INC-7: Checkout slow: succeeded (Acknowledged.)"]);
+    await POST(
+      new NextRequest("http://localhost/api/sre/chat/assistant-ui", {
+        method: "POST",
+        body: JSON.stringify({ id: "client-thread", messages: [{ id: "user-message", role: "user", parts: [{ type: "text", text: "Did it work?" }] }] }),
+      }),
+    );
+    expect((jest.mocked(streamText).mock.calls[0]![0] as unknown as { system: string }).system).toContain("Acknowledge INC-7: Checkout slow: succeeded");
+  });
+
   it("creates a persisted conversation and returns an AI SDK UI stream response", async () => {
     const response = await POST(
       new NextRequest("http://localhost/api/sre/chat/assistant-ui", {
@@ -290,6 +307,11 @@ describe("Copilot assistant-ui chat API", () => {
 
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("assistant-ui-stream");
+    // Proposals are offered (they only record a card), and the prompt explains them.
+    const call = jest.mocked(streamText).mock.calls[0]![0] as unknown as { tools: Record<string, unknown>; system: string };
+    expect(Object.keys(call.tools)).toContain("propose_acknowledge_incident");
+    expect(call.system).toContain("Copilot actions rule");
+    expect(call.system).not.toContain("This chat is read-only");
     expect(mockCreateSreConnectorTools).toHaveBeenCalledWith(
       expect.objectContaining({
         incidentId: null,

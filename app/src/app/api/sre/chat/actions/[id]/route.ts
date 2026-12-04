@@ -12,7 +12,9 @@ const bodySchema = z.object({ decision: z.enum(["confirm", "cancel"]) }).strict(
 const STATUS: Record<CopilotActionError["code"], number> = { forbidden: 403, not_found: 404, invalid: 400, too_many: 429, conflict: 409 };
 
 /** The same gates as the Copilot chat: only someone who may use Copilot in this project reads or decides its actions. */
-async function gate(request: NextRequest, params: Promise<{ id: string }>) {
+type Gate = { error: Response } | { context: Awaited<ReturnType<typeof requireProjectContext>>; id: string };
+
+async function gate(request: NextRequest, params: Promise<{ id: string }>): Promise<Gate> {
   const sameOriginError = requireSreSameOriginRequest(request);
   if (sameOriginError) return { error: sameOriginError };
   let context: Awaited<ReturnType<typeof requireProjectContext>>;

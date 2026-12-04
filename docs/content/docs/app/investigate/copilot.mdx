@@ -4,7 +4,7 @@ description: Ask operational questions using incident evidence and connected sou
 icon: Bot
 ---
 
-Ask about your monitors, tests, runs, incidents, services, errors or logs from **Respond → Copilot**, or from an incident with **Ask Copilot**. Copilot is read-only: it gathers evidence and suggests checks but cannot change your systems.
+Ask about your monitors, tests, runs, incidents, services, errors or logs from **Respond → Copilot**, or from an incident with **Ask Copilot**. Copilot gathers evidence and suggests checks. It can also make a few changes in Supercheck, each only after you confirm it, and never changes your own systems.
 
 ![Copilot Chat](/screenshots/sre-copilot-chat.png)
 
@@ -29,6 +29,20 @@ Uses the incident's saved evidence, similar past incidents and its linked servic
 ## Live sources
 
 With **Live sources** on, Copilot can query configured [connectors](/docs/app/investigate/connectors) for fresh data. Turn it off to use only the conversation and saved evidence. If live data is unavailable, check the service and connector configuration in **Services**. A failed or incomplete query is an evidence gap, not a verified result.
+
+## Changes you confirm
+
+Ask Copilot to acknowledge, assign or resolve an incident, or to schedule, end, extend or cancel a maintenance window. Copilot shows the change as a card with what it will do; nothing happens until you select the confirm button. **Cancel** discards it.
+
+| Rule | Detail |
+|---|---|
+| **Who** | Only roles that can make the change themselves see these cards: Project Editor and above for incidents and maintenance |
+| **Expiry** | A card waits 10 minutes, then expires; ask again to get a new one |
+| **Once** | A confirmed card runs once, even if selected twice or in two tabs |
+| **Scope** | Only items in the current project. New maintenance windows are one-off and never posted to a status page |
+| **Audit** | Each change is recorded in the audit log like the same change made through MCP |
+
+Super admins impersonating a user cannot confirm changes. The CLI chat stays read-only.
 
 ## Conversations
 

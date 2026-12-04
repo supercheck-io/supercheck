@@ -85,11 +85,11 @@ describe("CopilotChatHelp", () => {
     expect(
       screen.getByText(/saved evidence from that incident/i),
     ).toBeInTheDocument();
-    expect(screen.getByText("Read-only by design")).toBeInTheDocument();
+    expect(screen.getByText("Asks before any change")).toBeInTheDocument();
     expect(screen.getByText("Live sources")).toBeInTheDocument();
     expect(
       screen.getByText(
-        /cannot restart workloads, edit configuration, delete data/i,
+        /nothing changes until you confirm it/i,
       ),
     ).toBeInTheDocument();
   });

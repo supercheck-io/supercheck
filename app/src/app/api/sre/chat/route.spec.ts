@@ -250,6 +250,8 @@ describe("SRE chat API", () => {
     }));
     // Supercheck project data is offered in every chat; each tool checks the role itself.
     expect(mockRunSreAgent.mock.calls[0][0].tools).toHaveProperty("list_runs");
+    // The CLI chat stays read-only: it is never offered Copilot's propose tools.
+    expect(Object.keys(mockRunSreAgent.mock.calls[0][0].tools).filter((name) => name.startsWith("propose_"))).toEqual([]);
     expect(mockRunSreAgent.mock.calls[0][0].tools).not.toHaveProperty(
       "searchLiveConnectorEvidence",
     );

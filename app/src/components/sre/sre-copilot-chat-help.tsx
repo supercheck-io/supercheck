@@ -108,11 +108,12 @@ export function CopilotChatHelp() {
           <div className="rounded-lg border bg-muted/30 p-3 text-muted-foreground">
             <div className="mb-1 flex items-center gap-2 font-medium text-foreground">
               <ShieldCheck className="h-4 w-4" />
-              Read-only by design
+              Asks before any change
             </div>
-            Copilot can summarize evidence, evaluate hypotheses, and suggest
-            checks. It cannot restart workloads, edit configuration, delete
-            data, or remediate an incident.
+            Copilot can acknowledge, assign or resolve incidents and schedule,
+            end, extend or cancel maintenance, if your role allows it. Each
+            change shows as a card, and nothing changes until you confirm it.
+            It cannot restart workloads, edit configuration or delete data.
           </div>
         </div>
       </DialogContent>
