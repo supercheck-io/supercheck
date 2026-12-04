@@ -311,7 +311,7 @@ describe("status page service", () => {
       pageFindFirst.mockResolvedValue({ id: pageId, status: "published" });
       chainResult.value = [{ id: pageId, name: "n", subdomain: "s", status: "draft" }];
       const lost = makeChain();
-      lost.returning.mockResolvedValueOnce([]); // the guarded update matches no published row
+      (lost.returning as jest.Mock).mockResolvedValueOnce([]); // the guarded update matches no published row
       update.mockReturnValueOnce(lost).mockReturnValueOnce(makeChain());
       expect((await setStatusPagePublished(ctx, pageId, "draft")).ok).toBe(true);
       expect(notifyStatusPageClosed).not.toHaveBeenCalled();
