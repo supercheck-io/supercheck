@@ -226,23 +226,17 @@ export async function assignIncident(
   if (assigneeUserId !== null && !isUuid(assigneeUserId)) {
     return { ok: false, code: "invalid", error: "Select a valid assignee" };
   }
-  if (
-    assigneeUserId &&
-    !(await isAssignableUser(
-      actor.organizationId,
-      actor.projectId,
-      assigneeUserId,
-    ))
-  ) {
-    return {
-      ok: false,
-      code: "invalid",
-      error: "Assignee must be an editor or admin of this project",
-    };
-  }
-
   const now = new Date();
   const result = await db.transaction(async (tx) => {
+    // Membership rows first, then the incident row: removals lock in the same order, so the two cannot deadlock.
+    // The shared locks make a concurrent removal wait for this commit and then unassign, and a removal that
+    // committed first is seen by the check below.
+    if (assigneeUserId) {
+      await tx.select({ id: member.id }).from(member)
+        .where(and(eq(member.userId, assigneeUserId), eq(member.organizationId, actor.organizationId))).for("share");
+      await tx.select({ id: projectMembers.id }).from(projectMembers)
+        .where(and(eq(projectMembers.userId, assigneeUserId), eq(projectMembers.projectId, actor.projectId))).for("share");
+    }
     const [before] = await tx
       .select({ current: column, status: sreIncidents.status })
       .from(sreIncidents)
@@ -252,6 +246,12 @@ export async function assignIncident(
       .for("update");
     if (!before) return null;
     if (before.status === "resolved") return "resolved" as const;
+
+    if (assigneeUserId) {
+      if (!(await isAssignableUser(actor.organizationId, actor.projectId, assigneeUserId, tx))) {
+        return "not_assignable" as const;
+      }
+    }
 
     const [updated] = await tx
       .update(sreIncidents)
@@ -299,6 +299,9 @@ export async function assignIncident(
   if (!result) {
     return { ok: false, code: "not_found", error: "Incident not found or access denied" };
   }
+  if (result === "not_assignable") {
+    return { ok: false, code: "invalid", error: "Assignee must be an editor or admin of this project" };
+  }
   if (result === "resolved") {
     return { ok: false, code: "conflict", error: "Incident is resolved. Reopen it before changing its assignee." };
   }
@@ -313,6 +316,45 @@ export async function assignIncident(
     }
   }
   return { ok: true, incident: result.incident, changed: result.changed };
+}
+
+/**
+ * Clears a user from the assignee and commander of unresolved incidents in the given projects, for use inside the
+ * transaction that revokes their access. Resolved incidents keep their history.
+ */
+export async function unassignRevokedUser(
+  executor: Executor,
+  input: { organizationId: string; projectIds: string[]; userId: string },
+) {
+  if (input.projectIds.length === 0) return;
+  const now = new Date();
+  for (const [column, field, state] of [
+    [sreIncidents.assigneeUserId, "assigneeUserId", "assigned"],
+    [sreIncidents.commanderUserId, "commanderUserId", "commander_changed"],
+  ] as const) {
+    const cleared = await executor
+      .update(sreIncidents)
+      .set({ [field]: null, updatedAt: now })
+      .where(
+        and(
+          eq(sreIncidents.organizationId, input.organizationId),
+          inArray(sreIncidents.projectId, input.projectIds),
+          eq(column, input.userId),
+          ne(sreIncidents.status, "resolved"),
+        ),
+      )
+      .returning({ id: sreIncidents.id });
+    if (cleared.length === 0) continue;
+    await executor.insert(sreIncidentTimelineEvents).values(
+      cleared.map((incident) => ({
+        incidentId: incident.id,
+        eventType: "state_change" as const,
+        eventData: { state, previousAssigneeUserId: input.userId, assigneeUserId: null, reason: "access_revoked" },
+        actorType: "system" as const,
+        createdAt: now,
+      })),
+    );
+  }
 }
 
 export async function acknowledgeIncident(

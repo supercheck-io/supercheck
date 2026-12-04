@@ -5,6 +5,8 @@ jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), transaction: jest.fn()
 jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: jest.fn() }));
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(), isAuthError: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+jest.mock("@/lib/sre/incident-lifecycle", () => ({ unassignRevokedUser: jest.fn() }));
+import { unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
 import { PUT, DELETE } from "./route";
 import { apikey, invitation, member } from "@/db/schema";
 import { db } from "@/utils/db";
@@ -95,6 +97,11 @@ describe("DELETE", () => {
     expect((await del()).status).toBe(200);
     expect(delTx.update).toHaveBeenCalledWith(apikey);
     expect(keyUpdateSet).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+  });
+
+  it("unassigns the removed member from open incidents of the organization's projects in the same transaction", async () => {
+    expect((await del()).status).toBe(200);
+    expect(unassignRevokedUser).toHaveBeenCalledWith(delTx, { organizationId: expect.any(String), projectIds: ["p1"], userId: memberId });
   });
 
   it("cancels the removed member's pending invitations in the same transaction", async () => {

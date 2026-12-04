@@ -12,6 +12,8 @@ jest.mock("@/lib/rbac/middleware", () => ({
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(), isAuthError: jest.fn() }));
 jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), transaction: jest.fn() } }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+jest.mock("@/lib/sre/incident-lifecycle", () => ({ unassignRevokedUser: jest.fn(), isAssignableUser: jest.fn() }));
+import { isAssignableUser, unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { DELETE, GET, POST, PUT } from "./route";
 import { db } from "@/utils/db";
@@ -65,6 +67,36 @@ it("inserts only while holding a valid organization membership lock", async () =
     userId: "admin-1", organizationId: "org-1", action: "project_member_added",
     metadata: { targetUserId: "6f0c2b1e-1b7d-4c3a-9d2e-5a4b3c2d1e0f", role: "project_admin" },
   }));
+});
+
+describe("removing a project member", () => {
+  const userId = "6f0c2b1e-1b7d-4c3a-9d2e-5a4b3c2d1e0f";
+  const projectId = "93ce4a2e-7846-5b60-b753-1ab3563f0fce";
+  const remove = () => DELETE(new NextRequest(`http://localhost/api/projects/${projectId}/members?userId=${userId}`, { method: "DELETE" }), { params: Promise.resolve({ id: projectId }) });
+  const removeTx = (removed: unknown[]) => ({ delete: () => ({ where: () => ({ returning: async () => removed }) }) });
+  beforeEach(() => (db.select as jest.Mock).mockReset().mockReturnValueOnce(rows([{ organizationId: "org-1" }])));
+
+  it("unassigns the member from open incidents of that project in the same transaction", async () => {
+    (isAssignableUser as jest.Mock).mockResolvedValue(false);
+    const t = removeTx([{ id: "assignment-1" }]);
+    (db.transaction as jest.Mock).mockImplementation(async fn => fn(t));
+    expect((await remove()).status).toBe(200);
+    expect(isAssignableUser).toHaveBeenCalledWith("org-1", projectId, userId, t);
+    expect(unassignRevokedUser).toHaveBeenCalledWith(t, { organizationId: "org-1", projectIds: [projectId], userId });
+  });
+
+  it("keeps incidents assigned to someone who still has access through their organization role", async () => {
+    (isAssignableUser as jest.Mock).mockResolvedValue(true);
+    (db.transaction as jest.Mock).mockImplementation(async fn => fn(removeTx([{ id: "assignment-1" }])));
+    expect((await remove()).status).toBe(200);
+    expect(unassignRevokedUser).not.toHaveBeenCalled();
+  });
+
+  it("leaves incidents alone when the user was not a project member", async () => {
+    (db.transaction as jest.Mock).mockImplementation(async fn => fn(removeTx([])));
+    expect((await remove()).status).toBe(200);
+    expect(unassignRevokedUser).not.toHaveBeenCalled();
+  });
 });
 
 it("rejects a malformed user id before any user lookup", async () => {

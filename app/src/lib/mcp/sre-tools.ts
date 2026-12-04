@@ -8,7 +8,10 @@ import { checkSreDailyTokenLimit } from "@/lib/sre/sre-daily-token-limit";
 import { checkSreEvidenceBriefRateLimit, checkSreIncidentUpdateRateLimit, checkSreInvestigationRateLimit, checkSreTriageRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { createManualIncident, updateIncidentResources } from "@/lib/sre/manual-incident";
 import { cancelMaintenanceWindow, createMaintenanceWindow, deleteMaintenanceWindow, endMaintenanceWindow, extendMaintenanceWindow, updateMaintenanceWindow } from "@/lib/maintenance/windows";
-import { acknowledgeIncident, assignIncident, MAX_RESOLUTION_SUMMARY_LENGTH, resolveIncident } from "@/lib/sre/incident-lifecycle";
+import { acknowledgeIncident, addIncidentUpdate, assignIncident, MAX_INCIDENT_UPDATE_LENGTH, MAX_RESOLUTION_SUMMARY_LENGTH, resolveIncident } from "@/lib/sre/incident-lifecycle";
+import { editIncident, INCIDENT_EDIT_STATUSES, INCIDENT_SEVERITIES } from "@/lib/sre/incident-edit";
+import { postmortemSectionsSchema } from "@/lib/sre/postmortem-format";
+import { savePostmortem } from "@/lib/sre/postmortem-save";
 import { investigationGuidanceSchema } from "@/lib/sre/feedback-note";
 import { generateEvidenceBrief } from "@/lib/sre/evidence-brief-generator";
 import { runSreEvidenceBriefGeneration } from "@/lib/sre/evidence-brief-orchestrator";
@@ -31,6 +34,16 @@ export class McpToolFailure extends Error {
   constructor(readonly code: string, message: string) {
     super(message);
   }
+}
+
+/** PostgreSQL rejects a NUL byte in text and jsonb, so refuse it as invalid input (the REST routes do the same). */
+export function assertNoNul(args: unknown) {
+  JSON.stringify(args, (key, value) => {
+    if (key.includes("\u0000") || (typeof value === "string" && value.includes("\u0000"))) {
+      throw new McpToolFailure("invalid", "Text cannot contain NUL characters");
+    }
+    return value;
+  });
 }
 
 type Gate = { resource: Parameters<typeof assertCan>[1]; action: string; scope: string; destructive?: boolean };
@@ -214,6 +227,37 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       });
       if (!result.ok) throw new McpToolFailure(result.code, result.error);
       return { id, added: result.added, removed: result.removed };
+    });
+  tool("add_incident_note", "Add a note to an incident's timeline. It never posts to a public status page." + UNTRUSTED, write,
+    { id: idArg, text: z.string().trim().min(1).max(MAX_INCIDENT_UPDATE_LENGTH) },
+    ({ id, text }) => lifecycle(id, async () => {
+      const result = await addIncidentUpdate(actor, id, text);
+      return result.ok ? { ...result, changed: true } : result;
+    }));
+  tool("update_incident", "Change an incident's status, title, severity or primary service. Pass only the fields to change. To resolve, use resolve_incident." + UNTRUSTED, write,
+    {
+      id: idArg,
+      status: z.enum(INCIDENT_EDIT_STATUSES).optional(),
+      title: z.string().trim().min(1).max(500).optional(),
+      severity: z.enum(INCIDENT_SEVERITIES).optional(),
+      primaryServiceId: idArg.nullable().optional(),
+    },
+    async ({ id, ...fields }) => {
+      const limit = await checkSreIncidentUpdateRateLimit(ctx.userId, id);
+      if (!limit.allowed) throw new McpToolFailure("rate_limited", "Too many incident updates. Try again shortly.");
+      if (Object.keys(fields).length === 0) throw new McpToolFailure("invalid", "Pass at least one field to change");
+      const result = await editIncident(actor, { id, ...fields });
+      if (!result.success) throw new McpToolFailure(result.notFound ? "not_found" : result.stale || result.conflict ? "conflict" : "invalid", result.error);
+      return { incidentNumber: result.incident.incidentNumber, changed: result.changed !== false };
+    });
+  tool("save_incident_postmortem", "Save the post-mortem sections of a resolved incident. A section left out is saved empty, so pass every section you want to keep." + UNTRUSTED, write,
+    { id: idArg, sections: postmortemSectionsSchema },
+    async ({ id, sections }) => {
+      const limit = await checkSreIncidentUpdateRateLimit(ctx.userId, id);
+      if (!limit.allowed) throw new McpToolFailure("rate_limited", "Too many incident updates. Try again shortly.");
+      const result = await savePostmortem(actor, id, sections);
+      if (!result.ok) throw new McpToolFailure(result.code, result.error);
+      return { id, saved: true };
     });
   tool("acknowledge_incident", "Acknowledge an incident. Claims it for you if it is unassigned." + UNTRUSTED, write, { id: idArg },
     ({ id }) => lifecycle(id, () => acknowledgeIncident(actor, id)));
