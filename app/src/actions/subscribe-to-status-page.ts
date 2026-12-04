@@ -61,6 +61,17 @@ const subscribeSchema = z.union([
   }),
 ]);
 
+/**
+ * Error text safe for logs. Driver errors echo the failing query's parameters (webhook/Slack URLs,
+ * subscriber emails), and mail errors echo recipient addresses, so only the type and code are kept.
+ */
+function safeErrorLabel(error: unknown): string {
+  if (typeof error === "string") return "error";
+  const e = error as { name?: unknown; code?: unknown; cause?: { code?: unknown } } | null;
+  const code = e?.code ?? e?.cause?.code;
+  return `${typeof e?.name === "string" ? e.name : "Error"}${typeof code === "string" ? ` (${code})` : ""}`;
+}
+
 const VERIFICATION_RESEND_COOLDOWN_MS = 5 * 60 * 1000; // matches the owner-side resend limit
 
 type SubscribeInput = z.input<typeof subscribeSchema>;
@@ -104,13 +115,13 @@ async function sendVerificationEmail(params: {
     });
 
     if (!result.success) {
-      console.error("Failed to send verification email:", result.error);
+      console.error("Failed to send verification email");
       return { success: false, error: result.error };
     }
 
     return { success: true };
   } catch (error) {
-    console.error("Error sending verification email:", error);
+    console.error("Error sending verification email:", safeErrorLabel(error));
     return {
       success: false,
       error: error instanceof Error ? error.message : "Unknown error"
@@ -461,7 +472,7 @@ export async function subscribeToStatusPage(data: SubscribeInput): Promise<{ suc
       message: "Invalid subscription mode",
     };
   } catch (error) {
-    console.error("Error subscribing to status page:", error);
+    console.error("Error subscribing to status page:", safeErrorLabel(error));
 
     if (error instanceof z.ZodError) {
       return {
@@ -533,7 +544,7 @@ async function handleEmailSubscription(
       });
 
       if (!emailResult.success) {
-        console.error("Email sending failed:", emailResult.error);
+        console.error("Email sending failed");
         return {
           success: false,
           message: "Failed to send verification email. Please try again later or contact support.",
@@ -610,7 +621,7 @@ async function handleEmailSubscription(
       });
 
       if (!emailResult.success) {
-        console.error("Email sending failed:", emailResult.error);
+        console.error("Email sending failed");
         return {
           success: false,
           message: "Failed to send verification email. Please try again later or contact support.",
@@ -696,7 +707,7 @@ async function handleEmailSubscription(
   });
 
   if (!emailResult.success) {
-    console.error("Email sending failed:", emailResult.error);
+    console.error("Email sending failed");
     return {
       success: false,
       message: "Failed to send verification email. Please try again later or contact support.",
@@ -874,7 +885,7 @@ async function handleWebhookSubscription(
       webhookSecret, // Return secret for documentation purposes
     };
   } catch (error) {
-    console.error("Error creating webhook subscription:", error);
+    console.error("Error creating webhook subscription:", safeErrorLabel(error));
     return {
       success: false,
       message: "Failed to create webhook subscription. Please try again later.",
@@ -1044,7 +1055,7 @@ async function handleSlackSubscription(
       subscriberId: subscriber.id,
     };
   } catch (error) {
-    console.error("Error creating Slack subscription:", error);
+    console.error("Error creating Slack subscription:", safeErrorLabel(error));
     return {
       success: false,
       message: "Failed to create Slack subscription. Please try again later.",

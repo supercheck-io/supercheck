@@ -326,6 +326,24 @@ describe("public subscribe hardening", () => {
       expect(JSON.stringify(result)).not.toContain("hooks.slack.com");
     });
 
+    it.each([
+      ["slack", "https://hooks.slack.com/services/T/B/secret-token"],
+      ["webhook", "https://example.com/hooks/secret-token"],
+    ] as const)("never logs the %s URL when the database error echoes it", async (mode, endpoint) => {
+      (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(undefined);
+      const failure = Object.assign(new Error(`insert failed, params: ${endpoint}`), { name: "DrizzleQueryError", code: "23505" });
+      (mockDb.insert as jest.Mock).mockImplementation(() => { throw failure; });
+      const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+      const result = await subscribeToStatusPage({
+        statusPageId: pageId, subscriptionMode: mode, endpoint, subscribeToAllComponents: true, subscribeToAllIncidents: false,
+      });
+      expect(result.success).toBe(false);
+      expect(logged).toHaveBeenCalled();
+      expect(JSON.stringify(logged.mock.calls)).not.toContain("secret-token");
+      expect(JSON.stringify(logged.mock.calls)).toContain("DrizzleQueryError (23505)");
+      logged.mockRestore();
+    });
+
     it("does not post to a channel again within the cooldown", async () => {
       row({ mode: "slack", endpoint: "https://hooks.slack.com/services/T/B/x", updatedAt: new Date() });
       claimedRows = [];
