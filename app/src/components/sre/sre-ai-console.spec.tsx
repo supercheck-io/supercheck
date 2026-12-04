@@ -352,8 +352,8 @@ describe("SreAiConsole", () => {
 
     it("pages older messages in front of the loaded ones, using the oldest id as the cursor", async () => {
       jest.mocked(getSreCopilotChatMessages)
-        .mockResolvedValueOnce({ success: true, hasEarlier: true, messages: [{ id: "m3", role: "user", content: "older question", modelId: null }] })
-        .mockResolvedValueOnce({ success: true, hasEarlier: false, messages: [{ id: "m1", role: "user", content: "oldest question", modelId: null }] });
+        .mockResolvedValueOnce({ success: true, hasEarlier: true, cursor: "m2", messages: [{ id: "m3", role: "user", content: "older question", modelId: null }] })
+        .mockResolvedValueOnce({ success: true, hasEarlier: false, cursor: "m1", messages: [{ id: "m1", role: "user", content: "oldest question", modelId: null }] });
       render(<SreAiConsole initialHistories={[history({ hasEarlier: true })]} />);
 
       fireEvent.click(screen.getByRole("button", { name: "Load earlier messages" }));
@@ -363,7 +363,7 @@ describe("SreAiConsole", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Load earlier messages" }));
       expect(await screen.findByText("oldest question")).toBeInTheDocument();
-      expect(getSreCopilotChatMessages).toHaveBeenLastCalledWith({ conversationId: "018f0000-0000-7000-8000-000000000001", before: "m3" });
+      expect(getSreCopilotChatMessages).toHaveBeenLastCalledWith({ conversationId: "018f0000-0000-7000-8000-000000000001", before: "m2" });
       await waitFor(() => expect(screen.queryByRole("button", { name: "Load earlier messages" })).not.toBeInTheDocument());
     });
 
@@ -383,7 +383,7 @@ describe("SreAiConsole", () => {
       render(<SreAiConsole initialHistories={[history({ hasEarlier: true })]} />);
       fireEvent.click(screen.getByRole("button", { name: "Load earlier messages" }));
       fireEvent.click(screen.getByRole("button", { name: "New chat" }));
-      resolvePage({ success: true, hasEarlier: false, messages: [{ id: "m3", role: "user", content: "stale page", modelId: null }] });
+      resolvePage({ success: true, hasEarlier: false, cursor: "m3", messages: [{ id: "m3", role: "user", content: "stale page", modelId: null }] });
       await waitFor(() => expect(getSreCopilotChatMessages).toHaveBeenCalled());
       await Promise.resolve();
       expect(screen.queryByText("stale page")).not.toBeInTheDocument();

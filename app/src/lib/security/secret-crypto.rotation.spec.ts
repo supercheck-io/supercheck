@@ -157,6 +157,13 @@ describe("secret-crypto key ids and rotation", () => {
       expect(() => decryptSecret(forged)).toThrow();
     });
 
+    it("rejects a truncated auth tag", () => {
+      const forged = withPayload(encryptSecret("value"), (raw) => {
+        raw.tag = Buffer.from(raw.tag as string, "base64").subarray(0, 4).toString("base64");
+      });
+      expect(() => decryptSecret(forged)).toThrow();
+    });
+
     it("rejects a changed context", () => {
       const envelope = encryptSecret("value", { context: "org:1" });
       expect(() => decryptSecret(envelope, { context: "org:2" })).toThrow();

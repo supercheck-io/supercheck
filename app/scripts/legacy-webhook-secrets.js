@@ -10,8 +10,16 @@ const crypto = require("node:crypto");
  */
 const WEBHOOK_SECRET_CONTEXT = "status-page-webhook-secret-v1"; // keep equal to subscriber-tokens.ts
 
+// Same rule as the app: "current,previous" uses the first part when every part is a full-length key;
+// otherwise the whole value is one key (a legacy key that contains a comma).
+function currentKeyValue(value) {
+  if (!value || !value.includes(",")) return value;
+  const parts = value.split(",").map((part) => part.trim());
+  return parts.some((part) => part.length < 32) ? value : parts[0];
+}
+
 function baseKey() {
-  const key = process.env.SECRET_ENCRYPTION_KEY;
+  const key = currentKeyValue(process.env.SECRET_ENCRYPTION_KEY);
   if (!key || key.length < 32) {
     throw new Error(
       "SECRET_ENCRYPTION_KEY is missing or shorter than 32 characters. Status page webhook subscribers still " +

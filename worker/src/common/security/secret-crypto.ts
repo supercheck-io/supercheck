@@ -103,7 +103,7 @@ function getKeyring(): { current: KeyEntry; candidates: KeyEntry[] } {
   if (!placeholderWarned && isPlaceholder) {
     placeholderWarned = true;
     console.warn(
-      `${KEY_ENV} is set to a placeholder value and is not secret. Generate one with: openssl rand -hex 32. Changing it makes existing encrypted secrets unreadable, so re-enter them afterwards.`,
+      `${KEY_ENV} is set to a placeholder value and is not secret. Generate one with: openssl rand -hex 32. Changing it without keeping the old value as the previous key makes existing encrypted secrets unreadable.`,
     );
   }
 
@@ -234,6 +234,7 @@ export function decryptSecret(
         'aes-128-gcm',
         deriveKey(entry.base, context),
         iv,
+        { authTagLength: 16 },
       );
       decipher.setAuthTag(tag);
       return Buffer.concat([decipher.update(data), decipher.final()]).toString(

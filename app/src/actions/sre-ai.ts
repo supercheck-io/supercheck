@@ -26,7 +26,7 @@ const chatMessagesSchema = z.object({
   // Id of the oldest message the client already has.
   before: z.string().uuid(),
 });
-const searchChatsSchema = z.object({ query: z.string().trim().min(1).max(100) });
+const searchChatsSchema = z.object({ query: z.string().trim().min(2).max(100) });
 
 const archiveCopilotChatSchema = z.object({
   conversationId: z.string().uuid(),
@@ -223,7 +223,7 @@ export async function getSreCopilotChatHistories(incidentId?: string | null): Pr
 
 /** One page of messages older than `before` in one of the caller's chats, oldest first. */
 export async function getSreCopilotChatMessages(input: z.input<typeof chatMessagesSchema>): Promise<
-  | { success: true; messages: SreCopilotChatMessage[]; hasEarlier: boolean }
+  | { success: true; messages: SreCopilotChatMessage[]; hasEarlier: boolean; cursor: string | null }
   | { success: false; error: string; messages: [] }
 > {
   const parsed = chatMessagesSchema.safeParse(input);
@@ -269,10 +269,13 @@ export async function getSreCopilotChatMessages(input: z.input<typeof chatMessag
       .limit(MESSAGES_PER_PAGE + 1);
 
     const hasEarlier = rows.length > MESSAGES_PER_PAGE;
+    const pageRows = rows.slice(0, MESSAGES_PER_PAGE);
     return {
       success: true,
       hasEarlier,
-      messages: toHistoryMessages(rows.slice(0, MESSAGES_PER_PAGE).reverse()),
+      // The oldest row of the page, shown or not, so a page of hidden rows still moves the cursor back.
+      cursor: pageRows.at(-1)?.id ?? null,
+      messages: toHistoryMessages(pageRows.reverse()),
     };
   } catch (error) {
     console.error("Error fetching Copilot chat messages:", error);

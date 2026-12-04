@@ -256,6 +256,7 @@ describe("history paging", () => {
       expect(result.messages).toHaveLength(50);
       expect(result.messages[0].id).toBe("m051");
       expect(result.messages[49].id).toBe("m100");
+      expect(result.cursor).toBe("m051"); // oldest row of the page
 
       const scope = new PgDialect().sqlToQuery(lookupWhere.mock.calls[0][0]);
       expect(scope.params).toEqual(expect.arrayContaining([context.userId, context.organizationId, context.project.id, conversationId]));
@@ -271,6 +272,7 @@ describe("history paging", () => {
       expect(await getSreCopilotChatMessages(input)).toMatchObject({
         success: true,
         hasEarlier: false,
+        cursor: "m001",
         messages: [{ id: "m003" }],
       });
     });
@@ -332,6 +334,7 @@ describe("history paging", () => {
 
     it("rejects an empty or oversized query and a viewer without access", async () => {
       expect(await searchSreCopilotChats({ query: "   " })).toMatchObject({ success: false, histories: [] });
+      expect(await searchSreCopilotChats({ query: "x" })).toMatchObject({ success: false });
       expect(await searchSreCopilotChats({ query: "x".repeat(101) })).toMatchObject({ success: false });
       jest.mocked(checkPermissionWithContext).mockReturnValue(false);
       expect(await searchSreCopilotChats({ query: "pool" })).toMatchObject({ success: false, histories: [] });

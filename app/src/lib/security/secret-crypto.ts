@@ -228,7 +228,8 @@ export function decryptSecret(
       const decipher = crypto.createDecipheriv(
         "aes-128-gcm",
         deriveKey(entry.base, context),
-        iv
+        iv,
+        { authTagLength: 16 },
       );
       decipher.setAuthTag(tag);
       return Buffer.concat([decipher.update(data), decipher.final()]).toString(

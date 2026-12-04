@@ -95,6 +95,8 @@ export function SreAiConsole({
   >(initialHistory?.messages ?? []);
   const [activeHasEarlier, setActiveHasEarlier] = useState(initialHistory?.hasEarlier ?? false);
   const [isLoadingEarlier, setIsLoadingEarlier] = useState(false);
+  // Oldest row already fetched; null until a page loads, when the oldest shown message stands in for it.
+  const [earlierCursor, setEarlierCursor] = useState<string | null>(null);
   // The chat on screen, so a "load earlier" reply that arrives after a switch is dropped.
   const activeConversationRef = useRef(conversationId);
   useEffect(() => {
@@ -124,6 +126,7 @@ export function SreAiConsole({
     if (saved && conversationId === pendingReload.conversationId) {
       setActiveMessages(saved.messages);
       setActiveHasEarlier(saved.hasEarlier ?? false);
+      setEarlierCursor(null);
       setThreadKey(`${saved.conversationId}:reload-${pendingReload.reloads}`);
     }
   }
@@ -141,7 +144,7 @@ export function SreAiConsole({
   const trimmedQuery = historyQuery.trim();
   useEffect(() => {
     setSearchResults(null);
-    if (!trimmedQuery) return;
+    if (trimmedQuery.length < 2) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
       const result = await searchSreCopilotChats({ query: trimmedQuery }).catch(() => null);
@@ -171,6 +174,7 @@ export function SreAiConsole({
     setConversationId(null);
     setActiveMessages([]);
     setActiveHasEarlier(false);
+    setEarlierCursor(null);
     setError(null);
     setThreadKey(`new-${Date.now()}`);
   };
@@ -199,12 +203,13 @@ export function SreAiConsole({
     );
     setActiveMessages(history.messages);
     setActiveHasEarlier(history.hasEarlier ?? false);
+    setEarlierCursor(null);
     setError(null);
     setThreadKey(history.conversationId);
   };
 
   const loadEarlierMessages = async () => {
-    const before = activeMessages[0]?.id;
+    const before = earlierCursor ?? activeMessages[0]?.id;
     if (!conversationId || !before || isLoadingEarlier) {
       return;
     }
@@ -224,6 +229,7 @@ export function SreAiConsole({
     earlierPages.current += 1;
     setActiveMessages((current) => [...result.messages, ...current]);
     setActiveHasEarlier(result.hasEarlier);
+    setEarlierCursor(result.cursor);
     setThreadKey(`${conversationId}:earlier-${earlierPages.current}`);
   };
 
