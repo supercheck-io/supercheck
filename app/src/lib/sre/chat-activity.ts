@@ -95,8 +95,13 @@ function countFrom(tool: string, output: unknown): number | undefined {
   if (!output || typeof output !== "object" || !tool.startsWith("list")) return undefined;
   const record = output as Record<string, unknown>;
   if (tool === "listMonitorStatus" && typeof record.total === "number") return record.total;
-  const list = Object.values(record).find(Array.isArray);
-  return list ? list.length : undefined;
+  // The list named by the tool (list_runs → runs); a lone array otherwise. With several and no match, show no count.
+  const norm = (value: string) => value.replace(/[_\s]/g, "").toLowerCase();
+  const noun = norm(tool.replace(/^list_?/i, ""));
+  const arrays = Object.entries(record).filter(([, value]) => Array.isArray(value)) as Array<[string, unknown[]]>;
+  const named = arrays.find(([key]) => noun.endsWith(norm(key)));
+  const list = named ?? (arrays.length === 1 ? arrays[0] : undefined);
+  return list ? list[1].length : undefined;
 }
 
 function hasMore(output: unknown) {
