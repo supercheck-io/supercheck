@@ -54,6 +54,8 @@ function capResult(result: Record<string, unknown>): Record<string, unknown> {
       const pagedList = shortened.find((key) => !keepEnd(key));
       const last = pagedList ? (trimmed[pagedList] as Array<{ id?: unknown }>).at(-1) : undefined;
       if (typeof last?.id === "string") trimmed.nextCursor = last.id;
+      // No id to page from: drop the cursor rather than hand on one that skips the rows cut here.
+      else if (pagedList) delete trimmed.nextCursor;
     }
     const parts = shortened.map((key) => `${keepEnd(key) ? "newest" : "first"} ${(trimmed[key] as unknown[]).length} of ${(result[key] as unknown[]).length} ${key}`);
     return {

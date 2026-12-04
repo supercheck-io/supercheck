@@ -55,17 +55,17 @@ describe("staged connector evidence", () => {
 describe("normalizeStagedEvidenceQuery", () => {
   const { normalizeStagedEvidenceQuery } = jest.requireActual("./staged-evidence") as typeof import("./staged-evidence");
   it("turns a plain Loki selector sent as statistics into its count", () => {
-    const query = normalizeStagedEvidenceQuery({ connectorType: "loki", stage: "statistics", query: '{service_name="tracking"} |= "error"' });
-    expect(query).toBe('sum(count_over_time({service_name="tracking"} |= "error" [5m]))');
+    const query = normalizeStagedEvidenceQuery({ connectorType: "loki", stage: "statistics", query: '{service_name="tracking"} |= "error"', windowMinutes: 10 });
+    expect(query).toBe('sum(count_over_time({service_name="tracking"} |= "error" [10m]))');
     expect(() => validateStagedEvidenceQuery({ connectorType: "loki", stage: "statistics", query })).not.toThrow();
   });
   it("leaves metric queries, other stages and other connectors alone", () => {
     const metric = "sum(rate({app=\"x\"}[5m]))";
-    expect(normalizeStagedEvidenceQuery({ connectorType: "loki", stage: "statistics", query: metric })).toBe(metric);
-    expect(normalizeStagedEvidenceQuery({ connectorType: "loki", stage: "sample", query: '{app="x"}' })).toBe('{app="x"}');
-    expect(normalizeStagedEvidenceQuery({ connectorType: "elasticsearch", stage: "statistics", query: "{x}" })).toBe("{x}");
+    expect(normalizeStagedEvidenceQuery({ connectorType: "loki", stage: "statistics", query: metric, windowMinutes: 10 })).toBe(metric);
+    expect(normalizeStagedEvidenceQuery({ connectorType: "loki", stage: "sample", query: '{app="x"}', windowMinutes: 10 })).toBe('{app="x"}');
+    expect(normalizeStagedEvidenceQuery({ connectorType: "elasticsearch", stage: "statistics", query: "{x}", windowMinutes: 10 })).toBe("{x}");
     for (const query of ['{app="x"} | unwrap latency', '{app="x"} # note']) {
-      expect(normalizeStagedEvidenceQuery({ connectorType: "loki", stage: "statistics", query })).toBe(query);
+      expect(normalizeStagedEvidenceQuery({ connectorType: "loki", stage: "statistics", query, windowMinutes: 15 })).toBe(query);
     }
   });
 });
