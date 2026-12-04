@@ -337,6 +337,10 @@ describe("cron heartbeats and the trial minimum interval", () => {
     expect(res.status).toBe(200);
     expect(trial()).toHaveBeenCalledWith("org-1", 30);
   });
+  it("PUT stores the interval derived from the cron, not the placeholder the edit form sends", async () => {
+    await call(PUT, "PUT", { config: { heartbeat: { cron: "0 2 * * *" } }, frequencyMinutes: 5 });
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ frequencyMinutes: 1440 }));
+  });
   it("a rename that touches neither the interval nor the config is not checked", async () => {
     await call(PATCH, "PATCH", { name: "Renamed" });
     expect(trial()).not.toHaveBeenCalled();

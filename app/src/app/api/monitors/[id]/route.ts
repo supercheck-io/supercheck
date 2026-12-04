@@ -5,7 +5,8 @@ import { isDeepStrictEqual } from "node:util";
 import { executionConfig, MonitorTargetChangedError, secretStateUnchanged, updateMonitorHandler } from "@/lib/monitor-service";
 import { reconcileMonitorSchedule } from "@/lib/monitor-schedule-reconcile";
 import { resumeRefusalResponse, withResumeWithinPlan, ResumeRefusedError } from "@/lib/middleware/plan-enforcement";
-import { trialIntervalMinutes } from "@/lib/heartbeat/schedule";
+import { cronFallbackMinutes, trialIntervalMinutes } from "@/lib/heartbeat/schedule";
+import { heartbeatSchedule } from "@/lib/heartbeat/state";
 import { monitorResumeBlockedResponse, trialIntervalErrorResponse } from "@/lib/execution/trial-interval-response";
 import { monitorConfigForRead, monitorTargetForRead, monitorResultForRead } from "@/lib/monitor-read-config";
 import { monitorForResponse, WITHOUT_HEARTBEAT_TOKEN } from "@/lib/monitor-response";
@@ -393,6 +394,12 @@ export async function PUT(
 
     if (updateData.config) {
       updatePayload.config = preserveWorkerConfigKeys(currentMonitor.config, updateData.config);
+    }
+
+    // As updateMonitorHandler does: a cron heartbeat's interval comes from its schedule, not from the form's placeholder.
+    if ((updatePayload.type ?? currentMonitor.type) === "heartbeat" && (updateData.config !== undefined || rawData.frequencyMinutes !== undefined)) {
+      const cronMinutes = cronFallbackMinutes(heartbeatSchedule((updatePayload.config ?? currentMonitor.config) as MonitorConfig | null));
+      if (cronMinutes !== null) updatePayload.frequencyMinutes = cronMinutes;
     }
 
     // Same gate as updateMonitorHandler: saving or resuming a running monitor whose test is (or becomes) an agent test.
