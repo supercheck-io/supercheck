@@ -1,5 +1,6 @@
 import { Command } from 'commander'
 import { CLIError, ExitCode } from '../utils/errors.js'
+import { parseIntStrict } from '../utils/number.js'
 import { logger } from '../utils/logger.js'
 import { outputMutation } from '../output/formatter.js'
 import { getProxyAgent, getProxyEnv } from '../utils/proxy.js'
@@ -29,18 +30,25 @@ export function retryDelayMs(retryAfter: string | null, attempt: number, random:
   return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), MAX_RETRY_AFTER_MS) : backoff
 }
 
-/** Validate a heartbeat ping URL and add the optional /start or /fail suffix. Errors never repeat the URL (it holds the token). */
-export function buildPingRequestUrl(raw: string, action?: 'start' | 'fail'): URL {
+/** `start`, `fail` or an exit code 0-255 written without a sign or leading zeros. */
+const ACTION_SUFFIX = /\/(start|fail|0|[1-9]\d{0,2})$/
+const actionSuffix = (path: string) => {
+  const suffix = ACTION_SUFFIX.exec(path)?.[1]
+  return suffix !== undefined && Number(suffix) > 255 ? undefined : suffix
+}
+
+/** Validate a heartbeat ping URL and add the optional /start, /fail or /<exit code> suffix. Errors never repeat the URL (it holds the token). */
+export function buildPingRequestUrl(raw: string, action?: string): URL {
   let url: URL
   try { url = new URL(raw.trim()) } catch { url = new URL('invalid:') }
   const trimmed = url.pathname.replace(/\/+$/, '')
-  const suffix = /\/(start|fail)$/.exec(trimmed)?.[1] as 'start' | 'fail' | undefined
+  const suffix = actionSuffix(trimmed)
   const path = suffix ? trimmed.slice(0, -suffix.length - 1) : trimmed
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || !PING_PATH.test(path)) {
     throw new CLIError('Invalid ping URL. Expected https://<your-app>/api/heartbeat/hb_<32 hex characters>, as shown when the monitor was created.', ExitCode.ConfigError)
   }
   // A pasted /start or /fail URL keeps its meaning; a flag that contradicts it is an error, never a silent success ping.
-  if (suffix && action && suffix !== action) throw new CLIError(`The URL already ends in /${suffix}; drop it or the --${action} flag.`, ExitCode.ConfigError)
+  if (suffix && action && suffix !== action) throw new CLIError(`The URL already ends in /${suffix}; drop it or the matching flag.`, ExitCode.ConfigError)
   const kind = action ?? suffix
   url.pathname = kind ? `${path}/${kind}` : path
   url.search = ''
@@ -56,11 +64,16 @@ heartbeatCommand
   .description('Send one ping to a heartbeat monitor (retries 429, 503 and network errors); exits 0 when the server accepts it')
   .option('--start', 'Report that the job started (measures run duration)')
   .option('--fail', 'Report that the job failed (the monitor goes down at once)')
-  .action(async (raw: string, options: { start?: boolean; fail?: boolean }) => {
-    if (options.start && options.fail) throw new CLIError('Use either --start or --fail, not both.', ExitCode.ConfigError)
-    const action = options.start ? 'start' : options.fail ? 'fail' : undefined
+  .option('--exit-code <n>', 'Report the job exit code, 0-255: 0 is a success ping, anything else a failure')
+  .action(async (raw: string, options: { start?: boolean; fail?: boolean; exitCode?: string }) => {
+    if ([options.start, options.fail, options.exitCode !== undefined].filter(Boolean).length > 1) {
+      throw new CLIError('Use only one of --start, --fail and --exit-code.', ExitCode.ConfigError)
+    }
+    const action = options.start ? 'start' : options.fail ? 'fail' : options.exitCode !== undefined
+      ? String(parseIntStrict(options.exitCode, '--exit-code', { min: 0, max: 255 }))
+      : undefined
     const url = buildPingRequestUrl(raw, action)
-    const kind = /\/(start|fail)$/.exec(url.pathname)?.[1] ?? 'ping'
+    const kind = actionSuffix(url.pathname) ?? 'ping'
     const proxy = getProxyEnv(url)
     const started = pingTiming.now()
     // Retries only 429, 503 and network errors or timeouts (a repeated ping is harmless), within about 60 s in total.
@@ -95,6 +108,7 @@ heartbeatCommand
     if (status < 200 || status >= 300) {
       throw new CLIError(`Ping to ${url.origin} was rejected with HTTP ${status}${status === 429 ? ' (rate limited: 10 pings per minute per URL, 1200 per minute per client IP)' : ''}.`, ExitCode.ApiError)
     }
-    logger.success(`Ping sent${kind === 'ping' ? '' : ` (${kind})`}`)
-    outputMutation({ sent: true, kind, httpStatus: status })
+    logger.success(`Ping sent${kind === 'ping' ? '' : /^\d+$/.test(kind) ? ` (exit code ${kind})` : ` (${kind})`}`)
+    const isExitCode = /^\d+$/.test(kind)
+    outputMutation({ sent: true, kind: isExitCode ? (kind === '0' ? 'ping' : 'fail') : kind, ...(isExitCode ? { exitCode: Number(kind) } : {}), httpStatus: status })
   })

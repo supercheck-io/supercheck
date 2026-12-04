@@ -41,7 +41,7 @@ export function outputWithPingUrl(data: Record<string, unknown>, pingUrl: unknow
 function heartbeatRow(row: Record<string, unknown>): Record<string, unknown> {
   const heartbeat = row.heartbeat as Record<string, unknown> | undefined
   if (row.type !== 'heartbeat' || !heartbeat) return row
-  return { ...row, status: heartbeat.state ?? row.status, frequencyMinutes: `${row.frequencyMinutes} (grace ${heartbeat.graceMinutes ?? '-'})`, lastPingAt: heartbeat.lastPingAt }
+  return { ...row, status: heartbeat.state ?? row.status, frequencyMinutes: `${heartbeat.cron ? `cron ${heartbeat.cron}` : row.frequencyMinutes} (grace ${heartbeat.graceMinutes ?? '-'})`, lastPingAt: heartbeat.lastPingAt }
 }
 const VALID_HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'] as const
 
@@ -311,6 +311,8 @@ monitorCommand
   .option('--interval-minutes <minutes>', 'Check interval in minutes (1-1440)', '5')
   .option('--every <duration>', 'Heartbeat: expected ping interval, e.g. 5m, 1h, 1d (up to 31d)')
   .option('--grace <duration>', 'Heartbeat: how late a ping may be before the monitor goes down, e.g. 10m (up to 1d)')
+  .option('--cron <expression>', 'Heartbeat: expect pings on a 5-field cron schedule instead of --every')
+  .option('--timezone <iana>', 'Heartbeat: IANA time zone for --cron, e.g. Europe/Berlin (default UTC)')
   .option('--interval <seconds>', '[deprecated: use --interval-minutes] Check interval in seconds')
   .option('--timeout <seconds>', 'Request timeout in seconds (default 30; 60 with --preset ai-endpoint)')
   .option('--method <method>', 'HTTP method (GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS; default GET)')
@@ -333,14 +335,15 @@ monitorCommand
   .option('--call-args <json>', 'JSON object of arguments for --call-tool (mcp_server)')
   .option('--slow-ms <ms>', 'Warn when a check is slower than this for 3 checks in a row, 100-60000 ms (mcp_server)')
   .option('--dry-run', 'Show what would be sent without creating')
-  .action(async (options: { name: string; url?: string; type: string; intervalMinutes: string; interval?: string; timeout?: string; method?: string; testId?: string; port?: string; protocol?: string; dryRun?: boolean; preset?: string; model?: string; secret?: string; keyHeader?: string; prompt?: string; expect?: string; maxTokens?: string; firstTokenTimeout?: string; warnFirstTokenMs?: string; warnTokens?: string; header?: string; requireTool?: string[]; callTool?: string; callArgs?: string; slowMs?: string; every?: string; grace?: string }) => {
+  .action(async (options: { name: string; url?: string; type: string; intervalMinutes: string; interval?: string; timeout?: string; method?: string; testId?: string; port?: string; protocol?: string; dryRun?: boolean; preset?: string; model?: string; secret?: string; keyHeader?: string; prompt?: string; expect?: string; maxTokens?: string; firstTokenTimeout?: string; warnFirstTokenMs?: string; warnTokens?: string; header?: string; requireTool?: string[]; callTool?: string; callArgs?: string; slowMs?: string; every?: string; grace?: string; cron?: string; timezone?: string }) => {
     // The server rejects a missing or blank name with a 400.
     if (!options.name.trim()) throw new CLIError('--name must not be empty.', ExitCode.ConfigError)
     const client = createAuthenticatedClient()
     const monitorType = normalizeMonitorType(options.type)
     if (monitorType === 'heartbeat') {
       if (options.url !== undefined) throw new CLIError('--url is not used by heartbeat monitors; your job calls the ping URL instead.', ExitCode.ConfigError)
-      if (!options.every) throw new CLIError('--every is required for heartbeat monitors (e.g. --every 1h).', ExitCode.ConfigError)
+      if (!options.every && !options.cron) throw new CLIError('--every or --cron is required for heartbeat monitors (e.g. --every 1h).', ExitCode.ConfigError)
+      if (options.timezone !== undefined && !options.cron) throw new CLIError('--timezone needs --cron.', ExitCode.ConfigError)
       buildAiEndpointPreset(options, monitorType)
       buildMcpConfig(options, monitorType)
       const graceMinutes = options.grace !== undefined ? parseDurationMinutes(options.grace, '--grace', HEARTBEAT_MAX_GRACE_MINUTES) : undefined
@@ -348,8 +351,11 @@ monitorCommand
         name: options.name,
         target: '',
         type: monitorType,
-        frequencyMinutes: parseDurationMinutes(options.every, '--every', HEARTBEAT_MAX_INTERVAL_MINUTES),
-        config: graceMinutes !== undefined ? { heartbeat: { graceMinutes } } : {},
+        // With --cron the interval is only the fallback before the first ping; the server validates the schedule.
+        frequencyMinutes: options.every ? parseDurationMinutes(options.every, '--every', HEARTBEAT_MAX_INTERVAL_MINUTES) : 60,
+        config: graceMinutes !== undefined || options.cron
+          ? { heartbeat: { ...(graceMinutes !== undefined ? { graceMinutes } : {}), ...(options.cron ? { cron: options.cron, ...(options.timezone ? { timezone: options.timezone } : {}) } : {}) } }
+          : {},
       }
       if (options.dryRun) {
         logger.header('Dry run — monitor create payload:')
@@ -369,7 +375,7 @@ monitorCommand
       if (typeof pingUrl === 'string') process.stderr.write(`${PING_URL_HIDDEN(String(data.id))}\n`)
       return
     }
-    if (options.every !== undefined || options.grace !== undefined) throw new CLIError('--every and --grace apply only to --type heartbeat.', ExitCode.ConfigError)
+    if (options.every !== undefined || options.grace !== undefined || options.cron !== undefined || options.timezone !== undefined) throw new CLIError('--every, --grace, --cron and --timezone apply only to --type heartbeat.', ExitCode.ConfigError)
     // --secret and --expect are shared with the MCP flags, so they are not AI-preset strays for mcp_server.
     const aiEndpoint = buildAiEndpointPreset(monitorType === 'mcp_server' ? { ...options, secret: undefined, expect: undefined } : options, monitorType)
     const mcp = buildMcpConfig(options, monitorType)
@@ -536,6 +542,8 @@ monitorCommand
   .option('--interval <seconds>', '[deprecated: use --interval-minutes] Check interval in seconds')
   .option('--every <duration>', 'Heartbeat: expected ping interval, e.g. 5m, 1h, 1d (up to 31d)')
   .option('--grace <duration>', 'Heartbeat: grace period, e.g. 10m (up to 1d)')
+  .option('--cron <expression>', 'Heartbeat: 5-field cron schedule (the server validates it)')
+  .option('--timezone <iana>', 'Heartbeat: IANA time zone for --cron, e.g. Europe/Berlin')
   .option('--timeout <seconds>', 'Request timeout in seconds')
   .option('--method <method>', 'HTTP method (GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS)')
   .option('--active <boolean>', 'Enable or disable monitor (true/false)')
@@ -555,13 +563,13 @@ monitorCommand
   .option('--call-args <json>', 'JSON object of arguments for the tool call, replaces the previous ones (mcp_server)')
   .option('--slow-ms <ms>', 'Warn when a check is slower than this for 3 checks in a row, 100-60000 ms (mcp_server)')
   .option('--dry-run', 'Show what would be sent without updating')
-  .action(async (id: string, options: { name?: string; url?: string; intervalMinutes?: string; interval?: string; every?: string; grace?: string; timeout?: string; method?: string; active?: string; dryRun?: boolean } & UpdateCheckOptions) => {
+  .action(async (id: string, options: { name?: string; url?: string; intervalMinutes?: string; interval?: string; every?: string; grace?: string; cron?: string; timezone?: string; timeout?: string; method?: string; active?: string; dryRun?: boolean } & UpdateCheckOptions) => {
     if (options.name !== undefined && !options.name.trim()) throw new CLIError('--name must not be empty.', ExitCode.ConfigError)
     const client = createAuthenticatedClient()
 
     const body: Record<string, unknown> = {}
     if (options.name !== undefined) body.name = options.name
-    const needsExisting = options.url !== undefined || UPDATE_CHECK_FLAGS.some((key) => options[key] !== undefined)
+    const needsExisting = options.url !== undefined || options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined || options.grace !== undefined || options.cron !== undefined || options.timezone !== undefined || UPDATE_CHECK_FLAGS.some((key) => options[key] !== undefined)
     const existing = needsExisting
       ? (await client.get<ExistingMonitor>(`/api/monitors/${encodeURIComponent(id)}`)).data
       : undefined
@@ -589,7 +597,25 @@ monitorCommand
     const config: Record<string, unknown> = {}
     if (options.timeout !== undefined) config.timeoutSeconds = parseIntStrict(options.timeout, '--timeout', { min: 1, max: 3600 })
     if (options.method !== undefined) config.method = normalizeHttpMethod(options.method)
-    if (options.grace !== undefined) config.heartbeat = { graceMinutes: parseDurationMinutes(options.grace, '--grace', HEARTBEAT_MAX_GRACE_MINUTES) }
+    // Back to an interval: `--cron ""` or any interval flag on a heartbeat drops the cron and time zone.
+    const intervalFlag = options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined
+    if (options.cron && intervalFlag) throw new CLIError('Use either --cron or an interval (--every), not both.', ExitCode.ConfigError)
+    if (options.cron === '' && options.timezone) throw new CLIError('--timezone needs a --cron expression.', ExitCode.ConfigError)
+    const clearsCron = existing?.type === 'heartbeat' && (options.cron === '' || intervalFlag)
+    if (options.grace !== undefined || options.cron || options.timezone !== undefined || clearsCron) {
+      // The server replaces config.heartbeat, so a partial edit carries the stored values over.
+      const stored = { ...(((existing?.config as Record<string, unknown> | undefined)?.heartbeat ?? {}) as Record<string, unknown>) }
+      if (clearsCron) {
+        delete stored.cron
+        delete stored.timezone
+      }
+      config.heartbeat = {
+        ...stored,
+        ...(options.grace !== undefined ? { graceMinutes: parseDurationMinutes(options.grace, '--grace', HEARTBEAT_MAX_GRACE_MINUTES) } : {}),
+        ...(options.cron ? { cron: options.cron } : {}),
+        ...(options.timezone !== undefined ? { timezone: options.timezone } : {}),
+      }
+    }
     if (existing) Object.assign(config, buildCheckConfigPatch(options, existing))
     if (Object.keys(config).length > 0) body.config = config
 

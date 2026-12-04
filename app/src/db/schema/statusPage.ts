@@ -220,7 +220,7 @@ export const incidents = pgTable("incidents", {
   autoTransitionDeliverNotificationsAtEnd: boolean(
     "auto_transition_deliver_notifications_at_end"
   ).default(true),
-  // Reserved: maintenance reminders are not implemented; nothing reads this column.
+  // Hours before a scheduled start at which a reminder is sent (JSON array); read for maintenance-window posts only.
   reminderIntervals: varchar("reminder_intervals", { length: 100 }).default(
     "[3,6,12,24]"
   ),
@@ -247,6 +247,37 @@ export const incidents = pgTable("incidents", {
     incidentsStatusCheck: check("incidents_status_check", inValues(table.status, INCIDENT_STATUS_VALUES)),
     incidentsImpactCheck: check("incidents_impact_check", inValues(table.impact, INCIDENT_IMPACT_VALUES)),
   }));
+
+/**
+ * Where a recurring maintenance window posts. The tick publishes one scheduled incident per occurrence to each
+ * page listed here; one-off windows post once at creation and need no row.
+ */
+export const maintenanceWindowStatusPages = pgTable("maintenance_window_status_pages", {
+  id: uuid("id").primaryKey().$defaultFn(() => sql`uuidv7()`),
+  windowId: uuid("window_id").notNull().references(() => maintenanceWindows.id, { onDelete: "cascade" }),
+  statusPageId: uuid("status_page_id").notNull().references(() => statusPages.id, { onDelete: "cascade" }),
+  componentIds: uuid("component_ids").array().notNull(),
+  notifySubscribers: boolean("notify_subscribers").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+  windowPageUniqueIdx: uniqueIndex("maintenance_window_status_pages_window_page_idx").on(table.windowId, table.statusPageId),
+  statusPageIdx: index("maintenance_window_status_pages_status_page_id_idx").on(table.statusPageId),
+}));
+
+/**
+ * One row per reminder sent for a scheduled maintenance: the unique key is what makes a reminder fire once per
+ * incident, occurrence start and lead time, across ticks, replicas and restarts. A rescheduled occurrence has a
+ * new start, so it earns fresh reminders.
+ */
+export const maintenanceReminders = pgTable("maintenance_reminders", {
+  id: uuid("id").primaryKey().$defaultFn(() => sql`uuidv7()`),
+  incidentId: uuid("incident_id").notNull().references(() => incidents.id, { onDelete: "cascade" }),
+  scheduledFor: timestamp("scheduled_for", { withTimezone: true }).notNull(),
+  leadMinutes: integer("lead_minutes").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+  reminderUniqueIdx: uniqueIndex("maintenance_reminders_incident_start_lead_idx").on(table.incidentId, table.scheduledFor, table.leadMinutes),
+}));
 
 /**
  * Incident updates with notification controls

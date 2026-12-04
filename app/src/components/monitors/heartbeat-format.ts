@@ -27,8 +27,15 @@ export function formatHeartbeatMinutes(minutes: number): string {
 }
 
 /** "Every 1 h, grace 10 min" for the monitors list and detail subtitle. */
-export function heartbeatScheduleLabel(frequencyMinutes: number, graceMinutes: number): string {
-  return `Every ${formatHeartbeatMinutes(frequencyMinutes)}, grace ${formatHeartbeatMinutes(graceMinutes)}`;
+export function heartbeatScheduleLabel(
+  frequencyMinutes: number,
+  graceMinutes: number,
+  schedule?: { cron?: string | null; timezone?: string | null } | null,
+): string {
+  const grace = `grace ${formatHeartbeatMinutes(graceMinutes)}`;
+  return schedule?.cron
+    ? `Cron ${schedule.cron} (${schedule.timezone || "UTC"}), ${grace}`
+    : `Every ${formatHeartbeatMinutes(frequencyMinutes)}, ${grace}`;
 }
 
 /** Run time for the ping history and stat strip, e.g. "4 min 08 s", "12 s", "850 ms". */
@@ -45,7 +52,11 @@ export function formatRunDuration(ms: number | null | undefined): string | null 
 }
 
 /** Form fields for a stored heartbeat (edit page). */
-export function heartbeatFormValues(frequencyMinutes: number, graceMinutes: number) {
+export function heartbeatFormValues(
+  frequencyMinutes: number,
+  graceMinutes: number,
+  schedule?: { cron?: string | null; timezone?: string | null } | null,
+) {
   const every = heartbeatSplitMinutes(frequencyMinutes);
   const grace = heartbeatSplitMinutes(graceMinutes);
   return {
@@ -53,6 +64,9 @@ export function heartbeatFormValues(frequencyMinutes: number, graceMinutes: numb
     heartbeatConfig_everyUnit: every.unit,
     heartbeatConfig_grace: String(grace.value),
     heartbeatConfig_graceUnit: grace.unit,
+    heartbeatConfig_mode: schedule?.cron ? ("cron" as const) : ("interval" as const),
+    heartbeatConfig_cron: schedule?.cron ?? "",
+    heartbeatConfig_timezone: schedule?.timezone || "UTC",
   };
 }
 

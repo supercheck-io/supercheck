@@ -47,6 +47,9 @@ export const monitorSchema = z.object({
     lastStartAt: z.string().nullable(),
     nextExpectedAt: z.string().nullable(),
     graceMinutes: z.number(),
+    cron: z.string().nullable().optional(),
+    timezone: z.string().nullable().optional(),
+    lastExitCode: z.number().nullable().optional(),
   }).optional(),
   /** A maintenance window covers it right now; status keeps the real up/down. */
   inMaintenance: z.boolean().optional(),

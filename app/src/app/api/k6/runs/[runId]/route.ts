@@ -1,7 +1,7 @@
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { isUuid } from "@/lib/uuid";
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/utils/db";
 import {
   k6PerformanceRuns,
@@ -78,6 +78,23 @@ export async function GET(
       .limit(1);
 
     if (result.length === 0) {
+      // The worker writes the k6 row when the run ends, so a queued or running run has none yet: answer with
+      // the run's own status (a 404 here only adds console errors). Finished runs still 404 until the row lands.
+      const [pending] = await db
+        .select({ status: runsTable.status, startedAt: runsTable.startedAt, location: runsTable.location })
+        .from(runsTable)
+        .where(
+          and(
+            eq(runsTable.id, runId),
+            eq(runsTable.projectId, project.id),
+            inArray(runsTable.status, ["queued", "running"]),
+            liveRunOfLiveJob(runsTable.jobId)
+          )
+        )
+        .limit(1);
+      if (pending) {
+        return NextResponse.json({ runId, status: pending.status, runStatus: pending.status, startedAt: pending.startedAt, location: pending.location });
+      }
       return NextResponse.json({ error: "Run not found" }, { status: 404 });
     }
 

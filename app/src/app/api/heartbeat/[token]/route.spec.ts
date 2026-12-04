@@ -29,7 +29,7 @@ describe("public heartbeat ping (B2-B5)", () => {
     expect(await res.text()).toBe("OK");
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(res.headers.get("set-cookie")).toBeNull();
-    expect(mockRecord).toHaveBeenCalledWith(hashHeartbeatToken(TOKEN), "ping", "cron/1");
+    expect(mockRecord).toHaveBeenCalledWith(hashHeartbeatToken(TOKEN), "ping", "cron/1", undefined);
   });
 
   it("HEAD records the ping and has no body", async () => {
@@ -42,7 +42,41 @@ describe("public heartbeat ping (B2-B5)", () => {
   it.each(["start", "fail"])("/%s records its own kind", async (action) => {
     const res = await ACTION_POST(new Request(url(`${TOKEN}/${action}`), { method: "POST" }), actionCtx(action));
     expect(res.status).toBe(200);
-    expect(mockRecord).toHaveBeenCalledWith(hashHeartbeatToken(TOKEN), action, null);
+    expect(mockRecord).toHaveBeenCalledWith(hashHeartbeatToken(TOKEN), action, null, undefined);
+  });
+
+  it.each([
+    ["0", "ping", 0],
+    ["1", "fail", 1],
+    ["137", "fail", 137],
+    ["255", "fail", 255],
+  ] as const)("/%s records a %s with exit code %s", async (action, kind, exitCode) => {
+    const res = await ACTION_POST(new Request(url(`${TOKEN}/${action}`), { method: "POST", headers: { "user-agent": "cron/1" } }), actionCtx(action));
+    expect([res.status, await res.text()]).toEqual([200, "OK"]);
+    expect(mockRecord).toHaveBeenCalledWith(hashHeartbeatToken(TOKEN), kind, "cron/1", exitCode);
+  });
+
+  it.each(["256", "999", "1000", "-1", "+1", "007", "00", "1.5", "1e2", "0x10", "abc", " 1", ""])(
+    "the exit code %j is a 404 and records nothing",
+    async (action) => {
+      const res = await ACTION_GET(new Request(url(`${TOKEN}/x`)), actionCtx(action));
+      expect([res.status, await res.text()]).toEqual([404, "Not Found"]);
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+      expect(mockLimit).not.toHaveBeenCalled();
+      expect(mockRecord).not.toHaveBeenCalled();
+    },
+  );
+
+  it("an exit code ping keeps the rate limit and token checks, and answers a bad token the same 200 OK", async () => {
+    mockLimit.mockResolvedValue({ allowed: false, retryAfterSeconds: 9 });
+    const limited = await ACTION_POST(new Request(url(`${TOKEN}/3`), { method: "POST" }), actionCtx("3"));
+    expect([limited.status, limited.headers.get("Retry-After")]).toEqual([429, "9"]);
+    expect(mockRecord).not.toHaveBeenCalled();
+    mockLimit.mockClear();
+    const bad = await ACTION_POST(new Request(url("hb_nope/3"), { method: "POST" }), actionCtx("3", "hb_nope"));
+    expect([bad.status, await bad.text()]).toEqual([200, "OK"]);
+    expect(mockLimit).not.toHaveBeenCalled();
+    expect(mockRecord).not.toHaveBeenCalled();
   });
 
   it("an unknown action is 404 and records nothing", async () => {

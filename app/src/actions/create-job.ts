@@ -1,6 +1,7 @@
 "use server";
 
 import { duplicateNameError } from "@/lib/name-conflict";
+import { isNameConflictViolation, nameConflictMessage } from "@/lib/name-conflict-error";
 import { db } from "@/utils/db";
 import { jobs, jobTests, tests as testsTable } from "@/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
@@ -238,6 +239,10 @@ export async function createJob(data: CreateJobData) {
         ...(scheduleWarning ? { warning: scheduleWarning } : {}),
       };
     } catch (dbError) {
+      if (isNameConflictViolation(dbError)) {
+        const message = nameConflictMessage("job", validatedData.name);
+        return { success: false, message, error: message };
+      }
       console.error("Database error:", dbError);
       return {
         success: false,

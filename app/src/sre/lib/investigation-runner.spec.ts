@@ -199,6 +199,8 @@ describe("executeSreIncidentInvestigation failure persistence", () => {
     expect(runSreAgent).toHaveBeenLastCalledWith(
       expect.objectContaining({
         budget: { maxSteps: steps, maxOutputTokens: 3000, timeoutMs: 90_000 },
+        finalStepWithoutTools: true,
+        finalStepNotice: expect.stringContaining("partial"),
       }),
     );
   });
@@ -428,6 +430,43 @@ describe("executeSreIncidentInvestigation structured output", () => {
     const notify = (notifyIncidentEvent as jest.Mock).mock.calls[0][0];
     expect(notify.detail).toBe("AI confidence: High");
     expect(notify.detail).not.toContain("Deploy");
+  });
+
+  it("marks a step-limited run partial and never lets it set the incident cause or confidence", async () => {
+    (runSreAgent as jest.Mock).mockResolvedValue({
+      ...agentResult(
+        JSON.stringify({
+          outcome: "identified",
+          confidence: 0.82,
+          conclusion: "Deploy 42 introduced the latency regression.",
+          hypotheses: [{ title: "Deploy 42", state: "validated", rationale: "timing", evidenceIds: [EVIDENCE_ID] }],
+          nextChecks: [],
+        }),
+      ),
+      stepLimitReached: true,
+    });
+    const result = await executeSreIncidentInvestigation("run-1", incident, input);
+    expect(result).toMatchObject({ success: true, summary: expect.stringMatching(/^Partial: step limit reached\. /) });
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "completed",
+        confidenceScore: null,
+        rootCauseHypothesis: expect.stringMatching(/^Partial: step limit reached\. /),
+        agentStateSnapshot: expect.objectContaining({ stepLimitReached: true }),
+      }),
+    );
+    expect(set).not.toHaveBeenCalledWith(expect.objectContaining({ rootCauseSummary: expect.anything() }));
+    expect((notifyIncidentEvent as jest.Mock).mock.calls[0][0].detail).toBeUndefined();
+  });
+
+  it("prefixes an unvalidated step-limited answer once", async () => {
+    (runSreAgent as jest.Mock).mockResolvedValue({ ...agentResult("not json at all"), stepLimitReached: true });
+    await executeSreIncidentInvestigation("run-1", incident, input);
+    const hypothesis = (set as jest.Mock).mock.calls
+      .map(([v]) => v?.rootCauseHypothesis)
+      .find((v): v is string => typeof v === "string");
+    expect(hypothesis).toMatch(/^Partial: step limit reached\. /);
+    expect(hypothesis?.match(/Partial: step limit reached/g)).toHaveLength(1);
   });
 
   it("degrades to a summary-only report when the output fails validation", async () => {

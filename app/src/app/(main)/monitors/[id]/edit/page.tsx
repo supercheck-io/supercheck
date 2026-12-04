@@ -12,7 +12,7 @@ import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { displayMonitorType, monitorTypes } from "@/components/monitors/data";
 import { mcpFormValues } from "@/components/monitors/mcp-server-fields";
 import { heartbeatFormValues } from "@/components/monitors/heartbeat-format";
-import { heartbeatGraceMinutes } from "@/lib/heartbeat/state";
+import { heartbeatGraceMinutes, heartbeatSchedule } from "@/lib/heartbeat/state";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useMonitorPermissions } from "@/hooks/use-monitor-details";
@@ -299,7 +299,7 @@ export default function EditMonitorPage({
     ...heartbeatFormValues(monitor.frequencyMinutes || 60, heartbeatGraceMinutes({
       frequencyMinutes: monitor.frequencyMinutes || 60,
       config: monitor.config,
-    })),
+    }), heartbeatSchedule(monitor.config)),
   };
 
   return (

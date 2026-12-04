@@ -18,6 +18,8 @@ import { eq, and, sql } from "drizzle-orm";
 import { ResumeRefusedError, withResumeWithinPlan } from "@/lib/middleware/plan-enforcement";
 import { assertAgentMonitorRunnable, assertKeptProvidersValid, MonitorScheduleError, configKeepingWorkerKeys, configWithoutKeys, dropStaleSslAlertState, monitorTypeChangeError, preserveWorkerConfigKeys, scheduleOutOfSync, workerKeysDroppedByWrite, syncMonitorProviderRows, WORKER_OWNED_CONFIG_KEYS } from "@/lib/monitor-write";
 import { createHeartbeatTokenColumns } from "@/lib/heartbeat/token";
+import { cronFallbackMinutes } from "@/lib/heartbeat/schedule";
+import { heartbeatSchedule } from "@/lib/heartbeat/state";
 import { reconcileMonitorSchedule } from "@/lib/monitor-schedule-reconcile";
 import { WITHOUT_HEARTBEAT_TOKEN } from "@/lib/monitor-response";
 
@@ -71,7 +73,9 @@ export async function insertMonitorRecord(
     description: validatedData.description,
     type: validatedData.type as DBMoniotorType,
     target: validatedData.target,
-    frequencyMinutes: validatedData.frequencyMinutes,
+    frequencyMinutes:
+      (validatedData.type === "heartbeat" ? cronFallbackMinutes(heartbeatSchedule(validatedData.config as MonitorConfig | null)) : null) ??
+      validatedData.frequencyMinutes,
     config: validatedData.config,
     alertConfig: validatedData.alertConfig,
     organizationId: validatedData.organizationId,
@@ -258,6 +262,12 @@ export async function updateMonitorHandler(
   }
 
   if (data.status !== undefined) updateData.status = data.status;
+
+  // A cron heartbeat's interval is derived from its schedule, so a stale or hand-sent value cannot cause a false alert.
+  if ((updateData.type ?? existingMonitor.type) === "heartbeat" && (data.config !== undefined || data.frequencyMinutes !== undefined)) {
+    const cronMinutes = cronFallbackMinutes(heartbeatSchedule((updateData.config ?? existingMonitor.config) as MonitorConfig | null));
+    if (cronMinutes !== null) updateData.frequencyMinutes = cronMinutes;
+  }
 
   // Saving or resuming a running monitor: its test may have become (or been switched to) an agent test.
   const effectiveEnabled = data.enabled ?? existingMonitor.enabled;

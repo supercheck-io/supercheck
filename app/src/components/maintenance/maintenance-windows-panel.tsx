@@ -98,7 +98,7 @@ const columns: ColumnDef<MaintenanceWindowItem>[] = [
       <div className="min-w-0" data-testid="maintenance-row">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="line-clamp-2 max-w-[24rem] whitespace-normal break-words font-medium" title={row.original.title}>{row.original.title}</span>
-          {row.original.statusPageIncidentIds.length > 0 && <TableBadge tone="info" compact>On status page</TableBadge>}
+          {row.original.published && <TableBadge tone="info" compact>On status page</TableBadge>}
         </div>
       </div>
     ),
@@ -246,7 +246,7 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
                 <p className="break-words font-medium">{window.title}</p>
                 <div className="flex flex-wrap gap-1.5">
                   <TableBadge tone={STATE_BADGE[window.state].tone} compact>{STATE_BADGE[window.state].label}</TableBadge>
-                  {window.statusPageIncidentIds.length > 0 && <TableBadge tone="info" compact>On status page</TableBadge>}
+                  {window.published && <TableBadge tone="info" compact>On status page</TableBadge>}
                 </div>
                 <p className="text-sm tabular-nums">{windowRange(window)} ({windowDuration(window)})</p>
                 <p className="text-xs text-muted-foreground">{REPEAT_LABEL[window.recurrence]}, {SCOPE_LABEL(window).toLowerCase()}, {window.timezone}</p>
