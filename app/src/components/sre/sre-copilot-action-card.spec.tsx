@@ -43,4 +43,25 @@ describe("CopilotActionCard", () => {
     render(<CopilotActionCard id={id} />);
     await waitFor(() => expect(screen.getByText("Action not found")).toBeInTheDocument());
   });
+
+  it("keeps checking an action that is still running until it settles", async () => {
+    jest.useFakeTimers();
+    try {
+      const expiresAt = new Date(Date.now() + 600_000).toISOString();
+      fetchMock
+        .mockReturnValueOnce(reply(200, view("executing", { expiresAt })))
+        .mockReturnValueOnce(reply(200, view("executing", { expiresAt })))
+        .mockReturnValueOnce(reply(200, view("succeeded", { expiresAt, outcome: "Acknowledged." })));
+      render(<CopilotActionCard id={id} />);
+      await waitFor(() => expect(screen.getByText("Running")).toBeInTheDocument());
+      await jest.advanceTimersByTimeAsync(3000);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      // Let the second answer render, so its effect schedules the next check.
+      await jest.advanceTimersByTimeAsync(10);
+      await jest.advanceTimersByTimeAsync(3000);
+      await waitFor(() => expect(screen.getByText("Acknowledged.")).toBeInTheDocument());
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

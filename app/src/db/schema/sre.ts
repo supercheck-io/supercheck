@@ -1371,6 +1371,7 @@ export const sreCopilotActions = pgTable(
     userStatusIdx: index("sre_copilot_actions_user_status_idx").on(table.userId, table.status),
     organizationIdIdx: index("sre_copilot_actions_organization_id_idx").on(table.organizationId),
     projectIdIdx: index("sre_copilot_actions_project_id_idx").on(table.projectId),
+    statusCheck: check("sre_copilot_actions_status_check", sql`${table.status} IN ('pending', 'executing', 'succeeded', 'failed', 'cancelled', 'expired')`),
   })
 );
 

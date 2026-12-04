@@ -17804,7 +17804,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "sre_copilot_actions_status_check": {
+          "name": "sre_copilot_actions_status_check",
+          "value": "\"sre_copilot_actions\".\"status\" IN ('pending', 'executing', 'succeeded', 'failed', 'cancelled', 'expired')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.sre_evidence_graph_focused_views": {

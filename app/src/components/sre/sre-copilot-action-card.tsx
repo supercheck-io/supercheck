@@ -57,7 +57,8 @@ export function CopilotActionCard({ id }: { id: string }) {
       });
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [id, status, expiresAt]);
+    // `action` is a new object after every poll, so an action still running schedules the next check.
+  }, [id, status, expiresAt, action]);
 
   async function decide(decision: "confirm" | "cancel") {
     setBusy(decision);
