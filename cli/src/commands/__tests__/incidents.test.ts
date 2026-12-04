@@ -202,11 +202,18 @@ describe('incident note, status and postmortem-save', () => {
   })
 
   it('merges the passed sections over the stored post-mortem before saving', async () => {
-    mockGet.mockResolvedValueOnce({ data: { success: true, postmortem: { sections: { summary: 'old', impact: 'kept' } } } })
+    mockGet.mockResolvedValueOnce({ data: { success: true, postmortem: { sections: { summary: 'old', impact: 'kept' }, updatedAt: '2026-12-01T10:00:00.000Z' } } })
     mockPut.mockResolvedValueOnce({ data: { success: true, postmortem: {} } })
     await runSub('postmortem-save', id(9), '--summary', 'new', '--root-cause', 'Bad config')
-    expect(mockPut).toHaveBeenCalledWith(`/api/sre/incidents/${id(9)}/postmortem`, { sections: { summary: 'new', impact: 'kept', root_cause: 'Bad config' } })
+    expect(mockPut).toHaveBeenCalledWith(`/api/sre/incidents/${id(9)}/postmortem`, { sections: { summary: 'new', impact: 'kept', root_cause: 'Bad config' }, expectedUpdatedAt: '2026-12-01T10:00:00.000Z' })
     expect(mockSuccess).toHaveBeenCalledWith('Post-mortem saved')
+  })
+
+  it('sends null when no post-mortem exists yet, so a save that raced one is rejected', async () => {
+    mockGet.mockResolvedValueOnce({ data: { success: true, postmortem: null } })
+    mockPut.mockResolvedValueOnce({ data: { success: true, postmortem: {} } })
+    await runSub('postmortem-save', id(9), '--summary', 'new')
+    expect(mockPut).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ expectedUpdatedAt: null }))
   })
 
   it('needs at least one section', async () => {

@@ -353,11 +353,11 @@ incidentCommand.command('postmortem-save <id>')
     id = await resolveIncidentId(id)
     const url = `/api/sre/incidents/${encodeURIComponent(id)}/postmortem`
     const client = createAuthenticatedClient()
-    // The server replaces every section, so start from what is stored.
-    const { data: current } = await withSpinner('Fetching post-mortem', () => withRouteCheck(() => client.get<{ postmortem: { sections?: Record<string, string> } | null }>(url)))
+    // The server replaces every section, so start from what is stored; expectedUpdatedAt makes it reject the save (409) if someone changed it meanwhile.
+    const { data: current } = await withSpinner('Fetching post-mortem', () => withRouteCheck(() => client.get<{ postmortem: { sections?: Record<string, string>; updatedAt?: string | null } | null }>(url)))
     const sections = { ...current.postmortem?.sections }
     for (const [flag, key] of changes) sections[key] = options[flag] as string
-    const { data } = await withSpinner('Saving post-mortem', () => withRouteCheck(() => client.put<{ postmortem: unknown }>(url, { sections })))
+    const { data } = await withSpinner('Saving post-mortem', () => withRouteCheck(() => client.put<{ postmortem: unknown }>(url, { sections, expectedUpdatedAt: current.postmortem ? current.postmortem.updatedAt ?? undefined : null })))
     logger.success('Post-mortem saved')
     outputDetail(data)
   })

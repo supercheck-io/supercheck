@@ -169,7 +169,9 @@ describe("incident write tools", () => {
     savePostmortem.mockResolvedValue({ ok: true, postmortem: {} });
     const sections = { summary: "s", impact: "", timeline: "", root_cause: "", contributing_factors: "", follow_ups: "" };
     expect(await tools().get("save_incident_postmortem")!.run({ id, sections })).toEqual({ id, saved: true });
-    expect(savePostmortem).toHaveBeenCalledWith({ organizationId: "o", projectId: "p", userId: "u" }, id, sections);
+    expect(savePostmortem).toHaveBeenCalledWith({ organizationId: "o", projectId: "p", userId: "u" }, id, sections, undefined);
+    await tools().get("save_incident_postmortem")!.run({ id, sections, expectedUpdatedAt: "2026-12-01T10:00:00.000Z" });
+    expect(savePostmortem).toHaveBeenLastCalledWith({ organizationId: "o", projectId: "p", userId: "u" }, id, sections, "2026-12-01T10:00:00.000Z");
     savePostmortem.mockResolvedValue({ ok: false, code: "conflict", error: "Post-mortems are available once the incident is resolved" });
     await expect(tools().get("save_incident_postmortem")!.run({ id, sections })).rejects.toMatchObject({ code: "conflict" });
   });

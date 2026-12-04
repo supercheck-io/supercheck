@@ -156,19 +156,19 @@ it("does nothing without projects", async () => {
   expect(executor.update).not.toHaveBeenCalled();
 });
 
-it("clears the assignee and the commander of open incidents and records a system timeline event for each", async () => {
-  updateQueue.push([{ id: "i1" }, { id: "i2" }], [{ id: "i3" }]);
+it("clears the assignee and the commander of open incidents in one UPDATE and records a system timeline event for each", async () => {
+  updateQueue.push([{ id: "i1", wasAssignee: true, wasCommander: false }, { id: "i2", wasAssignee: true, wasCommander: true }, { id: "i3", wasAssignee: false, wasCommander: true }]);
   await unassignRevokedUser(executor as never, input);
-  expect(executor.update).toHaveBeenCalledTimes(2);
+  expect(executor.update).toHaveBeenCalledTimes(1);
   const events = (inserts as Array<Array<Record<string, unknown>>>).flat();
   expect(events.map((e) => [e.incidentId, (e.eventData as { state: string }).state, e.actorType])).toEqual([
-    ["i1", "assigned", "system"], ["i2", "assigned", "system"], ["i3", "commander_changed", "system"],
+    ["i1", "assigned", "system"], ["i2", "assigned", "system"], ["i2", "commander_changed", "system"], ["i3", "commander_changed", "system"],
   ]);
   expect(events[0]!.eventData).toMatchObject({ previousAssigneeUserId: input.userId, assigneeUserId: null, reason: "access_revoked" });
 });
 
 it("writes no timeline event when the user held nothing", async () => {
-  updateQueue.push([], []);
+  updateQueue.push([]);
   await unassignRevokedUser(executor as never, input);
   expect(executor.insert).not.toHaveBeenCalled();
 });
@@ -405,7 +405,7 @@ describe("reopenRecentlyAutoResolved", () => {
   });
 
   it("reopens an auto-resolved incident inside the 30 minute window", async () => {
-    selectQueue.push([latest()], [{ state: "resolved", automatic: "true" }]);
+    selectQueue.push([latest()], [{ state: "resolved", automatic: "true" }], [], [], [{ id: assignee }]); // two membership locks, then the assignee is still assignable
     updateQueue.push([{ id: incidentId }]);
     expect(await reopenRecentlyAutoResolved(executor as never, source)).toEqual({
       incidentId,
@@ -418,6 +418,19 @@ describe("reopenRecentlyAutoResolved", () => {
     const set = (executor.update as jest.Mock).mock.results[0].value.set.mock.calls[0][0];
     expect(set).toMatchObject({ status: "triggered", resolvedAt: null, renotifiedAt: null, renotifyCount: 0, renotifyStoppedAt: null, escalatedAt: null });
     expect(set).not.toHaveProperty("resolutionSummary");
+    // The owner's membership rows are share-locked (member, then project member) before the incident is updated.
+    expect(locks.slice(0, 2)).toEqual(["share", "share"]);
+    expect((executor.select as jest.Mock).mock.invocationCallOrder[3]).toBeLessThan((executor.update as jest.Mock).mock.invocationCallOrder[0]!);
+  });
+
+  it("clears an owner who lost access while the incident was closed, and reports no assignee", async () => {
+    // reopen lookup, last resolution, four membership locks, assignee check (no longer assignable), commander check (still assignable)
+    selectQueue.push([latest({ commanderUserId: "commander-1" })], [{ state: "resolved", automatic: "true" }], [], [], [], [], [], [{ id: "commander-1" }]);
+    updateQueue.push([{ id: incidentId }], [{ id: incidentId, wasAssignee: true, wasCommander: false }]);
+    expect(await reopenRecentlyAutoResolved(executor as never, source)).toMatchObject({ assigneeUserId: null, stale: false });
+    const events = (inserts as Array<Array<Record<string, unknown>>>).flat();
+    expect(events.map((e) => (e.eventData as { state: string }).state)).toEqual(["reopened", "assigned"]);
+    expect(events[1]!.eventData).toMatchObject({ previousAssigneeUserId: assignee, reason: "access_revoked" });
   });
 
   it("hands back a failure that fired before the resolve as stale, without reopening", async () => {

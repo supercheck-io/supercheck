@@ -17,6 +17,12 @@ jest.mock("@/utils/db", () => ({
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("./incident-notifier", () => ({ notifyIncidentEvent: jest.fn().mockResolvedValue(undefined) }));
 
+const clearOwners = jest.fn();
+const lockOwners = jest.fn();
+jest.mock("./incident-lifecycle", () => ({
+  clearUnassignableOwners: (...a: unknown[]) => clearOwners(...a),
+  lockOwnerMemberships: (...a: unknown[]) => lockOwners(...a),
+}));
 import { editIncident } from "./incident-edit";
 
 const actor = { organizationId: "org-1", projectId: "project-1", userId: "user-1" };
@@ -56,6 +62,22 @@ describe("editIncident", () => {
     findIncident.mockResolvedValue(undefined);
     expect(await editIncident(actor, { id: incidentId, status: "identified" })).toMatchObject({ success: false, notFound: true });
   });
+
+  it("re-checks the owners of a reopened incident inside the transaction, and not for other edits", async () => {
+    findIncident.mockResolvedValue({ ...current, status: "resolved", resolvedAt: new Date(), assigneeUserId: "a", commanderUserId: "c" });
+    expect(await editIncident(actor, { id: incidentId, status: "investigating" })).toMatchObject({ success: true });
+    expect(clearOwners).toHaveBeenCalledWith(tx, { organizationId: "org-1", projectId: "project-1", userIds: ["a", "c"] });
+    // Membership is locked before the incident update, so a downgrade in flight is waited for.
+    expect(lockOwners).toHaveBeenCalledWith(tx, { organizationId: "org-1", projectId: "project-1", userIds: ["a", "c"] });
+    expect(lockOwners.mock.invocationCallOrder[0]).toBeLessThan(returning.mock.invocationCallOrder[0]!);
+    clearOwners.mockClear();
+    lockOwners.mockClear();
+    findIncident.mockResolvedValue({ ...current, assigneeUserId: "a" });
+    await editIncident(actor, { id: incidentId, severity: "sev1" });
+    expect(clearOwners).not.toHaveBeenCalled();
+    expect(lockOwners).not.toHaveBeenCalled();
+  });
+
   it("refuses a reopen that hits the one-open-incident-per-source index instead of throwing", async () => {
     findIncident.mockResolvedValue({ ...current, status: "resolved", primaryServiceId: null, resolvedAt: new Date() });
     returning.mockRejectedValueOnce(Object.assign(new Error("duplicate key"), { code: "23505" }));

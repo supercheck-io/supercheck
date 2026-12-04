@@ -5,7 +5,7 @@ import { z } from "zod";
 import { sreIncidents } from "@/db/schema";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 import { createLogger } from "@/lib/logger/index";
-import { postmortemSectionsSchema, postmortemToMarkdown } from "@/lib/sre/postmortem-format";
+import { expectedUpdatedAtSchema, postmortemSectionsSchema, postmortemToMarkdown } from "@/lib/sre/postmortem-format";
 import { savePostmortem } from "@/lib/sre/postmortem-save";
 import { db } from "@/utils/db";
 import { requireSreApiPermissions, requireSreIncidentUpdateRateLimit, requireSreSameOriginRequest } from "../../../_auth";
@@ -13,7 +13,7 @@ import { requireSreApiPermissions, requireSreIncidentUpdateRateLimit, requireSre
 const logger = createLogger({ module: "sre-incident-postmortem-api" }) as { error: (data: unknown, message?: string) => void };
 
 const idSchema = z.string().uuid();
-const putSchema = z.object({ sections: postmortemSectionsSchema });
+const putSchema = z.object({ sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema });
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireSreApiPermissions([{ resource: "sre_incident", action: "view" }]);
@@ -41,7 +41,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   });
 }
 
-/** PUT { sections }: save the post-mortem sections of a resolved incident. A section left out is saved empty. */
+/** PUT { sections, expectedUpdatedAt? }: save the post-mortem sections of a resolved incident. A section left out is saved empty. With expectedUpdatedAt (from GET), a post-mortem changed since answers 409. */
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const originError = requireSreSameOriginRequest(request);
   if (originError) return originError;
@@ -61,6 +61,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       { organizationId: auth.context.organizationId, projectId: auth.context.project.id, userId: auth.context.userId },
       parsedId.data,
       parsedBody.data.sections,
+      parsedBody.data.expectedUpdatedAt,
     );
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.code === "not_found" ? 404 : 409 });
     return NextResponse.json({ success: true, postmortem: result.postmortem });

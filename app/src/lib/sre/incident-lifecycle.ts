@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 import {
   alertHistory,
@@ -328,33 +329,85 @@ export async function unassignRevokedUser(
 ) {
   if (input.projectIds.length === 0) return;
   const now = new Date();
-  for (const [column, field, state] of [
-    [sreIncidents.assigneeUserId, "assigneeUserId", "assigned"],
-    [sreIncidents.commanderUserId, "commanderUserId", "commander_changed"],
-  ] as const) {
-    const cleared = await executor
-      .update(sreIncidents)
-      .set({ [field]: null, updatedAt: now })
-      .where(
-        and(
-          eq(sreIncidents.organizationId, input.organizationId),
-          inArray(sreIncidents.projectId, input.projectIds),
-          eq(column, input.userId),
-          ne(sreIncidents.status, "resolved"),
-        ),
-      )
-      .returning({ id: sreIncidents.id });
-    if (cleared.length === 0) continue;
-    await executor.insert(sreIncidentTimelineEvents).values(
-      cleared.map((incident) => ({
+  // One UPDATE clears both columns, so each incident row is locked once and two concurrent revocations cannot deadlock on it.
+  // `before` is the same row read from the statement's snapshot, which tells RETURNING which column held the user.
+  const before = alias(sreIncidents, "incident_before");
+  const clear = (column: AnyPgColumn) =>
+    sql`CASE WHEN ${column} = ${input.userId} THEN NULL ELSE ${column} END`;
+  const cleared = await executor
+    .update(sreIncidents)
+    .set({
+      assigneeUserId: clear(sreIncidents.assigneeUserId),
+      commanderUserId: clear(sreIncidents.commanderUserId),
+      updatedAt: now,
+    })
+    .from(before)
+    .where(
+      and(
+        eq(before.id, sreIncidents.id),
+        eq(sreIncidents.organizationId, input.organizationId),
+        inArray(sreIncidents.projectId, input.projectIds),
+        or(eq(before.assigneeUserId, input.userId), eq(before.commanderUserId, input.userId)),
+        ne(sreIncidents.status, "resolved"),
+      ),
+    )
+    .returning({
+      id: sreIncidents.id,
+      wasAssignee: sql<boolean>`${before.assigneeUserId} = ${input.userId}`,
+      wasCommander: sql<boolean>`${before.commanderUserId} = ${input.userId}`,
+    });
+  const events = cleared.flatMap((incident) =>
+    (
+      [
+        [incident.wasAssignee, "assigned"],
+        [incident.wasCommander, "commander_changed"],
+      ] as const
+    )
+      .filter(([held]) => held)
+      .map(([, state]) => ({
         incidentId: incident.id,
         eventType: "state_change" as const,
         eventData: { state, previousAssigneeUserId: input.userId, assigneeUserId: null, reason: "access_revoked" },
         actorType: "system" as const,
         createdAt: now,
       })),
-    );
+  );
+  if (events.length) await executor.insert(sreIncidentTimelineEvents).values(events);
+}
+
+/**
+ * Share-locks the membership rows of an incident's owners. A reopen calls this before it updates the incident, the
+ * order a role removal takes (membership first): a downgrade still in flight makes the reopen wait for its commit, so
+ * the check in `clearUnassignableOwners` reads the new role instead of the old one, and the two cannot deadlock.
+ */
+export async function lockOwnerMemberships(
+  tx: Executor,
+  input: { organizationId: string; projectId: string; userIds: Array<string | null | undefined> },
+) {
+  // Sorted, so two reopens lock the same users in the same order.
+  for (const userId of [...new Set(input.userIds)].filter((id): id is string => Boolean(id)).sort()) {
+    await tx.select({ id: member.id }).from(member)
+      .where(and(eq(member.userId, userId), eq(member.organizationId, input.organizationId))).for("share");
+    await tx.select({ id: projectMembers.id }).from(projectMembers)
+      .where(and(eq(projectMembers.userId, userId), eq(projectMembers.projectId, input.projectId))).for("share");
   }
+}
+
+/**
+ * For a reopened incident: clears the assignee and commander who can no longer be assigned (a resolved incident keeps
+ * its owners, so a downgrade or removal while it was closed left them). Returns the user ids it cleared.
+ */
+export async function clearUnassignableOwners(
+  tx: Executor,
+  input: { organizationId: string; projectId: string; userIds: Array<string | null | undefined> },
+) {
+  const cleared: string[] = [];
+  for (const userId of new Set(input.userIds)) {
+    if (!userId || (await isAssignableUser(input.organizationId, input.projectId, userId, tx))) continue;
+    await unassignRevokedUser(tx, { organizationId: input.organizationId, projectIds: [input.projectId], userId });
+    cleared.push(userId);
+  }
+  return cleared;
 }
 
 export async function acknowledgeIncident(
@@ -951,6 +1004,7 @@ export async function reopenRecentlyAutoResolved(
       status: sreIncidents.status,
       resolvedAt: sreIncidents.resolvedAt,
       assigneeUserId: sreIncidents.assigneeUserId,
+      commanderUserId: sreIncidents.commanderUserId,
       triageInvestigationRunId: sreIncidents.triageInvestigationRunId,
     })
     .from(sreIncidentAlerts)
@@ -988,6 +1042,8 @@ export async function reopenRecentlyAutoResolved(
     .limit(1);
   if (lastResolution?.state !== "resolved" || lastResolution.automatic !== "true") return null;
 
+  // Membership rows before the incident row (see lockOwnerMemberships).
+  await lockOwnerMemberships(tx, { organizationId: source.organizationId, projectId: source.projectId, userIds: [latest.assigneeUserId, latest.commanderUserId] });
   const now = new Date();
   // Savepoint: another incident of the source may be open (one open incident per source index); the caller joins it.
   const reopenedRows = await tx
@@ -1037,11 +1093,13 @@ export async function reopenRecentlyAutoResolved(
     actorType: "system",
     createdAt: now,
   });
+  // The incident is open again, so an owner who lost access while it was closed must not stay on it.
+  const cleared = await clearUnassignableOwners(tx, { organizationId: source.organizationId, projectId: source.projectId, userIds: [latest.assigneeUserId, latest.commanderUserId] });
   return {
     incidentId: latest.id,
     incidentNumber: latest.incidentNumber,
     title: latest.title,
-    assigneeUserId: latest.assigneeUserId,
+    assigneeUserId: latest.assigneeUserId && cleared.includes(latest.assigneeUserId) ? null : latest.assigneeUserId,
     alreadyTriaged: Boolean(latest.triageInvestigationRunId),
     stale: false as const,
   };

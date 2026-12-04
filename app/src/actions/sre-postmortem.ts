@@ -24,7 +24,8 @@ import {
   toStoredPostmortem,
   type PostmortemContext,
 } from "@/lib/sre/postmortem";
-import { savePostmortem } from "@/lib/sre/postmortem-save";
+import { expectedUpdatedAtSchema } from "@/lib/sre/postmortem-format";
+import { postmortemUnchanged, savePostmortem } from "@/lib/sre/postmortem-save";
 import { checkSrePostmortemRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { isNoEvidenceBrief, storedRootCause, withoutNoEvidenceNotice } from "@/lib/sre/evidence-brief-summary";
 import { loadTimelineRefs } from "@/lib/sre/timeline-refs";
@@ -40,11 +41,11 @@ const HEAD_EVENTS = 50;
 const TAIL_EVENTS = 150;
 
 const generateSchema = z.object({ incidentId: z.string().uuid() });
-const saveSchema = z.object({ incidentId: z.string().uuid(), sections: postmortemSectionsSchema });
+const saveSchema = z.object({ incidentId: z.string().uuid(), sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema });
 
 export type SrePostmortemActionResult =
   | { success: true; postmortem: ReturnType<typeof toStoredPostmortem>; source?: "ai" | "template" }
-  | { success: false; error: string };
+  | { success: false; error: string; stale?: true };
 
 async function guard() {
   const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
@@ -197,17 +198,27 @@ export async function generateSrePostmortem(
     // Same usage gate as chat; when it is closed the template still works, with no model call.
     const gate = await requireSreSubscription(auth.organizationId, { allowTrial: false });
     const draft = await generatePostmortemDraft(context, { useAi: gate === null, organizationId: auth.organizationId });
-    const postmortem = toStoredPostmortem(draft.sections, incident.postmortem, true);
-    await db
-      .update(sreIncidents)
-      .set({ postmortem, updatedAt: new Date() })
-      .where(
-        and(
-          eq(sreIncidents.id, incident.id),
-          eq(sreIncidents.organizationId, auth.organizationId),
-          eq(sreIncidents.projectId, auth.projectId),
-        ),
-      );
+    // Compare-and-set on the version the token is derived from; if a save landed during generation, re-read and derive again.
+    let previous = incident.postmortem;
+    let postmortem = toStoredPostmortem(draft.sections, previous, true);
+    for (let attempt = 0; ; attempt++) {
+      const updated = await db
+        .update(sreIncidents)
+        .set({ postmortem, updatedAt: new Date() })
+        .where(
+          and(
+            eq(sreIncidents.id, incident.id),
+            eq(sreIncidents.organizationId, auth.organizationId),
+            eq(sreIncidents.projectId, auth.projectId),
+            postmortemUnchanged(previous),
+          ),
+        )
+        .returning({ id: sreIncidents.id });
+      if (updated.length > 0) break;
+      if (attempt >= 2) return { success: false, error: "The post-mortem changed while it was being generated. Try again." };
+      previous = (await loadResolvedIncident(auth.organizationId, auth.projectId, incident.id))?.postmortem ?? null;
+      postmortem = toStoredPostmortem(draft.sections, previous, true);
+    }
     await logAuditEvent({
       userId: auth.userId,
       organizationId: auth.organizationId,
@@ -235,8 +246,8 @@ export async function saveSrePostmortem(
     const auth = await guard();
     if (!auth) return { success: false, error: "Insufficient permissions to edit a post-mortem" };
 
-    const saved = await savePostmortem(auth, parsed.data.incidentId, parsed.data.sections);
-    if (!saved.ok) return { success: false, error: saved.error };
+    const saved = await savePostmortem(auth, parsed.data.incidentId, parsed.data.sections, parsed.data.expectedUpdatedAt);
+    if (!saved.ok) return { success: false, error: saved.error, ...(saved.stale && { stale: true as const }) };
     revalidatePath(`/incidents/${parsed.data.incidentId}`);
     return { success: true, postmortem: saved.postmortem };
   } catch (error) {
