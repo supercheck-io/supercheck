@@ -194,6 +194,14 @@ describe("toStoredPostmortem / postmortemToMarkdown", () => {
     expect(edited.generatedAt).toBe(generated.generatedAt);
   });
 
+  it("always stores an updatedAt different from the one it replaces, even within the same millisecond", () => {
+    const base = { summary: "S", impact: "", timeline: "", root_cause: "", contributing_factors: "", follow_ups: "" };
+    const future = new Date(Date.now() + 60_000).toISOString();
+    const next = toStoredPostmortem(base, { sections: toStoredPostmortem(base).sections, updatedAt: future });
+    expect(next.updatedAt).toBe(new Date(Date.parse(future) + 1).toISOString());
+    expect(toStoredPostmortem(base, { sections: next.sections, updatedAt: "not a date" }).updatedAt).not.toBe("not a date");
+  });
+
   it("exports Markdown with every section and placeholders for empty ones", () => {
     const md = postmortemToMarkdown({ incidentNumber: 3, title: "T", sections: { summary: "S", follow_ups: "- a" } });
     expect(md).toContain("# Post-mortem: Incident #3 - T");

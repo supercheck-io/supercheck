@@ -58,7 +58,7 @@ flowchart LR
 
 ## Project variables and encryption
 
-- Encrypt secret values server-side with the current scoped encryption context (single `SECRET_ENCRYPTION_KEY` with HKDF-derived per-context keys; no split-key configuration exists today).
+- Encrypt secret values server-side with the current scoped encryption context (`SECRET_ENCRYPTION_KEY` with HKDF-derived per-context keys). Each envelope records a key id (`kid`, inside the payload); decrypt accepts the current key and one previous key, supplied as `NEW,OLD` in the same variable. Ciphertexts without a `kid` predate key ids and are tried against each configured key. `app/src/lib/security/secret-crypto.ts` and `worker/src/common/security/secret-crypto.ts` must stay in step. `reencryptSecret` rewrites an envelope under the current key; no batch script exists yet.
 - List/read APIs return redacted metadata for secrets. Decryption occurs only immediately before authorized isolated execution.
 - Never enqueue decrypted variables or persist them in capacity/job payloads.
 - File variables use the supported upload path and size/type controls. They are not serialized into CLI config.

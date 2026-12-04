@@ -37,7 +37,7 @@ export function createSreProjectStatusTools(scope: SreProjectStatusToolScope) {
                   .where(and(inProject(monitors), liveMonitor()))
                   .groupBy(monitors.status),
                 db
-                  .select({ name: monitors.name, type: monitors.type, status: monitors.status, lastCheckAt: monitors.lastCheckAt })
+                  .select({ id: monitors.id, name: monitors.name, type: monitors.type, status: monitors.status, lastCheckAt: monitors.lastCheckAt })
                   .from(monitors)
                   .where(and(inProject(monitors), liveMonitor(), ne(monitors.status, "up")))
                   .orderBy(monitors.name)
@@ -48,7 +48,7 @@ export function createSreProjectStatusTools(scope: SreProjectStatusToolScope) {
                 total: byStatus.reduce((sum, row) => sum + Number(row.count), 0),
                 totals,
                 notUpTruncated: notUp.length > 50,
-                notUp: notUp.slice(0, 50).map((row) => ({ name: clean(row.name), type: row.type, status: row.status, lastCheckAt: row.lastCheckAt?.toISOString() ?? null })),
+                notUp: notUp.slice(0, 50).map((row) => ({ id: row.id, name: clean(row.name), type: row.type, status: row.status, lastCheckAt: row.lastCheckAt?.toISOString() ?? null })),
               };
             },
           }),

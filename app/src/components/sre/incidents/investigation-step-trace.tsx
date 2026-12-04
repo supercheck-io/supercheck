@@ -48,7 +48,7 @@ function StepRow({ step }: { step: SreInvestigationStep }) {
   const summary = summarizeStepArgs(step.args);
   const all = parseStepArgs(step.args);
   const expandable = all.length > 0 || Boolean(step.error);
-  const result = step.resultCount !== null ? `${step.resultCount} ${step.resultCount === 1 ? "result" : "results"}` : "";
+  const result = step.resultCount !== null ? `${step.resultCount} ${step.resultCount === 1 ? "result" : "results"}${step.rawCount ? ` from ${step.rawCount} rows` : ""}` : "";
   const line = (
     <>
       <span className="mt-0.5 shrink-0">{statusIcon[step.status]}</span>

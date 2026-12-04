@@ -10,6 +10,7 @@ import { ADMIN_STATUS_QUERY_KEY, useAdminStatus } from "@/hooks/use-admin-status
 // the cache, and the saved localStorage cache is restored. The layout's admin status must survive that and
 // cause no request; it is never written to the saved cache.
 let mockSession: { data: { user: { id: string } } | null; isPending: boolean } = { data: null, isPending: true };
+jest.mock("next/navigation", () => ({ useSelectedLayoutSegments: () => [] }));
 jest.mock("@/utils/auth-client", () => ({ useSession: () => mockSession }));
 
 const CACHE_KEY = "supercheck-cache-v4:user-a";
