@@ -210,7 +210,7 @@ async function buildPreview(context: CopilotActionContext, tool: CopilotActionTo
       // The same state rules the action applies, so a card that can only fail is never shown.
       const state = windowState(window);
       if ((tool === "end_maintenance_window" || tool === "extend_maintenance_window") && state !== "active") {
-        throw new CopilotActionError("invalid", `Only an active window can be ${tool === "end_maintenance_window" ? "ended" : "extended"}; this one is ${state}.${state === "scheduled" ? " Cancel it and schedule a new one to change its time." : ""}`);
+        throw new CopilotActionError("invalid", `Only an active window can be ${tool === "end_maintenance_window" ? "ended" : "extended"}; this one is ${state}.${state === "scheduled" && window.recurrence === "once" ? " Cancel it and schedule a new one to change its time." : ""}`);
       }
       if (tool === "cancel_maintenance_window") {
         if (state === "completed" || state === "cancelled") throw new CopilotActionError("invalid", "This window is already over.");
