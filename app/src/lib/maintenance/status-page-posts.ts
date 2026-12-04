@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, ne } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 
 import {
   incidents,
@@ -12,7 +12,7 @@ import {
 } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
 import { createIncidentSchema, insertStatusPageIncident } from "@/lib/status-page-incident-core";
-import { maintenanceReminderFields } from "@/lib/status-page-incident-update";
+import { MAINTENANCE_REMINDER_HOURS, maintenanceReminderFields } from "@/lib/status-page-incident-update";
 import { db } from "@/utils/db";
 import { nextVersion } from "./windows";
 
@@ -41,6 +41,8 @@ export async function publishMaintenanceOccurrences(now = new Date()): Promise<n
       isNull(maintenanceWindows.completedAt),
       ne(maintenanceWindows.recurrence, "once"),
       gt(maintenanceWindows.occurrenceStartsAt, now),
+      // Only occurrences still to post, so posted ones neither fill the batch nor take the window lock every tick.
+      sql`NOT EXISTS (SELECT 1 FROM incidents i WHERE i.maintenance_window_id = ${maintenanceWindows.id} AND i.status_page_id = ${maintenanceWindowStatusPages.statusPageId} AND i.scheduled_for = ${maintenanceWindows.occurrenceStartsAt})`,
     ))
     .orderBy(asc(maintenanceWindows.occurrenceStartsAt))
     .limit(BATCH);
@@ -67,6 +69,8 @@ async function publishOccurrence(config: ConfigRow, window: WindowRow): Promise<
       isNull(maintenanceWindows.completedAt),
       eq(maintenanceWindows.occurrenceStartsAt, startsAt),
       eq(maintenanceWindows.occurrenceEndsAt, endsAt),
+      // Unchanged since the read: an edit (title, notify choice) in between bumps the version.
+      sql`date_trunc('milliseconds', ${maintenanceWindows.updatedAt}) = ${window.updatedAt.toISOString()}::timestamptz`,
     )).for("update");
     if (!live) return false;
     const [posted] = await tx.select({ id: incidents.id }).from(incidents).where(and(
@@ -147,8 +151,8 @@ export async function sendMaintenanceReminders(now = new Date()): Promise<number
     eq(incidents.scheduledRemindPrior, true),
     eq(incidents.deliverNotifications, true),
     gt(incidents.scheduledFor, now),
-    lte(incidents.scheduledFor, new Date(now.getTime() + MAX_LEAD_HOURS * 60 * MINUTE)),
-  )).limit(BATCH);
+    lte(incidents.scheduledFor, new Date(now.getTime() + Math.max(...MAINTENANCE_REMINDER_HOURS) * 60 * MINUTE)),
+  )).orderBy(asc(incidents.scheduledFor)).limit(BATCH);
   if (posts.length === 0) return 0;
   // Markers already written, so a post whose nearest reminder went out costs no transaction on later ticks.
   const marked = await db.select().from(maintenanceReminders).where(inArray(maintenanceReminders.incidentId, posts.map((post) => post.id)));
@@ -177,6 +181,9 @@ async function claimAndSend(incidentId: string, startsAt: Date, due: number[], n
       eq(incidents.id, incidentId),
       eq(incidents.status, "scheduled"),
       eq(incidents.scheduledFor, startsAt),
+      // Notifications may have been turned off since the read.
+      eq(incidents.deliverNotifications, true),
+      eq(incidents.scheduledRemindPrior, true),
     )).for("update");
     if (!post) return false;
     const claimed = await tx.insert(maintenanceReminders)

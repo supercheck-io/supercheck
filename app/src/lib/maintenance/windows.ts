@@ -425,11 +425,11 @@ async function loadForWrite(actor: StatusPageIncidentActor, id: string, permissi
   const [onStatusPage] = await db.select({ id: statusPageIncidents.id }).from(statusPageIncidents)
     .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`)).limit(1);
   // A published series is on a status page between occurrences too, when no post is open.
-  const [published] = onStatusPage ? [onStatusPage] : await db.select({ id: maintenanceWindowStatusPages.id }).from(maintenanceWindowStatusPages)
+  const over = ["completed", "cancelled"].includes(windowState(row));
+  const [published] = onStatusPage ? [onStatusPage] : over ? [] : await db.select({ id: maintenanceWindowStatusPages.id }).from(maintenanceWindowStatusPages)
     .where(eq(maintenanceWindowStatusPages.windowId, row.id)).limit(1);
   if (published) {
     // A window that is over can be deleted: the delete closes its leftover post (SC-461). A scheduled one is cancelled first.
-    const over = ["completed", "cancelled"].includes(windowState(row));
     if (permission === "delete" && !over) return { error: { ok: false as const, code: "conflict" as const, error: "This window is on a status page. Cancel it first." } };
     if (source === "mcp") return { error: { ok: false as const, code: "conflict" as const, error: "This window is on a status page. Change it in Supercheck, not through MCP." } };
     if (!can(actor, "status_page", "update")) return { error: { ok: false as const, code: "forbidden" as const, error: "Insufficient permissions to change the status page post" } };
