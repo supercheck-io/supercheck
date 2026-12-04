@@ -64,6 +64,22 @@ function Harness({ editMode }: { editMode?: boolean }) {
   );
 }
 
+describe("monitor form SSL warning days", () => {
+  const website = (enableSsl: boolean, days: unknown) => ({
+    name: "Shop",
+    type: "website" as const,
+    target: "https://example.com",
+    websiteConfig_enableSslCheck: enableSsl,
+    websiteConfig_sslDaysUntilExpirationWarning: days,
+  });
+
+  it("rejects bad warning days only while the SSL check is on", () => {
+    expect(issuePaths(website(true, ""))).toContain("websiteConfig_sslDaysUntilExpirationWarning");
+    expect(issuePaths(website(false, ""))).not.toContain("websiteConfig_sslDaysUntilExpirationWarning");
+    expect(issuePaths(website(true, 30))).not.toContain("websiteConfig_sslDaysUntilExpirationWarning");
+  });
+});
+
 describe("HeartbeatFields", () => {
   it("labels the interval and grace inputs with their units and help text", () => {
     render(<Harness />);

@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useEffect } from "react";
 import Link from "next/link";
 import { Boxes, Network, RotateCw } from "lucide-react";
 
@@ -11,10 +12,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useSreServiceMap } from "@/hooks/use-sre";
 
 // React Flow and the layout library load only when the map is opened.
-const ServiceMapCanvas = dynamic(
-  () => import("@/components/sre/services/service-map-canvas").then((m) => m.ServiceMapCanvas),
-  { ssr: false, loading: () => <Skeleton className="h-full w-full" /> },
-);
+const loadCanvas = () => import("@/components/sre/services/service-map-canvas").then((m) => m.ServiceMapCanvas);
+const ServiceMapCanvas = dynamic(loadCanvas, { ssr: false, loading: () => <Skeleton className="h-full w-full" /> });
 
 /** Fills the space left in the page on desktop; a fixed share of the screen on phones, so the page still scrolls. */
 const FRAME = "relative h-[65dvh] min-h-[420px] w-full min-w-0 overflow-hidden rounded-lg border bg-muted/20 lg:h-auto lg:flex-1";
@@ -30,6 +29,10 @@ const EMPTY = "min-h-[420px] lg:flex-1";
 
 export function ServiceMap({ canUpdate }: { canUpdate: boolean }) {
   const query = useSreServiceMap();
+  // Fetch the map code while the data loads, not after it arrives.
+  useEffect(() => {
+    void loadCanvas();
+  }, []);
 
   if (!query.data) {
     if (query.isPending) return <Skeleton className={FRAME} data-testid="service-map-loading" />;

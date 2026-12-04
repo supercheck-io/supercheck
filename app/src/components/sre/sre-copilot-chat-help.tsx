@@ -45,6 +45,8 @@ export function CopilotChatHelp() {
               Good questions to ask
             </h3>
             <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
+              <li>Which monitors are down, and since when?</li>
+              <li>Why did the last run of the checkout job fail?</li>
               <li>What facts support the leading hypothesis?</li>
               <li>Which evidence is missing or contradictory?</li>
               <li>What read-only check should I run next, and why?</li>
@@ -59,6 +61,11 @@ export function CopilotChatHelp() {
               What Copilot can use
             </h3>
             <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
+              <li>
+                Your current project&apos;s tests, jobs, runs, monitors,
+                incidents, status pages and services, as far as your role can
+                view them. Answers link to the items they name.
+              </li>
               <li>
                 Ask about a service, an error, or the text you paste. Copilot
                 can query available connectors in your current project.

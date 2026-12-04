@@ -26,7 +26,7 @@ import { SRE_CHART_PROMPT_LINES } from "@/sre/lib/chart-contract";
 import { SRE_ERROR_QUERY_RULE } from "@/lib/sre/connectors/agent-query-guidance";
 import { createSreConnectorTools } from "@/sre/tools/connector-tools";
 import { createSreSimilarIncidentTools } from "@/sre/tools/similar-incident-tools";
-import { createSreProjectStatusTools } from "@/sre/tools/project-status-tools";
+import { COPILOT_PROJECT_DATA_RULE, createSreCopilotProjectTools } from "@/sre/tools/supercheck-read-tools";
 import { createSreEvidenceTools, createSreIncidentTool } from "@/sre/tools/evidence-tools";
 import { requireSreSameOriginRequest, requireSreSubscription } from "../_auth";
 
@@ -106,7 +106,7 @@ function buildChatPrompt(input: {
     input.incidentId
       ? "Use available read-only evidence tools before giving incident-specific conclusions."
       : "No incident is scoped; do not claim incident evidence was inspected.",
-    "For questions about this project's own monitors or incidents (what is down, recent or resolved incidents), call listMonitorStatus or listRecentIncidents and answer from them.",
+    COPILOT_PROJECT_DATA_RULE,
     input.liveConnectorToolsEnabled
       ? "Use available live connector tools when fresh data is needed. Discover available project connectors and services first; ask which service if the target is ambiguous. Search each service by its OTel service name. " + SRE_ERROR_QUERY_RULE
       : "Live connector tools are not available for this chat; use conversation text and any available stored incident evidence only.",
@@ -306,15 +306,6 @@ export async function POST(request: NextRequest) {
     },
   );
 
-  const permissionContext = {
-    userId: context.userId,
-    organizationId: context.organizationId,
-    orgPendingDeletion: context.orgPendingDeletion,
-    project: context.project,
-  };
-  const canViewMonitors = checkPermissionWithContext("monitor", "view", permissionContext);
-  const canViewIncidents = checkPermissionWithContext("sre_incident", "view", permissionContext);
-
   if (!canInvestigate) {
     return await permissionDeniedResponse(context.organizationId, "Insufficient permissions to use Copilot");
   }
@@ -475,12 +466,7 @@ export async function POST(request: NextRequest) {
                 }),
               }
             : {}),
-          ...createSreProjectStatusTools({
-            organizationId: context.organizationId,
-            projectId: context.project.id,
-            canViewMonitors,
-            canViewIncidents,
-          }),
+          ...createSreCopilotProjectTools(context),
           ...(liveConnectorToolsEnabled
             ? createSreConnectorTools(connectorToolScope)
             : {}),

@@ -76,7 +76,7 @@ export function buildSreInvestigationPrompt(
     `Status: ${input.status}`,
     `Current time (UTC): ${(input.now ?? new Date()).toISOString()}`,
     input.incidentStartedAt &&
-    (input.now ?? new Date()).getTime() - input.incidentStartedAt.getTime() < 29 * 24 * 60 * 60 * 1000
+    (input.now ?? new Date()).getTime() - input.incidentStartedAt.getTime() < 30 * 24 * 60 * 60 * 1000
       ? `Incident opened at (UTC): ${input.incidentStartedAt.toISOString()}. Anchor live searches here: omit endAt for the latest window, or set endAt shortly after this time. Never use a date earlier than 30 days before the current time.`
       : "Omit endAt in live searches so they cover the latest window.",
     input.serviceId ? `Primary service id (omit serviceId in connector searches, or pass exactly this): ${input.serviceId}` : null,

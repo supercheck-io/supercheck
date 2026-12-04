@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useIdle } from "@/hooks/use-idle";
-import { usePathname } from "next/navigation";
+import { usePathname, useSelectedLayoutSegments } from "next/navigation";
 import { useSession } from "@/utils/auth-client";
 import { useImpersonationStatus } from "@/hooks/use-impersonation-status";
 import { ChatwootWidget, resetChatwootSession } from "./chatwoot-widget";
@@ -53,6 +53,14 @@ interface ChatwootConfigResponse {
  * ```
  */
 export function SupportChat() {
+    // Public status pages (including subdomain and custom-domain hosts, which are rewritten so the browser path is
+    // "/") have no session and no /api/auth there: skip the widget before it asks for either.
+    const segments = useSelectedLayoutSegments();
+    if (segments[0] === "(public)") return null;
+    return <SupportChatInner />;
+}
+
+function SupportChatInner() {
     const { data: session } = useSession();
     const isHydrated = useHydrated();
     // The widget is not page content: its config is read once the page's own requests have gone out.

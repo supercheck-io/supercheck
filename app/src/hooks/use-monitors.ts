@@ -92,6 +92,8 @@ const monitorsHook = createDataHook<Monitor, CreateMonitorData, UpdateMonitorDat
   staleTime: 30 * 1000,
   refetchOnWindowFocus: false,
   refetchOnMount: 'always',  // Always refetch on page visit - monitor status changes server-side
+  // Status (heartbeat pings, check results) changes server-side with no push to the client; poll while visible.
+  refetchInterval: 15 * 1000,
   singleItemField: "monitor",
 });
 

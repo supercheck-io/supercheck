@@ -1,0 +1,60 @@
+/** @jest-environment node */
+
+const mockRegistered: { name: string; readOnly: boolean; handler: jest.Mock }[] = [];
+let mockContext: Record<string, unknown> | undefined;
+jest.mock("@/lib/mcp/tools", () => ({
+  registerMcpTools: (server: { registerTool: (...args: unknown[]) => void }, ctx: Record<string, unknown>) => {
+    mockContext = ctx;
+    for (const entry of mockRegistered) {
+      server.registerTool(entry.name, { description: entry.name, inputSchema: {}, annotations: { readOnlyHint: entry.readOnly } }, entry.handler);
+    }
+  },
+}));
+const mockCheck = jest.fn(() => true);
+jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => mockCheck() }));
+jest.mock("./project-status-tools", () => ({
+  createSreProjectStatusTools: ({ canViewMonitors }: { canViewMonitors: boolean }) => (canViewMonitors ? { listMonitorStatus: {} } : {}),
+}));
+
+import { createSreCopilotProjectTools } from "./supercheck-read-tools";
+
+const context = { userId: "u", organizationId: "o", orgPendingDeletion: false, project: { id: "p", userRole: "project_viewer" } };
+
+describe("Copilot Supercheck read tools", () => {
+  beforeEach(() => {
+    mockRegistered.length = 0;
+    mockCheck.mockReturnValue(true);
+  });
+
+  it("offers only read-only MCP tools, never writes or CLI authoring help, scoped to the caller", () => {
+    mockRegistered.push(
+      { name: "list_runs", readOnly: true, handler: jest.fn() },
+      { name: "resolve_incident", readOnly: false, handler: jest.fn() },
+      { name: "prepare_local_authoring", readOnly: true, handler: jest.fn() },
+    );
+    expect(Object.keys(createSreCopilotProjectTools(context)).sort()).toEqual(["listMonitorStatus", "list_runs"]);
+    expect(mockContext).toEqual({ userId: "u", organizationId: "o", projectId: "p", role: "project_viewer", orgPendingDeletion: false, clientId: "copilot", scopes: ["mcp:read"] });
+  });
+
+  it("returns the MCP tool's structured result, including a forbidden answer", async () => {
+    const handler = jest.fn().mockResolvedValue({ structuredContent: { code: "forbidden", message: "You cannot view this resource" }, isError: true });
+    mockRegistered.push({ name: "list_runs", readOnly: true, handler });
+    const tools = createSreCopilotProjectTools(context);
+    const result = await tools.list_runs.execute!({ limit: 5 }, { toolCallId: "t", messages: [] });
+    expect(handler).toHaveBeenCalledWith({ limit: 5 });
+    expect(result).toEqual({ code: "forbidden", message: "You cannot view this resource" });
+  });
+
+  it("drops the monitor summary for a role that cannot view monitors", () => {
+    mockCheck.mockReturnValue(false);
+    expect(createSreCopilotProjectTools(context)).not.toHaveProperty("listMonitorStatus");
+  });
+
+  it("cuts an oversized result and says so", async () => {
+    const handler = jest.fn().mockResolvedValue({ structuredContent: { events: "x".repeat(20_000) } });
+    mockRegistered.push({ name: "get_incident_timeline", readOnly: true, handler });
+    const result = (await createSreCopilotProjectTools(context).get_incident_timeline.execute!({}, { toolCallId: "t", messages: [] })) as Record<string, unknown>;
+    expect(result.truncated).toBe(true);
+    expect((result.partialJson as string).length).toBe(16_000);
+  });
+});

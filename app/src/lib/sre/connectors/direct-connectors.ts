@@ -147,6 +147,12 @@ function dateFromUnixNs(value: string | number | undefined, fallback: Date) {
   return Number.isNaN(date.getTime()) ? fallback : date;
 }
 
+function dateFromUnixSeconds(value: string | number | undefined, fallback: Date) {
+  if (typeof value !== "string" && typeof value !== "number") return fallback;
+  const date = new Date(Number(value) * 1000);
+  return Number.isNaN(date.getTime()) ? fallback : date;
+}
+
 function dateFromValue(value: unknown, fallback: Date) {
   if (typeof value !== "string" && typeof value !== "number") return fallback;
   const parsed = new Date(value);
@@ -1644,10 +1650,15 @@ export class LokiConnector extends BaseDirectConnector {
         .map(([key, value]) => `${key}=${value}`)
         .join(", ");
 
-      for (const [timestampNs, line] of item.values ?? []) {
+      // Metric (matrix) values are oldest-first with Unix-second timestamps; logs are newest-first in nanoseconds.
+      // Read metrics newest-first so the row cap keeps the latest values.
+      const values = isMetricQuery ? [...(item.values ?? [])].reverse() : item.values ?? [];
+      for (const [timestampNs, line] of values) {
         if (entries.length >= rowCap) return entries;
 
-        const observedAt = dateFromUnixNs(timestampNs, params.timeWindow.end);
+        const observedAt = isMetricQuery
+          ? dateFromUnixSeconds(timestampNs, params.timeWindow.end)
+          : dateFromUnixNs(timestampNs, params.timeWindow.end);
         const titleLine = clipRedacted(line.trim(), 160) || "Loki log line";
         const sourceUri = `${this.endpointUrl}/loki/api/v1/query_range?query=${encodeURIComponent(params.query)}&ts=${encodeURIComponent(timestampNs)}`;
 
