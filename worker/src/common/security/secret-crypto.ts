@@ -48,6 +48,12 @@ function keyIdOf(base: Buffer): string {
 function splitKeys(value: string): string[] {
   if (!value.includes(',')) return [value];
   const parts = value.split(',').map((part) => part.trim());
+  // A stray comma ("NEW," or "NEW, ") is a typo, not a legacy key; falling back would move the key.
+  if (parts.some((part) => part.length === 0)) {
+    throw new Error(
+      `${KEY_ENV} has an empty key in its comma-separated list. Remove the stray comma or add the missing key.`,
+    );
+  }
   if (parts.some((part) => part.length < RAW_KEY_LENGTH)) return [value];
   if (parts.length > MAX_KEYS) {
     throw new Error(
@@ -119,6 +125,13 @@ function getKeyring(): { current: KeyEntry; candidates: KeyEntry[] } {
     // value stays readable for ciphertext written before key ids.
     const wholeBase = resolveKey(value);
     candidates.push({ id: keyIdOf(wholeBase), base: wholeBase });
+    // A legacy single key stored with surrounding whitespace was read untrimmed; keep that
+    // reading for ciphertext written before key ids.
+    for (const raw of value.split(',')) {
+      if (raw.trim() === raw) continue;
+      const base = resolveKey(raw);
+      candidates.push({ id: keyIdOf(base), base });
+    }
   }
 
   return { current, candidates };

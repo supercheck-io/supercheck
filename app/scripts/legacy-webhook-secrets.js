@@ -15,6 +15,9 @@ const WEBHOOK_SECRET_CONTEXT = "status-page-webhook-secret-v1"; // keep equal to
 function currentKeyValue(value) {
   if (!value || !value.includes(",")) return value;
   const parts = value.split(",").map((part) => part.trim());
+  if (parts.some((part) => part.length === 0)) {
+    throw new Error("SECRET_ENCRYPTION_KEY has an empty key in its comma-separated list. Remove the stray comma or add the missing key.");
+  }
   return parts.some((part) => part.length < 32) ? value : parts[0];
 }
 

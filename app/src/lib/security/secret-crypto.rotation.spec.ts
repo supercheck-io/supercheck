@@ -146,6 +146,23 @@ describe("secret-crypto key ids and rotation", () => {
     expect(decryptSecret(envelope)).toBe("v");
   });
 
+  it("reads key-less ciphertext written under a legacy key stored with trailing whitespace", () => {
+    // The old code never trimmed a single key, so "<64 hex>\n" was utf8 and its first 32
+    // characters were the key; trimming it as a list part would hex-decode it instead.
+    process.env[KEY_ENV] = "ab".repeat(16);
+    const envelope = withPayload(encryptSecret("v"), (raw) => delete raw.kid);
+    process.env[KEY_ENV] = `${NEW_KEY},${"ab".repeat(32)}\n`;
+    expect(decryptSecret(envelope)).toBe("v");
+  });
+
+  it.each([`${NEW_KEY},`, `${NEW_KEY}, `, `,${NEW_KEY}`, `${NEW_KEY},,${OLD_KEY}`])(
+    "rejects a list with an empty key: %j",
+    (value) => {
+      process.env[KEY_ENV] = value;
+      expect(() => encryptSecret("v")).toThrow(/empty key/);
+    },
+  );
+
   describe("tamper detection", () => {
     it.each(["iv", "tag", "data"])("rejects a modified %s", (field) => {
       const envelope = withPayload(encryptSecret("value"), (raw) => {

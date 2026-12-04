@@ -39,6 +39,11 @@ describe("encryptLegacyWebhookSecrets", () => {
     );
   });
 
+  it("rejects a list with an empty key like the app does", async () => {
+    process.env.SECRET_ENCRYPTION_KEY = `${"a1".repeat(32)},`;
+    await expect(encryptLegacyWebhookSecrets(fakeClient([{ id: "a", webhook_secret: "s" }]))).rejects.toThrow(/empty key/);
+  });
+
   it("encrypts with the current key when the variable holds NEW,OLD", async () => {
     const current = "a1".repeat(32);
     process.env.SECRET_ENCRYPTION_KEY = `${current},${"b2".repeat(32)}`;
