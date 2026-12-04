@@ -17,6 +17,8 @@ jest.mock("@/utils/db", () => ({
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("./incident-notifier", () => ({ notifyIncidentEvent: jest.fn().mockResolvedValue(undefined) }));
 
+const clearOwners = jest.fn();
+jest.mock("./incident-lifecycle", () => ({ clearUnassignableOwners: (...a: unknown[]) => clearOwners(...a) }));
 import { editIncident } from "./incident-edit";
 
 const actor = { organizationId: "org-1", projectId: "project-1", userId: "user-1" };
@@ -55,5 +57,15 @@ describe("editIncident", () => {
   it("reports a missing incident as not found", async () => {
     findIncident.mockResolvedValue(undefined);
     expect(await editIncident(actor, { id: incidentId, status: "identified" })).toMatchObject({ success: false, notFound: true });
+  });
+
+  it("re-checks the owners of a reopened incident inside the transaction, and not for other edits", async () => {
+    findIncident.mockResolvedValue({ ...current, status: "resolved", resolvedAt: new Date(), assigneeUserId: "a", commanderUserId: "c" });
+    expect(await editIncident(actor, { id: incidentId, status: "investigating" })).toMatchObject({ success: true });
+    expect(clearOwners).toHaveBeenCalledWith(tx, { organizationId: "org-1", projectId: "project-1", userIds: ["a", "c"] });
+    clearOwners.mockClear();
+    findIncident.mockResolvedValue({ ...current, assigneeUserId: "a" });
+    await editIncident(actor, { id: incidentId, severity: "sev1" });
+    expect(clearOwners).not.toHaveBeenCalled();
   });
 });

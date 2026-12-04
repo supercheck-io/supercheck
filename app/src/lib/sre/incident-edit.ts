@@ -4,7 +4,7 @@ import { sreIncidents, sreIncidentTimelineEvents, sreServices } from "@/db/schem
 import { logAuditEvent } from "@/lib/audit-logger";
 import { db } from "@/utils/db";
 
-import type { IncidentActor } from "./incident-lifecycle";
+import { clearUnassignableOwners, type IncidentActor } from "./incident-lifecycle";
 import { notifyIncidentEvent } from "./incident-notifier";
 
 export const INCIDENT_SEVERITIES = ["sev1", "sev2", "sev3", "sev4"] as const;
@@ -218,6 +218,8 @@ export async function editIncident(actor: IncidentActor, input: EditIncidentInpu
       createdAt: now,
     });
     if (reopening) {
+      // Reopened, so an owner who lost access while it was closed must not stay on it.
+      await clearUnassignableOwners(tx, { organizationId, projectId, userIds: [current.assigneeUserId, current.commanderUserId] });
       await tx.insert(sreIncidentTimelineEvents).values({
         incidentId: input.id,
         eventType: "state_change",
