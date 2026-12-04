@@ -404,6 +404,115 @@
             "description": "Incident not found in the active project"
           }
         }
+      },
+      "patch": {
+        "operationId": "updateSreIncident",
+        "summary": "Change an incident's status or details",
+        "description": "Changes the status, title, severity or primary service, with the same rules as the incident editor. Fields left out keep their stored value. Moving a resolved incident to another status reopens it; to resolve an incident use the resolve endpoint, which takes a summary. A call that changes nothing returns `changed: false`.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "triggered",
+                      "investigating",
+                      "identified",
+                      "recommendations_ready",
+                      "user_applying_fix",
+                      "verifying",
+                      "resolved"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "sev1",
+                      "sev2",
+                      "sev3",
+                      "sev4"
+                    ]
+                  },
+                  "primaryServiceId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
+                  }
+                },
+                "description": "At least one field is required. Unknown fields are rejected."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "incident": {
+                      "type": "object"
+                    },
+                    "changed": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID or body, status `resolved` (use the resolve endpoint), or a service that is not available in the project"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Incident not found in the active project"
+          },
+          "409": {
+            "description": "The incident was changed by someone else; try again"
+          },
+          "429": {
+            "description": "Too many incident updates"
+          }
+        }
       }
     },
     "/api/sre/incidents/{id}/timeline": {
@@ -542,6 +651,108 @@
           }
         },
         "description": "Read-only. Sections are `summary`, `impact`, `timeline`, `root_cause`, `contributing_factors` and `follow_ups`."
+      },
+      "put": {
+        "operationId": "saveSreIncidentPostmortem",
+        "summary": "Save an incident post-mortem",
+        "description": "Saves the post-mortem sections of a resolved incident and records an audit event. A section left out is saved empty, so send every section you want to keep.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sections": {
+                    "type": "object",
+                    "properties": {
+                      "summary": {
+                        "type": "string",
+                        "maxLength": 4000
+                      },
+                      "impact": {
+                        "type": "string",
+                        "maxLength": 4000
+                      },
+                      "timeline": {
+                        "type": "string",
+                        "maxLength": 4000
+                      },
+                      "root_cause": {
+                        "type": "string",
+                        "maxLength": 4000
+                      },
+                      "contributing_factors": {
+                        "type": "string",
+                        "maxLength": 4000
+                      },
+                      "follow_ups": {
+                        "type": "string",
+                        "maxLength": 4000
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "sections"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "postmortem": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID or body, or a section over 4000 characters"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Incident not found in the active project"
+          },
+          "409": {
+            "description": "The incident is not resolved yet"
+          },
+          "429": {
+            "description": "Too many incident updates"
+          }
+        }
       }
     },
     "/api/sre/incidents/{id}/resolve": {
@@ -12255,6 +12466,85 @@
           },
           "429": {
             "description": "Too many maintenance changes; see Retry-After"
+          }
+        }
+      }
+    },
+    "/api/sre/incidents/{id}/notes": {
+      "post": {
+        "operationId": "addSreIncidentNote",
+        "summary": "Add a note to an incident",
+        "description": "Adds a note to the incident timeline, as the incident editor does, and notifies the project's incident channels. It never posts to a status page. Needs permission to update incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Note added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "incident": {
+                      "type": "object"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID or body"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Incident not found in the active project"
+          },
+          "429": {
+            "description": "Too many incident updates"
           }
         }
       }

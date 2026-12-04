@@ -9,6 +9,7 @@ import { projectRoleExceedsOrgRole } from '@/lib/rbac/effective-project-role';
 import { logAuditEvent } from '@/lib/audit-logger';
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
 
 const MAX_MEMBER_BODY_BYTES = 16 * 1024;
 
@@ -400,13 +401,18 @@ export async function DELETE(
     // Organization owners manage all projects, so no last-owner check needed
     
     // Remove member
-    const removed = await db
-      .delete(projectMembers)
-      .where(and(
-        eq(projectMembers.projectId, projectId),
-        eq(projectMembers.userId, targetUserId)
-      ))
-      .returning({ id: projectMembers.id });
+    const removed = await db.transaction(async (tx) => {
+      const rows = await tx
+        .delete(projectMembers)
+        .where(and(
+          eq(projectMembers.projectId, projectId),
+          eq(projectMembers.userId, targetUserId)
+        ))
+        .returning({ id: projectMembers.id });
+      // An incident must not stay assigned to someone who can no longer open it.
+      if (rows.length) await unassignRevokedUser(tx, { organizationId, projectIds: [projectId], userId: targetUserId });
+      return rows;
+    });
     if (removed.length) {
       await logAuditEvent({
         userId, organizationId, action: 'project_member_removed', resource: 'project', resourceId: projectId,

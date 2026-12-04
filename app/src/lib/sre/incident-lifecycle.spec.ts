@@ -51,6 +51,7 @@ import {
   getSourceRecoveredAt,
   reopenRecentlyAutoResolved,
   resolveIncident,
+  unassignRevokedUser,
 } from "./incident-lifecycle";
 import { notifyIncidentEvent } from "./incident-notifier";
 import { watchIncident } from "./incident-watchers";
@@ -128,6 +129,32 @@ describe("assignIncident", () => {
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "sre_incident_commander_set" }));
     expect(notifyIncidentEvent).not.toHaveBeenCalled();
   });
+});
+
+describe("unassignRevokedUser", () => {
+const input = { organizationId: actor.organizationId, projectIds: [actor.projectId], userId: "018f0000-0000-7000-8000-0000000000aa" };
+
+it("does nothing without projects", async () => {
+  await unassignRevokedUser(executor as never, { ...input, projectIds: [] });
+  expect(executor.update).not.toHaveBeenCalled();
+});
+
+it("clears the assignee and the commander of open incidents and records a system timeline event for each", async () => {
+  updateQueue.push([{ id: "i1" }, { id: "i2" }], [{ id: "i3" }]);
+  await unassignRevokedUser(executor as never, input);
+  expect(executor.update).toHaveBeenCalledTimes(2);
+  const events = (inserts as Array<Array<Record<string, unknown>>>).flat();
+  expect(events.map((e) => [e.incidentId, (e.eventData as { state: string }).state, e.actorType])).toEqual([
+    ["i1", "assigned", "system"], ["i2", "assigned", "system"], ["i3", "commander_changed", "system"],
+  ]);
+  expect(events[0]!.eventData).toMatchObject({ previousAssigneeUserId: input.userId, assigneeUserId: null, reason: "access_revoked" });
+});
+
+it("writes no timeline event when the user held nothing", async () => {
+  updateQueue.push([], []);
+  await unassignRevokedUser(executor as never, input);
+  expect(executor.insert).not.toHaveBeenCalled();
+});
 });
 
 describe("acknowledgeIncident", () => {

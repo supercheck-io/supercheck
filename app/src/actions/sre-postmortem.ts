@@ -24,6 +24,7 @@ import {
   toStoredPostmortem,
   type PostmortemContext,
 } from "@/lib/sre/postmortem";
+import { savePostmortem } from "@/lib/sre/postmortem-save";
 import { checkSrePostmortemRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { isNoEvidenceBrief, storedRootCause, withoutNoEvidenceNotice } from "@/lib/sre/evidence-brief-summary";
 import { loadTimelineRefs } from "@/lib/sre/timeline-refs";
@@ -234,32 +235,10 @@ export async function saveSrePostmortem(
     const auth = await guard();
     if (!auth) return { success: false, error: "Insufficient permissions to edit a post-mortem" };
 
-    const incident = await loadResolvedIncident(auth.organizationId, auth.projectId, parsed.data.incidentId);
-    if (!incident) return { success: false, error: "Incident not found or access denied" };
-    if (incident.status !== "resolved") return { success: false, error: "Post-mortems are available once the incident is resolved" };
-
-    const postmortem = toStoredPostmortem(parsed.data.sections, incident.postmortem);
-    await db
-      .update(sreIncidents)
-      .set({ postmortem, updatedAt: new Date() })
-      .where(
-        and(
-          eq(sreIncidents.id, incident.id),
-          eq(sreIncidents.organizationId, auth.organizationId),
-          eq(sreIncidents.projectId, auth.projectId),
-        ),
-      );
-    await logAuditEvent({
-      userId: auth.userId,
-      organizationId: auth.organizationId,
-      action: "sre_postmortem_saved",
-      resource: "sre_incident",
-      resourceId: incident.id,
-      metadata: { projectId: auth.projectId, incidentNumber: incident.incidentNumber },
-      success: true,
-    });
-    revalidatePath(`/incidents/${incident.id}`);
-    return { success: true, postmortem };
+    const saved = await savePostmortem(auth, parsed.data.incidentId, parsed.data.sections);
+    if (!saved.ok) return { success: false, error: saved.error };
+    revalidatePath(`/incidents/${parsed.data.incidentId}`);
+    return { success: true, postmortem: saved.postmortem };
   } catch (error) {
     logger.error({ error }, "Error saving SRE post-mortem");
     return { success: false, error: "Failed to save post-mortem" };

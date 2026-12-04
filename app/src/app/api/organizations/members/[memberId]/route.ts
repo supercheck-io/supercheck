@@ -10,6 +10,7 @@ import { logAuditEvent } from '@/lib/audit-logger';
 import { disableTriggerKeysForMember } from '@/lib/security/disable-trigger-keys';
 import { cancelPendingInvitesByInviter } from '@/lib/security/cancel-pending-invites';
 import { updateMemberSchema } from '@/lib/validations/member';
+import { unassignRevokedUser } from '@/lib/sre/incident-lifecycle';
 
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
@@ -456,6 +457,7 @@ export async function DELETE(
         .where(eq(projects.organizationId, delOrgId));
 
       if (orgProjectIds.length > 0) {
+        await unassignRevokedUser(tx, { organizationId: delOrgId, projectIds: orgProjectIds.map(p => p.id), userId: resolvedParams.memberId });
         await tx
           .delete(projectMembers)
           .where(

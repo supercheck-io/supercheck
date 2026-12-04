@@ -315,6 +315,45 @@ export async function assignIncident(
   return { ok: true, incident: result.incident, changed: result.changed };
 }
 
+/**
+ * Clears a user from the assignee and commander of unresolved incidents in the given projects, for use inside the
+ * transaction that revokes their access. Resolved incidents keep their history.
+ */
+export async function unassignRevokedUser(
+  executor: Executor,
+  input: { organizationId: string; projectIds: string[]; userId: string },
+) {
+  if (input.projectIds.length === 0) return;
+  const now = new Date();
+  for (const [column, field, state] of [
+    [sreIncidents.assigneeUserId, "assigneeUserId", "assigned"],
+    [sreIncidents.commanderUserId, "commanderUserId", "commander_changed"],
+  ] as const) {
+    const cleared = await executor
+      .update(sreIncidents)
+      .set({ [field]: null, updatedAt: now })
+      .where(
+        and(
+          eq(sreIncidents.organizationId, input.organizationId),
+          inArray(sreIncidents.projectId, input.projectIds),
+          eq(column, input.userId),
+          ne(sreIncidents.status, "resolved"),
+        ),
+      )
+      .returning({ id: sreIncidents.id });
+    if (cleared.length === 0) continue;
+    await executor.insert(sreIncidentTimelineEvents).values(
+      cleared.map((incident) => ({
+        incidentId: incident.id,
+        eventType: "state_change" as const,
+        eventData: { state, previousAssigneeUserId: input.userId, assigneeUserId: null, reason: "access_revoked" },
+        actorType: "system" as const,
+        createdAt: now,
+      })),
+    );
+  }
+}
+
 export async function acknowledgeIncident(
   actor: IncidentActor,
   incidentId: string,
