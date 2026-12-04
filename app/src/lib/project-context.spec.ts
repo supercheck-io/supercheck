@@ -159,6 +159,24 @@ describe("requireProjectContext expected-project header", () => {
     mockGetUnifiedAuthContext.mockResolvedValue({ ...unified, projectId: null });
     await expect(requireProjectContext()).rejects.toMatchObject({ code: "PROJECT_ACCESS_DENIED" });
   });
+
+  it("answers another organization's real project exactly like a missing one, so ids cannot be probed", async () => {
+    withHeaders({ "x-project-id": "foreign-project" });
+    mockGetUnifiedAuthContext.mockResolvedValue({ isValid: false, error: "Not a member of this project's organization" });
+    const foreign = await requireProjectContext().catch((error: Error & { code?: string }) => ({ message: error.message, code: error.code }));
+    mockGetUnifiedAuthContext.mockResolvedValue({ ...unified, projectId: null });
+    const missing = await requireProjectContext().catch((error: Error & { code?: string }) => ({ message: error.message, code: error.code }));
+    expect(foreign).toEqual(missing);
+    expect(foreign).toMatchObject({ code: "PROJECT_ACCESS_DENIED" });
+  });
+
+  it("keeps a database failure a server error, not an access denial", async () => {
+    withHeaders({ "x-project-id": "project-x" });
+    mockGetUnifiedAuthContext.mockResolvedValue({ isValid: false, error: "Internal auth error" });
+    const error = await requireProjectContext().catch((caught: Error & { code?: string }) => caught);
+    expect(error).toMatchObject({ message: "Internal auth error" });
+    expect((error as { code?: string }).code).toBeUndefined();
+  });
 });
 
 describe("default project recovery", () => {

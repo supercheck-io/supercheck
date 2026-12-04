@@ -9,7 +9,7 @@ import { readJsonBody } from "@/lib/http/read-capped-json";
 // null unassigns. `role: "commander"` sets the optional incident commander instead of the assignee.
 const bodySchema = z.object({
   assigneeUserId: z.string().uuid().transform((id) => id.toLowerCase()).nullable(),
-  role: z.enum(["assignee", "commander"]).default("assignee"),
+  role: z.enum(["assignee", "commander"], { message: 'role must be "assignee" or "commander"' }).default("assignee"),
 });
 
 const logger = createLogger({ module: "sre-incident-lifecycle-api" }) as { error: (data: unknown, message?: string) => void };
@@ -21,11 +21,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!auth.success) return auth.response;
   try {
     const parsedId = z.string().uuid().transform((id) => id.toLowerCase()).safeParse((await params).id);
-    const read = await readJsonBody(request, 64 * 1024);
+    const read = await readJsonBody(request, 64 * 1024, { rejectNul: true });
     if (read instanceof NextResponse && read.status === 413) return read;
     const parsedBody = bodySchema.safeParse(read instanceof NextResponse ? null : read.body);
-    if (!parsedId.success || !parsedBody.success) {
-      return NextResponse.json({ error: "A valid incident ID and assigneeUserId (or null) are required" }, { status: 400 });
+    if (!parsedId.success) return NextResponse.json({ error: "A valid incident ID is required" }, { status: 400 });
+    if (!parsedBody.success) {
+      const badRole = parsedBody.error.issues.find((issue) => issue.path[0] === "role");
+      return NextResponse.json({ error: badRole?.message ?? "assigneeUserId must be a user ID, or null to unassign" }, { status: 400 });
     }
     const limited = await requireSreIncidentUpdateRateLimit(auth.context.userId, parsedId.data);
     if (limited) return limited;
