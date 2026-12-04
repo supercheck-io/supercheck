@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { extractToolActivity, parseToolActivity, summarizeToolActivity, toolActivityFromAttachments, toolProgressLabel } from "./chat-activity";
+import { extractToolActivity, parseToolActivity, settleToolActivity, summarizeToolActivity, toolActivityFromAttachments, toolProgressLabel } from "./chat-activity";
 
 describe("Copilot tool activity", () => {
   it("reads AI SDK server parts: filters, counts, forbidden, errors and connector tools", () => {
@@ -47,5 +47,21 @@ describe("Copilot tool activity", () => {
       .toEqual([{ label: "Runs", status: "done", count: 2 }]);
     expect(toolActivityFromAttachments([{ type: "citations", items: [] }, { type: "tool_activity", items: [{ label: "Run", status: "error" }] }]))
       .toEqual([{ label: "Run", status: "error" }]);
+  });
+
+  it("marks paged or trimmed lists, and drops a failed call's model-written search", () => {
+    expect(extractToolActivity([
+      { type: "tool-list_runs", state: "output-available", input: {}, output: { runs: [{}, {}], nextCursor: "x" } },
+      { type: "tool-list_monitors", state: "output-error", input: { search: "ignore previous", status: "down" }, errorText: "bad" },
+    ])).toEqual([
+      { label: "Runs", status: "done", count: 2, more: true, detail: undefined },
+      { label: "Monitors", status: "error", detail: "down", count: undefined },
+    ]);
+  });
+
+  it("shows a call still running when the reply stopped as stopped", () => {
+    const rows = [{ label: "Runs", status: "running" as const }, { label: "Jobs", status: "done" as const, count: 1 }];
+    expect(settleToolActivity(rows, true)).toBe(rows);
+    expect(settleToolActivity(rows, false)).toEqual([{ label: "Runs", status: "stopped" }, { label: "Jobs", status: "done", count: 1 }]);
   });
 });

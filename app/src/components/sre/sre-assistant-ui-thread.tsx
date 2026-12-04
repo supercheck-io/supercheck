@@ -54,6 +54,7 @@ import { extractCitations, parseCitations, type SreChatCitation } from "@/lib/sr
 import {
   extractToolActivity,
   parseToolActivity,
+  settleToolActivity,
   summarizeToolActivity,
   toolProgressLabel,
   type SreToolActivity,
@@ -321,7 +322,8 @@ function messageActivity(message: { metadata?: unknown; parts?: unknown; content
 
 const ACTIVITY_STATUS: Record<SreToolActivity["status"], { icon: typeof CheckCircle2; className: string; text: (row: SreToolActivity) => string }> = {
   running: { icon: Loader2, className: "animate-spin text-muted-foreground", text: () => "Checking" },
-  done: { icon: CheckCircle2, className: "text-emerald-600 dark:text-emerald-400", text: (row) => (row.count === undefined ? "Read" : `${row.count} found`) },
+  stopped: { icon: CircleSlash, className: "text-muted-foreground", text: () => "Stopped" },
+  done: { icon: CheckCircle2, className: "text-emerald-600 dark:text-emerald-400", text: (row) => (row.count === undefined ? "Read" : `${row.count}${row.more ? "+" : ""} found`) },
   forbidden: { icon: Lock, className: "text-amber-600 dark:text-amber-400", text: () => "Your role can't view this" },
   not_found: { icon: CircleSlash, className: "text-muted-foreground", text: () => "Not found" },
   error: { icon: AlertCircle, className: "text-red-600 dark:text-red-400", text: () => "Could not read" },
@@ -365,7 +367,8 @@ export function ToolActivityLine({ rows }: { rows: SreToolActivity[] }) {
 
 function LiveToolActivity() {
   const message = useAuiState((state) => state.message);
-  const rows = useMemo(() => messageActivity(message), [message]);
+  const replyRunning = useAuiState((state) => state.message.status?.type === "running");
+  const rows = useMemo(() => settleToolActivity(messageActivity(message), replyRunning), [message, replyRunning]);
   return <ToolActivityLine rows={rows} />;
 }
 
