@@ -203,6 +203,9 @@ export function useFitPagination(rowCount: number, fixedSize?: number, minRows?:
     pageIndex: Math.min(page.index, Math.max(0, Math.ceil(rowCount / pageSize) - 1)),
     pageSize,
   };
+  // Keep the clamp, so a list that shrinks and grows again doesn't jump back to a page nobody chose.
+  // An empty list is usually still loading, so it keeps the page.
+  if (rowCount > 0 && pagination.pageIndex !== page.index) setPage({ index: pagination.pageIndex, size: pageSize });
   const onPaginationChange = (
     updater: PaginationState | ((old: PaginationState) => PaginationState),
   ) => {

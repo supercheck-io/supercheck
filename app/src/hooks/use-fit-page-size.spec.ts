@@ -58,6 +58,8 @@ describe("useFitPagination", () => {
     expect(result.current.pagination).toEqual({ pageIndex: 3, pageSize: 10 });
     rerender({ rows: 15 });
     expect(result.current.pagination.pageIndex).toBe(1);
+    rerender({ rows: 40 });
+    expect(result.current.pagination.pageIndex).toBe(1);
   });
 
   it("uses a fixed size when one is given", () => {
