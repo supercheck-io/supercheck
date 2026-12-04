@@ -9,8 +9,11 @@ import { existsSync } from 'fs';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { S3Service } from '../../execution/services/s3.service';
-import { pathExists } from '../utils/file-search';
 import { scrubSecretsFromReportDir } from '../utils/secret-stream';
+import {
+  buildHtmlReportFromBlob,
+  type TrustedReport,
+} from '../utils/trusted-report';
 
 export interface ReportUploadResult {
   success: boolean;
@@ -44,7 +47,8 @@ export class ReportUploadService {
 
   /**
    * Upload a Playwright report to S3
-   * Uploads the configured reporter's extracted HTML directory
+   * Builds the HTML report from the run's blob report with the worker's own Playwright and
+   * uploads that. The test container never supplies any served HTML or script.
    *
    * @param options Report upload configuration
    * @returns Upload result with S3 URL or error
@@ -52,8 +56,37 @@ export class ReportUploadService {
   async uploadReport(
     options: ReportUploadOptions,
   ): Promise<ReportUploadResult> {
+    const { runDir, testId, entityType } = options;
+    const testBucket = this.s3Service.getBucketForEntityType(entityType);
+    // The container writes only a blob report (data and attachments). The HTML report and trace
+    // viewer are rebuilt here, so nothing the test wrote is ever served as report HTML.
+    let report: TrustedReport | null;
+    try {
+      report = await buildHtmlReportFromBlob(path.join(runDir, 'blob'));
+    } catch (error) {
+      // Fail closed: never upload HTML the container wrote.
+      this.logger.error(
+        `HTML report build failed for test ${testId}: ${(error instanceof Error ? error.message : String(error)).slice(0, 500)}`,
+      );
+      return { success: false, reportUrl: null, error: 'Report build failed' };
+    }
+    if (!report) {
+      this.logger.warn(`No blob report found for test ${testId}`);
+      return { success: false, reportUrl: null, error: 'Report not found' };
+    }
+    try {
+      return await this._scrubAndUpload(report.dir, options, testBucket);
+    } finally {
+      await report.cleanup();
+    }
+  }
+
+  private async _scrubAndUpload(
+    reportDir: string,
+    options: ReportUploadOptions,
+    testBucket: string,
+  ): Promise<ReportUploadResult> {
     const {
-      runDir,
       testId,
       executionId,
       s3ReportKeyPrefix,
@@ -61,14 +94,6 @@ export class ReportUploadService {
       processReportFiles = true,
       secrets,
     } = options;
-    const testBucket = this.s3Service.getBucketForEntityType(entityType);
-    // Only trust the configured reporter output; other extracted HTML may be test-authored.
-    const reportDir = path.join(runDir, 'html');
-    if (!(await pathExists(reportDir))) {
-      this.logger.warn(`No generated HTML report found for test ${testId}`);
-      return { success: false, reportUrl: null, error: 'Report not found' };
-    }
-
     if (secrets) {
       try {
         await scrubSecretsFromReportDir(reportDir, secrets);

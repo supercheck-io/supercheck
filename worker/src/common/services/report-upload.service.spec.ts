@@ -3,9 +3,29 @@ import * as os from 'os';
 import * as path from 'path';
 import { S3Service } from '../../execution/services/s3.service';
 import { ReportUploadService } from './report-upload.service';
+import { buildHtmlReportFromBlob } from '../utils/trusted-report';
+
+jest.mock('../utils/trusted-report', () => ({
+  buildHtmlReportFromBlob: jest.fn(),
+}));
+const buildReport = jest.mocked(buildHtmlReportFromBlob);
 
 describe('ReportUploadService', () => {
   const temporaryDirectories: string[] = [];
+
+  /** Makes the trusted build return a directory holding the given files. */
+  async function trustedReport(files: Record<string, string>) {
+    const dir = await createRunDirectory();
+    for (const [name, content] of Object.entries(files)) {
+      await fs.mkdir(path.dirname(path.join(dir, name)), { recursive: true });
+      await fs.writeFile(path.join(dir, name), content);
+    }
+    const cleanup = jest.fn().mockResolvedValue(undefined);
+    buildReport.mockResolvedValue({ dir, cleanup });
+    return { dir, cleanup };
+  }
+
+  beforeEach(() => buildReport.mockReset());
 
   afterEach(async () => {
     await Promise.all(
@@ -41,10 +61,7 @@ describe('ReportUploadService', () => {
     const s3Service = createS3ServiceMock();
     const service = new ReportUploadService(s3Service);
     const runDir = await createRunDirectory();
-    const reportDir = path.join(runDir, 'html');
-
-    await fs.mkdir(reportDir, { recursive: true });
-    await fs.writeFile(path.join(reportDir, 'index.html'), '<html></html>');
+    await trustedReport({ 'index.html': '<html></html>' });
     s3Service.uploadDirectory.mockRejectedValue(new Error('Access Denied'));
 
     const result = await service.uploadReport({
@@ -62,17 +79,18 @@ describe('ReportUploadService', () => {
     });
   });
 
-  it('uploads only the configured reporter output when other HTML directories exist', async () => {
+  it('uploads the trusted build output, never a directory the container wrote', async () => {
     const s3Service = createS3ServiceMock();
     const service = new ReportUploadService(s3Service);
     const runDir = await createRunDirectory();
-    for (const directory of ['html', 'pw-report', 'report-test-123']) {
+    for (const directory of ['html', 'blob', 'pw-report']) {
       await fs.mkdir(path.join(runDir, directory));
       await fs.writeFile(
         path.join(runDir, directory, 'index.html'),
         `<html>${directory}</html>`,
       );
     }
+    const trusted = await trustedReport({ 'index.html': '<html>ok</html>' });
 
     const result = await service.uploadReport({
       runDir,
@@ -83,13 +101,40 @@ describe('ReportUploadService', () => {
     });
 
     expect(result.success).toBe(true);
+    expect(buildReport).toHaveBeenCalledWith(path.join(runDir, 'blob'));
     expect(s3Service.uploadDirectory).toHaveBeenCalledTimes(1);
-    expect(s3Service.uploadDirectory.mock.calls[0][0]).toBe(
-      path.join(runDir, 'html'),
-    );
+    expect(s3Service.uploadDirectory.mock.calls[0][0]).toBe(trusted.dir);
+    expect(trusted.cleanup).toHaveBeenCalledTimes(1);
   });
 
-  it('does not substitute arbitrary extracted HTML when reporter output is missing', async () => {
+  it('uploads nothing when the trusted build fails, even if the container wrote an HTML report', async () => {
+    const s3Service = createS3ServiceMock();
+    const service = new ReportUploadService(s3Service);
+    const runDir = await createRunDirectory();
+    await fs.mkdir(path.join(runDir, 'html'));
+    await fs.writeFile(
+      path.join(runDir, 'html', 'index.html'),
+      '<script>x</script>',
+    );
+    buildReport.mockRejectedValue(new Error('merge failed'));
+
+    const result = await service.uploadReport({
+      runDir,
+      testId: 'test-12345678',
+      executionId: 'execution-123',
+      s3ReportKeyPrefix: 'execution-123/report',
+      entityType: 'job',
+    });
+
+    expect(result).toEqual({
+      success: false,
+      reportUrl: null,
+      error: 'Report build failed',
+    });
+    expect(s3Service.uploadDirectory).not.toHaveBeenCalled();
+  });
+
+  it('does not substitute arbitrary extracted HTML when the run wrote no blob report', async () => {
     const s3Service = createS3ServiceMock();
     const service = new ReportUploadService(s3Service);
     const runDir = await createRunDirectory();
@@ -99,6 +144,7 @@ describe('ReportUploadService', () => {
       path.join(directory, 'index.html'),
       '<html>attachment</html>',
     );
+    buildReport.mockResolvedValue(null);
 
     const result = await service.uploadReport({
       runDir,
@@ -120,17 +166,11 @@ describe('ReportUploadService', () => {
     const s3Service = createS3ServiceMock();
     const service = new ReportUploadService(s3Service);
     const runDir = await createRunDirectory();
-    const reportDir = path.join(runDir, 'html');
     const secret = 'hunter2-secret/value';
-    await fs.mkdir(path.join(reportDir, 'data'), { recursive: true });
-    await fs.writeFile(
-      path.join(reportDir, 'index.html'),
-      `<p>${secret}</p>${Buffer.from(secret).toString('base64')} ${encodeURIComponent(secret)} short:abc`,
-    );
-    await fs.writeFile(
-      path.join(reportDir, 'data', 'r.json'),
-      JSON.stringify({ v: secret }),
-    );
+    await trustedReport({
+      'index.html': `<p>${secret}</p>${Buffer.from(secret).toString('base64')} ${encodeURIComponent(secret)} short:abc`,
+      'data/r.json': JSON.stringify({ v: secret }),
+    });
     s3Service.uploadDirectory.mockImplementation(async (dir: string) => {
       const html = await fs.readFile(path.join(dir, 'index.html'), 'utf8');
       const json = await fs.readFile(path.join(dir, 'data', 'r.json'), 'utf8');
