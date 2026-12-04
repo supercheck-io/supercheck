@@ -15,6 +15,8 @@ describe("K6ErrorClassifier.classifyError", () => {
     ["connection refused while dialing", K6FailureCategory.NETWORK_ISSUES],
     ["401 Unauthorized", K6FailureCategory.AUTHENTICATION_FAILURES],
     ["502 Bad Gateway", K6FailureCategory.SERVER_ERRORS],
+    ["request failed with status 503 ", K6FailureCategory.SERVER_ERRORS],
+    ["ERRO response time exceeded 500 ms", K6FailureCategory.THRESHOLD_FAILURES],
     ["429 Too Many Requests", K6FailureCategory.RATE_LIMITING],
     ["host not found", K6FailureCategory.INFRASTRUCTURE_DOWN],
     ["out of memory", K6FailureCategory.RESOURCE_CONSTRAINTS],

@@ -96,6 +96,7 @@ export class K6ErrorClassifier {
         /threshold.*exceeded/i,
         /p9[59].*exceeded/i,
         /duration.*threshold/i,
+        /response\s+time.*exceeded/i,
       ],
       severity: "medium",
     },
@@ -174,7 +175,8 @@ export class K6ErrorClassifier {
         "service unavailable",
       ],
       patterns: [
-        /50[0-9]\s+/i,
+        // A status code, not a duration such as "500 ms".
+        /\b50[0-9]\b(?!\s*(?:ms|s|sec|seconds|milliseconds)\b)/i,
         /internal\s+server\s+error/i,
         /bad\s+gateway/i,
         /service\s+unavailable/i,
