@@ -182,6 +182,13 @@ it("rejects chat history for a viewer before reading messages", async () => {
   expect(db.select).not.toHaveBeenCalled();
 });
 
+it("refuses to archive while the organization is pending deletion", async () => {
+  jest.mocked(requireProjectContext).mockResolvedValue({ ...context, orgPendingDeletion: true } as Awaited<ReturnType<typeof requireProjectContext>>);
+  db.query.sreChatConversations.findFirst.mockResolvedValue({ id: conversationId });
+  expect(await archiveSreCopilotChat({ conversationId })).toMatchObject({ success: false });
+  expect(archiveSreConversation).not.toHaveBeenCalled();
+});
+
 it("does not archive an inaccessible conversation", async () => {
   db.query.sreChatConversations.findFirst.mockResolvedValue(null);
   expect(await archiveSreCopilotChat({ conversationId })).toMatchObject({

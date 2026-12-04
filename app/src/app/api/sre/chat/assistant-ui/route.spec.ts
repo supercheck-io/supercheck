@@ -10,6 +10,7 @@ jest.mock("@/lib/sre/copilot-actions", () => ({
   COPILOT_ACTIONS_RULE: "Copilot actions rule",
   cancelPendingCopilotActions: jest.fn(async () => undefined),
   createSreCopilotActionTools: jest.fn(() => ({ propose_acknowledge_incident: {} })),
+  hasCopilotActions: jest.fn(() => true),
   recentCopilotActionOutcomes: jest.fn(async () => []),
 }));
 
@@ -288,6 +289,26 @@ describe("Copilot assistant-ui chat API", () => {
       }),
     );
     expect(Object.keys((jest.mocked(streamText).mock.calls[0]![0] as unknown as { tools: object }).tools)).not.toContain("propose_acknowledge_incident");
+  });
+
+  it("lets a viewer chat read-only: the gate asks for view, no proposals, and the prompt says it cannot change anything", async () => {
+    // A viewer: sre_investigation view only; no investigate, no update, no connectors.
+    mockCheckPermissionWithContext.mockImplementation((resource: string, action: string) => resource === "sre_investigation" && action === "view");
+    jest.mocked(jest.requireMock("@/lib/sre/copilot-actions").hasCopilotActions).mockReturnValueOnce(false);
+    const response = await POST(
+      new NextRequest("http://localhost/api/sre/chat/assistant-ui", {
+        method: "POST",
+        body: JSON.stringify({ id: "client-thread", messages: [{ id: "user-message", role: "user", parts: [{ type: "text", text: "Acknowledge INC-1" }] }] }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(mockCheckPermissionWithContext).toHaveBeenCalledWith("sre_investigation", "view", expect.anything());
+    expect(mockCheckPermissionWithContext).not.toHaveBeenCalledWith("sre_investigation", "investigate", expect.anything());
+    const call = jest.mocked(streamText).mock.calls[0]![0] as unknown as { tools: Record<string, unknown>; system: string };
+    expect(Object.keys(call.tools)).not.toContain("propose_acknowledge_incident");
+    expect(call.system).not.toContain("Copilot actions rule");
+    expect(call.system).toContain("You cannot change anything in Supercheck for this user");
+    expect(mockCreateSreConnectorTools).not.toHaveBeenCalled();
   });
 
   it("tells the model which proposed actions were decided in this chat", async () => {
@@ -1045,6 +1066,24 @@ describe("Copilot assistant-ui chat API", () => {
     });
     expect(streamText).not.toHaveBeenCalled();
     expect(mockAppendSreMessage).not.toHaveBeenCalled();
+  });
+
+  it("refuses to chat while the organization is pending deletion, though view still passes", async () => {
+    mockRequireProjectContext.mockResolvedValue({
+      userId: "018f0000-0000-7000-8000-000000000001",
+      organizationId: "018f0000-0000-7000-8000-000000000002",
+      orgPendingDeletion: true,
+      project: { id: "018f0000-0000-7000-8000-000000000003", name: "Prod" },
+    });
+    const response = await POST(
+      new NextRequest("http://localhost/api/sre/chat/assistant-ui", {
+        method: "POST",
+        body: JSON.stringify({ messages: [{ id: "user-message", role: "user", parts: [{ type: "text", text: "Inspect" }] }] }),
+      }),
+    );
+    expect(response.status).toBe(403);
+    expect(streamText).not.toHaveBeenCalled();
+    expect(mockCreateSreConversation).not.toHaveBeenCalled();
   });
 
   it("rejects unauthorized users before starting a stream", async () => {

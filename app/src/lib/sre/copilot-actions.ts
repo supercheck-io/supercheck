@@ -405,6 +405,11 @@ export async function recentCopilotActionOutcomes(conversationId: string, userId
  * The model's side: propose_* tools that only record a proposal and return the card's text. The change runs when the
  * user confirms the card (POST /api/sre/chat/actions/[id]). Web chat only; the CLI chat never gets these.
  */
+/** Whether this role may make any change Copilot can propose; the same check that picks the propose tools. */
+export function hasCopilotActions(context: CopilotActionContext): boolean {
+  return Object.values(COPILOT_ACTIONS).some((definition) => checkPermissionWithContext(definition.gate.resource, definition.gate.action, context));
+}
+
 export function createSreCopilotActionTools(context: CopilotActionContext, conversationId: string): Record<string, Tool> {
   const tools: Record<string, Tool> = {};
   for (const [name, definition] of Object.entries(COPILOT_ACTIONS) as [CopilotActionTool, (typeof COPILOT_ACTIONS)[CopilotActionTool]][]) {

@@ -53,19 +53,20 @@ export async function getSreCopilotChatHistories(incidentId?: string | null): Pr
   try {
     const parsedIncidentId = z.string().uuid().safeParse(incidentId);
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
-    const canInvestigate = checkPermissionWithContext(
+    // Copilot chat is open to every project role (read-only); these are the caller's own chats.
+    const canUseCopilot = checkPermissionWithContext(
       "sre_investigation",
-      "investigate",
+      "view",
       {
         userId,
         organizationId,
-        // Reading saved chats stays available while the organization is pending deletion; archiving (below) keeps the block.
+        // Reading saved chats stays available while the organization is pending deletion; archiving (below) refuses it.
         orgPendingDeletion: false,
         project,
       },
     );
 
-    if (!canInvestigate) {
+    if (!canUseCopilot) {
       return {
         success: false,
         error: "Insufficient permissions to view SRE AI chats",
@@ -174,9 +175,10 @@ export async function archiveSreCopilotChat(
 
   try {
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
-    const canInvestigate = checkPermissionWithContext(
+    // Copilot chat is open to every project role (read-only); these are the caller's own chats.
+    const canUseCopilot = checkPermissionWithContext(
       "sre_investigation",
-      "investigate",
+      "view",
       {
         userId,
         organizationId,
@@ -185,8 +187,12 @@ export async function archiveSreCopilotChat(
       },
     );
 
-    if (!canInvestigate) {
+    if (!canUseCopilot) {
       return await permissionDeniedResult(organizationId, "Insufficient permissions to archive SRE AI chat");
+    }
+    // `view` passes the pending-deletion guard; archiving is still a write.
+    if (orgPendingDeletion) {
+      return await permissionDeniedResult(organizationId, "This organization is scheduled for deletion and is read-only");
     }
 
     const conversation = await db.query.sreChatConversations.findFirst({

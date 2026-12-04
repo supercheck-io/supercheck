@@ -204,6 +204,21 @@ describe("SRE chat API", () => {
     expect(prompt).not.toContain("junk");
   });
 
+  it("refuses to chat while the organization is pending deletion", async () => {
+    mockRequireProjectContext.mockResolvedValue({
+      userId: "018f0000-0000-7000-8000-000000000001",
+      organizationId: "018f0000-0000-7000-8000-000000000002",
+      orgPendingDeletion: true,
+      project: { id: "018f0000-0000-7000-8000-000000000003", name: "Prod", organizationId: "018f0000-0000-7000-8000-000000000002" },
+    });
+    const response = await POST(new NextRequest("http://localhost/api/sre/chat", {
+      method: "POST",
+      body: JSON.stringify({ message: "Investigate checkout latency" }),
+    }));
+    expect(response.status).toBe(403);
+    expect(mockCreateSreConversation).not.toHaveBeenCalled();
+  });
+
   it("rejects unauthorized users before creating conversations", async () => {
     mockCheckPermissionWithContext.mockReturnValue(false);
 

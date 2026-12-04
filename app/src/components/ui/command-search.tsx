@@ -40,7 +40,7 @@ export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: N
     items: [
       { id: "dashboard", url: "/" },
       { id: "incidents", url: "/incidents" },
-      { id: "copilot", url: "/copilot", gate: "investigate" },
+      { id: "copilot", url: "/copilot" },
       { id: "services", url: "/services", gate: "configure" },
     ],
   },

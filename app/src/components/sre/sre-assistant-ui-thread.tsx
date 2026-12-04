@@ -49,7 +49,7 @@ import { Switch } from "@/components/ui/switch";
 import { TableBadge } from "@/components/ui/table-badge";
 import { UserAvatar } from "@/components/ui/user-cell";
 import { useProjectContext } from "@/hooks/use-project-context";
-import { canUseSreLiveConnectors } from "@/lib/rbac/permissions-client";
+import { canProposeSreCopilotActions, canUseSreLiveConnectors } from "@/lib/rbac/permissions-client";
 import { extractCitations, parseCitations, type SreChatCitation } from "@/lib/sre/chat-citations";
 import {
   extractToolActivity,
@@ -670,6 +670,7 @@ function SreComposer({
   onClearError: () => void;
 }) {
   const composer = unstable_useComposerInput();
+  const canProposeActions = canProposeSreCopilotActions(useProjectContext().currentProject?.userRole);
 
   function sendComposerMessage() {
     const messageText = composer.value.trim();
@@ -724,7 +725,7 @@ function SreComposer({
           <div className="min-w-0 flex-1 text-xs text-muted-foreground">
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-emerald-700 dark:text-emerald-300">
               <ShieldCheck className="h-3.5 w-3.5" />
-              Asks before changes
+              {canProposeActions ? "Asks before changes" : "Read-only"}
             </span>
           </div>
           {canUseLiveConnectors ? (

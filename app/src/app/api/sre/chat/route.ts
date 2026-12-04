@@ -285,9 +285,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const canInvestigate = checkPermissionWithContext(
+  // Chat is read-only, so every project role may use it.
+  const canUseCopilot = checkPermissionWithContext(
     "sre_investigation",
-    "investigate",
+    "view",
     {
       userId: context.userId,
       organizationId: context.organizationId,
@@ -306,8 +307,12 @@ export async function POST(request: NextRequest) {
     },
   );
 
-  if (!canInvestigate) {
+  if (!canUseCopilot) {
     return await permissionDeniedResponse(context.organizationId, "Insufficient permissions to use Copilot");
+  }
+  // `view` passes the pending-deletion guard, but a chat writes rows and spends tokens.
+  if (context.orgPendingDeletion) {
+    return await permissionDeniedResponse(context.organizationId, "This organization is scheduled for deletion and is read-only");
   }
 
   const subscriptionError = await requireSreSubscription(context.organizationId, { allowTrial: false });

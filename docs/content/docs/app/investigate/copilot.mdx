@@ -82,11 +82,13 @@ Answers can include markdown tables and small bar, line or area charts (up to 4 
 
 </Accordion>
 <Accordion title="Permissions and Cloud billing" id="permissions-billing">
-| Role | Use Copilot | Live sources |
-|---|:---:|---|
-| Org Owner, Org Admin, Project Admin | ✓ | On by default |
-| Project Editor | ✓ | Not available |
-| Project Viewer | — | — |
+| Role | Use Copilot | Changes you confirm | Live sources |
+|---|:---:|:---:|---|
+| Org Owner, Org Admin, Project Admin | ✓ | ✓ | On by default |
+| Project Editor | ✓ | ✓ | Not available |
+| Project Viewer | ✓ (read-only) | — | — |
+
+Viewers can ask anything their role can see; Copilot answers but never offers a change, and the composer shows **Read-only**.
 
 <Callout type="warn">
 On Supercheck Cloud, Copilot replies, incident triage and evidence briefs need an active organization subscription and a valid billing customer; investigation runs also enforce spending limits. If access is blocked, open **Settings → Organization → Subscription**. Self-hosted installations skip these checks.
