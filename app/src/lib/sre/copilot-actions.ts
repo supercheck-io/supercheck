@@ -7,6 +7,7 @@ import { MCP_INCIDENTS_WRITE_SCOPE, MCP_READ_SCOPE } from "@/lib/mcp/config";
 import { registerMcpTools } from "@/lib/mcp/tools";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { PROPOSE_TOOL_PREFIX } from "@/lib/sre/chat-action-ids";
+import { isAssignableUser } from "@/lib/sre/incident-lifecycle";
 import { windowState } from "@/lib/maintenance/windows";
 import { db } from "@/utils/db";
 
@@ -175,8 +176,11 @@ async function buildPreview(context: CopilotActionContext, tool: CopilotActionTo
           .where(and(eq(member.userId, assignee), eq(member.organizationId, context.organizationId)))
           .limit(1);
         if (!person) throw new CopilotActionError("not_found", "That person was not found.");
-        // Name and email: two members can share a display name.
-        who = clip(person.name ? `${person.name} (${person.email})` : person.email, 160);
+        // The same rule the confirm step applies, so the card never names someone it cannot assign.
+        if (!(await isAssignableUser(context.organizationId, context.project.id, assignee))) {
+          throw new CopilotActionError("invalid", "Assignee must be an editor or admin of this project");
+        }
+        who = clip(person.name || person.email, 160);
       }
       const role = args.role === "commander" ? "commander" : "assignee";
       return { title: `Set ${role} of ${label}`, effects: [assignee ? `${role === "commander" ? "Commander" : "Assignee"}: ${who}` : `Removes the ${role}`], confirmLabel: assignee ? "Assign" : "Unassign", href };
@@ -234,13 +238,14 @@ export async function proposeCopilotAction(context: CopilotActionContext, conver
   const args = parsed.data as Record<string, unknown>;
   const preview = await buildPreview(context, tool, args);
   const now = new Date();
-  // One user's proposals are counted and inserted under a lock: parallel tool calls in one step cannot pass the cap together.
+  // One user's proposals in this project are counted and inserted under a lock: parallel tool calls in one step cannot pass
+  // the cap together. Per project, because the waiting cards are only reachable from that project's chat history.
   const row = await db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`copilot-actions:${context.userId}`}))`);
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`copilot-actions:${context.userId}:${context.project.id}`}))`);
     const [{ waiting }] = await tx
       .select({ waiting: sql<number>`count(*)::int` })
       .from(sreCopilotActions)
-      .where(and(eq(sreCopilotActions.userId, context.userId), eq(sreCopilotActions.status, "pending"), gt(sreCopilotActions.expiresAt, now)));
+      .where(and(eq(sreCopilotActions.userId, context.userId), eq(sreCopilotActions.projectId, context.project.id), eq(sreCopilotActions.status, "pending"), gt(sreCopilotActions.expiresAt, now)));
     if (waiting >= MAX_PENDING_PER_USER) throw new CopilotActionError("too_many", "Too many actions are waiting for confirmation. Confirm or cancel the waiting cards first (they are in this chat or earlier ones under History), or wait 10 minutes for them to expire.");
     const [inserted] = await tx
     .insert(sreCopilotActions)

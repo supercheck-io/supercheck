@@ -66,6 +66,7 @@ beforeAll(async () => {
   await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${project}, ${org}, 'p', 'p'), (${otherProject}, ${org}, 'q', 'q')`;
   for (const [id, name] of [[alice, "Alice"], [bob, "Bob"], [outsider, "Outsider Secret Name"]]) await client`INSERT INTO "user" (id, name, email) VALUES (${id}, ${name}, ${`${id}@example.com`})`;
   await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${alice}, 'project_editor', ${now}), (${randomUUID()}, ${org}, ${bob}, 'project_editor', ${now}), (${randomUUID()}, ${otherOrg}, ${outsider}, 'org_owner', ${now})`;
+  await client`INSERT INTO project_members (id, project_id, user_id, role) VALUES (${randomUUID()}, ${project}, ${bob}, 'project_editor')`;
   await client`INSERT INTO sre_incidents (id, organization_id, project_id, incident_number, title, severity, status) VALUES (${incident}, ${org}, ${project}, 7, 'Checkout slow', 'sev2', 'triggered'), (${foreignIncident}, ${org}, ${otherProject}, 8, 'Other', 'sev3', 'triggered')`;
   await client`INSERT INTO sre_chat_conversations (id, organization_id, project_id, user_id) VALUES (${conversation}, ${org}, ${project}, ${alice})`;
 });
@@ -103,7 +104,15 @@ it("refuses ids outside the project, and never names a person from another organ
   await expect(attempt).rejects.toMatchObject({ code: "not_found" });
   await expect(attempt).rejects.not.toThrow(/Outsider/);
   const { preview } = await proposeCopilotAction(ctx(), conversation, "assign_incident", { id: incident, assigneeUserId: bob });
-  expect(preview.effects).toEqual([`Assignee: Bob (${bob}@example.com)`]);
+  expect(preview.effects).toEqual(["Assignee: Bob"]);
+});
+
+it("refuses to propose an assignee the confirm step would refuse", async () => {
+  // Alice is an editor of the organization but has no role in this project.
+  await expect(proposeCopilotAction(ctx(), conversation, "assign_incident", { id: incident, assigneeUserId: alice })).rejects.toMatchObject({
+    code: "invalid",
+    message: "Assignee must be an editor or admin of this project",
+  });
 });
 
 it("confirms once: a second confirm or a parallel click does not run it again", async () => {
@@ -158,6 +167,10 @@ it("caps proposals waiting at once, even when proposed in parallel", async () =>
   const results = await Promise.allSettled(Array.from({ length: 6 }, () => proposeCopilotAction(ctx(), conversation, "acknowledge_incident", { id: incident })));
   expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(3);
   expect(results.filter((result) => result.status === "rejected")).toEqual(Array(3).fill(expect.objectContaining({ reason: expect.objectContaining({ code: "too_many" }) })));
+  // The cap is per project: cards waiting here do not block another project's chat.
+  const otherConversation = randomUUID();
+  await client`INSERT INTO sre_chat_conversations (id, organization_id, project_id, user_id) VALUES (${otherConversation}, ${org}, ${otherProject}, ${alice})`;
+  await expect(proposeCopilotAction(ctx(alice, "project_editor", otherProject), otherConversation, "acknowledge_incident", { id: foreignIncident })).resolves.toEqual(expect.objectContaining({ actionId: expect.any(String) }));
 });
 
 it("refuses a resolution summary longer than the card shows", async () => {
