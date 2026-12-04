@@ -83,9 +83,9 @@ export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: N
       { id: "connectedApps", url: "/connected-apps", gate: "mcp" },
       { id: "organization", url: "/org-admin", gate: "orgAdmin" },
       { id: "superAdmin", url: "/super-admin", gate: "superAdmin" },
-      { id: "integrations", url: "/org-admin?tab=integrations", gate: "configure" },
-      { id: "savedQueries", url: "/org-admin?tab=integrations&section=saved-queries", gate: "configure" },
-      { id: "privateAgents", url: "/org-admin?tab=private-agents", gate: "configure" },
+      { id: "integrations", url: "/org-admin?tab=integrations", gate: "orgAdmin" },
+      { id: "savedQueries", url: "/org-admin?tab=integrations&section=saved-queries", gate: "orgAdmin" },
+      { id: "privateAgents", url: "/org-admin?tab=private-agents", gate: "orgAdmin" },
     ],
   },
 ];

@@ -111,4 +111,11 @@ describe("command palette", () => {
     expect(groups.find((g) => g.heading === "Settings")?.items.map((i) => i.title)).toEqual(["Project setup"]);
     expect(groups.map((g) => g.heading)).not.toContain("Configure AI SRE");
   });
+
+  it("keeps Services for a project admin but hides organization-admin pages", () => {
+    Object.assign(mockAdmin, { isAdmin: false, isOrgAdmin: false });
+    const titles = openPalette({ ...all, canCreateProjects: false, canInviteMembers: false, canCreateCliTokens: false, canConfigureSreConnectors: false }).flatMap((g) => g.items.map((i) => i.title));
+    expect(titles).toContain("Services");
+    for (const hidden of ["Integrations", "Private agents", "Private Agent", "CLI Token", "Member"]) expect(titles).not.toContain(hidden);
+  });
 });

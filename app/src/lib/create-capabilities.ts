@@ -32,7 +32,7 @@ export function shellCapabilities(context: PermissionContext): ShellCapabilities
   const orgAdmin = role === "org_owner" || role === "org_admin";
   return {
     canInvestigateSre: can("sre_investigation", "investigate"),
-    canConfigureSre: orgAdmin && can("sre_connector", "configure"),
+    canConfigureSre: can("sre_connector", "configure"),
     canCreateProjects: orgAdmin && can("project", "create"),
     canInviteMembers: orgAdmin && can("member", "create"),
     canCreateCliTokens: orgAdmin && can("apiKey", "create"),
