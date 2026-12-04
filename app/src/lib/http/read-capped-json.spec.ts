@@ -28,4 +28,14 @@ describe("readJsonBody", () => {
     const res = await readJsonBody(new Request("http://localhost/x", { method: "POST", body: "\uFEFF{\"a\":1}" }), 1024);
     expect(res).toEqual({ body: { a: 1 } });
   });
+
+  it("answers 400 for a NUL character in any string or key when asked, which Postgres cannot store", async () => {
+    for (const body of ['{"title":"a\\u0000b"}', '{"nested":{"list":["ok","\\u0000"]}}', '{"a\\u0000":1}']) {
+      const refused = (await readJsonBody(new Request("http://localhost/x", { method: "POST", body }), 1024, { rejectNul: true })) as NextResponse;
+      expect(refused.status).toBe(400);
+      expect((await refused.json()).error).toBe("Text fields must not contain NUL characters");
+      expect(await readJsonBody(new Request("http://localhost/x", { method: "POST", body }), 1024)).toHaveProperty("body");
+    }
+    expect(await readJsonBody(new Request("http://localhost/x", { method: "POST", body: '{"title":"plain"}' }), 1024, { rejectNul: true })).toEqual({ body: { title: "plain" } });
+  });
 });
