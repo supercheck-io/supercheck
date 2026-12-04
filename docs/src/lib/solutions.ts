@@ -174,7 +174,7 @@ claude mcp add --transport http supercheck \\
         ],
         href: "/docs/app/communicate/alerts",
         linkLabel: "Alerts and channels",
-        visual: shot("notification-channels", "Notification channels list with Teams, Discord, email, Slack and webhook channels"),
+        visual: shot("notification-channels", "Notification channels list with webhook and email channels"),
       },
       {
         title: "Investigate with cited evidence",
@@ -198,7 +198,7 @@ claude mcp add --transport http supercheck \\
         ],
         href: "/docs/app/communicate/status-pages",
         linkLabel: "Status pages",
-        visual: shot("status-page-public", "Public status page with a partial outage banner and 90-day uptime bars"),
+        visual: shot("status-page-public", "Public status page with a degraded performance banner, an active incident and 90-day uptime bars"),
       },
     ],
     closing: {
@@ -265,7 +265,7 @@ claude mcp add --transport http supercheck \\
         ],
         href: "/docs/app/monitor#synthetic-monitor",
         linkLabel: "Synthetic monitors",
-        visual: shot("create-synthetic-monitor", "Synthetic monitor form with an existing test selected"),
+        visual: shot("create-synthetic-monitor", "Synthetic monitor form with the Select Test button"),
       },
       {
         title: "Know what is covered",
