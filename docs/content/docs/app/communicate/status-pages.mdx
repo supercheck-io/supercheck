@@ -233,7 +233,7 @@ Choose **Subscribe**, enter an email, select **Subscribe via Email** and open th
 </Tab>
 <Tab value="Slack">
 
-Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps), enable **Incoming Webhooks**, add one to a channel and paste its `https://hooks.slack.com` URL (the only host accepted) in the subscription dialog. Messages are color-coded by impact and link back to the page.
+Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps), enable **Incoming Webhooks**, add one to a channel and paste its `https://hooks.slack.com` URL (the only host accepted) in the subscription dialog. Supercheck posts a confirmation link into that channel and the subscription stays **Pending** until someone opens it within 24 hours; resubmitting the same URL within 5 minutes posts nothing new. Messages are color-coded by impact and link back to the page.
 
 ![Slack Subscription](/screenshots/status-page-subscribe-slack.png)
 
@@ -263,7 +263,7 @@ if (!valid) throw new Error("Invalid webhook signature");
 
 ![Subscribers Tab](/screenshots/status-page-subscribers.png)
 
-The **Subscribers** tab lists subscribers with verification status, search, CSV export, delivery history and retry for failed deliveries. Slack URLs are masked.
+The **Subscribers** tab lists subscribers with verification status, search, CSV export, delivery history and retry for failed deliveries. Slack URLs are masked. Unpublishing a published page sends each active subscriber one closing message (a `status_page.unpublished` event for webhooks, in English), and unsubscribe links keep working. Deleting a page sends no notice.
 
 ## Settings
 

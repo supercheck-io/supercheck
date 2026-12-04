@@ -3,11 +3,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { sreIncidents } from "@/db/schema";
-import { postmortemToMarkdown } from "@/lib/sre/postmortem-format";
+import { readJsonBody } from "@/lib/http/read-capped-json";
+import { createLogger } from "@/lib/logger/index";
+import { expectedUpdatedAtSchema, postmortemSectionsSchema, postmortemToMarkdown } from "@/lib/sre/postmortem-format";
+import { savePostmortem } from "@/lib/sre/postmortem-save";
 import { db } from "@/utils/db";
-import { requireSreApiPermissions } from "../../../_auth";
+import { requireSreApiPermissions, requireSreIncidentUpdateRateLimit, requireSreSameOriginRequest } from "../../../_auth";
+
+const logger = createLogger({ module: "sre-incident-postmortem-api" }) as { error: (data: unknown, message?: string) => void };
 
 const idSchema = z.string().uuid();
+const putSchema = z.object({ sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema });
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireSreApiPermissions([{ resource: "sre_incident", action: "view" }]);
@@ -33,4 +39,34 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     postmortem: postmortem ? { sections: postmortem.sections, generatedAt: postmortem.generatedAt ?? null, updatedAt: postmortem.updatedAt ?? null } : null,
     markdown: postmortem ? postmortemToMarkdown({ incidentNumber: incident.incidentNumber, title: incident.title, sections: postmortem.sections }) : null,
   });
+}
+
+/** PUT { sections, expectedUpdatedAt? }: save the post-mortem sections of a resolved incident. A section left out is saved empty. With expectedUpdatedAt (from GET), a post-mortem changed since answers 409. */
+export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const originError = requireSreSameOriginRequest(request);
+  if (originError) return originError;
+  const auth = await requireSreApiPermissions([{ resource: "sre_incident", action: "update" }]);
+  if (!auth.success) return auth.response;
+  try {
+    const parsedId = idSchema.transform((id) => id.toLowerCase()).safeParse((await params).id);
+    if (!parsedId.success) return NextResponse.json({ error: "Invalid incident ID" }, { status: 400 });
+    const read = await readJsonBody(request, 64 * 1024, { rejectNul: true });
+    if (read instanceof NextResponse) return read;
+    const parsedBody = putSchema.safeParse(read.body);
+    if (!parsedBody.success) return NextResponse.json({ error: "Sections are required and each must be 4000 characters or fewer" }, { status: 400 });
+    const limited = await requireSreIncidentUpdateRateLimit(auth.context.userId, parsedId.data);
+    if (limited) return limited;
+
+    const result = await savePostmortem(
+      { organizationId: auth.context.organizationId, projectId: auth.context.project.id, userId: auth.context.userId },
+      parsedId.data,
+      parsedBody.data.sections,
+      parsedBody.data.expectedUpdatedAt,
+    );
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.code === "not_found" ? 404 : 409 });
+    return NextResponse.json({ success: true, postmortem: result.postmortem });
+  } catch (error) {
+    logger.error({ error }, "Error saving SRE post-mortem");
+    return NextResponse.json({ error: "Failed to save post-mortem" }, { status: 500 });
+  }
 }

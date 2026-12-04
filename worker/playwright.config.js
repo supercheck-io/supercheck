@@ -10,13 +10,14 @@ const path = require('path');
 const serviceRoot = path.resolve(__dirname);
 
 // Use environment variables or default values - no local test directory since tests are dynamically created
-// Internal: PLAYWRIGHT_TEST_DIR, PLAYWRIGHT_OUTPUT_DIR, PLAYWRIGHT_HTML_REPORT, PLAYWRIGHT_JSON_OUTPUT and
+// Internal: PLAYWRIGHT_TEST_DIR, PLAYWRIGHT_OUTPUT_DIR, PLAYWRIGHT_BLOB_OUTPUT_DIR, PLAYWRIGHT_JSON_OUTPUT and
 // PLAYWRIGHT_GLOBAL_TIMEOUT_MS are set by the worker for each run; not operator settings.
 const testDir = process.env.PLAYWRIGHT_TEST_DIR || '/tmp/playwright-tests';
 const defaultOutputDir = path.resolve(serviceRoot, 'playwright-report');
 const artifactOutputDir = process.env.PLAYWRIGHT_OUTPUT_DIR || defaultOutputDir;
-const htmlReportDir =
-  process.env.PLAYWRIGHT_HTML_REPORT || path.join(artifactOutputDir, 'html');
+// The container writes a blob report only; the worker builds the HTML report from it outside the container.
+const blobReportDir =
+  process.env.PLAYWRIGHT_BLOB_OUTPUT_DIR || path.join(artifactOutputDir, 'blob');
 const jsonOutputFile =
   process.env.PLAYWRIGHT_JSON_OUTPUT ||
   path.join(artifactOutputDir, 'results.json');
@@ -49,7 +50,7 @@ console.log(`Service Root: ${serviceRoot}`);
 console.log(`Test Directory: ${testDir}`);
 console.log(`Output Directory: ${artifactOutputDir}`);
 console.log(`JSON Output File: ${jsonOutputFile}`);
-console.log(`HTML Report Directory: ${htmlReportDir}`);
+console.log(`Blob Report Directory: ${blobReportDir}`);
 console.log(`Worker Count: ${getOptimalWorkerCount()}`);
 
 // Agent tests run in their own project: no retries (a retry would re-bill the customer's agent), no browser.
@@ -80,13 +81,12 @@ module.exports = defineConfig({
   /* Reporter configuration optimized for artifact storage */
   reporter: [
     [
-      'html',
+      'blob',
       {
-        outputFolder: htmlReportDir,
-        open: 'never',
-        mergeFiles: true,
+        outputDir: blobReportDir,
+        fileName: 'report.zip',
       },
-    ], // Always generate HTML reports for S3 upload
+    ], // Report data and attachments; the worker builds the HTML report from this
     ['list'], // Console output for debugging
     [
       'json',
