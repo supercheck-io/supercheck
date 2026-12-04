@@ -1,5 +1,6 @@
 "use client";
 
+import { useImpersonationStatus } from "@/hooks/use-impersonation-status";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { UIMessage } from "ai";
 import {
@@ -683,7 +684,9 @@ function SreComposer({
   onClearError: () => void;
 }) {
   const composer = unstable_useComposerInput();
-  const canProposeActions = canProposeSreCopilotActions(useProjectContext().currentProject?.userRole);
+  const impersonation = useImpersonationStatus();
+  // The server never proposes changes while impersonating, so the badge waits for a known, non-impersonating session.
+  const canProposeActions = impersonation.isKnown && !impersonation.isImpersonating && canProposeSreCopilotActions(useProjectContext().currentProject?.userRole);
 
   function sendComposerMessage() {
     const messageText = composer.value.trim();
