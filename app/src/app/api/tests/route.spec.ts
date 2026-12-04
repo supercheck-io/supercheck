@@ -6,6 +6,7 @@ jest.mock("@/lib/name-conflict", () => ({ duplicateNameError: async () => null }
 jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: jest.fn(),
   isAuthError: jest.fn(() => false),
+  authErrorStatus: () => 401,
 }));
 jest.mock("@/lib/services/subscription-service", () => {
   class SubscriptionAccessDeniedError extends Error {
@@ -140,5 +141,24 @@ describe("test priority validation", () => {
     delete db.insert;
     expect(response.status).toBe(409);
     expect((await response.json()).error).toBe('A test named "Checkout" already exists in this project. Choose a different name.');
+  });
+
+  it("POST answers 409, not 401, when the losing title is itself an authentication phrase", async () => {
+    const { isAuthError } = jest.requireMock("@/lib/auth-context") as { isAuthError: jest.Mock };
+    // Same message matching as the real isAuthError.
+    isAuthError.mockImplementationOnce((e: Error) => e.message.toLowerCase().includes("authentication required"));
+    const { db } = jest.requireMock("@/utils/db") as { db: Record<string, unknown> };
+    const violation = Object.assign(new Error("duplicate key"), { code: "23505", constraint_name: "tests_project_lower_title_idx" });
+    db.insert = () => ({ values: () => ({ returning: () => Promise.reject(violation) }) });
+    const response = await POST(
+      new NextRequest("http://localhost/api/tests", {
+        method: "POST",
+        body: JSON.stringify({ title: "Authentication required", type: "browser", script: "test('a', async () => {});" }),
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    delete db.insert;
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe('A test named "Authentication required" already exists in this project. Choose a different name.');
   });
 });

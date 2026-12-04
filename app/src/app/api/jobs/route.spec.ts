@@ -498,6 +498,8 @@ describe("Jobs route regressions", () => {
     });
 
     it("answers 409, not 401, when the losing name is itself an authentication phrase", async () => {
+      // Same message matching as the real isAuthError.
+      mockIsAuthError.mockImplementationOnce((e: Error) => e.message.toLowerCase().includes("authentication required"));
       const rows = [{ id: TEST_ID, type: "browser" }];
       const chain: Record<string, unknown> = {};
       for (const method of ["from", "where", "orderBy", "limit"]) chain[method] = () => chain;
