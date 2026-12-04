@@ -338,7 +338,7 @@ claude mcp add --transport http supercheck \\
         title: "Access that matches your org chart",
         body: "Give each team a project, invite members by email, and assign roles at the organization or project level.",
         bullets: [
-          "Super Admin, Org Owner, Org Admin, Project Admin, Project Editor and Project Viewer",
+          "Org Owner, Org Admin, Project Admin, Project Editor and Project Viewer",
           "Audit log of administrative actions",
           "Project-scoped CLI tokens for each pipeline",
         ],

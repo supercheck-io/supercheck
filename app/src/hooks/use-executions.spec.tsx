@@ -1,6 +1,6 @@
 import { act, render, waitFor } from "@testing-library/react";
 
-import { useExecutions, notifyExecutionsChanged } from "./use-executions";
+import { useExecutions, notifyExecutionsChanged, getExecutionsData } from "./use-executions";
 
 let mockProjectId = "p1";
 jest.mock("./use-project-context", () => ({ useProjectContext: () => ({ currentProject: { id: mockProjectId } }) }));
@@ -97,5 +97,18 @@ describe("useExecutions", () => {
     const view = render(<Probe id="zero" />);
     await waitFor(() => expect(view.getByTestId("zero")).toHaveTextContent("0/0"));
     view.unmount();
+  });
+
+  it("does not let another project's in-flight request answer for this project", async () => {
+    let release: (value: unknown) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    const first = getExecutionsData("pending-a");
+    const second = getExecutionsData("pending-b");
+    expect(fetchMock.mock.calls.map((call) => call[1].headers["x-project-id"])).toEqual(["pending-a", "pending-b"]);
+    // Same project still shares one request.
+    void getExecutionsData("pending-a");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    release({ ok: true, json: async () => ({ running: [], queued: [], runningCapacity: 2, queuedCapacity: 5 }) });
+    await Promise.all([first, second]);
   });
 });

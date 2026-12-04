@@ -51,12 +51,13 @@ const executionsCache: Record<string, ExecutionsCacheEntry> = {};
 const CACHE_TTL = 5000;
 const POLL_INTERVAL = 15000; // 15s periodic poll as safety net
 
-let pendingFetch: Promise<{
+// In-flight requests per project: same-project callers share one, another project starts its own.
+const pendingFetches = new Map<string, Promise<{
   running: ExecutionItem[];
   queued: ExecutionItem[];
   runningCapacity: number;
   queuedCapacity: number;
-} | null> | null = null;
+} | null>>();
 
 export async function getExecutionsData(projectId?: string | null): Promise<{
   running: ExecutionItem[];
@@ -78,13 +79,14 @@ export async function getExecutionsData(projectId?: string | null): Promise<{
     };
   }
 
-  // If a fetch is already in progress, wait for it instead of starting another
-  if (pendingFetch) {
-    return pendingFetch;
+  // If a fetch for this project is already in progress, wait for it instead of starting another
+  const inFlight = pendingFetches.get(cacheKey);
+  if (inFlight) {
+    return inFlight;
   }
 
   // Start a new fetch and store the promise
-  pendingFetch = (async () => {
+  const request = (async () => {
     try {
       // Pass projectId in header if available to ensure correct context
       // Although server likely infers from session, explicit is better
@@ -143,12 +145,15 @@ export async function getExecutionsData(projectId?: string | null): Promise<{
     } catch (error) {
       console.error("Error fetching executions:", error);
       return null;
-    } finally {
-      pendingFetch = null;
     }
   })();
+  pendingFetches.set(cacheKey, request);
+  // A forced refresh may have replaced this request; only clear our own entry.
+  void request.finally(() => {
+    if (pendingFetches.get(cacheKey) === request) pendingFetches.delete(cacheKey);
+  });
 
-  return pendingFetch;
+  return request;
 }
 
 /**
@@ -171,7 +176,7 @@ async function refreshProject(projectId: string | null, forceRefresh = false): P
   if (forceRefresh) {
     // Expire the entry (kept, so readers never see "loading" again) and drop any in-flight request.
     if (executionsCache[key]) executionsCache[key].timestamp = 0;
-    pendingFetch = null;
+    pendingFetches.delete(key);
   }
   const data = await getExecutionsData(projectId);
   if (!data && !executionsCache[key]) {

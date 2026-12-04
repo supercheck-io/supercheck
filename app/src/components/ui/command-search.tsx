@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { useSidebar } from "@/components/ui/sidebar";
 import { SearchIcon } from "lucide-react";
 
 import {
@@ -114,8 +115,11 @@ export function CommandSearch({
     mcp: isMcpEnabled,
   };
 
+  // On mobile the sidebar is a modal sheet; close it so the destination is not left covered.
+  const { setOpenMobile } = useSidebar();
   const go = (url: string) => {
     setOpen(false);
+    setOpenMobile(false);
     router.push(url);
   };
 

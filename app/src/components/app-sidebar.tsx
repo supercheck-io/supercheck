@@ -249,7 +249,8 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
 function SearchEntry() {
   // The shortcut differs by platform; it is read after hydration so the server HTML matches.
   const hydrated = useHydrated();
-  const shortcut = hydrated && !/Mac|iPhone|iPad/.test(navigator.platform) ? "Ctrl K" : "⌘K";
+  // Same rule as the palette's keydown handler: Meta only when the platform says Mac.
+  const shortcut = hydrated && !navigator.platform.toUpperCase().includes("MAC") ? "Ctrl K" : "⌘K";
   return (
     <SidebarMenu>
       <SidebarMenuItem>

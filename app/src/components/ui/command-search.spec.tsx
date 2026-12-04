@@ -11,6 +11,8 @@ jest.mock("@/hooks/use-admin-status", () => ({ useAdminStatus: () => mockAdmin }
 let mockMcpEnabled = true;
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isMcpEnabled: mockMcpEnabled }) }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+const mockSetOpenMobile = jest.fn();
+jest.mock("@/components/ui/sidebar", () => ({ useSidebar: () => ({ setOpenMobile: mockSetOpenMobile }) }));
 Element.prototype.scrollIntoView = jest.fn();
 
 const all = {
@@ -62,6 +64,14 @@ describe("command palette", () => {
     expect(document.querySelector("[cmdk-input]")).toBeNull();
     act(() => openCommandMenu());
     expect(document.querySelector("[cmdk-input]")).not.toBeNull();
+  });
+
+  it("closes the mobile sidebar sheet when a selection navigates", () => {
+    mockSetOpenMobile.mockClear();
+    openPalette(all);
+    expect(mockSetOpenMobile).not.toHaveBeenCalled();
+    fireEvent.click(Array.from(document.querySelectorAll("[cmdk-item]")).find((item) => item.textContent === "Dashboard")!);
+    expect(mockSetOpenMobile).toHaveBeenCalledWith(false);
   });
 
   it("shows every destination and create action once with its registry icon colour", () => {
