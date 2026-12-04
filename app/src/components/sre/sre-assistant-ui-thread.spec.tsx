@@ -160,6 +160,10 @@ describe("getQuickRepliesForAssistantText", () => {
     "The Grafana search timed out.",
     "Loki is unavailable right now.",
     "The Datadog query failed with a 502.",
+    "The check could not run.",
+    "The lookup is not available.",
+    "Evidence search blocked.",
+    "The evidence tool is unavailable.",
   ])("offers a retry when Copilot's own lookup failed: %s", (text) => {
     expect(getQuickRepliesForAssistantText(text).map((reply) => reply.label)).toContain("Retry read-only check");
   });
