@@ -1223,7 +1223,7 @@ export function MonitorDetailClient({
                         ? "bg-warning/10 border-warning/30"
                         : "bg-success/10 border-success/30"
                       }`}
-                    title={sslCertificateInfo.validTo ? `Certificate valid until ${new Date(sslCertificateInfo.validTo).toLocaleDateString()}` : "SSL enabled"}
+                    title={sslCertificateInfo.validTo && hydrated ? `Certificate valid until ${new Date(sslCertificateInfo.validTo).toLocaleDateString()}` : "SSL enabled"}
                   >
                     <Shield
                       className={`h-4 w-4 mr-1 ${sslCertificateInfo.daysRemaining <= 7 || sslCertificateInfo.valid === false
@@ -1399,7 +1399,7 @@ export function MonitorDetailClient({
                   icon={<Timer className="h-4 w-4 text-sky-500" />}
                   label="Last run"
                   valueTestId="heartbeat-stat-duration"
-                  value={runningSince ? formatRunningFor(runningSince, clockNow) : lastRunDuration}
+                  value={runningSince ? (hydrated ? formatRunningFor(runningSince, clockNow) : null) : lastRunDuration}
                   tooltip={runningSince ? `Started ${format(runningSince, STAMP)}` : undefined}
                 />
               ) : (
