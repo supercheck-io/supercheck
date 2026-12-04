@@ -311,6 +311,16 @@ describe("write tools through registerMcpTools (the gate the server really uses)
     expect(res).toMatchObject({ isError: true, structuredContent: { code: "scope_required" } });
     for (const fn of services()) expect(fn).not.toHaveBeenCalled();
   });
+  it.each([
+    ["add_incident_note", { id, text: "a\u0000b" }],
+    ["update_incident", { id, title: "a\u0000b" }],
+    ["save_incident_postmortem", { id, sections: { summary: "a\u0000b" } }],
+  ] as [string, Record<string, unknown>][])("%s rejects a NUL byte as invalid input and never reaches the service", async (name, args) => {
+    permission.mockReturnValue(true);
+    const res = await server(["mcp:read", "mcp:incidents:write"]).get(name)!(args);
+    expect(res).toMatchObject({ isError: true, structuredContent: { code: "invalid" } });
+    for (const fn of services()) expect(fn).not.toHaveBeenCalled();
+  });
 });
 
 describe("AI SRE tools without mcp:sre", () => {
