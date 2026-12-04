@@ -156,4 +156,19 @@ describe("ServiceCatalog server payload sync", () => {
     expect(screen.queryByText("fresh-api")).not.toBeInTheDocument();
     nowSpy.mockRestore();
   });
+
+  it("keeps the server's incident count when a saved edit replaces its row", async () => {
+    render(
+      <ServiceCatalog
+        projectId="project-count"
+        initialServices={[{ ...created, incidents30d: 5 }]}
+        loadError={null}
+        permissions={canCreate}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("add-service-btn"));
+    fireEvent.click(screen.getByText("save-edit"));
+    await screen.findByText("renamed-api");
+    expect(screen.getByTitle("5 in the last 30 days")).toHaveTextContent("5");
+  });
 });

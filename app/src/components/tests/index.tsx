@@ -37,7 +37,7 @@ export default function Tests() {
     isRestoring,
     error,
     invalidate,
-  } = useTests();
+  } = useTests({ include: "flaky" });
 
   // Transform tests data with memoization to match local Test schema
   const tests = useMemo<Test[]>(() => {

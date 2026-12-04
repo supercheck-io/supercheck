@@ -21,6 +21,8 @@ export const postmortemSectionsSchema = z.object({
   contributing_factors: z.string().max(MAX_POSTMORTEM_SECTION_LENGTH).default(""),
   follow_ups: z.string().max(MAX_POSTMORTEM_SECTION_LENGTH).default(""),
 });
+/** The `updatedAt` a client read; send it back so a save over a newer version is rejected. Omit to overwrite. */
+export const expectedUpdatedAtSchema = z.string().max(64).nullable().optional();
 export type PostmortemSections = z.infer<typeof postmortemSectionsSchema>;
 
 export function postmortemToMarkdown(input: {

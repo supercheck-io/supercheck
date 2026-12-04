@@ -45,8 +45,8 @@ describe("Copilot tool activity", () => {
       { label: "Status pages", status: "forbidden" },
     ])).toBe("Looked up runs, status pages · 1 could not be read");
     expect(summarizeToolActivity([])).toBe("");
-    expect(toolProgressLabel("list_runs")).toBe("Checking runs…");
-    expect(toolProgressLabel("unknownTool")).toBe("Checking other lookups…");
+    expect(toolProgressLabel("list_runs")).toBe("Looking up runs…");
+    expect(toolProgressLabel("unknownTool")).toBe("Looking up data…");
   });
 
   it("keeps only valid, finished rows from stored JSON", () => {

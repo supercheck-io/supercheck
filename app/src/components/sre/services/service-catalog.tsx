@@ -93,7 +93,8 @@ export function ServiceCatalog({
     for (const saved of localSaves) {
       const server = merged.get(saved.id);
       if (!server) added.push(saved);
-      else if (isNewer(saved, server)) merged.set(saved.id, saved);
+      // A save carries no incident count: keep the server's.
+      else if (isNewer(saved, server)) merged.set(saved.id, { ...saved, incidents30d: server.incidents30d });
     }
     return [...added, ...merged.values()];
   }, [initialServices, localSaves]);

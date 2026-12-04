@@ -1,5 +1,5 @@
 {
-  "id": "28dfb3ec-ebcf-450e-b368-53dfc2af6367",
+  "id": "b341bdda-c0e3-4e95-ae8b-4f8b5e1c878a",
   "prevId": "05c811bf-aabd-4289-8257-ce4d8913ef1e",
   "version": "7",
   "dialect": "postgresql",
@@ -10709,207 +10709,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.maintenance_reminders": {
-      "name": "maintenance_reminders",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "incident_id": {
-          "name": "incident_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "scheduled_for": {
-          "name": "scheduled_for",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "lead_minutes": {
-          "name": "lead_minutes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "maintenance_reminders_incident_start_lead_idx": {
-          "name": "maintenance_reminders_incident_start_lead_idx",
-          "columns": [
-            {
-              "expression": "incident_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "scheduled_for",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lead_minutes",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "maintenance_reminders_incident_id_incidents_id_fk": {
-          "name": "maintenance_reminders_incident_id_incidents_id_fk",
-          "tableFrom": "maintenance_reminders",
-          "tableTo": "incidents",
-          "columnsFrom": [
-            "incident_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.maintenance_window_status_pages": {
-      "name": "maintenance_window_status_pages",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "window_id": {
-          "name": "window_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status_page_id": {
-          "name": "status_page_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "component_ids": {
-          "name": "component_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "notify_subscribers": {
-          "name": "notify_subscribers",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "maintenance_window_status_pages_window_page_idx": {
-          "name": "maintenance_window_status_pages_window_page_idx",
-          "columns": [
-            {
-              "expression": "window_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status_page_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "maintenance_window_status_pages_status_page_id_idx": {
-          "name": "maintenance_window_status_pages_status_page_id_idx",
-          "columns": [
-            {
-              "expression": "status_page_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "maintenance_window_status_pages_window_id_maintenance_windows_id_fk": {
-          "name": "maintenance_window_status_pages_window_id_maintenance_windows_id_fk",
-          "tableFrom": "maintenance_window_status_pages",
-          "tableTo": "maintenance_windows",
-          "columnsFrom": [
-            "window_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "maintenance_window_status_pages_status_page_id_status_pages_id_fk": {
-          "name": "maintenance_window_status_pages_status_page_id_status_pages_id_fk",
-          "tableFrom": "maintenance_window_status_pages",
-          "tableTo": "status_pages",
-          "columnsFrom": [
-            "status_page_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.postmortems": {
       "name": "postmortems",
       "schema": "",
@@ -19655,6 +19454,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "open_source_key": {
+          "name": "open_source_key",
+          "type": "varchar(80)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "alert_count": {
           "name": "alert_count",
           "type": "integer",
@@ -19707,6 +19512,22 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sre_incidents_open_source_key_unique_idx": {
+          "name": "sre_incidents_open_source_key_unique_idx",
+          "columns": [
+            {
+              "expression": "open_source_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "open_source_key IS NOT NULL AND status <> 'resolved'",
           "concurrently": false,
           "method": "btree",
           "with": {}

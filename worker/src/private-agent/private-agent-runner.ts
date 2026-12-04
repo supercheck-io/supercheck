@@ -77,6 +77,8 @@ const connectorJobSpecSchema = z.object({
     maxCost: z.number().min(0),
   }),
   filters: z.record(z.string(), z.unknown()).default({}),
+  // A generated count: evaluate once at timeWindow.end. Absent from older apps; older agents strip it.
+  instant: z.boolean().optional(),
 });
 
 const leasedJobSchema = z.object({
@@ -348,6 +350,15 @@ function dateFromUnixNs(value: string | number | undefined, fallback: string) {
   if (!Number.isFinite(numeric)) return fallback;
 
   return new Date(Math.floor(numeric / 1_000_000)).toISOString();
+}
+
+function dateFromUnixSeconds(
+  value: string | number | undefined,
+  fallback: string,
+) {
+  if (typeof value !== 'string' && typeof value !== 'number') return fallback;
+  const date = new Date(Number(value) * 1000);
+  return Number.isNaN(date.getTime()) ? fallback : date.toISOString();
 }
 
 function severityFromLogLine(value: string) {
@@ -1220,16 +1231,25 @@ async function executeDatadog(
 async function executeLoki(job: LeasedJob): Promise<ConnectorExecutionResult> {
   const spec = job.jobSpec;
   const endpoint = normalizedEndpoint(spec);
-  const url = new URL(`${endpoint}/loki/api/v1/query_range`);
+  const lokiPath = spec.instant ? 'query' : 'query_range';
+  const url = new URL(`${endpoint}/loki/api/v1/${lokiPath}`);
   url.searchParams.set('query', spec.query);
-  url.searchParams.set(
-    'start',
-    String(new Date(spec.timeWindow.start).getTime() * 1_000_000),
-  );
-  url.searchParams.set(
-    'end',
-    String(new Date(spec.timeWindow.end).getTime() * 1_000_000),
-  );
+  if (spec.instant) {
+    // The query's own [Nm] range ends at this time: one value for exactly the window.
+    url.searchParams.set(
+      'time',
+      String(new Date(spec.timeWindow.end).getTime() * 1_000_000),
+    );
+  } else {
+    url.searchParams.set(
+      'start',
+      String(new Date(spec.timeWindow.start).getTime() * 1_000_000),
+    );
+    url.searchParams.set(
+      'end',
+      String(new Date(spec.timeWindow.end).getTime() * 1_000_000),
+    );
+  }
   url.searchParams.set('limit', String(Math.min(spec.budget.maxRows, 100)));
   url.searchParams.set('direction', 'backward');
 
@@ -1243,14 +1263,20 @@ async function executeLoki(job: LeasedJob): Promise<ConnectorExecutionResult> {
   )
     ? (payload as { data: { result: unknown[] } }).data.result
     : [];
+  // The response type, not the query text, says whether these are metric samples or log lines.
+  const resultType = (payload as { data?: { resultType?: unknown } }).data
+    ?.resultType;
+  const isMetric = resultType === 'matrix' || resultType === 'vector';
   const evidence: EvidenceSummary[] = [];
 
   for (const stream of streams) {
     const item = stream as {
       stream?: Record<string, string>;
+      metric?: Record<string, string>;
       values?: Array<[string, string]>;
+      value?: [string, string];
     };
-    const labels = item.stream ?? {};
+    const labels = item.stream ?? item.metric ?? {};
     const labelSummary = clip(
       Object.entries(labels)
         .map(([key, value]) => `${key}=${value}`)
@@ -1259,15 +1285,24 @@ async function executeLoki(job: LeasedJob): Promise<ConnectorExecutionResult> {
       credentialSecrets(job),
     );
 
-    for (const [timestampNs, line] of item.values ?? []) {
+    // Metric samples are oldest-first with Unix-second timestamps: read them newest-first so the cap keeps the latest.
+    const samples = item.value
+      ? [item.value]
+      : isMetric
+        ? [...(item.values ?? [])].reverse()
+        : (item.values ?? []);
+    for (const [timestampNs, line] of samples) {
       if (evidence.length >= spec.budget.maxRows) {
         return bounded(evidence, spec.budget.maxRows);
       }
 
-      const observedAt = dateFromUnixNs(timestampNs, spec.timeWindow.end);
+      const observedAt = isMetric
+        ? dateFromUnixSeconds(timestampNs, spec.timeWindow.end)
+        : dateFromUnixNs(timestampNs, spec.timeWindow.end);
       const titleLine =
-        clip(line.trim(), 160, credentialSecrets(job)) || 'Loki log line';
-      const fullUri = `${endpoint}/loki/api/v1/query_range?query=${encodeURIComponent(spec.query)}&ts=${encodeURIComponent(timestampNs)}`;
+        clip(line.trim(), 160, credentialSecrets(job)) ||
+        (isMetric ? 'Loki statistic' : 'Loki log line');
+      const fullUri = `${endpoint}/loki/api/v1/${lokiPath}?query=${encodeURIComponent(spec.query)}&ts=${encodeURIComponent(timestampNs)}`;
       const sourceUri = clip(fullUri, 1000, credentialSecrets(job));
       const severity = severityFromLogLine(line);
 
@@ -1275,15 +1310,19 @@ async function executeLoki(job: LeasedJob): Promise<ConnectorExecutionResult> {
         // Hash the unclipped URI: truncation can drop &ts= and make rows collide. It is never emitted.
         id: evidenceId(spec.connectorId, fullUri, titleLine),
         sourceUri,
-        title: `Loki log: ${titleLine}`,
+        title: `${isMetric ? 'Loki statistic' : 'Loki log'}: ${titleLine}`,
         summary: clip(
-          [labelSummary || `LogQL match for ${spec.query}`, severity]
+          [
+            labelSummary ||
+              `LogQL ${isMetric ? 'statistic' : 'match'} for ${spec.query}`,
+            isMetric ? null : severity,
+          ]
             .filter(Boolean)
             .join(' - '),
           2000,
           credentialSecrets(job),
         ),
-        evidenceType: 'log',
+        evidenceType: isMetric ? 'metric' : 'log',
         observedAt,
         resultHash: hashPayload({ labels, timestampNs, line }),
       });

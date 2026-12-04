@@ -6,6 +6,7 @@ import { clearRequestCache } from "@/lib/session-cache";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { disableTriggerKeysForMember } from "@/lib/security/disable-trigger-keys";
 import { cancelPendingInvitesByInviter } from "@/lib/security/cancel-pending-invites";
+import { unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
 
 export class LeaveOrganizationError extends Error {
   constructor(message: string, readonly status: 400 | 403 | 404 | 409) {
@@ -37,6 +38,7 @@ export async function leaveOrganization(expectedOrganizationId: string) {
     const orgProjects = await tx.select({ id: projects.id }).from(projects)
       .where(eq(projects.organizationId, organizationId));
     const projectIds = orgProjects.map(project => project.id);
+    await unassignRevokedUser(tx, { organizationId, projectIds, userId });
     if (projectIds.length) {
       await tx.delete(projectMembers).where(and(
         eq(projectMembers.userId, userId), inArray(projectMembers.projectId, projectIds),

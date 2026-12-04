@@ -12,7 +12,7 @@ import { getActualModelName } from "@/lib/ai/ai-provider";
 import { describeEvidenceBrief, reportHeadline } from "@/lib/sre/evidence-brief-summary";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { createLogger } from "@/lib/logger/index";
-import { normalizePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
+import { compactPrivateAgentLogs, parsePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
 import { privateAgentEvidenceTitle } from "@/lib/sre/connectors/providers/knowledge-shared";
 import {
   isLiveSearchConnectorType,
@@ -141,18 +141,15 @@ export async function importCompletedPrivateAgentConnectorEvidence(input: {
         continue;
       }
 
-      const summaries = normalizePrivateAgentEvidenceSummaries(
-        job.resultSummary,
-        25,
+      // Filter to the window first, so a group's count covers only lines inside it.
+      const summaries = compactPrivateAgentLogs(
+        parsePrivateAgentEvidenceSummaries(job.resultSummary, 25).filter(
+          (item) =>
+            item.observedAtDate >= input.window.since &&
+            item.observedAtDate <= input.window.until,
+        ),
       );
       for (const item of summaries) {
-        if (
-          item.observedAtDate < input.window.since ||
-          item.observedAtDate > input.window.until
-        ) {
-          continue;
-        }
-
         const [existing] = await tx
           .select()
           .from(sreEvidenceItems)
@@ -165,7 +162,16 @@ export async function importCompletedPrivateAgentConnectorEvidence(input: {
           .limit(1);
 
         if (existing) {
-          imported.push(existing);
+          // A repeat run can group more lines under the same representative: keep the fresh count.
+          const [refreshed] =
+            existing.summary === item.summary
+              ? [existing]
+              : await tx
+                  .update(sreEvidenceItems)
+                  .set({ summary: item.summary, rawContentExcerpt: truncate(item.summary, 1800) })
+                  .where(eq(sreEvidenceItems.id, existing.id))
+                  .returning();
+          imported.push(refreshed);
           continue;
         }
 
