@@ -104,45 +104,110 @@ describe('buildHtmlReportFromBlob', () => {
   }, 60_000);
 
   describe('assertZipWithinLimits', () => {
-    // Only the central directory and its end record matter, so the entries have no local data.
-    async function zipDeclaring(sizes: number[], entryCount = sizes.length) {
-      const records = sizes.map((size) => {
-        const record = Buffer.alloc(46);
-        record.writeUInt32LE(0x02014b50, 0);
-        record.writeUInt32LE(size, 24);
-        return record;
-      });
-      const directory = Buffer.concat(records);
+    const MiB = 1024 ** 2;
+    // Headers only: the reader walks the central directory and never needs entry data.
+    const records = (sizes: number[]) =>
+      Buffer.concat(
+        sizes.map((size, i) => {
+          const name = Buffer.from(`resources/f${i}`);
+          const record = Buffer.alloc(46 + name.length);
+          record.writeUInt32LE(0x02014b50, 0);
+          record.writeUInt16LE(8, 10);
+          record.writeUInt32LE(size, 24);
+          record.writeUInt16LE(name.length, 28);
+          name.copy(record, 46);
+          return record;
+        }),
+      );
+    const eocd = (count: number, size: number, offset: number) => {
       const end = Buffer.alloc(22);
       end.writeUInt32LE(0x06054b50, 0);
-      end.writeUInt16LE(entryCount, 10);
-      end.writeUInt32LE(directory.length, 12);
-      end.writeUInt32LE(0, 16);
-      const file = path.join(root, 'declared.zip');
-      await fs.writeFile(file, Buffer.concat([directory, end]));
+      end.writeUInt16LE(count, 8);
+      end.writeUInt16LE(count, 10);
+      end.writeUInt32LE(size, 12);
+      end.writeUInt32LE(offset, 16);
+      return end;
+    };
+    async function plainZip(name: string, sizes: number[]) {
+      const directory = records(sizes);
+      const file = path.join(root, name);
+      await fs.writeFile(
+        file,
+        Buffer.concat([directory, eocd(sizes.length, directory.length, 0)]),
+      );
       return file;
     }
 
     it('accepts an ordinary archive', async () => {
       await expect(
-        assertZipWithinLimits(await zipDeclaring([10, 2000])),
+        assertZipWithinLimits(await plainZip('ok.zip', [10, 2000])),
       ).resolves.toBeUndefined();
     });
 
-    it('rejects an archive that declares more than 2 GiB inflated', async () => {
-      const gib = 1024 ** 3;
+    it('rejects an entry over the per-entry cap', async () => {
       await expect(
-        assertZipWithinLimits(await zipDeclaring([gib, gib, 1])),
-      ).rejects.toThrow('limit');
+        assertZipWithinLimits(await plainZip('big.zip', [300 * MiB])),
+      ).rejects.toThrow('too large');
     });
 
-    it('rejects a Zip64 archive and a file that is not a zip', async () => {
+    it('rejects a zip whose entries add up past the total cap', async () => {
       await expect(
-        assertZipWithinLimits(await zipDeclaring([1], 0xffff)),
-      ).rejects.toThrow('Zip64');
+        assertZipWithinLimits(
+          await plainZip('sum.zip', Array(6).fill(200 * MiB)),
+        ),
+      ).rejects.toThrow('too large');
+    });
+
+    it('counts every zip of a report together', async () => {
+      const budget = { entries: 0, inflatedBytes: 0 };
+      const a = await plainZip('a.zip', Array(3).fill(200 * MiB));
+      const b = await plainZip('b.zip', Array(3).fill(200 * MiB));
+      await assertZipWithinLimits(a, budget);
+      await expect(assertZipWithinLimits(b, budget)).rejects.toThrow(
+        'too large',
+      );
+      await fs.mkdir(path.join(root, 'blob'));
+      await fs.copyFile(a, path.join(root, 'blob', 'a.zip'));
+      await fs.copyFile(b, path.join(root, 'blob', 'b.zip'));
+      await expect(
+        buildHtmlReportFromBlob(path.join(root, 'blob')),
+      ).rejects.toThrow('too large');
+    });
+
+    it('reads the directory Playwright reads when a Zip64 locator hides it behind a decoy', async () => {
+      const real = records(Array(6).fill(200 * MiB));
+      const decoy = records([1]);
+      const zip64End = Buffer.alloc(56);
+      zip64End.writeUInt32LE(0x06064b50, 0);
+      zip64End.writeBigUInt64LE(44n, 4);
+      zip64End.writeUInt16LE(45, 12);
+      zip64End.writeUInt16LE(45, 14);
+      zip64End.writeBigUInt64LE(6n, 24);
+      zip64End.writeBigUInt64LE(6n, 32);
+      zip64End.writeBigUInt64LE(BigInt(real.length), 40);
+      zip64End.writeBigUInt64LE(0n, 48);
+      const locator = Buffer.alloc(20);
+      locator.writeUInt32LE(0x07064b50, 0);
+      locator.writeBigUInt64LE(BigInt(real.length + decoy.length), 8);
+      locator.writeUInt32LE(1, 16);
+      const file = path.join(root, 'decoy.zip');
+      await fs.writeFile(
+        file,
+        Buffer.concat([
+          real,
+          decoy,
+          zip64End,
+          locator,
+          eocd(1, decoy.length, real.length),
+        ]),
+      );
+      await expect(assertZipWithinLimits(file)).rejects.toThrow('too large');
+    });
+
+    it('rejects a file that is not a zip', async () => {
       const junk = path.join(root, 'junk.zip');
       await fs.writeFile(junk, 'not a zip');
-      await expect(assertZipWithinLimits(junk)).rejects.toThrow('Not a zip');
+      await expect(assertZipWithinLimits(junk)).rejects.toThrow();
     });
   });
 });

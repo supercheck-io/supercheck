@@ -76,7 +76,7 @@ describe('ReportUploadService', () => {
     expect(result).toEqual({
       success: false,
       reportUrl: null,
-      error: 'Access Denied',
+      error: 'Report upload failed',
     });
   });
 
@@ -137,6 +137,27 @@ describe('ReportUploadService', () => {
     });
     expect(s3Service.uploadDirectory).not.toHaveBeenCalled();
     // The merge message can echo a container file name, so only the error class is logged.
+    expect(logged.mock.calls.flat().join(' ')).not.toContain('SECRET-VALUE');
+    logged.mockRestore();
+  });
+
+  it('neither logs nor returns the message of a failed upload, which can name a path', async () => {
+    const s3Service = createS3ServiceMock();
+    const service = new ReportUploadService(s3Service);
+    const runDir = await createRunDirectory();
+    await trustedReport({ 'index.html': '<html></html>' });
+    const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    s3Service.uploadDirectory.mockRejectedValue(
+      new Error('ENOENT: no such file SECRET-VALUE.png'),
+    );
+    const result = await service.uploadReport({
+      runDir,
+      testId: 'test-12345678',
+      executionId: 'execution-123',
+      s3ReportKeyPrefix: 'execution-123/report',
+      entityType: 'job',
+    });
+    expect(JSON.stringify(result)).not.toContain('SECRET-VALUE');
     expect(logged.mock.calls.flat().join(' ')).not.toContain('SECRET-VALUE');
     logged.mockRestore();
   });

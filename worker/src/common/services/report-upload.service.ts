@@ -32,6 +32,13 @@ export interface ReportUploadOptions {
   secrets?: Record<string, string>;
 }
 
+// Test code controls file names, so an error message can carry a secret: log only its class and code.
+function safeError(error: unknown): string {
+  if (!(error instanceof Error)) return 'unknown error';
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? `${error.name} ${code}` : error.name;
+}
+
 /**
  * Service responsible for uploading Playwright HTML reports to S3
  * Handles generated report processing, uploading, and cleanup
@@ -67,7 +74,7 @@ export class ReportUploadService {
       // Fail closed: never upload HTML the container wrote. Log only the error class: the merge
       // message can echo a file name from the test container, which may carry a secret value.
       this.logger.error(
-        `HTML report build failed for test ${testId}: ${error instanceof Error ? error.name : 'unknown error'}`,
+        `HTML report build failed for test ${testId}: ${safeError(error)}`,
       );
       return { success: false, reportUrl: null, error: 'Report build failed' };
     }
@@ -101,7 +108,7 @@ export class ReportUploadService {
       } catch (error) {
         // Fail closed: never upload a report we could not scrub.
         this.logger.error(
-          `Report secret scrubbing failed for test ${testId}: ${error instanceof Error ? error.message : String(error)}`,
+          `Report secret scrubbing failed for test ${testId}: ${safeError(error)}`,
         );
         return {
           success: false,
@@ -178,11 +185,11 @@ export class ReportUploadService {
       return { success: true };
     } catch (error) {
       this.logger.error(
-        `Report upload failed from ${dirPath} for test ${testId}: ${error instanceof Error ? error.message : String(error)}`,
+        `Report upload failed from ${dirPath} for test ${testId}: ${safeError(error)}`,
       );
       return {
         success: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: 'Report upload failed',
       };
     }
   }
@@ -211,7 +218,7 @@ export class ReportUploadService {
       await fs.writeFile(indexPath, htmlContent, 'utf-8');
     } catch (error) {
       this.logger.warn(
-        `Failed to process report files for execution ${executionId}: ${error instanceof Error ? error.message : String(error)}`,
+        `Failed to process report files for execution ${executionId}: ${safeError(error)}`,
       );
       // Non-critical error, continue with upload
     }
