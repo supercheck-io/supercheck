@@ -421,7 +421,7 @@ describe("maintenance window get, update and delete", () => {
   const row = {
     id, title: "Deploy", description: "db migration", state: "scheduled", scope: "project", recurrence: "once", timezone: "UTC", startsOn: "2026-11-20", endsOn: null,
     localStartTime: "01:00", durationMinutes: 90, weekdays: null, monthDay: null, occurrenceStartsAt: new Date("2026-11-20T01:00:00Z"), occurrenceEndsAt: new Date("2026-11-20T02:30:00Z"),
-    targets: [], statusPageIncidentIds: ["00000000-0000-7000-8000-000000000009"], organizationId: "o", projectId: "p",
+    targets: [], statusPageIncidentIds: ["00000000-0000-7000-8000-000000000009"], published: true, organizationId: "o", projectId: "p",
   };
   type Handler = (args: Record<string, unknown>) => Promise<{ isError?: boolean; structuredContent: Record<string, unknown> }>;
   function readTools(ctx: Partial<McpCallContext> = {}) {
@@ -469,7 +469,6 @@ describe("maintenance window get, update and delete", () => {
   });
   it("get_maintenance_window is a read tool: returns the schedule and onStatusPage, never raw status page ids", async () => {
     mockWindows.getMaintenanceWindow.mockResolvedValue({ ok: true, window: row });
-    dbRows.push([{ id: "00000000-0000-7000-8000-000000000009" }]);
     const handlers = readTools();
     const res = await handlers.get("get_maintenance_window")!({ id });
     expect(mockWindows.getMaintenanceWindow).toHaveBeenCalledWith(actor, id);
@@ -479,11 +478,15 @@ describe("maintenance window get, update and delete", () => {
       targets: [], onStatusPage: true,
     });
   });
-  it("get_maintenance_window reports onStatusPage false once every post is resolved", async () => {
-    mockWindows.getMaintenanceWindow.mockResolvedValue({ ok: true, window: row });
-    dbRows.push([]);
+  it("get_maintenance_window reports onStatusPage false for an unpublished window", async () => {
+    mockWindows.getMaintenanceWindow.mockResolvedValue({ ok: true, window: { ...row, published: false } });
     const res = await readTools().get("get_maintenance_window")!({ id });
     expect((res.structuredContent.window as { onStatusPage: boolean }).onStatusPage).toBe(false);
+  });
+  it("get_maintenance_window reports onStatusPage true for a published series with no open post between occurrences", async () => {
+    mockWindows.getMaintenanceWindow.mockResolvedValue({ ok: true, window: { ...row, recurrence: "daily", statusPageIncidentIds: [], published: true } });
+    const res = await readTools().get("get_maintenance_window")!({ id });
+    expect((res.structuredContent.window as { onStatusPage: boolean }).onStatusPage).toBe(true);
   });
   it("get_maintenance_window answers not_found for another project's window and forbidden without monitor view", async () => {
     mockWindows.getMaintenanceWindow.mockResolvedValue({ ok: false, code: "not_found", error: "Maintenance window not found" });

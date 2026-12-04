@@ -18,6 +18,13 @@ export const maintenanceNotificationFields = (notify: boolean) => ({
   autoTransitionDeliverNotificationsAtEnd: notify,
 });
 
+/** Hours before the start at which a maintenance window's post reminds subscribers; set on every window post. */
+export const MAINTENANCE_REMINDER_HOURS = [24, 1];
+export const maintenanceReminderFields = {
+  scheduledRemindPrior: true,
+  reminderIntervals: JSON.stringify(MAINTENANCE_REMINDER_HOURS),
+};
+
 /** Maintenance whose start or end notice is still to come: scheduled, or started (monitoring) with its window kept. */
 export const hasPendingMaintenanceNotices = (incident: Pick<typeof incidents.$inferSelect, "status" | "scheduledUntil">) =>
   incident.status === "scheduled" || (incident.status === "monitoring" && incident.scheduledUntil != null);

@@ -11276,7 +11276,7 @@
                   },
                   "statusPages": {
                     "type": "array",
-                    "description": "One-off windows only",
+                    "description": "Status pages to post the maintenance to: once for a one-off window, once per occurrence for a recurring one (the next occurrence is posted after the current one ends)",
                     "items": {
                       "type": "object",
                       "properties": {
@@ -11296,7 +11296,8 @@
                   },
                   "notifySubscribers": {
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "description": "With statusPages: whether subscribers get notices at creation, start and end, and reminders 24 hours and 1 hour before each start"
                   }
                 }
               }
