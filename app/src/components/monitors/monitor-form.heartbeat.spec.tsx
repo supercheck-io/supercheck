@@ -77,6 +77,8 @@ describe("monitor form SSL warning days", () => {
     expect(issuePaths(website(true, ""))).toContain("websiteConfig_sslDaysUntilExpirationWarning");
     expect(issuePaths(website(false, ""))).not.toContain("websiteConfig_sslDaysUntilExpirationWarning");
     expect(issuePaths(website(true, 30))).not.toContain("websiteConfig_sslDaysUntilExpirationWarning");
+    expect(issuePaths(website(true, 400))).toContain("websiteConfig_sslDaysUntilExpirationWarning");
+    expect(issuePaths(website(false, 400))).not.toContain("websiteConfig_sslDaysUntilExpirationWarning");
   });
 });
 

@@ -658,6 +658,19 @@ describe("direct connectors", () => {
     expect(evidence[0].metadata?.timestamp).toEqual(new Date(1782038600 * 1000));
   });
 
+  it("reads a log search that mentions rate( as log lines, by the response type", async () => {
+    const ns = "1782038600000000000";
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { resultType: "streams", result: [{ stream: {}, values: [[ns, "newest"], ["1782038000000000000", "older"]] }] } }),
+    }) as unknown as typeof fetch;
+    const connector = createDirectConnector({ ...baseDefinition, type: "loki", endpointUrl: "https://loki.example.com", surfaces: ["logs"], evidenceTypes: ["log"] });
+    const evidence = await connector.search({ ...params, query: '{service_name="checkout"} |= "rate("' });
+    expect(evidence[0].rawContent).toBe("newest");
+    expect(evidence[0].metadata?.timestamp).toEqual(new Date(1782038600000));
+  });
+
   it("sends a Grafana token saved as apiKey", async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [] }) as unknown as typeof fetch;
     const connector = createDirectConnector({
