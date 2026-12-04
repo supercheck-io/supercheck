@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 import {
   alertHistory,
@@ -226,23 +227,17 @@ export async function assignIncident(
   if (assigneeUserId !== null && !isUuid(assigneeUserId)) {
     return { ok: false, code: "invalid", error: "Select a valid assignee" };
   }
-  if (
-    assigneeUserId &&
-    !(await isAssignableUser(
-      actor.organizationId,
-      actor.projectId,
-      assigneeUserId,
-    ))
-  ) {
-    return {
-      ok: false,
-      code: "invalid",
-      error: "Assignee must be an editor or admin of this project",
-    };
-  }
-
   const now = new Date();
   const result = await db.transaction(async (tx) => {
+    // Membership rows first, then the incident row: removals lock in the same order, so the two cannot deadlock.
+    // The shared locks make a concurrent removal wait for this commit and then unassign, and a removal that
+    // committed first is seen by the check below.
+    if (assigneeUserId) {
+      await tx.select({ id: member.id }).from(member)
+        .where(and(eq(member.userId, assigneeUserId), eq(member.organizationId, actor.organizationId))).for("share");
+      await tx.select({ id: projectMembers.id }).from(projectMembers)
+        .where(and(eq(projectMembers.userId, assigneeUserId), eq(projectMembers.projectId, actor.projectId))).for("share");
+    }
     const [before] = await tx
       .select({ current: column, status: sreIncidents.status })
       .from(sreIncidents)
@@ -252,6 +247,12 @@ export async function assignIncident(
       .for("update");
     if (!before) return null;
     if (before.status === "resolved") return "resolved" as const;
+
+    if (assigneeUserId) {
+      if (!(await isAssignableUser(actor.organizationId, actor.projectId, assigneeUserId, tx))) {
+        return "not_assignable" as const;
+      }
+    }
 
     const [updated] = await tx
       .update(sreIncidents)
@@ -299,6 +300,9 @@ export async function assignIncident(
   if (!result) {
     return { ok: false, code: "not_found", error: "Incident not found or access denied" };
   }
+  if (result === "not_assignable") {
+    return { ok: false, code: "invalid", error: "Assignee must be an editor or admin of this project" };
+  }
   if (result === "resolved") {
     return { ok: false, code: "conflict", error: "Incident is resolved. Reopen it before changing its assignee." };
   }
@@ -313,6 +317,97 @@ export async function assignIncident(
     }
   }
   return { ok: true, incident: result.incident, changed: result.changed };
+}
+
+/**
+ * Clears a user from the assignee and commander of unresolved incidents in the given projects, for use inside the
+ * transaction that revokes their access. Resolved incidents keep their history.
+ */
+export async function unassignRevokedUser(
+  executor: Executor,
+  input: { organizationId: string; projectIds: string[]; userId: string },
+) {
+  if (input.projectIds.length === 0) return;
+  const now = new Date();
+  // One UPDATE clears both columns, so each incident row is locked once and two concurrent revocations cannot deadlock on it.
+  // `before` is the same row read from the statement's snapshot, which tells RETURNING which column held the user.
+  const before = alias(sreIncidents, "incident_before");
+  const clear = (column: AnyPgColumn) =>
+    sql`CASE WHEN ${column} = ${input.userId} THEN NULL ELSE ${column} END`;
+  const cleared = await executor
+    .update(sreIncidents)
+    .set({
+      assigneeUserId: clear(sreIncidents.assigneeUserId),
+      commanderUserId: clear(sreIncidents.commanderUserId),
+      updatedAt: now,
+    })
+    .from(before)
+    .where(
+      and(
+        eq(before.id, sreIncidents.id),
+        eq(sreIncidents.organizationId, input.organizationId),
+        inArray(sreIncidents.projectId, input.projectIds),
+        or(eq(before.assigneeUserId, input.userId), eq(before.commanderUserId, input.userId)),
+        ne(sreIncidents.status, "resolved"),
+      ),
+    )
+    .returning({
+      id: sreIncidents.id,
+      wasAssignee: sql<boolean>`${before.assigneeUserId} = ${input.userId}`,
+      wasCommander: sql<boolean>`${before.commanderUserId} = ${input.userId}`,
+    });
+  const events = cleared.flatMap((incident) =>
+    (
+      [
+        [incident.wasAssignee, "assigned"],
+        [incident.wasCommander, "commander_changed"],
+      ] as const
+    )
+      .filter(([held]) => held)
+      .map(([, state]) => ({
+        incidentId: incident.id,
+        eventType: "state_change" as const,
+        eventData: { state, previousAssigneeUserId: input.userId, assigneeUserId: null, reason: "access_revoked" },
+        actorType: "system" as const,
+        createdAt: now,
+      })),
+  );
+  if (events.length) await executor.insert(sreIncidentTimelineEvents).values(events);
+}
+
+/**
+ * Share-locks the membership rows of an incident's owners. A reopen calls this before it updates the incident, the
+ * order a role removal takes (membership first): a downgrade still in flight makes the reopen wait for its commit, so
+ * the check in `clearUnassignableOwners` reads the new role instead of the old one, and the two cannot deadlock.
+ */
+export async function lockOwnerMemberships(
+  tx: Executor,
+  input: { organizationId: string; projectId: string; userIds: Array<string | null | undefined> },
+) {
+  // Sorted, so two reopens lock the same users in the same order.
+  for (const userId of [...new Set(input.userIds)].filter((id): id is string => Boolean(id)).sort()) {
+    await tx.select({ id: member.id }).from(member)
+      .where(and(eq(member.userId, userId), eq(member.organizationId, input.organizationId))).for("share");
+    await tx.select({ id: projectMembers.id }).from(projectMembers)
+      .where(and(eq(projectMembers.userId, userId), eq(projectMembers.projectId, input.projectId))).for("share");
+  }
+}
+
+/**
+ * For a reopened incident: clears the assignee and commander who can no longer be assigned (a resolved incident keeps
+ * its owners, so a downgrade or removal while it was closed left them). Returns the user ids it cleared.
+ */
+export async function clearUnassignableOwners(
+  tx: Executor,
+  input: { organizationId: string; projectId: string; userIds: Array<string | null | undefined> },
+) {
+  const cleared: string[] = [];
+  for (const userId of new Set(input.userIds)) {
+    if (!userId || (await isAssignableUser(input.organizationId, input.projectId, userId, tx))) continue;
+    await unassignRevokedUser(tx, { organizationId: input.organizationId, projectIds: [input.projectId], userId });
+    cleared.push(userId);
+  }
+  return cleared;
 }
 
 export async function acknowledgeIncident(
@@ -909,6 +1004,7 @@ export async function reopenRecentlyAutoResolved(
       status: sreIncidents.status,
       resolvedAt: sreIncidents.resolvedAt,
       assigneeUserId: sreIncidents.assigneeUserId,
+      commanderUserId: sreIncidents.commanderUserId,
       triageInvestigationRunId: sreIncidents.triageInvestigationRunId,
     })
     .from(sreIncidentAlerts)
@@ -946,8 +1042,12 @@ export async function reopenRecentlyAutoResolved(
     .limit(1);
   if (lastResolution?.state !== "resolved" || lastResolution.automatic !== "true") return null;
 
+  // Membership rows before the incident row (see lockOwnerMemberships).
+  await lockOwnerMemberships(tx, { organizationId: source.organizationId, projectId: source.projectId, userIds: [latest.assigneeUserId, latest.commanderUserId] });
   const now = new Date();
-  const [updated] = await tx
+  // Savepoint: another incident of the source may be open (one open incident per source index); the caller joins it.
+  const reopenedRows = await tx
+    .transaction((sp) => sp
     .update(sreIncidents)
     .set({
       status: "triggered",
@@ -972,7 +1072,13 @@ export async function reopenRecentlyAutoResolved(
       updatedAt: now,
     })
     .where(and(eq(sreIncidents.id, latest.id), eq(sreIncidents.status, "resolved")))
-    .returning({ id: sreIncidents.id });
+    .returning({ id: sreIncidents.id }))
+    .catch((error: unknown) => {
+      const e = error as { code?: string; cause?: { code?: string } } | null;
+      if (e?.code === "23505" || e?.cause?.code === "23505") return null;
+      throw error;
+    });
+  const updated = reopenedRows?.[0];
   if (!updated) return null;
 
   await tx.insert(sreIncidentTimelineEvents).values({
@@ -987,11 +1093,13 @@ export async function reopenRecentlyAutoResolved(
     actorType: "system",
     createdAt: now,
   });
+  // The incident is open again, so an owner who lost access while it was closed must not stay on it.
+  const cleared = await clearUnassignableOwners(tx, { organizationId: source.organizationId, projectId: source.projectId, userIds: [latest.assigneeUserId, latest.commanderUserId] });
   return {
     incidentId: latest.id,
     incidentNumber: latest.incidentNumber,
     title: latest.title,
-    assigneeUserId: latest.assigneeUserId,
+    assigneeUserId: latest.assigneeUserId && cleared.includes(latest.assigneeUserId) ? null : latest.assigneeUserId,
     alreadyTriaged: Boolean(latest.triageInvestigationRunId),
     stale: false as const,
   };

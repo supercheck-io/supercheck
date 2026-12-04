@@ -93,3 +93,29 @@ it("marks the console buffer when its start is dropped", async () => {
   expect(viewerContent.startsWith(CONSOLE_TRUNCATED_NOTICE)).toBe(true);
   expect(viewerContent.endsWith("tail")).toBe(true);
 });
+
+it("retries past a still-running response after completion instead of reporting it as running", async () => {
+  jest.useFakeTimers();
+  (globalThis as unknown as { EventSource: unknown }).EventSource = FakeEventSource;
+  const onStatusChange = jest.fn();
+  const mock = fetchK6RunDetails as jest.Mock;
+  mock.mockResolvedValue({ status: "running", runStatus: "running" });
+
+  render(<PerformanceTestReport runId="run-4" onStatusChange={onStatusChange} />);
+  await act(async () => {});
+  mock
+    .mockResolvedValueOnce({ status: "running", runStatus: "running" })
+    .mockResolvedValue({ status: "passed", runStatus: "passed", reportS3Url: "r" });
+  act(() =>
+    FakeEventSource.last.listeners.complete.forEach((cb) => cb({ data: JSON.stringify({ status: "completed" }) }))
+  );
+  for (let i = 0; i < 5; i++) {
+    await act(async () => {
+      jest.advanceTimersByTime(1_000);
+    });
+  }
+
+  expect(onStatusChange).not.toHaveBeenCalledWith("running", expect.anything());
+  expect(onStatusChange).toHaveBeenCalledWith("passed", expect.anything());
+  jest.useRealTimers();
+});

@@ -56,10 +56,10 @@ const NOUNS: Record<string, [string, string]> = {
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const nounsFor = (tool: string): [string, string] => NOUNS[tool] ?? ["other lookups", "other lookup"];
 
-/** The label a running lookup shows: "Checking runs…". */
-export function toolProgressLabel(tool: string) {
+/** The label a lookup shows while it runs ("Looking up runs…") and while the answer is written from it ("Reading runs…"). */
+export function toolProgressLabel(tool: string, finished = false) {
   if (tool.startsWith("propose_")) return "Preparing an action for you to confirm…";
-  return `Checking ${nounsFor(tool)[0]}…`;
+  return `${finished ? "Reading" : "Looking up"} ${NOUNS[tool]?.[0] ?? "data"}…`;
 }
 
 // Only these arguments are shown or stored, each clipped: filters a user recognises. `search` is model-written, so a
