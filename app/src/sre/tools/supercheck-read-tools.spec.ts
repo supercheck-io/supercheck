@@ -1,4 +1,3 @@
-import { z } from "zod";
 /** @jest-environment node */
 
 const mockRegistered: { name: string; readOnly: boolean; handler: jest.Mock }[] = [];
@@ -17,6 +16,7 @@ jest.mock("./project-status-tools", () => ({
   createSreProjectStatusTools: ({ canViewMonitors }: { canViewMonitors: boolean }) => (canViewMonitors ? { listMonitorStatus: {} } : {}),
 }));
 
+import { z } from "zod";
 import { copilotTimeRule, createSreCopilotProjectTools } from "./supercheck-read-tools";
 
 const context = { userId: "u", organizationId: "o", orgPendingDeletion: false, project: { id: "p", userRole: "project_viewer" } };

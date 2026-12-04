@@ -59,7 +59,7 @@ function capResult(result: Record<string, unknown>): Record<string, unknown> {
     return {
       ...trimmed,
       truncated: true,
-      note: `Only part of the result fits: ${parts.join(", ")}.${"nextCursor" in trimmed ? " Pass nextCursor for the next rows, or add a filter." : ""}`,
+      note: `Only part of the result fits: ${parts.join(", ")}.${typeof trimmed.nextCursor === "string" ? " Pass nextCursor for the next rows, or add a filter." : shortened.some(keepEnd) ? " Older events were left out." : " Add a filter to narrow it."}`,
     };
   }
   // shortcut: nested lists or one huge field are cut mid-text; give those tools their own paging if it matters.

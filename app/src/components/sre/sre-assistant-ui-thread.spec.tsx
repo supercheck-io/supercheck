@@ -164,7 +164,12 @@ describe("getQuickRepliesForAssistantText", () => {
     expect(getQuickRepliesForAssistantText(text).map((reply) => reply.label)).toContain("Retry read-only check");
   });
 
-  it.each(["The health check failed at 10:02.", "Monitor request error rate is 4%."])("does not offer a retry for a reported result: %s", (text) => {
+  it.each([
+    "The health check failed at 10:02.",
+    "Monitor request error rate is 4%.",
+    "The query returned 4 failed runs in the last 24h.",
+    "The Datadog query shows an error rate of 4%.",
+  ])("does not offer a retry for a reported result: %s", (text) => {
     expect(getQuickRepliesForAssistantText(text).map((reply) => reply.label)).not.toContain("Retry read-only check");
   });
 
