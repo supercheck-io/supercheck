@@ -50,7 +50,7 @@ Choose notification channels, save, then copy the ping URL into your job.
 
 ![Create a heartbeat monitor](/screenshots/create-heartbeat-monitor.png)
 
-From the terminal, use `supercheck monitor create --name "Nightly backup" --type heartbeat --every 1d --grace 1h`, or `--cron "0 2 * * *" --timezone Europe/Berlin` instead of `--every`. The CLI prints the URL once and omits it with `--json` or `--quiet`. See [CLI commands](/docs/cli/commands#monitors).
+From the terminal, use `supercheck monitor create --name "Nightly backup" --type heartbeat --every 1d --grace 1h`, or `--cron "0 2 * * *" --timezone Europe/Berlin` instead of `--every`. The CLI prints the URL once and omits it with `--json` or `--quiet`. `--cron` and `--timezone` need a CLI release newer than 0.6.0. See [CLI commands](/docs/cli/commands#monitors).
 
 ## The ping URL
 
@@ -116,7 +116,7 @@ Until a job calls `/start`, the monitor page shows **Failed (24h)** (missed or f
 | Pings per URL | 10 per minute; more return `429` |
 | Pings per client IP | 1200 per minute across all URLs (jobs behind one NAT share it); more return `429` |
 | Request size | 10 kB; larger requests return `413` |
-| Schedules | A fixed interval only. No cron expressions or time zones yet |
+| Schedules | A fixed interval, or a 5-field cron expression in an IANA time zone (UTC by default) that fires at least every 31 days |
 
 ## Related
 
