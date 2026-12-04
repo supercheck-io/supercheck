@@ -87,6 +87,16 @@ describe('buildHtmlReportFromBlob', () => {
     ).resolves.toBeNull();
   });
 
+  it('ignores a blob directory that is a symlink', async () => {
+    const real = path.join(root, 'real');
+    await fs.mkdir(real);
+    await fs.writeFile(path.join(real, 'report.zip'), 'x');
+    await fs.symlink(real, path.join(root, 'blob'));
+    await expect(
+      buildHtmlReportFromBlob(path.join(root, 'blob')),
+    ).resolves.toBeNull();
+  });
+
   it('throws on a blob that Playwright cannot merge, leaving nothing to upload', async () => {
     await fs.mkdir(path.join(root, 'blob'));
     await fs.writeFile(path.join(root, 'blob', 'report.zip'), 'not a zip');

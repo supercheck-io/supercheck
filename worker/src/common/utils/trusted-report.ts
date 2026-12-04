@@ -29,7 +29,12 @@ export interface TrustedReport {
 export async function buildHtmlReportFromBlob(
   blobDir: string,
 ): Promise<TrustedReport | null> {
-  const entries = await fs.readdir(blobDir).catch(() => [] as string[]);
+  // A symlinked blob directory would point the build at files outside the run.
+  const isRealDir = await fs
+    .lstat(blobDir)
+    .then((stat) => stat.isDirectory())
+    .catch(() => false);
+  const entries = isRealDir ? await fs.readdir(blobDir) : [];
   const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'trusted-report-'));
   const cleanup = () => fs.rm(workDir, { recursive: true, force: true });
   try {
