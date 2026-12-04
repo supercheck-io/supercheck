@@ -10,18 +10,6 @@ const scope = { organizationId: "org-1", projectId: "p-1", canViewMonitors: true
 const run = (t: { execute?: (input: never, options: never) => unknown }, input: unknown = {}) =>
   t.execute!(input as never, { toolCallId: "t", messages: [] } as never);
 
-/** A drizzle-like chain that resolves to rows at its last step and records the where/limit calls. */
-function chain(rows: unknown[]) {
-  const calls: Record<string, unknown[]> = {};
-  const builder: Record<string, unknown> = {};
-  for (const step of ["from", "leftJoin", "where", "orderBy"]) {
-    builder[step] = (...args: unknown[]) => { calls[step] = args; return builder; };
-  }
-  builder.limit = (...args: unknown[]) => { calls.limit = args; return Promise.resolve(rows); };
-  mockDb.select.mockReturnValue(builder);
-  return calls;
-}
-
 describe("Copilot project status tools", () => {
   beforeEach(() => mockDb.select.mockReset());
 
