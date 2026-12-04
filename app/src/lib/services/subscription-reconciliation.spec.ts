@@ -149,6 +149,16 @@ describe("authoritative Polar subscription reconciliation", () => {
     expect(global.fetch).toHaveBeenCalledTimes(2);
     expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
     // Sentry gets only the log message, so the reason is in it.
-    expect(errorSpy).toHaveBeenCalledWith(expect.objectContaining({ organizationId: "org-1" }), "Polar subscription reconciliation failed: provider unavailable");
+    expect(errorSpy).toHaveBeenCalledWith(expect.objectContaining({ organizationId: "org-1" }), "Polar subscription reconciliation failed: Error");
+  });
+  it("names its own failures, never provider text", async () => {
+    jest.mocked(db.query.organization.findMany).mockResolvedValueOnce([{ id: "org-1" }, { id: "org-2" }] as never);
+    const errorSpy = jest.spyOn(logger, "error").mockImplementation(() => undefined as never);
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) })
+      .mockResolvedValueOnce({ ok: true, json: async () => { throw new SyntaxError("Unexpected token a in JSON: a@b.co"); } });
+    await reconcilePolarSubscriptions(jest.fn());
+    expect(errorSpy).toHaveBeenCalledWith(expect.anything(), "Polar subscription reconciliation failed: Polar reconciliation lookup failed (503)");
+    expect(errorSpy).toHaveBeenCalledWith(expect.anything(), "Polar subscription reconciliation failed: SyntaxError");
   });
 });
