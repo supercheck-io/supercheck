@@ -18,8 +18,9 @@ export async function duplicateNameError(
   name: string,
   existing?: { id: string; name: string },
 ): Promise<string | null> {
-  // NFC so "Café" typed as é or as e + U+0301 is one name.
-  const normalize = (value: string) => value.trim().normalize("NFC").toLowerCase();
+  // NFC so "Café" typed as é or as e + U+0301 is one name. Trim only the characters the index's btrim removes
+  // (JS trim() also strips U+00A0 etc., which the index keeps, so "Nightly\u00a0" and "Nightly" would slip past).
+  const normalize = (value: string) => value.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "").normalize("NFC").toLowerCase();
   if (existing && normalize(existing.name) === normalize(name)) return null;
   const table = kind === "test" ? tests : jobs;
   const column = kind === "test" ? tests.title : jobs.name;

@@ -61,3 +61,10 @@ it("treats a composed and a decomposed accent as the same name", async () => {
   await duplicateNameError("job", "p1", "Café");
   expect(new PgDialect().sqlToQuery((mockWhere.mock.calls as unknown as [SQL][])[0][0]).params).toContain("café");
 });
+
+// btrim in the unique index leaves U+00A0; the incoming name must not lose it either, or the preflight and index disagree.
+it("keeps a trailing non-breaking space, like the index expression", async () => {
+  mockLimit.mockResolvedValueOnce([]);
+  await duplicateNameError("job", "p1", "Nightly\u00a0");
+  expect(new PgDialect().sqlToQuery((mockWhere.mock.calls as unknown as [SQL][])[0][0]).params).toContain("nightly\u00a0");
+});
