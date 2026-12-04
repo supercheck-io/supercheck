@@ -5,7 +5,7 @@ import {
   getQuickRepliesForAssistantText,
 } from "./sre-generative-ui";
 import { CopilotChatHelp } from "./sre-copilot-chat-help";
-import { INCIDENT_STARTERS, SreAssistantUiThread, historyMessagesToUiMessages, InterruptedNotice, isReplyReplacedError } from "./sre-assistant-ui-thread";
+import { INCIDENT_STARTERS, SreAssistantUiThread, emptyCopilotReplyError, historyMessagesToUiMessages, InterruptedNotice, isReplyReplacedError, thinkingLabel, ToolActivityLine, uiMessagesToHistoryMessages } from "./sre-assistant-ui-thread";
 import { AssistantChatTransport, useChatRuntime } from "@assistant-ui/react-ai-sdk";
 import { useProjectContext } from "@/hooks/use-project-context";
 
@@ -85,11 +85,11 @@ describe("CopilotChatHelp", () => {
     expect(
       screen.getByText(/saved evidence from that incident/i),
     ).toBeInTheDocument();
-    expect(screen.getByText("Read-only by design")).toBeInTheDocument();
+    expect(screen.getByText("Asks before any change")).toBeInTheDocument();
     expect(screen.getByText("Live sources")).toBeInTheDocument();
     expect(
       screen.getByText(
-        /cannot restart workloads, edit configuration, delete data/i,
+        /nothing changes until you confirm it/i,
       ),
     ).toBeInTheDocument();
   });
@@ -145,6 +145,45 @@ describe("getQuickRepliesForAssistantText", () => {
     expect(replies).not.toContainEqual(
       expect.objectContaining({ label: "Render chart" }),
     );
+  });
+
+  it("does not offer a retry when the answer reports failed runs or down monitors", () => {
+    const labels = getQuickRepliesForAssistantText(
+      "3 runs failed in the last 24 hours and the checkout monitor is unavailable.",
+    ).map((reply) => reply.label);
+    expect(labels).not.toContain("Retry read-only check");
+    expect(labels).not.toContain("Try without connectors");
+  });
+
+  it.each([
+    "Copilot could not complete the read-only check. No failed connector result was treated as evidence.",
+    "The Grafana search timed out.",
+    "Loki is unavailable right now.",
+    "The Datadog query failed with a 502.",
+    "The check could not run.",
+    "The lookup is not available.",
+    "Evidence search blocked.",
+    "The evidence tool is unavailable.",
+    "**Connector check** failed with a timeout.",
+  ])("offers a retry when Copilot's own lookup failed: %s", (text) => {
+    expect(getQuickRepliesForAssistantText(text).map((reply) => reply.label)).toContain("Retry read-only check");
+  });
+
+  it.each([
+    "The health check failed at 10:02.",
+    "Monitor request error rate is 4%.",
+    "The query returned 4 failed runs in the last 24h.",
+    "The Datadog query shows an error rate of 4%.",
+  ])("does not offer a retry for a reported result: %s", (text) => {
+    expect(getQuickRepliesForAssistantText(text).map((reply) => reply.label)).not.toContain("Retry read-only check");
+  });
+
+  it("does not offer a chart for incident numbers", () => {
+    expect(getQuickRepliesForAssistantText("Acknowledging INC-1 (Checkout API latency above 2s) is waiting for you. INC-1")).toEqual([]);
+  });
+
+  it("offers no evidence follow-ups for an answer that only mentions incidents", () => {
+    expect(getQuickRepliesForAssistantText("No open incidents were found. There are no jobs in the project.")).toEqual([]);
   });
 
   it("offers connector recovery and evidence follow-ups in general chats too", () => {
@@ -280,6 +319,11 @@ describe("InterruptedNotice", () => {
     expect(screen.queryByText("Reply was interrupted.")).not.toBeInTheDocument();
   });
 
+  it("says when a live answer ran out of length", () => {
+    render(<InterruptedNotice status={{ type: "complete" }} lengthLimited />);
+    expect(screen.getByText(/reached its length limit/)).toBeInTheDocument();
+  });
+
   it("shows when the server flagged the reply as interrupted", () => {
     render(<InterruptedNotice status={{ type: "complete" }} interrupted />);
     expect(screen.getByText("Reply was interrupted.")).toBeInTheDocument();
@@ -291,5 +335,58 @@ describe("isReplyReplacedError", () => {
     expect(isReplyReplacedError(new Error(JSON.stringify({ error: "x", code: "reply_replaced" })))).toBe(true);
     expect(isReplyReplacedError(new Error(JSON.stringify({ error: "Copilot message to regenerate was not found" })))).toBe(false);
     expect(isReplyReplacedError(new Error("network down"))).toBe(false);
+  });
+});
+
+describe("ToolActivityLine", () => {
+  it("shows one summary line that expands to a row per lookup, with plain status words", () => {
+    render(<ToolActivityLine rows={[
+      { label: "Runs", detail: "failed · since 2026-12-03 05:00", status: "done", count: 3 },
+      { label: "Status pages", status: "forbidden" },
+    ]} />);
+    const toggle = screen.getByRole("button", { name: "Looked up runs, status pages · 1 could not be read" });
+    expect(screen.queryByRole("list", { name: "Lookups for this answer" })).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByText("3 found")).toBeInTheDocument();
+    expect(screen.getByText("failed · since 2026-12-03 05:00")).toBeInTheDocument();
+    expect(screen.getByText("Your role can't view this")).toBeInTheDocument();
+  });
+
+  it("renders nothing without lookups", () => {
+    const { container } = render(<ToolActivityLine rows={[]} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("thinkingLabel", () => {
+  it("names the running lookup, and goes quiet once answer text streams", () => {
+    expect(thinkingLabel([{ role: "user", content: [] }])).toBe("Reading your question…");
+    expect(thinkingLabel([{ role: "assistant", content: [{ type: "tool-call", toolName: "list_runs", args: {} }] }])).toBe("Checking runs…");
+    expect(thinkingLabel([{ role: "assistant", content: [{ type: "tool-call", toolName: "list_runs", args: {}, result: {} }] }])).toBe("Preparing the answer…");
+    expect(thinkingLabel([{ role: "assistant", content: [{ type: "text", text: "Three runs" }] }])).toBe("");
+  });
+});
+
+describe("activity in history", () => {
+  it("keeps saved lookups through reload and back", () => {
+    const activity = [{ label: "Runs", status: "done" as const, count: 2 }];
+    const [ui] = historyMessagesToUiMessages([{ id: "a", role: "assistant", content: "Two runs", modelId: null, activity }]);
+    expect(ui.metadata).toEqual(expect.objectContaining({ activity }));
+    expect(uiMessagesToHistoryMessages([ui])[0]).toEqual(expect.objectContaining({ activity }));
+  });
+});
+
+describe("emptyCopilotReplyError", () => {
+  const base = { hasText: false, isAbort: false, isError: false, isDisconnect: false };
+  it("says nothing when the reply has text, was stopped, or already showed its own error", () => {
+    expect(emptyCopilotReplyError({ ...base, hasText: true })).toBeNull();
+    expect(emptyCopilotReplyError({ ...base, isAbort: true })).toBeNull();
+    expect(emptyCopilotReplyError({ ...base, isError: true })).toBeNull();
+  });
+  it("names a lost connection instead of blaming a connector", () => {
+    expect(emptyCopilotReplyError({ ...base, isError: true, isDisconnect: true })).toMatch(/connection to Copilot was lost/);
+  });
+  it("keeps the read-only check message for a reply that came back empty", () => {
+    expect(emptyCopilotReplyError(base)).toMatch(/could not complete the read-only check/);
   });
 });

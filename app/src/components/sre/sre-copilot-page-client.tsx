@@ -19,7 +19,7 @@ import {
 import { SreAiConsole } from "@/components/sre/sre-ai-console";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { useSreCopilotHistories } from "@/hooks/use-sre";
-import { canInvestigateWithSreCopilot } from "@/lib/rbac/permissions-client";
+import { canUseSreCopilot } from "@/lib/rbac/permissions-client";
 import { getSreCopilotHistoriesQueryKey } from "@/lib/sre/query-keys";
 
 export function SreCopilotPageClient({
@@ -29,8 +29,8 @@ export function SreCopilotPageClient({
 }) {
   const queryClient = useQueryClient();
   const { projectId, currentProject } = useProjectContext();
-  const canInvestigate = canInvestigateWithSreCopilot(currentProject?.userRole);
-  const query = useSreCopilotHistories({ enabled: canInvestigate, incidentId: initialIncidentId });
+  const canUseCopilot = canUseSreCopilot(currentProject?.userRole);
+  const query = useSreCopilotHistories({ enabled: canUseCopilot, incidentId: initialIncidentId });
   // Copilot chat needs a paid plan (the server answers 402 to a trial); say so before the first send.
   // Self-hosted reports an active plan. A failed status read never blocks: the server still decides.
   const { data: subscription } = useQuery({
@@ -38,7 +38,7 @@ export function SreCopilotPageClient({
     queryFn: fetchSubscriptionStatus,
     staleTime: 60_000,
   });
-  const needsPaidPlan = canInvestigate && !!subscription && !subscription.isActive;
+  const needsPaidPlan = canUseCopilot && !!subscription && !subscription.isActive;
   const updateCachedHistories = useCallback(
     (histories: SreCopilotChatHistory[]) => {
       queryClient.setQueryData(getSreCopilotHistoriesQueryKey(projectId, initialIncidentId), {
@@ -76,14 +76,14 @@ export function SreCopilotPageClient({
     );
   }
 
-  if (!canInvestigate) {
+  if (!canUseCopilot) {
     return (
       <CopilotGateShell>
         <DashboardEmptyState
           className="min-h-[420px]"
           icon={<ShieldCheck className="h-10 w-10" />}
-          title="Read-only access"
-          description="Copilot chat requires investigation permission. You can still review incidents, evidence, and saved reports in this project."
+          title="No access to Copilot"
+          description="You need a role in this project to use Copilot. Ask an organization admin to add you."
         />
       </CopilotGateShell>
     );

@@ -58,7 +58,7 @@ test.describe('Dashboard contracts @dashboard', () => {
     // The k6 / Playwright analytics tabs moved to the Runs page.
     await expect(page.getByRole('tab', { name: /K6 Job Analytics/ })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Tests', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Monitors', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Monitors( \(|$)/ })).toBeVisible();
   });
 });
 

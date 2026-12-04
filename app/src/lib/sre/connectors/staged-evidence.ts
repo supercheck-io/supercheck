@@ -53,6 +53,20 @@ export function boundedStageWindowMinutes(stage: StagedEvidenceStage, requestedM
   return requestedMinutes;
 }
 
+/**
+ * A plain Loki log query sent as statistics becomes its line count over the searched window, so the stage still runs instead of
+ * failing. Models often send the selector they would use for a sample; anything else is left for validation.
+ */
+export function normalizeStagedEvidenceQuery(input: { connectorType: string; stage: StagedEvidenceStage; query: string; windowMinutes: number }) {
+  const query = input.query.trim();
+  if (input.connectorType !== "loki" || input.stage !== "statistics") return query;
+  if (/\b(?:count_over_time|rate|bytes_rate|bytes_over_time)\s*\(/i.test(query)) return query;
+  // unwrap needs a numeric function and a # comment would swallow the closing brackets: leave those to validation.
+  // A # inside a quoted string is filter text, not a comment.
+  const code = query.replace(/"(?:\\.|[^"\\])*"|`[^`]*`/g, '""');
+  return query.startsWith("{") && !/\|\s*unwrap\b|#/.test(code) ? `sum(count_over_time(${query} [${Math.max(1, Math.round(input.windowMinutes))}m]))` : query;
+}
+
 export function validateStagedEvidenceQuery(input: {
   connectorType: string;
   stage: StagedEvidenceStage;

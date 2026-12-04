@@ -645,6 +645,32 @@ describe("direct connectors", () => {
     expect(global.fetch).toHaveBeenLastCalledWith(expect.stringMatching(/[?&]limit=5(&|$)/), expect.anything());
   });
 
+  it("reads Loki statistics newest-first with Unix-second timestamps", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { resultType: "matrix", result: [{ metric: {}, values: [[1782038000, "1"], [1782038300, "2"], [1782038600, "40"]] }] } }),
+    }) as unknown as typeof fetch;
+    const connector = createDirectConnector({ ...baseDefinition, type: "loki", endpointUrl: "https://loki.example.com", surfaces: ["logs"], evidenceTypes: ["log"] });
+    const evidence = await connector.search({ ...params, budget: { ...params.budget, maxRows: 1 }, query: 'sum(count_over_time({service="checkout"} [5m]))' });
+    expect(evidence).toHaveLength(1);
+    expect(evidence[0].rawContent).toBe("40");
+    expect(evidence[0].metadata?.timestamp).toEqual(new Date(1782038600 * 1000));
+  });
+
+  it("reads a log search that mentions rate( as log lines, by the response type", async () => {
+    const ns = "1782038600000000000";
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { resultType: "streams", result: [{ stream: {}, values: [[ns, "newest"], ["1782038000000000000", "older"]] }] } }),
+    }) as unknown as typeof fetch;
+    const connector = createDirectConnector({ ...baseDefinition, type: "loki", endpointUrl: "https://loki.example.com", surfaces: ["logs"], evidenceTypes: ["log"] });
+    const evidence = await connector.search({ ...params, query: '{service_name="checkout"} |= "rate("' });
+    expect(evidence[0].rawContent).toBe("newest");
+    expect(evidence[0].metadata?.timestamp).toEqual(new Date(1782038600000));
+  });
+
   it("sends a Grafana token saved as apiKey", async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [] }) as unknown as typeof fetch;
     const connector = createDirectConnector({

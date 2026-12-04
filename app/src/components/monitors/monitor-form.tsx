@@ -223,11 +223,10 @@ export const formSchema = z
     portConfig_expectClosed: z.boolean().default(false), // When true, expects port to be closed
     // Website SSL checking
     websiteConfig_enableSslCheck: z.boolean().default(false),
+    // The range is checked in superRefine, only while the SSL check applies, so a hidden bad value cannot block saving.
     websiteConfig_sslDaysUntilExpirationWarning: z.coerce
       .number()
       .int()
-      .min(1, "SSL warning days must be at least 1")
-      .max(365, "SSL warning days must be 365 or less")
       .default(30), // 1 day to 1 year
   })
   .superRefine((data, ctx) => {
@@ -407,6 +406,12 @@ export const formSchema = z
           code: z.ZodIssueCode.custom,
           message:
             "SSL warning days must be at least 1 when SSL check is enabled",
+          path: ["websiteConfig_sslDaysUntilExpirationWarning"],
+        });
+      } else if (data.websiteConfig_sslDaysUntilExpirationWarning > 365) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "SSL warning days must be 365 or less",
           path: ["websiteConfig_sslDaysUntilExpirationWarning"],
         });
       }
@@ -1478,6 +1483,9 @@ export function MonitorForm({
                   "Please fix the highlighted fields";
               })}
               ref={formRef}
+              // The schema validates every field with an inline message; the browser's own check (min on
+              // number inputs) would block submit first with a bubble that is easy to miss.
+              noValidate
               className="space-y-4"
             >
               {/* Monitor Name and Check Interval - aligned on same line */}
@@ -2195,9 +2203,12 @@ export function MonitorForm({
                                       {...field}
                                       value={field.value || ""}
                                       onChange={(e) => {
+                                        // Empty means the default; text the browser cannot parse (badInput) is reported, not replaced.
                                         const newValue = e.target.value
                                           ? parseInt(e.target.value)
-                                          : 30;
+                                          : e.target.validity?.badInput
+                                            ? ""
+                                            : 30;
                                         field.onChange(newValue);
                                       }}
                                     />
@@ -2397,11 +2408,8 @@ export function MonitorForm({
                               {...field}
                               onChange={(e) => {
                                 const value = parseInt(e.target.value);
-                                if (!isNaN(value)) {
-                                  field.onChange(value);
-                                } else {
-                                  field.onChange(443); // Default port
-                                }
+                                // Unparseable input stays empty so the schema reports it, instead of saving a guessed port.
+                                field.onChange(isNaN(value) ? "" : value);
                               }}
                             />
                           </FormControl>

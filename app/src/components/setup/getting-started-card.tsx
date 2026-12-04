@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { TableBadge } from "@/components/ui/table-badge";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useProjectContextSafe } from "@/hooks/use-project-context";
-import { getProjectSetupQueryKey, setProjectSetupData, updateProjectSetup, useProjectSetup } from "@/hooks/use-project-setup";
+import { getProjectSetupQueryKey, setProjectSetupData, setupWriteErrorMessage, updateProjectSetup, useProjectSetup } from "@/hooks/use-project-setup";
 import { NAV } from "@/lib/nav-areas";
 import type { Checklist } from "@/lib/setup/checklist";
 import { CHECKLIST_ICONS } from "./setup-checklist";
@@ -108,10 +108,10 @@ export function DashboardGettingStarted({ fallback, dashboardHasData = false }: 
     try {
       const res = await updateProjectSetup(project.id, { expectedUpdatedAt: state.updatedAt, status: "dismissed" });
       setProjectSetupData(queryClient, project.id, res);
-    } catch {
+    } catch (error) {
       // A 409 means the state moved on; refetch so the retry carries the current updatedAt.
       void queryClient.invalidateQueries({ queryKey: getProjectSetupQueryKey(project.id) });
-      toast.error("Could not dismiss. Try again.");
+      toast.error(setupWriteErrorMessage(error, "Could not dismiss. Try again."));
     } finally {
       setDismissing(false);
     }

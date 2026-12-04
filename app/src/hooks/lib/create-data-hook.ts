@@ -27,6 +27,8 @@ export interface DataHookConfig<T, CreateData, UpdateData> {
   gcTime?: number;
   refetchOnWindowFocus?: boolean;
   refetchOnMount?: boolean | 'always';
+  /** Poll the list while the tab is visible (ms). */
+  refetchInterval?: number;
   generateOptimisticItem?: (data: CreateData) => Partial<T>;
   singleItemField?: string;
   /** Other caches that mutations here also make stale (e.g. the dashboard). */
@@ -179,6 +181,7 @@ export function createDataHook<
     gcTime,     // Use global default from QueryClient if not specified
     refetchOnWindowFocus = false,
     refetchOnMount = false,
+    refetchInterval,
     singleItemField,
     relatedQueryKeys = [],
   } = config;
@@ -210,6 +213,7 @@ export function createDataHook<
       ...(gcTime !== undefined && { gcTime }),
       refetchOnWindowFocus,
       refetchOnMount,
+      ...(refetchInterval !== undefined && { refetchInterval }),
       refetchOnReconnect: false,
       // Note: Removed placeholderData to ensure fresh data is shown immediately after fetch
     });

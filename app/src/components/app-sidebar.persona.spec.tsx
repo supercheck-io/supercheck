@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 let mockPersona: string | null = null;
 let mockSetup: unknown = undefined;
 let mockSetupOn = true;
+let mockBadges = { monitorsDown: 0, openIncidents: 0, activeRuns: 0 };
 jest.mock("@/hooks/use-admin-status", () => ({ useAdminStatus: () => ({ isAdmin: false, isOrgAdmin: false, isLoading: false }) }));
 jest.mock("@/hooks/use-project-setup", () => ({
   useUserPreferences: () => ({ data: mockPersona ? { persona: mockPersona, seen: true } : undefined }),
@@ -11,23 +12,30 @@ jest.mock("@/hooks/use-project-setup", () => ({
 }));
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ setupFeatures: { setup: mockSetupOn } }) }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContextSafe: () => ({ currentProject: { id: "p1" } }) }));
+jest.mock("@/hooks/use-sidebar-badges", () => ({ useSidebarBadges: () => mockBadges }));
 jest.mock("@/components/project-switcher", () => ({ ProjectSwitcher: () => null }));
 jest.mock("@/components/impersonation-card", () => ({ ImpersonationCard: () => null }));
-jest.mock("next/link", () => ({
-  __esModule: true,
-  default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
-}));
+jest.mock("@/components/ui/command-search", () => ({ openCommandMenu: jest.fn() }));
+jest.mock("@/components/sidebar-create-menu", () => ({ SidebarCreateMenu: () => null }));
 jest.mock("@/components/ui/sidebar", () => {
   const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return {
     Sidebar: Pass, SidebarContent: Pass, SidebarFooter: Pass, SidebarGroup: Pass, SidebarHeader: Pass,
-    SidebarMenu: Pass, SidebarMenuButton: Pass, SidebarMenuItem: Pass, SidebarRail: () => null,
+    SidebarMenu: Pass, SidebarMenuButton: Pass, SidebarMenuItem: Pass, SidebarRail: () => null, SidebarSeparator: () => null,
+    useSidebar: () => ({ isMobile: false, setOpenMobile: jest.fn() }),
   };
 });
+type StubItem = { title: string; badge?: string; count?: { value: number; kind: string; label: string } };
 jest.mock("@/components/nav-main", () => ({
-  NavMain: ({ groupLabel, items, collapsible, defaultOpen }: { groupLabel: string; items: Array<{ title: string; badge?: string }>; collapsible?: boolean; defaultOpen?: boolean }) => (
-    <section data-testid={`group-${groupLabel || "ungrouped"}`} data-collapsible={String(!!collapsible)} data-open={String(defaultOpen)}>
-      {items.map((i) => <span key={i.title}>{i.title}{i.badge}</span>)}
+  NavMain: ({ groupLabel, items, collapsible, defaultOpen }: { groupLabel: string; items: StubItem[]; collapsible?: boolean; defaultOpen?: boolean }) => (
+    <section data-testid={`group-${groupLabel || "ungrouped"}`} data-collapsible={String(!!collapsible)} data-open={String(defaultOpen ?? true)}>
+      {items.map((i) => (
+        <span key={i.title}>
+          {i.title}
+          {i.badge}
+          {i.count ? `[${i.count.kind}:${i.count.value}:${i.count.label}]` : ""}
+        </span>
+      ))}
     </section>
   ),
 }));
@@ -37,53 +45,56 @@ import { AppSidebar } from "./app-sidebar";
 const setupData = (status: string, projectEmpty = false) => ({ status, done: 2, total: 8, projectEmpty });
 const renderSidebar = () =>
   render(<QueryClientProvider client={new QueryClient()}><AppSidebar /></QueryClientProvider>);
-const labels = () => screen.getAllByTestId(/^group-(?!ungrouped)/).map((g) => g.getAttribute("data-testid")!.slice(6)).slice(0, 4);
+const labels = () => screen.getAllByTestId(/^group-(?!ungrouped|More|Settings)/).map((g) => g.getAttribute("data-testid")!.slice(6));
 const open = (label: string) => screen.getByTestId(`group-${label}`).getAttribute("data-open");
 
-beforeEach(() => { mockPersona = null; mockSetup = undefined; mockSetupOn = true; });
+beforeEach(() => {
+  mockPersona = null; mockSetup = undefined; mockSetupOn = true;
+  mockBadges = { monitorsDown: 0, openIncidents: 0, activeRuns: 0 };
+});
 
-describe("AppSidebar persona layout", () => {
-  it.each([
-    ["sre", ["Respond", "Monitor", "Communicate", "Automate"], "Respond"],
-    ["qa", ["Automate", "Communicate", "Respond", "Monitor"], "Automate"],
-    ["developer", ["Automate", "Monitor", "Respond", "Communicate"], "Automate"],
-  ])("orders groups for %s and expands only one", (persona, order, expanded) => {
-    mockPersona = persona;
+describe("AppSidebar layout", () => {
+  it("shows Check, Respond and Communicate always open; only More folds", () => {
     renderSidebar();
-    expect(labels()).toEqual(order);
-    for (const g of order) {
-      expect(open(g)).toBe(String(g === expanded));
-      expect(screen.getByTestId(`group-${g}`)).toHaveAttribute("data-collapsible", "true");
+    expect(labels()).toEqual(["Check", "Respond", "Communicate"]);
+    for (const g of ["Check", "Respond", "Communicate"]) {
+      expect(screen.getByTestId(`group-${g}`)).toHaveAttribute("data-collapsible", "false");
     }
-  });
-
-  it("leader keeps today's order, all open", () => {
-    mockPersona = "leader";
-    renderSidebar();
-    expect(labels()).toEqual(["Respond", "Communicate", "Automate", "Monitor"]);
-    expect(open("Monitor")).toBe("true");
-  });
-
-  it("renders today's sidebar with no persona", () => {
-    renderSidebar();
-    expect(labels()).toEqual(["Respond", "Communicate", "Automate", "Monitor"]);
-    // Dashboard sits above the groups with or without a persona.
+    expect(screen.getByTestId("group-More")).toHaveAttribute("data-collapsible", "true");
+    expect(open("Check")).toBe("true");
+    expect(open("Respond")).toBe("true");
+    expect(open("More")).toBe("false");
     expect(screen.getAllByTestId("group-ungrouped")[0]).toHaveTextContent("Dashboard");
-    expect(screen.getByTestId("group-Respond").textContent).toMatch(/^Incidents/);
-    expect(screen.getByTestId("group-Respond")).toHaveAttribute("data-collapsible", "false");
-    expect(screen.getAllByTestId("group-ungrouped")).toHaveLength(2); // Dashboard on top, Docs at the bottom
+  });
+  it("keeps the same order and open groups whatever the focus or project state", () => {
+    mockPersona = "sre";
+    mockSetup = setupData("not_started", true);
+    renderSidebar();
+    expect(labels()).toEqual(["Check", "Respond", "Communicate"]);
+    for (const g of ["Check", "Respond", "Communicate"]) expect(open(g)).toBe("true");
+  });
+});
+
+describe("AppSidebar counts", () => {
+  it("passes monitors down, open incidents and active runs with readable labels", () => {
+    mockBadges = { monitorsDown: 2, openIncidents: 1, activeRuns: 3 };
+    renderSidebar();
+    expect(screen.getByText("Monitors[alert:2:2 monitors down]")).toBeInTheDocument();
+    expect(screen.getByText("Incidents[alert:1:1 open incident]")).toBeInTheDocument();
+    expect(screen.getByText("Runs[active:3:3 job runs running or queued]")).toBeInTheDocument();
   });
 
-  it("keeps Dashboard visible outside the folded groups when a persona is set", () => {
-    mockPersona = "qa";
+  it("uses singular and plural labels", () => {
+    mockBadges = { monitorsDown: 1, openIncidents: 2, activeRuns: 1 };
     renderSidebar();
-    expect(screen.getAllByTestId("group-ungrouped")[0]).toHaveTextContent("Dashboard");
-    expect(screen.getByTestId("group-Respond").textContent).not.toContain("Dashboard");
+    expect(screen.getByText("Monitors[alert:1:1 monitor down]")).toBeInTheDocument();
+    expect(screen.getByText("Incidents[alert:2:2 open incidents]")).toBeInTheDocument();
+    expect(screen.getByText("Runs[active:1:1 job run running or queued]")).toBeInTheDocument();
   });
 });
 
 describe("AppSidebar project setup entry", () => {
-  it("shows the progress badge while setup is open", () => {
+  it("shows a progress badge while setup is open", () => {
     mockSetup = setupData("in_progress");
     renderSidebar();
     expect(screen.getByText("Project setup2/8")).toBeInTheDocument();
@@ -95,12 +106,7 @@ describe("AppSidebar project setup entry", () => {
     expect(screen.queryByText(/Project setup/)).toBeNull();
   });
 
-  it("hides the entry while loading or when the feature is off", () => {
-    renderSidebar();
-    expect(screen.queryByText(/Project setup/)).toBeNull();
-  });
-
-  it("hides an untouched entry on a project that already has data, and shows it on an empty one", () => {
+  it("shows not_started only on an empty project", () => {
     mockSetup = setupData("not_started", false);
     const { unmount } = renderSidebar();
     expect(screen.queryByText(/Project setup/)).toBeNull();
@@ -110,9 +116,9 @@ describe("AppSidebar project setup entry", () => {
     expect(screen.getByText("Project setup2/8")).toBeInTheDocument();
   });
 
-  it("hides the entry when the feature is off", () => {
-    mockSetup = setupData("not_started");
+  it("hides the entry when the setup feature is off", () => {
     mockSetupOn = false;
+    mockSetup = setupData("in_progress");
     renderSidebar();
     expect(screen.queryByText(/Project setup/)).toBeNull();
   });

@@ -26,7 +26,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const parsedId = z.string().uuid().transform((id) => id.toLowerCase()).safeParse((await params).id);
   if (!parsedId.success) return NextResponse.json({ error: "Invalid incident ID" }, { status: 400 });
   let body: unknown;
-  const read = await readJsonBody(request, MAX_BODY_BYTES);
+  const read = await readJsonBody(request, MAX_BODY_BYTES, { rejectNul: true });
   if (read instanceof NextResponse) return read;
   body = read.body;
   try {

@@ -1,7 +1,7 @@
 import { getMaintenanceWindow, listMaintenanceWindows } from "@/lib/maintenance/windows";
 import { WEBHOOK_PRESET_IDS } from "@/lib/notification-providers/webhook-presets";
 import { liveJob, liveMonitor, liveRunOfLiveJob } from "@/lib/deletion/visibility";
-import { and, asc, desc, eq, exists, ilike, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gte, ilike, inArray, isNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -33,6 +33,7 @@ import {
   tests,
 } from "@/db/schema";
 import { db } from "@/utils/db";
+import { MONITOR_STATUS_VALUES } from "@/db/schema/types";
 import { TEST_PRIORITIES } from "@/lib/validations/common";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { assertCan, assertCanView, MCP_ORG_PENDING_REASON, McpAccessDeniedError, McpScopeRequiredError, type McpCallContext } from "./context";
@@ -64,6 +65,10 @@ const page = {
   cursor: z.string().uuid().optional().describe("id of the last item of the previous page"),
 };
 const idArg = z.string().uuid();
+const since = z.string().datetime({ offset: true }).optional().describe("ISO 8601 time; only items created at or after it");
+const until = z.string().datetime({ offset: true }).optional().describe("ISO 8601 time; only items created before it");
+const searchArg = (what: string) => z.string().trim().min(1).max(100).optional().describe(`case-insensitive ${what} match`);
+const likePattern = (value: string) => `%${value.replace(/[\\%_]/g, "\\$&")}%`;
 const EVIDENCE_EVENT_TYPES = new Set(["ai_finding", "tool_call", "evidence_added", "recommendation_added", "verification_result"]);
 const RUN_STATUSES = ["running", "passed", "failed", "error", "blocked", "queued"] as const;
 // `open` is a filter, not a stored status: every incident that is not resolved.
@@ -239,11 +244,11 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     return { test: { ...t, title: safeText(t.title, 255), description: safeText(t.description), createdAt: iso(t.createdAt), updatedAt: iso(t.updatedAt) } };
   });
 
-  tool("list_jobs", "List jobs in the project (no scripts or alert settings)." + UNTRUSTED, "job", page, async ({ limit, cursor }) => {
+  tool("list_jobs", "List jobs in the project (no scripts or alert settings)." + UNTRUSTED, "job", { ...page, search: z.string().trim().min(1).max(100).optional().describe("case-insensitive name match") }, async ({ limit, cursor, search }) => {
     const rows = await db
       .select({ id: jobs.id, name: jobs.name, jobType: jobs.jobType, status: jobs.status, cronSchedule: jobs.cronSchedule, lastRunAt: jobs.lastRunAt, nextRunAt: jobs.nextRunAt })
       .from(jobs)
-      .where(scope(jobs, [liveJob(), cursor ? lt(jobs.id, cursor) : undefined]))
+      .where(scope(jobs, [liveJob(), cursor ? lt(jobs.id, cursor) : undefined, search ? ilike(jobs.name, `%${search.replace(/[\\%_]/g, "\\$&")}%`) : undefined]))
       .orderBy(desc(jobs.id))
       .limit(limit + 1);
     const { items, nextCursor } = paged(rows, limit);
@@ -285,8 +290,10 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
       ...page,
       status: z.enum(RUN_STATUSES).optional(),
       jobId: z.string().uuid().optional(),
+      since,
+      until,
     },
-    async ({ limit, cursor, status, jobId }) => {
+    async ({ limit, cursor, status, jobId, since: from, until: to }) => {
     // Run ids are random v4 uuids, so order by createdAt; the cursor stays the last run id and is resolved to its (createdAt, id) position.
     const cur = alias(runs, "cursor_run");
     const after = cursor
@@ -295,7 +302,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     const rows = await db
       .select(runColumns)
       .from(runs)
-      .where(runScope([after, status ? eq(runs.status, status) : undefined, jobId ? eq(runs.jobId, jobId) : undefined]))
+      .where(runScope([after, status ? eq(runs.status, status) : undefined, jobId ? eq(runs.jobId, jobId) : undefined, from ? gte(runs.createdAt, new Date(from)) : undefined, to ? lt(runs.createdAt, new Date(to)) : undefined]))
       .orderBy(desc(runs.createdAt), desc(runs.id))
       .limit(limit + 1);
     const { items, nextCursor } = paged(rows, limit);
@@ -320,11 +327,11 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   const heartbeatFields = (m: Parameters<typeof heartbeatSummary>[0] & { type: string }) =>
     m.type === "heartbeat" ? { heartbeat: heartbeatSummary(m) } : {};
 
-  tool("list_monitors", "List monitors with current status (targets are stripped of credentials and query strings). Heartbeat monitors add `heartbeat` (state, last ping, next expected ping, grace); the ping URL is never returned." + UNTRUSTED, "monitor", page, async ({ limit, cursor }) => {
+  tool("list_monitors", "List monitors with current status (targets are stripped of credentials and query strings). Heartbeat monitors add `heartbeat` (state, last ping, next expected ping, grace); the ping URL is never returned." + UNTRUSTED, "monitor", { ...page, status: z.enum(MONITOR_STATUS_VALUES).optional(), search: searchArg("name") }, async ({ limit, cursor, status, search }) => {
     const rows = await db
       .select({ id: monitors.id, name: monitors.name, type: monitors.type, target: monitors.target, status: monitors.status, lastCheckAt: monitors.lastCheckAt, ...heartbeatColumns })
       .from(monitors)
-      .where(scope(monitors, [liveMonitor(), cursor ? lt(monitors.id, cursor) : undefined]))
+      .where(scope(monitors, [liveMonitor(), cursor ? lt(monitors.id, cursor) : undefined, status ? eq(monitors.status, status) : undefined, search ? ilike(monitors.name, likePattern(search)) : undefined]))
       .orderBy(desc(monitors.id))
       .limit(limit + 1);
     const { items, nextCursor } = paged(rows, limit);
@@ -355,13 +362,13 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   // statusLabel is the status the app shows (six values); `status` stays the stored value used by the filter.
   const lifecycleDto = (i: LifecycleRow) => ({ statusLabel: getDisplayStatus(i.status, i.acknowledgedAt).label, acknowledgedAt: iso(i.acknowledgedAt), mitigatedAt: iso(i.mitigatedAt) });
 
-  tool("list_incidents", "List incidents, newest first. `assignee` is `me`, `unassigned` or a user id." + UNTRUSTED, "sre_incident", { ...page, status: z.enum(INCIDENT_STATUSES).optional(), severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).optional(), assignee: z.union([z.literal("me"), z.literal("unassigned"), z.string().uuid()]).optional() }, async ({ limit, cursor, status, severity, assignee }) => {
+  tool("list_incidents", "List incidents, newest first. `assignee` is `me`, `unassigned` or a user id." + UNTRUSTED, "sre_incident", { ...page, status: z.enum(INCIDENT_STATUSES).optional(), severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).optional(), assignee: z.union([z.literal("me"), z.literal("unassigned"), z.string().uuid()]).optional(), number: z.number().int().positive().optional().describe("incident number, e.g. 12 for INC-12"), since }, async ({ limit, cursor, status, severity, assignee, number, since: from }) => {
     const assigneeFilter = assignee === "unassigned" ? isNull(sreIncidents.assigneeUserId) : assignee ? eq(sreIncidents.assigneeUserId, assignee === "me" ? ctx.userId : assignee) : undefined;
     const rows = await db
       .select({ id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, primaryServiceId: sreIncidents.primaryServiceId, primaryServiceName: sreServices.name, createdAt: sreIncidents.createdAt, resolvedAt: sreIncidents.resolvedAt, ...incidentLifecycle })
       .from(sreIncidents)
       .leftJoin(sreServices, eq(sreIncidents.primaryServiceId, sreServices.id))
-      .where(scope(sreIncidents, [cursor ? lt(sreIncidents.id, cursor) : undefined, status === "open" ? ne(sreIncidents.status, "resolved") : status ? eq(sreIncidents.status, status) : undefined, severity ? eq(sreIncidents.severity, severity) : undefined, assigneeFilter]))
+      .where(scope(sreIncidents, [cursor ? lt(sreIncidents.id, cursor) : undefined, status === "open" ? ne(sreIncidents.status, "resolved") : status ? eq(sreIncidents.status, status) : undefined, severity ? eq(sreIncidents.severity, severity) : undefined, assigneeFilter, number ? eq(sreIncidents.incidentNumber, number) : undefined, from ? gte(sreIncidents.createdAt, new Date(from)) : undefined]))
       .orderBy(desc(sreIncidents.id))
       .limit(limit + 1);
     const { items, nextCursor } = paged(rows, limit);
@@ -421,7 +428,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     return { policy: { ...policy, autoInvestigateEnabledAt: iso(autoInvestigateEnabledAt) } };
   });
 
-  tool("list_maintenance_windows", "List maintenance windows: during one, covered monitors keep running but send no alerts, open no incidents and are left out of uptime. Filter by state (active, scheduled, past), by a monitor or by a service it covers." + UNTRUSTED, "monitor",
+  tool("list_maintenance_windows", "List maintenance windows: during one, covered monitors keep running but send no alerts, open no incidents and are left out of uptime. Omit state for every window; filter by state (active, scheduled, past) only when asked, or by a monitor or a service it covers." + UNTRUSTED, "monitor",
     { state: z.enum(["active", "scheduled", "past"]).optional(), monitorId: z.string().uuid().optional(), serviceId: z.string().uuid().optional() },
     async ({ state, monitorId, serviceId }) => {
       const result = await listMaintenanceWindows(

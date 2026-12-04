@@ -11,6 +11,7 @@ import { BreadcrumbProvider } from "@/components/breadcrumb-context";
 import { BreadcrumbDisplay } from "@/components/breadcrumb-display";
 import { JobProvider } from "@/components/jobs/job-context";
 import { CommandSearch } from "@/components/ui/command-search";
+import { NO_SHELL_CAPABILITIES, shellCapabilities, type ShellCapabilities } from "@/lib/create-capabilities";
 import { SetupChecker } from "@/components/setup-checker";
 import { ProjectContextProvider, type ProjectContext } from "@/hooks/use-project-context";
 import { NavUser } from "@/components/nav-user";
@@ -95,17 +96,7 @@ export default async function MainLayout({
   let initialCurrentProject: ProjectContext | null = null;
   let initialSession: { user: { id: string; name: string; email: string; image?: string | null } } | null = null;
   let initialSubscriptionStatus: SubscriptionStatus | null = null;
-  let commandSearchCapabilities = {
-    canInvestigateSre: false,
-    canConfigureSre: false,
-    canCreateProjects: false,
-    canInviteMembers: false,
-    canCreateCliTokens: false,
-    canCreateSreServices: false,
-    canConfigureSreConnectors: false,
-    canDeclareIncidents: false,
-    canScheduleMaintenance: false,
-  };
+  let commandSearchCapabilities: ShellCapabilities = NO_SHELL_CAPABILITIES;
   const initialIsSelfHosted = isSelfHosted();
   let showSpendingCap = false;
   const orgPendingDeletion = !!org?.deletionRequestedAt;
@@ -218,25 +209,7 @@ export default async function MainLayout({
             userRole: currentProjectResult.userRole,
           },
         };
-        commandSearchCapabilities = {
-          canInvestigateSre: checkPermissionWithContext(
-            "sre_investigation",
-            "investigate",
-            permissionContext
-          ),
-          canConfigureSre: checkPermissionWithContext(
-            "sre_connector",
-            "configure",
-            permissionContext
-          ),
-          canCreateProjects: checkPermissionWithContext("project", "create", permissionContext),
-          canInviteMembers: checkPermissionWithContext("member", "create", permissionContext),
-          canCreateCliTokens: checkPermissionWithContext("apiKey", "create", permissionContext),
-          canCreateSreServices: checkPermissionWithContext("sre_service", "create", permissionContext),
-          canConfigureSreConnectors: checkPermissionWithContext("sre_connector", "configure", permissionContext),
-          canDeclareIncidents: checkPermissionWithContext("sre_incident", "create", permissionContext),
-          canScheduleMaintenance: checkPermissionWithContext("monitor", "update", permissionContext),
-        };
+        commandSearchCapabilities = shellCapabilities(permissionContext);
       }
 
       initialSession = {
@@ -280,7 +253,7 @@ export default async function MainLayout({
             <SidebarProvider>
               <JobProvider>
                 <SetupChecker />
-                <AppSidebar />
+                <AppSidebar createCapabilities={commandSearchCapabilities} />
                 <SidebarInset className="lg:h-svh lg:min-h-0">
                   <header className="sticky top-0 z-10 flex h-14 min-w-0 shrink-0 items-center justify-between gap-2 border-b border-t bg-background transition-[width,height] ease-linear group-has-[[data-collapsible=icon]]/sidebar-wrapper:h-12">
                     <div className="flex min-w-0 flex-1 items-center gap-2 px-2 sm:px-4">
@@ -294,7 +267,8 @@ export default async function MainLayout({
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1 px-2 sm:gap-4 sm:px-4">
-                      <CommandSearch {...commandSearchCapabilities} />
+                      {/* From md up the sidebar has its own Search entry that opens this palette. */}
+                      <CommandSearch {...commandSearchCapabilities} className="md:hidden" />
                       <div className="hidden xl:block">
                         <ParallelThreads />
                       </div>

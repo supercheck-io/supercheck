@@ -38,6 +38,8 @@ export const webhookUrlSchema = z
   .url("Invalid webhook URL")
   .refine(
     (url) => {
+      // Refinements still run after .url() fails, so an unparseable string must not throw here.
+      if (!URL.canParse(url)) return false;
       const u = new URL(url);
       return u.protocol === "https:" || u.protocol === "http:";
     },
@@ -45,6 +47,7 @@ export const webhookUrlSchema = z
   )
   .refine(
     (url) => {
+      if (!URL.canParse(url)) return false;
       const u = new URL(url);
       // Allow localhost in development, not in production
       if (process.env.NODE_ENV === "production") {

@@ -170,11 +170,13 @@ test.describe("AI SRE incident, brief, and investigation lifecycle @aisre @criti
       await expect(
         viewerPage.getByRole("heading", { name: new RegExp(incidentTitle) }),
       ).toBeVisible({ timeout: 30_000 });
-      for (const name of ["More actions", "Acknowledge"]) {
-        await expect(
-          viewerPage.getByRole("button", { name, exact: true }),
-        ).toHaveCount(0);
-      }
+      await expect(
+        viewerPage.getByRole("button", { name: "Acknowledge", exact: true }),
+      ).toHaveCount(0);
+      // Viewers keep the menu for the read-only Copilot, and nothing that changes the incident.
+      await viewerPage.getByRole("button", { name: "More actions", exact: true }).click();
+      await expect(viewerPage.getByRole("menuitem")).toHaveText(["Ask Copilot"]);
+      await viewerPage.keyboard.press("Escape");
       await expect(
         viewerPage.getByRole("group", { name: "Feedback on this investigation" }),
       ).toHaveCount(0);
@@ -187,9 +189,9 @@ test.describe("AI SRE incident, brief, and investigation lifecycle @aisre @criti
         ).toHaveCount(0);
       }
       await viewerPage.goto("/copilot", { waitUntil: "domcontentloaded" });
-      await expect(
-        viewerPage.getByText("Read-only access", { exact: true }),
-      ).toBeVisible({ timeout: 30_000 });
+      // Viewers may ask Copilot, read-only: the composer says so instead of a no-access gate.
+      await expect(viewerPage.getByText("Read-only", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+      await expect(viewerPage.getByText("Read-only access", { exact: true })).toHaveCount(0);
 
       await page.goto("/copilot/investigations");
       await expect(page).toHaveURL(/\/incidents$/);

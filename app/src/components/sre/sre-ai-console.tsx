@@ -292,7 +292,7 @@ export function SreAiConsole({
               <p className="truncate text-sm text-muted-foreground">
                 {incidentId
                   ? "Scoped to this incident. Answers cite saved evidence."
-                  : "Ask about your services and connected sources."}
+                  : "Ask about your monitors, runs, incidents and services."}
               </p>
             </div>
           </div>

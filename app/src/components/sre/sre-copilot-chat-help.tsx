@@ -45,6 +45,8 @@ export function CopilotChatHelp() {
               Good questions to ask
             </h3>
             <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
+              <li>Which monitors are down, and since when?</li>
+              <li>Why did the last run of the checkout job fail?</li>
               <li>What facts support the leading hypothesis?</li>
               <li>Which evidence is missing or contradictory?</li>
               <li>What read-only check should I run next, and why?</li>
@@ -59,6 +61,11 @@ export function CopilotChatHelp() {
               What Copilot can use
             </h3>
             <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
+              <li>
+                Your current project&apos;s tests, jobs, runs, monitors,
+                incidents, status pages and services, as far as your role can
+                view them. Answers link to the items they name.
+              </li>
               <li>
                 Ask about a service, an error, or the text you paste. Copilot
                 can query available connectors in your current project.
@@ -91,17 +98,22 @@ export function CopilotChatHelp() {
                 If evidence is unavailable, it should say so and suggest the
                 next safe checks instead of presenting invented values.
               </li>
+              <li>
+                The line above each answer lists what Copilot looked up. Select
+                it to see each lookup and what it found.
+              </li>
             </ul>
           </section>
 
           <div className="rounded-lg border bg-muted/30 p-3 text-muted-foreground">
             <div className="mb-1 flex items-center gap-2 font-medium text-foreground">
               <ShieldCheck className="h-4 w-4" />
-              Read-only by design
+              Asks before any change
             </div>
-            Copilot can summarize evidence, evaluate hypotheses, and suggest
-            checks. It cannot restart workloads, edit configuration, delete
-            data, or remediate an incident.
+            Copilot can acknowledge, assign or resolve incidents and schedule,
+            end, extend or cancel maintenance, if your role allows it. Each
+            change shows as a card, and nothing changes until you confirm it.
+            It cannot restart workloads, edit configuration or delete data.
           </div>
         </div>
       </DialogContent>

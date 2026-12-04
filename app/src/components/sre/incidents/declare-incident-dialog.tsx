@@ -31,7 +31,7 @@ type Impact = "none" | "minor" | "major" | "critical";
 export type DeclareIncidentDefaults = { serviceId?: string; monitorId?: string };
 
 /**
- * The one "declare an incident" form: incidents page, Quick Create / Cmd+K (?new=1), service and monitor pages.
+ * The one "declare an incident" form: incidents page, the Create menu / Cmd+K (?new=1), service and monitor pages.
  * Only title and severity are needed; everything else is optional and editable later.
  */
 export function DeclareIncidentDialog({
@@ -49,6 +49,7 @@ export function DeclareIncidentDialog({
   const canPostPublicly = Boolean(currentProject?.userRole && checkRolePermissionsClient(currentProject.userRole, { status_page: ["update"] }));
 
   const [title, setTitle] = useState("");
+  const [titleMissing, setTitleMissing] = useState(false);
   const [severity, setSeverity] = useState<SreIncidentListItem["severity"]>("sev3");
   const [summary, setSummary] = useState("");
   const [serviceId, setServiceId] = useState(defaults?.serviceId ?? NONE);
@@ -96,6 +97,7 @@ export function DeclareIncidentDialog({
 
   const reset = () => {
     setTitle("");
+    setTitleMissing(false);
     setSeverity("sev3");
     setSummary("");
     setCommanderId(NONE);
@@ -116,7 +118,9 @@ export function DeclareIncidentDialog({
     if (isPending) return;
     const trimmed = title.trim();
     if (!trimmed) {
-      toast.error("Incident title is required");
+      // Inline, tied to the field: a toast is easy to miss and screen readers do not link it to the input.
+      setTitleMissing(true);
+      document.getElementById("manual-incident-title")?.focus();
       return;
     }
     if (postPublicly && (!statusPageId || componentIds.length === 0)) {
@@ -169,7 +173,23 @@ export function DeclareIncidentDialog({
         <FormSheetBody className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="manual-incident-title">Title</Label>
-            <Input id="manual-incident-title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Checkout API failures" maxLength={500} />
+            <Input
+              id="manual-incident-title"
+              value={title}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                setTitleMissing(false);
+              }}
+              placeholder="Checkout API failures"
+              maxLength={500}
+              aria-invalid={titleMissing}
+              aria-describedby={titleMissing ? "manual-incident-title-error" : undefined}
+            />
+            {titleMissing && (
+              <p id="manual-incident-title-error" role="alert" className="text-xs text-destructive">
+                Enter a title for the incident.
+              </p>
+            )}
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">

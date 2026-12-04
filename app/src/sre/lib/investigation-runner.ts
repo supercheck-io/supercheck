@@ -94,7 +94,7 @@ export type RunSreIncidentInvestigationResult =
 /** The incident row startSreIncidentInvestigation loads (with evidence counts) and hands to the executor. */
 export type InvestigationIncident = Pick<
   typeof sreIncidents.$inferSelect,
-  "id" | "title" | "severity" | "status" | "primaryServiceId"
+  "id" | "title" | "severity" | "status" | "primaryServiceId" | "createdAt"
 > & {
   primaryServiceName: string | null;
   evidenceCount: number;
@@ -126,6 +126,7 @@ export async function startSreIncidentInvestigation(
       severity: sreIncidents.severity,
       status: sreIncidents.status,
       primaryServiceId: sreIncidents.primaryServiceId,
+      createdAt: sreIncidents.createdAt,
       primaryServiceName: sreServices.name,
       evidenceCount: sql<number>`count(${sreEvidenceItems.id})::int`,
       connectorEvidenceCount: sql<number>`count(${sreEvidenceItems.id}) filter (where ${sreEvidenceItems.sourceType} != 'native')::int`,
@@ -149,6 +150,7 @@ export async function startSreIncidentInvestigation(
       sreIncidents.severity,
       sreIncidents.status,
       sreIncidents.primaryServiceId,
+      sreIncidents.createdAt,
       sreServices.name,
     )
     .limit(1);
@@ -353,6 +355,7 @@ export async function executeSreIncidentInvestigation(
         status: incident.status,
         serviceName: incident.primaryServiceName,
         serviceId: incident.primaryServiceId,
+        incidentStartedAt: incident.createdAt,
         serviceOtelName: liveConnectors?.primaryService?.otelServiceName,
         liveConnectorLines: liveConnectors?.connectors
           .filter((connector) => connector.type !== "mcp")

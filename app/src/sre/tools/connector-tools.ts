@@ -36,6 +36,7 @@ import {
   STAGED_EVIDENCE_STAGES,
   validateStagedEvidenceTransition,
   validateStagedEvidenceQuery,
+  normalizeStagedEvidenceQuery,
   type ConnectorCredentialValue,
   type ConnectorDefinition,
   type ConnectorEvidenceItem,
@@ -761,6 +762,9 @@ export async function searchIncidentLiveConnectorEvidence(
       : null;
 
   if (stagedStage) {
+    // The same window the search uses below, so a rewritten count covers what was asked for.
+    const windowMinutes = boundedStageWindowMinutes(stagedStage, Math.min(input.timeWindowMinutes, connector.defaultTimeWindowMinutes));
+    input = { ...input, query: normalizeStagedEvidenceQuery({ connectorType: connector.type, stage: stagedStage, query: input.query, windowMinutes }) };
     try {
       const previousCalls = await db
         .select({ toolName: sreInvestigationToolCalls.toolName })
