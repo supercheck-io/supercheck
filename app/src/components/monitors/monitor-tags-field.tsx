@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { TagSelector, type Tag } from "@/components/ui/tag-selector";
 import { useMonitorTags, useTags, useTagMutations } from "@/hooks/use-tags";
+import { useHydrated } from "@/hooks/use-hydrated";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { useSession } from "@/utils/auth-client";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
@@ -52,7 +53,9 @@ export function MonitorTagsField({
 
 /** Read-only tags under the monitor detail title; wraps when there are many, long names truncate with the full name on hover. */
 export function MonitorTagList({ monitorId }: { monitorId: string }) {
-  const { data: tags } = useMonitorTags(monitorId);
+  const { data } = useMonitorTags(monitorId);
+  // A restored cache can hold tags the server HTML never had (#418): show them after hydration.
+  const tags = useHydrated() ? data : undefined;
   if (!tags?.length) return null;
   return (
     <ul className="mt-1.5 flex flex-wrap gap-1" aria-label="Tags" data-testid="monitor-detail-tags">

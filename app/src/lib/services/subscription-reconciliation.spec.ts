@@ -10,6 +10,7 @@ import { isPolarEnabled } from "@/lib/feature-flags";
 import { subscriptionService } from "./subscription-service";
 import { billingSettingsService } from "./billing-settings.service";
 import { reconcilePolarSubscription, reconcilePolarSubscriptions } from "./subscription-reconciliation";
+import { logger } from "@/lib/logger/index";
 
 const org = { id: "org-1", polarCustomerId: "cus-1", subscriptionId: "sub-1", subscriptionPlan: "plus", subscriptionStatus: "active",
   polarWebhookTimestamp: new Date("2026-10-01T00:00:00Z"), polarWebhookEventKey: "old-event", polarRetiredSubscriptionIds: [] };
@@ -141,10 +142,23 @@ describe("authoritative Polar subscription reconciliation", () => {
   it("scans bound customers under the caller's lease and isolates lookup failures", async () => {
     jest.mocked(db.query.organization.findMany).mockResolvedValueOnce([{ id: "org-1" }, { id: "org-2" }] as never);
     const assertOwned = jest.fn();
+    const errorSpy = jest.spyOn(logger, "error").mockImplementation(() => undefined as never);
     global.fetch = jest.fn().mockRejectedValue(new Error("provider unavailable"));
     await reconcilePolarSubscriptions(assertOwned);
     expect(assertOwned).toHaveBeenCalledTimes(2);
     expect(global.fetch).toHaveBeenCalledTimes(2);
     expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
+    // Sentry gets only the log message, so the reason is in it.
+    expect(errorSpy).toHaveBeenCalledWith(expect.objectContaining({ organizationId: "org-1" }), "Polar subscription reconciliation failed: Error");
+  });
+  it("names its own failures, never provider text", async () => {
+    jest.mocked(db.query.organization.findMany).mockResolvedValueOnce([{ id: "org-1" }, { id: "org-2" }] as never);
+    const errorSpy = jest.spyOn(logger, "error").mockImplementation(() => undefined as never);
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) })
+      .mockResolvedValueOnce({ ok: true, json: async () => { throw new SyntaxError("Unexpected token a in JSON: a@b.co"); } });
+    await reconcilePolarSubscriptions(jest.fn());
+    expect(errorSpy).toHaveBeenCalledWith(expect.anything(), "Polar subscription reconciliation failed: Polar reconciliation lookup failed (503)");
+    expect(errorSpy).toHaveBeenCalledWith(expect.anything(), "Polar subscription reconciliation failed: SyntaxError");
   });
 });
