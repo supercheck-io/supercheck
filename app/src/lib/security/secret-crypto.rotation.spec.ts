@@ -137,6 +137,15 @@ describe("secret-crypto key ids and rotation", () => {
     });
   });
 
+  it("reads key-less ciphertext written under a legacy key that looks like a list", () => {
+    // An old install used the whole value "<64 hex>,<32 chars>" as one utf8 key, whose first
+    // 32 bytes are the first 32 characters; the same bytes come from this 32-char key.
+    process.env[KEY_ENV] = "ab".repeat(16);
+    const envelope = withPayload(encryptSecret("v"), (raw) => delete raw.kid);
+    process.env[KEY_ENV] = `${"ab".repeat(32)},${"c".repeat(32)}`;
+    expect(decryptSecret(envelope)).toBe("v");
+  });
+
   describe("tamper detection", () => {
     it.each(["iv", "tag", "data"])("rejects a modified %s", (field) => {
       const envelope = withPayload(encryptSecret("value"), (raw) => {

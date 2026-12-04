@@ -115,6 +115,10 @@ function getKeyring(): { current: KeyEntry; candidates: KeyEntry[] } {
     const previousBase = resolveKey(previousRaw);
     const previous = { id: keyIdOf(previousBase), base: previousBase };
     if (previous.id !== current.id) candidates.push(previous);
+    // A legacy key that contains a comma with both parts long looks like a list; the whole
+    // value stays readable for ciphertext written before key ids.
+    const wholeBase = resolveKey(value);
+    candidates.push({ id: keyIdOf(wholeBase), base: wholeBase });
   }
 
   return { current, candidates };
