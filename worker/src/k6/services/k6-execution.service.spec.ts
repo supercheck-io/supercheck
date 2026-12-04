@@ -94,6 +94,10 @@ jest.mock('../../common/utils/file-search', () => ({
   pathExists: jest.fn().mockResolvedValue(true),
 }));
 
+jest.mock('../../common/utils/k6-output', () => ({
+  pruneK6Output: jest.fn().mockResolvedValue(undefined),
+}));
+
 describe('K6ExecutionService', () => {
   let service: K6ExecutionService;
   let _configService: ConfigService;
@@ -1355,6 +1359,17 @@ describe('K6ExecutionService', () => {
         }
         const result = await execution;
         expect(result.success).toBe(exitCode === 0);
+        // Only allowlisted k6 artifacts are uploaded; script-written files are pruned first.
+        const { pruneK6Output } = jest.requireMock(
+          '../../common/utils/k6-output',
+        );
+        const upload = (
+          mockS3Service as unknown as { uploadDirectory: jest.Mock }
+        ).uploadDirectory;
+        expect(pruneK6Output).toHaveBeenCalledWith('/tmp/safe-path');
+        expect(pruneK6Output.mock.invocationCallOrder[0]).toBeLessThan(
+          upload.mock.invocationCallOrder[0],
+        );
         // No summary + non-zero exit is an execution error with a safe message.
         if (exitCode === 1)
           expect(result.error).toBe(

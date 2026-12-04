@@ -96,14 +96,28 @@ describe("report artifact response security", () => {
     ["k6_test", "report/report.html"],
     ["k6_job", "report.html"],
     ["k6_job", "report/report.html"],
-  ])("keeps the legacy k6 document usable for %s at %s", async (type, file) => {
+  ])("renders the k6 document inline for %s at %s", async (type, file) => {
     entityType = type;
     const response = await GET(request(file, "?forceIframe=true"));
     expect(response.status).toBe(200);
     expect(response.headers.get("content-disposition")).toBeNull();
-    expect(response.headers.get("content-security-policy")).toBeNull();
     expect(await response.text()).toBe(attachment);
   });
+
+  it.each([
+    ["k6_test", "index.html"],
+    ["k6_test", "report/index.html"],
+    ["k6_job", "report/report.html"],
+  ])(
+    "never gives a k6 document the same-origin exception for %s at %s",
+    async (type, file) => {
+      entityType = type;
+      const response = await GET(request(file, "?forceIframe=true"));
+      const csp = response.headers.get("content-security-policy") ?? "";
+      expect(csp).toContain("sandbox allow-scripts");
+      expect(csp).not.toContain("allow-same-origin");
+    },
+  );
 
   it.each([
     ["data/evidence.svg", "image/svg+xml"],

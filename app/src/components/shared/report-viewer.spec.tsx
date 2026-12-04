@@ -54,6 +54,26 @@ describe("ReportViewer", () => {
     expect(screen.queryByText("Generating report…")).not.toBeInTheDocument();
   });
 
+  it("shows a sandboxed report it cannot read instead of an error", async () => {
+    mockReportStatuses([200]);
+    render(<ReportViewer reportUrl={reportUrl} />);
+    const iframe = await screen.findByTitle("Report");
+    // An opaque-origin frame: no contentDocument, and reading the window's document throws.
+    Object.defineProperty(iframe, "contentDocument", { configurable: true, get: () => null });
+    Object.defineProperty(iframe, "contentWindow", {
+      configurable: true,
+      get: () => ({
+        get document(): Document {
+          throw new DOMException("Blocked a frame", "SecurityError");
+        },
+      }),
+    });
+    fireEvent.load(iframe);
+
+    expect(screen.queryByText("Failed to load test report. Please try refreshing the page.")).not.toBeInTheDocument();
+    expect(iframe).toHaveStyle({ visibility: "visible" });
+  });
+
   it("loads the iframe anyway when the availability check cannot reach the server", async () => {
     global.fetch = jest.fn(async () => {
       throw new Error("offline");
