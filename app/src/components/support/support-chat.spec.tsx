@@ -78,6 +78,17 @@ describe("SupportChat identity requests", () => {
     }
   });
 
+  it("still clears the old user's chat after a public status page sits between the two users", () => {
+    fetchMock.mockResolvedValue(response({ enabled: false, baseUrl: null, websiteToken: null }));
+    const { rerender } = render(<SupportChat />);
+    mockSegments = ["(public)"];
+    rerender(<SupportChat />);
+    mockUserId = "u2";
+    mockSegments = ["(main)"];
+    rerender(<SupportChat />);
+    expect(resetChatwootSession).toHaveBeenCalledTimes(1);
+  });
+
   it("asks for no session or config on a public status page, whatever host serves it", () => {
     mockSegments = ["(public)", "status", "abc"];
     render(<SupportChat />);

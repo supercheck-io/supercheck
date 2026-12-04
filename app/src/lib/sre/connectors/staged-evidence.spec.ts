@@ -59,6 +59,10 @@ describe("normalizeStagedEvidenceQuery", () => {
     expect(query).toBe('sum(count_over_time({service_name="tracking"} |= "error" [10m]))');
     expect(() => validateStagedEvidenceQuery({ connectorType: "loki", stage: "statistics", query })).not.toThrow();
   });
+  it("counts a selector whose filter text contains #", () => {
+    const query = normalizeStagedEvidenceQuery({ connectorType: "loki", stage: "statistics", query: '{app="x"} |= "#" |= `a#b`', windowMinutes: 10 });
+    expect(query).toBe('sum(count_over_time({app="x"} |= "#" |= `a#b` [10m]))');
+  });
   it("leaves metric queries, other stages and other connectors alone", () => {
     const metric = "sum(rate({app=\"x\"}[5m]))";
     expect(normalizeStagedEvidenceQuery({ connectorType: "loki", stage: "statistics", query: metric, windowMinutes: 10 })).toBe(metric);
