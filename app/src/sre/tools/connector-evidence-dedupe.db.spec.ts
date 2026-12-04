@@ -175,3 +175,60 @@ it("refreshes the stored summary when a repeat run groups more lines under the s
   expect(rows).toHaveLength(1);
   expect(rows[0].summary).toBe("×5 · first");
 });
+
+it("groups only in-window log lines on import and refreshes the count on a repeat import", async () => {
+  const [incident] = await mockDatabase
+    .insert(schema.sreIncidents)
+    .values({ organizationId: scope.organizationId, projectId: scope.projectId, incidentNumber: 501, title: "Down", severity: "sev2" })
+    .returning();
+  scope = { ...scope, incidentId: incident.id };
+  const [service] = await mockDatabase.insert(schema.sreServices).values({ organizationId: scope.organizationId, projectId: scope.projectId, name: "svc-logs" }).returning();
+  const [loki] = await mockDatabase
+    .insert(schema.externalConnectors)
+    .values({ organizationId: scope.organizationId, projectId: scope.projectId, name: "Loki", type: "loki" })
+    .returning();
+  const [agent] = await mockDatabase.insert(schema.privateAgents).values({ id: randomUUID(), organizationId: scope.organizationId, name: "agent-logs" }).returning();
+  const now = Date.now();
+  const line = (ageMs: number, hash: string) => ({
+    id: `l-${hash}`,
+    sourceUri: "https://loki.internal/loki/api/v1/query_range",
+    title: "Loki log: connection refused",
+    summary: "app=api",
+    evidenceType: "log",
+    observedAt: new Date(now - ageMs).toISOString(),
+    resultHash: hash.repeat(64),
+  });
+  const [job] = await mockDatabase
+    .insert(schema.privateAgentJobs)
+    .values({
+      organizationId: scope.organizationId, projectId: scope.projectId, privateAgentId: agent.id, connectorId: loki.id,
+      jobClass: "sre_connector_query", status: "completed", authorizedBy: "agent", policyDecisionHash: "p", jobSpecHash: "h",
+      idempotencyKey: randomUUID(), jobSpec: { serviceId: service.id },
+      // One line is an hour before the window opens: it must not count toward the group.
+      resultSummary: { evidence: [line(0, "d"), line(3_600_000, "e")] },
+      completedAt: new Date(now),
+    } as never)
+    .returning();
+  const [run] = await mockDatabase
+    .insert(schema.sreInvestigationRuns)
+    .values({ organizationId: scope.organizationId, projectId: scope.projectId, incidentId: scope.incidentId, agentType: "investigation", status: "running", modelId: "m" } as never)
+    .returning();
+  const importNow = () =>
+    importCompletedPrivateAgentConnectorEvidence({
+      ...scope, serviceId: service.id, investigationRunId: run.id,
+      window: { since: new Date(now - 60_000), until: new Date(now + 60_000) } as never,
+    });
+  const [first] = await importNow();
+  expect(first.summary).not.toContain("×");
+
+  await mockDatabase
+    .update(schema.privateAgentJobs)
+    .set({ resultSummary: { evidence: [line(0, "d"), line(10_000, "f"), line(20_000, "1")] } } as never)
+    .where(eq(schema.privateAgentJobs.id, job.id));
+  const [second] = await importNow();
+  expect(second.id).toBe(first.id);
+  expect(second.summary).toContain("×3");
+  const rows = await mockDatabase.select().from(schema.sreEvidenceItems).where(eq(schema.sreEvidenceItems.incidentId, scope.incidentId));
+  expect(rows).toHaveLength(1);
+  expect(rows[0].summary).toContain("×3");
+});

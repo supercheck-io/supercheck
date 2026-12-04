@@ -66,7 +66,7 @@ const isCutLogTitle = (title: string) => title.slice(title.indexOf(":") + 1).tri
  * volatile values, with the same labels (the search score is ignored). The newest line represents the group.
  * Private Agent summaries carry no severity or raw line, so the title and summary are what is compared.
  */
-function compactPrivateAgentLogs(items: PrivateAgentEvidenceSummary[]): PrivateAgentEvidenceSummary[] {
+export function compactPrivateAgentLogs(items: PrivateAgentEvidenceSummary[]): PrivateAgentEvidenceSummary[] {
   const groups = new Map<string, PrivateAgentEvidenceSummary[]>();
   const out: Array<PrivateAgentEvidenceSummary[]> = [];
   for (const item of items) {
