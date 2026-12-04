@@ -379,7 +379,7 @@ describe("MCP connectors in the AI tool layer", () => {
       );
       expect(result).not.toHaveProperty("error");
       expect(execute).toHaveBeenCalledWith(
-        expect.objectContaining({ query: 'sum(count_over_time({service_name="checkout-api"} |= "error" [5m]))' }),
+        expect.objectContaining({ query: 'sum(count_over_time({service_name="checkout-api"} |= "error" [15m]))' }),
       );
     });
 
