@@ -5,6 +5,8 @@ jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), transaction: jest.fn()
 jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: jest.fn() }));
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(), isAuthError: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+jest.mock("@/lib/sre/incident-lifecycle", () => ({ unassignRevokedUser: jest.fn(), isAssignableUser: jest.fn() }));
+import { isAssignableUser, unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
 import { PUT, DELETE } from "./route";
 import { apikey, invitation, member } from "@/db/schema";
 import { db } from "@/utils/db";
@@ -56,6 +58,42 @@ it("cancels a demoted member's pending invitations in the same transaction", asy
   expect(tx.update).toHaveBeenCalledWith(invitation);
 });
 
+describe("incidents on an org role change", () => {
+  const memberId = "0c11ab1e-7460-5139-b3b8-920f69f95082";
+  const projectId = "11111111-1111-4111-8111-111111111111";
+  const rows = [{ id: projectId }];
+  const change = (role: string) => PUT(new NextRequest("http://localhost/api/organizations/members/target", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ role, selectedProjects: [projectId] }) }), { params: Promise.resolve({ memberId }) });
+  beforeEach(() => {
+    // After the two lookups queued above, the audit step reads the new assignments.
+    (db.select as jest.Mock).mockReturnValue({ from: () => ({ innerJoin: () => ({ where: async () => [] }) }) });
+    lock.mockResolvedValue([{ role: "project_admin" }]);
+    returning.mockResolvedValue([{ id: "m1" }]);
+    tx.select.mockImplementation(() => ({ from: () => ({ where: () => Object.assign(Promise.resolve(rows), { for: lock }) }) }));
+    tx.delete.mockReturnValue({ where: jest.fn() });
+    tx.insert.mockReturnValue({ values: jest.fn() });
+  });
+
+  it("unassigns open incidents in projects where the new role cannot be assigned, after locking membership", async () => {
+    (isAssignableUser as jest.Mock).mockResolvedValue(false);
+    expect((await change("project_viewer")).status).toBe(200);
+    expect(isAssignableUser).toHaveBeenCalledWith("org-1", projectId, memberId, tx);
+    expect(unassignRevokedUser).toHaveBeenCalledWith(tx, { organizationId: "org-1", projectIds: [projectId], userId: memberId });
+    expect(lock.mock.invocationCallOrder[0]).toBeLessThan((isAssignableUser as jest.Mock).mock.invocationCallOrder[0]);
+  });
+
+  it("keeps incidents in projects where the member can still act", async () => {
+    (isAssignableUser as jest.Mock).mockResolvedValue(true);
+    expect((await change("project_editor")).status).toBe(200);
+    expect(unassignRevokedUser).not.toHaveBeenCalled();
+  });
+
+  it("skips the check for org-wide roles", async () => {
+    expect((await change("org_admin")).status).toBe(200);
+    expect(isAssignableUser).not.toHaveBeenCalled();
+    expect(unassignRevokedUser).not.toHaveBeenCalled();
+  });
+});
+
 describe("project list on PUT", () => {
   const put = (body: unknown) => PUT(new NextRequest("http://localhost/api/organizations/members/target", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), { params: Promise.resolve({ memberId: "0c11ab1e-7460-5139-b3b8-920f69f95082" }) });
 
@@ -95,6 +133,11 @@ describe("DELETE", () => {
     expect((await del()).status).toBe(200);
     expect(delTx.update).toHaveBeenCalledWith(apikey);
     expect(keyUpdateSet).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+  });
+
+  it("unassigns the removed member from open incidents of the organization's projects in the same transaction", async () => {
+    expect((await del()).status).toBe(200);
+    expect(unassignRevokedUser).toHaveBeenCalledWith(delTx, { organizationId: expect.any(String), projectIds: ["p1"], userId: memberId });
   });
 
   it("cancels the removed member's pending invitations in the same transaction", async () => {

@@ -91,7 +91,7 @@ it("does not fail the run or record the file when a deferred build fails", async
       env: { ...process.env, DATABASE_URL: databaseUrl, SELF_HOSTED: "true", NODE_ENV: "test" },
       timeout: 90_000,
     });
-    expect(stdout).toMatch(/Deferred migration 0099_bad_deferred.sql failed and will be retried/);
+    expect(stdout).toMatch(/Deferred migration 0099_bad_deferred.sql \(index bad_deferred_idx\) failed and will be retried/);
     const hash = require("node:crypto").createHash("md5").update(bad).digest("hex");
     expect(await client`SELECT 1 FROM "__drizzle_migrations" WHERE hash = ${hash}`).toHaveLength(0);
   } finally {
@@ -161,7 +161,7 @@ it("treats a build that exceeds the statement timeout as failed: warns, exits 0 
       env: { ...process.env, DATABASE_URL: databaseUrl, SELF_HOSTED: "true", NODE_ENV: "test", DB_DEFERRED_MIGRATION_TIMEOUT_MS: "1500" },
       timeout: 90_000,
     });
-    expect(stdout).toMatch(/Deferred migration 0054_runs_test_id_index.sql failed and will be retried/);
+    expect(stdout).toMatch(/Deferred migration 0054_runs_test_id_index.sql \(index runs_metadata_test_id_created_at_idx\) failed and will be retried/);
   } finally {
     await writer.unsafe("ROLLBACK").catch(() => undefined);
     await writer.end({ timeout: 5 });

@@ -473,6 +473,85 @@ describe('private agent connector execution', () => {
     expect(result.evidence[0].summary).not.toContain('98765432');
   });
 
+  it('evaluates an instant Loki count once at the window end and reads it as a metric, not a log line', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: {
+          resultType: 'vector',
+          result: [{ metric: {}, value: [1782120000, '42'] }],
+        },
+      }),
+    });
+
+    const result = await executePrivateAgentConnectorJob({
+      ...baseJob,
+      jobSpec: {
+        ...baseJob.jobSpec,
+        connectorType: 'loki',
+        endpointUrl: 'https://loki.internal',
+        query: 'sum(count_over_time({app="checkout"} [15m]))',
+        instant: true,
+      },
+    } as unknown as Parameters<typeof executePrivateAgentConnectorJob>[0]);
+
+    const url = new URL((global.fetch as jest.Mock).mock.calls[0][0] as string);
+    expect(url.pathname).toBe('/loki/api/v1/query');
+    expect(url.searchParams.get('time')).toBe(
+      String(new Date(baseJob.jobSpec.timeWindow.end).getTime() * 1_000_000),
+    );
+    expect(url.searchParams.has('start')).toBe(false);
+    expect(result.evidence).toHaveLength(1);
+    expect(result.evidence[0]).toMatchObject({
+      evidenceType: 'metric',
+      title: 'Loki statistic: 42',
+      observedAt: new Date(1782120000 * 1000).toISOString(),
+    });
+  });
+
+  it('reads a Loki matrix result newest-first with second timestamps', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: {
+          resultType: 'matrix',
+          result: [
+            {
+              metric: {},
+              values: [
+                [1782120000, '1'],
+                [1782120300, '9'],
+              ],
+            },
+          ],
+        },
+      }),
+    });
+
+    const result = await executePrivateAgentConnectorJob({
+      ...baseJob,
+      jobSpec: {
+        ...baseJob.jobSpec,
+        connectorType: 'loki',
+        endpointUrl: 'https://loki.internal',
+        query: 'sum(count_over_time({app="checkout"}[5m]))',
+      },
+    } as unknown as Parameters<typeof executePrivateAgentConnectorJob>[0]);
+
+    expect((global.fetch as jest.Mock).mock.calls[0][0] as string).toContain(
+      '/loki/api/v1/query_range',
+    );
+    expect(result.evidence.map((item) => item.title)).toEqual([
+      'Loki statistic: 9',
+      'Loki statistic: 1',
+    ]);
+    expect(result.evidence[0].observedAt).toBe(
+      new Date(1782120300 * 1000).toISOString(),
+    );
+  });
+
   it('clips and redacts Loki label summaries and source URLs', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,

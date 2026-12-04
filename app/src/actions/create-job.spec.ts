@@ -120,3 +120,10 @@ it("still reports the created job when clearing nextRunAt fails", async () => {
     warning: "Job created, but its schedule could not be registered.",
   }));
 });
+it("answers the friendly duplicate-name error when a concurrent save wins the unique index", async () => {
+  mockInsert.mockReturnValueOnce({
+    values: jest.fn(async () => { throw Object.assign(new Error("duplicate key"), { code: "23505", constraint_name: "jobs_project_lower_name_idx" }); }),
+  });
+  const message = 'A job named "Job" already exists in this project. Choose a different name.';
+  expect(await createJob(input)).toEqual({ success: false, message, error: message });
+});

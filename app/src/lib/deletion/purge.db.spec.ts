@@ -74,12 +74,12 @@ async function seedOrg() {
 
 async function seedJob(runCount: number, extra: { orgId?: string; projectId?: string } = {}) {
   const base = extra.orgId && extra.projectId ? { orgId: extra.orgId, projectId: extra.projectId } : await seedOrg();
-  const [job] = await mockDatabase.insert(schema.jobs).values({ organizationId: base.orgId, projectId: base.projectId, name: "Job" }).returning();
+  const [job] = await mockDatabase.insert(schema.jobs).values({ organizationId: base.orgId, projectId: base.projectId, name: `Job ${randomUUID()}` }).returning();
   await client`INSERT INTO runs (id, job_id, project_id, status, trigger)
     SELECT uuidv7(), ${job.id}, ${base.projectId}, 'passed', 'manual' FROM generate_series(1, ${runCount})`;
   await client`INSERT INTO reports (id, entity_type, entity_id, report_path, status)
     SELECT uuidv7(), 'job', id::text, id::text || '/report', 'passed' FROM runs WHERE job_id = ${job.id}`;
-  return { ...base, jobId: job.id };
+  return { ...base, jobId: job.id, jobName: job.name };
 }
 
 async function seedMonitor(resultCount: number, extra: { orgId?: string; projectId?: string } = {}) {
@@ -642,7 +642,7 @@ describe("open incidents of a deleted job or monitor", () => {
     for (const { incidentId, alertId } of [open, acknowledged]) {
       const incident = await incidentState(incidentId);
       expect(incident.status).toBe("resolved");
-      expect(incident.resolution_summary).toBe("Resolved automatically: Job was deleted.");
+      expect(incident.resolution_summary).toBe(`Resolved automatically: ${seeded.jobName} was deleted.`);
       expect(incident.resolved_at).not.toBeNull();
       expect((await client`SELECT status FROM sre_alert_events WHERE id = ${alertId}`)[0].status).toBe("resolved");
       expect(await client`SELECT actor_type, event_data FROM sre_incident_timeline_events WHERE incident_id = ${incidentId}`).toEqual([

@@ -403,7 +403,7 @@ async function runDeferredMigrations(items = deferredMigrations) {
         `;
         logSuccess(`Migration ${file} applied successfully`);
       } catch (err) {
-        logWarning(`Deferred migration ${file} failed and will be retried on the next deploy: ${err.message}`);
+        logWarning(`Deferred migration ${file} (index ${concurrentIndexNames(content).join(", ")}) failed and will be retried on the next deploy: ${err.message}`);
         // A statement timeout or dropped connection can leave the pooled connection unusable.
         await client.end({ timeout: 5 }).catch(() => undefined);
         client = postgres(TARGET_DATABASE_URL, { max: 1, prepare: false, ssl: getDatabaseSSLConfig(), onnotice: () => {} });

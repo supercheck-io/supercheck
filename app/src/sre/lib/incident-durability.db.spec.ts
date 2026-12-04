@@ -1,0 +1,182 @@
+/** @jest-environment node */
+// CI-only: needs TEST_DATABASE_URL (run with `npm run test:db`).
+import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import path from "node:path";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { eq } from "drizzle-orm";
+import * as schema from "@/db/schema";
+
+let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
+jest.mock("@/utils/db", () => ({
+  get db() {
+    return mockDatabase;
+  },
+}));
+jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: jest.fn(async () => undefined) }));
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn(async () => undefined) }));
+jest.mock("@/lib/sre/sre-daily-token-limit", () => ({ sreDailyTokenLimitResponse: jest.fn(async () => null) }));
+jest.mock("@/lib/ai/ai-provider", () => ({ validateAIConfiguration: jest.fn() }));
+jest.mock("@/sre/lib/triage-runner", () => ({ startSreIncidentTriage: jest.fn(), completeSreIncidentTriage: jest.fn(async () => undefined) }));
+jest.mock("@/sre/lib/background-alert-triage-queue", () => ({ enqueueSreAlertTriageJob: jest.fn(async () => ({})) }));
+
+import { requeueMissedAlerts } from "./incident-sweep";
+import { processSreBackgroundAlertTriageJob } from "./background-alert-triage";
+import { enqueueSreAlertTriageJob } from "@/sre/lib/background-alert-triage-queue";
+
+const execFileAsync = promisify(execFile);
+const dbName = `incident_durability_${randomUUID().replaceAll("-", "")}`;
+let maintenance: ReturnType<typeof postgres>;
+let client: ReturnType<typeof postgres>;
+const enqueueMock = enqueueSreAlertTriageJob as jest.Mock;
+
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL is required for DB-backed specs");
+  maintenance = postgres(process.env.TEST_DATABASE_URL, { max: 1, onnotice: () => {} });
+  await maintenance.unsafe(`CREATE DATABASE "${dbName}"`);
+  const target = new URL(process.env.TEST_DATABASE_URL);
+  target.pathname = `/${dbName}`;
+  const appRoot = path.resolve(__dirname, "../../..");
+  await execFileAsync(process.execPath, [path.join(appRoot, "scripts/db-migrate.js")], {
+    cwd: appRoot,
+    env: { ...process.env, DATABASE_URL: target.toString(), SELF_HOSTED: "true", NODE_ENV: "test" },
+    timeout: 90000,
+  });
+  client = postgres(target.toString(), { max: 5, onnotice: () => {} });
+  mockDatabase = drizzle(client, { schema });
+}, 100000);
+
+afterAll(async () => {
+  if (client) await client.end({ timeout: 5 });
+  if (maintenance) {
+    await maintenance.unsafe(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+    await maintenance.end({ timeout: 5 });
+  }
+});
+
+let orgId: string;
+let projectId: string;
+let monitorId: string;
+
+beforeEach(async () => {
+  jest.clearAllMocks();
+  await client`TRUNCATE organization CASCADE`;
+  const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org", createdAt: new Date() }).returning();
+  orgId = org.id;
+  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: orgId, name: "P" }).returning();
+  projectId = project.id;
+  const [monitor] = await mockDatabase
+    .insert(schema.monitors)
+    .values({ organizationId: orgId, projectId, name: "API", type: "http_request", target: "https://example.com", status: "down" })
+    .returning();
+  monitorId = monitor.id;
+});
+
+const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
+
+async function alert(sentMinutesAgo: number, type = "monitor_failure") {
+  const [row] = await mockDatabase
+    .insert(schema.alertHistory)
+    .values({ message: "down", type: type as never, target: "API", targetType: "monitor", monitorId, provider: "slack", status: "sent", sentAt: minutesAgo(sentMinutesAgo) })
+    .returning();
+  return row.id;
+}
+
+const incidents = () => mockDatabase.select().from(schema.sreIncidents).where(eq(schema.sreIncidents.organizationId, orgId));
+
+describe("requeueMissedAlerts", () => {
+  it("re-enqueues a missed alert, and again on the next tick until an incident exists", async () => {
+    const id = await alert(30);
+    expect(await requeueMissedAlerts()).toBe(1);
+    expect(await requeueMissedAlerts()).toBe(1);
+    expect(enqueueMock).toHaveBeenCalledTimes(2);
+    expect(enqueueMock).toHaveBeenCalledWith({ alertHistoryId: id });
+
+    // The processor (what the queued job runs) opens the incident, after which the sweep leaves the row alone.
+    await processSreBackgroundAlertTriageJob({ alertHistoryId: id });
+    expect(await incidents()).toHaveLength(1);
+    enqueueMock.mockClear();
+    expect(await requeueMissedAlerts()).toBe(0);
+    expect(enqueueMock).not.toHaveBeenCalled();
+  });
+
+  it("skips alerts inside the grace period, outside the window, recoveries, and other types", async () => {
+    await alert(2);
+    await alert(180);
+    await alert(30, "monitor_recovery");
+    await alert(30, "ssl_renewed");
+    expect(await requeueMissedAlerts()).toBe(0);
+  });
+
+  it("caps the batch per project", async () => {
+    for (let i = 0; i < 12; i++) await alert(30 + i);
+    expect(await requeueMissedAlerts()).toBe(10);
+  });
+
+  it("stops at the first enqueue failure (Redis still down)", async () => {
+    await alert(30);
+    await alert(31);
+    enqueueMock.mockRejectedValueOnce(new Error("redis down"));
+    expect(await requeueMissedAlerts()).toBe(0);
+    expect(enqueueMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("one open incident per source", () => {
+  it("joins the open incident when the unique index rejects a second one the lookup could not see", async () => {
+    // Open automatic incident for the source with no linked alert: findOpenIncidentForSource cannot find it.
+    const [existing] = await mockDatabase
+      .insert(schema.sreIncidents)
+      .values({ organizationId: orgId, projectId, incidentNumber: 1, title: "API down", status: "investigating", alertCount: 1, lastAlertAt: minutesAgo(30), openSourceKey: `monitor:${monitorId}` })
+      .returning();
+
+    const result = await processSreBackgroundAlertTriageJob({ alertHistoryId: await alert(20) });
+    expect(result).toMatchObject({ success: true });
+
+    const rows = await incidents();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe(existing.id);
+    expect(rows[0].alertCount).toBe(2);
+    const links = await mockDatabase.select().from(schema.sreIncidentAlerts).where(eq(schema.sreIncidentAlerts.incidentId, existing.id));
+    expect(links).toHaveLength(1);
+    expect(links[0].role).toBe("related");
+  });
+
+  it("stamps the source key on a new incident and does not block opening after it resolves", async () => {
+    await processSreBackgroundAlertTriageJob({ alertHistoryId: await alert(20) });
+    const [first] = await incidents();
+    expect(first.openSourceKey).toBe(`monitor:${monitorId}`);
+    await mockDatabase.update(schema.sreIncidents).set({ status: "resolved", resolvedAt: minutesAgo(15) }).where(eq(schema.sreIncidents.id, first.id));
+
+    await processSreBackgroundAlertTriageJob({ alertHistoryId: await alert(1) });
+    const rows = await incidents();
+    expect(rows.filter((r) => r.status !== "resolved")).toHaveLength(1);
+  });
+
+  it("joins the open incident instead of failing when an automatic reopen would make a second one open", async () => {
+    const [event] = await mockDatabase
+      .insert(schema.sreAlertEvents)
+      .values({ organizationId: orgId, projectId, fingerprintHash: "f".repeat(64), severity: "sev3", status: "firing", sourceType: "monitor", sourceId: monitorId, title: "API down", firedAt: minutesAgo(90) })
+      .returning();
+    const make = async (n: number, status: "triggered" | "resolved", createdMinutesAgo: number) => {
+      const [row] = await mockDatabase
+        .insert(schema.sreIncidents)
+        .values({ organizationId: orgId, projectId, incidentNumber: n, title: "API down", status, alertCount: 1, lastAlertAt: minutesAgo(createdMinutesAgo), resolvedAt: status === "resolved" ? minutesAgo(10) : null, openSourceKey: `monitor:${monitorId}`, createdAt: minutesAgo(createdMinutesAgo) })
+        .returning();
+      await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: row.id, alertEventId: event.id, role: "trigger", alertFiredAt: minutesAgo(createdMinutesAgo) });
+      return row;
+    };
+    const open = await make(1, "triggered", 120); // reopened by a person
+    const recent = await make(2, "resolved", 60); // newest, auto-resolved 10 minutes ago
+    await mockDatabase.insert(schema.sreIncidentTimelineEvents).values({ incidentId: recent.id, eventType: "state_change", eventData: { state: "resolved", automatic: "true" }, actorType: "system" });
+
+    await processSreBackgroundAlertTriageJob({ alertHistoryId: await alert(1) });
+    const rows = await incidents();
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.id === recent.id)?.status).toBe("resolved");
+    expect(rows.find((r) => r.id === open.id)?.alertCount).toBe(2);
+  });
+});
+

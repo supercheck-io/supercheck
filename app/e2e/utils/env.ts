@@ -165,12 +165,12 @@ export function generateTestEmail(prefix = "test"): string {
  * @returns A secure password string
  */
 export function generateTestPassword(): string {
+  const pick = (chars: string) => chars.charAt(Math.floor(Math.random() * chars.length));
   const chars =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%";
-  let password = "";
-  for (let i = 0; i < 16; i++) {
-    password += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
+  // Sign-up needs an uppercase letter, a lowercase letter and a digit: a purely random draw lacks one about one run in ten.
+  let password = pick("ABCDEFGHIJKLMNOPQRSTUVWXYZ") + pick("abcdefghijklmnopqrstuvwxyz") + pick("0123456789");
+  for (let i = 0; i < 13; i++) password += pick(chars);
   return password;
 }
 

@@ -39,6 +39,22 @@ describe("encryptLegacyWebhookSecrets", () => {
     );
   });
 
+  it("rejects a list with an empty key like the app does", async () => {
+    process.env.SECRET_ENCRYPTION_KEY = `${"a1".repeat(32)},`;
+    await expect(encryptLegacyWebhookSecrets(fakeClient([{ id: "a", webhook_secret: "s" }]))).rejects.toThrow(/empty key/);
+  });
+
+  it("encrypts with the current key when the variable holds NEW,OLD", async () => {
+    const current = "a1".repeat(32);
+    process.env.SECRET_ENCRYPTION_KEY = `${current},${"b2".repeat(32)}`;
+    const client = fakeClient([{ id: "a", webhook_secret: "s1" }]);
+    await encryptLegacyWebhookSecrets(client);
+    const written = client.calls.find((c) => c.sql.includes("UPDATE")).values[0];
+    process.env.SECRET_ENCRYPTION_KEY = current; // the app reading the same value with a single key
+    const { decryptValue } = jest.requireActual("../src/lib/encryption");
+    expect(decryptValue(written, "status-page-webhook-secret-v1")).toBe("s1");
+  });
+
   it("writes one ciphertext per row", async () => {
     process.env.SECRET_ENCRYPTION_KEY = "k".repeat(40);
     const client = fakeClient([{ id: "a", webhook_secret: "s1" }, { id: "b", webhook_secret: "s2" }]);

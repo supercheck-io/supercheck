@@ -54,6 +54,8 @@ export type PrivateAgentSreConnectorJobSpec = {
   timeWindow: { start: string; end: string };
   budget: ConnectorSearchParams["budget"];
   filters: Record<string, unknown>;
+  /** Generated count, evaluated once at timeWindow.end. Only set when true; agents that predate it ignore it. */
+  instant?: true;
 };
 
 // The key keeps the window length, floors its end to this bucket and adds the bucket the request was made in, so
@@ -101,6 +103,7 @@ export function buildSreConnectorJobSpec(
     },
     budget: request.params.budget,
     filters: request.params.filters ?? {},
+    ...(request.params.instant ? { instant: true as const } : {}),
   };
 }
 

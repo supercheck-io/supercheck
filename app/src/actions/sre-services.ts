@@ -2,7 +2,7 @@
 
 import { liveJob, liveMonitor, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { revalidatePath } from "next/cache";
-import { and, count, desc, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNotNull, ne, or } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/utils/db";
@@ -120,6 +120,8 @@ export type SreServiceListItem = {
   slackChannel: string | null;
   status: "active" | "deprecated" | "merged";
   tags: string[];
+  /** Incidents opened in the last 30 days with this service as primary. Only the list read sets it; a just-saved row omits it. */
+  incidents30d?: number;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -311,6 +313,8 @@ function formatValidationErrors(error: z.ZodError) {
   ) as Record<string, string[]>;
 }
 
+const INCIDENT_WINDOW_DAYS = 30;
+
 export async function getSreServices(expectedProjectId?: string): Promise<{
   success: true;
   services: SreServiceListItem[];
@@ -329,19 +333,40 @@ export async function getSreServices(expectedProjectId?: string): Promise<{
       return { success: false, error: "Insufficient permissions to view services", services: [] };
     }
 
-    const services = await db
-      .select()
-      .from(sreServices)
-      .where(
-        and(
-          eq(sreServices.organizationId, organizationId),
-          eq(sreServices.projectId, project.id),
-          ne(sreServices.status, "merged")
+    const since = new Date(Date.now() - INCIDENT_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+    // One grouped query for every service, not one per row. It filters on the project (sre_incidents_project_status_idx)
+    // and applies the date in memory: a project's incidents are few, so no new index is needed.
+    const [services, incidentCounts] = await Promise.all([
+      db
+        .select()
+        .from(sreServices)
+        .where(
+          and(
+            eq(sreServices.organizationId, organizationId),
+            eq(sreServices.projectId, project.id),
+            ne(sreServices.status, "merged")
+          )
         )
-      )
-      .orderBy(desc(sreServices.updatedAt));
+        .orderBy(desc(sreServices.updatedAt)),
+      db
+        .select({ serviceId: sreIncidents.primaryServiceId, total: count() })
+        .from(sreIncidents)
+        .where(
+          and(
+            eq(sreIncidents.organizationId, organizationId),
+            eq(sreIncidents.projectId, project.id),
+            isNotNull(sreIncidents.primaryServiceId),
+            gte(sreIncidents.createdAt, since)
+          )
+        )
+        .groupBy(sreIncidents.primaryServiceId),
+    ]);
+    const totals = new Map(incidentCounts.map((row) => [row.serviceId, Number(row.total)]));
 
-    return { success: true, services: services.map(normalizeService) };
+    return {
+      success: true,
+      services: services.map((service) => ({ ...normalizeService(service), incidents30d: totals.get(service.id) ?? 0 })),
+    };
   } catch (error) {
     logger.error({ error }, "Failed to fetch SRE services");
     return { success: false, error: "Failed to fetch services", services: [] };

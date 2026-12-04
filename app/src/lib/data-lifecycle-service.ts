@@ -41,7 +41,7 @@ import {
   retryPendingCredentialRevocations,
 } from "@/lib/security/password-reset-cleanup";
 import { db } from "@/utils/db";
-import { TELEMETRY_RETENTION_RULES, buildCountSql, clampInt, purgeTelemetryTable, resolveBatchSize, resolveRetentionDays, resolveSafetyLimit } from "@/lib/telemetry-retention";
+import { TELEMETRY_RETENTION_RULES, buildCountSql, purgeTelemetryTable, resolveBatchSize, resolveRetentionDays, resolveSafetyLimit } from "@/lib/telemetry-retention";
 import { TRIAL_RETENTION } from "@/lib/execution/trial-limits";
 import {
   monitorResults,
@@ -3111,33 +3111,24 @@ export function createDataLifecycleService(): DataLifecycleService {
     // Note: Actual retention is per-plan from database; retentionDays is fallback only
     {
       entityType: "monitor_results",
-      enabled: parseBooleanEnv(process.env.MONITOR_CLEANUP_ENABLED, true),
+      enabled: true,
       // Hourly: each run is bounded by a time budget and a per-organization cap, so frequent runs keep up.
-      cronSchedule: parseCronSchedule(
-        process.env.MONITOR_CLEANUP_CRON,
-        "10 * * * *"
-      ),
-      batchSize: clampInt(process.env.MONITOR_CLEANUP_BATCH_SIZE, { min: 1, max: 10_000, fallback: 5000, name: "MONITOR_CLEANUP_BATCH_SIZE" }),
+      cronSchedule: "10 * * * *",
+      batchSize: 5000,
       // Rows per organization per run.
-      maxRecordsPerRun: clampInt(process.env.MONITOR_CLEANUP_SAFETY_LIMIT, { min: 1, max: 100_000_000, fallback: 500_000, name: "MONITOR_CLEANUP_SAFETY_LIMIT" }),
+      maxRecordsPerRun: 500_000,
     },
 
     // Monitor Aggregates Cleanup
     // Cleans up old aggregated metrics based on plan retention
     {
       entityType: "monitor_aggregates",
-      enabled: parseBooleanEnv(
-        process.env.MONITOR_AGGREGATES_CLEANUP_ENABLED,
-        true
-      ),
-      cronSchedule: parseCronSchedule(
-        process.env.MONITOR_AGGREGATES_CLEANUP_CRON,
-        "30 2 * * *"
-      ),
+      enabled: true,
+      cronSchedule: "30 2 * * *",
       retentionDays: 365, // Organizations without a plan row
-      batchSize: clampInt(process.env.MONITOR_AGGREGATES_CLEANUP_BATCH_SIZE, { min: 1, max: 10_000, fallback: 5000, name: "MONITOR_AGGREGATES_CLEANUP_BATCH_SIZE" }),
+      batchSize: 5000,
       // Rows per organization per run.
-      maxRecordsPerRun: clampInt(process.env.MONITOR_AGGREGATES_CLEANUP_SAFETY_LIMIT, { min: 1, max: 100_000_000, fallback: 500_000, name: "MONITOR_AGGREGATES_CLEANUP_SAFETY_LIMIT" }),
+      maxRecordsPerRun: 500_000,
     },
 
     // Monitor Hourly Aggregation
@@ -3176,20 +3167,14 @@ export function createDataLifecycleService(): DataLifecycleService {
     // Note: Actual retention is per-plan from database; retentionDays is fallback only
     {
       entityType: "job_runs",
-      enabled: parseBooleanEnv(process.env.JOB_RUNS_CLEANUP_ENABLED, true),
-      cronSchedule: parseCronSchedule(
-        process.env.JOB_RUNS_CLEANUP_CRON,
-        "0 3 * * *"
-      ),
+      enabled: true,
+      cronSchedule: "0 3 * * *",
       retentionDays: 90, // Fallback if plan settings unavailable
       customConfig: {
         playgroundMaxAgeHours: parseInt(process.env.PLAYGROUND_CLEANUP_MAX_AGE_HOURS || "24", 10),
       },
-      batchSize: parseInt(process.env.JOB_RUNS_CLEANUP_BATCH_SIZE || "100", 10),
-      maxRecordsPerRun: parseInt(
-        process.env.JOB_RUNS_CLEANUP_SAFETY_LIMIT || "10000",
-        10
-      ),
+      batchSize: 100,
+      maxRecordsPerRun: 10_000,
     },
 
     // Playground Artifacts Cleanup
@@ -3216,16 +3201,10 @@ export function createDataLifecycleService(): DataLifecycleService {
     // Cleans up expired webhook idempotency records that are past their TTL
     {
       entityType: "webhook_idempotency",
-      enabled: parseBooleanEnv(process.env.WEBHOOK_CLEANUP_ENABLED, true),
-      cronSchedule: parseCronSchedule(
-        process.env.WEBHOOK_CLEANUP_CRON,
-        "0 4 * * *" // 4 AM daily (after other cleanups)
-      ),
-      batchSize: parseInt(process.env.WEBHOOK_CLEANUP_BATCH_SIZE || "1000", 10),
-      maxRecordsPerRun: parseInt(
-        process.env.WEBHOOK_CLEANUP_SAFETY_LIMIT || "100000",
-        10
-      ),
+      enabled: true,
+      cronSchedule: "0 4 * * *", // 4 AM daily (after other cleanups)
+      batchSize: 1000,
+      maxRecordsPerRun: 100_000,
     },
 
     // Credential revocation retry
@@ -3252,40 +3231,25 @@ export function createDataLifecycleService(): DataLifecycleService {
     // Default retention: 90 days (configurable via ALERT_HISTORY_RETENTION_DAYS)
     {
       entityType: "alert_history",
-      enabled: parseBooleanEnv(process.env.ALERT_HISTORY_CLEANUP_ENABLED, true),
-      cronSchedule: parseCronSchedule(
-        process.env.ALERT_HISTORY_CLEANUP_CRON,
-        "30 4 * * *" // 4:30 AM daily (after webhook cleanup)
-      ),
+      enabled: true,
+      cronSchedule: "30 4 * * *", // 4:30 AM daily (after webhook cleanup)
       retentionDays: parseInt(
         process.env.ALERT_HISTORY_RETENTION_DAYS || "90",
         10
       ),
-      batchSize: parseInt(
-        process.env.ALERT_HISTORY_CLEANUP_BATCH_SIZE || "1000",
-        10
-      ),
-      maxRecordsPerRun: parseInt(
-        process.env.ALERT_HISTORY_CLEANUP_SAFETY_LIMIT || "100000",
-        10
-      ),
+      batchSize: 1000,
+      maxRecordsPerRun: 100_000,
     },
 
     // Audit Logs Cleanup
     // Category-aware retention rules enforced in strategy (30d/90d/365d)
     {
       entityType: "audit_logs",
-      enabled: parseBooleanEnv(process.env.AUDIT_LOGS_CLEANUP_ENABLED, true),
-      cronSchedule: parseCronSchedule(
-        process.env.AUDIT_LOGS_CLEANUP_CRON,
-        "0 1 * * *"
-      ),
+      enabled: true,
+      cronSchedule: "0 1 * * *",
       retentionDays: AUDIT_RETENTION_DAYS,
-      batchSize: parseInt(process.env.AUDIT_LOGS_CLEANUP_BATCH_SIZE || "1000", 10),
-      maxRecordsPerRun: parseInt(
-        process.env.AUDIT_LOGS_CLEANUP_SAFETY_LIMIT || "100000",
-        10
-      ),
+      batchSize: 1000,
+      maxRecordsPerRun: 100_000,
     },
 
     // Telemetry retention: heartbeats, finished private agent jobs, SRE snapshots/observations/alert events, notification outbox events.

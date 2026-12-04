@@ -658,6 +658,23 @@ describe("direct connectors", () => {
     expect(evidence[0].metadata?.timestamp).toEqual(new Date(1782038600 * 1000));
   });
 
+  it("evaluates a generated Loki count once at the window end and reads the single vector value", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { resultType: "vector", result: [{ metric: {}, value: [1782038600, "42"] }] } }),
+    }) as unknown as typeof fetch;
+    const connector = createDirectConnector({ ...baseDefinition, type: "loki", endpointUrl: "https://loki.example.com", surfaces: ["logs"], evidenceTypes: ["log"] });
+    const evidence = await connector.search({ ...params, instant: true, query: 'sum(count_over_time({service="checkout"} [15m]))' });
+    const url = new URL((global.fetch as jest.Mock).mock.calls[0][0] as string);
+    expect(url.pathname).toBe("/loki/api/v1/query");
+    expect(url.searchParams.get("time")).toBe(String(params.timeWindow.end.getTime() * 1_000_000));
+    expect(url.searchParams.has("start")).toBe(false);
+    expect(evidence).toHaveLength(1);
+    expect(evidence[0]).toMatchObject({ rawContent: "42", evidenceType: "metric", title: "Loki statistic: 42" });
+    expect(evidence[0].metadata.timestamp).toEqual(new Date(1782038600 * 1000));
+  });
+
   it("reads a log search that mentions rate( as log lines, by the response type", async () => {
     const ns = "1782038600000000000";
     global.fetch = jest.fn().mockResolvedValue({

@@ -416,7 +416,7 @@ describe("sweepSreIncidents", () => {
     const t = await tenant();
     const id = await incident(t, { withAlert: false });
     await run(t, id, { status: "running", startedMinutesAgo: 30 });
-    expect(await sweepSreIncidents()).toEqual({ failedStale: 1, reconciled: 0, retriaged: 1 });
+    expect(await sweepSreIncidents()).toEqual({ failedStale: 1, reconciled: 0, retriaged: 1, requeued: 0 });
   });
 
   it("runs both branches end to end", async () => {
@@ -425,7 +425,7 @@ describe("sweepSreIncidents", () => {
     const recovered = await incident(t, { alertMinutesAgo: 30 });
     const retry = await incident(t, { withAlert: false });
     await staleAuto(t, retry);
-    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, reconciled: 1, retriaged: 1 });
+    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, reconciled: 1, retriaged: 1, requeued: 0 });
     expect((await statusOf(recovered))[recovered]).toBe("resolved");
   });
 
@@ -455,7 +455,7 @@ describe("sweepSreIncidents", () => {
       release();
       await other;
     }
-    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, reconciled: 1, retriaged: 0 });
+    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, reconciled: 1, retriaged: 0, requeued: 0 });
   });
 });
 

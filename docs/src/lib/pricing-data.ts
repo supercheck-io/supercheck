@@ -1,7 +1,9 @@
 import catalog from "../../../app/src/lib/billing/plan-catalog.json";
 
 // Competitor figures are reviewed separately from the shared Supercheck catalog.
+// Each vendor carries its own date: a vendor is stamped with the month its figures were last read from its pricing page.
 export const COMPETITOR_AS_OF = 'November 2026';
+const PRICES_READ_DECEMBER = 'December 2026';
 
 export const MINUTES_PER_MONTH = 30 * 24 * 60;
 
@@ -70,7 +72,7 @@ export const COMPETITORS: readonly Competitor[] = [
   {
     id: 'datadog',
     name: 'Datadog',
-    asOf: COMPETITOR_AS_OF,
+    asOf: PRICES_READ_DECEMBER,
     billing:
       'Browser tests bill per run at $12 per 1,000 on annual billing ($18 on-demand). One run covers up to 25 steps.',
     note: 'No base fee shown for this product; other Datadog products are priced separately. Running CI tests in parallel needs a parallelization add-on, from $79 a month per additional parallelization on annual billing.',
@@ -78,16 +80,16 @@ export const COMPETITORS: readonly Competitor[] = [
   {
     id: 'betterstack',
     name: 'Better Stack',
-    asOf: COMPETITOR_AS_OF,
+    asOf: PRICES_READ_DECEMBER,
     billing: 'Playwright minutes are $1 per 100 minutes.',
     note: 'Monitors, responders, and extra status pages are billed separately and are not included in this estimate.',
   },
   {
     id: 'browserstack',
     name: 'BrowserStack',
-    asOf: COMPETITOR_AS_OF,
+    asOf: PRICES_READ_DECEMBER,
     billing:
-      'Automate bills per parallel test with unlimited testing minutes, so its cost depends on how many tests you run at once, not on runs or minutes. On monthly billing, 1 parallel test costs $79 to $275 a month, 2 cost $159 to $550 and 5 cost $399 to $1,375, depending on browser and device coverage. Prices above 5 parallel tests are not published.',
+      'Automate bills per parallel test with unlimited testing minutes, so its cost depends on how many tests you run at once, not on runs or minutes. On monthly billing, 1 parallel test costs $129 to $275 a month, 2 cost $249 to $550 and 5 cost $649 to $1,375, depending on browser and device coverage. The page lists no price above 5 parallel tests.',
     note: 'Its price per parallel test is not directly comparable to per-run or per-minute pricing. The pages we reviewed describe running tests from your CI or code, not a built-in scheduler, so BrowserStack is shown for reference and is not part of the cost ranking.',
   },
 ];
@@ -97,16 +99,17 @@ export const COMPETITORS: readonly Competitor[] = [
 // means the vendor's pricing page names no such product; it is not a claim
 // that the capability is impossible to assemble from other tools.
 // BrowserStack Automate list prices on monthly billing, read from the plan cards
-// on its pricing page (October 2026). The low end is the Chrome-only plan and the
-// high end is Desktop & Mobile Pro. BrowserStack publishes no price above 5.
+// and parallel-test selector on its pricing page (December 2026). The low end is
+// the Desktop plan and the high end is Desktop & Mobile Pro. The page lists no
+// price above 5 parallel tests.
 export const BROWSERSTACK_AUTOMATE_MONTHLY: readonly {
   parallelTests: number;
   min: number;
   max: number;
 }[] = [
-  { parallelTests: 1, min: 79, max: 275 },
-  { parallelTests: 2, min: 159, max: 550 },
-  { parallelTests: 5, min: 399, max: 1375 },
+  { parallelTests: 1, min: 129, max: 275 },
+  { parallelTests: 2, min: 249, max: 550 },
+  { parallelTests: 5, min: 649, max: 1375 },
 ];
 
 export interface CapabilityRow {

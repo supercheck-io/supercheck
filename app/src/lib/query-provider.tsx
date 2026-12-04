@@ -9,6 +9,7 @@ import {
 import { persistQueryClient } from "@tanstack/react-query-persist-client";
 import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";
 import { createContext, ReactNode, useContext, useEffect, useState } from "react";
+import { useSelectedLayoutSegments } from "next/navigation";
 import { useSession } from "@/utils/auth-client";
 
 // Bump the version when a persisted query changes shape; older stores are removed on load.
@@ -194,6 +195,21 @@ export function useSeedServerIdentity(userId: string | null | undefined) {
 }
 
 export function QueryProvider({ children }: { children: ReactNode }) {
+  // Public status pages (including subdomain and custom-domain hosts, rewritten so the browser path is "/")
+  // have no session and no /api/auth there: skip the session check and the saved per-user cache.
+  const segments = useSelectedLayoutSegments();
+  if (segments?.[0] === "(public)") {
+    return (
+      // undefined, not null: a signed-in tab navigating here must not count as a sign-out and wipe its saved cache.
+      <IdentityQueryProvider identity={undefined} pending={false} signedOut={false}>
+        {children}
+      </IdentityQueryProvider>
+    );
+  }
+  return <SessionQueryProvider>{children}</SessionQueryProvider>;
+}
+
+function SessionQueryProvider({ children }: { children: ReactNode }) {
   const session = useSession();
   const [serverIdentity, setServerIdentity] = useState<string | null>(null);
   const [checkedOnce, setCheckedOnce] = useState(false);
@@ -236,7 +252,7 @@ function IdentityQueryProvider({
   signedOut,
 }: {
   children: ReactNode;
-  identity: string | null;
+  identity: string | null | undefined;
   pending: boolean;
   signedOut: boolean;
 }) {
