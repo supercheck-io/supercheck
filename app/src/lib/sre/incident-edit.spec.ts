@@ -18,7 +18,11 @@ jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn().mockResolvedVa
 jest.mock("./incident-notifier", () => ({ notifyIncidentEvent: jest.fn().mockResolvedValue(undefined) }));
 
 const clearOwners = jest.fn();
-jest.mock("./incident-lifecycle", () => ({ clearUnassignableOwners: (...a: unknown[]) => clearOwners(...a) }));
+const lockOwners = jest.fn();
+jest.mock("./incident-lifecycle", () => ({
+  clearUnassignableOwners: (...a: unknown[]) => clearOwners(...a),
+  lockOwnerMemberships: (...a: unknown[]) => lockOwners(...a),
+}));
 import { editIncident } from "./incident-edit";
 
 const actor = { organizationId: "org-1", projectId: "project-1", userId: "user-1" };
@@ -63,9 +67,14 @@ describe("editIncident", () => {
     findIncident.mockResolvedValue({ ...current, status: "resolved", resolvedAt: new Date(), assigneeUserId: "a", commanderUserId: "c" });
     expect(await editIncident(actor, { id: incidentId, status: "investigating" })).toMatchObject({ success: true });
     expect(clearOwners).toHaveBeenCalledWith(tx, { organizationId: "org-1", projectId: "project-1", userIds: ["a", "c"] });
+    // Membership is locked before the incident update, so a downgrade in flight is waited for.
+    expect(lockOwners).toHaveBeenCalledWith(tx, { organizationId: "org-1", projectId: "project-1", userIds: ["a", "c"] });
+    expect(lockOwners.mock.invocationCallOrder[0]).toBeLessThan(returning.mock.invocationCallOrder[0]!);
     clearOwners.mockClear();
+    lockOwners.mockClear();
     findIncident.mockResolvedValue({ ...current, assigneeUserId: "a" });
     await editIncident(actor, { id: incidentId, severity: "sev1" });
     expect(clearOwners).not.toHaveBeenCalled();
+    expect(lockOwners).not.toHaveBeenCalled();
   });
 });

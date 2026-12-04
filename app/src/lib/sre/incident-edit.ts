@@ -4,7 +4,7 @@ import { sreIncidents, sreIncidentTimelineEvents, sreServices } from "@/db/schem
 import { logAuditEvent } from "@/lib/audit-logger";
 import { db } from "@/utils/db";
 
-import { clearUnassignableOwners, type IncidentActor } from "./incident-lifecycle";
+import { clearUnassignableOwners, lockOwnerMemberships, type IncidentActor } from "./incident-lifecycle";
 import { notifyIncidentEvent } from "./incident-notifier";
 
 export const INCIDENT_SEVERITIES = ["sev1", "sev2", "sev3", "sev4"] as const;
@@ -128,6 +128,8 @@ export async function editIncident(actor: IncidentActor, input: EditIncidentInpu
   const now = new Date();
   const reopening = current.status === "resolved" && nextStatus !== "resolved";
   const incident = await db.transaction(async (tx) => {
+    // Membership rows before the incident row, so a role downgrade in flight is waited for (see lockOwnerMemberships).
+    if (reopening) await lockOwnerMemberships(tx, { organizationId, projectId, userIds: [current.assigneeUserId, current.commanderUserId] });
     const [updatedIncident] = await tx
       .update(sreIncidents)
       .set({

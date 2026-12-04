@@ -376,6 +376,24 @@ export async function unassignRevokedUser(
 }
 
 /**
+ * Share-locks the membership rows of an incident's owners. A reopen calls this before it updates the incident, the
+ * order a role removal takes (membership first): a downgrade still in flight makes the reopen wait for its commit, so
+ * the check in `clearUnassignableOwners` reads the new role instead of the old one, and the two cannot deadlock.
+ */
+export async function lockOwnerMemberships(
+  tx: Executor,
+  input: { organizationId: string; projectId: string; userIds: Array<string | null | undefined> },
+) {
+  // Sorted, so two reopens lock the same users in the same order.
+  for (const userId of [...new Set(input.userIds)].filter((id): id is string => Boolean(id)).sort()) {
+    await tx.select({ id: member.id }).from(member)
+      .where(and(eq(member.userId, userId), eq(member.organizationId, input.organizationId))).for("share");
+    await tx.select({ id: projectMembers.id }).from(projectMembers)
+      .where(and(eq(projectMembers.userId, userId), eq(projectMembers.projectId, input.projectId))).for("share");
+  }
+}
+
+/**
  * For a reopened incident: clears the assignee and commander who can no longer be assigned (a resolved incident keeps
  * its owners, so a downgrade or removal while it was closed left them). Returns the user ids it cleared.
  */
@@ -1024,6 +1042,8 @@ export async function reopenRecentlyAutoResolved(
     .limit(1);
   if (lastResolution?.state !== "resolved" || lastResolution.automatic !== "true") return null;
 
+  // Membership rows before the incident row (see lockOwnerMemberships).
+  await lockOwnerMemberships(tx, { organizationId: source.organizationId, projectId: source.projectId, userIds: [latest.assigneeUserId, latest.commanderUserId] });
   const now = new Date();
   const [updated] = await tx
     .update(sreIncidents)

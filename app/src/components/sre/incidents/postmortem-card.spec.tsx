@@ -134,6 +134,26 @@ describe("PostmortemCard", () => {
     await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
   });
 
+  it("Reload adopts a newer version that arrived while editing", async () => {
+    save.mockResolvedValue({ success: false, stale: true, error: "changed by someone else. Reload" });
+    const { toast } = jest.requireMock("sonner");
+    const v1 = { ...stored, updatedAt: "2026-11-01T10:00:00.000Z" };
+    const v2 = { sections: { ...stored.sections, summary: "From elsewhere" }, updatedAt: "2026-11-01T11:00:00.000Z" };
+    const view = render(<PostmortemCard {...base} postmortem={v1} canEdit />);
+    openEditor();
+    // The newer version is already in the props (counted as seen) when the save is refused.
+    view.rerender(<PostmortemCard {...base} postmortem={v2} canEdit />);
+    fireEvent.click(screen.getByRole("button", { name: "Save post-mortem" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    act(() => toast.error.mock.calls[0][1].action.onClick());
+    expect(await screen.findByRole("region", { name: "Summary" })).toHaveTextContent("From elsewhere");
+    openEditor();
+    expect(screen.getByLabelText("Summary")).toHaveValue("From elsewhere");
+    fireEvent.click(screen.getByRole("button", { name: "Save post-mortem" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1][0]).toEqual(expect.objectContaining({ expectedUpdatedAt: v2.updatedAt }));
+  });
+
   it("shows stored follow-ups in full, not the editor's one-line list", () => {
     const long = `Rotate the keys ${"and verify ".repeat(40)}done`;
     render(<PostmortemCard {...base} postmortem={{ sections: { ...stored.sections, follow_ups: `1. ${long}` } }} canEdit />);

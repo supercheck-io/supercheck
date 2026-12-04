@@ -403,7 +403,7 @@ describe("reopenRecentlyAutoResolved", () => {
   });
 
   it("reopens an auto-resolved incident inside the 30 minute window", async () => {
-    selectQueue.push([latest()], [{ state: "resolved", automatic: "true" }], [{ id: assignee }]); // the assignee is still assignable
+    selectQueue.push([latest()], [{ state: "resolved", automatic: "true" }], [], [], [{ id: assignee }]); // two membership locks, then the assignee is still assignable
     updateQueue.push([{ id: incidentId }]);
     expect(await reopenRecentlyAutoResolved(executor as never, source)).toEqual({
       incidentId,
@@ -416,11 +416,14 @@ describe("reopenRecentlyAutoResolved", () => {
     const set = (executor.update as jest.Mock).mock.results[0].value.set.mock.calls[0][0];
     expect(set).toMatchObject({ status: "triggered", resolvedAt: null, renotifiedAt: null, renotifyCount: 0, renotifyStoppedAt: null, escalatedAt: null });
     expect(set).not.toHaveProperty("resolutionSummary");
+    // The owner's membership rows are share-locked (member, then project member) before the incident is updated.
+    expect(locks.slice(0, 2)).toEqual(["share", "share"]);
+    expect((executor.select as jest.Mock).mock.invocationCallOrder[3]).toBeLessThan((executor.update as jest.Mock).mock.invocationCallOrder[0]!);
   });
 
   it("clears an owner who lost access while the incident was closed, and reports no assignee", async () => {
-    // reopen lookup, last resolution, assignee check (no longer assignable), commander check (still assignable)
-    selectQueue.push([latest({ commanderUserId: "commander-1" })], [{ state: "resolved", automatic: "true" }], [], [{ id: "commander-1" }]);
+    // reopen lookup, last resolution, four membership locks, assignee check (no longer assignable), commander check (still assignable)
+    selectQueue.push([latest({ commanderUserId: "commander-1" })], [{ state: "resolved", automatic: "true" }], [], [], [], [], [], [{ id: "commander-1" }]);
     updateQueue.push([{ id: incidentId }], [{ id: incidentId, wasAssignee: true, wasCommander: false }]);
     expect(await reopenRecentlyAutoResolved(executor as never, source)).toMatchObject({ assigneeUserId: null, stale: false });
     const events = (inserts as Array<Array<Record<string, unknown>>>).flat();
