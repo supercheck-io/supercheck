@@ -59,7 +59,7 @@ const nounsFor = (tool: string): [string, string] => NOUNS[tool] ?? ["other look
 /** The label a lookup shows while it runs ("Looking up runs…") and while the answer is written from it ("Reading runs…"). */
 export function toolProgressLabel(tool: string, finished = false) {
   if (tool.startsWith("propose_")) return "Preparing an action for you to confirm…";
-  return `${finished ? "Reading" : "Looking up"} ${nounsFor(tool)[0]}…`;
+  return `${finished ? "Reading" : "Looking up"} ${NOUNS[tool]?.[0] ?? "data"}…`;
 }
 
 // Only these arguments are shown or stored, each clipped: filters a user recognises. `search` is model-written, so a

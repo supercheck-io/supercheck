@@ -364,6 +364,9 @@ describe("thinkingLabel", () => {
     expect(thinkingLabel([{ role: "assistant", content: [{ type: "tool-call", toolName: "list_runs", args: {} }] }])).toBe("Looking up runs…");
     // The lookup is done but no text yet: the status still names it instead of going generic.
     expect(thinkingLabel([{ role: "assistant", content: [{ type: "tool-call", toolName: "list_runs", args: {}, result: {} }] }])).toBe("Reading runs…");
+    expect(
+      thinkingLabel([{ role: "assistant", content: [{ type: "tool-call", toolName: "list_monitors", args: {} }, { type: "tool-call", toolName: "list_runs", args: {}, result: {} }] }]),
+    ).toBe("Looking up monitors…");
     expect(thinkingLabel([{ role: "assistant", content: [] }])).toBe("Preparing the answer…");
     expect(thinkingLabel([{ role: "assistant", content: [{ type: "text", text: "Three runs" }] }])).toBe("");
   });

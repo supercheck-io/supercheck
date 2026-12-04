@@ -530,7 +530,9 @@ export function thinkingLabel(messages: ReadonlyArray<{ role: string; content?: 
   if (textFromThreadMessage(last)) return "";
   const parts = (Array.isArray(last.parts) ? last.parts : Array.isArray(last.content) ? last.content : []) as Array<Record<string, unknown>>;
   // Lookups finish in milliseconds and the model then takes seconds to write, so the newest lookup keeps naming the wait.
-  const latest = [...parts].reverse().find((part) => part.type === "tool-call" && typeof part.toolName === "string");
+  // A lookup still running (parallel calls) wins over one that already finished.
+  const calls = [...parts].reverse().filter((part) => part.type === "tool-call" && typeof part.toolName === "string");
+  const latest = calls.find((part) => part.result === undefined) ?? calls[0];
   if (latest) return toolProgressLabel(latest.toolName as string, latest.result !== undefined);
   return "Preparing the answer…";
 }
