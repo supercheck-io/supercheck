@@ -226,21 +226,6 @@ export async function assignIncident(
   if (assigneeUserId !== null && !isUuid(assigneeUserId)) {
     return { ok: false, code: "invalid", error: "Select a valid assignee" };
   }
-  if (
-    assigneeUserId &&
-    !(await isAssignableUser(
-      actor.organizationId,
-      actor.projectId,
-      assigneeUserId,
-    ))
-  ) {
-    return {
-      ok: false,
-      code: "invalid",
-      error: "Assignee must be an editor or admin of this project",
-    };
-  }
-
   const now = new Date();
   const result = await db.transaction(async (tx) => {
     const [before] = await tx
@@ -252,6 +237,18 @@ export async function assignIncident(
       .for("update");
     if (!before) return null;
     if (before.status === "resolved") return "resolved" as const;
+
+    if (assigneeUserId) {
+      // Shared locks on the target's membership rows: a concurrent removal waits for this commit and then
+      // unassigns, and one that committed first is seen by the check below.
+      await tx.select({ id: member.id }).from(member)
+        .where(and(eq(member.userId, assigneeUserId), eq(member.organizationId, actor.organizationId))).for("share");
+      await tx.select({ id: projectMembers.id }).from(projectMembers)
+        .where(and(eq(projectMembers.userId, assigneeUserId), eq(projectMembers.projectId, actor.projectId))).for("share");
+      if (!(await isAssignableUser(actor.organizationId, actor.projectId, assigneeUserId, tx))) {
+        return "not_assignable" as const;
+      }
+    }
 
     const [updated] = await tx
       .update(sreIncidents)
@@ -298,6 +295,9 @@ export async function assignIncident(
   });
   if (!result) {
     return { ok: false, code: "not_found", error: "Incident not found or access denied" };
+  }
+  if (result === "not_assignable") {
+    return { ok: false, code: "invalid", error: "Assignee must be an editor or admin of this project" };
   }
   if (result === "resolved") {
     return { ok: false, code: "conflict", error: "Incident is resolved. Reopen it before changing its assignee." };

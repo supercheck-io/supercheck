@@ -91,7 +91,8 @@ export async function editIncident(actor: IncidentActor, input: EditIncidentInpu
     };
   }
 
-  if (primaryServiceId) {
+  // Only a newly chosen service is checked, so a status edit still works after the stored service is merged.
+  if (primaryServiceId && primaryServiceId !== current.primaryServiceId) {
     const service = await db.query.sreServices.findFirst({
       where: and(
         eq(sreServices.id, primaryServiceId),

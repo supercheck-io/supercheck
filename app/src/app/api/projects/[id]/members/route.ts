@@ -9,7 +9,7 @@ import { projectRoleExceedsOrgRole } from '@/lib/rbac/effective-project-role';
 import { logAuditEvent } from '@/lib/audit-logger';
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
-import { unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
+import { isAssignableUser, unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
 
 const MAX_MEMBER_BODY_BYTES = 16 * 1024;
 
@@ -409,8 +409,8 @@ export async function DELETE(
           eq(projectMembers.userId, targetUserId)
         ))
         .returning({ id: projectMembers.id });
-      // An incident must not stay assigned to someone who can no longer open it.
-      if (rows.length) await unassignRevokedUser(tx, { organizationId, projectIds: [projectId], userId: targetUserId });
+      // An incident must not stay assigned to someone who can no longer act on it; org owners and admins keep access through their role.
+      if (rows.length && !(await isAssignableUser(organizationId, projectId, targetUserId, tx))) await unassignRevokedUser(tx, { organizationId, projectIds: [projectId], userId: targetUserId });
       return rows;
     });
     if (removed.length) {

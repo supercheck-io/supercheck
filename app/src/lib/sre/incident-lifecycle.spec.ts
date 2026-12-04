@@ -3,12 +3,17 @@
 const selectQueue: unknown[][] = [];
 const updateQueue: unknown[][] = [];
 const inserts: unknown[] = [];
+const locks: unknown[] = [];
 
 function chain(result: unknown[]) {
   const node: Record<string, unknown> = {};
   for (const name of ["from", "where", "limit", "leftJoin", "innerJoin", "orderBy", "set", "returning", "for"]) {
     node[name] = jest.fn(() => node);
   }
+  node.for = jest.fn((mode: unknown) => {
+    locks.push(mode);
+    return node;
+  });
   node.values = jest.fn((value: unknown) => {
     inserts.push(value);
     return node;
@@ -70,25 +75,28 @@ beforeEach(() => {
   selectQueue.length = 0;
   updateQueue.length = 0;
   inserts.length = 0;
+  locks.length = 0;
 });
 
 describe("assignIncident", () => {
   it("rejects a malformed or non-member assignee before touching the incident", async () => {
     expect(await assignIncident(actor, incidentId, "not-a-uuid")).toMatchObject({ ok: false, code: "invalid" });
-    selectQueue.push([]); // membership lookup finds nobody
+    // Incident row, the two membership locks, then the assignability lookup finds nobody.
+    selectQueue.push([{ current: null, status: "triggered" }], [], [], []);
     const result = await assignIncident(actor, incidentId, assignee);
     expect(result).toMatchObject({ ok: false, code: "invalid" });
     expect(executor.update).not.toHaveBeenCalled();
+    expect(inserts).toHaveLength(0);
     expect(notifyIncidentEvent).not.toHaveBeenCalled();
   });
 
   it("returns not_found for an incident outside the project", async () => {
-    selectQueue.push([{ id: assignee }], []);
+    selectQueue.push([]);
     expect(await assignIncident(actor, incidentId, assignee)).toMatchObject({ ok: false, code: "not_found" });
   });
 
   it("refuses to assign or set a commander on a resolved incident", async () => {
-    selectQueue.push([{ id: assignee }], [{ current: null, status: "resolved" }]);
+    selectQueue.push([{ current: null, status: "resolved" }]);
     expect(await assignIncident(actor, incidentId, assignee)).toMatchObject({ ok: false, code: "conflict", error: expect.stringMatching(/reopen/i) });
     expect(executor.update).not.toHaveBeenCalled();
     expect(inserts).toHaveLength(0);
@@ -96,7 +104,7 @@ describe("assignIncident", () => {
   });
 
   it("assigns, records the timeline, audits and notifies once", async () => {
-    selectQueue.push([{ id: assignee }], [{ current: null }]);
+    selectQueue.push([{ current: null }], [{ id: "m" }], [{ id: "pm" }], [{ id: assignee }]);
     updateQueue.push([ref]);
     const result = await assignIncident(actor, incidentId, assignee);
     expect(result).toMatchObject({ ok: true, changed: true });
@@ -106,8 +114,15 @@ describe("assignIncident", () => {
     expect(watchIncident).toHaveBeenCalledWith(expect.anything(), incidentId, assignee);
   });
 
+  it("locks the incident, then the assignee's membership rows, before checking they can be assigned", async () => {
+    selectQueue.push([{ current: null }], [{ id: "m" }], [{ id: "pm" }], [{ id: assignee }]);
+    updateQueue.push([ref]);
+    await assignIncident(actor, incidentId, assignee);
+    expect(locks).toEqual(["update", "share", "share"]);
+  });
+
   it("does nothing when the assignee is unchanged", async () => {
-    selectQueue.push([{ id: assignee }], [{ current: assignee }], [ref]);
+    selectQueue.push([{ current: assignee }], [{ id: "m" }], [{ id: "pm" }], [{ id: assignee }], [ref]);
     updateQueue.push([]);
     expect(await assignIncident(actor, incidentId, assignee)).toMatchObject({ ok: true, changed: false });
     expect(inserts).toHaveLength(0);
@@ -122,7 +137,7 @@ describe("assignIncident", () => {
   });
 
   it("records commander changes separately and does not email them as assignees", async () => {
-    selectQueue.push([{ id: assignee }], [{ current: null }]);
+    selectQueue.push([{ current: null }], [{ id: "m" }], [{ id: "pm" }], [{ id: assignee }]);
     updateQueue.push([ref]);
     await assignIncident(actor, incidentId, assignee, "commander");
     expect(inserts[0]).toMatchObject({ eventData: { state: "commander_changed" } });

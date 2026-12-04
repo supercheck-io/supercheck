@@ -12,8 +12,8 @@ jest.mock("@/lib/rbac/middleware", () => ({
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(), isAuthError: jest.fn() }));
 jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), transaction: jest.fn() } }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
-jest.mock("@/lib/sre/incident-lifecycle", () => ({ unassignRevokedUser: jest.fn() }));
-import { unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
+jest.mock("@/lib/sre/incident-lifecycle", () => ({ unassignRevokedUser: jest.fn(), isAssignableUser: jest.fn() }));
+import { isAssignableUser, unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { DELETE, GET, POST, PUT } from "./route";
 import { db } from "@/utils/db";
@@ -77,10 +77,19 @@ describe("removing a project member", () => {
   beforeEach(() => (db.select as jest.Mock).mockReset().mockReturnValueOnce(rows([{ organizationId: "org-1" }])));
 
   it("unassigns the member from open incidents of that project in the same transaction", async () => {
+    (isAssignableUser as jest.Mock).mockResolvedValue(false);
     const t = removeTx([{ id: "assignment-1" }]);
     (db.transaction as jest.Mock).mockImplementation(async fn => fn(t));
     expect((await remove()).status).toBe(200);
+    expect(isAssignableUser).toHaveBeenCalledWith("org-1", projectId, userId, t);
     expect(unassignRevokedUser).toHaveBeenCalledWith(t, { organizationId: "org-1", projectIds: [projectId], userId });
+  });
+
+  it("keeps incidents assigned to someone who still has access through their organization role", async () => {
+    (isAssignableUser as jest.Mock).mockResolvedValue(true);
+    (db.transaction as jest.Mock).mockImplementation(async fn => fn(removeTx([{ id: "assignment-1" }])));
+    expect((await remove()).status).toBe(200);
+    expect(unassignRevokedUser).not.toHaveBeenCalled();
   });
 
   it("leaves incidents alone when the user was not a project member", async () => {
