@@ -27,6 +27,14 @@ export type WebhookEvent = {
   };
 };
 
+/** One closing event sent when a status page is taken offline. */
+export type StatusPageClosedEvent = {
+  type: "status_page.unpublished";
+  timestamp: string;
+  statusPageId: string;
+  message: string;
+};
+
 export type WebhookDeliveryResult = {
   success: boolean;
   statusCode?: number;
@@ -103,7 +111,7 @@ export function verifyWebhookSignature(
  */
 export async function deliverWebhook(
   endpoint: string,
-  event: WebhookEvent,
+  event: WebhookEvent | StatusPageClosedEvent,
   secret: string,
 ): Promise<WebhookDeliveryResult> {
   // Validate endpoint URL

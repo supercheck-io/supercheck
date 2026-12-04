@@ -31,6 +31,8 @@ const transaction = jest.fn(async (run: (tx: unknown) => unknown) =>
   })
 );
 
+const notifyStatusPageClosed = jest.fn();
+jest.mock("@/lib/incident-notifications/notify-status-page-closed", () => ({ notifyStatusPageClosed: (...a: unknown[]) => notifyStatusPageClosed(...a) }));
 jest.mock("@/utils/db", () => ({
   db: {
     query: {
@@ -294,6 +296,25 @@ describe("status page service", () => {
       expect(chain.set).toHaveBeenCalledWith(expect.objectContaining({ status: "archived" }));
       expect(blockUntilSubscribed).not.toHaveBeenCalled();
       expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "status_page_archived" }));
+      expect(notifyStatusPageClosed).not.toHaveBeenCalled(); // it was not live, so nobody is waiting on it
+    });
+
+    it("sends the closing notice when a published page is unpublished", async () => {
+      pageFindFirst.mockResolvedValue({ id: pageId, status: "published" });
+      chainResult.value = [{ id: pageId, name: "n", subdomain: "s", status: "draft" }];
+      update.mockReturnValueOnce(makeChain());
+      expect((await setStatusPagePublished(ctx, pageId, "draft")).ok).toBe(true);
+      expect(notifyStatusPageClosed).toHaveBeenCalledWith(pageId);
+    });
+
+    it("sends no closing notice when a concurrent unpublish already took the page offline", async () => {
+      pageFindFirst.mockResolvedValue({ id: pageId, status: "published" });
+      chainResult.value = [{ id: pageId, name: "n", subdomain: "s", status: "draft" }];
+      const lost = makeChain();
+      (lost.returning as jest.Mock).mockResolvedValueOnce([]); // the guarded update matches no published row
+      update.mockReturnValueOnce(lost).mockReturnValueOnce(makeChain());
+      expect((await setStatusPagePublished(ctx, pageId, "draft")).ok).toBe(true);
+      expect(notifyStatusPageClosed).not.toHaveBeenCalled();
     });
   });
 
