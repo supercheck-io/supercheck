@@ -4,7 +4,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { promisify } from 'util';
 
-const MERGE_TIMEOUT_MS = 120_000;
+// Large job reports with many traces take a while to merge.
+const MERGE_TIMEOUT_MS = 300_000;
 
 // A fixed, worker-owned config: the grouped view the HTML report had when the run built it.
 const MERGE_CONFIG = `module.exports = {

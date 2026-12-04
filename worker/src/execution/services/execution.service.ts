@@ -1159,10 +1159,13 @@ export class ExecutionService implements OnModuleDestroy {
           `[${runId}] Report upload failed: ${uploadResult.error || 'Unknown error'}`,
         );
         s3Url = null;
-        overallSuccess = false;
-        finalError =
-          finalError ||
-          `Report upload failed: ${uploadResult.error || 'Unknown error'}`;
+        // A report the worker could not rebuild says nothing about the tests: keep their result.
+        if (uploadResult.error !== 'Report build failed') {
+          overallSuccess = false;
+          finalError =
+            finalError ||
+            `Report upload failed: ${uploadResult.error || 'Unknown error'}`;
+        }
       }
 
       // Before publishing final status, calculate duration
