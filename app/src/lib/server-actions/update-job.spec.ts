@@ -288,6 +288,14 @@ describe("input limits and concurrent edits", () => {
     expect(mockUpdatedRows).not.toHaveBeenCalled();
   });
 
+  it("answers name_taken when a concurrent rename wins the unique index inside the transaction", async () => {
+    mockJob(null);
+    const violation = Object.assign(new Error("duplicate key"), { code: "23505", constraint_name: "jobs_project_lower_name_idx" });
+    mockTransaction.mockRejectedValueOnce(Object.assign(new Error("Failed query"), { cause: violation }));
+    const message = 'A job named "Job" already exists in this project. Choose a different name.';
+    expect(await updateJob(input, context)).toEqual({ success: false, message, error: message, code: "name_taken" });
+  });
+
   it("reports a conflict when the job changed since the editor loaded it", async () => {
     mockJob(null);
     mockUpdatedRows.mockReturnValueOnce([]);

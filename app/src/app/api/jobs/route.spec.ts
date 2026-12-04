@@ -389,6 +389,26 @@ describe("Jobs route regressions", () => {
     );
   });
 
+  it("PUT /api/jobs answers 409 when updateJob reports the name was taken by a concurrent save", async () => {
+    const jobId = "00000000-0000-4000-8000-000000000007";
+    mockDb.select
+      .mockReturnValueOnce({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnValue({
+            limit: jest.fn().mockResolvedValue([{ id: jobId, projectId: "project-1", organizationId: "org-1", jobType: "playwright", cronSchedule: null, description: "", updatedAt: null }]),
+          }),
+        }),
+      })
+      .mockReturnValueOnce({ from: jest.fn().mockReturnValue({ where: jest.fn().mockResolvedValue([{ id: TEST_ID, type: "browser" }]) }) });
+    (updateJob as jest.Mock).mockResolvedValue({ success: false, message: "A job named \"Nightly Job\" already exists in this project. Choose a different name.", code: "name_taken" });
+    const response = await PUT(new Request("http://localhost/api/jobs", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: jobId, name: "Nightly Job", tests: [{ id: TEST_ID }] }),
+    }));
+    expect(response.status).toBe(409);
+  });
+
   it("PUT /api/jobs keeps the stored schedule when cronSchedule is omitted", async () => {
     const jobId = "00000000-0000-4000-8000-000000000006";
     mockDb.select
@@ -462,6 +482,19 @@ describe("Jobs route regressions", () => {
       const response = await post(extra);
       expect(response.status).toBe(400);
       expect(mockSubscriptionService.blockUntilSubscribed).not.toHaveBeenCalled();
+    });
+
+    it("answers 409 with the reason when a concurrent create wins the unique index inside the transaction", async () => {
+      const rows = [{ id: TEST_ID, type: "browser" }];
+      const chain: Record<string, unknown> = {};
+      for (const method of ["from", "where", "orderBy", "limit"]) chain[method] = () => chain;
+      chain.then = (resolve: (v: unknown[]) => unknown) => Promise.resolve(rows).then(resolve);
+      mockDb.select.mockReturnValue(chain);
+      const violation = Object.assign(new Error("duplicate key"), { code: "23505", constraint_name: "jobs_project_lower_name_idx" });
+      mockDb.transaction.mockRejectedValueOnce(Object.assign(new Error("Failed query"), { cause: violation }));
+      const response = await post({ name: " J " });
+      expect(response.status).toBe(409);
+      expect((await response.json()).error).toBe('A job named "J" already exists in this project. Choose a different name.');
     });
 
     it("answers 409 with the reason when the name is taken", async () => {

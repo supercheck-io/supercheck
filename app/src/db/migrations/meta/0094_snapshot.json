@@ -1,5 +1,5 @@
 {
-  "id": "58890369-dfe0-424f-be96-92de7402633e",
+  "id": "dfc999d6-6da8-481e-ad37-68c41e12a43e",
   "prevId": "05c811bf-aabd-4289-8257-ce4d8913ef1e",
   "version": "7",
   "dialect": "postgresql",
@@ -5216,7 +5216,7 @@
               "nulls": "last"
             },
             {
-              "expression": "lower(btrim(\"title\"))",
+              "expression": "lower(normalize(btrim(\"title\", E' \\t\\r\\n'), NFC))",
               "asc": true,
               "isExpression": true,
               "nulls": "last"
@@ -6277,28 +6277,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "jobs_project_lower_name_idx": {
-          "name": "jobs_project_lower_name_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lower(btrim(\"name\"))",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "deleting_at IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

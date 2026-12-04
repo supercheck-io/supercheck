@@ -122,6 +122,29 @@ it.each([{ priority: "urgent" }, { type: "bogus" }])("rejects %j before touching
   expect(subscriptionService.blockUntilSubscribed).not.toHaveBeenCalled();
 });
 
+describe("saveTest unique-name race", () => {
+  const violation = Object.assign(new Error("duplicate key"), { code: "23505", constraint_name: "tests_project_lower_title_idx" });
+  const friendly = 'A test named "Renamed" already exists in this project. Choose a different name.';
+  const dbMock = () => (jest.requireMock("@/utils/db") as { db: Record<string, unknown> }).db;
+
+  it("returns the friendly error when the insert loses the race", async () => {
+    const db = dbMock();
+    db.insert = () => ({ values: () => Promise.reject(violation) });
+    const result = await saveTest({ title: "Renamed" });
+    delete db.insert;
+    expect(result).toEqual({ id: "", success: false, error: friendly });
+  });
+
+  it("returns the friendly error when the update loses the race", async () => {
+    const db = dbMock();
+    const original = db.update;
+    db.update = () => ({ set: () => ({ where: () => ({ returning: () => Promise.reject(violation) }) }) });
+    const result = await saveTest({ id: "00000000-0000-4000-8000-000000000001", title: "Renamed" });
+    db.update = original;
+    expect(result).toEqual({ id: "", success: false, error: friendly });
+  });
+});
+
 it("checks the authenticated organization before a permitted save", async () => {
   expect(await update("action", {})).toBe(true);
   expect(subscriptionService.blockUntilSubscribed).toHaveBeenCalledWith("org");
