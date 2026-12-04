@@ -1638,6 +1638,8 @@ export class LokiConnector extends BaseDirectConnector {
       ? (payload as { data: { result: unknown[] } }).data.result
       : [];
     const entries: ConnectorEvidenceItem[] = [];
+    // The response type, not the query text, says whether these are metric samples or log lines.
+    const isMetricResult = (payload as { data?: { resultType?: unknown } }).data?.resultType === "matrix";
 
     for (const stream of streams) {
       const item = stream as {
@@ -1652,11 +1654,11 @@ export class LokiConnector extends BaseDirectConnector {
 
       // Metric (matrix) values are oldest-first with Unix-second timestamps; logs are newest-first in nanoseconds.
       // Read metrics newest-first so the row cap keeps the latest values.
-      const values = isMetricQuery ? [...(item.values ?? [])].reverse() : item.values ?? [];
+      const values = isMetricResult ? [...(item.values ?? [])].reverse() : item.values ?? [];
       for (const [timestampNs, line] of values) {
         if (entries.length >= rowCap) return entries;
 
-        const observedAt = isMetricQuery
+        const observedAt = isMetricResult
           ? dateFromUnixSeconds(timestampNs, params.timeWindow.end)
           : dateFromUnixNs(timestampNs, params.timeWindow.end);
         const titleLine = clipRedacted(line.trim(), 160) || "Loki log line";
@@ -1666,14 +1668,14 @@ export class LokiConnector extends BaseDirectConnector {
           id: evidenceId(this.id, sourceUri, titleLine),
           source: "loki",
           sourceUri,
-          title: isMetricQuery
+          title: isMetricResult
             ? `Loki statistic: ${titleLine}`
             : `Loki log: ${titleLine}`,
           summary:
             labelSummary ||
-            `LogQL ${isMetricQuery ? "statistic" : "match"} for ${params.query}`,
+            `LogQL ${isMetricResult ? "statistic" : "match"} for ${params.query}`,
           rawContent: line,
-          evidenceType: isMetricQuery ? "metric" : "log",
+          evidenceType: isMetricResult ? "metric" : "log",
           metadata: {
             timestamp: observedAt,
             severity: severityFromLogLine(line),
