@@ -459,6 +459,16 @@ describe("executeSreIncidentInvestigation structured output", () => {
     expect((notifyIncidentEvent as jest.Mock).mock.calls[0][0].detail).toBeUndefined();
   });
 
+  it("prefixes an unvalidated step-limited answer once", async () => {
+    (runSreAgent as jest.Mock).mockResolvedValue({ ...agentResult("not json at all"), stepLimitReached: true });
+    await executeSreIncidentInvestigation("run-1", incident, input);
+    const hypothesis = (set as jest.Mock).mock.calls
+      .map(([v]) => v?.rootCauseHypothesis)
+      .find((v): v is string => typeof v === "string");
+    expect(hypothesis).toMatch(/^Partial: step limit reached\. /);
+    expect(hypothesis?.match(/Partial: step limit reached/g)).toHaveLength(1);
+  });
+
   it("degrades to a summary-only report when the output fails validation", async () => {
     (runSreAgent as jest.Mock).mockResolvedValue(agentResult("Probably the database, hard to say."));
     const result = await executeSreIncidentInvestigation("run-1", incident, input);

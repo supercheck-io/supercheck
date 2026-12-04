@@ -424,7 +424,7 @@ export async function executeSreIncidentInvestigation(
       : unreadable
         ? "The investigation finished, but its result could not be validated. Run it again for a structured report."
         : result.text);
-    const headline = (partialPrefix + (structured?.conclusion ?? reportText)).slice(0, 2000);
+    const headline = (structured?.conclusion ? partialPrefix + structured.conclusion : reportText).slice(0, 2000);
     const confidence = structured && !partial ? structured.confidence.toFixed(4) : null;
 
     await db.transaction(async (tx) => {
