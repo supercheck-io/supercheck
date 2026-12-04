@@ -60,7 +60,8 @@ describe("editIncident", () => {
     findIncident.mockResolvedValue({ ...current, status: "resolved", primaryServiceId: null, resolvedAt: new Date() });
     returning.mockRejectedValueOnce(Object.assign(new Error("duplicate key"), { code: "23505" }));
     const result = await editIncident(actor, { id: incidentId, status: "investigating" });
-    expect(result).toMatchObject({ success: false, stale: true, error: expect.stringContaining("already open") });
+    expect(result).toMatchObject({ success: false, conflict: true, error: expect.stringContaining("already open") });
+    expect(result).not.toHaveProperty("stale");
   });
 
   it("still throws a unique violation that is not a reopen", async () => {

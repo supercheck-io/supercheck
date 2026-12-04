@@ -94,6 +94,7 @@ describe("PATCH /api/sre/incidents/[id]", () => {
   it.each([
     [{ success: false, error: "gone", notFound: true }, 404],
     [{ success: false, error: "changed", stale: true }, 409],
+    [{ success: false, error: "source open", conflict: true }, 409],
     [{ success: false, error: "Use Resolve", fieldErrors: { status: ["x"] } }, 400],
   ])("maps the service refusal %#", async (result, status) => {
     mockEdit.mockResolvedValue(result);

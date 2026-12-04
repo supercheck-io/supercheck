@@ -247,7 +247,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!limit.allowed) throw new McpToolFailure("rate_limited", "Too many incident updates. Try again shortly.");
       if (Object.keys(fields).length === 0) throw new McpToolFailure("invalid", "Pass at least one field to change");
       const result = await editIncident(actor, { id, ...fields });
-      if (!result.success) throw new McpToolFailure(result.notFound ? "not_found" : result.stale ? "conflict" : "invalid", result.error);
+      if (!result.success) throw new McpToolFailure(result.notFound ? "not_found" : result.stale || result.conflict ? "conflict" : "invalid", result.error);
       return { incidentNumber: result.incident.incidentNumber, changed: result.changed !== false };
     });
   tool("save_incident_postmortem", "Save the post-mortem sections of a resolved incident. A section left out is saved empty, so pass every section you want to keep." + UNTRUSTED, write,

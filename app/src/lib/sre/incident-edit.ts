@@ -38,7 +38,7 @@ export type EditIncidentResult =
       incident: { id: string; incidentNumber: number; title: string };
       message: string;
     }
-  | { success: false; error: string; fieldErrors?: Record<string, string[]>; stale?: true; notFound?: true };
+  | { success: false; error: string; fieldErrors?: Record<string, string[]>; stale?: true; conflict?: true; notFound?: true };
 
 /** sev1 is the most urgent; a higher number is lower urgency. */
 function severityLowered(from: string | null | undefined, to: string) {
@@ -243,7 +243,7 @@ export async function editIncident(actor: IncidentActor, input: EditIncidentInpu
   });
 
   if (incident === "source_open") {
-    return { success: false, error: "Another incident is already open for the same source. Resolve or use that one instead.", stale: true };
+    return { success: false, error: "Another incident is already open for the same source. Resolve or use that one instead.", conflict: true };
   }
 
   if (!incident) {
