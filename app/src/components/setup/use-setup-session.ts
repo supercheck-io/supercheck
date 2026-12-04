@@ -18,6 +18,9 @@ type Tracked = {
 };
 type TrackedKey = keyof Tracked;
 
+/** Lock answers that mean this user can no longer write setup here. */
+const LOST_ACCESS = new Set([401, 403, 404]);
+
 export type SaveState = "idle" | "saving" | "saved" | "error";
 
 type StepMark = "completed" | "skipped" | "none";
@@ -266,6 +269,7 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
         if (res.ok) {
           held.current = true;
           setHolder(null);
+          setDenied(false);
           // Takeover waits too: the previous holder may still be mid-Create until its next ownership check.
           const until = Date.now() + RECLAIM_WAIT_MS;
           setNow(Date.now());
@@ -305,13 +309,15 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
         if (res.status === 423) {
           const body = (await res.json().catch(() => ({}))) as { lock?: SetupLockInfo };
           held.current = false;
+          // A 423 comes after the access check, so access is back: show the lock, not the denied banner.
+          setDenied(false);
           setHolder(body.lock ?? { userId: "", userName: null, lockedAt: new Date().toISOString(), mine: false });
         } else if (res.ok) {
           held.current = true;
           setHolder(null);
           setDenied(false);
-        } else if (res.status === 401 || res.status === 403) {
-          // Signed out or no longer allowed to edit: stop writing, like a lost lock.
+        } else if (LOST_ACCESS.has(res.status)) {
+          // Signed out, no longer allowed to edit, or the project is gone (404): stop writing, like a lost lock.
           held.current = false;
           setDenied(true);
         }
@@ -337,6 +343,11 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
   const heartbeat = useCallback(async () => {
     try {
       const res = await fetch(url, post());
+      if (LOST_ACCESS.has(res.status)) {
+        held.current = false;
+        setDenied(true);
+        return false;
+      }
       if (res.status !== 423) return true;
       const body = (await res.json().catch(() => ({}))) as { lock?: SetupLockInfo };
       held.current = false;

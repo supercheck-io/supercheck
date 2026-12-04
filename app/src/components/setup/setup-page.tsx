@@ -162,7 +162,7 @@ export function SetupPage() {
   const { state, checklist, permissions, projectName } = setup.data;
 
   if (isCreator && !prefs.data.seen && !welcomed) {
-    return <Welcome mode="creator" projectName={projectName} organizationName={currentProject?.organizationName} onDone={() => setWelcomed(true)} />;
+    return <Welcome mode="creator" projectName={projectName} organizationName={currentProject?.organizationName} onDone={() => { setWelcomed(true); if (permissions.canEdit) setWizardOpen(true); }} />;
   }
 
   const finished = state.status === "completed" || state.status === "dismissed";

@@ -85,6 +85,16 @@ describe("SetupPage view selection", () => {
     expect(await screen.findByTestId("setup-wizard")).toBeTruthy();
   });
 
+  it("opens the wizard from Welcome even on a project that already has data", async () => {
+    prefsBody = { persona: null, seen: false };
+    setupBody = { ...makeResponse({}, { status: "not_started", updatedAt: "t0" }), projectEmpty: false };
+    renderPage();
+    expect(await screen.findByTestId("setup-welcome")).toBeTruthy();
+    prefsBody = { persona: null, seen: true };
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(await screen.findByTestId("setup-wizard")).toBeTruthy();
+  });
+
   it("sends an invited member who has not answered to the welcome page", async () => {
     prefsBody = { persona: null, seen: false };
     useProjectContext.mockReturnValue(project("project_editor"));
