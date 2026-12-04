@@ -36,6 +36,16 @@ export class McpToolFailure extends Error {
   }
 }
 
+/** PostgreSQL rejects a NUL byte in text and jsonb, so refuse it as invalid input (the REST routes do the same). */
+export function assertNoNul(args: unknown) {
+  JSON.stringify(args, (key, value) => {
+    if (key.includes("\u0000") || (typeof value === "string" && value.includes("\u0000"))) {
+      throw new McpToolFailure("invalid", "Text cannot contain NUL characters");
+    }
+    return value;
+  });
+}
+
 type Gate = { resource: Parameters<typeof assertCan>[1]; action: string; scope: string; destructive?: boolean };
 export type ToolRegistrar = <S extends z.ZodRawShape>(
   name: string,
