@@ -2,8 +2,10 @@
 export const SRE_ACTIVITY_ATTACHMENT = "tool_activity";
 const MAX_ROWS = 20;
 
-export type SreToolActivityStatus = "running" | "done" | "forbidden" | "not_found" | "error";
+export type SreToolActivityStatus = "running" | "stopped" | "done" | "forbidden" | "not_found" | "error";
 export type SreToolActivity = {
+  /** The list has more rows than the reply read (paged or trimmed). */
+  more?: boolean;
   /** What was looked up, for example "Runs" or "Monitor". */
   label: string;
   /** The filters that shaped the lookup, for example "failed · since 2026-12-03 05:00". */
@@ -59,12 +61,14 @@ export function toolProgressLabel(tool: string) {
   return `Checking ${nounsFor(tool)[0]}…`;
 }
 
-// Only these arguments are shown or stored, each clipped: filters a user recognises, never free text a model wrote.
+// Only these arguments are shown or stored, each clipped: filters a user recognises. `search` is model-written, so a
+// failed call (whose input was never validated) drops it.
 const SHOWN_ARGS = ["status", "severity", "state", "search", "number", "since", "until"] as const;
-function detailFrom(args: unknown): string | undefined {
+function detailFrom(args: unknown, failed: boolean): string | undefined {
   if (!args || typeof args !== "object") return undefined;
   const record = args as Record<string, unknown>;
   const parts = SHOWN_ARGS.flatMap((key) => {
+    if (failed && key === "search") return [];
     const value = record[key];
     if (typeof value !== "string" && typeof value !== "number") return [];
     const text = String(value).slice(0, 40);
@@ -94,6 +98,17 @@ function countFrom(tool: string, output: unknown): number | undefined {
   return list ? list.length : undefined;
 }
 
+function hasMore(output: unknown) {
+  if (!output || typeof output !== "object") return false;
+  const record = output as Record<string, unknown>;
+  return typeof record.nextCursor === "string" || record.truncated === true;
+}
+
+/** Rows of a reply that stopped: a call still running then will never finish, so it reads as stopped. */
+export function settleToolActivity(rows: SreToolActivity[], replyRunning: boolean): SreToolActivity[] {
+  return replyRunning ? rows : rows.map((row) => (row.status === "running" ? { ...row, status: "stopped" } : row));
+}
+
 /**
  * Activity rows from a reply's parts. Reads both shapes: AI SDK UI parts on the server
  * (`tool-<name>` / `dynamic-tool` with `state` and `output`) and assistant-ui parts in the browser
@@ -118,9 +133,10 @@ export function extractToolActivity(parts: unknown): SreToolActivity[] {
     const isList = tool.startsWith("list") || tool.startsWith("search") || tool.startsWith("find");
     rows.push({
       label: capitalize(isList ? plural : singular),
-      detail: detailFrom(record.input ?? record.args),
+      detail: detailFrom(record.input ?? record.args, status === "error"),
       status,
       count: status === "done" ? countFrom(tool, output) : undefined,
+      ...(status === "done" && hasMore(output) ? { more: true } : {}),
     });
   }
   return rows.slice(0, MAX_ROWS);
@@ -148,6 +164,7 @@ export function parseToolActivity(value: unknown): SreToolActivity[] {
         status: record.status as SreToolActivityStatus,
         ...(typeof record.detail === "string" ? { detail: record.detail.slice(0, 120) } : {}),
         ...(typeof record.count === "number" && Number.isFinite(record.count) ? { count: record.count } : {}),
+        ...(record.more === true ? { more: true } : {}),
       }];
     })
     .slice(0, MAX_ROWS);
