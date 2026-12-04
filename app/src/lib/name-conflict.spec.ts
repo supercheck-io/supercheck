@@ -68,3 +68,12 @@ it("keeps a trailing non-breaking space, like the index expression", async () =>
   await duplicateNameError("job", "p1", "Nightly\u00a0");
   expect(new PgDialect().sqlToQuery((mockWhere.mock.calls as unknown as [SQL][])[0][0]).params).toContain("nightly\u00a0");
 });
+
+describe("duplicateNameError normalization cost", () => {
+  it("trims a very long whitespace run in linear time", async () => {
+    const name = "a" + "\t".repeat(200_000) + "b" + "\t".repeat(200_000);
+    const started = Date.now();
+    await duplicateNameError("test", "p1", name, { id: "x", name });
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+});
