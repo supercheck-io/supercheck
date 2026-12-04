@@ -330,4 +330,25 @@ describe("useSetupLock release", () => {
     window.dispatchEvent(new Event("pagehide"));
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
   });
+
+  it("shows the denied state at once when Take over finds access revoked", async () => {
+    let posts = 0;
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => {
+      if (init.method !== "POST") return Promise.resolve(reply(204, null));
+      return ++posts === 1 ? Promise.resolve(reply(423, { lock: { userId: "u2", userName: "B", lockedAt: new Date().toISOString(), mine: false } })) : Promise.resolve(reply(403, { error: "no" }));
+    });
+    const { result } = renderHook(() => useSetupLock(PROJECT_ID, true, null, TAB), { wrapper: createWrapper().Wrapper });
+    await act(async () => {});
+    await act(async () => void (await result.current.takeOver()));
+    expect(result.current.denied).toBe(true);
+  });
+
+  it("works when the browser blocks sessionStorage", async () => {
+    const spy = jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new DOMException("blocked", "SecurityError"); });
+    fetchMock.mockImplementation(() => Promise.resolve(reply(200, { lock: null })));
+    const { result } = renderHook(() => useSetupLock(PROJECT_ID, true, null, TAB), { wrapper: createWrapper().Wrapper });
+    await act(async () => {});
+    expect(result.current.reclaimWaitSeconds).toBe(0);
+    spy.mockRestore();
+  });
 });

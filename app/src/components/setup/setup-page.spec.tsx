@@ -211,8 +211,8 @@ describe("SetupPage view selection", () => {
     expect(await screen.findByText(/Getting started was dismissed/)).toBeTruthy();
   });
 
-  it("says the user has no access on a 403, without a Retry that cannot help", async () => {
-    setupStatus = 403;
+  it.each([401, 403])("says the user has no access on a %i, without a Retry that cannot help", async (status) => {
+    setupStatus = status;
     setupBody = { error: "Insufficient permissions" };
     renderPage();
     expect(await screen.findByText("You can't open setup for this project", {}, { timeout: 4000 })).toBeTruthy();

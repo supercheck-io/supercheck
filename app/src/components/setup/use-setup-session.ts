@@ -234,8 +234,13 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
   const reclaimKey = `supercheck:setup-reclaim-until:${projectId}`;
   const [reclaimUntil, setReclaimUntil] = useState(() => {
     if (typeof window === "undefined") return 0;
-    const saved = Number(window.sessionStorage.getItem(reclaimKey));
-    return saved > Date.now() ? saved : 0;
+    // Storage can be blocked (Safari "Block all cookies", partitioned frames); then the wait lives in memory only.
+    try {
+      const saved = Number(window.sessionStorage.getItem(reclaimKey));
+      return saved > Date.now() ? saved : 0;
+    } catch {
+      return 0;
+    }
   });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -274,7 +279,14 @@ export function useSetupLock(projectId: string, enabled: boolean, initialHolder:
           const until = Date.now() + RECLAIM_WAIT_MS;
           setNow(Date.now());
           setReclaimUntil(until);
-          window.sessionStorage.setItem(reclaimKey, String(until));
+          try {
+            window.sessionStorage.setItem(reclaimKey, String(until));
+          } catch {
+            // Blocked storage: the lock is still this tab's; only a reload loses the wait.
+          }
+        } else if (LOST_ACCESS.has(res.status)) {
+          held.current = false;
+          setDenied(true);
         }
         return res.ok;
       } finally {
