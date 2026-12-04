@@ -216,6 +216,9 @@ spec:
             except:
               - 169.254.169.254/32
               - 100.100.100.200/32
+              # Azure WireServer and Oracle Cloud metadata, as in the app and worker SSRF guards.
+              - 168.63.129.16/32
+              - 192.0.0.192/32
               - 100.64.0.0/10
               - 169.254.0.0/16
               - 10.0.0.0/8
