@@ -34,7 +34,7 @@ const COMPONENT_STATUS_FOR_IMPACT = {
 export const manualIncidentInputSchema = z
   .object({
     title: z.string().trim().min(1, "Incident title is required").max(500, "Incident title is too long"),
-    severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).default("sev3"),
+    severity: z.enum(["sev1", "sev2", "sev3", "sev4"], { message: "severity must be sev1, sev2, sev3 or sev4" }).default("sev3"),
     summary: z.string().trim().max(4000, "Summary is too long").nullish(),
     primaryServiceId: uuid.nullish(),
     affected: z
