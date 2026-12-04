@@ -284,6 +284,7 @@ function AssistantTextPart() {
 }
 
 const INTERRUPTED_NOTICE = "Reply was interrupted.";
+export const LENGTH_NOTICE = "This answer reached its length limit. Ask Copilot to continue.";
 
 /** Marks a live reply that was stopped, like the saved one shows after a reload. */
 export function InterruptedNotice({
@@ -294,6 +295,10 @@ export function InterruptedNotice({
   /** The server ended the reply (time budget or abort) and said so in the message metadata. */
   interrupted?: boolean;
 }) {
+  // The model used its whole answer length: say so, so a cut-off table is not read as complete.
+  if (status?.type === "incomplete" && status.reason === "length") {
+    return <p className="mt-2 whitespace-pre-wrap">{LENGTH_NOTICE}</p>;
+  }
   if (!interrupted && !(status?.type === "incomplete" && status.reason === "cancelled")) return null;
   return <p className="mt-2 whitespace-pre-wrap">{INTERRUPTED_NOTICE}</p>;
 }

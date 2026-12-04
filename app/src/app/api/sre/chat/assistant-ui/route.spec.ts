@@ -2,6 +2,7 @@
 // Permission denials ask whether the organization is pending deletion; these specs run without a database.
 jest.mock("@/sre/tools/supercheck-read-tools", () => ({
   COPILOT_PROJECT_DATA_RULE: "Supercheck project data rule",
+  copilotTimeRule: () => "The current time is now.",
   createSreCopilotProjectTools: jest.fn(() => ({ list_runs: {}, listMonitorStatus: {} })),
 }));
 
@@ -415,6 +416,16 @@ describe("Copilot assistant-ui chat API", () => {
     await onFinishPromise;
     expect(mockAppendSreMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({ content: expect.stringContaining("tool-call limit") }),
+    );
+  });
+
+  it("saves a cut-off answer with a note that it reached the length limit", async () => {
+    assistantResponseText = "| run | status |";
+    streamFinishReason = "length";
+    await send({ messages: [userTurn("u1", "q")] });
+    await onFinishPromise;
+    expect(mockAppendSreMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ content: expect.stringMatching(/^\| run \| status \|[\s\S]*length limit/) }),
     );
   });
 

@@ -2,6 +2,7 @@
 // Permission denials ask whether the organization is pending deletion; these specs run without a database.
 jest.mock("@/sre/tools/supercheck-read-tools", () => ({
   COPILOT_PROJECT_DATA_RULE: "Supercheck project data rule",
+  copilotTimeRule: () => "The current time is now.",
   createSreCopilotProjectTools: jest.fn(() => ({ list_runs: {}, listMonitorStatus: {} })),
 }));
 

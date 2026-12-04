@@ -147,6 +147,14 @@ describe("getQuickRepliesForAssistantText", () => {
     );
   });
 
+  it("does not offer a retry when the answer reports failed runs or down monitors", () => {
+    const labels = getQuickRepliesForAssistantText(
+      "3 runs failed in the last 24 hours and the checkout monitor is unavailable.",
+    ).map((reply) => reply.label);
+    expect(labels).not.toContain("Retry read-only check");
+    expect(labels).not.toContain("Try without connectors");
+  });
+
   it("offers connector recovery and evidence follow-ups in general chats too", () => {
     expect(
       getQuickRepliesForAssistantText("Connector check failed with a timeout."),
@@ -278,6 +286,11 @@ describe("InterruptedNotice", () => {
     expect(screen.queryByText("Reply was interrupted.")).not.toBeInTheDocument();
     rerender(<InterruptedNotice status={{ type: "complete" }} />);
     expect(screen.queryByText("Reply was interrupted.")).not.toBeInTheDocument();
+  });
+
+  it("says when a live answer ran out of length", () => {
+    render(<InterruptedNotice status={{ type: "incomplete", reason: "length" }} />);
+    expect(screen.getByText(/reached its length limit/)).toBeInTheDocument();
   });
 
   it("shows when the server flagged the reply as interrupted", () => {

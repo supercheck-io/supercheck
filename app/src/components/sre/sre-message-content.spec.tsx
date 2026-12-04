@@ -226,10 +226,11 @@ describe("SreMessageContent", () => {
 
   it("links Supercheck detail pages in the same tab, and nothing else that is relative", () => {
     const id = "018f0000-0000-7000-8000-000000000001";
-    render(<SreMessageContent content={`[API](/monitors/${id}) [Run](/runs/${id}) [x](/settings/${id}) [y](/monitors/../admin)`} />);
+    render(<SreMessageContent content={`[API](/monitors/${id}) [Run](/runs/${id}) [Req](/requirements/${id}) [x](/settings/${id}) [y](/monitors/../admin)`} />);
     expect(screen.getByRole("link", { name: "API" })).toHaveAttribute("href", `/monitors/${id}`);
     expect(screen.getByRole("link", { name: "API" })).not.toHaveAttribute("target");
     expect(screen.getByRole("link", { name: "Run" })).toHaveAttribute("href", `/runs/${id}`);
+    expect(screen.getByRole("link", { name: "Req" })).toHaveAttribute("href", `/requirements/${id}`);
     expect(screen.queryByRole("link", { name: "x" })).toBeNull();
     expect(screen.queryByRole("link", { name: "y" })).toBeNull();
   });

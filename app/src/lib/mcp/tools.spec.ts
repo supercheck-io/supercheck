@@ -301,6 +301,21 @@ describe("MCP tools", () => {
     expect(lastWhere().params).toEqual(expect.arrayContaining(["browser", "high", "%log\\%in%"]));
   });
 
+  it("list_runs filters by time window, list_monitors by status and name, list_incidents by number and time", async () => {
+    queue.push([]);
+    await handlers.get("list_runs")!({ limit: 5, since: "2026-12-01T00:00:00Z", until: "2026-12-02T00:00:00Z" });
+    expect(lastWhere().params.filter((p: unknown) => p instanceof Date || typeof p === "string").map(String).join(" ")).toMatch(/2026/);
+    expect(lastWhere().sql).toMatch(/created_at" >= [\s\S]*created_at" </);
+    queue.push([]);
+    await handlers.get("list_monitors")!({ limit: 5, status: "down", search: "check_out" });
+    expect(lastWhere().params).toEqual(expect.arrayContaining(["down", "%check\\_out%"]));
+    queue.push([]);
+    await handlers.get("list_incidents")!({ limit: 5, number: 12, since: "2026-12-01T00:00:00Z" });
+    expect(lastWhere().params).toContain(12);
+    expect(schemas.get("list_runs")!.since.safeParse("yesterday").success).toBe(false);
+    expect(schemas.get("list_monitors")!.status.safeParse("sideways").success).toBe(false);
+  });
+
   it("list_tests accepts the agent type", async () => {
     expect(schemas.get("list_tests")!.type.safeParse("agent").success).toBe(true);
     const parsed = (schemas.get("list_tests")!.type as unknown as { safeParse: (v: unknown) => { success: boolean; data?: unknown } });
