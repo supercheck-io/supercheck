@@ -64,9 +64,10 @@ export class ReportUploadService {
     try {
       report = await buildHtmlReportFromBlob(path.join(runDir, 'blob'));
     } catch (error) {
-      // Fail closed: never upload HTML the container wrote.
+      // Fail closed: never upload HTML the container wrote. Log only the error class: the merge
+      // message can echo a file name from the test container, which may carry a secret value.
       this.logger.error(
-        `HTML report build failed for test ${testId}: ${(error instanceof Error ? error.message : String(error)).slice(0, 500)}`,
+        `HTML report build failed for test ${testId}: ${error instanceof Error ? error.name : 'unknown error'}`,
       );
       return { success: false, reportUrl: null, error: 'Report build failed' };
     }

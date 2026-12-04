@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -116,7 +117,8 @@ describe('ReportUploadService', () => {
       path.join(runDir, 'html', 'index.html'),
       '<script>x</script>',
     );
-    buildReport.mockRejectedValue(new Error('merge failed'));
+    const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    buildReport.mockRejectedValue(new Error('No metadata event found in SECRET-VALUE.zip'));
 
     const result = await service.uploadReport({
       runDir,
@@ -132,6 +134,9 @@ describe('ReportUploadService', () => {
       error: 'Report build failed',
     });
     expect(s3Service.uploadDirectory).not.toHaveBeenCalled();
+    // The merge message can echo a container file name, so only the error class is logged.
+    expect(logged.mock.calls.flat().join(' ')).not.toContain('SECRET-VALUE');
+    logged.mockRestore();
   });
 
   it('does not substitute arbitrary extracted HTML when the run wrote no blob report', async () => {

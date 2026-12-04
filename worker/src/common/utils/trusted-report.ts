@@ -7,6 +7,11 @@ import { promisify } from 'util';
 // Large job reports with many traces take a while to merge.
 const MERGE_TIMEOUT_MS = 300_000;
 
+// Upper bounds on what a blob zip may expand to; the merge buffers every entry in memory.
+const MAX_ZIP_ENTRIES = 20_000;
+const MAX_ZIP_INFLATED_BYTES = 2 * 1024 ** 3;
+const MAX_CENTRAL_DIRECTORY_BYTES = 8 * 1024 ** 2;
+
 // A fixed, worker-owned config: the grouped view the HTML report had when the run built it.
 const MERGE_CONFIG = `module.exports = {
   testDir: '/tmp',
@@ -18,6 +23,45 @@ export interface TrustedReport {
   /** Fresh directory holding the HTML report (index.html, trace viewer, data/). */
   dir: string;
   cleanup: () => Promise<void>;
+}
+
+/**
+ * Rejects a zip whose central directory declares too many entries or too many inflated bytes,
+ * before the merge buffers them. The zip reader checks real entry sizes against these headers.
+ * Zip64 archives (over 4 GiB or 65535 entries) are refused outright.
+ */
+export async function assertZipWithinLimits(file: string): Promise<void> {
+  const handle = await fs.open(file, 'r');
+  try {
+    const { size } = await handle.stat();
+    const tailLength = Math.min(size, 22 + 0xffff);
+    const tail = Buffer.alloc(tailLength);
+    await handle.read(tail, 0, tailLength, size - tailLength);
+    const eocd = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+    if (eocd < 0 || eocd + 22 > tailLength) throw new Error('Not a zip archive');
+    const entries = tail.readUInt16LE(eocd + 10);
+    const directorySize = tail.readUInt32LE(eocd + 12);
+    const directoryOffset = tail.readUInt32LE(eocd + 16);
+    if (entries === 0xffff || directorySize === 0xffffffff || directoryOffset === 0xffffffff) {
+      throw new Error('Zip64 archive refused');
+    }
+    if (entries > MAX_ZIP_ENTRIES || directorySize > MAX_CENTRAL_DIRECTORY_BYTES) {
+      throw new Error('Zip has too many entries');
+    }
+    const directory = Buffer.alloc(directorySize);
+    await handle.read(directory, 0, directorySize, directoryOffset);
+    let inflated = 0;
+    for (let at = 0, seen = 0; seen < entries; seen += 1) {
+      if (at + 46 > directory.length || directory.readUInt32LE(at) !== 0x02014b50) {
+        throw new Error('Corrupt zip directory');
+      }
+      inflated += directory.readUInt32LE(at + 24);
+      if (inflated > MAX_ZIP_INFLATED_BYTES) throw new Error('Zip inflates past the limit');
+      at += 46 + directory.readUInt16LE(at + 28) + directory.readUInt16LE(at + 30) + directory.readUInt16LE(at + 32);
+    }
+  } finally {
+    await handle.close();
+  }
 }
 
 /**
@@ -46,6 +90,7 @@ export async function buildHtmlReportFromBlob(
     for (const name of entries.filter((entry) => entry.endsWith('.zip'))) {
       const source = path.join(blobDir, name);
       if (!(await fs.lstat(source)).isFile()) continue;
+      await assertZipWithinLimits(source);
       await fs.copyFile(source, path.join(inputDir, path.basename(name)));
       copied += 1;
     }
