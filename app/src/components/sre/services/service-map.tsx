@@ -31,7 +31,8 @@ export function ServiceMap({ canUpdate }: { canUpdate: boolean }) {
   const query = useSreServiceMap();
   // Fetch the map code while the data loads, not after it arrives.
   useEffect(() => {
-    void loadCanvas();
+    // next/dynamic retries a failed chunk on render; this early fetch only needs to not throw.
+    loadCanvas().catch(() => {});
   }, []);
 
   if (!query.data) {

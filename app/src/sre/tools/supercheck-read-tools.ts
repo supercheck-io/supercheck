@@ -14,8 +14,8 @@ export type SreSupercheckReadToolScope = {
   orgPendingDeletion: boolean;
 };
 
-// Authoring help is for CLI users, not a chat answer.
-const EXCLUDED = new Set(["prepare_local_authoring"]);
+// Authoring help is for CLI users, and get_context describes MCP connection scopes: neither is a chat answer.
+const EXCLUDED = new Set(["prepare_local_authoring", "get_context"]);
 
 type Registered = {
   description?: string;
@@ -62,7 +62,11 @@ export function createSreSupercheckReadTools(scope: SreSupercheckReadToolScope):
 }
 
 export const COPILOT_PROJECT_DATA_RULE =
-  "For questions about this Supercheck project itself (tests, jobs, runs, monitors, incidents, status pages, services, maintenance windows, investigations, requirements, notification channels), call the Supercheck tools (list_*, get_*) and answer from their output; for which monitors are not up, call listMonitorStatus. Never state a count, name, status or time you did not read from a tool. If a tool answers forbidden, say the user's role cannot view that. When you name an item you read, link it as a relative markdown link: /monitors/<id>, /playground/<id> (tests), /runs/<id>, /jobs/<id>, /incidents/<id>, /status-pages/<id>, /services/<id>.";
+  "For questions about this Supercheck project itself (tests, jobs, runs, monitors, incidents, status pages, services, maintenance windows, investigations, requirements, notification channels), call the Supercheck tools (list_*, get_*) and answer from their output; for which monitors are not up, call listMonitorStatus. Never state a count, name, status or time you did not read from a tool. If a tool answers forbidden, say the user's role cannot view that.";
+
+/** Web chat only: the CLI prints replies as plain text, where a relative link is dead. */
+export const COPILOT_PROJECT_LINK_RULE =
+  "When you name an item you read, link it as a relative markdown link: /monitors/<id>, /playground/<id> (tests), /runs/<id>, /jobs/<id>, /incidents/<id>, /status-pages/<id>, /services/<id>.";
 
 /** Every Supercheck read tool Copilot gets, for the caller's project and role. */
 export function createSreCopilotProjectTools(context: {

@@ -403,9 +403,9 @@ describe("Copilot assistant-ui chat API", () => {
       prepareStep: (o: { stepNumber: number }) => unknown;
       stopWhen: { maxSteps: number };
     };
-    expect(stopWhen.maxSteps).toBe(4);
-    expect(prepareStep({ stepNumber: 2 })).toBeUndefined();
-    expect(prepareStep({ stepNumber: 3 })).toEqual({ toolChoice: "none" });
+    expect(stopWhen.maxSteps).toBe(6);
+    expect(prepareStep({ stepNumber: 4 })).toBeUndefined();
+    expect(prepareStep({ stepNumber: 5 })).toEqual({ toolChoice: "none" });
   });
 
   it("saves a tool-call-limit message when the capped turn ends without text", async () => {

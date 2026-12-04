@@ -239,11 +239,11 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     return { test: { ...t, title: safeText(t.title, 255), description: safeText(t.description), createdAt: iso(t.createdAt), updatedAt: iso(t.updatedAt) } };
   });
 
-  tool("list_jobs", "List jobs in the project (no scripts or alert settings)." + UNTRUSTED, "job", page, async ({ limit, cursor }) => {
+  tool("list_jobs", "List jobs in the project (no scripts or alert settings)." + UNTRUSTED, "job", { ...page, search: z.string().trim().min(1).max(100).optional().describe("case-insensitive name match") }, async ({ limit, cursor, search }) => {
     const rows = await db
       .select({ id: jobs.id, name: jobs.name, jobType: jobs.jobType, status: jobs.status, cronSchedule: jobs.cronSchedule, lastRunAt: jobs.lastRunAt, nextRunAt: jobs.nextRunAt })
       .from(jobs)
-      .where(scope(jobs, [liveJob(), cursor ? lt(jobs.id, cursor) : undefined]))
+      .where(scope(jobs, [liveJob(), cursor ? lt(jobs.id, cursor) : undefined, search ? ilike(jobs.name, `%${search.replace(/[\\%_]/g, "\\$&")}%`) : undefined]))
       .orderBy(desc(jobs.id))
       .limit(limit + 1);
     const { items, nextCursor } = paged(rows, limit);

@@ -130,6 +130,7 @@ export function DataTable<TData, TValue>({
   }, [mounted]);
 
   const table = useReactTable({
+    autoResetPageIndex: false,
     data,
     columns,
     state: {
@@ -160,18 +161,17 @@ export function DataTable<TData, TValue>({
     } as ExtendedTableMeta<TData>,
   });
 
-  // Use useEffect to reset pagination after the component has mounted
+  // A new filter or sort starts from the first page.
   React.useEffect(() => {
-    // Only reset if there's data and the component is mounted
-    if (data.length > 0 && mounted) {
-      // Use setTimeout to ensure this runs after the current render cycle
-      setTimeout(() => {
-        if (mounted) {
-          table.resetPageIndex(true);
-        }
-      }, 0);
-    }
-  }, [data, table, mounted]);
+    if (mounted) table.resetPageIndex(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only filter and sort changes reset, not data refreshes
+  }, [columnFilters, globalFilter, sorting]);
+
+  // Keep the reader's page when the list refreshes (it polls); go back only if that page no longer exists.
+  const pageCount = table.getPageCount();
+  React.useEffect(() => {
+    if (mounted && pageCount > 0 && table.getState().pagination.pageIndex >= pageCount) table.resetPageIndex(true);
+  }, [pageCount, table, mounted]);
 
 
 
