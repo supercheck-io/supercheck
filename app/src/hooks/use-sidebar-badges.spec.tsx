@@ -43,6 +43,19 @@ describe("useSidebarBadges", () => {
     expect(result.current.openIncidents).toBe(0);
   });
 
+  it.each([[403, 1], [502, 2]])("after a %i, polls the down count again only for a server error", async (status, calls) => {
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockResolvedValue({ ok: false, status });
+      renderHook(() => useSidebarBadges(), { wrapper });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      await jest.advanceTimersByTimeAsync(61_000);
+      expect(fetchMock).toHaveBeenCalledTimes(calls);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("returns zeros until hydration, so server and client HTML match", () => {
     mockHydrated = false;
     const { result } = renderHook(() => useSidebarBadges(), { wrapper });

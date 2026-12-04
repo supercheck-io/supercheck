@@ -214,30 +214,33 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
     value: openIncidents, kind: "alert", label: `${plural(openIncidents, "open incident", "open incidents")}`,
   });
   return (
-    <Sidebar collapsible="icon" {...props} onClickCapture={closeOnNavigate}>
-      <SidebarHeader className="group-data-[collapsible=icon]:px-0 border-t">
-        <ProjectSwitcher />
-      </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup className="gap-1 pb-0">
-          <SidebarCreateMenu capabilities={createCapabilities} />
-          <SearchEntry />
-        </SidebarGroup>
-        <NavMain groupLabel="" items={topItems} />
-        {/* Literal groupLabel strings stay in this order: the command palette spec reads them from source. */}
-        <NavMain groupLabel="Check" items={checkItems} />
-        <NavMain groupLabel="Respond" items={respondItems} />
-        <NavMain groupLabel="Communicate" items={data.Communicate} />
-        <NavMain groupLabel="More" items={data.More} collapsible defaultOpen={false} />
-      </SidebarContent>
-      {/* Keeps the pinned footer apart from the scrolling groups when they fill the height. */}
-      <SidebarSeparator className="data-[orientation=horizontal]:w-auto" />
-      {adminItems.length > 0 && <NavMain groupLabel="Settings" items={adminItems} />}
-      <NavMain groupLabel="" items={data.navSecondary} />
-      <SidebarFooter>
-        <ImpersonationCard />
-      </SidebarFooter>
-      <SidebarRail />
+    <Sidebar collapsible="icon" {...props}>
+      {/* On mobile <Sidebar> is a Radix Sheet with no DOM node of its own, so the listener sits on this wrapper. */}
+      <div className="contents" onClickCapture={closeOnNavigate}>
+        <SidebarHeader className="group-data-[collapsible=icon]:px-0 border-t">
+          <ProjectSwitcher />
+        </SidebarHeader>
+        <SidebarContent>
+          <SidebarGroup className="gap-1 pb-0">
+            <SidebarCreateMenu capabilities={createCapabilities} />
+            <SearchEntry />
+          </SidebarGroup>
+          <NavMain groupLabel="" items={topItems} />
+          {/* Literal groupLabel strings stay in this order: the command palette spec reads them from source. */}
+          <NavMain groupLabel="Check" items={checkItems} />
+          <NavMain groupLabel="Respond" items={respondItems} />
+          <NavMain groupLabel="Communicate" items={data.Communicate} />
+          <NavMain groupLabel="More" items={data.More} collapsible defaultOpen={false} />
+        </SidebarContent>
+        {/* Keeps the pinned footer apart from the scrolling groups when they fill the height. */}
+        <SidebarSeparator className="data-[orientation=horizontal]:w-auto" />
+        {adminItems.length > 0 && <NavMain groupLabel="Settings" items={adminItems} />}
+        <NavMain groupLabel="" items={data.navSecondary} />
+        <SidebarFooter>
+          <ImpersonationCard />
+        </SidebarFooter>
+        <SidebarRail />
+      </div>
     </Sidebar>
   );
 }

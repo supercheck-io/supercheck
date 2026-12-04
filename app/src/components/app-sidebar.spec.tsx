@@ -15,7 +15,8 @@ const mockSidebar = { isMobile: false, setOpenMobile: jest.fn() };
 jest.mock("@/components/ui/sidebar", () => {
   const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return {
-    Sidebar: ({ children, onClickCapture }: { children?: React.ReactNode; onClickCapture?: React.MouseEventHandler }) => <div onClickCapture={onClickCapture}>{children}</div>,
+    // Like the mobile Sheet, the mock drops any props passed to Sidebar itself.
+    Sidebar: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
     useSidebar: () => mockSidebar,
     SidebarContent: Pass, SidebarFooter: Pass, SidebarGroup: Pass, SidebarHeader: Pass,
     SidebarMenu: Pass, SidebarMenuItem: Pass, SidebarRail: () => null, SidebarSeparator: () => null,

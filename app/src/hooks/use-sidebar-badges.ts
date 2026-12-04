@@ -12,7 +12,7 @@ const BADGE_REFRESH_MS = 60_000;
 
 export async function fetchMonitorsDown(projectId: string): Promise<number> {
   const response = await fetch("/api/monitors/down-count", { headers: { "x-project-id": projectId } });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
   return Number(((await response.json()) as { down?: unknown }).down) || 0;
 }
 
@@ -35,8 +35,11 @@ export function useSidebarBadges(): SidebarBadges {
     queryFn: () => fetchMonitorsDown(projectId!),
     enabled: !!projectId,
     staleTime: 30_000,
-    // A forbidden or failing count stays off until the next page load instead of polling every minute.
-    refetchInterval: (query) => (query.state.status === "error" ? false : BADGE_REFRESH_MS),
+    // No access stops polling until the next page load; a server error (a deploy's 502) keeps polling so the count recovers.
+    refetchInterval: (query) => {
+      const status = (query.state.error as { status?: number } | null)?.status;
+      return status === 401 || status === 403 ? false : BADGE_REFRESH_MS;
+    },
     retry: false,
     meta: { persist: false },
   });
