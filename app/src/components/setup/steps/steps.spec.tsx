@@ -258,7 +258,7 @@ describe("AppStep", () => {
     const input = screen.getByLabelText("App URL");
     fireEvent.change(input, { target: { value: "not a url" } });
     fireEvent.blur(input);
-    expect(screen.getByText("Enter a full http or https address.")).toBeTruthy();
+    expect(screen.getByText("Enter a full http or https address. Until then, setup keeps no address.")).toBeTruthy();
     expect(d.get().app).toBeUndefined();
     fireEvent.change(input, { target: { value: "https://user:pw@app.example.com/x?token=1#f" } });
     expect(d.get().app?.url).toBe("https://app.example.com/x");
