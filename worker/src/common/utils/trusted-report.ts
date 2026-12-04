@@ -39,7 +39,27 @@ export interface ZipBudget {
 // A fixed, worker-owned config: the grouped view the HTML report had when the run built it.
 const MERGE_CONFIG = `module.exports = {
   testDir: '/tmp',
-  reporter: [['html', { outputFolder: process.env.PLAYWRIGHT_HTML_OUTPUT_DIR, open: 'never', mergeFiles: true }]],
+  reporter: [['html', { outputFolder: process.env.PLAYWRIGHT_HTML_OUTPUT_DIR, open: 'never', mergeFiles: true, noSnippets: true }]],
+};
+`;
+
+// The HTML reporter reads source files named by the blob (error code frames read error.location.file,
+// an absolute path the test author controls) and embeds them in the report. Run in the worker, that
+// would read worker files (credentials, service-account token). This preload, loaded in the merge
+// child only, makes fs.readFileSync fail for any path outside the merge's own directory and the
+// installed packages. Security boundary: keep it in step with the reporter's reads.
+const READ_GUARD = `const fs = require('fs');
+const path = require('path');
+const roots = JSON.parse(process.env.MERGE_READ_ROOTS);
+const read = fs.readFileSync;
+fs.readFileSync = function (target, ...rest) {
+  if (typeof target !== 'number') {
+    const resolved = path.resolve(String(target instanceof URL ? target.pathname : target));
+    if (!roots.some((root) => resolved === root || resolved.startsWith(root + path.sep))) {
+      throw Object.assign(new Error('read blocked'), { code: 'ENOENT' });
+    }
+  }
+  return read.call(this, target, ...rest);
 };
 `;
 
@@ -129,9 +149,20 @@ export async function buildHtmlReportFromBlob(
     const configPath = path.join(workDir, 'merge.config.js');
     await fs.writeFile(configPath, MERGE_CONFIG);
     const outDir = path.join(workDir, 'html');
+    const guardPath = path.join(workDir, 'read-guard.js');
+    await fs.writeFile(guardPath, READ_GUARD);
+    // node_modules holding the worker's Playwright (hoisted or not).
+    const packagesDir = path.resolve(
+      require.resolve('@playwright/test/package.json'),
+      '..',
+      '..',
+      '..',
+    );
     await promisify(execFile)(
       process.execPath,
       [
+        '--require',
+        guardPath,
         require.resolve('@playwright/test/cli'),
         'merge-reports',
         '--config',
@@ -146,6 +177,11 @@ export async function buildHtmlReportFromBlob(
           HOME: workDir,
           PLAYWRIGHT_HTML_OUTPUT_DIR: outDir,
           PLAYWRIGHT_HTML_OPEN: 'never',
+          MERGE_READ_ROOTS: JSON.stringify([
+            workDir,
+            await fs.realpath(workDir),
+            packagesDir,
+          ]),
         },
         timeout: MERGE_TIMEOUT_MS,
         maxBuffer: 1024 * 1024,

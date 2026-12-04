@@ -19,36 +19,40 @@ describe('buildHtmlReportFromBlob', () => {
 
   // A browserless run with a minimal config (blob reporter only), so it needs nothing from the
   // container image: no browsers, projects or worker config.
-  async function runPlaywright() {
+  async function runPlaywright(testBody = '') {
     const testDir = path.join(root, 'tests');
     const out = path.join(root, 'out');
     await fs.mkdir(testDir);
     await fs.writeFile(
       path.join(testDir, 'a.spec.js'),
-      "const { test } = require('@playwright/test');\ntest('x', async () => { await test.info().attach('note.txt', { body: 'hello', contentType: 'text/plain' }); await test.info().attach('trace', { body: 'zip', contentType: 'application/zip' }); });\n",
+      `const { test } = require('@playwright/test');\ntest('x', async () => { ${testBody} await test.info().attach('note.txt', { body: 'hello', contentType: 'text/plain' }); await test.info().attach('trace', { body: 'zip', contentType: 'application/zip' }); });\n`,
     );
     await fs.writeFile(
       path.join(root, 'pw.config.js'),
       `module.exports = { testDir: ${JSON.stringify(testDir)}, reporter: [['blob', { outputDir: ${JSON.stringify(path.join(out, 'blob'))}, fileName: 'report.zip' }]] };\n`,
     );
-    execFileSync(
-      process.execPath,
-      [
-        require.resolve('@playwright/test/cli'),
-        'test',
-        `--config=${path.join(root, 'pw.config.js')}`,
-      ],
-      {
-        cwd: root,
-        stdio: 'ignore',
-        env: {
-          // Not the jest environment: Playwright refuses to run under JEST_WORKER_ID.
-          PATH: process.env.PATH,
-          HOME: root,
-          NODE_PATH: path.join(workerRoot, 'node_modules'),
+    try {
+      execFileSync(
+        process.execPath,
+        [
+          require.resolve('@playwright/test/cli'),
+          'test',
+          `--config=${path.join(root, 'pw.config.js')}`,
+        ],
+        {
+          cwd: root,
+          stdio: 'ignore',
+          env: {
+            // Not the jest environment: Playwright refuses to run under JEST_WORKER_ID.
+            PATH: process.env.PATH,
+            HOME: root,
+            NODE_PATH: path.join(workerRoot, 'node_modules'),
+          },
         },
-      },
-    );
+      );
+    } catch {
+      // A test that throws exits non-zero but still writes its blob.
+    }
     return out;
   }
 
@@ -77,6 +81,35 @@ describe('buildHtmlReportFromBlob', () => {
       await report!.cleanup();
     }
     await expect(fs.access(report!.dir)).rejects.toThrow();
+  }, 90_000);
+
+  it('does not embed worker files a hostile blob names as error locations', async () => {
+    const canary = path.join(root, 'secret.txt');
+    const out = await runPlaywright(
+      `const e = new Error('boom'); e.stack = 'Error: boom\\n    at ${canary}:1:1'; throw e;`,
+    );
+    // The sandbox could not read the file, so it is created only now, where the worker can.
+    await fs.writeFile(canary, 'DATABASE_URL=SENTINEL_CANARY_123\n');
+    const report = await buildHtmlReportFromBlob(path.join(out, 'blob'));
+    try {
+      const index = await fs.readFile(
+        path.join(report!.dir, 'index.html'),
+        'utf8',
+      );
+      const base64 =
+        /playwrightReportBase64">data:application\/zip;base64,([A-Za-z0-9+/=]+)/.exec(
+          index,
+        )![1];
+      const zip = path.join(root, 'report-data.zip');
+      await fs.writeFile(zip, Buffer.from(base64, 'base64'));
+      const data = execFileSync('unzip', ['-p', zip], {
+        maxBuffer: 1 << 26,
+      }).toString();
+      expect(data).toContain('boom');
+      expect(data).not.toContain('SENTINEL_CANARY_123');
+    } finally {
+      await report!.cleanup();
+    }
   }, 90_000);
 
   it('returns null when the run wrote no blob report', async () => {
