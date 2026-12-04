@@ -83,8 +83,10 @@ test.describe('Sidebar navigation @core @critical', () => {
     }).toPass({ timeout: 15_000 });
 
     const sheet = page.getByRole('dialog');
-    await expect(sheet.getByRole('link', { name: 'Monitors', exact: true }).first()).toBeVisible();
-    await sheet.getByRole('link', { name: 'Monitors', exact: true }).first().click();
+    // A down monitor adds "(1 monitor down)" to the link's accessible name.
+    const monitorsLink = sheet.getByRole('link', { name: /^Monitors\b/ }).first();
+    await expect(monitorsLink).toBeVisible();
+    await monitorsLink.click();
     await expect(page).toHaveURL(/\/monitors$/);
     await expect(page.getByRole('tab', { name: 'Monitors', exact: true })).toBeVisible();
 
