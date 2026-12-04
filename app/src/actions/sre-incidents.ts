@@ -1487,8 +1487,16 @@ export async function updateSreIncident(
       }
 
       return updatedIncident;
+    }).catch((error: unknown) => {
+      // Reopening an automatic incident whose source already has another open one (one open incident per source).
+      const e = error as { code?: string; cause?: { code?: string } } | null;
+      if (reopening && (e?.code === "23505" || e?.cause?.code === "23505")) return "source_open" as const;
+      throw error;
     });
 
+    if (incident === "source_open") {
+      return { success: false, error: "Another incident is already open for the same source. Resolve or use that one instead." };
+    }
     if (!incident) {
       return { success: false, error: "This incident was changed by someone else. Refresh and try again.", stale: true };
     }

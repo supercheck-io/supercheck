@@ -1,6 +1,6 @@
 {
-  "id": "01fb24ab-11de-493c-85e3-720c788eb94d",
-  "prevId": "dfc999d6-6da8-481e-ad37-68c41e12a43e",
+  "id": "dfc999d6-6da8-481e-ad37-68c41e12a43e",
+  "prevId": "b341bdda-c0e3-4e95-ae8b-4f8b5e1c878a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6277,28 +6277,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "jobs_project_lower_name_idx": {
-          "name": "jobs_project_lower_name_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lower(normalize(btrim(\"name\", E' \\t\\r\\n'), NFC))",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "deleting_at IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -19497,6 +19475,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "open_source_key": {
+          "name": "open_source_key",
+          "type": "varchar(80)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "alert_count": {
           "name": "alert_count",
           "type": "integer",
@@ -19549,6 +19533,22 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sre_incidents_open_source_key_unique_idx": {
+          "name": "sre_incidents_open_source_key_unique_idx",
+          "columns": [
+            {
+              "expression": "open_source_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "open_source_key IS NOT NULL AND status <> 'resolved'",
           "concurrently": false,
           "method": "btree",
           "with": {}

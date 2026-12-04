@@ -1,5 +1,5 @@
 {
-  "id": "dfc999d6-6da8-481e-ad37-68c41e12a43e",
+  "id": "b341bdda-c0e3-4e95-ae8b-4f8b5e1c878a",
   "prevId": "05c811bf-aabd-4289-8257-ce4d8913ef1e",
   "version": "7",
   "dialect": "postgresql",
@@ -5202,27 +5202,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "tests_project_lower_title_idx": {
-          "name": "tests_project_lower_title_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lower(normalize(btrim(\"title\", E' \\t\\r\\n'), NFC))",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -19475,6 +19454,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "open_source_key": {
+          "name": "open_source_key",
+          "type": "varchar(80)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "alert_count": {
           "name": "alert_count",
           "type": "integer",
@@ -19527,6 +19512,22 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sre_incidents_open_source_key_unique_idx": {
+          "name": "sre_incidents_open_source_key_unique_idx",
+          "columns": [
+            {
+              "expression": "open_source_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "open_source_key IS NOT NULL AND status <> 'resolved'",
           "concurrently": false,
           "method": "btree",
           "with": {}

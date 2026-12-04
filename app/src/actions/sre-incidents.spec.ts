@@ -175,6 +175,23 @@ describe("getSreIncidentDetails investigation summary", () => {
     );
   });
 
+  it("tells the person when a reopen would make a second open incident for the source, and keeps the generic failure otherwise", async () => {
+    const incidentId = "00000000-0000-4000-8000-000000000001";
+    const unique = Object.assign(new Error("duplicate key"), { code: "23505" });
+    (db.query.sreIncidents.findFirst as jest.Mock).mockResolvedValue({ id: incidentId, status: "resolved", severity: "sev2", resolvedAt: new Date() });
+    (db.transaction as jest.Mock).mockImplementation(async () => { throw unique; });
+    await expect(updateSreIncident({
+      id: incidentId, title: "Checkout down", severity: "sev2", status: "investigating", primaryServiceId: null,
+    })).resolves.toEqual({ success: false, error: "Another incident is already open for the same source. Resolve or use that one instead." });
+    expect(jest.requireMock("@/lib/audit-logger").logAuditEvent).not.toHaveBeenCalled();
+
+    // Not a reopen: the same violation is gets the generic failure.
+    (db.query.sreIncidents.findFirst as jest.Mock).mockResolvedValue({ id: incidentId, status: "investigating", severity: "sev2" });
+    await expect(updateSreIncident({
+      id: incidentId, title: "Checkout down", severity: "sev2", status: "identified", primaryServiceId: null,
+    })).resolves.toEqual({ success: false, error: "Failed to update incident" });
+  });
+
   it.each([
     ["sev1", "sev3", true],
     ["sev2", "sev4", true],

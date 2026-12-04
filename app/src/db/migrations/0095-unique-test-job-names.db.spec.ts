@@ -10,8 +10,8 @@ const databaseName = `unique_names_${randomUUID().replaceAll("-", "")}`;
 let maintenance: ReturnType<typeof postgres>;
 let client: ReturnType<typeof postgres>;
 const read = (file: string) => readFileSync(join(__dirname, file), "utf8");
-const testsMigration = read("0094_tests_unique_titles.sql");
-const jobsMigration = read("0095_jobs_unique_names.sql");
+const testsMigration = read("0095_tests_unique_titles.sql");
+const jobsMigration = read("0096_jobs_unique_names.sql");
 
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL required");

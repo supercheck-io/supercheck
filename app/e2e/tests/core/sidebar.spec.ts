@@ -83,8 +83,10 @@ test.describe('Sidebar navigation @core @critical', () => {
     }).toPass({ timeout: 15_000 });
 
     const sheet = page.getByRole('dialog');
-    await expect(sheet.getByRole('link', { name: 'Monitors', exact: true }).first()).toBeVisible();
-    await sheet.getByRole('link', { name: 'Monitors', exact: true }).first().click();
+    // The name gains a status badge ("Monitors (1 monitor down)") when other tests leave a monitor down.
+    const monitorsLink = sheet.getByRole('link', { name: /^Monitors(?: \(.*\))?$/ });
+    await expect(monitorsLink).toBeVisible();
+    await monitorsLink.click();
     await expect(page).toHaveURL(/\/monitors$/);
     await expect(page.getByRole('tab', { name: 'Monitors', exact: true })).toBeVisible();
 

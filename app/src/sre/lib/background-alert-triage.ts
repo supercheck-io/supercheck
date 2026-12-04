@@ -145,6 +145,11 @@ function deriveAlertStatus(type: string): SreAlertStatus {
     : "firing";
 }
 
+function isUniqueViolation(error: unknown) {
+  const e = error as { code?: string; cause?: { code?: string } } | null;
+  return e?.code === "23505" || e?.cause?.code === "23505";
+}
+
 function sha256(value: string) {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
@@ -918,7 +923,11 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
       .from(sreIncidents)
       .where(eq(sreIncidents.organizationId, organizationId));
 
-    const [incident] = await tx
+    // The partial unique index on open_source_key is the last guard: a concurrent or unlinked open incident of this
+    // source wins and the alert joins it. A savepoint keeps the outer transaction usable after the violation.
+    const openSourceKey = RECOVERABLE_FAILURE_TYPES.has(alert.type) ? `${sourceType}:${sourceId}` : null;
+    const createdRows = await tx
+      .transaction(async (sp) => sp
       .insert(sreIncidents)
       .values({
         organizationId,
@@ -937,9 +946,25 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
         }),
         createdByUserId: null,
         createdAt: new Date(),
+        openSourceKey,
         updatedAt: new Date(),
       })
-      .returning({ id: sreIncidents.id, assigneeUserId: sreIncidents.assigneeUserId });
+      .returning({ id: sreIncidents.id, assigneeUserId: sreIncidents.assigneeUserId }))
+      .catch((error: unknown) => {
+        if (openSourceKey && isUniqueViolation(error)) return null;
+        throw error;
+      });
+    const created = createdRows?.[0];
+    if (!created) {
+      const [open] = await tx
+        .select({ id: sreIncidents.id, incidentNumber: sreIncidents.incidentNumber, title: sreIncidents.title, triageInvestigationRunId: sreIncidents.triageInvestigationRunId })
+        .from(sreIncidents)
+        .where(and(eq(sreIncidents.organizationId, organizationId), eq(sreIncidents.openSourceKey, openSourceKey!), ne(sreIncidents.status, "resolved")))
+        .limit(1);
+      if (!open) throw new Error("Open incident for source vanished after a unique violation");
+      return await joinSourceOpen(open);
+    }
+    const incident = created;
 
     if (incident.assigneeUserId) await watchIncident(tx, incident.id, incident.assigneeUserId);
 
