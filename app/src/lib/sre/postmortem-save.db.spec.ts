@@ -97,4 +97,15 @@ describe("post-mortem stale-save guard", () => {
     ]);
     expect(results.filter((r) => r.ok)).toHaveLength(1);
   });
+
+  it("never hands two accepted saves the same token when a guarded and an unguarded save race", async () => {
+    const id = await newIncident(original);
+    const results = await Promise.all([
+      savePostmortem(actor, id, sections("guarded"), original.updatedAt),
+      savePostmortem(actor, id, sections("unguarded")),
+    ]);
+    const tokens = results.flatMap((r) => (r.ok ? [r.postmortem.updatedAt] : []));
+    expect(tokens.length).toBeGreaterThan(0);
+    expect(new Set(tokens).size).toBe(tokens.length);
+  });
 });

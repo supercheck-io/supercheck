@@ -4,11 +4,12 @@ import { PgDialect } from "drizzle-orm/pg-core";
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 const wheres: unknown[] = [];
 let updateRows: unknown[] = [];
+const updateQueue: unknown[][] = [];
 let stored: unknown;
 jest.mock("@/utils/db", () => ({
   db: {
     select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ id: "i1", incidentNumber: 1, status: "resolved", postmortem: stored }] }) }) }),
-    update: () => ({ set: () => ({ where: (w: unknown) => { wheres.push(w); return { returning: async () => updateRows }; } }) }),
+    update: () => ({ set: () => ({ where: (w: unknown) => { wheres.push(w); return { returning: async () => (updateQueue.length ? updateQueue.shift() : updateRows) }; } }) }),
   },
 }));
 
@@ -26,7 +27,9 @@ beforeEach(() => {
 
 it("saves without a version check when expectedUpdatedAt is omitted (backward compatible)", async () => {
   expect((await savePostmortem(actor, "i1", sections)).ok).toBe(true);
-  expect(sql().sql).not.toContain("updatedAt");
+  // Unguarded saves still compare-and-set against the version they read, so the new token is derived from the row it replaces.
+  expect(sql().sql).toContain("->>'updatedAt'");
+  expect(sql().params).toContain("2026-12-01T10:00:00.000Z");
 });
 
 it("guards the UPDATE on the version it read", async () => {
@@ -44,4 +47,18 @@ it("treats null as 'there was no post-mortem'", async () => {
   stored = null;
   await savePostmortem(actor, "i1", sections, null);
   expect(sql().sql).toContain("is null");
+});
+
+it("re-reads and retries an unguarded save when another write landed first, then gives up as stale", async () => {
+  updateQueue.push([], [{ id: "i1" }]);
+  expect((await savePostmortem(actor, "i1", sections)).ok).toBe(true);
+  expect(wheres).toHaveLength(2);
+  updateQueue.push([], [], []);
+  expect(await savePostmortem(actor, "i1", sections)).toMatchObject({ ok: false, stale: true });
+});
+
+it("does not retry a guarded save that lost the race", async () => {
+  updateQueue.push([]);
+  expect(await savePostmortem(actor, "i1", sections, "2026-12-01T10:00:00.000Z")).toMatchObject({ ok: false, stale: true });
+  expect(wheres).toHaveLength(1);
 });

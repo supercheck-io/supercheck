@@ -103,6 +103,16 @@ describe("generateSrePostmortem", () => {
     }));
     expect(updates[0]).toEqual(expect.objectContaining({ postmortem: expect.objectContaining({ generatedAt: expect.any(String) }) }));
   });
+
+  // The token is derived from the version read, so a save landing mid-generation makes the write re-derive it from the new row.
+  it("re-reads and retries when the post-mortem changed during generation, then gives up", async () => {
+    updateRows = [];
+    queue.push([resolved], [], [], [{ count: 0 }], [], [resolved], [resolved]);
+    const result = await generateSrePostmortem({ incidentId });
+    expect(result).toEqual({ success: false, error: expect.stringContaining("changed while") });
+    expect(updates).toHaveLength(3);
+    expect(audit).not.toHaveBeenCalled();
+  });
 });
 
 describe("generateSrePostmortem timeline", () => {

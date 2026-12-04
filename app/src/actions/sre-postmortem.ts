@@ -25,7 +25,7 @@ import {
   type PostmortemContext,
 } from "@/lib/sre/postmortem";
 import { expectedUpdatedAtSchema } from "@/lib/sre/postmortem-format";
-import { savePostmortem } from "@/lib/sre/postmortem-save";
+import { postmortemUnchanged, savePostmortem } from "@/lib/sre/postmortem-save";
 import { checkSrePostmortemRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { isNoEvidenceBrief, storedRootCause, withoutNoEvidenceNotice } from "@/lib/sre/evidence-brief-summary";
 import { loadTimelineRefs } from "@/lib/sre/timeline-refs";
@@ -198,17 +198,27 @@ export async function generateSrePostmortem(
     // Same usage gate as chat; when it is closed the template still works, with no model call.
     const gate = await requireSreSubscription(auth.organizationId, { allowTrial: false });
     const draft = await generatePostmortemDraft(context, { useAi: gate === null, organizationId: auth.organizationId });
-    const postmortem = toStoredPostmortem(draft.sections, incident.postmortem, true);
-    await db
-      .update(sreIncidents)
-      .set({ postmortem, updatedAt: new Date() })
-      .where(
-        and(
-          eq(sreIncidents.id, incident.id),
-          eq(sreIncidents.organizationId, auth.organizationId),
-          eq(sreIncidents.projectId, auth.projectId),
-        ),
-      );
+    // Compare-and-set on the version the token is derived from; if a save landed during generation, re-read and derive again.
+    let previous = incident.postmortem;
+    let postmortem = toStoredPostmortem(draft.sections, previous, true);
+    for (let attempt = 0; ; attempt++) {
+      const updated = await db
+        .update(sreIncidents)
+        .set({ postmortem, updatedAt: new Date() })
+        .where(
+          and(
+            eq(sreIncidents.id, incident.id),
+            eq(sreIncidents.organizationId, auth.organizationId),
+            eq(sreIncidents.projectId, auth.projectId),
+            postmortemUnchanged(previous),
+          ),
+        )
+        .returning({ id: sreIncidents.id });
+      if (updated.length > 0) break;
+      if (attempt >= 2) return { success: false, error: "The post-mortem changed while it was being generated. Try again." };
+      previous = (await loadResolvedIncident(auth.organizationId, auth.projectId, incident.id))?.postmortem ?? null;
+      postmortem = toStoredPostmortem(draft.sections, previous, true);
+    }
     await logAuditEvent({
       userId: auth.userId,
       organizationId: auth.organizationId,
