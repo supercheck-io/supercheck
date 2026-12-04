@@ -169,7 +169,7 @@ The **Timeline** lists key moments in UTC, named as in the Activity feed: creati
 | **Regenerate / Export** | **Regenerate draft** replaces the text after you confirm. **Export Markdown** saves a `.md` file |
 | **Limits** | Five drafts per person per incident per hour. Drafting needs permission to update incidents; view access can read and export |
 
-Read it outside the app with `supercheck incident postmortem <id>` or `GET /api/sre/incidents/{id}/postmortem`. Review the draft before sharing; the **Activity** feed and resolution summary remain the record.
+Read it outside the app with `supercheck incident postmortem <id>` or `GET /api/sre/incidents/{id}/postmortem`. Save it with `supercheck incident postmortem-save <id>` or `PUT /api/sre/incidents/{id}/postmortem` (resolved incidents only). The editor and the CLI reject a save over a newer version and ask you to reload; the API and MCP do the same when the request sends `expectedUpdatedAt`, and a request without it overwrites. Review the draft before sharing; the **Activity** feed and resolution summary remain the record.
 
 ## Reference
 
@@ -209,6 +209,8 @@ AI work is separate from opening incidents, which needs only `SRE_ENABLED`. Auto
 | **Assign** | Any organization owner or admin, or a project admin or editor of this project. Viewers and people outside the project are rejected. A resolved incident cannot be assigned (`409`) |
 | **Acknowledge** | Stamps who and when. An unassigned incident is assigned to the acknowledger. A resolved incident cannot be acknowledged |
 | **Commander** | Optional single commander, set from **Properties** or **Add commander** |
+| **Access removed** | When someone is removed from the project or the organization, or leaves it, they are cleared as assignee and commander of its open incidents, with a timeline entry. Resolved incidents keep their history |
+| **Notes and status over the API** | `POST /api/sre/incidents/{id}/notes` adds a note and `PATCH /api/sre/incidents/{id}` changes the status, title, severity or service, with the same permission (update incidents) and rules as the incident page. The CLI has `incident note` and `incident status`; MCP has `add_incident_note` and `update_incident` |
 
 Assignments, acknowledgements, status changes and resolution appear in the **Activity** feed and the audit log. Starting an AI triage or investigation, and generating or saving a post-mortem, are audit-logged too.
 

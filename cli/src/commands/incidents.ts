@@ -1,4 +1,4 @@
-import { Command, Option } from 'commander'
+import { Argument, Command, Option } from 'commander'
 import { z } from 'zod'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import { getOutputFormat, output, outputDetail } from '../output/formatter.js'
@@ -311,4 +311,53 @@ incidentCommand.command('postmortem <id>')
     if (getOutputFormat() === 'json') outputDetail(data)
     else if (data.markdown) process.stdout.write(`${redactText([...data.markdown].filter((c) => c === '\n' || c === '\t' || (c >= ' ' && (c < '\u007f' || c > '\u009f'))).join(''))}\n`)
     else logger.info('No post-mortem yet')
+  })
+
+incidentCommand.command('note <id> <text>')
+  .description('Add a note to the incident timeline by number or UUID (never posts to a status page)')
+  .action(async (id: string, text: string) => {
+    if (!text.trim()) throw new CLIError('A note cannot be empty.', ExitCode.ConfigError)
+    id = await resolveIncidentId(id)
+    const { data } = await withSpinner('Adding note', () => withRouteCheck(() => createAuthenticatedClient().post<Record<string, unknown>>(`/api/sre/incidents/${encodeURIComponent(id)}/notes`, { text }, { retries: 0 })))
+    logger.success(typeof data.message === 'string' ? data.message : 'Note added')
+    outputDetail(data)
+  })
+
+incidentCommand.command('status <id>')
+  .description('Change the incident status by number or UUID (use "incident resolve" to resolve)')
+  .addArgument(new Argument('<status>', 'New status').choices(['triggered', 'investigating', 'identified', 'recommendations_ready', 'user_applying_fix', 'verifying']))
+  .action(async (id: string, status: string) => {
+    id = await resolveIncidentId(id)
+    const { data } = await withSpinner('Updating incident status', () => withRouteCheck(() => createAuthenticatedClient().patch<Record<string, unknown>>(`/api/sre/incidents/${encodeURIComponent(id)}`, { status })))
+    if (data.changed === false) logger.info('Incident already had that status')
+    else logger.success(typeof data.message === 'string' ? data.message : 'Incident updated')
+    outputDetail(data)
+  })
+
+const POSTMORTEM_FLAGS = [
+  ['summary', 'summary'], ['impact', 'impact'], ['timeline', 'timeline'],
+  ['rootCause', 'root_cause'], ['contributingFactors', 'contributing_factors'], ['followUps', 'follow_ups'],
+] as const
+
+incidentCommand.command('postmortem-save <id>')
+  .description('Save post-mortem sections of a resolved incident; sections you do not pass are kept')
+  .option('--summary <text>', 'Summary section')
+  .option('--impact <text>', 'Impact section')
+  .option('--timeline <text>', 'Timeline section')
+  .option('--root-cause <text>', 'Root cause section')
+  .option('--contributing-factors <text>', 'Contributing factors section')
+  .option('--follow-ups <text>', 'Follow-ups section')
+  .action(async (id: string, options: Record<string, string | undefined>) => {
+    const changes = POSTMORTEM_FLAGS.filter(([flag]) => options[flag] !== undefined)
+    if (!changes.length) throw new CLIError('No sections to save. Use --summary, --impact, --timeline, --root-cause, --contributing-factors or --follow-ups.', ExitCode.ConfigError)
+    id = await resolveIncidentId(id)
+    const url = `/api/sre/incidents/${encodeURIComponent(id)}/postmortem`
+    const client = createAuthenticatedClient()
+    // The server replaces every section, so start from what is stored; expectedUpdatedAt makes it reject the save (409) if someone changed it meanwhile.
+    const { data: current } = await withSpinner('Fetching post-mortem', () => withRouteCheck(() => client.get<{ postmortem: { sections?: Record<string, string>; updatedAt?: string | null } | null }>(url)))
+    const sections = { ...current.postmortem?.sections }
+    for (const [flag, key] of changes) sections[key] = options[flag] as string
+    const { data } = await withSpinner('Saving post-mortem', () => withRouteCheck(() => client.put<{ postmortem: unknown }>(url, { sections, expectedUpdatedAt: current.postmortem ? current.postmortem.updatedAt ?? undefined : null })))
+    logger.success('Post-mortem saved')
+    outputDetail(data)
   })

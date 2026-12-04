@@ -13,7 +13,7 @@ Read tools are marked `readOnlyHint: true`. Optional tools are not, and `delete_
 | Scope | Permission on the approval screen | Tools | Your role must also allow |
 |---|---|---|---|
 | `mcp:read` | Read (always on) | The read tools below | Viewing that resource type |
-| `mcp:incidents:write` | Manage incidents (optional) | `create_incident`, `assign_incident`, `acknowledge_incident`, `resolve_incident`, `update_incident_resources`, and the maintenance window tools | Creating or updating incidents; updating monitors for maintenance windows (deleting monitors for `delete_maintenance_window`) |
+| `mcp:incidents:write` | Manage incidents (optional) | `create_incident`, `assign_incident`, `acknowledge_incident`, `resolve_incident`, `add_incident_note`, `update_incident`, `save_incident_postmortem`, `update_incident_resources`, and the maintenance window tools | Creating or updating incidents; updating monitors for maintenance windows (deleting monitors for `delete_maintenance_window`) |
 | `mcp:sre` | AI SRE (optional) | `triage_incident`, `investigate_incident`, `generate_incident_brief` | Investigating incidents (completed full investigations count toward the AI SRE investigation allowance) |
 
 ## Read tools
@@ -64,6 +64,9 @@ Listed on every connection. A call without the scope returns `scope_required`, w
 | `assign_incident` | `mcp:incidents:write` | update incidents | `id`, `assigneeUserId` (or `null` to unassign), `role` (`assignee` or `commander`) | Assigns the incident or sets its commander |
 | `acknowledge_incident` | `mcp:incidents:write` | update incidents | `id` | Acknowledges it, claiming it for you if unassigned |
 | `resolve_incident` | `mcp:incidents:write` | update incidents | `id`, `resolutionSummary` (up to 2000 characters) | Resolves it with a summary |
+| `add_incident_note` | `mcp:incidents:write` | update incidents | `id`, `text` (up to 2000 characters) | Adds a note to the timeline. Never posts to a status page |
+| `update_incident` | `mcp:incidents:write` | update incidents | `id` plus any of `status`, `title`, `severity`, `primaryServiceId` | Changes the incident like the editor in Supercheck. To resolve, use `resolve_incident` |
+| `save_incident_postmortem` | `mcp:incidents:write` | update incidents | `id`, `sections` (`summary`, `impact`, `timeline`, `root_cause`, `contributing_factors`, `follow_ups`; up to 4000 characters each), optional `expectedUpdatedAt` | Saves the post-mortem of a resolved incident. A section left out is saved empty. Pass the `updatedAt` you read (`null` only if there was no post-mortem) and the save fails with a conflict when someone changed it since; a save without it overwrites |
 | `update_incident_resources` | `mcp:incidents:write` | update incidents | `id`, `addServiceIds`, `addMonitorIds`, `removeServiceIds`, `removeMonitorIds` | Changes the services and monitors the incident affects, like `supercheck incident resources`. Refused for a resolved incident |
 | `triage_incident` | `mcp:sre` | investigate incidents | `incidentId` | Starts AI triage |
 | `investigate_incident` | `mcp:sre` | investigate incidents | `incidentId`, `useLiveConnectors`, `guidance` | Starts a full investigation. Live connectors also need connector investigate permission |

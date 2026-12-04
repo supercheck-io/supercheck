@@ -38,7 +38,7 @@ import { TEST_PRIORITIES } from "@/lib/validations/common";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { assertCan, assertCanView, MCP_ORG_PENDING_REASON, McpAccessDeniedError, McpScopeRequiredError, type McpCallContext } from "./context";
 import { MCP_HOW_TO_ENABLE, MCP_OPTIONAL_SCOPES, UNTRUSTED } from "./config";
-import { McpToolFailure, registerSreTools, type ToolRegistrar } from "./sre-tools";
+import { assertNoNul, McpToolFailure, registerSreTools, type ToolRegistrar } from "./sre-tools";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { safeJson, safeTarget, safeText } from "./redact";
@@ -174,6 +174,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
         let success = true;
         try {
           assertCan(ctx, gate.resource, gate.action, gate.scope);
+          assertNoNul(args);
           return ok(await run(args));
         } catch (error) {
           success = false;
