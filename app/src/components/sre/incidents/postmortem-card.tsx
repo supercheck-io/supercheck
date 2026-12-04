@@ -220,8 +220,15 @@ export function PostmortemCard({
 
   const save = () =>
     startTransition(async () => {
-      const result = await saveSrePostmortem({ incidentId, sections: currentSections() }).catch(() => null);
+      // `saved` is the version this edit started from; the server rejects the save if it changed since.
+      const result = await saveSrePostmortem({ incidentId, sections: currentSections(), expectedUpdatedAt: saved ? saved.updatedAt : null }).catch(() => null);
       if (!result?.success) {
+        if (result?.stale) {
+          // Reload drops the edit and shows the newer version. Forgetting what was seen makes the reconciliation above
+          // adopt it even when it arrived while editing and is already counted as seen.
+          toast.error(result.error, { duration: Infinity, action: { label: "Reload", onClick: () => { setSeenAt(saved?.updatedAt); switchMode(false); void refresh(); } } });
+          return;
+        }
         toast.error(result?.error ?? "Failed to save the post-mortem");
         return;
       }

@@ -163,6 +163,24 @@ export const columns: ColumnDef<SreServiceListItem>[] = [
     },
   },
   {
+    accessorKey: "incidents30d",
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="Incidents (30d)" />
+    ),
+    cell: ({ row }) => {
+      // Absent on a row just saved in this session, until the list reloads.
+      const count = row.original.incidents30d;
+      return (
+        <span
+          className={count ? "tabular-nums" : "tabular-nums text-muted-foreground"}
+          title={count === undefined ? undefined : `${count} in the last 30 days`}
+        >
+          {count ?? "-"}
+        </span>
+      );
+    },
+  },
+  {
     accessorKey: "updatedAt",
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Updated" />

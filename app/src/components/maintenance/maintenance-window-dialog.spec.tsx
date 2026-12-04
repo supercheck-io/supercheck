@@ -146,14 +146,32 @@ describe("MaintenanceWindowDialog", () => {
     expect(screen.getByRole("button", { name: "Schedule maintenance" })).toBeEnabled();
   });
 
-  it("does not let hidden status page fields block a recurring window", () => {
+  it("keeps a recurring window blocked until its status page is chosen", () => {
     render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} defaults={{ monitorId: "m-1" }} />);
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "x" } });
     fireEvent.click(screen.getByRole("switch", { name: "Show on a status page" }));
-    expect(screen.getByRole("button", { name: "Schedule maintenance" })).toBeDisabled();
     fireEvent.click(screen.getByRole("combobox", { name: "Repeats" }));
     fireEvent.click(screen.getByRole("option", { name: "Daily" }));
-    expect(screen.getByRole("button", { name: "Schedule maintenance" })).toBeEnabled();
+    expect(screen.getByRole("switch", { name: "Show on a status page" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Schedule maintenance" })).toBeDisabled();
+  });
+
+  it("posts a daily window to a status page with reminders for subscribers", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, window: { id: "w-2" } }) });
+    render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} defaults={{ monitorId: "m-1" }} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Nightly deploy" } });
+    fireEvent.click(screen.getByRole("combobox", { name: "Repeats" }));
+    fireEvent.click(screen.getByRole("option", { name: "Daily" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Show on a status page" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Status page" }));
+    fireEvent.click(screen.getByRole("option", { name: "Public" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "API" }));
+    fireEvent.click(screen.getByRole("switch", { name: /Notify subscribers.*reminders before each start/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Schedule maintenance" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse((fetchMock.mock.calls[0]![1] as { body: string }).body)).toMatchObject({
+      recurrence: "daily", statusPages: [{ statusPageId: "sp-1", componentIds: ["c-1"] }], notifySubscribers: true,
+    });
   });
 
   it("says why the button is disabled", () => {
@@ -173,7 +191,7 @@ describe("MaintenanceWindowDialog", () => {
   const stored = {
     id: "w-9", title: "DB upgrade", description: null, state: "scheduled" as const, scope: "monitors" as const, recurrence: "once" as const,
     timezone: "UTC", localStartTime: "22:00:00", durationMinutes: 240, startsOn: "2099-11-20", endsOn: null, weekdays: null, monthDay: null,
-    occurrenceStartsAt: "2099-11-20T22:00:00Z", occurrenceEndsAt: "2099-11-21T02:00:00Z", targets: [{ type: "monitor" as const, id: "m-1" }], statusPageIncidentIds: [],
+    occurrenceStartsAt: "2099-11-20T22:00:00Z", occurrenceEndsAt: "2099-11-21T02:00:00Z", targets: [{ type: "monitor" as const, id: "m-1" }], statusPageIncidentIds: [], published: false,
   };
 
   it("edits a scheduled window with a PATCH and no status page fields", async () => {
@@ -236,15 +254,20 @@ describe("MaintenanceWindowDialog", () => {
     expect(body).not.toHaveProperty("scope");
   });
 
-  it("keeps a status page window one-off but still sends its other schedule fields", async () => {
+  it("keeps the repeat setting of a status page window but still sends its other schedule fields", async () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, window: { id: "w-9" } }) });
-    render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} window={{ ...stored, statusPageIncidentIds: ["i-1"] }} />);
+    render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} window={{ ...stored, statusPageIncidentIds: ["i-1"], published: true }} />);
     expect(screen.getByRole("combobox", { name: "Repeats" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const body = JSON.parse((fetchMock.mock.calls[0]![1] as { body: string }).body);
     expect(body).not.toHaveProperty("recurrence");
     expect(body).toMatchObject({ durationMinutes: 240, weekdays: null, monthDay: null });
+  });
+
+  it("locks the repeat setting of a published series that has no post open between occurrences", () => {
+    render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} window={{ ...stored, recurrence: "daily", statusPageIncidentIds: [], published: true }} />);
+    expect(screen.getByRole("combobox", { name: "Repeats" })).toBeDisabled();
   });
 
   it("locks the schedule of a one-off that started while the dialog was open", async () => {

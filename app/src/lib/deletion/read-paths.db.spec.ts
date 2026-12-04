@@ -75,7 +75,7 @@ beforeAll(async () => {
   const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
   projectId = project.id;
   const make = async () => {
-    const [job] = await mockDatabase.insert(schema.jobs).values({ organizationId: org.id, projectId, name: "J" }).returning();
+    const [job] = await mockDatabase.insert(schema.jobs).values({ organizationId: org.id, projectId, name: `J ${randomUUID()}` }).returning();
     const [monitor] = await mockDatabase.insert(schema.monitors).values({ organizationId: org.id, projectId, name: "M", type: "website", target: "https://example.test" }).returning();
     const [run] = await mockDatabase.insert(schema.runs).values({ jobId: job.id, projectId, status: "passed" }).returning();
     const [k6] = await mockDatabase.insert(schema.k6PerformanceRuns).values({ jobId: job.id, runId: run.id, organizationId: org.id, projectId, status: "passed" }).returning();

@@ -56,6 +56,24 @@ describe("signed unsubscribe token", () => {
       process.env.SECRET_ENCRYPTION_KEY = prev;
     }
   });
+  it("keeps verifying a link signed under the previous key after a rotation", () => {
+    const prev = process.env.SECRET_ENCRYPTION_KEY;
+    const oldKey = "o".repeat(40);
+    const newKey = "n".repeat(40);
+    try {
+      process.env.SECRET_ENCRYPTION_KEY = oldKey;
+      const token = signUnsubscribeToken(A);
+      process.env.SECRET_ENCRYPTION_KEY = `${newKey},${oldKey}`;
+      expect(verifyUnsubscribeToken(token)).toBe(A);
+      expect(signUnsubscribeToken(A)).not.toBe(token); // new links use the current key
+      const forged = token.slice(0, -1) + (token.endsWith("A") ? "B" : "A");
+      expect(verifyUnsubscribeToken(forged)).toBeNull();
+      process.env.SECRET_ENCRYPTION_KEY = newKey;
+      expect(verifyUnsubscribeToken(token)).toBeNull();
+    } finally {
+      process.env.SECRET_ENCRYPTION_KEY = prev;
+    }
+  });
   it("fails loudly without a key", () => {
     const prev = process.env.SECRET_ENCRYPTION_KEY;
     delete process.env.SECRET_ENCRYPTION_KEY;

@@ -13,6 +13,7 @@ import {
 } from "@/db/schema";
 import { db } from "@/utils/db";
 import { duplicateNameError } from "@/lib/name-conflict";
+import { NameConflictError, rethrowNameConflict } from "@/lib/name-conflict-error";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import crypto from "crypto";
@@ -184,7 +185,8 @@ export async function saveTest(
             eq(tests.projectId, project.id),
           ),
         )
-        .returning({ id: tests.id });
+        .returning({ id: tests.id })
+        .catch(rethrowNameConflict("test", validatedData.title));
 
       if (updatedTests.length === 0) {
         return {
@@ -254,7 +256,7 @@ export async function saveTest(
         createdByUserId: userId,
         createdAt: new Date(),
         // Don't set updatedAt on creation - it should remain null until first update
-      });
+      }).catch(rethrowNameConflict("test", validatedData.title));
 
       // If requirementId is provided, link the test to the requirement
       if (validatedData.requirementId) {
@@ -295,7 +297,7 @@ export async function saveTest(
       return { id: newTestId, success: true };
     }
   } catch (error) {
-    if (error instanceof SubscriptionAccessDeniedError) {
+    if (error instanceof SubscriptionAccessDeniedError || error instanceof NameConflictError) {
       return { id: "", success: false, error: error.message };
     }
     console.error("Error saving test:", error);

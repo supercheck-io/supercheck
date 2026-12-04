@@ -13,7 +13,7 @@ jest.mock("@/lib/auth-context", () => {
   return {
     AuthError,
     requireAuthContext: (...a: unknown[]) => requireAuthContext(...a),
-    isAuthError: (e: unknown) => e instanceof AuthError,
+    isAuthError: (e: unknown) => e instanceof AuthError || (e instanceof Error && e.message.toLowerCase().includes("authentication required")), // like the real one, which also matches by message
     authErrorStatus: (e: { status: number }) => e.status,
   };
 });
@@ -24,10 +24,11 @@ jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/resource-deletion/linked-records", () => ({ removeServiceResourceLinks: jest.fn() }));
 const findFirst = jest.fn();
 const set = jest.fn();
+let writeError: unknown;
 jest.mock("@/utils/db", () => ({
   db: {
     query: { tests: { findFirst: (...a: unknown[]) => findFirst(...a) } },
-    update: () => ({ set: (v: unknown) => (set(v), { where: () => ({ returning: async () => [{ id: ID, ...(v as object) }] }) }) }),
+    update: () => ({ set: (v: unknown) => (set(v), { where: () => ({ returning: async () => (writeError ? Promise.reject(writeError) : [{ id: ID, ...(v as object) }]) }) }) }),
   },
 }));
 
@@ -56,6 +57,7 @@ const put = (type: unknown = "agent") =>
 beforeEach(() => {
   findFirst.mockReset().mockResolvedValue(stored);
   set.mockClear();
+  writeError = undefined;
   assertAgentTestSwitchRunnable.mockReset().mockResolvedValue(undefined);
 });
 
@@ -158,4 +160,12 @@ it("lets a cookie PUT with no Origin or Referer through, like POST and DELETE, a
   set.mockClear();
   expect((await putWith({ origin: "https://evil.example" })).status).toBe(403);
   expect(set).not.toHaveBeenCalled();
+});
+
+it("answers 409, not 401, when the losing title is itself an authentication phrase", async () => {
+  requireAuthContext.mockResolvedValue(ctx("project_editor"));
+  const violation = Object.assign(new Error("duplicate key"), { code: "23505", constraint_name: "tests_project_lower_title_idx" });
+  writeError = Object.assign(new Error("Failed query"), { cause: violation });
+  const res = await PUT(new NextRequest(`http://localhost/api/tests/${ID}`, { method: "PUT", body: JSON.stringify({ title: "Authentication required" }), headers: { "content-type": "application/json" } }), { params: Promise.resolve({ id: ID }) });
+  expect(res.status).toBe(409);
 });

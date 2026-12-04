@@ -97,6 +97,181 @@ export async function findStatusPageTargetError(
   return found.length === new Set(componentIds).size ? null : "A selected component is not on this status page.";
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * The rows of one posted incident (incident, first update, subscriber event, component links) inside `tx`. The
+ * actor path above and the maintenance-series tick both call it, so a post looks the same either way. The caller
+ * has already checked permission and that the page and components belong to the project; `extra` adds incident
+ * columns (a maintenance window link, reminder settings) to the insert.
+ */
+export async function insertStatusPageIncident(
+  tx: Tx,
+  scope: { userId: string | null; organizationId: string; projectId: string },
+  statusPage: { language: string },
+  validatedData: CreateIncidentData,
+  extra: Partial<typeof incidents.$inferInsert> = {},
+) {
+  const { userId, organizationId, projectId } = scope;
+  let linkedSource: { statusPageIncidentId: string | null } | null = null;
+      await tx
+        .select({ id: statusPages.id })
+        .from(statusPages)
+        .where(
+          and(
+            eq(statusPages.id, validatedData.statusPageId),
+            eq(statusPages.organizationId, organizationId),
+            eq(statusPages.projectId, projectId),
+          ),
+        )
+        .for("update");
+      if (validatedData.sreIncidentId) {
+        const linked = await tx.query.incidents.findFirst({
+          where: and(
+            eq(incidents.statusPageId, validatedData.statusPageId),
+            eq(incidents.sreIncidentId, validatedData.sreIncidentId),
+          ),
+        });
+        if (linked)
+          throw new IncidentLinkError(
+            "This incident already has a public incident on this status page.",
+          );
+      }
+      if (validatedData.sreIncidentId) {
+        const [source] = await tx
+          .select()
+          .from(sreIncidents)
+          .where(
+            and(
+              eq(sreIncidents.id, validatedData.sreIncidentId),
+              eq(sreIncidents.organizationId, organizationId),
+              eq(sreIncidents.projectId, projectId),
+            ),
+          )
+          .for("update");
+        if (!source) throw new Error("SRE incident not found or access denied");
+        // Checked under the SRE incident's lock, which its resolve also takes: an open post attached after the
+        // resolve would be missed by the resolve's publish and stay open.
+        if (source.status === "resolved" && validatedData.status !== "resolved")
+          throw new IncidentLinkError("This incident is resolved. Post a resolved update or reopen the incident first.");
+        linkedSource = source;
+      }
+      // Create the incident
+      const [incident] = await tx
+        .insert(incidents)
+        .values({
+          statusPageId: validatedData.statusPageId,
+          createdByUserId: userId,
+          name: validatedData.name,
+          sreIncidentId: validatedData.sreIncidentId,
+          scheduledFor: validatedData.status === "scheduled" ? validatedData.scheduledFor : null,
+          scheduledUntil: validatedData.status === "scheduled" ? validatedData.scheduledUntil : null,
+          scheduledRemindPrior: false,
+          autoTransitionDeliverNotificationsAtStart: validatedData.deliverNotifications,
+          autoTransitionDeliverNotificationsAtEnd: validatedData.deliverNotifications,
+          status: validatedData.status,
+          impact: validatedData.impact,
+          body: validatedData.body || null,
+          deliverNotifications: validatedData.deliverNotifications,
+          ...extra,
+          // Posted already resolved (a retrospective): it is over, so uptime and bars never treat it as open.
+          resolvedAt: validatedData.status === "resolved" ? new Date() : null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .returning();
+
+      // One SRE incident may have a post on several pages (incidents.sre_incident_id is the link); the SRE incident's
+      // single status_page_incident_id is a legacy pointer that keeps the first one.
+      if (validatedData.sreIncidentId && !linkedSource?.statusPageIncidentId)
+        await tx
+          .update(sreIncidents)
+          .set({ statusPageIncidentId: incident.id, updatedAt: new Date() })
+          .where(
+            and(
+              eq(sreIncidents.id, validatedData.sreIncidentId),
+              eq(sreIncidents.organizationId, organizationId),
+              eq(sreIncidents.projectId, projectId),
+            ),
+          );
+      // Create initial incident update
+      const [update] = await tx
+        .insert(incidentUpdates)
+        .values({
+          incidentId: incident.id,
+          createdByUserId: userId,
+          body:
+            validatedData.body ||
+            formatSystemMessage(
+              getSystemMessages(statusPage.language).incidentCreatedBody,
+              { name: validatedData.name },
+            ),
+          status: validatedData.status,
+          deliverNotifications: validatedData.deliverNotifications,
+          displayAt: new Date(),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .returning();
+
+      if (validatedData.deliverNotifications) {
+        await tx
+          .insert(statusPageNotificationEvents)
+          .values({
+            incidentId: incident.id,
+            updateId: update.id,
+            isCreation: true,
+          });
+      }
+
+      // Link affected components and update their status
+      if (validatedData.affectedComponentIds.length > 0) {
+        for (const componentId of validatedData.affectedComponentIds) {
+          // Get current component status - verify it belongs to this status page
+          const component = await tx.query.statusPageComponents.findFirst({
+            where: and(
+              eq(statusPageComponents.id, componentId),
+              eq(statusPageComponents.statusPageId, validatedData.statusPageId),
+            ),
+          });
+
+          if (component) {
+            // Create incident-component link
+            await tx.insert(incidentComponents).values({
+              incidentId: incident.id,
+              componentId,
+              oldStatus: component.status,
+              newStatus:
+                validatedData.status === "scheduled"
+                  ? "under_maintenance"
+                  : validatedData.componentStatus,
+              createdAt: new Date(),
+            });
+
+            // Future maintenance and an already resolved post do not change current health.
+            if (validatedData.status !== "scheduled" && validatedData.status !== "resolved")
+              await tx
+                .update(statusPageComponents)
+                .set({
+                  status: validatedData.componentStatus,
+                  updatedAt: new Date(),
+                })
+                .where(
+                  and(
+                    eq(statusPageComponents.id, componentId),
+                    eq(
+                      statusPageComponents.statusPageId,
+                      validatedData.statusPageId,
+                    ),
+                  ),
+                );
+          }
+        }
+      }
+
+  return incident;
+}
+
 /**
  * The one path that posts a public status-page incident. Server action, manual incident declare and
  * maintenance publishing all call it, so the row lock, link checks and subscriber fan-out stay in one place.
@@ -185,164 +360,9 @@ export async function createStatusPageIncident(
         };
     }
     // Create the incident and initial update in a transaction
-    const result = await db.transaction(async (tx) => {
-      let linkedSource: { statusPageIncidentId: string | null } | null = null;
-      await tx
-        .select({ id: statusPages.id })
-        .from(statusPages)
-        .where(
-          and(
-            eq(statusPages.id, validatedData.statusPageId),
-            eq(statusPages.organizationId, organizationId),
-            eq(statusPages.projectId, project.id),
-          ),
-        )
-        .for("update");
-      if (validatedData.sreIncidentId) {
-        const linked = await tx.query.incidents.findFirst({
-          where: and(
-            eq(incidents.statusPageId, validatedData.statusPageId),
-            eq(incidents.sreIncidentId, validatedData.sreIncidentId),
-          ),
-        });
-        if (linked)
-          throw new IncidentLinkError(
-            "This incident already has a public incident on this status page.",
-          );
-      }
-      if (validatedData.sreIncidentId) {
-        const [source] = await tx
-          .select()
-          .from(sreIncidents)
-          .where(
-            and(
-              eq(sreIncidents.id, validatedData.sreIncidentId),
-              eq(sreIncidents.organizationId, organizationId),
-              eq(sreIncidents.projectId, project.id),
-            ),
-          )
-          .for("update");
-        if (!source) throw new Error("SRE incident not found or access denied");
-        // Checked under the SRE incident's lock, which its resolve also takes: an open post attached after the
-        // resolve would be missed by the resolve's publish and stay open.
-        if (source.status === "resolved" && validatedData.status !== "resolved")
-          throw new IncidentLinkError("This incident is resolved. Post a resolved update or reopen the incident first.");
-        linkedSource = source;
-      }
-      // Create the incident
-      const [incident] = await tx
-        .insert(incidents)
-        .values({
-          statusPageId: validatedData.statusPageId,
-          createdByUserId: userId,
-          name: validatedData.name,
-          sreIncidentId: validatedData.sreIncidentId,
-          scheduledFor: validatedData.status === "scheduled" ? validatedData.scheduledFor : null,
-          scheduledUntil: validatedData.status === "scheduled" ? validatedData.scheduledUntil : null,
-          scheduledRemindPrior: false,
-          autoTransitionDeliverNotificationsAtStart: validatedData.deliverNotifications,
-          autoTransitionDeliverNotificationsAtEnd: validatedData.deliverNotifications,
-          status: validatedData.status,
-          impact: validatedData.impact,
-          body: validatedData.body || null,
-          deliverNotifications: validatedData.deliverNotifications,
-          // Posted already resolved (a retrospective): it is over, so uptime and bars never treat it as open.
-          resolvedAt: validatedData.status === "resolved" ? new Date() : null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .returning();
-
-      // One SRE incident may have a post on several pages (incidents.sre_incident_id is the link); the SRE incident's
-      // single status_page_incident_id is a legacy pointer that keeps the first one.
-      if (validatedData.sreIncidentId && !linkedSource?.statusPageIncidentId)
-        await tx
-          .update(sreIncidents)
-          .set({ statusPageIncidentId: incident.id, updatedAt: new Date() })
-          .where(
-            and(
-              eq(sreIncidents.id, validatedData.sreIncidentId),
-              eq(sreIncidents.organizationId, organizationId),
-              eq(sreIncidents.projectId, project.id),
-            ),
-          );
-      // Create initial incident update
-      const [update] = await tx
-        .insert(incidentUpdates)
-        .values({
-          incidentId: incident.id,
-          createdByUserId: userId,
-          body:
-            validatedData.body ||
-            formatSystemMessage(
-              getSystemMessages(statusPage.language).incidentCreatedBody,
-              { name: validatedData.name },
-            ),
-          status: validatedData.status,
-          deliverNotifications: validatedData.deliverNotifications,
-          displayAt: new Date(),
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .returning();
-
-      if (validatedData.deliverNotifications) {
-        await tx
-          .insert(statusPageNotificationEvents)
-          .values({
-            incidentId: incident.id,
-            updateId: update.id,
-            isCreation: true,
-          });
-      }
-
-      // Link affected components and update their status
-      if (validatedData.affectedComponentIds.length > 0) {
-        for (const componentId of validatedData.affectedComponentIds) {
-          // Get current component status - verify it belongs to this status page
-          const component = await tx.query.statusPageComponents.findFirst({
-            where: and(
-              eq(statusPageComponents.id, componentId),
-              eq(statusPageComponents.statusPageId, validatedData.statusPageId),
-            ),
-          });
-
-          if (component) {
-            // Create incident-component link
-            await tx.insert(incidentComponents).values({
-              incidentId: incident.id,
-              componentId,
-              oldStatus: component.status,
-              newStatus:
-                validatedData.status === "scheduled"
-                  ? "under_maintenance"
-                  : validatedData.componentStatus,
-              createdAt: new Date(),
-            });
-
-            // Future maintenance and an already resolved post do not change current health.
-            if (validatedData.status !== "scheduled" && validatedData.status !== "resolved")
-              await tx
-                .update(statusPageComponents)
-                .set({
-                  status: validatedData.componentStatus,
-                  updatedAt: new Date(),
-                })
-                .where(
-                  and(
-                    eq(statusPageComponents.id, componentId),
-                    eq(
-                      statusPageComponents.statusPageId,
-                      validatedData.statusPageId,
-                    ),
-                  ),
-                );
-          }
-        }
-      }
-
-      return incident;
-    });
+    const result = await db.transaction((tx) =>
+      insertStatusPageIncident(tx, { userId, organizationId, projectId: project.id }, statusPage, validatedData),
+    );
 
     // Log the audit event
     await logAuditEvent({

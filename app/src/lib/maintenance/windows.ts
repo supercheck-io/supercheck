@@ -5,6 +5,7 @@ import {
   incidentUpdates,
   incidents as statusPageIncidents,
   maintenanceWindows,
+  maintenanceWindowStatusPages,
   maintenanceWindowTargets,
   statusPageNotificationEvents,
 } from "@/db/schema";
@@ -15,7 +16,7 @@ import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lap
 import { resolveIncidentResources } from "@/lib/sre/incident-resources";
 import { checkMaintenanceWriteRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { createStatusPageIncident, findStatusPageTargetError, type StatusPageIncidentActor } from "@/lib/status-page-incident-core";
-import { maintenanceNotificationFields } from "@/lib/status-page-incident-update";
+import { maintenanceNotificationFields, maintenanceReminderFields } from "@/lib/status-page-incident-update";
 import { db } from "@/utils/db";
 import { occurrenceAtOrAfter, validateSchedule, type Occurrence, type WindowSchedule } from "./occurrence";
 
@@ -49,8 +50,10 @@ export const windowInputSchema = z.object({
   scope: z.enum(["project", "services", "monitors"]),
   targets: targetsSchema.default({ serviceIds: [], monitorIds: [] }),
   ...scheduleFields,
-  /** One-off windows only: post a scheduled maintenance to these pages. */
-  statusPages: z.array(z.object({ statusPageId: uuid, componentIds: z.array(uuid).min(1).max(100) })).max(10).default([]),
+  /** Post a scheduled maintenance to these pages: once for a one-off window, once per occurrence for a series. */
+  statusPages: z.array(z.object({ statusPageId: uuid, componentIds: z.array(uuid).min(1).max(100) })).max(10)
+    .refine((pages) => new Set(pages.map((page) => page.statusPageId)).size === pages.length, "List each status page once")
+    .default([]),
   notifySubscribers: z.boolean().default(false),
 });
 export const windowUpdateSchema = z.object({
@@ -76,6 +79,8 @@ export type MaintenanceWindowView = Omit<WindowRow, "localStartTime"> & {
   state: WindowState;
   targets: Array<{ type: "service" | "monitor"; id: string }>;
   statusPageIncidentIds: string[];
+  /** On a status page as far as writes are concerned: an open post, or (while live) a saved series link. */
+  published: boolean;
 };
 
 /** A live window the saved one overlaps, named for the warning shown to the person who saved it. */
@@ -156,11 +161,16 @@ function scopedWindow(actor: StatusPageIncidentActor, id: string) {
 async function toViews(rows: WindowRow[], now = new Date()): Promise<MaintenanceWindowView[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((row) => row.id);
-  const [targets, pages] = await Promise.all([
+  const [targets, pages, links] = await Promise.all([
     db.select({ windowId: maintenanceWindowTargets.windowId, type: maintenanceWindowTargets.targetType, id: maintenanceWindowTargets.targetId })
       .from(maintenanceWindowTargets).where(inArray(maintenanceWindowTargets.windowId, ids)),
-    db.select({ windowId: statusPageIncidents.maintenanceWindowId, id: statusPageIncidents.id })
-      .from(statusPageIncidents).where(inArray(statusPageIncidents.maintenanceWindowId, ids)),
+    // A series posts every occurrence: only its open posts are listed, so the response does not grow for ever.
+    db.select({ windowId: statusPageIncidents.maintenanceWindowId, id: statusPageIncidents.id, status: statusPageIncidents.status })
+      .from(statusPageIncidents).where(and(
+        inArray(statusPageIncidents.maintenanceWindowId, ids),
+        or(ne(statusPageIncidents.status, "resolved"), inArray(statusPageIncidents.maintenanceWindowId, rows.filter((row) => row.recurrence === "once").map((row) => row.id))),
+      )),
+    db.select({ windowId: maintenanceWindowStatusPages.windowId }).from(maintenanceWindowStatusPages).where(inArray(maintenanceWindowStatusPages.windowId, ids)),
   ]);
   return rows.map((row) => ({
     ...row,
@@ -168,6 +178,9 @@ async function toViews(rows: WindowRow[], now = new Date()): Promise<Maintenance
     state: windowState(row, now),
     targets: targets.filter((t) => t.windowId === row.id).map(({ type, id }) => ({ type, id })),
     statusPageIncidentIds: pages.filter((p) => p.windowId === row.id).map((p) => p.id),
+    // Same rule as loadForWrite: a series link counts only while the window is live.
+    published: pages.some((p) => p.windowId === row.id && p.status !== "resolved")
+      || (links.some((l) => l.windowId === row.id) && !["completed", "cancelled"].includes(windowState(row, now))),
   }));
 }
 
@@ -318,9 +331,6 @@ export async function createMaintenanceWindow(
   const schedule: WindowSchedule = { ...data, weekdays: data.recurrence === "weekly" ? data.weekdays : null, monthDay: data.recurrence === "monthly" ? data.monthDay : null };
   const fieldErrors = validateSchedule(schedule);
   if (Object.keys(fieldErrors).length) return { ok: false, code: "invalid", error: Object.values(fieldErrors)[0]!, fieldErrors };
-  if (data.statusPages.length > 0 && data.recurrence !== "once") {
-    return { ok: false, code: "invalid", error: "Only one-off windows can be posted to a status page" };
-  }
   const now = new Date();
   const occurrence = occurrenceAtOrAfter(schedule, now);
   if (!occurrence) return { ok: false, code: "invalid", error: "This schedule has no occurrence in the future" };
@@ -399,6 +409,13 @@ export async function createMaintenanceWindow(
     const linked = await db.transaction((tx) => linkStatusPagePost(tx, created.window.id, posted.incident.id, occurrence));
     if (!linked) warning = "status_page_failed";
   }
+  // A series is posted per occurrence by the tick. Saved after the first post is linked, so the tick cannot post the
+  // same occurrence twice; a first post that failed above is retried by the tick while the start is still ahead.
+  if (data.statusPages.length > 0 && data.recurrence !== "once") {
+    await db.insert(maintenanceWindowStatusPages).values(data.statusPages.map((page) => ({
+      windowId: created.window.id, statusPageId: page.statusPageId, componentIds: page.componentIds, notifySubscribers: data.notifySubscribers,
+    })));
+  }
   await audit(actor, "maintenance_window_created", created.window.id, { source, scope: data.scope, recurrence: data.recurrence, targets: targets.length, statusPages: data.statusPages.length });
   // Re-read: linking a post advances the version, and the response must carry the stored one.
   const [stored] = data.statusPages.length ? await db.select().from(maintenanceWindows).where(eq(maintenanceWindows.id, created.window.id)).limit(1) : [created.window];
@@ -415,14 +432,17 @@ async function loadForWrite(actor: StatusPageIncidentActor, id: string, permissi
   // A change to a window that is still on a status page also changes that public post.
   const [onStatusPage] = await db.select({ id: statusPageIncidents.id }).from(statusPageIncidents)
     .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`)).limit(1);
-  if (onStatusPage) {
+  // A published series is on a status page between occurrences too, when no post is open.
+  const over = ["completed", "cancelled"].includes(windowState(row));
+  const [published] = onStatusPage ? [onStatusPage] : over ? [] : await db.select({ id: maintenanceWindowStatusPages.id }).from(maintenanceWindowStatusPages)
+    .where(eq(maintenanceWindowStatusPages.windowId, row.id)).limit(1);
+  if (published) {
     // A window that is over can be deleted: the delete closes its leftover post (SC-461). A scheduled one is cancelled first.
-    const over = ["completed", "cancelled"].includes(windowState(row));
     if (permission === "delete" && !over) return { error: { ok: false as const, code: "conflict" as const, error: "This window is on a status page. Cancel it first." } };
     if (source === "mcp") return { error: { ok: false as const, code: "conflict" as const, error: "This window is on a status page. Change it in Supercheck, not through MCP." } };
     if (!can(actor, "status_page", "update")) return { error: { ok: false as const, code: "forbidden" as const, error: "Insufficient permissions to change the status page post" } };
   }
-  return { row, onStatusPage: Boolean(onStatusPage) };
+  return { row, onStatusPage: Boolean(published) };
 }
 
 const ADVANCE_GRACE_MS = 10 * MINUTE;
@@ -454,7 +474,7 @@ function unchanged(row: WindowRow) {
  * The new version for any write to a window: strictly later than the stored one even within the same
  * millisecond, so the updated_at guard in unchanged() always rejects a read taken before the write.
  */
-const nextVersion = sql`greatest(now(), date_trunc('milliseconds', ${maintenanceWindows.updatedAt}) + interval '1 millisecond')`;
+export const nextVersion = sql`greatest(now(), date_trunc('milliseconds', ${maintenanceWindows.updatedAt}) + interval '1 millisecond')`;
 
 /**
  * Links a just-created status-page post to its window, under the window's row lock. Someone may have cancelled,
@@ -477,7 +497,7 @@ export async function linkStatusPagePost(
   )).for("update");
   const now = new Date();
   await tx.update(statusPageIncidents)
-    .set(live ? { maintenanceWindowId: windowId } : { maintenanceWindowId: windowId, status: "resolved", resolvedAt: now, updatedAt: now })
+    .set(live ? { maintenanceWindowId: windowId, ...maintenanceReminderFields } : { maintenanceWindowId: windowId, status: "resolved", resolvedAt: now, updatedAt: now })
     .where(eq(statusPageIncidents.id, incidentId));
   if (live) await tx.update(maintenanceWindows).set({ updatedAt: nextVersion }).where(eq(maintenanceWindows.id, windowId));
   return Boolean(live);
@@ -521,7 +541,7 @@ export async function updateMaintenanceWindow(
   const fieldErrors = validateSchedule(merged);
   if (Object.keys(fieldErrors).length) return { ok: false, code: "invalid", error: Object.values(fieldErrors)[0]!, fieldErrors };
   if (data.notifySubscribers !== undefined && !loaded.onStatusPage) return { ok: false, code: "invalid", error: "notifySubscribers applies only to a window on a status page", fieldErrors: { notifySubscribers: "This window is not on a status page" } };
-  if (merged.recurrence !== "once" && loaded.onStatusPage) return { ok: false, code: "invalid", error: "A window on a status page must stay one-off. Cancel it and schedule a recurring one." };
+  if (merged.recurrence !== row.recurrence && loaded.onStatusPage) return { ok: false, code: "invalid", error: "A window on a status page keeps its repeat setting. Cancel it and schedule a new one." };
   const scope = data.scope ?? row.scope;
   const targets = data.targets || data.scope ? await resolveTargets(actor, scope, data.targets ?? { serviceIds: [], monitorIds: [] }) : undefined;
   if (targets === null) return { ok: false, code: "not_found", error: "Pick at least one service or monitor in this project" };
@@ -561,11 +581,12 @@ export async function updateMaintenanceWindow(
         .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), eq(statusPageIncidents.status, "scheduled")));
     }
     if (data.notifySubscribers !== undefined) {
+      const saved = await tx.update(maintenanceWindowStatusPages).set({ notifySubscribers: data.notifySubscribers }).where(eq(maintenanceWindowStatusPages.windowId, row.id)).returning({ id: maintenanceWindowStatusPages.id });
       const notified = await tx.update(statusPageIncidents).set({ ...maintenanceNotificationFields(data.notifySubscribers), updatedAt: now })
         .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`))
         .returning({ id: statusPageIncidents.id });
       // The post was resolved after the window was read: throw so the whole edit rolls back, not just this step.
-      if (!notified.length) throw new PostGoneError();
+      if (!notified.length && !saved.length) throw new PostGoneError();
     }
     return tx.update(maintenanceWindows).set({
       ...(data.title !== undefined ? { title: data.title } : {}),

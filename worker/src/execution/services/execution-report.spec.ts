@@ -558,3 +558,106 @@ describe('ExecutionService per-test statuses for job runs', () => {
     await expect(read()).resolves.toEqual({ [A]: 'passed' });
   });
 });
+
+describe('ExecutionService per-test retries for job runs', () => {
+  const A = 'aaaaaaaa-0000-0000-0000-000000000001';
+  const B = 'bbbbbbbb-0000-0000-0000-000000000002';
+  let service: ExecutionService;
+  let directory: string;
+
+  beforeEach(() => {
+    service = createService();
+    directory = mkdtempSync(path.join(tmpdir(), 'supercheck-retries-'));
+  });
+
+  afterEach(() => {
+    service.onModuleDestroy();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  const read = () => service['readJobTestRetries'](directory, [A, B]);
+
+  it('flags a test that passed after a retry and counts retries per test', async () => {
+    writeResults(directory, {
+      suites: [
+        {
+          file: `001-${A}.spec.ts`,
+          specs: [{ tests: [test('a', ['failed', 'failed', 'passed'])] }],
+        },
+        {
+          file: `002-${B}.spec.ts`,
+          specs: [{ tests: [test('b', ['passed'])] }],
+        },
+        {
+          file: '003-unknown.spec.ts',
+          specs: [{ tests: [test('x', ['failed', 'passed'])] }],
+        },
+      ],
+    });
+
+    await expect(read()).resolves.toEqual({
+      [A]: { retries: 2, flaky: true },
+      [B]: { retries: 0, flaky: false },
+    });
+  });
+
+  it('does not call a test that never passed flaky', async () => {
+    writeResults(directory, {
+      suites: [
+        {
+          file: `001-${A}.spec.ts`,
+          specs: [{ tests: [test('a', ['failed', 'failed'])] }],
+        },
+      ],
+    });
+
+    await expect(read()).resolves.toEqual({
+      [A]: { retries: 1, flaky: false },
+    });
+  });
+
+  it('never calls a test flaky when another of its entries hard-failed', async () => {
+    writeResults(directory, {
+      suites: [
+        {
+          file: `001-${A}.spec.ts`,
+          specs: [
+            {
+              tests: [
+                test('a-chromium', ['failed', 'passed']),
+                test('a-firefox', ['failed', 'failed']),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    await expect(read()).resolves.toEqual({
+      [A]: { retries: 2, flaky: false },
+    });
+  });
+
+  it('writes no entry for a skipped test or one without results', async () => {
+    writeResults(directory, {
+      suites: [
+        {
+          file: `001-${A}.spec.ts`,
+          specs: [{ tests: [test('skipped', ['skipped']), test('empty', [])] }],
+        },
+        {
+          file: `002-${B}.spec.ts`,
+          specs: [{ tests: [test('b', ['passed'])] }],
+        },
+      ],
+    });
+
+    await expect(read()).resolves.toEqual({
+      [B]: { retries: 0, flaky: false },
+    });
+  });
+
+  it('returns an empty object when the report is missing', async () => {
+    await expect(read()).resolves.toEqual({});
+  });
+});

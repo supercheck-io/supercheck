@@ -101,9 +101,9 @@ maintenanceCommand.command('create')
   .option('--days <days>', 'Weekly: comma-separated days, for example mon,thu')
   .option('--day <day>', 'Monthly: a day from 1 to 28, or "last"')
   .option('--until <date>', 'Last local date an occurrence may start, YYYY-MM-DD')
-  .option('--status-page <id>', 'Also post a scheduled maintenance to this status page (one-off only)')
+  .option('--status-page <id>', 'Also post a scheduled maintenance to this status page (once for a one-off window, per occurrence for a series)')
   .option('--component <id>', 'Status page component UUID (repeatable, needs --status-page)', collect, [])
-  .option('--notify', 'Notify status page subscribers at creation, start and end')
+  .option('--notify', 'Notify status page subscribers at creation, start and end, with reminders before each start')
   .action(async (options: {
     title: string; description?: string; project?: boolean; service: string[]; monitor: string[]; start: string; duration: string; timezone: string
     repeat?: 'daily' | 'weekly' | 'monthly'; days?: string; day?: string; until?: string; statusPage?: string; component: string[]; notify?: boolean
@@ -115,7 +115,6 @@ maintenanceCommand.command('create')
     const start = parseStart(options.start)
     if (options.component.length && !options.statusPage) throw new CLIError('--component needs --status-page.', ExitCode.ConfigError)
     if (options.statusPage && !options.component.length) throw new CLIError('--status-page needs at least one --component.', ExitCode.ConfigError)
-    if (options.statusPage && options.repeat) throw new CLIError('Only one-off windows can be posted to a status page.', ExitCode.ConfigError)
     let weekdays: number[] | undefined
     if (options.repeat === 'weekly') {
       weekdays = parseWeekdays(options.days)

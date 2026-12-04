@@ -1159,10 +1159,13 @@ export class ExecutionService implements OnModuleDestroy {
           `[${runId}] Report upload failed: ${uploadResult.error || 'Unknown error'}`,
         );
         s3Url = null;
-        overallSuccess = false;
-        finalError =
-          finalError ||
-          `Report upload failed: ${uploadResult.error || 'Unknown error'}`;
+        // A report the worker could not rebuild says nothing about the tests: keep their result.
+        if (uploadResult.error !== 'Report build failed') {
+          overallSuccess = false;
+          finalError =
+            finalError ||
+            `Report upload failed: ${uploadResult.error || 'Unknown error'}`;
+        }
       }
 
       // Before publishing final status, calculate duration
@@ -1187,9 +1190,14 @@ export class ExecutionService implements OnModuleDestroy {
         testScripts.map((ts) => ts.id),
         report,
       );
+      const testRetries = await this.readJobTestRetries(
+        extractedReportsDir,
+        testScripts.map((ts) => ts.id),
+        report,
+      );
       // Always written: an empty object replaces stale statuses from an earlier attempt of a re-driven run.
       await this.dbService
-        .mergeRunMetadata(runId, { testStatuses })
+        .mergeRunMetadata(runId, { testStatuses, testRetries })
         .catch((err: unknown) =>
           this.logger.warn(
             `[${runId}] Failed to store per-test statuses: ${err instanceof Error ? err.message : String(err)}`,
@@ -1377,7 +1385,7 @@ export class ExecutionService implements OnModuleDestroy {
 
     // Reports go to /tmp inside execution sandbox (extracted via fs.cp)
     const containerReportsDir = '/tmp/playwright-reports';
-    const containerHtmlReport = path.join(containerReportsDir, 'html');
+    const containerBlobReport = path.join(containerReportsDir, 'blob');
     const containerJsonResults = path.join(containerReportsDir, 'results.json');
 
     // Create a unique ID for this execution to prevent conflicts in parallel runs
@@ -1405,7 +1413,7 @@ export class ExecutionService implements OnModuleDestroy {
         PLAYWRIGHT_OUTPUT_DIR: containerReportsDir,
         // All artifacts and reports go to container /tmp (unmounted, extracted later)
         PLAYWRIGHT_ARTIFACTS_DIR: `${containerReportsDir}/artifacts-${executionId}`,
-        PLAYWRIGHT_HTML_REPORT: containerHtmlReport,
+        PLAYWRIGHT_BLOB_OUTPUT_DIR: containerBlobReport,
         // Set compilation cache directory to /tmp (writable tmpfs in container)
         PLAYWRIGHT_CACHE_DIR: '/tmp/.playwright-cache',
         // Set TMPDIR to container's /tmp
@@ -1461,10 +1469,7 @@ export class ExecutionService implements OnModuleDestroy {
         inlineScriptContent: testScript.scriptContent,
         inlineScriptFileName: testScript.fileName,
         additionalFiles, // Additional test files for job execution
-        ensureDirectories: [
-          containerReportsDir,
-          path.join(containerReportsDir, 'html'),
-        ],
+        ensureDirectories: [containerReportsDir, containerBlobReport],
         // Extract playwright-reports directory contents (trailing /. copies contents, not the directory itself)
         extractFromContainer: `${containerReportsDir}/.`,
         extractToHost: extractedReportsDir,
@@ -1715,6 +1720,61 @@ export class ExecutionService implements OnModuleDestroy {
       return {};
     }
     return statuses;
+  }
+
+  /**
+   * Per job test: retries Playwright used and whether it passed only after a failed attempt (flaky).
+   * Written as runs.metadata.testRetries; {} when the report is unusable.
+   */
+  private async readJobTestRetries(
+    extractedReportsDir: string,
+    testIds: string[],
+    report: Promise<PlaywrightReport> = this.loadPlaywrightReport(
+      extractedReportsDir,
+    ),
+  ): Promise<Record<string, { retries: number; flaky: boolean }>> {
+    const known = new Set(testIds);
+    const result: Record<string, { retries: number; flaky: boolean }> = {};
+    const hardFailed = new Set<string>();
+    try {
+      const parsed = await report;
+      const visit = (node: unknown, file?: string) => {
+        if (!node || typeof node !== 'object') return;
+        const obj = node as Record<string, unknown>;
+        const currentFile = typeof obj.file === 'string' ? obj.file : file;
+        const testId = currentFile
+          ?.split(/[\\/]/)
+          .pop()
+          ?.match(/^\d+-(.+?)(?:\.agent)?\.spec\.ts$/)?.[1];
+        if (testId && known.has(testId) && Array.isArray(obj.tests)) {
+          for (const test of obj.tests as PlaywrightTestEntry[]) {
+            if (!test) continue;
+            const outcome = this.determinePlaywrightTestOutcome(test);
+            // Skipped tests and empty results ran no attempt worth recording.
+            if (outcome === 'unknown') continue;
+            const attempts = Array.isArray(test.results)
+              ? test.results.length
+              : 1;
+            const entry = (result[testId] ??= { retries: 0, flaky: false });
+            entry.retries += Math.max(attempts - 1, 0);
+            if (this.isPlaywrightTestFailure(test)) hardFailed.add(testId);
+            if (outcome === 'flaky') entry.flaky = true;
+          }
+        }
+        for (const key of ['suites', 'projects', 'specs']) {
+          const children = obj[key];
+          if (Array.isArray(children)) {
+            children.forEach((child) => visit(child, currentFile));
+          }
+        }
+      };
+      visit(parsed);
+    } catch {
+      return {};
+    }
+    // A test with any hard-failing entry failed the run, so a retry elsewhere does not make it flaky.
+    for (const id of hardFailed) result[id].flaky = false;
+    return result;
   }
 
   private detectPlaywrightFailure(node: unknown): boolean {

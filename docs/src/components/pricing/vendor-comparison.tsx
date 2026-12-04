@@ -6,7 +6,6 @@ import {
   SUPERCHECK_PLANS,
   COMPETITORS,
   BROWSERSTACK_AUTOMATE_MONTHLY,
-  COMPETITOR_AS_OF,
   MIN_SYNTHETIC_INTERVAL_MINUTES,
   VENDORS,
 } from '../../lib/pricing-data';
@@ -400,7 +399,7 @@ export function VendorComparison() {
       </details>
       <p className="mx-auto mt-4 max-w-3xl text-center text-xs text-fd-muted-foreground">
         * Competitor prices come from each vendor&apos;s public pricing page as of{' '}
-        {COMPETITOR_AS_OF} and may change. &quot;Not listed&quot; means the page names no such
+        {COMPETITORS.map((c) => `${c.name} ${c.asOf}`).join(', ')} and may change. &quot;Not listed&quot; means the page names no such
         product. Verify with the vendor before deciding. All trademarks belong to their owners.
       </p>
     </section>

@@ -12,6 +12,7 @@ import {
 import { checkedTick } from "@/lib/sentry-lazy";
 import { watchConsumer } from "@/lib/consumer-watchdog";
 import { advanceMaintenanceWindows } from "@/lib/maintenance/windows";
+import { publishMaintenanceOccurrences, sendMaintenanceReminders } from "@/lib/maintenance/status-page-posts";
 
 let worker: Worker | undefined;
 let queue: Queue | undefined;
@@ -31,6 +32,10 @@ export async function initializeStatusPageScheduler() {
         // status-page work; the worker never mutes past a window's end, so a missed tick fails open.
         await checkedTick("maintenance-window-advance", { type: "interval", value: 1, unit: "minute" }, () => advanceMaintenanceWindows(), () => true, 50_000)
           .catch((error: unknown) => console.error("Maintenance window advance failed:", error));
+        // Series occurrences are posted, then reminders queued, before deliveries expand: a reminder goes out on this
+        // tick. Each is idempotent and own-guarded, so a failure never stops status-page work.
+        await publishMaintenanceOccurrences().catch((error: unknown) => console.error("Maintenance occurrence publish failed:", error));
+        await sendMaintenanceReminders().catch((error: unknown) => console.error("Maintenance reminders failed:", error));
         await enqueuePendingDeliveries(queue!);
         const due = await db
           .select({

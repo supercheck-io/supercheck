@@ -30,7 +30,7 @@ jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 
 const win = (extra: Record<string, unknown>) => ({
   id: "w-1", title: "DB upgrade", description: null, state: "active", scope: "monitors", recurrence: "once", timezone: "UTC",
-  occurrenceStartsAt: "2026-11-20T01:00:00Z", occurrenceEndsAt: "2026-11-20T02:30:00Z", targets: [{ type: "monitor", id: "m-1" }], statusPageIncidentIds: [], ...extra,
+  occurrenceStartsAt: "2026-11-20T01:00:00Z", occurrenceEndsAt: "2026-11-20T02:30:00Z", targets: [{ type: "monitor", id: "m-1" }], statusPageIncidentIds: [], published: false, ...extra,
 });
 
 const openMenu = async (title: string) => {
@@ -96,7 +96,7 @@ describe("MaintenanceWindowsPanel", () => {
 
   it("warns before a delete closes a status page post and tells subscribers (SC-461)", async () => {
     mockRole = "project_admin";
-    mockWindows = { data: [win({ state: "completed", statusPageIncidentIds: ["i-1"] })] };
+    mockWindows = { data: [win({ state: "completed", statusPageIncidentIds: ["i-1"], published: true })] };
     render(<MaintenanceWindowsPanel />);
     await openMenu("DB upgrade");
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
@@ -110,6 +110,18 @@ describe("MaintenanceWindowsPanel", () => {
     await openMenu("DB upgrade");
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     expect(await screen.findByText(/If its status page post is still open, cancel the window first/)).toBeTruthy();
+  });
+
+  it("badges a published series as on a status page even with no post open between occurrences", () => {
+    mockWindows = { data: [win({ state: "scheduled", recurrence: "daily", statusPageIncidentIds: [], published: true })] };
+    render(<MaintenanceWindowsPanel />);
+    expect(screen.getByText("On status page")).toBeInTheDocument();
+  });
+
+  it("shows no status page badge for an unpublished window", () => {
+    mockWindows = { data: [win({ state: "scheduled" })] };
+    render(<MaintenanceWindowsPanel />);
+    expect(screen.queryByText("On status page")).not.toBeInTheDocument();
   });
 
   it("hides write actions from viewers and delete from editors", async () => {

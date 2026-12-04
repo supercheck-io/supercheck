@@ -63,14 +63,13 @@ describe('Playwright execution configuration', () => {
     expect(config.use.video).toBe('on');
   });
 
-  it('groups the HTML view without replacing the JSON reporter', () => {
+  it('writes a blob report for the worker to build into HTML, keeping the JSON reporter', () => {
     const config = loadConfig();
-    expect(
-      config.reporter.find(([name]: [string]) => name === 'html')[1].mergeFiles,
-    ).toBe(true);
-    expect(config.reporter.some(([name]: [string]) => name === 'json')).toBe(
-      true,
-    );
+    const names = config.reporter.map(([name]: [string]) => name);
+    // Test code runs where the HTML reporter would, so only the worker may produce HTML.
+    expect(names).toContain('blob');
+    expect(names).not.toContain('html');
+    expect(names).toContain('json');
   });
 
   it('still routes each browser tag to its existing project', () => {

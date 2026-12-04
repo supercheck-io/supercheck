@@ -166,3 +166,19 @@ describe("without SECRET_ENCRYPTION_KEY", () => {
     expect(jest.mocked(console.error).mock.calls[0][0]).toContain("SECRET_ENCRYPTION_KEY");
   });
 });
+
+it("sends a maintenance reminder as a scheduled maintenance notice carrying the reminder text and the window", async () => {
+  process.env.SECRET_ENCRYPTION_KEY = KEY;
+  jest.mocked(resolveSubscribers).mockResolvedValue([{ ...base, id: ID }] as never);
+  Object.assign(incident, { status: "scheduled", scheduledFor: new Date("2026-11-24T02:00:00Z"), scheduledUntil: new Date("2026-11-24T04:00:00Z") });
+  try {
+    const body = "Reminder: scheduled maintenance starts in 24 hours.";
+    await sendIncidentNotifications("incident-1", "page-1", { id: "update-1", status: "scheduled", body, deliverNotifications: true, createdAt: new Date() });
+    const params = jest.mocked(renderIncidentNotificationEmail).mock.calls[0][0] as { incidentDescription: string; incidentStatus: string; maintenance: boolean; scheduledWindow?: string };
+    expect(params).toMatchObject({ incidentDescription: body, incidentStatus: "scheduled", maintenance: true });
+    expect(params.scheduledWindow).toBeTruthy();
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  } finally {
+    Object.assign(incident, { status: "investigating", scheduledFor: null, scheduledUntil: null });
+  }
+});

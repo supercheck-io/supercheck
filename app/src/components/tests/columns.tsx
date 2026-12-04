@@ -22,6 +22,7 @@ interface TestsTableMeta {
 import { priorities, types } from "./data";
 import { createdByColumn } from "@/components/ui/created-by-column";
 import { DateCell } from "@/components/ui/table-cells";
+import { FlakyRateCell } from "./flaky-rate-cell";
 
 // Separate component for title with popover
 function TitleWithPopover({ title }: { title: string }) {
@@ -320,6 +321,23 @@ export const columns: ColumnDef<Test>[] = [
   },
 
   createdByColumn<Test>(),
+  {
+    id: "flaky",
+    meta: { label: "Flaky (30d)" },
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="Flaky (30d)" />
+    ),
+    // No data is undefined, which sortUndefined keeps last in either direction.
+    accessorFn: (test) =>
+      test.flakyWindowRuns ? (test.flakyRuns ?? 0) / test.flakyWindowRuns : undefined,
+    sortUndefined: "last",
+    cell: ({ row }) => (
+      <FlakyRateCell
+        runs={row.original.flakyWindowRuns}
+        flakyRuns={row.original.flakyRuns ?? 0}
+      />
+    ),
+  },
   {
     accessorKey: "createdAt",
     meta: { label: "Created" },

@@ -7,6 +7,7 @@
  * custom-domain rules, cross-project checks, aggregation, audit logging)
  * lives here so both paths behave identically.
  */
+import { notifyStatusPageClosed } from "@/lib/incident-notifications/notify-status-page-closed";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { randomUUID } from "crypto";
 import { z } from "zod";
@@ -638,6 +639,8 @@ export async function setStatusPagePublished(
   const { userId, organizationId, projectId } = ctx;
   const publishing = target === "published";
   const verb = publishing ? "publish" : "unpublish";
+  let wasPublished = false;
+  let wentOffline = false;
 
   try {
     if (!z.string().uuid().safeParse(statusPageId).success) {
@@ -650,6 +653,7 @@ export async function setStatusPagePublished(
     } else {
       // SECURITY: Verify ownership
       const statusPage = await findOwnedStatusPage(ctx, statusPageId);
+      wasPublished = statusPage?.status === "published";
       if (!statusPage) {
         console.warn(
           `[SECURITY] User ${userId} attempted to ${verb} status page ${statusPageId} without ownership`
@@ -674,7 +678,16 @@ export async function setStatusPagePublished(
       if (!published.ok) return fail("forbidden", published.denied.error);
       updatedStatusPage = published.value;
     } else {
-      updatedStatusPage = await write(db);
+      // Only the request that moves the row out of "published" notifies, so two simultaneous unpublishes send one notice.
+      const [moved] = wasPublished
+        ? await db
+            .update(statusPages)
+            .set({ status: target, updatedAt: new Date() })
+            .where(and(eq(statusPages.id, statusPageId), eq(statusPages.organizationId, organizationId), eq(statusPages.status, "published")))
+            .returning()
+        : [];
+      wentOffline = Boolean(moved);
+      updatedStatusPage = moved ?? (await write(db));
     }
 
     if (!updatedStatusPage) {
@@ -699,6 +712,9 @@ export async function setStatusPagePublished(
       },
       success: true,
     });
+
+    // Only a page that was live has subscribers expecting updates; draft -> archived sends nothing.
+    if (wentOffline) void notifyStatusPageClosed(statusPageId);
 
     return { ok: true, data: { statusPage: updatedStatusPage } };
   } catch (error) {
