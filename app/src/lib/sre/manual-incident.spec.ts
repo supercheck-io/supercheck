@@ -87,7 +87,7 @@ describe("createManualIncident", () => {
 
   it("leaves the incident unassigned when the declarer was downgraded before the locks", async () => {
     mockTransaction();
-    jest.mocked(isAssignableUser).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    jest.mocked(isAssignableUser).mockResolvedValueOnce(false);
     const result = await createManualIncident(actor(), { title: "t" }, "api");
     expect(result.ok).toBe(true);
     expect(values[0]).toMatchObject({ assigneeUserId: null });
