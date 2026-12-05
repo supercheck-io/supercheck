@@ -1,4 +1,5 @@
-import { execFileSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
+import * as net from 'net';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -6,6 +7,8 @@ import {
   assertZipWithinLimits,
   buildHtmlReportFromBlob,
   READ_GUARD,
+  ReportTooLargeError,
+  sandboxedCommand,
 } from './trusted-report';
 
 // Runs the worker's real Playwright: a run writes its blob report, the worker rebuilds the HTML.
@@ -137,6 +140,181 @@ describe('buildHtmlReportFromBlob', () => {
     }
   }, 90_000);
 
+  describe('sandboxed merge child', () => {
+    const run = (
+      script: string,
+      memoryMb?: number,
+      addressSpaceMb?: number,
+    ) => {
+      const [cmd, args] = sandboxedCommand(
+        process.execPath,
+        ['-e', script],
+        memoryMb,
+        addressSpaceMb,
+      );
+      return spawnSync(cmd, args, {
+        env: { PATH: process.env.PATH },
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+    };
+    const onLinux = process.platform === 'linux' ? it : it.skip;
+    const canUnshare =
+      process.platform === 'linux' &&
+      spawnSync('unshare', ['--user', '--map-root-user', '--net', 'true'])
+        .status === 0;
+
+    onLinux(
+      'kills only the child when a hostile report exhausts memory',
+      () => {
+        const alloc = (mb: number) =>
+          `Buffer.alloc(${mb} * 1024 * 1024).fill(1); console.log('alloc ok');`;
+        // Caps well above any Node's startup floor (about 400 MiB of data), so the hog dies of its allocation.
+        const ok = run(alloc(32), 1024, 4096);
+        expect([ok.status, ok.stdout.trim()]).toEqual([0, 'alloc ok']);
+        const hog = run(alloc(2048), 1024, 4096);
+        expect(hog.status).not.toBe(0);
+        expect(hog.stdout).not.toContain('alloc ok');
+        expect(hog.stderr).toMatch(/allocation failed|out of memory/i);
+      },
+    );
+
+    (process.platform === 'linux' && !canUnshare ? it : it.skip)(
+      'says so on stderr when the network namespace is unavailable',
+      () => {
+        const [cmd, args] = sandboxedCommand('/bin/true', []);
+        expect(spawnSync(cmd, args, { encoding: 'utf8' }).stderr).toContain(
+          'merge-sandbox:no-network-namespace',
+        );
+      },
+    );
+
+    it('logs the missing network namespace at most once per process', () => {
+      jest.isolateModules(() => {
+        // A fresh copy of the module: other tests in this file may already have logged.
+        const fresh =
+          require('./trusted-report') as typeof import('./trusted-report');
+        // The fresh registry holds its own Nest, so spy on that Logger.
+        const { Logger: FreshLogger } =
+          require('@nestjs/common') as typeof import('@nestjs/common');
+        const warn = jest
+          .spyOn(FreshLogger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        try {
+          fresh.noteSandboxFallback('unrelated stderr');
+          expect(warn).not.toHaveBeenCalled();
+          fresh.noteSandboxFallback('merge-sandbox:no-network-namespace\n');
+          fresh.noteSandboxFallback('merge-sandbox:no-network-namespace\n');
+          expect(warn).toHaveBeenCalledTimes(1);
+          expect(String(warn.mock.calls[0][0])).not.toContain(root);
+        } finally {
+          warn.mockRestore();
+        }
+      });
+    });
+
+    onLinux('sets both the data and address-space limits', () => {
+      const [cmd, args] = sandboxedCommand(
+        '/bin/sh',
+        ['-c', 'ulimit -d; ulimit -v'],
+        100,
+        200,
+      );
+      const out = spawnSync(cmd, args, { encoding: 'utf8' });
+      expect(out.stdout.trim().split('\n')).toEqual([
+        String(100 * 1024),
+        String(200 * 1024),
+      ]);
+    });
+
+    onLinux('fails closed when the memory limit cannot be set', () => {
+      // The limit is already below the requested one and cannot be raised, so `ulimit -d` is refused.
+      const [cmd, args] = sandboxedCommand(
+        process.execPath,
+        ['-e', 'console.log("ran")'],
+        2048,
+      );
+      const result = spawnSync(
+        '/bin/sh',
+        ['-c', 'ulimit -d 1048576 && exec "$@"', 'outer', cmd, ...args],
+        { encoding: 'utf8' },
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).not.toContain('ran');
+      expect(result.stderr).toMatch(/ulimit/);
+    });
+
+    it('refuses sockets and name lookups through the guard', async () => {
+      await fs.writeFile(path.join(root, 'guard.js'), READ_GUARD);
+      const server = net.createServer((socket) => socket.end('hi'));
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      const { port } = server.address() as net.AddressInfo;
+      try {
+        const script = `const net = require('net');
+          const c = (() => { try { net.connect(${port}, '127.0.0.1'); return 'connected'; } catch (e) { return e.message; } })();
+          let d; try { require('dns').lookup('example.com', () => {}); d = 'lookup'; } catch (e) { d = e.message; }
+          console.log(c + '|' + d);`;
+        const result = spawnSync(
+          process.execPath,
+          ['--require', path.join(root, 'guard.js'), '-e', script],
+          {
+            env: { MERGE_READ_ROOTS: JSON.stringify([root]) },
+            encoding: 'utf8',
+          },
+        );
+        expect(result.stdout.trim()).toBe('network blocked|network blocked');
+      } finally {
+        server.close();
+      }
+    });
+
+    (canUnshare ? it : it.skip)(
+      'gives the child an empty network namespace',
+      async () => {
+        const server = net.createServer((socket) => socket.end('hi'));
+        await new Promise<void>((resolve) =>
+          server.listen(0, '127.0.0.1', resolve),
+        );
+        const { port } = server.address() as net.AddressInfo;
+        try {
+          const result = run(
+            `require('net').connect(${port}, '127.0.0.1').on('connect', () => { console.log('reached'); process.exit(0); }).on('error', () => console.log('unreachable'));`,
+          );
+          expect(result.stdout.trim()).toBe('unreachable');
+        } finally {
+          server.close();
+        }
+      },
+    );
+
+    onLinux(
+      'cannot read a worker file outside its allowed directory',
+      async () => {
+        await fs.writeFile(path.join(root, 'guard.js'), READ_GUARD);
+        const secret = path.join(root, 'secret.txt');
+        await fs.writeFile(secret, 'SENTINEL_CANARY_123');
+        const [cmd, args] = sandboxedCommand(process.execPath, [
+          '--require',
+          path.join(root, 'guard.js'),
+          '-e',
+          `try { console.log(require('fs').readFileSync(${JSON.stringify(secret)}, 'utf8')); } catch (e) { console.log(e.message); }`,
+        ]);
+        const allowed = path.join(root, 'allowed');
+        await fs.mkdir(allowed);
+        const result = spawnSync(cmd, args, {
+          env: {
+            PATH: process.env.PATH,
+            MERGE_READ_ROOTS: JSON.stringify([allowed]),
+          },
+          encoding: 'utf8',
+        });
+        expect(result.stdout.trim()).toBe('read blocked');
+      },
+    );
+  });
+
   describe('read guard', () => {
     // Runs the guard in a child, as the merge does, and reports which reads were refused.
     function probe(allowedDir: string, targets: string[]) {
@@ -263,21 +441,21 @@ describe('buildHtmlReportFromBlob', () => {
     it('rejects an entry over the per-entry cap', async () => {
       await expect(
         assertZipWithinLimits(await plainZip('big.zip', [300 * MiB])),
-      ).rejects.toThrow('too large');
+      ).rejects.toBeInstanceOf(ReportTooLargeError);
     });
 
     it('rejects a zip whose entries add up past the total cap', async () => {
       await expect(
         assertZipWithinLimits(
-          await plainZip('sum.zip', Array(6).fill(200 * MiB)),
+          await plainZip('sum.zip', Array(6).fill(100 * MiB)),
         ),
       ).rejects.toThrow('too large');
     });
 
     it('counts every zip of a report together', async () => {
       const budget = { entries: 0, inflatedBytes: 0 };
-      const a = await plainZip('a.zip', Array(3).fill(200 * MiB));
-      const b = await plainZip('b.zip', Array(3).fill(200 * MiB));
+      const a = await plainZip('a.zip', Array(3).fill(100 * MiB));
+      const b = await plainZip('b.zip', Array(3).fill(100 * MiB));
       await assertZipWithinLimits(a, budget);
       await expect(assertZipWithinLimits(b, budget)).rejects.toThrow(
         'too large',
@@ -291,7 +469,7 @@ describe('buildHtmlReportFromBlob', () => {
     });
 
     it('reads the directory Playwright reads when a Zip64 locator hides it behind a decoy', async () => {
-      const real = records(Array(6).fill(200 * MiB));
+      const real = records(Array(6).fill(100 * MiB));
       const decoy = records([1]);
       const zip64End = Buffer.alloc(56);
       zip64End.writeUInt32LE(0x06064b50, 0);
