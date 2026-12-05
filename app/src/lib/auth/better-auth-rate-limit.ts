@@ -27,6 +27,8 @@ export function withAuthClientIp(request: Request): Request {
  */
 export const betterAuthRateLimitRules: NonNullable<NonNullable<BetterAuthOptions["rateLimit"]>["customRules"]> = {
   "/get-session": false,
+  // Signed by the billing provider; a renewal-day burst must not get 429s, which count toward disabling the endpoint.
+  "/polar/webhooks": false,
   "/sign-in/*": { window: 10, max: 30 },
   "/sign-up/*": { window: 60, max: 10 },
 };

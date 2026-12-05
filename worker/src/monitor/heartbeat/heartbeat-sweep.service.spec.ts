@@ -823,6 +823,11 @@ describe('HeartbeatSweepService.sweep', () => {
     await ctx.sweep.sweep();
     expect(ctx.monitors.recordExternalResult).not.toHaveBeenCalled();
     expect(ctx.finishWhere).not.toHaveBeenCalled();
+    // Heartbeats use no metered minutes, so the overage cap never holds them.
+    expect(ctx.usage.shouldBlockExecution).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ checkSpendingLimit: false }),
+    );
   });
 
   it('does not check billing when there is nothing to record', async () => {

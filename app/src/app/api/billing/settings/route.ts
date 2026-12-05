@@ -88,7 +88,7 @@ const updateSettingsSchema = z.object({
     .max(MAX_NOTIFICATION_EMAILS)
     .transform((emails) => Array.from(new Set(emails)))
     .optional(),
-});
+}).strict();
 
 /**
  * PATCH /api/billing/settings

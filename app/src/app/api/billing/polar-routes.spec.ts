@@ -1,4 +1,5 @@
 /** @jest-environment node */
+jest.mock("@/lib/billing/billing-rate-limit", () => ({ billingRateLimitResponse: jest.fn(async () => null) }));
 jest.mock("@/lib/deletion/org-state");
 
 import { NextRequest } from "next/server";
@@ -363,5 +364,32 @@ describe("Polar billing routes", () => {
       customer_id: "customer_1",
       return_url: "https://app.supercheck.io/org-admin?tab=subscription",
     });
+  });
+
+  it("refuses the portal while the organization is pending deletion", async () => {
+    const { isOrgPendingDeletion } = jest.requireMock("@/lib/deletion/org-state");
+    (isOrgPendingDeletion as jest.Mock).mockResolvedValueOnce(true);
+    const response = await portalPost(request("/api/billing/portal"));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ code: "ORG_PENDING_DELETION" });
+    expect(mockCustomerSessionCreate).not.toHaveBeenCalled();
+  });
+
+  it("refuses impersonated billing calls without using the owner's rate limit", async () => {
+    const { billingRateLimitResponse } = jest.requireMock("@/lib/billing/billing-rate-limit");
+    mockImpersonationState.mockResolvedValue("impersonated");
+    expect((await portalPost(request("/api/billing/portal"))).status).toBe(403);
+    expect((await checkoutPost(request("/api/billing/checkout", { plan: "plus" }))).status).toBe(403);
+    expect(billingRateLimitResponse).not.toHaveBeenCalled();
+  });
+
+  it("returns the rate-limit response before contacting Polar", async () => {
+    const { billingRateLimitResponse } = jest.requireMock("@/lib/billing/billing-rate-limit");
+    (billingRateLimitResponse as jest.Mock)
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(new Response(null, { status: 429 }));
+    expect((await portalPost(request("/api/billing/portal"))).status).toBe(429);
+    expect((await checkoutPost(request("/api/billing/checkout", { plan: "plus" }))).status).toBe(429);
+    expect(mockCustomerSessionCreate).not.toHaveBeenCalled();
   });
 });

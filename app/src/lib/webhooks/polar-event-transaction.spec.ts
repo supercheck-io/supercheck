@@ -231,7 +231,7 @@ describe("Polar event transactions", () => {
     it("fails retryably while the event is fresh, so the activation can land first", async () => {
       const { set } = setup(held);
       const apply = jest.fn();
-      await expect(runOrderedPolarEvent({ ...early, ignoreWhenReplaced: { retry: true } }, apply))
+      await expect(runOrderedPolarEvent({ ...early, ignoreWhenReplaced: { retry: true, retire: true } }, apply))
         .rejects.toMatchObject({ name: "Error", message: "Waiting for replacement subscription.active event" });
       expect(apply).not.toHaveBeenCalled();
       expect(set).not.toHaveBeenCalled();
@@ -241,7 +241,7 @@ describe("Polar event transactions", () => {
       const { set } = setup(held);
       const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
       const apply = jest.fn();
-      await expect(runOrderedPolarEvent({ ...early, ignoreWhenReplaced: { retry: false } }, apply)).resolves.toBeUndefined();
+      await expect(runOrderedPolarEvent({ ...early, ignoreWhenReplaced: { retry: false, retire: true } }, apply)).resolves.toBeUndefined();
       expect(apply).not.toHaveBeenCalled();
       expect(set).toHaveBeenCalledTimes(1);
       expect(set).toHaveBeenCalledWith({ polarRetiredSubscriptionIds: ["sub-old", "sub-x"] });

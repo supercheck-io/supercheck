@@ -122,7 +122,7 @@ describe("signup plan selection", () => {
 
   async function openPage() {
     render(<SubscribePage />);
-    return screen.findByRole("button", { name: "Continue with Plus" });
+    return screen.findByRole("button", { name: "Subscribe to Plus" });
   }
 
   it("lets an owner review plans and explains the separate AI meters", async () => {
@@ -137,7 +137,7 @@ describe("signup plan selection", () => {
       screen.getAllByText("100 completed AI SRE investigations/month"),
     ).toHaveLength(2);
     expect(screen.queryByText("Most Popular")).not.toBeInTheDocument();
-    expect(screen.getByText("Popular")).toBeVisible();
+    expect(screen.queryByText("Popular")).not.toBeInTheDocument();
     expect(screen.getAllByText("5 status pages with custom domains, 1,000 subscribers each")).toHaveLength(2);
     expect(screen.getAllByText("5 concurrent runs")).toHaveLength(2);
     expect(screen.getByText("$70 default overage cap")).toBeVisible();
@@ -211,7 +211,7 @@ describe("signup plan selection", () => {
     render(<SubscribePage />);
     await screen.findByRole("link", { name: "Manage subscription" });
     expect(
-      screen.queryByRole("button", { name: "Continue with Plus" }),
+      screen.queryByRole("button", { name: "Subscribe to Plus" }),
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Manage subscription" }),
@@ -330,16 +330,16 @@ describe("signup plan selection", () => {
     const button = await openPage();
     fireEvent.click(button);
     await waitFor(() => expect(mockFetch).toHaveBeenCalledWith("/api/billing/checkout", expect.anything()));
-    await waitFor(() => expect(screen.getByRole("button", { name: /Continue with Pro/ })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /Subscribe to Pro/ })).toBeDisabled());
 
     // A normal page show (not a restore) leaves the latch alone...
     window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: false }));
-    expect(screen.getByRole("button", { name: /Continue with Pro/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Subscribe to Pro/ })).toBeDisabled();
 
     // ...a restore from the cache releases it.
     window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
-    await waitFor(() => expect(screen.getByRole("button", { name: /Continue with Pro/ })).toBeEnabled());
-    expect(screen.getByRole("button", { name: /Continue with Plus/ })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: /Subscribe to Pro/ })).toBeEnabled());
+    expect(screen.getByRole("button", { name: /Subscribe to Plus/ })).toBeEnabled();
   });
 
   it.each(["2020-01-01T00:00:00Z", null, "invalid"])(
@@ -395,7 +395,7 @@ describe("signup plan selection", () => {
       await screen.findByRole("link", { name: "Manage subscription" }),
     ).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "Continue with Plus" }),
+      screen.queryByRole("button", { name: "Subscribe to Plus" }),
     ).not.toBeInTheDocument();
   });
 
@@ -417,7 +417,7 @@ describe("signup plan selection", () => {
         daysRemaining: 6,
       });
       await openPage();
-      expect(screen.getByText("Free trial · 6 days left")).toBeVisible();
+      expect(screen.getByText("Free trial, 6 days left")).toBeVisible();
       expect(screen.getAllByText(/6 days left/)).toHaveLength(1);
       pricing.faqs.forEach(({ question }) => expect(screen.getByText(question)).toBeInTheDocument());
       expect(screen.getByText("Your 30-day free trial includes")).toBeVisible();
@@ -428,7 +428,7 @@ describe("signup plan selection", () => {
         screen.getByRole("link", { name: /Continue with your trial/ }),
       ).toHaveAttribute("href", "/");
       expect(
-        screen.getByRole("button", { name: "Continue with Plus" }),
+        screen.getByRole("button", { name: "Subscribe to Plus" }),
       ).toBeEnabled();
     });
 
@@ -543,7 +543,7 @@ describe("signup plan selection", () => {
       screen.getByRole("link", { name: "Manage subscription" }),
     ).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "Continue with Plus" }),
+      screen.queryByRole("button", { name: "Subscribe to Plus" }),
     ).not.toBeInTheDocument();
   });
 
@@ -717,7 +717,7 @@ describe("signup plan selection", () => {
     render(<SubscribePage />);
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
     expect(
-      await screen.findByRole("button", { name: "Continue with Plus" }),
+      await screen.findByRole("button", { name: "Subscribe to Plus" }),
     ).toBeEnabled();
     expect(
       mockFetch.mock.calls.every(([url]) => url === "/api/billing/pricing"),
@@ -746,7 +746,7 @@ describe("signup plan selection", () => {
     );
     expect(button).toBeEnabled();
     expect(
-      screen.getByRole("button", { name: "Continue with Pro" }),
+      screen.getByRole("button", { name: "Subscribe to Pro" }),
     ).toBeEnabled();
   });
 });

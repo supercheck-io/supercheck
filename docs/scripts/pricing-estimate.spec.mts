@@ -31,3 +31,11 @@ test('picks Pro when the monitor count exceeds Plus', () => {
   const result = estimateCosts({ checks: plus.limits.maxMonitors + 1, intervalMinutes: 60, durationSeconds: 5 });
   assert.equal(result.estimates.find((estimate) => estimate.isSupercheck)?.name, `Supercheck ${pro.name}`);
 });
+
+test('says when the cost passes the default overage cap', () => {
+  // 20 checks every 15 min, 90 s each: far past Plus and Pro included minutes.
+  const heavy = estimateCosts({ checks: 20, intervalMinutes: 15, durationSeconds: 90 });
+  assert.ok(heavy.notices.some((notice) => notice.includes('default') && notice.includes('overage cap')));
+  const light = estimateCosts({ checks: 1, intervalMinutes: 60, durationSeconds: 10 });
+  assert.ok(!light.notices.some((notice) => notice.includes('overage cap')));
+});

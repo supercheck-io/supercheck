@@ -143,7 +143,7 @@ export const UsageNotificationEmail = ({
                     notificationType === "spending_limit_reached"
                       ? "The limit is reached. New browser checks, test and job runs, k6 load tests and full AI SRE investigations are paused"
                       : "At the limit, new browser checks, test and job runs, k6 load tests and full AI SRE investigations will pause"
-                  } until you raise the limit or the billing period resets${periodText}. HTTP, website, ping and port monitors keep running.`,
+                  } until the organization owner raises the limit or the billing period resets${periodText}. HTTP, website, ping, port, heartbeat and MCP monitors keep running.`,
                 ]}
               />
             ) : (

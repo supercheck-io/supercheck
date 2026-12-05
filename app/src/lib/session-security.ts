@@ -286,6 +286,18 @@ export async function checkEmailVerificationRateLimit(
  * Redis-based sliding window rate limiting
  * Supports multi-instance deployments and fails open on Redis unavailability
  */
+/** KEYS[1]; ARGV: now, window start, max, member, ttl seconds. Returns {1, ""} when recorded, else {0, oldest score}. */
+const SLIDING_WINDOW = `
+redis.call("ZREMRANGEBYSCORE", KEYS[1], 0, ARGV[2])
+if redis.call("ZCARD", KEYS[1]) >= tonumber(ARGV[3]) then
+  local oldest = redis.call("ZRANGE", KEYS[1], 0, 0, "WITHSCORES")
+  return {0, oldest[2] or ""}
+end
+redis.call("ZADD", KEYS[1], ARGV[1], ARGV[4])
+redis.call("EXPIRE", KEYS[1], ARGV[5])
+return {1, ""}
+`;
+
 async function checkRateLimit(
   key: string,
   maxOperations: number,
@@ -304,53 +316,25 @@ async function checkRateLimit(
 
     const redisKey = `${RATE_LIMIT_KEY_PREFIX}:${key}`;
     const now = Date.now();
-    const windowStart = now - windowMs;
+    // Prune, count and record in one script, so parallel requests cannot all pass at the limit.
+    const member = `${now}:${Math.random().toString(36).slice(2)}`;
+    const [allowed, oldestScore] = (await redis.eval(
+      SLIDING_WINDOW,
+      1,
+      redisKey,
+      now,
+      now - windowMs,
+      maxOperations,
+      member,
+      Math.ceil(windowMs / 1000) + 10,
+    )) as [number, string];
 
-    // Atomic pipeline: remove old entries, count current, add new if allowed
-    const multi = redis.multi();
-
-    // Remove entries outside the window
-    multi.zremrangebyscore(redisKey, 0, windowStart);
-
-    // Count current entries
-    multi.zcard(redisKey);
-
-    // Get the oldest entry for reset time calculation
-    multi.zrange(redisKey, 0, 0, "WITHSCORES");
-
-    const results = await multi.exec();
-
-    if (!results) {
-      rateLimitLogger.warn({ key }, "Redis transaction failed, allowing request");
-      return { allowed: true };
-    }
-
-    const currentCount = (results[1]?.[1] as number) ?? 0;
-
-    if (currentCount >= maxOperations) {
-      // Calculate reset time from oldest entry
-      const oldestEntry = results[2]?.[1] as string[] | undefined;
-      let resetTime = now + windowMs;
-
-      if (oldestEntry && oldestEntry.length >= 2) {
-        const oldestTimestamp = parseInt(oldestEntry[1], 10);
-        resetTime = oldestTimestamp + windowMs;
-      }
-
-      rateLimitLogger.debug(
-        { key, count: currentCount, limit: maxOperations },
-        "Rate limit exceeded"
-      );
-
+    if (allowed !== 1) {
+      const oldest = parseInt(oldestScore, 10);
+      const resetTime = Number.isFinite(oldest) ? oldest + windowMs : now + windowMs;
+      rateLimitLogger.debug({ key, limit: maxOperations }, "Rate limit exceeded");
       return { allowed: false, resetTime };
     }
-
-    // Add this request with unique member (timestamp + random suffix)
-    const member = `${now}:${Math.random().toString(36).slice(2)}`;
-    await redis.zadd(redisKey, now, member);
-
-    // Set expiry slightly longer than window to handle edge cases
-    await redis.expire(redisKey, Math.ceil(windowMs / 1000) + 10);
 
     return { allowed: true };
   } catch (error) {

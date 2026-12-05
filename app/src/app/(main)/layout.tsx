@@ -99,6 +99,7 @@ export default async function MainLayout({
   let commandSearchCapabilities: ShellCapabilities = NO_SHELL_CAPABILITIES;
   const initialIsSelfHosted = isSelfHosted();
   let showSpendingCap = false;
+  let canEditSpendingCap = false;
   const orgPendingDeletion = !!org?.deletionRequestedAt;
   let isOrgOwner = false;
   // Values the shell would otherwise request after hydration, read in parallel with the lookups above.
@@ -177,6 +178,7 @@ export default async function MainLayout({
     bootstrap.setupSummary = setupSummary;
     if (needsSpendingCapRole) {
       showSpendingCap = role === Role.ORG_ADMIN || role === Role.ORG_OWNER;
+      canEditSpendingCap = role === Role.ORG_OWNER;
     }
     if (!initialIsSelfHosted && !initialSubscriptionStatus.isActive) {
       initialSubscriptionStatus = { ...initialSubscriptionStatus, trial: trial ?? null };
@@ -281,7 +283,7 @@ export default async function MainLayout({
                   <ShellMain className="flex min-h-0 flex-1 flex-col overflow-y-auto">
                     {org && <PendingDeletionBanner organizationId={org.id} pending={orgPendingDeletion} isOwner={isOrgOwner} />}
                     <TrialBanner initialTrial={initialSubscriptionStatus?.trial ?? null} />
-                    <SpendingCapBanner enabled={showSpendingCap} />
+                    <SpendingCapBanner enabled={showSpendingCap} canEditCap={canEditSpendingCap} />
                     <SubscriptionGuard
                       initialSubscriptionStatus={initialSubscriptionStatus}
                       initialIsSelfHosted={initialIsSelfHosted}

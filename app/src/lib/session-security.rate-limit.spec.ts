@@ -1,0 +1,34 @@
+/** @jest-environment node */
+const mockEval = jest.fn();
+let mockRedis: { eval: jest.Mock } | null = { eval: mockEval };
+jest.mock("@/lib/queue", () => ({ getRedisConnection: async () => mockRedis }));
+
+import { checkAdminRateLimit } from "@/lib/session-security";
+
+beforeEach(() => {
+  mockEval.mockReset();
+  mockRedis = { eval: mockEval };
+});
+
+describe("checkAdminRateLimit", () => {
+  it("records and allows a request under the limit in one Redis script", async () => {
+    mockEval.mockResolvedValue([1, ""]);
+    await expect(checkAdminRateLimit("user-1", "billing_portal", 10, 600_000)).resolves.toEqual({ allowed: true });
+    expect(mockEval).toHaveBeenCalledTimes(1);
+    const [, keys, key, , , max, , ttl] = mockEval.mock.calls[0];
+    expect([keys, key, max, ttl]).toEqual([1, "supercheck:session:ratelimit:admin:user-1:billing_portal", 10, 610]);
+  });
+
+  it("blocks at the limit and resets one window after the oldest request", async () => {
+    mockEval.mockResolvedValue([0, "1000"]);
+    await expect(checkAdminRateLimit("user-1", "billing_portal", 10, 600_000)).resolves.toEqual({ allowed: false, resetTime: 601_000 });
+  });
+
+  it("fails open when Redis is unavailable or errors", async () => {
+    mockRedis = null;
+    await expect(checkAdminRateLimit("user-1", "billing_portal", 10, 600_000)).resolves.toEqual({ allowed: true });
+    mockRedis = { eval: mockEval };
+    mockEval.mockRejectedValue(new Error("down"));
+    await expect(checkAdminRateLimit("user-1", "billing_portal", 10, 600_000)).resolves.toEqual({ allowed: true });
+  });
+});

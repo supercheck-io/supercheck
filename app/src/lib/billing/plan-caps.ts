@@ -20,7 +20,8 @@ const activeMonitor = (organizationId: string | AnyColumn) => and(
   liveMonitor(),
   notInDeletedProject(monitors.projectId),
 );
-const publishedPage = (organizationId: string | AnyColumn) => and(
+/** A status page that uses a plan slot; the usage card, publishing and the cap sweep all count this. */
+export const publishedPage = (organizationId: string | AnyColumn) => and(
   eq(statusPages.organizationId, organizationId),
   eq(statusPages.status, "published"),
   notInDeletedProject(statusPages.projectId),
