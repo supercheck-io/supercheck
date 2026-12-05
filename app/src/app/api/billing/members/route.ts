@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { billingRateLimitResponse } from "@/lib/billing/billing-rate-limit";
 import { organization } from "@/db/schema";
 import { requireUserAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { getPolarConfig, isPolarEnabled } from "@/lib/feature-flags";
@@ -70,6 +71,8 @@ export async function POST(request: NextRequest) {
     if (orgRole !== Role.ORG_OWNER) {
       return NextResponse.json({ error: "Only the organization owner can change member seats" }, { status: 403 });
     }
+    const limited = await billingRateLimitResponse(userId, "seats");
+    if (limited) return limited;
     const impersonation = await getImpersonationState();
     if (impersonation === "unknown") {
       return NextResponse.json({ error: "Could not verify your session. Please try again." }, { status: 503 });
@@ -219,7 +222,7 @@ export async function POST(request: NextRequest) {
         { status: authErrorStatus(error) },
       );
     }
-    console.error("[Billing] Failed to change member seats:", error);
+    console.error(`[Billing] Failed to change member seats (${error instanceof Error ? error.name : "unknown error"}, status ${String((error as { statusCode?: unknown })?.statusCode ?? "unknown")})`);
     return NextResponse.json({ error: "Failed to change member seats" }, { status: 500 });
   }
 }

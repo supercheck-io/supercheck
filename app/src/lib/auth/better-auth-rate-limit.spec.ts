@@ -104,6 +104,7 @@ describe("withAuthClientIp with trusted proxy hops", () => {
 describe("betterAuthRateLimitRules", () => {
   it("exempts get-session and lets credential endpoints tolerate a shared IP", () => {
     expect(betterAuthRateLimitRules["/get-session"]).toBe(false);
+    expect(betterAuthRateLimitRules["/polar/webhooks"]).toBe(false);
     expect((betterAuthRateLimitRules["/sign-in/*"] as { max: number }).max).toBeGreaterThanOrEqual(30);
     expect(betterAuthRateLimitRules["/sign-up/*"]).toEqual({ window: 60, max: 10 });
   });

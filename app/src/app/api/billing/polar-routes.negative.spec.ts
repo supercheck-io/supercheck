@@ -1,4 +1,5 @@
 /** @jest-environment node */
+jest.mock("@/lib/billing/billing-rate-limit", () => ({ billingRateLimitResponse: jest.fn(async () => null) }));
 jest.mock("@/lib/deletion/org-state");
 
 import { NextRequest } from "next/server";

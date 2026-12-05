@@ -10,6 +10,8 @@ import { db } from "@/utils/db";
 import { createPolarClient } from "@/lib/billing/polar-client";
 import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
+import { billingRateLimitResponse } from "@/lib/billing/billing-rate-limit";
+import { isOrgPendingDeletion, pendingDeletionResponse } from "@/lib/deletion/org-state";
 
 export async function POST(request: NextRequest) {
   const originError = requireSameOriginRequest(request);
@@ -44,6 +46,10 @@ export async function POST(request: NextRequest) {
         { status: 403 }
       );
     }
+    // Deletion already cancelled the plan; the portal could undo that or upgrade an organization being deleted.
+    if (await isOrgPendingDeletion(organizationId, { fresh: true })) return pendingDeletionResponse();
+    const limited = await billingRateLimitResponse(userId, "portal");
+    if (limited) return limited;
     // The portal can cancel the plan, change the card and show invoices.
     const impersonation = await getImpersonationState();
     if (impersonation === "unknown") {
@@ -113,7 +119,8 @@ export async function POST(request: NextRequest) {
         { status: authErrorStatus(error) }
       );
     }
-    console.error("[Billing] Failed to create Polar customer portal session:", error);
+    // Name and status only: a provider error message embeds the response body.
+    console.error(`[Billing] Failed to create Polar customer portal session (${error instanceof Error ? error.name : "unknown error"}, status ${String((error as { statusCode?: unknown })?.statusCode ?? "unknown")})`);
     return NextResponse.json(
       { error: "Failed to open customer portal" },
       { status: 502 }

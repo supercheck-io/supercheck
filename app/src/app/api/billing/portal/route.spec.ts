@@ -3,6 +3,8 @@ import { NextRequest } from "next/server";
 
 const mockFindFirst = jest.fn();
 const mockCreateSession = jest.fn();
+jest.mock("@/lib/deletion/org-state", () => ({ isOrgPendingDeletion: jest.fn(async () => false), pendingDeletionResponse: jest.fn() }));
+jest.mock("@/lib/billing/billing-rate-limit", () => ({ billingRateLimitResponse: jest.fn(async () => null) }));
 jest.mock("@/utils/db", () => ({ db: { query: { organization: { findFirst: (...args: unknown[]) => mockFindFirst(...args) } } } }));
 jest.mock("@/db/schema", () => ({ organization: { id: "id", polarCustomerId: "polarCustomerId" } }));
 jest.mock("drizzle-orm", () => ({ and: (...a: unknown[]) => a, eq: (...a: unknown[]) => a, ne: (...a: unknown[]) => a }));

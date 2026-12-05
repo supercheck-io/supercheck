@@ -19,6 +19,7 @@ import { db } from "@/utils/db";
 import { eq } from "drizzle-orm";
 import { isOrgPendingDeletion, pendingDeletionResponse } from "@/lib/deletion/org-state";
 import { withNextPath } from "@/lib/auth/safe-next-path";
+import { billingRateLimitResponse } from "@/lib/billing/billing-rate-limit";
 
 // Fail soft: a continuation too long for a provider URL is dropped rather than failing checkout.
 const MAX_SUCCESS_URL = 2000;
@@ -77,6 +78,8 @@ export async function POST(request: NextRequest) {
         { status: 403 }
       );
     }
+    const limited = await billingRateLimitResponse(userId, "checkout");
+    if (limited) return limited;
     // Support impersonation must never reach the owner's payment flows.
     const impersonation = await getImpersonationState();
     if (impersonation === "unknown") {
