@@ -81,8 +81,8 @@ describe("SubscriptionTab", () => {
     render(<SubscriptionTab currentUserRole="org_owner" />);
     expect(await screen.findByText("$30.25")).toBeInTheDocument();
     expect(screen.getByText("Billing period unavailable")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Manage Subscription" })).toBeEnabled();
-    expect(screen.getByRole("progressbar", { name: "Playwright Execution Minutes" }))
+    expect(screen.getByRole("button", { name: "Manage subscription" })).toBeEnabled();
+    expect(screen.getByRole("progressbar", { name: "Playwright minutes" }))
       .toHaveAttribute("aria-valuetext", "0.0833 used of 100 included");
     expect(screen.getByText("0.0833 / 100")).toBeInTheDocument();
   });
@@ -113,7 +113,7 @@ describe("SubscriptionTab", () => {
     }));
     render(<SubscriptionTab currentUserRole="org_owner" />);
     expect(await screen.findByRole("link", { name: active ? "Choose a plan" : "Resubscribe" })).toHaveAttribute("href", "/subscribe");
-    expect(screen.getByRole("button", { name: "Manage Subscription" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Manage subscription" })).toBeEnabled();
   });
   it("does not offer the portal without a billing customer", async () => {
     fetchMock.mockImplementation(async (url: string) => ({ ok: true, json: async () => url.endsWith("/current")
@@ -121,7 +121,7 @@ describe("SubscriptionTab", () => {
       : { organizationId: "org_1", spending: { currentDollars: 0 } } }));
     render(<SubscriptionTab currentUserRole="org_owner" />);
     await screen.findByRole("link", { name: "Choose a plan" });
-    expect(screen.queryByRole("button", { name: "Manage Subscription" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Manage subscription" })).not.toBeInTheDocument();
   });
   it.each(["past_due", "canceled"])("keeps the portal for an existing %s plan", async (status) => {
     fetchMock.mockImplementation(async (url: string) => ({
@@ -130,12 +130,12 @@ describe("SubscriptionTab", () => {
         : { organizationId: "org_1", spending: { currentDollars: 0 } },
     }));
     render(<SubscriptionTab currentUserRole="org_owner" />);
-    expect(await screen.findByRole("button", { name: "Manage Subscription" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Manage subscription" })).toBeEnabled();
   });
   it("does not offer the owner portal action to an admin", async () => {
     render(<SubscriptionTab currentUserRole="org_admin" />);
-    await screen.findByText("Plus Plan");
-    expect(screen.queryByRole("button", { name: "Manage Subscription" })).not.toBeInTheDocument();
+    await screen.findByText("Plus plan");
+    expect(screen.queryByRole("button", { name: "Manage subscription" })).not.toBeInTheDocument();
   });
 
   it("does not combine a subscription with another organization's spending", async () => {
@@ -148,7 +148,7 @@ describe("SubscriptionTab", () => {
     render(<SubscriptionTab currentUserRole="org_owner" />);
     expect(await screen.findByText("Usage estimate unavailable")).toBeInTheDocument();
     expect(screen.queryByText("$329.00")).not.toBeInTheDocument();
-    expect(screen.queryByText("Hard Stop Active")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Paused at cap/)).not.toBeInTheDocument();
   });
 
   it("clears a stale estimate when usage cannot be refreshed", async () => {
@@ -176,7 +176,7 @@ describe("SubscriptionTab", () => {
     expect(screen.queryByText("Usage estimate unavailable")).not.toBeInTheDocument();
     await act(async () => { resolveCurrent({ ok: false, json: async () => ({ error: "Unavailable" }) }); });
     expect(await screen.findByText("Unable to load subscription data")).toBeInTheDocument();
-    expect(screen.queryByText("Plus Plan")).not.toBeInTheDocument();
+    expect(screen.queryByText("Plus plan")).not.toBeInTheDocument();
     expect(screen.queryByText("$34.00")).not.toBeInTheDocument();
   });
 
@@ -208,7 +208,7 @@ describe("SubscriptionTab", () => {
     render(<SubscriptionTab currentUserRole="org_owner" />);
     await screen.findByText("No active plan");
     expect(screen.getByRole("link", { name: "Resubscribe" })).toHaveAttribute("href", "/subscribe");
-    expect(screen.getByRole("button", { name: "Manage Subscription" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Manage subscription" })).toBeEnabled();
     expect(screen.queryByText("$29.00")).not.toBeInTheDocument();
   });
 
@@ -232,7 +232,7 @@ describe("SubscriptionTab", () => {
     resubscribe.focus();
     expect(resubscribe).toHaveFocus();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
-    expect(screen.queryByText(/100%|Usage This Period|Resource Limits|Hard Stop Active/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/100%|Usage this period|Trial usage|Resource limits|Paused at cap/i)).not.toBeInTheDocument();
   });
 
   it("compares all billable meters before suggesting Pro", async () => {
@@ -270,7 +270,7 @@ describe("SubscriptionTab", () => {
     render(<SubscriptionTab currentUserRole="org_owner" />);
     await screen.findByText("$329.00");
     expect(screen.queryByRole("link", { name: "Compare plans" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Manage Subscription" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Manage subscription" })).toBeEnabled();
   });
 
   it("renders monthly organization pricing and precise fractional rates on the plan selection page", async () => {
@@ -297,7 +297,7 @@ describe("SubscriptionTab", () => {
     render(<SubscribePage />);
     expect(await screen.findByRole("heading", { name: "Invited organization" })).toBeInTheDocument();
     expect(screen.getByText(/Only this organization's owner can subscribe/)).toBeInTheDocument();
-    const button = screen.getByRole("button", { name: "Continue with Pro" });
+    const button = screen.getByRole("button", { name: "Subscribe to Pro" });
     expect(button).toBeDisabled();
     fireEvent.click(button);
     expect(fetchMock).not.toHaveBeenCalledWith("/api/billing/checkout", expect.anything());
@@ -307,7 +307,7 @@ describe("SubscriptionTab", () => {
     mockUseOrganizations.mockReturnValue({ activeOrganization: { id: "org_1", name: "Paid organization", role: "org_owner", subscriptionStatus: "active" }, isPending: false, isError: false });
     render(<SubscribePage />);
     expect(await screen.findByRole("link", { name: "Manage subscription" })).toHaveAttribute("href", "/org-admin?tab=subscription");
-    expect(screen.queryByRole("button", { name: "Continue with Pro" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Subscribe to Pro" })).not.toBeInTheDocument();
   });
 
 });

@@ -46,11 +46,11 @@ export function SpendingCapBanner({ enabled, canEditCap = false }: { enabled: bo
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center justify-between gap-2 border-b bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100"
+      className="flex flex-wrap items-center justify-between gap-2 border-b bg-warning/10 px-4 py-2 text-sm text-foreground"
     >
       <span className="flex items-center gap-2">
-        <PauseCircle className="h-4 w-4" aria-hidden="true" />
-        Spending cap reached. Browser checks, test and job runs, k6 load tests and full AI SRE
+        <PauseCircle className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+        Overage cap reached. Browser checks, test and job runs, k6 load tests and full AI SRE
         investigations are paused. HTTP, website, ping, port and MCP monitors keep running.
       </span>
       <Link href="/org-admin?tab=subscription" className="font-medium underline underline-offset-4">

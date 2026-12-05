@@ -40,7 +40,7 @@ describe("SpendingLimits loading recovery", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("spinbutton", {
-          name: "Monthly overage limit in USD",
+          name: "Monthly overage cap in USD",
         }),
       ).toHaveValue(25),
     );
@@ -61,7 +61,7 @@ describe("SpendingLimits loading recovery", () => {
     global.fetch = fetchMock;
     render(<SpendingLimits organizationId="org_1" onSaved={onSaved} />);
     expect(await screen.findByRole("checkbox", { name: "50%" })).toBeChecked();
-    expect(screen.getByRole("switch", { name: "Stop execution at spending limit" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Hard stop at the cap" })).not.toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     const request = fetchMock.mock.calls.find((call) => call[1]?.method === "PATCH");
@@ -103,6 +103,7 @@ describe("SpendingLimits loading recovery", () => {
     render(<SpendingLimits organizationId="org_1" />);
     expect(await screen.findByText(/Remove 2 recipient\(s\) to save/)).toBeInTheDocument();
     expect(screen.getByText("user11@example.com")).toBeInTheDocument();
+    expect(screen.getByText("No cap. All overage is billed.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(fetchMock.mock.calls.some((call) => call[1]?.method === "PATCH")).toBe(false);
   });
@@ -150,13 +151,13 @@ describe("SpendingLimits loading recovery", () => {
     }));
     global.fetch = fetchMock;
     render(<SpendingLimits organizationId="org_1" />);
-    await screen.findByText("$5.00 remaining");
+    await screen.findByText("Overage so far: $5.00. $5.00 left before the cap.");
     fetchMock.mockImplementation(async (url: string) => ({
       ok: url.endsWith("/settings"), json: async () => settings,
     }));
     fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "20" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(screen.queryByText("$5.00 remaining")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("Overage so far: $5.00. $5.00 left before the cap.")).not.toBeInTheDocument());
   });
 
   it("keeps the plan default cap when saving alerts and can reset a custom cap", async () => {
@@ -171,7 +172,7 @@ describe("SpendingLimits loading recovery", () => {
     global.fetch = fetchMock;
     render(<SpendingLimits organizationId="org_1" />);
     expect(await screen.findByText("Plan default")).toBeInTheDocument();
-    expect(screen.getByRole("spinbutton", { name: "Monthly overage limit in USD" })).toHaveValue(70);
+    expect(screen.getByRole("spinbutton", { name: "Monthly overage cap in USD" })).toHaveValue(70);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(fetchMock.mock.calls.some((call) => call[1]?.method === "PATCH")).toBe(true));
     const body = JSON.parse(fetchMock.mock.calls.find((call) => call[1]?.method === "PATCH")?.[1].body);
@@ -180,7 +181,7 @@ describe("SpendingLimits loading recovery", () => {
     expect(body).not.toHaveProperty("hardStopOnLimit");
 
     fetchMock.mockClear();
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Monthly overage limit in USD" }), { target: { value: "150" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Monthly overage cap in USD" }), { target: { value: "150" } });
     fireEvent.click(screen.getByRole("button", { name: "Use plan default ($70.00, hard stop)" }));
     await waitFor(() => expect(fetchMock.mock.calls.some((call) => call[1]?.method === "PATCH")).toBe(true));
     const reset = JSON.parse(fetchMock.mock.calls.find((call) => call[1]?.method === "PATCH")?.[1].body);
@@ -220,9 +221,12 @@ describe("SpendingLimits loading recovery", () => {
     }));
     global.fetch = fetchMock;
     render(<SpendingLimits organizationId="org_1" canEditLimit={false} onSaved={jest.fn()} />);
-    expect(await screen.findByRole("switch", { name: "Enable overage spending limit" })).toBeDisabled();
-    expect(screen.getByRole("spinbutton", { name: "Monthly overage limit in USD" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("switch", { name: "Monthly overage cap" })).toBeDisabled();
+    expect(screen.getByRole("spinbutton", { name: "Monthly overage cap in USD" })).toBeDisabled();
+    expect(screen.getByText("Only the organization owner can change the cap. You can change alerts.")).toBeInTheDocument();
+    expect(screen.getByText("Usage keeps running and is billed at overage rates. Alerts still go out.")).toBeInTheDocument();
+    expect(screen.getByText("HTTP, website, ping, port and MCP monitors keep running.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save alerts" }));
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => c[1]?.method === "PATCH")).toBe(true));
     const body = JSON.parse(fetchMock.mock.calls.find((c) => c[1]?.method === "PATCH")![1].body);
     expect(body).not.toHaveProperty("enableSpendingLimit");

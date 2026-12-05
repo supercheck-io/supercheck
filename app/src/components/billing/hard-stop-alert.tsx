@@ -27,12 +27,11 @@ export function HardStopAlert({
   return (
     <Badge 
       variant="destructive" 
-      className={`gap-1.5 px-2.5 py-1 ${className || ""}`}
+      className={`gap-1.5 px-2.5 py-1 text-xs ${className || ""}`}
     >
       <ShieldOff className="h-3.5 w-3.5" />
-      <span>Hard Stop Active</span>
-      <span className="opacity-75">
-        (${currentSpending.toFixed(2)}/${limit.toFixed(2)})
+      <span>
+        Paused at cap: ${currentSpending.toFixed(2)} of ${limit.toFixed(2)}
       </span>
     </Badge>
   );

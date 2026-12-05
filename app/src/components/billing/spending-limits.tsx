@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useId } from "react";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -76,6 +78,7 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
   const planDefaultDollars = planDefaultCents !== null ? planDefaultCents / 100 : null;
   const [emails, setEmails] = useState<string[]>([]);
   const [newEmail, setNewEmail] = useState("");
+  const thresholdId = useId();
 
   // Lists saved before the cap may exceed it; never drop recipients silently.
   const tooManyEmails = emails.length > MAX_NOTIFICATION_EMAILS;
@@ -147,7 +150,7 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
       return;
     }
     if (canEditLimit && !resetCap && (capEdited || capSource !== "plan_default") && limitAmountInvalid) {
-      toast.error("Spending limit is required", {
+      toast.error("Overage cap is required", {
         description: "Enter a positive monthly overage cap before saving.",
         duration: 4000,
       });
@@ -199,14 +202,10 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
         Promise.resolve().then(() => onSaved?.()),
       ]);
 
-      toast.success("Billing settings saved successfully", {
-        description:
-          "Your spending limits and notification preferences have been updated.",
-        duration: 4000,
-      });
+      toast.success("Overage settings saved", { duration: 4000 });
     } catch (error) {
       console.error("Error saving billing settings:", error);
-      toast.error("Failed to save billing settings", {
+      toast.error("Could not save overage settings", {
         description:
           error instanceof Error
             ? error.message
@@ -256,10 +255,6 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
 
     setEmails([...emails, email]);
     setNewEmail("");
-    toast.success("Email added", {
-      description: `${email} will receive usage notifications`,
-      duration: 3000,
-    });
   };
 
   const removeEmail = (email: string) => {
@@ -295,9 +290,9 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
         {/* Header with Save Button */}
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-base font-medium">Billing Controls</p>
+            <p className="text-base font-medium">Overage cap and alerts</p>
             <p className="text-sm text-muted-foreground">
-              Control overage spending and get usage alerts
+              Limit overage spending and choose who gets usage emails.
             </p>
           </div>
           <Button
@@ -313,7 +308,7 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
             ) : (
               <>
                 <Save className="mr-2 h-4 w-4" />
-                Save
+                {canEditLimit ? "Save" : "Save alerts"}
               </>
             )}
           </Button>
@@ -330,12 +325,12 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
               <div className="flex-1 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="font-medium text-sm">Spending Limit</p>
+                    <p className="font-medium text-sm">Monthly overage cap</p>
                     <p className="text-xs text-muted-foreground">
-                      Set an overage budget for this billing period
+                      {enableLimit ? "The most overage billed in one billing period." : "No cap. All overage is billed."}
                     </p>
                     {capSource && !capEdited && (
-                      <Badge variant="secondary" className="mt-1 text-[10px]">
+                      <Badge variant="secondary" className="mt-1 text-xs">
                         {capSource === "plan_default" ? "Plan default" : "Custom"}
                       </Badge>
                     )}
@@ -348,7 +343,7 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
                     )}
                   </div>
                   <Switch
-                    aria-label="Enable overage spending limit"
+                    aria-label="Monthly overage cap"
                     disabled={!canEditLimit}
                     checked={enableLimit}
                     onCheckedChange={(checked) => { setEnableLimit(checked); setCapEdited(true); }}
@@ -361,7 +356,7 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
                       <div className="relative w-32">
                         <DollarSign className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                         <Input
-                          aria-label="Monthly overage limit in USD"
+                          aria-label="Monthly overage cap in USD"
                           type="number"
                           min="0.01"
                           max="21474836.47"
@@ -388,34 +383,37 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
                     )}
                     <p className="text-xs text-muted-foreground">
                       Excludes your subscription fee and taxes. In-flight usage
-                      can exceed this limit.
+                      can go slightly past the cap.
                     </p>
 
-                    <label className="flex items-center justify-between gap-3 text-xs">
-                      Stop new billable executions and full investigations at the limit
-                      <Switch checked={hardStop} disabled={!canEditLimit} onCheckedChange={(checked) => { setHardStop(checked); setCapEdited(true); }}
-                        aria-label="Stop execution at spending limit" />
-                    </label>
+                    <div className="space-y-1">
+                      <label className="flex items-center justify-between gap-3 text-xs font-medium">
+                        Hard stop at the cap
+                        <Switch checked={hardStop} disabled={!canEditLimit} onCheckedChange={(checked) => { setHardStop(checked); setCapEdited(true); }}
+                          aria-label="Hard stop at the cap" />
+                      </label>
+                      <p className="text-xs text-muted-foreground">
+                        {hardStop
+                          ? "New browser checks, test and job runs, k6 load tests and full AI SRE investigations pause at the cap."
+                          : "Usage keeps running and is billed at overage rates. Alerts still go out."}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        HTTP, website, ping, port and MCP monitors keep running.
+                      </p>
+                    </div>
                     {spending && spending.limitEnabled && (
-                      <div className="flex items-center gap-2 text-xs">
-                        <span
-                          className={
-                            spending.isAtLimit
-                              ? "text-destructive font-medium"
-                              : "text-muted-foreground"
-                          }
-                        >
-                          Current: ${spending.currentDollars.toFixed(2)}
-                        </span>
-                        <span className="text-muted-foreground">•</span>
-                        <span className="text-muted-foreground">
-                          {spending.remainingDollars !== null
-                            ? `$${spending.remainingDollars.toFixed(2)} remaining`
-                            : "No limit set"}
-                        </span>
-                      </div>
+                      <p className={cn("text-xs", spending.isAtLimit ? "text-destructive font-medium" : "text-muted-foreground")}>
+                        {spending.remainingDollars !== null
+                          ? `Overage so far: $${spending.currentDollars.toFixed(2)}. $${spending.remainingDollars.toFixed(2)} left before the cap.`
+                          : `Overage so far: $${spending.currentDollars.toFixed(2)}.`}
+                      </p>
                     )}
                   </div>
+                )}
+                {!canEditLimit && (
+                  <p className="text-xs text-muted-foreground">
+                    Only the organization owner can change the cap. You can change alerts.
+                  </p>
                 )}
               </div>
             </div>
@@ -430,9 +428,9 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
               <div className="flex-1 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="font-medium text-sm">Usage Alerts</p>
+                    <p className="font-medium text-sm">Usage alerts</p>
                     <p className="text-xs text-muted-foreground">
-                      Choose quota thresholds for email notifications
+                      Email alerts when usage reaches these shares of the plan allowance. Cap alerts go out at 80%, at 90% with the hard stop on, and at 100%.
                     </p>
                   </div>
                   <Switch
@@ -446,12 +444,14 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
                   <div className="space-y-2 pt-1">
                     <div className="flex flex-wrap gap-3">
                       {[50, 80, 90, 100].map((threshold) => (
-                        <label key={threshold} className="flex items-center gap-1 text-xs">
-                          <input type="checkbox" checked={thresholds.includes(threshold)}
-                            onChange={(event) => setThresholds((current) => event.target.checked
+                        <div key={threshold} className="flex items-center gap-1.5">
+                          <Checkbox id={`${thresholdId}-${threshold}`} checked={thresholds.includes(threshold)}
+                            onCheckedChange={(checked) => setThresholds((current) => checked === true
                               ? [...current, threshold] : current.filter((value) => value !== threshold))} />
-                          {threshold}%
-                        </label>
+                          <Label htmlFor={`${thresholdId}-${threshold}`} className="text-xs font-normal">
+                            {threshold}%
+                          </Label>
+                        </div>
                       ))}
                     </div>
                     <div className="flex gap-2">
@@ -510,7 +510,7 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
                       </p>
                     )}
                     <p className="text-xs text-muted-foreground">
-                      Organization owners and admins always receive alerts
+                      Organization owners and admins always get alerts.
                     </p>
                   </div>
                 )}
