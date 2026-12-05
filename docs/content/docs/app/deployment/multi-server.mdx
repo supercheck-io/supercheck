@@ -202,7 +202,7 @@ An unknown token stops the worker at startup. Which workloads a location allows 
 
 ## Upgrade workers
 
-After [upgrading the main server](/docs/app/deployment/self-hosted#upgrade), upgrade each worker to the same release. In `~/supercheck-worker`, download that release's `setup-k3s.sh` and `docker-compose-worker.yml` as in [Prepare each worker server](#prepare-each-worker-server), set `SUPERCHECK_VERSION` in `.env`, then:
+After [upgrading the main server](/docs/app/deployment/self-hosted#upgrade), which applies the migrations, upgrade each worker to the same release straight away. Until then an older worker can report new monitor types as down. In `~/supercheck-worker`, download that release's `setup-k3s.sh` and `docker-compose-worker.yml` as in [Prepare each worker server](#prepare-each-worker-server), set `SUPERCHECK_VERSION` in `.env`, then:
 
 ```bash
 sudo bash setup-k3s.sh

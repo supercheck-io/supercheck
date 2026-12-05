@@ -16,9 +16,9 @@ This release adds heartbeat, MCP and AI endpoint monitors, agent tests, maintena
 
 - **Execution sandbox check.** Re-run `setup-k3s.sh --execution-plane-only` on k3s installs, or test runs fail with an execution isolation error.
 - **Upgrading from before 1.6.0.** Follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first, including the MinIO migration for releases before 1.4.0.
-- **Retention is always on.** The `*_CLEANUP_*`, `*_AGGREGATION_*`, `*_RETENTION_DAYS`, `PLAYGROUND_CLEANUP_*`, `DELETION_SWEEP_*` and `TELEMETRY_RETENTION_*` settings are ignored. A cleanup you switched off now runs, and the first run deletes raw results, job runs, alert history and telemetry older than the fixed windows. Back up first if you need that history.
-- **Update app and worker together.** Trial, deletion and credential jobs move to a new `data-lifecycle-urgent` queue, and the legacy `k6-job-scheduler` queue is gone. With more than one app replica, stop every old replica before starting the new version, or a k6 schedule edited by an old replica stops running.
-- **Email changes.** Mail comes from `Supercheck <SMTP_FROM_EMAIL>`, and sign-up, reset and invitation subjects start with `[Supercheck]`; update mail filters.
+- **Retention is always on.** The `*_CLEANUP_*`, `*_AGGREGATION_*`, `*_RETENTION_DAYS`, `PLAYGROUND_CLEANUP_*`, `DELETION_SWEEP_*` and `TELEMETRY_RETENTION_*` settings are ignored, except `MISSING_CYCLE_RETENTION_DAYS`, which the worker still reads. A cleanup you switched off now runs, and the first run deletes raw results, job runs, alert history and telemetry older than the fixed windows. Back up first if you need that history.
+- **Upgrade order.** Upgrade the main server first (it applies the migrations the new worker needs), then every remote worker straight after. Until a worker is upgraded it reports AI endpoint monitors and monitors with a project-secret credential as down, so create those only after. Trial, deletion and credential jobs move to a new `data-lifecycle-urgent` queue, and the legacy `k6-job-scheduler` queue is gone. With more than one app replica, stop every old replica before starting the new version, or a k6 schedule edited by an old replica stops running.
+- **Email changes.** Mail comes from `Supercheck <SMTP_FROM_EMAIL>` unless `SMTP_FROM_NAME` is set or the address already has a display name, and sign-up, reset and invitation subjects start with `[Supercheck]`; update mail filters.
 - **Webhook retries.** Webhook channels retry failed deliveries, so custom receivers must ignore duplicates.
 - **Deprecated settings.** `NEXT_PUBLIC_BASE_URL`, `NEXTAUTH_SECRET`, `AUTH_SECRET`, `PRIVATE_AGENT_POLL_INTERVAL_MS` and `STATUS_PAGE_CNAME_TARGET` still work with a warning.
 
@@ -36,7 +36,7 @@ This release adds heartbeat, MCP and AI endpoint monitors, agent tests, maintena
 - **Project setup.** A guided first run adds monitors, alert channels and a status page, with a getting-started checklist.
 - **Monitor credentials and SSL.** HTTP monitor credentials can come from a project secret, and the SSL check is offered when creating a website monitor.
 - **Deletion and restore.** Deleting jobs, monitors and organizations runs safely in the background, and deleted projects can be restored.
-- **Secret key rotation.** Set `SECRET_ENCRYPTION_KEY` to `NEW_KEY,OLD_KEY` to rotate; existing secrets stay readable through the old key.
+- **Secret key rotation.** After the app and every worker run 1.7.0, set `SECRET_ENCRYPTION_KEY` to `NEW_KEY,OLD_KEY`; existing secrets stay readable through the old key. Keep the old key until every encrypted item is re-saved (see [Changing the encryption key](https://supercheck.io/docs/app/automate/variables#encryption-key)).
 - **Flaky rate.** The Tests list shows how often each test passed only after a retry in the last 30 days.
 
 ### Changed

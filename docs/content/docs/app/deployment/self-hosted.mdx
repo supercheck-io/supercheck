@@ -281,7 +281,7 @@ sudo bash install.sh --upgrade
 
 Replace `v1.7.0` with the target release. The upgrade backs up the database, applies migrations, refreshes the sandbox and checks health, with a few minutes of downtime. Keep your settings in `.env`: the upgrade stops if other tracked files were edited. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers).
 
-If the upgrade log shows `Deferred migration ... failed`, two tests or two jobs in one project share a name. These read-only queries list the projects affected; rename one of each pair in the app, then run the upgrade again.
+If the upgrade log shows `Deferred migration ... failed`, two tests or two jobs in one project share a name. These read-only queries list the projects affected; rename one of each pair in the app, then restart the app (`sudo docker compose restart app`) so it retries the migration at startup.
 
 ```sql
 SELECT project_id, count(*) FROM tests GROUP BY project_id, lower(normalize(btrim(title, E' \t\r\n'), NFC)) HAVING count(*) > 1;
@@ -387,7 +387,7 @@ WORKER_IMAGE=$(sudo docker compose config --images | grep '/worker:' | head -n1)
 sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE" | sudo k3s ctr -n k8s.io images import -
 ```
 
-Keep `WORKER_IMAGE` on the same version as the worker: agent tests are turned off when the versions differ.
+Keep `WORKER_IMAGE` on the same version as the worker. Agent tests are turned off automatically only when the image tag starts with a different full version (such as `1.6.0`); with a named tag such as `prod` or a digest, check the versions match yourself.
 
 </Accordion>
 <Accordion title="Runs stay queued after Redis restarted" id="queue-stalled">
