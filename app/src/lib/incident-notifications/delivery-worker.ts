@@ -29,7 +29,6 @@ const MAX_EVENTS_PER_TICK = 500;
 export const DELIVERY_BATCH_SIZE = 100;
 export const MAX_DELIVERIES_PER_TICK = 1000;
 export const DEFAULT_DELIVERY_RETENTION_DAYS = 30;
-const MAX_DELIVERY_RETENTION_DAYS = 3650;
 const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 // While a row is queued its job holds the row; do not enqueue it again until
 // this lease lapses. The BullMQ job id is the delivery id, so a re-add after a
@@ -37,23 +36,6 @@ const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 const ENQUEUE_LEASE_MS = 5 * 60 * 1000;
 const TERMINAL_DELIVERY_STATUSES = ["delivered", "failed", "skipped"] as const;
 let lastRetentionRunAt = 0;
-
-/**
- * Retention is opt-out by setting a positive integer day count. Invalid values
- * fall back to the default instead of deleting more (or less) than intended.
- */
-export function resolveDeliveryRetentionDays(
-  raw: string | undefined = process.env.STATUS_PAGE_DELIVERY_RETENTION_DAYS,
-): number {
-  if (raw === undefined || raw.trim() === "")
-    return DEFAULT_DELIVERY_RETENTION_DAYS;
-  const parsed = Number(raw);
-  return Number.isInteger(parsed) &&
-    parsed >= 1 &&
-    parsed <= MAX_DELIVERY_RETENTION_DAYS
-    ? parsed
-    : DEFAULT_DELIVERY_RETENTION_DAYS;
-}
 
 export async function enqueuePendingDeliveries(queue: Queue) {
   // Expand every pending event before queueing deliveries. The per-tick cap
@@ -122,7 +104,7 @@ export async function enqueuePendingDeliveries(queue: Queue) {
   // The scheduler ticks every 10 seconds; retention only needs an hourly pass.
   if (Date.now() - lastRetentionRunAt >= RETENTION_INTERVAL_MS) {
     lastRetentionRunAt = Date.now();
-    await deleteExpiredDeliveries(resolveDeliveryRetentionDays());
+    await deleteExpiredDeliveries(DEFAULT_DELIVERY_RETENTION_DAYS);
   }
 }
 
@@ -229,7 +211,7 @@ async function findPendableDeliveries(limit: number, excludeIds: string[]) {
 }
 
 export async function deleteExpiredDeliveries(
-  retentionDays = resolveDeliveryRetentionDays(),
+  retentionDays = DEFAULT_DELIVERY_RETENTION_DAYS,
   now = new Date(),
 ): Promise<void> {
   const cutoff = new Date(now.getTime() - retentionDays * 86400000);
