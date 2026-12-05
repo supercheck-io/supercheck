@@ -71,8 +71,6 @@ export async function POST(request: NextRequest) {
     if (orgRole !== Role.ORG_OWNER) {
       return NextResponse.json({ error: "Only the organization owner can change member seats" }, { status: 403 });
     }
-    const limited = await billingRateLimitResponse(userId, "seats");
-    if (limited) return limited;
     const impersonation = await getImpersonationState();
     if (impersonation === "unknown") {
       return NextResponse.json({ error: "Could not verify your session. Please try again." }, { status: 503 });
@@ -81,6 +79,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Member seats cannot be changed while impersonating a user" }, { status: 403 });
     }
 
+    const limited = await billingRateLimitResponse(userId, "seats");
+    if (limited) return limited;
     const parsed = bodySchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) {
       return NextResponse.json(

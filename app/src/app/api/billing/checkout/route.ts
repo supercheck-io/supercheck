@@ -78,8 +78,6 @@ export async function POST(request: NextRequest) {
         { status: 403 }
       );
     }
-    const limited = await billingRateLimitResponse(userId, "checkout");
-    if (limited) return limited;
     // Support impersonation must never reach the owner's payment flows.
     const impersonation = await getImpersonationState();
     if (impersonation === "unknown") {
@@ -95,6 +93,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const limited = await billingRateLimitResponse(userId, "checkout");
+    if (limited) return limited;
     const parsed = checkoutSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid checkout request" }, { status: 400 });

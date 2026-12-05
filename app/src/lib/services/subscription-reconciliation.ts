@@ -89,8 +89,9 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
         org.subscriptionPlan === (status === "none" ? null : plan) &&
         org.subscriptionStartedAt?.getTime() === periodStart.getTime() &&
         org.subscriptionEndsAt?.getTime() === periodEnd.getTime() &&
-        org.usagePeriodStart?.getTime() === periodStart.getTime() &&
-        org.usagePeriodEnd?.getTime() === periodEnd.getTime()) return false;
+        // Past due keeps the paid period's usage: the provider pauses the meter cycle until the renewal is paid.
+        (status === "past_due" || (org.usagePeriodStart?.getTime() === periodStart.getTime() &&
+          org.usagePeriodEnd?.getTime() === periodEnd.getTime()))) return false;
       throw new Error("Polar reconciliation snapshot may be stale; retry");
     }
     const replacing = org.subscriptionId && org.subscriptionId !== snapshot.id;
@@ -103,7 +104,7 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
       subscriptionStartedAt: periodStart, subscriptionEndsAt: periodEnd, ...seats,
     }, tx);
     // The existing monotonic period predicate prevents duplicate or old snapshots erasing usage.
-    if (await subscriptionService.resetUsageCountersWithDates(organizationId, periodStart, periodEnd, tx)) {
+    if (status !== "past_due" && await subscriptionService.resetUsageCountersWithDates(organizationId, periodStart, periodEnd, tx)) {
       await billingSettingsService.resetNotificationsForPeriod(organizationId, tx);
     }
     if (status !== "none" && (!org.subscriptionPlan || org.subscriptionStatus === "none")) {

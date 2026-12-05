@@ -1193,11 +1193,14 @@ async function processSubscriptionUpdated(payload: PolarWebhookPayload) {
     getPolarWebhookDb(org.id),
   );
 
-  await resetUsageForNewBillingPeriod(
-    org,
-    subscriptionDates,
-    "subscription.updated",
-  );
+  // A past-due renewal pauses the meter cycle at the provider; the paid renewal starts the new period.
+  if (status !== "past_due") {
+    await resetUsageForNewBillingPeriod(
+      org,
+      subscriptionDates,
+      "subscription.updated",
+    );
+  }
 
   console.log(
     `[Polar] ✅ Updated ${newPlan || "existing"}/${status} for org ${truncateId(org.id)}${shouldDeferPlanChange ? " (pending plan change deferred)" : ""}`,
@@ -1262,7 +1265,7 @@ async function processSubscriptionCanceled(payload: PolarWebhookPayload) {
     org.id,
     {
       subscriptionStatus: canceledStatus,
-      ...(canceledStatus === "none" ? { subscriptionPlan: null } : {}),
+      ...(canceledStatus === "none" ? { subscriptionPlan: null, memberUnits: null } : {}),
       // Preserve the end date - access continues until this date
       ...(subscriptionDates.endsAt
         ? { subscriptionEndsAt: subscriptionDates.endsAt }
