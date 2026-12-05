@@ -114,6 +114,8 @@ This takes about 10 minutes. Re-running is safe: it keeps your `.env` and secret
 
 Open the URL the installer prints: `https://<your-domain>`, or `http://localhost:3000` for a local install (from your laptop: `ssh -L 3000:localhost:3000 <user>@<server>`). The HTTPS certificate can take a minute on first visit.
 
+A local install accepts sign-in only from the URL the installer printed (`http://localhost:3000` unless you set `APP_HOST_PORT`); any other address fails with `Invalid origin`. To serve it on another hostname or IP, set `NEXT_PUBLIC_APP_URL`, `APP_URL` and `BETTER_AUTH_URL` in `.env` to that URL, then run `sudo docker compose up -d --force-recreate app worker`. For a public HTTPS install, use `--domain` instead.
+
 </Step>
 </Steps>
 
@@ -280,7 +282,7 @@ sudo bash install.sh --upgrade
 Replace `v1.6.0` with the target release. The upgrade dumps the database to `/var/backups/supercheck/`, applies migrations and checks health; expect a few minutes of downtime. It stops if tracked files were edited, so keep your changes in `.env`. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers).
 
 <Callout type="warn">
-Releases that make test and job names unique per project add two unique indexes after the main migration. If your database already holds two tests (or two live jobs) with the same name in one project, compared trimmed and case-insensitively, that index is not built: the upgrade log shows `Deferred migration ... failed` naming the index, the app keeps running, and the build is retried on every deploy. Nothing is renamed for you. List the duplicate groups (project ids and counts only), rename the extra items in the app, then redeploy:
+Releases that make test and job names unique per project add two unique indexes after the main migration. If your database already holds two tests (or two live jobs) with the same name in one project, compared trimmed and case-insensitively, that index is not built: the upgrade log shows `Deferred migration ... failed` naming the index, the app keeps running, and the build is retried on every deploy. Nothing is renamed for you. After the upgrade, list the duplicate groups (project ids and counts only), rename the extra items in the app, then redeploy:
 
 ```sql
 SELECT project_id, count(*) FROM tests
