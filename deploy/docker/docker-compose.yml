@@ -47,19 +47,6 @@ x-common-env: &common-env # Database Configuration
   STATUS_PAGE_DOMAIN: ${STATUS_PAGE_DOMAIN:-${APP_DOMAIN:-localhost}}
   # Hide the public status page branding footer globally when set to true.
   STATUS_PAGE_HIDE_BRANDING: ${STATUS_PAGE_HIDE_BRANDING:-false}
-  # Days to keep finished status-page notification delivery rows (App-side; 1-3650).
-  STATUS_PAGE_DELIVERY_RETENTION_DAYS: ${STATUS_PAGE_DELIVERY_RETENTION_DAYS:-30}
-  # Telemetry retention (App-side): days to keep heartbeats and SRE telemetry; set TELEMETRY_RETENTION_ENABLED=false to disable.
-  PRIVATE_AGENT_HEARTBEAT_RETENTION_DAYS: ${PRIVATE_AGENT_HEARTBEAT_RETENTION_DAYS:-7}
-  PRIVATE_AGENT_JOB_RETENTION_DAYS: ${PRIVATE_AGENT_JOB_RETENTION_DAYS:-30}
-  SRE_HEALTH_SNAPSHOT_RETENTION_DAYS: ${SRE_HEALTH_SNAPSHOT_RETENTION_DAYS:-90}
-  SRE_DEPENDENCY_OBSERVATION_RETENTION_DAYS: ${SRE_DEPENDENCY_OBSERVATION_RETENTION_DAYS:-90}
-  SRE_ALERT_EVENT_RETENTION_DAYS: ${SRE_ALERT_EVENT_RETENTION_DAYS:-90}
-  MONITOR_GROUP_EVALUATION_RETENTION_DAYS: ${MONITOR_GROUP_EVALUATION_RETENTION_DAYS:-14}
-  TELEMETRY_RETENTION_ENABLED: ${TELEMETRY_RETENTION_ENABLED:-true}
-  TELEMETRY_RETENTION_CRON: ${TELEMETRY_RETENTION_CRON:-45 * * * *}
-  TELEMETRY_RETENTION_BATCH_SIZE: ${TELEMETRY_RETENTION_BATCH_SIZE:-1000}
-  TELEMETRY_RETENTION_SAFETY_LIMIT: ${TELEMETRY_RETENTION_SAFETY_LIMIT:-200000}
   BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET is missing from .env. New install? Run ./init-secrets.sh. Existing install? Restore the .env you installed with}
   INVITE_RATE_LIMIT_MAX: ${INVITE_RATE_LIMIT_MAX:-10}
   # Client-IP trust for rate limits; set when a CDN/extra proxy sits in front. See app/.env.example.
@@ -164,11 +151,6 @@ x-common-env: &common-env # Database Configuration
   PLAYWRIGHT_SCREENSHOT: ${PLAYWRIGHT_SCREENSHOT:-on}
   # Video recording enabled on test failures for debugging (with increased resource limits)
   PLAYWRIGHT_VIDEO: ${PLAYWRIGHT_VIDEO:-retain-on-failure}
-
-  # Playground Artifacts Cleanup
-  PLAYGROUND_CLEANUP_ENABLED: ${PLAYGROUND_CLEANUP_ENABLED:-true}
-  PLAYGROUND_CLEANUP_CRON: ${PLAYGROUND_CLEANUP_CRON:-"0 5 * * *"} # 5 AM daily
-  PLAYGROUND_CLEANUP_MAX_AGE_HOURS: ${PLAYGROUND_CLEANUP_MAX_AGE_HOURS:-24}
 
   # Security Configuration. init-secrets.sh always sets this. The placeholder fallback stays only so
   # installs that predate it keep decrypting stored secrets; the app logs a warning when it is used.
