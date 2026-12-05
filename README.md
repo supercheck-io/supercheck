@@ -220,7 +220,7 @@ The application stores platform data in PostgreSQL, schedules work through Redis
 - [Monitor](https://supercheck.io/docs/app/monitor)
 - [Investigate with AI SRE](https://supercheck.io/docs/app/investigate)
 - [Communicate: alerts and status pages](https://supercheck.io/docs/app/communicate)
-- [Administration](https://supercheck.io/docs/app/admin)
+- [Administration](https://supercheck.io/docs/app/admin/organization)
 - [CLI](https://supercheck.io/docs/cli/commands)
 - [Recorder](https://supercheck.io/docs/recorder)
 

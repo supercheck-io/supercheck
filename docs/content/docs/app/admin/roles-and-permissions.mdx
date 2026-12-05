@@ -12,7 +12,7 @@ Members can view all active projects in their organization. **Project Admin** an
 
 | Role | Level | Description |
 |------|-------|-------------|
-| **Super Admin** | System | Platform-wide control, user management, impersonation |
+| **Super Admin** (self-hosted only) | System | Platform-wide control, user management, impersonation |
 | **Org Owner** | Organization | Full organization control including deletion |
 | **Org Admin** | Organization | Organization management without deletion rights |
 | **Project Admin** | Project | Full control of assigned projects |
@@ -127,6 +127,8 @@ Project Editors can create and edit variables and reveal secret values in assign
 A Super Admin can reveal secret values only in organizations they belong to. To see secrets in another organization, impersonate one of its members.
 
 ## Super Admin and access scope
+
+Super Admin exists only on self-hosted installs; Supercheck Cloud has no such role for customers.
 
 <Accordions>
 <Accordion title="System administration (Super Admin only)" id="system-administration">
