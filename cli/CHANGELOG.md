@@ -6,6 +6,14 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-05
+
+This release adds incident notes, status changes and post-mortem saves, and heartbeat cron schedules with exit-code pings.
+
+### Upgrade notes
+
+- **Server version.** The new incident and heartbeat options need Supercheck 1.7.0 or later.
+
 ### Added
 
 - **Incident notes, status and post-mortems.** Save incident notes, change status and edit post-mortem sections from the CLI.
@@ -176,8 +184,9 @@ Requirements, status pages, test priority and tags work from the terminal and as
 
 - **First release.** First tracked release of `@supercheck/cli`.
 
-[Unreleased]: https://github.com/supercheck-io/supercheck/compare/cli-v0.6.0...HEAD
+[Unreleased]: https://github.com/supercheck-io/supercheck/compare/cli-v0.7.0...HEAD
 
+[0.7.0]: https://github.com/supercheck-io/supercheck/compare/cli-v0.6.0...cli-v0.7.0
 [0.6.0]: https://github.com/supercheck-io/supercheck/compare/cli-v0.5.0...cli-v0.6.0
 [0.5.0]: https://github.com/supercheck-io/supercheck/compare/cli-v0.4.0...cli-v0.5.0
 [0.4.0]: https://github.com/supercheck-io/supercheck/compare/cli-v0.3.2...cli-v0.4.0
