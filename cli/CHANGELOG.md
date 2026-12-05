@@ -7,6 +7,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 ### Added
 
 - `incident note <ref> "<text>"`, `incident status <ref> <status>` and `incident postmortem-save <ref>` (`--summary`, `--impact`, `--timeline`, `--root-cause`, `--contributing-factors`, `--follow-ups`; sections you do not pass are kept). They need a server released after 1.6.0.
+- Heartbeat cron schedules: `monitor create` and `monitor update` take `--cron` and `--timezone`, and `heartbeat ping` takes `--exit-code <n>`.
 
 ## [0.6.0] - 2026-12-03
 

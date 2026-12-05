@@ -383,6 +383,52 @@ describe("MCP connectors in the AI tool layer", () => {
       );
     });
 
+    it("sends the generated count to a Private Agent Loki connector as an instant query", async () => {
+      setup({ ...lokiRow, privateAgentId: "private-agent" });
+      db.query.privateAgents.findFirst.mockResolvedValue({ id: "private-agent" });
+      const router = jest.requireMock("@/lib/private-agents/job-router").routeSreConnectorQuery;
+      router.mockReturnValue({ routed: false, reason: "stop after routing" });
+      const tools = createSreConnectorTools({ ...scope, serviceId, investigationRunId: "018f0000-0000-7000-8000-0000000000aa" });
+      await tools.searchLiveConnectorEvidence.execute!(
+        { ...search, query: '{service_name="checkout-api"} |= "error"', stage: "statistics" },
+        { toolCallId: "agent-stats", messages: [] },
+      );
+      expect(router).toHaveBeenCalledWith(expect.objectContaining({
+        params: expect.objectContaining({ query: 'sum(count_over_time({service_name="checkout-api"} |= "error" [15m]))', instant: true }),
+      }));
+    });
+
+    it.each([
+      ["completed", "agent.connector.search.stage.statistics"],
+      ["pending", "agent.connector.search.private_agent.queue"],
+    ])("records a Private Agent statistics job that is %s as %s", async (state, toolName) => {
+      setup({ ...lokiRow, privateAgentId: "private-agent" });
+      db.query.privateAgents.findFirst.mockResolvedValue({ id: "private-agent" });
+      jest.requireMock("@/lib/private-agents/job-router").routeSreConnectorQuery.mockReturnValue({
+        routed: true, privateAgentId: "private-agent", jobClass: "connector-query",
+        jobSpec: {}, jobSpecHash: "hash", idempotencyKey: "job-key",
+      });
+      jest.requireMock("@/lib/sre/private-agent-job-waiter").waitForPrivateAgentConnectorJob.mockResolvedValue(
+        state === "completed"
+          ? { state, job: { resultHash: "hash", resultSummary: { evidence: [] } } }
+          : { state, job: { status: "queued" } },
+      );
+      jest.requireMock("@/lib/sre/private-agent-job-cancel").releasePrivateAgentJobWaiter.mockResolvedValue(false);
+      const values = jest.fn(() => ({
+        onConflictDoNothing: () => ({ returning: async () => [{ id: "job" }] }),
+        returning: async () => [],
+      }));
+      db.insert.mockReturnValue({ values });
+      const tools = createSreConnectorTools({ ...scope, serviceId, investigationRunId: "018f0000-0000-7000-8000-0000000000aa" });
+      await tools.searchLiveConnectorEvidence.execute!(
+        { ...search, query: '{service_name="checkout-api"} |= "error"', stage: "statistics" },
+        { toolCallId: "agent-stage", messages: [] },
+      );
+      const names = (values.mock.calls as unknown as Array<[{ toolName?: string }]>).map(([row]) => row.toolName).filter(Boolean);
+      expect(names).toContain(toolName);
+      if (state !== "completed") expect(names).not.toContain("agent.connector.search.stage.statistics");
+    });
+
     it("keeps a metric query the model wrote as a range query, and a plain search too", async () => {
       const { execute } = setup(lokiRow);
       const tools = createSreConnectorTools({ ...scope, serviceId, investigationRunId: "018f0000-0000-7000-8000-0000000000aa" });

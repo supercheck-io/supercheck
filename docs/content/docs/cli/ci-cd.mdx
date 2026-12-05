@@ -47,6 +47,8 @@ jobs:
 
 `SUPERCHECK_TOKEN` is needed only because of `wait: true`.
 
+Other inputs: `supercheck-url` (your instance URL on a self-hosted install, such as `${{ vars.SUPERCHECK_URL }}`), `node-version` (default `24`) and `cli-version`. A called workflow does not inherit the caller's `env`, so self-hosted installs must pass `supercheck-url`.
+
 ### Manual setup
 
 ```yaml title=".github/workflows/e2e.yml"
