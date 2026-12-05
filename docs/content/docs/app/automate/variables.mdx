@@ -228,7 +228,7 @@ The list response adds `canCreate`, `canDelete` and `canViewSecrets` (plus the o
 
 ### Reveal a secret
 
-`POST .../decrypt` returns `{ "success": true, "data": { "id", "key", "value", "description" } }`. It requires `variable:view_secrets` and organization membership: a super admin who is not a member gets `404`. It is limited to 10 requests per minute per IP on each app instance, refuses a browser session that is impersonating a user, and reveals, including refused ones, are written to the audit log on a best-effort basis. A request for an unknown project or variable, or from a super admin who is not a member, returns `404` without an audit entry.
+`POST .../decrypt` returns `{ "success": true, "data": { "id", "key", "value", "description" } }`. It requires `variable:view_secrets` and organization membership: a super admin who is not a member gets `404`. It is limited to 10 requests per minute per client IP on each app instance (requests without a trusted client IP share one limit), refuses a browser session that is impersonating a user, and reveals, including refused ones, are written to the audit log on a best-effort basis. A request for an unknown project or variable, or from a super admin who is not a member, returns `404` without an audit entry.
 
 ### Errors
 
