@@ -94,7 +94,7 @@ export async function POST(request: NextRequest) {
 
     const parsed = checkoutSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid billing plan" }, { status: 400 });
+      return NextResponse.json({ error: "Invalid checkout request" }, { status: 400 });
     }
     if (parsed.data.organizationId && parsed.data.organizationId !== organizationId) {
       return NextResponse.json({ error: "Selected organization changed. Refresh before subscribing." }, { status: 409 });

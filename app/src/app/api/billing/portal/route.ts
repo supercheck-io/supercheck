@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
     const body = request.headers.get("content-type")?.includes("application/json")
       ? await request.json().catch(() => null) : {};
     const parsed = z.object({ organizationId: z.string().uuid().optional() }).strict().safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: "Invalid organization ID" }, { status: 400 });
+    if (!parsed.success) return NextResponse.json({ error: "Invalid portal request" }, { status: 400 });
     if (parsed.data.organizationId && parsed.data.organizationId !== organizationId) {
       return NextResponse.json({ error: "Selected organization changed. Refresh before managing the subscription." }, { status: 409 });
     }
