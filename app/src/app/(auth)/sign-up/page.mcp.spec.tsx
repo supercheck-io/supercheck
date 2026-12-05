@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { signUp } from "@/utils/auth-client";
+import { clearProjectsCache } from "@/hooks/use-project-context";
+import { reloadProjectContext } from "@/lib/project-navigation";
 import SignUpPage from "./page";
 
 const push = jest.fn();
@@ -85,14 +87,14 @@ describe("sign-up page: connecting an MCP client (self-hosted, signed in straigh
   it("goes to project setup when there is nothing to resume", async () => {
     mockQuery.value = "";
     await signUpNewUser();
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/setup"));
+    await waitFor(() => expect(reloadProjectContext).toHaveBeenCalledWith(clearProjectsCache, "/setup"));
     expect(assign).not.toHaveBeenCalled();
   });
 
   it("ignores a query that is not a signed authorization request", async () => {
     mockQuery.value = "response_type=code&client_id=x";
     await signUpNewUser();
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/setup"));
+    await waitFor(() => expect(reloadProjectContext).toHaveBeenCalledWith(clearProjectsCache, "/setup"));
     expect(assign).not.toHaveBeenCalled();
   });
 });

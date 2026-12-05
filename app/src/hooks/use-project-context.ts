@@ -71,17 +71,20 @@ export interface ProjectContextHydrationProps {
 export function useProjectContextState(
   hydrationProps?: ProjectContextHydrationProps
 ): ProjectContextState {
-  const hasServerData = hydrationProps?.initialProjects !== undefined;
+  // An empty list is not authoritative: it also comes from a layout that rendered before
+  // setup-defaults finished (or whose lookup failed), so the client must ask itself.
+  const hasServerData = (hydrationProps?.initialProjects?.length ?? 0) > 0;
+  const usableCache = projectsCache?.projects.length ? projectsCache : null;
   const initialProjectsValue = hasServerData 
-    ? hydrationProps.initialProjects 
-    : (projectsCache?.projects || []);
+    ? hydrationProps!.initialProjects 
+    : (usableCache?.projects || []);
   const initialCurrentProjectValue = hasServerData
-    ? (hydrationProps.initialCurrentProject ?? null)
-    : (projectsCache?.currentProject || null);
+    ? (hydrationProps!.initialCurrentProject ?? null)
+    : (usableCache?.currentProject || null);
   
   const [currentProject, setCurrentProject] = useState<ProjectContext | null>(initialCurrentProjectValue);
   const [projects, setProjects] = useState<ProjectContext[]>(initialProjectsValue!);
-  const [loading, setLoading] = useState(!hasServerData && !projectsCache);
+  const [loading, setLoading] = useState(!hasServerData && !usableCache);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => listenForProjectChanges(clearProjectsCache), []);
@@ -99,7 +102,7 @@ export function useProjectContextState(
 
   const fetchProjects = useCallback(async (forceRefresh = false) => {
     const now = Date.now();
-    if (!forceRefresh && projectsCache && (now - projectsCache.timestamp) < CACHE_TTL) {
+    if (!forceRefresh && projectsCache?.projects.length && (now - projectsCache.timestamp) < CACHE_TTL) {
       setProjects(projectsCache.projects);
       setCurrentProject(projectsCache.currentProject);
       setLoading(false);
