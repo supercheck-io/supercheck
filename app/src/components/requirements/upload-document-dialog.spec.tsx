@@ -73,3 +73,39 @@ it("clears the rejection error and uploads a valid Markdown file", async () => {
   expect(screen.queryByText(/Unsupported file type/)).toBeNull();
   expect(await screen.findByText("Login works")).toBeInTheDocument();
 });
+
+it("uploads the valid file of a mixed drop without showing an error", async () => {
+  (extractRequirementsFromDocument as jest.Mock).mockResolvedValue({
+    success: true,
+    requirements: [{ title: "Login works" }],
+    documentId: "doc-1",
+  });
+  renderDialog();
+  fireEvent.drop(getDropzone(), {
+    dataTransfer: {
+      files: [testFile("prd.pdf", "application/pdf", 2048), testFile("screenshot.png", "image/png", 1024)],
+      types: ["Files"],
+    },
+  });
+  expect(await screen.findByText("Login works")).toBeInTheDocument();
+  expect(extractRequirementsFromDocument).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/Unsupported file type/)).toBeNull();
+});
+
+it("asks for one file at a time when two valid files are dropped", async () => {
+  renderDialog();
+  fireEvent.drop(getDropzone(), {
+    dataTransfer: {
+      files: [testFile("a.pdf", "application/pdf", 2048), testFile("b.pdf", "application/pdf", 2048)],
+      types: ["Files"],
+    },
+  });
+  expect(await screen.findByText("Drop one file at a time.")).toBeInTheDocument();
+  expect(extractRequirementsFromDocument).not.toHaveBeenCalled();
+});
+
+it("names the type, not the size, for a large file of the wrong type", async () => {
+  renderDialog();
+  drop(getDropzone(), testFile("huge.png", "image/png", 12 * 1024 * 1024));
+  expect(await screen.findByText(/Unsupported file type/)).toBeInTheDocument();
+});

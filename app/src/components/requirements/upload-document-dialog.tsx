@@ -71,6 +71,16 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 const MAX_FILE_SIZE_MB = MAX_FILE_SIZE / (1024 * 1024);
 const FILE_TOO_LARGE_MESSAGE = `File too large. Maximum size is ${MAX_FILE_SIZE_MB} MB.`;
 const UNSUPPORTED_FILE_TYPE_MESSAGE = "Unsupported file type. Use PDF, Word (.docx), Markdown or plain text.";
+const TOO_MANY_FILES_MESSAGE = "Drop one file at a time.";
+
+/** Type first: shrinking a file of the wrong type would not help. */
+function rejectionMessage(fileRejections: FileRejection[]): string {
+    const codes = new Set(fileRejections.flatMap(({ errors }) => errors.map((e) => e.code)));
+    if (codes.has("file-invalid-type")) return UNSUPPORTED_FILE_TYPE_MESSAGE;
+    if (codes.has("file-too-large")) return FILE_TOO_LARGE_MESSAGE;
+    if (codes.has("too-many-files")) return TOO_MANY_FILES_MESSAGE;
+    return UNSUPPORTED_FILE_TYPE_MESSAGE;
+}
 
 /**
  * Convert technical error messages to user-friendly messages
@@ -246,9 +256,16 @@ export function UploadDocumentDialog({
         onOpenChange(false);
     };
 
-    const onDrop = useCallback(async (acceptedFiles: File[]) => {
+    const onDrop = useCallback(async (acceptedFiles: File[], fileRejections: FileRejection[]) => {
         const uploadedFile = acceptedFiles[0];
-        if (!uploadedFile) return;
+        // A drop with one valid file uploads it and ignores the rest; the error shows only when nothing was accepted.
+        if (!uploadedFile) {
+            if (fileRejections.length) {
+                setError(rejectionMessage(fileRejections));
+                setState("error");
+            }
+            return;
+        }
 
         setError(null);
         setFile(uploadedFile);
@@ -302,17 +319,8 @@ export function UploadDocumentDialog({
         }
     }, []);
 
-    const onDropRejected = useCallback((fileRejections: FileRejection[]) => {
-        const tooLarge = fileRejections.some(({ errors }) =>
-            errors.some((fileError) => fileError.code === "file-too-large")
-        );
-        setError(tooLarge ? FILE_TOO_LARGE_MESSAGE : UNSUPPORTED_FILE_TYPE_MESSAGE);
-        setState("error");
-    }, []);
-
     const { getRootProps, getInputProps, isDragActive } = useDropzone({
         onDrop,
-        onDropRejected,
         accept: ACCEPTED_FILE_TYPES,
         maxSize: MAX_FILE_SIZE,
         multiple: false,
