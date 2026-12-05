@@ -430,7 +430,7 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
                   <div>
                     <p className="font-medium text-sm">Usage alerts</p>
                     <p className="text-xs text-muted-foreground">
-                      Email alerts when usage reaches these shares of the plan allowance. Cap alerts go out at 80%, at 90% with the hard stop on, and at 100%.
+                      Email alerts when usage reaches these shares of the plan allowance. With 80% and 90% checked, cap alerts go out at 80%, at 90% with the hard stop on, and always at 100%.
                     </p>
                   </div>
                   <Switch

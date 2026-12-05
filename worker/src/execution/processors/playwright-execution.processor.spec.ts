@@ -607,6 +607,44 @@ describe('PlaywrightExecutionProcessor', () => {
         expect(mockHardStopNotificationService.notify).not.toHaveBeenCalled();
       });
 
+      it('retries a test or job run while a failed billing check has attempts left, then blocks', async () => {
+        mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
+          blocked: true,
+          reason: 'Unable to verify the organization spending limit',
+        });
+        for (const task of [mockTestTask, mockJobTask]) {
+          mockDbService.updateRunStatus.mockClear();
+          mockHardStopNotificationService.notify.mockClear();
+          const retrying = Object.assign(createMockJob(task as never), {
+            attemptsMade: 0,
+            opts: { attempts: 3 },
+          });
+          await expect(processor.process(retrying)).rejects.toThrow(
+            'Billing check unavailable; retrying',
+          );
+          expect(mockDbService.updateRunStatus).not.toHaveBeenCalledWith(
+            expect.anything(),
+            'blocked',
+            expect.anything(),
+            expect.anything(),
+          );
+          expect(mockHardStopNotificationService.notify).not.toHaveBeenCalled();
+        }
+        const last = Object.assign(createMockJob(mockTestTask), {
+          attemptsMade: 2,
+          opts: { attempts: 3 },
+        });
+        await expect(processor.process(last)).resolves.toMatchObject({
+          success: false,
+        });
+        expect(mockDbService.updateRunStatus).toHaveBeenCalledWith(
+          expect.anything(),
+          'blocked',
+          '0',
+          'Unable to verify the organization spending limit',
+        );
+      });
+
       it('sends no limit email for a job run when billing is not configured', async () => {
         mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
           blocked: true,

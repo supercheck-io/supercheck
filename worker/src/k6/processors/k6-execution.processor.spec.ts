@@ -439,6 +439,36 @@ describe('k6 container-start metering', () => {
     expect(runK6Test).not.toHaveBeenCalled();
   });
 
+  it('retries while a failed billing check has attempts left, then blocks on the last attempt', async () => {
+    const runK6Test = jest.fn();
+    const { processor, set, usage, dbService } = build(runK6Test);
+    usage.shouldBlockExecution.mockResolvedValue({
+      blocked: true,
+      reason: 'Unable to verify the organization spending limit',
+    });
+    const retrying = Object.assign(job(), {
+      opts: { attempts: 3 },
+      attemptsMade: 0,
+    });
+    Object.assign(retrying.data, { jobId: 'job-id' });
+    await expect(processor.process(retrying)).rejects.toThrow(
+      'Billing check unavailable; retrying',
+    );
+    expect(set).not.toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'blocked' }),
+    );
+    expect(dbService.syncJobStatusFromRuns).not.toHaveBeenCalled();
+    const last = Object.assign(job(), {
+      opts: { attempts: 3 },
+      attemptsMade: 2,
+    });
+    await processor.process(last);
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'blocked' }),
+    );
+    expect(runK6Test).not.toHaveBeenCalled();
+  });
+
   it('sends the limit email only for a real limit, not a failed billing check', async () => {
     const { processor, usage } = build(jest.fn());
     const notify = jest.fn().mockResolvedValue(undefined);
