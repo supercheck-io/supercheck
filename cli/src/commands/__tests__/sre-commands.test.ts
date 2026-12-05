@@ -221,6 +221,13 @@ describe('AI SRE CLI Commands', () => {
       expect(mockInfo).toHaveBeenCalledWith('Incident #1 was already resolved')
     })
 
+    it('omits the Already Resolved row from the table on a first resolve', async () => {
+      mockPost.mockResolvedValueOnce({ data: { success: true, alreadyResolved: false, status: 'resolved' } })
+      await incidentCommand.parseAsync(['node', 'incident', 'resolve', id, '--comment', 'x', '--force'])
+      expect(mockSuccess).toHaveBeenCalledWith('Incident resolved')
+      expect(mockOutputDetail).toHaveBeenCalledWith({ success: true, status: 'resolved' })
+    })
+
     it('refuses to resolve non-interactively without --force', async () => {
       const original = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY')
       Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true })

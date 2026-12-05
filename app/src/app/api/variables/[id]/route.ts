@@ -71,6 +71,7 @@ export async function GET(
       ...variable,
       value: variable.isSecret ? undefined : variable.value,
       encryptedValue: undefined,
+      storagePath: undefined,
     });
   } catch (error) {
     if (isAuthError(error)) {
@@ -254,6 +255,7 @@ export async function PUT(
       ...updated,
       value: effectiveIsSecret ? "[ENCRYPTED]" : updated.value,
       encryptedValue: undefined,
+      storagePath: undefined,
     });
   } catch (error) {
     if (isAuthError(error)) {

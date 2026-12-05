@@ -44,6 +44,7 @@ export async function GET() {
       ...v,
       value: v.isSecret ? undefined : v.value,
       encryptedValue: undefined,
+      storagePath: undefined,
     }));
 
     return NextResponse.json(processedVariables);
@@ -147,6 +148,7 @@ export async function POST(request: NextRequest) {
         ...newVariable,
         value: isSecret ? "[ENCRYPTED]" : newVariable.value,
         encryptedValue: undefined,
+        storagePath: undefined,
       },
       { status: 201 }
     );

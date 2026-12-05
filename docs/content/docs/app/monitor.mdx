@@ -279,6 +279,8 @@ Synthetic monitors can only use locations that allow browser execution; others a
 
 See [How alerts become incidents](/docs/app/investigate/incidents#how-alerts-become-incidents).
 
+The first check of a new monitor sets its status (shown as down if it fails) but never alerts, even with a threshold of 1: counting starts at that check, so the alert comes with the next failing check.
+
 See [Threshold configuration](/docs/app/communicate/alerts#threshold-configuration) for a worked example and alert limiting.
 ## Monitor details page
 

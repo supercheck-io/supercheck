@@ -209,14 +209,18 @@
                     "default": "sev3"
                   },
                   "summary": {
-                    "type": "string",
-                    "maxLength": 4000,
-                    "nullable": true
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 4000
                   },
                   "primaryServiceId": {
-                    "type": "string",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "format": "uuid",
-                    "nullable": true,
                     "description": "The service's owner becomes the assignee; otherwise the caller"
                   },
                   "affected": {
@@ -242,14 +246,18 @@
                     "description": "At most 50 services and monitors in all, including primaryServiceId"
                   },
                   "commanderUserId": {
-                    "type": "string",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "format": "uuid",
-                    "nullable": true,
                     "description": "A project editor or admin"
                   },
                   "statusPage": {
-                    "type": "object",
-                    "nullable": true,
+                    "type": [
+                      "object",
+                      "null"
+                    ],
                     "description": "Needs status page update permission",
                     "required": [
                       "statusPageId",
@@ -708,7 +716,10 @@
                     "additionalProperties": false
                   },
                   "expectedUpdatedAt": {
-                    "type": ["string", "null"],
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "maxLength": 64,
                     "description": "The updatedAt of the post-mortem you read (send null only when GET returned postmortem: null; omit the field to skip the check). The save fails with 409 if it changed since."
                   }
@@ -1269,9 +1280,11 @@
                           "format": "uuid"
                         },
                         "incidentId": {
-                          "type": "string",
-                          "format": "uuid",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
                         },
                         "agentType": {
                           "type": "string"
@@ -1280,18 +1293,24 @@
                           "type": "string"
                         },
                         "startedAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "completedAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "durationMs": {
-                          "type": "integer",
-                          "nullable": true
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
                         }
                       }
                     }
@@ -1844,9 +1863,11 @@
                           "type": "boolean"
                         },
                         "expiresAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "createdAt": {
                           "type": "string",
@@ -2142,13 +2163,17 @@
                           "type": "string"
                         },
                         "cronSchedule": {
-                          "type": "string",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "nextRunAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "warning": {
                           "type": "string",
@@ -2757,9 +2782,11 @@
                           "type": "boolean"
                         },
                         "expiresAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "createdAt": {
                           "type": "string",
@@ -5028,8 +5055,10 @@
                     "type": "string"
                   },
                   "color": {
-                    "type": "string",
-                    "nullable": true
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 }
               }
@@ -5499,18 +5528,24 @@
                     ]
                   },
                   "monitorId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "nullable": true
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
                   },
                   "jobId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "nullable": true
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
                   },
                   "errorMessage": {
-                    "type": "string",
-                    "nullable": true
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 }
               }
@@ -6810,9 +6845,11 @@
                       }
                     },
                     "activeOrganizationId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "nullable": true
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
                     }
                   }
                 }
@@ -11055,8 +11092,10 @@
                             "type": "string"
                           },
                           "description": {
-                            "type": "string",
-                            "nullable": true
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           },
                           "state": {
                             "type": "string",
@@ -11098,30 +11137,40 @@
                             "format": "date"
                           },
                           "endsOn": {
-                            "type": "string",
-                            "format": "date",
-                            "nullable": true
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date"
                           },
                           "weekdays": {
-                            "type": "array",
+                            "type": [
+                              "array",
+                              "null"
+                            ],
                             "items": {
                               "type": "integer"
-                            },
-                            "nullable": true
+                            }
                           },
                           "monthDay": {
-                            "type": "integer",
-                            "nullable": true
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
                           },
                           "occurrenceStartsAt": {
-                            "type": "string",
-                            "format": "date-time",
-                            "nullable": true
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
                           },
                           "occurrenceEndsAt": {
-                            "type": "string",
-                            "format": "date-time",
-                            "nullable": true
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
                           },
                           "targets": {
                             "type": "array",
@@ -11256,9 +11305,11 @@
                     "format": "date"
                   },
                   "endsOn": {
-                    "type": "string",
-                    "format": "date",
-                    "nullable": true
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date"
                   },
                   "weekdays": {
                     "type": "array",
@@ -11325,8 +11376,10 @@
                           "type": "string"
                         },
                         "description": {
-                          "type": "string",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "state": {
                           "type": "string",
@@ -11368,30 +11421,40 @@
                           "format": "date"
                         },
                         "endsOn": {
-                          "type": "string",
-                          "format": "date",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date"
                         },
                         "weekdays": {
-                          "type": "array",
+                          "type": [
+                            "array",
+                            "null"
+                          ],
                           "items": {
                             "type": "integer"
-                          },
-                          "nullable": true
+                          }
                         },
                         "monthDay": {
-                          "type": "integer",
-                          "nullable": true
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
                         },
                         "occurrenceStartsAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "occurrenceEndsAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "targets": {
                           "type": "array",
@@ -11512,8 +11575,10 @@
                           "type": "string"
                         },
                         "description": {
-                          "type": "string",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "state": {
                           "type": "string",
@@ -11555,30 +11620,40 @@
                           "format": "date"
                         },
                         "endsOn": {
-                          "type": "string",
-                          "format": "date",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date"
                         },
                         "weekdays": {
-                          "type": "array",
+                          "type": [
+                            "array",
+                            "null"
+                          ],
                           "items": {
                             "type": "integer"
-                          },
-                          "nullable": true
+                          }
                         },
                         "monthDay": {
-                          "type": "integer",
-                          "nullable": true
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
                         },
                         "occurrenceStartsAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "occurrenceEndsAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "targets": {
                           "type": "array",
@@ -11706,9 +11781,11 @@
                     "format": "date"
                   },
                   "endsOn": {
-                    "type": "string",
-                    "format": "date",
-                    "nullable": true
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date"
                   },
                   "weekdays": {
                     "type": "array",
@@ -11754,8 +11831,10 @@
                           "type": "string"
                         },
                         "description": {
-                          "type": "string",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "state": {
                           "type": "string",
@@ -11797,30 +11876,40 @@
                           "format": "date"
                         },
                         "endsOn": {
-                          "type": "string",
-                          "format": "date",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date"
                         },
                         "weekdays": {
-                          "type": "array",
+                          "type": [
+                            "array",
+                            "null"
+                          ],
                           "items": {
                             "type": "integer"
-                          },
-                          "nullable": true
+                          }
                         },
                         "monthDay": {
-                          "type": "integer",
-                          "nullable": true
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
                         },
                         "occurrenceStartsAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "occurrenceEndsAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "targets": {
                           "type": "array",
@@ -11983,8 +12072,10 @@
                           "type": "string"
                         },
                         "description": {
-                          "type": "string",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "state": {
                           "type": "string",
@@ -12026,30 +12117,40 @@
                           "format": "date"
                         },
                         "endsOn": {
-                          "type": "string",
-                          "format": "date",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date"
                         },
                         "weekdays": {
-                          "type": "array",
+                          "type": [
+                            "array",
+                            "null"
+                          ],
                           "items": {
                             "type": "integer"
-                          },
-                          "nullable": true
+                          }
                         },
                         "monthDay": {
-                          "type": "integer",
-                          "nullable": true
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
                         },
                         "occurrenceStartsAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "occurrenceEndsAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "targets": {
                           "type": "array",
@@ -12145,8 +12246,10 @@
                           "type": "string"
                         },
                         "description": {
-                          "type": "string",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "state": {
                           "type": "string",
@@ -12188,30 +12291,40 @@
                           "format": "date"
                         },
                         "endsOn": {
-                          "type": "string",
-                          "format": "date",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date"
                         },
                         "weekdays": {
-                          "type": "array",
+                          "type": [
+                            "array",
+                            "null"
+                          ],
                           "items": {
                             "type": "integer"
-                          },
-                          "nullable": true
+                          }
                         },
                         "monthDay": {
-                          "type": "integer",
-                          "nullable": true
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
                         },
                         "occurrenceStartsAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "occurrenceEndsAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "targets": {
                           "type": "array",
@@ -12353,8 +12466,10 @@
                           "type": "string"
                         },
                         "description": {
-                          "type": "string",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "state": {
                           "type": "string",
@@ -12396,30 +12511,40 @@
                           "format": "date"
                         },
                         "endsOn": {
-                          "type": "string",
-                          "format": "date",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date"
                         },
                         "weekdays": {
-                          "type": "array",
+                          "type": [
+                            "array",
+                            "null"
+                          ],
                           "items": {
                             "type": "integer"
-                          },
-                          "nullable": true
+                          }
                         },
                         "monthDay": {
-                          "type": "integer",
-                          "nullable": true
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
                         },
                         "occurrenceStartsAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "occurrenceEndsAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "nullable": true
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         },
                         "targets": {
                           "type": "array",
@@ -12722,15 +12847,13 @@
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "cronSchedule": {
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "status": {
             "type": "string",
@@ -12775,61 +12898,78 @@
               "string",
               "null"
             ],
-            "format": "date-time",
-            "nullable": true
+            "format": "date-time"
           },
           "nextRunAt": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date-time",
-            "nullable": true
+            "format": "date-time"
           },
           "scheduledJobId": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "jobType": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "playwright",
-              "k6"
-            ],
-            "nullable": true
+              "k6",
+              null
+            ]
           },
           "organizationId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "projectId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "createdByUserId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "createdByName": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdByImage": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -12845,23 +12985,24 @@
               "string",
               "null"
             ],
-            "format": "uuid",
-            "nullable": true
+            "format": "uuid"
           },
           "jobName": {
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "jobType": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "playwright",
-              "k6"
-            ],
-            "nullable": true
+              "k6",
+              null
+            ]
           },
           "status": {
             "type": "string",
@@ -12886,69 +13027,60 @@
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "triggeredByImage": {
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "triggerKeyName": {
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "duration": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Formatted duration string",
-            "nullable": true
+            "description": "Formatted duration string"
           },
           "durationMs": {
             "type": [
               "integer",
               "null"
             ],
-            "description": "Duration in milliseconds",
-            "nullable": true
+            "description": "Duration in milliseconds"
           },
           "startedAt": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date-time",
-            "nullable": true
+            "format": "date-time"
           },
           "completedAt": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date-time",
-            "nullable": true
+            "format": "date-time"
           },
           "reportUrl": {
             "type": [
               "string",
               "null"
             ],
-            "nullable": true,
             "description": "URL to the run report"
           },
           "location": {
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "cancelled": {
             "type": "boolean",
@@ -13013,33 +13145,45 @@
             "type": "string"
           },
           "pageDescription": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "allowRssFeed": {
             "type": "boolean"
           },
           "faviconLogo": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "transactionalLogo": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "heroCover": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         },
         "additionalProperties": true
@@ -13064,8 +13208,10 @@
             "type": "string"
           },
           "weight": {
-            "type": "number",
-            "nullable": true
+            "type": [
+              "number",
+              "null"
+            ]
           }
         }
       },
@@ -13080,22 +13226,30 @@
             "type": "string"
           },
           "description": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "position": {
-            "type": "integer",
-            "nullable": true
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "monitors": {
             "type": "array",
@@ -13184,13 +13338,17 @@
             }
           },
           "statusPageDomain": {
-            "type": "string",
-            "nullable": true,
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Domain that hosts status page subdomains"
           },
           "statusPageCnameTarget": {
-            "type": "string",
-            "nullable": true,
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "CNAME target for a custom status page domain"
           }
         }
@@ -13232,8 +13390,10 @@
             "type": "object",
             "properties": {
               "errorMessage": {
-                "type": "string",
-                "nullable": true
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "warning": {
                 "type": "object",
@@ -13260,8 +13420,10 @@
             "type": "string"
           },
           "details": {
-            "type": "object",
-            "nullable": true
+            "type": [
+              "object",
+              "null"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -13275,16 +13437,22 @@
                 "format": "uuid"
               },
               "name": {
-                "type": "string",
-                "nullable": true
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "email": {
-                "type": "string",
-                "nullable": true
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "image": {
-                "type": "string",
-                "nullable": true
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           }
@@ -13327,8 +13495,10 @@
                     "type": "boolean"
                   },
                   "nextCursor": {
-                    "type": "string",
-                    "nullable": true,
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "description": "Pass as `cursor` to fetch the next page; null on the last page."
                   }
                 }
@@ -13360,8 +13530,10 @@
             "format": "uuid"
           },
           "name": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "title": {
             "type": "string"
@@ -13370,8 +13542,7 @@
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "priority": {
             "type": "string",
@@ -13395,19 +13566,25 @@
             "description": "Test type. `browser` = Playwright, `performance` = k6"
           },
           "script": {
-            "type": "string",
-            "nullable": true,
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Test script content"
           },
           "projectId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "organizationId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "tags": {
             "type": "array",
@@ -13416,22 +13593,30 @@
             }
           },
           "createdByName": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdByImage": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -13443,27 +13628,37 @@
             "format": "uuid"
           },
           "organizationId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "projectId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "createdByUserId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "createdByName": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdByImage": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "name": {
             "type": "string"
@@ -13472,8 +13667,7 @@
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "target": {
             "type": "string",
@@ -13534,16 +13728,14 @@
               "string",
               "null"
             ],
-            "format": "date-time",
-            "nullable": true
+            "format": "date-time"
           },
           "lastStatusChangeAt": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date-time",
-            "nullable": true
+            "format": "date-time"
           },
           "inMaintenance": {
             "type": "boolean",
@@ -13553,18 +13745,21 @@
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "heartbeat": {
             "$ref": "#/components/schemas/HeartbeatSummary",
@@ -13600,8 +13795,10 @@
             ]
           },
           "responseTimeMs": {
-            "type": "integer",
-            "nullable": true,
+            "type": [
+              "integer",
+              "null"
+            ],
             "description": "Response time in milliseconds"
           },
           "details": {
@@ -13637,16 +13834,22 @@
             "type": "integer"
           },
           "testExecutionId": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "testReportS3Url": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "executionGroupId": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -13669,16 +13872,22 @@
                     "type": "integer"
                   },
                   "uptimePercentage": {
-                    "type": "number",
-                    "nullable": true
+                    "type": [
+                      "number",
+                      "null"
+                    ]
                   },
                   "avgResponseTimeMs": {
-                    "type": "integer",
-                    "nullable": true
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
                   },
                   "p95ResponseTimeMs": {
-                    "type": "integer",
-                    "nullable": true
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
                   }
                 }
               },
@@ -13692,16 +13901,22 @@
                     "type": "integer"
                   },
                   "uptimePercentage": {
-                    "type": "number",
-                    "nullable": true
+                    "type": [
+                      "number",
+                      "null"
+                    ]
                   },
                   "avgResponseTimeMs": {
-                    "type": "integer",
-                    "nullable": true
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
                   },
                   "p95ResponseTimeMs": {
-                    "type": "integer",
-                    "nullable": true
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
                   }
                 }
               }
@@ -13767,37 +13982,58 @@
             "type": "boolean"
           },
           "description": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdByUserId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "createdByName": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdByImage": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "fileName": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "fileSize": {
-            "type": "integer",
-            "nullable": true
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "mimeType": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdAt": {
             "type": "string",
             "format": "date-time"
           },
           "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -13812,8 +14048,10 @@
             "type": "string"
           },
           "color": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -13835,22 +14073,30 @@
             "type": "boolean"
           },
           "expiresAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "lastRequest": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "createdByName": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdByImage": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -13884,22 +14130,30 @@
             "format": "uuid"
           },
           "expiresAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "lastRequest": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "createdByName": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdByImage": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -13936,17 +14190,23 @@
             "type": "object"
           },
           "lastUsed": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "createdByName": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdByImage": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -13966,9 +14226,11 @@
                 ]
               },
               "at": {
-                "type": "string",
-                "format": "date-time",
-                "nullable": true
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
               }
             },
             "required": [
@@ -14147,22 +14409,30 @@
             ]
           },
           "errorDetails": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "durationMs": {
-            "type": "integer",
-            "nullable": true
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "startedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "completedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -14223,21 +14493,29 @@
                 "type": "string"
               },
               "description": {
-                "type": "string",
-                "nullable": true
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "cronSchedule": {
-                "type": "string",
-                "nullable": true
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "nextRunAt": {
-                "type": "string",
-                "format": "date-time",
-                "nullable": true
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
               },
               "scheduledJobId": {
-                "type": "string",
-                "nullable": true
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "jobType": {
                 "type": "string",
@@ -14286,21 +14564,29 @@
             "type": "string"
           },
           "description": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "cronSchedule": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "nextRunAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "scheduledJobId": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "testCount": {
             "type": "integer"
@@ -14329,8 +14615,10 @@
             ]
           },
           "position": {
-            "type": "integer",
-            "nullable": true
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "testCount": {
             "type": "integer"
@@ -14425,9 +14713,11 @@
             "format": "uuid"
           },
           "jobId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "status": {
             "type": "string",
@@ -14441,27 +14731,37 @@
             ]
           },
           "startedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "completedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "durationMs": {
-            "type": "integer",
-            "nullable": true,
+            "type": [
+              "integer",
+              "null"
+            ],
             "description": "Duration in milliseconds"
           },
           "errorDetails": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reportUrl": {
-            "type": "string",
-            "nullable": true,
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "URL to the detailed run report"
           }
         }
@@ -14819,9 +15119,11 @@
             "type": "integer"
           },
           "sslLastCheckedAt": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time",
-            "nullable": true,
             "readOnly": true,
             "description": "When the worker last read the certificate. Written by the worker; ignored on create and update."
           },
@@ -14835,8 +15137,10 @@
                 "format": "date-time"
               },
               "host": {
-                "type": "string",
-                "nullable": true
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           },
@@ -15016,16 +15320,22 @@
         "type": "object",
         "properties": {
           "statusCode": {
-            "type": "integer",
-            "nullable": true
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "statusText": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "errorMessage": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "responseHeaders": {
             "type": "object",
@@ -15034,16 +15344,22 @@
             }
           },
           "responseBodySnippet": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "ipAddress": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "location": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "sslCertificate": {
             "type": "object",
@@ -15052,24 +15368,34 @@
                 "type": "boolean"
               },
               "issuer": {
-                "type": "string",
-                "nullable": true
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "subject": {
-                "type": "string",
-                "nullable": true
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "validFrom": {
-                "type": "string",
-                "nullable": true
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "validTo": {
-                "type": "string",
-                "nullable": true
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "daysRemaining": {
-                "type": "integer",
-                "nullable": true
+                "type": [
+                  "integer",
+                  "null"
+                ]
               }
             }
           }
@@ -15296,16 +15622,22 @@
             }
           },
           "line": {
-            "type": "integer",
-            "nullable": true
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "column": {
-            "type": "integer",
-            "nullable": true
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "errorType": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "isValidationError": {
             "type": "boolean"
@@ -15382,28 +15714,40 @@
             "type": "string"
           },
           "totalChecks": {
-            "type": "integer",
-            "nullable": true
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "upChecks": {
-            "type": "integer",
-            "nullable": true
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "uptimePercentage": {
-            "type": "number",
-            "nullable": true
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "avgResponseTime": {
-            "type": "number",
-            "nullable": true
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "minResponseTime": {
-            "type": "number",
-            "nullable": true
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "maxResponseTime": {
-            "type": "number",
-            "nullable": true
+            "type": [
+              "number",
+              "null"
+            ]
           }
         }
       },
@@ -15440,8 +15784,10 @@
             "type": "string"
           },
           "logo": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -15461,17 +15807,23 @@
             "type": "boolean"
           },
           "subscriptionPlan": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "subscriptionStatus": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "subscriptionEndsAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -15485,20 +15837,26 @@
             "type": "string"
           },
           "slug": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "logo": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdAt": {
             "type": "string",
             "format": "date-time"
           },
           "metadata": {
-            "type": "object",
-            "nullable": true
+            "type": [
+              "object",
+              "null"
+            ]
           },
           "role": {
             "type": "string"
@@ -15526,12 +15884,16 @@
             "type": "string"
           },
           "slug": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "logo": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -15644,16 +16006,22 @@
             "description": "Display name. Leading and trailing whitespace is trimmed."
           },
           "slug": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "logo": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "metadata": {
-            "type": "object",
-            "nullable": true
+            "type": [
+              "object",
+              "null"
+            ]
           }
         }
       },
@@ -15749,16 +16117,22 @@
             "type": "string"
           },
           "region": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "flag": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "coordinates": {
-            "type": "object",
-            "nullable": true,
+            "type": [
+              "object",
+              "null"
+            ],
             "required": [
               "lat",
               "lon"
@@ -15804,8 +16178,10 @@
             "type": "string"
           },
           "color": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -15821,17 +16197,22 @@
             "type": "string"
           },
           "description": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "priority": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "low",
               "medium",
-              "high"
-            ],
-            "nullable": true
+              "high",
+              null
+            ]
           },
           "tags": {
             "type": "array",
@@ -15855,51 +16236,73 @@
             "description": "IDs of the tests linked to this requirement (limited to tests in the current project)."
           },
           "sourceDocumentId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "sourceDocumentName": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "sourceSection": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "externalId": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "externalUrl": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "externalProvider": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdBy": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdByName": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdByImage": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "coverageStatus": {
             "type": "string",
@@ -15942,9 +16345,11 @@
             "type": "integer"
           },
           "lastEvaluatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -15960,17 +16365,22 @@
             "type": "string"
           },
           "description": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "priority": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "low",
               "medium",
-              "high"
-            ],
-            "nullable": true
+              "high",
+              null
+            ]
           },
           "tags": {
             "type": "array",
@@ -15980,12 +16390,16 @@
             "description": "Tag names."
           },
           "externalId": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "externalUrl": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "testIds": {
             "type": "array",
@@ -15995,23 +16409,29 @@
             }
           },
           "coverage": {
-            "allOf": [
+            "description": "`null` when no coverage has been computed yet.",
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/RequirementCoverage"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true,
-            "description": "`null` when no coverage has been computed yet."
+            ]
           },
           "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -16034,18 +16454,23 @@
             "example": "Users can reset their password"
           },
           "description": {
-            "type": "string",
-            "maxLength": 10000,
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
           },
           "priority": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "low",
               "medium",
-              "high"
-            ],
-            "nullable": true
+              "high",
+              null
+            ]
           },
           "tags": {
             "type": "array",
@@ -16058,14 +16483,18 @@
             "description": "Tag names. Matched case-insensitively, so an existing tag is linked whatever its name; missing tags are created and must follow the tag name rules (3 to 20 characters of letters, numbers, underscores and hyphens, no spaces), within the limit of 50 tags per project. Duplicates (ignoring case) are collapsed. On update, replaces the whole tag set."
           },
           "externalId": {
-            "type": "string",
-            "maxLength": 255,
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
           },
           "externalUrl": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "maxLength": 2048,
-            "nullable": true,
             "description": "`http` or `https` URL. An empty string is treated as no URL."
           },
           "testIds": {
@@ -16093,18 +16522,23 @@
             "maxLength": 500
           },
           "description": {
-            "type": "string",
-            "maxLength": 10000,
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
           },
           "priority": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "low",
               "medium",
-              "high"
-            ],
-            "nullable": true
+              "high",
+              null
+            ]
           },
           "tags": {
             "type": "array",
@@ -16117,14 +16551,18 @@
             "description": "Tag names. Matched case-insensitively, so an existing tag is linked whatever its name; missing tags are created and must follow the tag name rules (3 to 20 characters of letters, numbers, underscores and hyphens, no spaces), within the limit of 50 tags per project. Duplicates (ignoring case) are collapsed. On update, replaces the whole tag set."
           },
           "externalId": {
-            "type": "string",
-            "maxLength": 255,
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
           },
           "externalUrl": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "maxLength": 2048,
-            "nullable": true,
             "description": "`http` or `https` URL. An empty string is treated as no URL."
           },
           "testIds": {
@@ -16309,8 +16747,10 @@
             "type": "string"
           },
           "description": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "position": {
             "type": "integer"
@@ -16333,12 +16773,16 @@
             ]
           },
           "showcase": {
-            "type": "boolean",
-            "nullable": true
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "onlyShowIfDegraded": {
-            "type": "boolean",
-            "nullable": true
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "aggregationMethod": {
             "type": "string",
@@ -16356,9 +16800,11 @@
             "type": "boolean"
           },
           "serviceId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -16425,9 +16871,11 @@
             "type": "boolean"
           },
           "serviceId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "AI SRE service in the current project."
           },
           "monitorWeights": {
@@ -16461,9 +16909,11 @@
             "maxLength": 255
           },
           "description": {
-            "type": "string",
-            "maxLength": 2000,
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
           },
           "monitorIds": {
             "type": "array",
@@ -16510,9 +16960,11 @@
             "type": "boolean"
           },
           "serviceId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "AI SRE service in the current project."
           },
           "monitorWeights": {
@@ -16546,17 +16998,21 @@
             "type": "boolean"
           },
           "renotifyUnackedMinutes": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 5,
             "maximum": 1440,
-            "nullable": true,
             "description": "Minutes unacknowledged before the first reminder; null turns reminders off"
           },
           "renotifyRepeatMinutes": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 5,
             "maximum": 1440,
-            "nullable": true,
             "description": "Minutes between later reminders; null reminds once"
           },
           "renotifyMax": {
@@ -16567,22 +17023,28 @@
             "description": "Total reminders, counting the first. The schedule must finish within 2 days"
           },
           "escalateAfterMinutes": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 5,
             "maximum": 1440,
-            "nullable": true,
             "description": "Minutes unacknowledged before the one escalation step; null turns it off"
           },
           "escalateChannelId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "An enabled, non-paging channel of this project"
           },
           "escalateUserId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "A project member who can act on incidents; emailed"
           },
           "autoInvestigateOnOpen": {
@@ -16612,17 +17074,21 @@
             "type": "boolean"
           },
           "renotifyUnackedMinutes": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 5,
             "maximum": 1440,
-            "nullable": true,
             "description": "Minutes unacknowledged before the first reminder; null turns reminders off"
           },
           "renotifyRepeatMinutes": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 5,
             "maximum": 1440,
-            "nullable": true,
             "description": "Minutes between later reminders; null reminds once"
           },
           "renotifyMax": {
@@ -16633,31 +17099,39 @@
             "description": "Total reminders, counting the first. The schedule must finish within 2 days"
           },
           "escalateAfterMinutes": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 5,
             "maximum": 1440,
-            "nullable": true,
             "description": "Minutes unacknowledged before the one escalation step; null turns it off"
           },
           "escalateChannelId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "An enabled, non-paging channel of this project"
           },
           "escalateUserId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "A project member who can act on incidents; emailed"
           },
           "autoInvestigateOnOpen": {
             "type": "boolean"
           },
           "autoInvestigateEnabledAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -16848,15 +17322,13 @@
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "cronSchedule": {
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "status": {
             "type": "string",
@@ -16903,57 +17375,72 @@
               "string",
               "null"
             ],
-            "format": "date-time",
-            "nullable": true
+            "format": "date-time"
           },
           "nextRunAt": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date-time",
-            "nullable": true
+            "format": "date-time"
           },
           "jobType": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "playwright",
-              "k6"
-            ],
-            "nullable": true
+              "k6",
+              null
+            ]
           },
           "organizationId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "projectId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "createdByUserId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "createdByName": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdByImage": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         },
         "description": "A single job with its ordered tests. The list endpoint adds lastRun."
@@ -16970,15 +17457,13 @@
               "string",
               "null"
             ],
-            "format": "uuid",
-            "nullable": true
+            "format": "uuid"
           },
           "jobName": {
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "status": {
             "type": "string",
@@ -17004,45 +17489,39 @@
               "integer",
               "null"
             ],
-            "description": "Duration in milliseconds",
-            "nullable": true
+            "description": "Duration in milliseconds"
           },
           "startedAt": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date-time",
-            "nullable": true
+            "format": "date-time"
           },
           "completedAt": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date-time",
-            "nullable": true
+            "format": "date-time"
           },
           "logs": {
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "errorDetails": {
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "reportUrl": {
             "type": [
               "string",
               "null"
             ],
-            "nullable": true,
             "description": "URL to the run report"
           },
           "agent": {
@@ -17120,26 +17599,31 @@
             }
           },
           "testCount": {
-            "type": "integer",
-            "nullable": true
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "testId": {
             "type": [
               "string",
               "null"
             ],
-            "nullable": true,
             "description": "Test ID of a single-test run (`test execute`, playground); null for job runs"
           },
           "projectId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "organizationId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "isAgentRun": {
             "type": "boolean",
@@ -17179,7 +17663,10 @@
             "format": "date-time"
           },
           "updatedAt": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           }
         }
@@ -17192,19 +17679,25 @@
             "format": "uuid"
           },
           "organizationId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "projectId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "createdByUserId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "name": {
             "type": "string"
@@ -17213,8 +17706,7 @@
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "target": {
             "type": "string",
@@ -17275,33 +17767,34 @@
               "string",
               "null"
             ],
-            "format": "date-time",
-            "nullable": true
+            "format": "date-time"
           },
           "lastStatusChangeAt": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date-time",
-            "nullable": true
+            "format": "date-time"
           },
           "scheduledJobId": {
             "type": [
               "string",
               "null"
-            ],
-            "nullable": true
+            ]
           },
           "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "heartbeat": {
             "$ref": "#/components/schemas/HeartbeatSummary",
