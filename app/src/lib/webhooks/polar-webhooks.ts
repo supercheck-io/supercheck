@@ -1193,14 +1193,11 @@ async function processSubscriptionUpdated(payload: PolarWebhookPayload) {
     getPolarWebhookDb(org.id),
   );
 
-  // A past-due renewal pauses the meter cycle at the provider; the paid renewal starts the new period.
-  if (status !== "past_due") {
-    await resetUsageForNewBillingPeriod(
-      org,
-      subscriptionDates,
-      "subscription.updated",
-    );
-  }
+  await resetUsageForNewBillingPeriod(
+    org,
+    subscriptionDates,
+    "subscription.updated",
+  );
 
   console.log(
     `[Polar] ✅ Updated ${newPlan || "existing"}/${status} for org ${truncateId(org.id)}${shouldDeferPlanChange ? " (pending plan change deferred)" : ""}`,
@@ -1388,8 +1385,11 @@ async function processSubscriptionPastDue(payload: PolarWebhookPayload) {
     getPolarWebhookDb(org.id),
   );
 
-  // Polar pauses the meter cycle while past due: no reset and no new credits until the renewal is paid, when
-  // subscription.active or order.paid starts the new period. Resetting here would show an allowance Polar never grants.
+  await resetUsageForNewBillingPeriod(
+    org,
+    subscriptionDates,
+    "subscription.past_due",
+  );
 
   console.log(
     `[Polar] ⚠️ Marked subscription past_due for org ${truncateId(org.id)}`,

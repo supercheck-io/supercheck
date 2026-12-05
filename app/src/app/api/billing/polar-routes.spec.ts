@@ -375,6 +375,14 @@ describe("Polar billing routes", () => {
     expect(mockCustomerSessionCreate).not.toHaveBeenCalled();
   });
 
+  it("refuses impersonated billing calls without using the owner's rate limit", async () => {
+    const { billingRateLimitResponse } = jest.requireMock("@/lib/billing/billing-rate-limit");
+    mockImpersonationState.mockResolvedValue("impersonated");
+    expect((await portalPost(request("/api/billing/portal"))).status).toBe(403);
+    expect((await checkoutPost(request("/api/billing/checkout", { plan: "plus" }))).status).toBe(403);
+    expect(billingRateLimitResponse).not.toHaveBeenCalled();
+  });
+
   it("returns the rate-limit response before contacting Polar", async () => {
     const { billingRateLimitResponse } = jest.requireMock("@/lib/billing/billing-rate-limit");
     (billingRateLimitResponse as jest.Mock)

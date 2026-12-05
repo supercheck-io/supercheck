@@ -48,8 +48,6 @@ export async function POST(request: NextRequest) {
     }
     // Deletion already cancelled the plan; the portal could undo that or upgrade an organization being deleted.
     if (await isOrgPendingDeletion(organizationId, { fresh: true })) return pendingDeletionResponse();
-    const limited = await billingRateLimitResponse(userId, "portal");
-    if (limited) return limited;
     // The portal can cancel the plan, change the card and show invoices.
     const impersonation = await getImpersonationState();
     if (impersonation === "unknown") {
@@ -65,6 +63,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const limited = await billingRateLimitResponse(userId, "portal");
+    if (limited) return limited;
     if (!isPolarEnabled()) {
       return NextResponse.json(
         { error: "Polar billing is not configured" },

@@ -207,38 +207,13 @@ describe("2026-10 webhook payloads through the real handlers", () => {
     );
   });
 
-  it("keeps usage when a renewal fails, then starts the new period once it is paid", async () => {
+  it("starts the renewal's usage period on past due, so usage recorded while unpaid stays billable", async () => {
     await deliver(handleSubscriptionActive, "subscription.active", subscription(), "2026-10-01T00:00:01Z");
-    await mockDatabase.update(schema.organization).set({ playwrightMinutesUsed: 42 }).where(eq(schema.organization.id, orgId));
     const renewal = { current_period_start: "2026-11-01T00:00:00Z", current_period_end: "2026-12-01T00:00:00Z" };
     await deliver(handleSubscriptionPastDue, "subscription.past_due", subscription({ status: "past_due", ...renewal }), "2026-11-01T00:05:00Z");
+    // Workers stamp usage with this period; a past end would park every run as a closed period.
     expect((await org()).subscriptionStatus).toBe("past_due");
-    expect(Number((await org()).playwrightMinutesUsed)).toBe(42);
-    // The catch-all update for the same failed renewal must not reset usage either.
-    await deliver(handleSubscriptionUpdated, "subscription.updated", subscription({ status: "past_due", ...renewal }), "2026-11-01T00:06:00Z");
-    expect(Number((await org()).playwrightMinutesUsed)).toBe(42);
-    // Reconcile against a past-due snapshot, older and newer than the last webhook, keeps usage and never fails.
-    const savedFetch = global.fetch;
-    const savedEnv = { SELF_HOSTED: process.env.SELF_HOSTED, POLAR_ACCESS_TOKEN: process.env.POLAR_ACCESS_TOKEN, POLAR_WEBHOOK_SECRET: process.env.POLAR_WEBHOOK_SECRET, POLAR_SERVER: process.env.POLAR_SERVER };
-    Object.assign(process.env, { SELF_HOSTED: "false", POLAR_ACCESS_TOKEN: "test", POLAR_WEBHOOK_SECRET: "test", POLAR_SERVER: "sandbox" });
-    try {
-      for (const modifiedAt of ["2026-11-01T00:01:00Z", "2026-11-01T00:30:00Z"]) {
-        global.fetch = jest.fn(async (url) => String(url).endsWith("/state")
-          ? new Response(JSON.stringify({ id: CUS, active_subscriptions: [] }))
-          : new Response(JSON.stringify({ ...subscription({ status: "past_due", ...renewal }), created_at: "2026-10-01T00:00:00Z", modified_at: modifiedAt }))) as typeof fetch;
-        await expect(reconcilePolarSubscription(orgId)).resolves.toEqual(expect.any(Boolean));
-        expect((await org()).subscriptionStatus).toBe("past_due");
-        expect(Number((await org()).playwrightMinutesUsed)).toBe(42);
-      }
-    } finally {
-      global.fetch = savedFetch;
-      for (const [key, value] of Object.entries(savedEnv)) {
-        if (value === undefined) delete process.env[key]; else process.env[key] = value;
-      }
-    }
-    await deliver(handleSubscriptionActive, "subscription.active", subscription(renewal), "2026-11-03T00:00:00Z");
-    expect((await org()).subscriptionStatus).toBe("active");
-    expect(Number((await org()).playwrightMinutesUsed)).toBe(0);
+    expect((await org()).usagePeriodEnd?.toISOString()).toBe("2026-12-01T00:00:00.000Z");
   });
 
   describe("Pro member seats", () => {
