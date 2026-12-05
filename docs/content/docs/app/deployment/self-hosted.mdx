@@ -139,7 +139,6 @@ On a public server, sign-up is open to anyone who can reach the URL. Create your
 | `--no-prewarm` | Skip importing the ~3 GB worker image into the sandbox; the first test run downloads it |
 | `--docker-group` | Add the invoking sudo user to the `docker` group (root-equivalent access) |
 | `--no-color` | Disable colour output (also honours `NO_COLOR`) |
-| `--ignore-minio` | Start with empty storage even though a volume from the retired MinIO storage exists. Without it the installer stops, so data is not left behind |
 | `--help`, `-h` | Show all options |
 
 </Accordion>
@@ -273,71 +272,20 @@ To turn it off, remove both lines from `.env` and run `sudo docker compose up -d
 
 ## Upgrade
 
-Download the installer of the release you want and run it with `--upgrade` on the server:
+Run the installer of the release you want with `--upgrade`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.7.0/deploy/docker/install.sh -o install.sh
 sudo bash install.sh --upgrade
 ```
 
-Replace `v1.7.0` with the target release. The upgrade dumps the database to `/var/backups/supercheck/`, applies migrations and checks health; expect a few minutes of downtime. It stops if tracked files were edited, so keep your changes in `.env`. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers).
+Replace `v1.7.0` with the target release. The upgrade backs up the database, applies migrations, refreshes the sandbox and checks health, with a few minutes of downtime. Keep your settings in `.env`: the upgrade stops if other tracked files were edited. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers).
+
+If the upgrade log shows `Deferred migration ... failed`, two tests or two jobs in one project share a name. Rename one in the app, then run the upgrade again.
 
 <Callout type="warn">
-Releases that make test and job names unique per project add two unique indexes after the main migration. If your database already holds two tests (or two live jobs) with the same name in one project, compared trimmed and case-insensitively, that index is not built: the upgrade log shows `Deferred migration ... failed` naming the index, the app keeps running, and the build is retried on every deploy. Nothing is renamed for you. After the upgrade, list the duplicate groups (project ids and counts only), rename the extra items in the app, then redeploy:
-
-```sql
-SELECT project_id, count(*) FROM tests
-GROUP BY project_id, lower(normalize(btrim(title, E' \t\r\n'), NFC)) HAVING count(*) > 1;
-
-SELECT project_id, count(*) FROM jobs WHERE deleting_at IS NULL
-GROUP BY project_id, lower(normalize(btrim(name, E' \t\r\n'), NFC)) HAVING count(*) > 1;
-```
+Never run `docker compose down -v`: it deletes the database and stored reports.
 </Callout>
-
-Every upgrade must re-run `setup-k3s.sh` (`--upgrade` does this; with a manual update run it yourself). It refreshes the execution policy (NetworkPolicy, RBAC, quota) that keeps test runs off your host and private networks. To refresh only those manifests, without touching K3s or gVisor, run `sudo bash setup-k3s.sh --execution-plane-only`. An outdated policy is not harmless: each run first checks that it cannot reach the Kubernetes API and refuses to start otherwise.
-
-<Callout type="warn">
-Upgrading from a release before 1.6.0 runs migration `0056`, which drops columns the previous release still reads. Upgrade in a short maintenance window and do not roll back the image afterwards; restore the pre-upgrade backup instead. Keep the same `SECRET_ENCRYPTION_KEY`: older webhook secrets are encrypted with it during the upgrade. Unsubscribe links in emails sent before the upgrade stop working.
-
-Never run `docker compose down -v`: it deletes the database, stored artifacts and the queue.
-</Callout>
-
-<Accordions>
-<Accordion title="Manual update" id="manual-update">
-
-For an `install.sh` checkout when `--upgrade` is unavailable. Replace `<x.y.z>` with the target release. `backup.sh` ships from 1.5.0; on an older release, dump the database and copy the storage volume first:
-
-```bash
-cd /opt/supercheck/deploy/docker
-sudo bash backup.sh
-sudo git -C /opt/supercheck fetch --depth 1 origin refs/tags/v<x.y.z>:refs/tags/v<x.y.z>
-sudo git -C /opt/supercheck checkout --detach refs/tags/v<x.y.z>
-sudo bash setup-k3s.sh
-sudoedit .env                            # set SUPERCHECK_VERSION=<x.y.z> (no leading v)
-sudo docker compose pull
-# The image tag Compose resolved (honours SUPERCHECK_VERSION in .env).
-WORKER_IMAGE=$(sudo docker compose config --images | grep '/worker:' | head -n1)
-sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE" | sudo k3s ctr -n k8s.io images import -
-sudo docker compose up -d --wait --wait-timeout 300
-curl --fail --silent --show-error http://localhost:3000/api/health
-```
-
-</Accordion>
-<Accordion title="Upgrading from MinIO (releases before 1.4.0)" id="upgrading-from-minio-breaking">
-
-MinIO and RustFS disk formats are incompatible, so migrate storage before you update. Stop remote workers, then run the migration from your **current** checkout's `deploy/docker` with the old stack running:
-
-```bash
-sudo curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.7.0/deploy/docker/migrate-minio-to-rustfs.sh -o migrate-minio-to-rustfs.sh && \
-sudo bash migrate-minio-to-rustfs.sh && sudo rm -- migrate-minio-to-rustfs.sh
-```
-
-It stops the app and worker while it copies and keeps the `minio-data` volume for recovery. Continue only after it succeeds: upgrade, then run `sudo docker compose up -d --remove-orphans` once. Check a status page and a test report before deleting the old volume.
-
-Releases before `1.3.3` predate the current sandbox: back up, then run `sudo bash setup-k3s.sh` before upgrading.
-
-</Accordion>
-</Accordions>
 
 ## Backups
 
@@ -432,7 +380,7 @@ WORKER_IMAGE=$(sudo docker compose config --images | grep '/worker:' | head -n1)
 sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE" | sudo k3s ctr -n k8s.io images import -
 ```
 
-A worker reports the `agent-test` capability unless its execution image (`WORKER_IMAGE`) has a tag that starts with a full version number (such as `1.6.0` or `1.6.0-custom`) different from the worker's version, so keep both on the same version.
+Keep `WORKER_IMAGE` on the same version as the worker: agent tests are turned off when the versions differ.
 
 </Accordion>
 <Accordion title="Runs stay queued after Redis restarted" id="queue-stalled">

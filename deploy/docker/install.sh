@@ -647,7 +647,7 @@ upgrade_preflight() {
       "Use an installer-managed checkout, or follow the manual update steps as the checkout's owner."
   fi
   [[ "$(ugit rev-parse --show-toplevel 2>/dev/null || true)" == "$UPGRADE_TOP" ]] || die "$UPGRADE_TOP is not a git checkout, so it cannot be upgraded automatically." \
-    "Follow the manual update steps: https://supercheck.io/docs/app/deployment/self-hosted#manual-update"
+    "Follow the manual update steps: https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade"
   local dirty
   dirty="$(ugit status --porcelain --untracked-files=no 2>/dev/null || true)"
   if [[ -n "$dirty" ]]; then
@@ -736,7 +736,7 @@ preflight() {
     proj="$(project_name)"
     if [[ "$IGNORE_MINIO" != true ]] && grep -Fxq "${proj}_minio-data" <<<"$vols" && { [[ "$(env_get S3_ENDPOINT)" != "http://rustfs:9000" ]] || ! grep -Fxq "${proj}_rustfs-data" <<<"$vols"; }; then
       fail "An existing Supercheck MinIO storage volume was found. Installing now would start with empty storage."
-      note "Run migrate-minio-to-rustfs.sh from your current checkout first: https://supercheck.io/docs/app/deployment/self-hosted#upgrading-from-minio-breaking"
+      note "Run migrate-minio-to-rustfs.sh from your current checkout first: https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade"
       note "Starting fresh on purpose? Re-run with --ignore-minio."
       problems=1
     fi
