@@ -281,7 +281,7 @@ sudo bash install.sh --upgrade
 
 Replace `v1.7.0` with the target release. The upgrade backs up the database, applies migrations, refreshes the sandbox and checks health, with a few minutes of downtime. Keep your settings in `.env`: the upgrade stops if other tracked files were edited. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers).
 
-If the upgrade log shows `Deferred migration ... failed`, two tests or two jobs in one project share a name. These read-only queries list the projects affected; rename one of each pair in the app, then restart the app (`sudo docker compose restart app`) so it retries the migration at startup.
+If the upgrade log shows `Deferred migration ... failed`, two tests or two jobs in one project share a name. These read-only queries list the projects affected; rename one of each pair in the app, then restart the app from the install directory (`cd /opt/supercheck/deploy/docker`, or your `--dir`, then `sudo docker compose restart app`) so it retries the migration at startup.
 
 ```sql
 SELECT project_id, count(*) FROM tests GROUP BY project_id, lower(normalize(btrim(title, E' \t\r\n'), NFC)) HAVING count(*) > 1;

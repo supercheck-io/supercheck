@@ -36,7 +36,7 @@ This release adds heartbeat, MCP and AI endpoint monitors, agent tests, maintena
 - **Project setup.** A guided first run adds monitors, alert channels and a status page, with a getting-started checklist.
 - **Monitor credentials and SSL.** HTTP monitor credentials can come from a project secret, and the SSL check is offered when creating a website monitor.
 - **Deletion and restore.** Deleting jobs, monitors and organizations runs safely in the background, and deleted projects can be restored.
-- **Secret key rotation.** After the app and every worker run 1.7.0, set `SECRET_ENCRYPTION_KEY` to `NEW_KEY,OLD_KEY`; existing secrets stay readable through the old key. Keep the old key until every encrypted item is re-saved (see [Changing the encryption key](https://supercheck.io/docs/app/automate/variables#encryption-key)).
+- **Secret key rotation.** After the app and every worker run 1.7.0, roll out `OLD_KEY,NEW_KEY` everywhere, then `NEW_KEY,OLD_KEY`; existing secrets stay readable through the old key. Keep the old key until every encrypted item is re-saved (see [Changing the encryption key](https://supercheck.io/docs/app/automate/variables#encryption-key)).
 - **Flaky rate.** The Tests list shows how often each test passed only after a retry in the last 30 days.
 
 ### Changed
