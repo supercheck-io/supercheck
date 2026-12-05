@@ -313,7 +313,7 @@ services:
 
   # App (Next.js Frontend) - Handles migrations internally
   app:
-    image: ghcr.io/supercheck-io/supercheck/app:${SUPERCHECK_VERSION:-1.6.0}
+    image: ghcr.io/supercheck-io/supercheck/app:${SUPERCHECK_VERSION:-1.7.0}
     expose:
       - "3000"
     environment:
@@ -394,7 +394,7 @@ services:
     # Compose sends SIGKILL after 10s by default; the worker drains in-flight runs for up to
     # WORKER_SHUTDOWN_DRAIN_MS (default 20s) first. Keep this above that value.
     stop_grace_period: 30s
-    image: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.6.0}
+    image: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.7.0}
     pull_policy: always
     # init: Use tini as PID 1 to avoid zombie processes (Playwright recommendation)
     init: true
@@ -404,7 +404,7 @@ services:
       <<: *common-env
       WORKER_SHUTDOWN_DRAIN_MS: ${WORKER_SHUTDOWN_DRAIN_MS:-20000}
       # Worker-specific configuration (inherits all common env vars)
-      WORKER_IMAGE: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.6.0}
+      WORKER_IMAGE: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.7.0}
       EXECUTION_NAMESPACE: ${EXECUTION_NAMESPACE:-supercheck-execution}
       KUBECONFIG: /run/secrets/supercheck-kubeconfig
     # GVISOR-006: Read-only root filesystem with writable tmpfs mounts
@@ -459,7 +459,7 @@ services:
   # Run exactly one replica; scale to zero only after pending cycles have drained (see the runbook).
   monitor-control:
     profiles: [monitor-control]
-    image: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.6.0}
+    image: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.7.0}
     pull_policy: always
     init: true
     user: "pwuser:pwuser"

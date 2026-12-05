@@ -46,6 +46,8 @@ let mockFetching = false;
 let mockPlaceholder = false;
 let locationFilterProps: { availableLocations: string[] } | null = null;
 jest.mock("@/hooks/use-monitor-details", () => ({
+  MONITOR_RESULTS_KEY: ["monitor-results"],
+  MONITOR_STATS_KEY: ["monitor-stats"],
   useMonitorStats: () => ({ stats: mockStats }),
   useMonitorResults: () => ({ results: mockResults, pagination: mockPagination, isFetching: mockFetching, isPlaceholderData: mockPlaceholder }),
   useMonitorPermissions: () => ({ canEdit: true, canDelete: true, canToggle: true, isLoading: false }),
@@ -583,17 +585,33 @@ describe("heartbeat monitor detail", () => {
     expect(screen.getByTestId("heartbeat-stat-duration")).toHaveTextContent("4 min 08 s");
   });
 
-  it("reloads the summary every 30 s while a run is in progress, and not otherwise", () => {
+  it("reloads the summary every 30 s for an open heartbeat, whether or not a run is in progress", () => {
     jest.useFakeTimers();
     try {
       mockRefresh.mockClear();
-      const running = pinged({ lastStartAt: new Date(Date.now() - 60_000).toISOString(), lastPingAt: new Date(Date.now() - 3_600_000).toISOString() });
-      const { unmount } = render(<MonitorDetailClient monitor={heartbeatMonitor("up", running, [runRow])} />);
+      invalidateQueries.mockClear();
+      const idle = render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged(), [runRow])} />);
       act(() => { jest.advanceTimersByTime(30_000); });
       expect(mockRefresh).toHaveBeenCalled();
-      unmount();
+      // The ping table and stats reload too, since router.refresh() does not touch React Query.
+      const keys = invalidateQueries.mock.calls.map((c) => c[0].queryKey[0]);
+      expect(keys).toEqual(expect.arrayContaining(["monitor-results", "monitor-stats"]));
+      idle.unmount();
       mockRefresh.mockClear();
-      render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged(), [runRow])} />);
+      const running = pinged({ lastStartAt: new Date(Date.now() - 60_000).toISOString(), lastPingAt: new Date(Date.now() - 3_600_000).toISOString() });
+      render(<MonitorDetailClient monitor={heartbeatMonitor("up", running, [runRow])} />);
+      act(() => { jest.advanceTimersByTime(30_000); });
+      expect(mockRefresh).toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("does not reload a monitor that is not a heartbeat on a timer", () => {
+    jest.useFakeTimers();
+    try {
+      mockRefresh.mockClear();
+      render(<MonitorDetailClient monitor={monitor} />);
       act(() => { jest.advanceTimersByTime(60_000); });
       expect(mockRefresh).not.toHaveBeenCalled();
     } finally {

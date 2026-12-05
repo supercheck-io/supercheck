@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { formatRunDuration } from "./heartbeat-format";
+import { formatRunDuration, formatStampInZone } from "./heartbeat-format";
 import { rowsThatFit, useFitPanelRows } from "./use-fit-panel-rows";
 
 export { rowsThatFit };
@@ -76,6 +76,8 @@ interface HeartbeatPingHistoryProps {
   headerActions?: ReactNode;
   /** Set while a filter is on: replaces the "no pings yet" empty state and names the filtered rows. */
   filter?: { noun: string; emptyTitle: string; emptyDescription: string };
+  /** The monitor's zone, shown on hover over each time; null on interval monitors. */
+  timeZone?: string | null;
 }
 
 export function HeartbeatPingHistory({
@@ -91,6 +93,7 @@ export function HeartbeatPingHistory({
   showDuration = true,
   headerActions,
   filter,
+  timeZone,
 }: HeartbeatPingHistoryProps) {
   const panelRef = useFitPanelRows(onFitRows, '[data-testid="heartbeat-ping-row"]');
 
@@ -161,7 +164,15 @@ export function HeartbeatPingHistory({
                   return (
                     <TableRow key={row.id} data-testid="heartbeat-ping-row" data-kind={kind}>
                       <TableCell className="whitespace-nowrap px-4 tabular-nums">
-                        {format(new Date(row.checkedAt), "MMM d, HH:mm:ss")}
+                        {/* Rows follow the viewer's zone like the date filter; the monitor's zone is on hover. */}
+                        {timeZone ? (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span tabIndex={0}>{format(new Date(row.checkedAt), "MMM d, HH:mm:ss")}</span>
+                            </TooltipTrigger>
+                            <TooltipContent>{formatStampInZone(new Date(row.checkedAt), timeZone)}</TooltipContent>
+                          </Tooltip>
+                        ) : format(new Date(row.checkedAt), "MMM d, HH:mm:ss")}
                       </TableCell>
                       <TableCell className="px-4">
                         <TableBadge tone={RESULT[kind].tone} compact>
