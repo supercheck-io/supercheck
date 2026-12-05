@@ -17,7 +17,10 @@ import { ExecutionService } from '../services/execution.service';
 import { DbService } from '../services/db.service';
 import { JobNotificationService } from '../services/job-notification.service';
 import { UsageTrackerService } from '../services/usage-tracker.service';
-import { isSpendingLimitBlock } from '../services/billing-check-reasons';
+import {
+  isSpendingLimitBlock,
+  retryIfBillingCheckFailed,
+} from '../services/billing-check-reasons';
 import { HardStopNotificationService } from '../services/hard-stop-notification.service';
 import {
   CancellationService,
@@ -273,6 +276,8 @@ export class PlaywrightExecutionProcessor
         const blockCheck = await this.usageTrackerService.shouldBlockExecution(
           job.data.organizationId,
         );
+        if (blockCheck.blocked)
+          retryIfBillingCheckFailed(job, blockCheck.reason);
         if (blockCheck.blocked) {
           this.logger.warn(
             `[${testId}] Execution blocked by spending limit for org ${job.data.organizationId}`,
@@ -589,6 +594,7 @@ export class PlaywrightExecutionProcessor
     const blockCheck = await this.usageTrackerService.shouldBlockExecution(
       jobData.organizationId,
     );
+    if (blockCheck.blocked) retryIfBillingCheckFailed(job, blockCheck.reason);
     if (blockCheck.blocked) {
       this.logger.warn(
         `[${runId}] Job execution blocked by spending limit for org ${jobData.organizationId}`,

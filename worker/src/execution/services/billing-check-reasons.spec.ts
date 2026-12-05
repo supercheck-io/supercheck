@@ -2,6 +2,7 @@ import {
   BILLING_NOT_CONFIGURED,
   isBillingCheckUnavailable,
   isSpendingLimitBlock,
+  retryIfBillingCheckFailed,
 } from './billing-check-reasons';
 
 describe('billing check reasons', () => {
@@ -30,5 +31,40 @@ describe('billing check reasons', () => {
     expect(
       isBillingCheckUnavailable('An active subscription is required'),
     ).toBe(false);
+  });
+});
+
+describe('retryIfBillingCheckFailed', () => {
+  const failed = 'Unable to verify the organization spending limit';
+  it('throws while attempts remain, so the queue retries a failed billing read', () => {
+    expect(() =>
+      retryIfBillingCheckFailed(
+        { attemptsMade: 0, opts: { attempts: 3 } },
+        failed,
+      ),
+    ).toThrow('Billing check unavailable; retrying');
+  });
+  it('lets the last attempt block as before', () => {
+    expect(() =>
+      retryIfBillingCheckFailed(
+        { attemptsMade: 2, opts: { attempts: 3 } },
+        failed,
+      ),
+    ).not.toThrow();
+  });
+  it('never retries a real limit or a missing configuration', () => {
+    const job = { attemptsMade: 0, opts: { attempts: 3 } };
+    expect(() =>
+      retryIfBillingCheckFailed(
+        job,
+        'Monthly spending limit of $5.00 reached.',
+      ),
+    ).not.toThrow();
+    expect(() =>
+      retryIfBillingCheckFailed(
+        job,
+        'Cloud billing enforcement is not configured',
+      ),
+    ).not.toThrow();
   });
 });
