@@ -694,6 +694,8 @@ export function MonitorDetailClient({
     return () => window.clearInterval(id);
   }, [isRunning, router]);
   // Never pinged: stays pending and never alerts, so there is no deadline to show
+  // Cron schedules default to UTC (as the header says); interval monitors have no zone.
+  const heartbeatZone = heartbeat?.timezone || (heartbeat?.cron ? "UTC" : null);
   const neverPinged = Boolean(heartbeat && !heartbeat.lastPingAt);
   const nextPingAt = heartbeat && !neverPinged && heartbeat.nextExpectedAt ? new Date(heartbeat.nextExpectedAt) : null;
   const showHeartbeatSetup = isHeartbeat && !isNotificationView;
@@ -1389,14 +1391,14 @@ export function MonitorDetailClient({
                 label="Last ping"
                 valueTestId="heartbeat-stat-last-ping"
                 value={heartbeat.lastPingAt ? (hydrated ? formatPingAgo(new Date(heartbeat.lastPingAt), clockNow) : null) : "No pings yet"}
-                tooltip={heartbeat.lastPingAt ? format(new Date(heartbeat.lastPingAt), STAMP) : undefined}
+                tooltip={heartbeat.lastPingAt ? formatStampInZone(new Date(heartbeat.lastPingAt), heartbeatZone) : undefined}
               />
               <MetricStat
                 icon={<CalendarClock className="h-4 w-4 text-blue-500" />}
                 label="Next ping"
                 valueTestId="heartbeat-stat-next"
                 value={heartbeat.state === "paused" ? "Paused" : nextPingAt && hydrated ? formatPingDue(nextPingAt, clockNow) : null}
-                tooltip={heartbeat.state !== "paused" && nextPingAt ? formatStampInZone(nextPingAt, heartbeat.timezone) : undefined}
+                tooltip={heartbeat.state !== "paused" && nextPingAt ? formatStampInZone(nextPingAt, heartbeatZone) : undefined}
               />
               {heartbeat.lastExitCode != null && (
                 <MetricStat
@@ -1413,7 +1415,7 @@ export function MonitorDetailClient({
                   label="Last run"
                   valueTestId="heartbeat-stat-duration"
                   value={runningSince ? (hydrated ? formatRunningFor(runningSince, clockNow) : null) : lastRunDuration}
-                  tooltip={runningSince ? `Started ${format(runningSince, STAMP)}` : undefined}
+                  tooltip={runningSince ? `Started ${formatStampInZone(runningSince, heartbeatZone)}` : undefined}
                 />
               ) : (
                 <MetricStat

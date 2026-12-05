@@ -149,3 +149,15 @@ describe("requirementFormSchema matches the server limits", () => {
     expect(requirementFormSchema.safeParse({ ...base, title: "a".repeat(501) }).success).toBe(false);
   });
 });
+
+it("sends a cleared description as null", async () => {
+  (updateRequirement as jest.Mock).mockResolvedValue({ success: true });
+  (getLinkedTests as jest.Mock).mockResolvedValueOnce([]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const { container } = renderEdit(client);
+  fireEvent.change(await screen.findByDisplayValue("Users can sign in"), { target: { value: "" } });
+  await waitFor(() => expect(client.getQueryState(["requirement-linked-tests", "req-1"])?.status).toBe("success"));
+  fireEvent.submit(container.querySelector("form")!);
+  await waitFor(() => expect(updateRequirement).toHaveBeenCalledWith(expect.objectContaining({ description: null })));
+  client.clear();
+});
