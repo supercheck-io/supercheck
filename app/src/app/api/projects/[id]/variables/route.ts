@@ -67,12 +67,14 @@ export async function GET(
           ...creatorOf(variable.createdByUserId),
           value: undefined,
           encryptedValue: undefined,
+          storagePath: undefined,
         };
       } else {
         return {
           ...variable,
           ...creatorOf(variable.createdByUserId),
           encryptedValue: undefined,
+          storagePath: undefined,
         };
       }
     });
@@ -223,6 +225,7 @@ export async function POST(
       const responseVariable = {
         ...newVariable,
         encryptedValue: undefined,
+        storagePath: undefined,
         value: effectiveType === "secret" ? "[ENCRYPTED]" : newVariable.value,
       };
 
@@ -420,6 +423,7 @@ async function handleFileVariableCreate(
     data: {
       ...newVariable,
       encryptedValue: undefined,
+      storagePath: undefined,
     },
   });
 }

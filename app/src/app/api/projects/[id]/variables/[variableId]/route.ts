@@ -318,6 +318,7 @@ export async function PUT(
       const responseVariable = {
         ...updatedVariable,
         encryptedValue: undefined,
+        storagePath: undefined,
         value: effectiveIsSecret ? "[ENCRYPTED]" : updatedVariable.value,
       };
 
@@ -676,6 +677,7 @@ async function handleFileVariableUpdate(
     data: {
       ...updatedVariable,
       encryptedValue: undefined,
+      storagePath: undefined,
     },
   });
 }
