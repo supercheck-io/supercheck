@@ -138,7 +138,7 @@ On a public server, sign-up is open to anyone who can reach the URL. Create your
 | `--dir <path>` | Install location (default: `/opt/supercheck`) |
 | `--no-prewarm` | Skip importing the ~3 GB worker image into the sandbox; the first test run downloads it |
 | `--docker-group` | Add the invoking sudo user to the `docker` group (root-equivalent access) |
-| `--ignore-minio` | Start with empty storage even though a volume from the retired MinIO storage exists; the installer otherwise stops so data is not left behind |
+| `--ignore-minio` | Continue although a volume from the retired MinIO storage exists and no RustFS storage is in use yet, starting with empty storage. Without it the installer stops so the data is not left behind. Remove the old MinIO container first and keep its volume for recovery |
 | `--no-color` | Disable colour output (also honours `NO_COLOR`) |
 | `--help`, `-h` | Show all options |
 
