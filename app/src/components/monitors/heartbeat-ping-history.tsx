@@ -76,7 +76,7 @@ interface HeartbeatPingHistoryProps {
   headerActions?: ReactNode;
   /** Set while a filter is on: replaces the "no pings yet" empty state and names the filtered rows. */
   filter?: { noun: string; emptyTitle: string; emptyDescription: string };
-  /** The monitor's zone, as the Pings card uses; null on interval monitors keeps the viewer's browser zone. */
+  /** The monitor's zone, shown on hover over each time; null on interval monitors. */
   timeZone?: string | null;
 }
 
@@ -164,7 +164,15 @@ export function HeartbeatPingHistory({
                   return (
                     <TableRow key={row.id} data-testid="heartbeat-ping-row" data-kind={kind}>
                       <TableCell className="whitespace-nowrap px-4 tabular-nums">
-                        {timeZone ? formatStampInZone(new Date(row.checkedAt), timeZone) : format(new Date(row.checkedAt), "MMM d, HH:mm:ss")}
+                        {/* Rows follow the viewer's zone like the date filter; the monitor's zone is on hover. */}
+                        {timeZone ? (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span tabIndex={0}>{format(new Date(row.checkedAt), "MMM d, HH:mm:ss")}</span>
+                            </TooltipTrigger>
+                            <TooltipContent>{formatStampInZone(new Date(row.checkedAt), timeZone)}</TooltipContent>
+                          </Tooltip>
+                        ) : format(new Date(row.checkedAt), "MMM d, HH:mm:ss")}
                       </TableCell>
                       <TableCell className="px-4">
                         <TableBadge tone={RESULT[kind].tone} compact>
