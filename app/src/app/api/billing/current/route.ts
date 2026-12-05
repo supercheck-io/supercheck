@@ -16,6 +16,7 @@ import {
 } from "@/db/schema";
 import { and, eq, gte, ne, sql } from "drizzle-orm";
 import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
+import { publishedPage } from "@/lib/billing/plan-caps";
 import { getPlanPricing, isCloudHosted } from "@/lib/feature-flags";
 import { EXTRA_MEMBER_PRICE_CENTS, effectiveMemberLimit } from "@/lib/billing/member-seats";
 
@@ -72,8 +73,7 @@ export async function GET() {
         db
           .select({ count: sql<number>`count(*)` })
           .from(statusPages)
-          // Same count as publish enforcement: archived and draft pages do not use a slot.
-          .where(and(eq(statusPages.organizationId, organizationId), eq(statusPages.status, "published"))),
+          .where(publishedPage(organizationId)),
         db
           .select({ count: sql<number>`count(*)` })
           .from(projects)

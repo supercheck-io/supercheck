@@ -93,8 +93,8 @@ describe("authoritative Polar subscription reconciliation", () => {
     await expect(reconcilePolarSubscription("org-1")).rejects.toThrow("Retired");
     expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
   });
-  it("recovers a missed replacement activation and retires the old binding", async () => {
-    global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ ...snapshot, status: "unpaid" }) })
+  it.each(["unpaid", "trial_ended"])("recovers a missed replacement activation after a %s binding and retires it", async (status) => {
+    global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ ...snapshot, status }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "cus-1", active_subscriptions: [{ id: "sub-2", product_id: "product-pro" }] }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ ...snapshot, id: "sub-2", product_id: "product-pro" }) });
     await expect(reconcilePolarSubscription("org-1")).resolves.toBe(true);

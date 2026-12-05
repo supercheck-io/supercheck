@@ -55,7 +55,7 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
     return value;
   };
   let snapshot = await readSubscription(subscriptionId);
-  if (["canceled", "unpaid", "incomplete_expired"].includes(snapshot.status)) {
+  if (["canceled", "unpaid", "incomplete_expired", "trial_ended"].includes(snapshot.status)) {
     // A missed activation may have replaced a previously bound, now-ended subscription.
     const replacement = await currentSubscriptionId();
     if (replacement && replacement !== subscriptionId) {
