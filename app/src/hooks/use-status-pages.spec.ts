@@ -238,4 +238,14 @@ describe("useStatusPages", () => {
       "cname.supercheck.example.com"
     );
   });
+
+  it("invalidates the status page list as well as the detail", () => {
+    const invalidateQueries = jest.fn();
+    mockUseQueryClient.mockReturnValue({ invalidateQueries } as unknown as ReturnType<typeof useQueryClient>);
+    const { result } = renderHook(() => useStatusPageDetail("page-1"));
+    result.current.invalidate();
+    const keys = invalidateQueries.mock.calls.map(([arg]) => arg.queryKey);
+    expect(keys).toContainEqual(["statusPages"]);
+    expect(keys).toContainEqual(["statusPage", "page-1", "detail"]);
+  });
 });

@@ -74,6 +74,23 @@ interface TestSelectorProps {
   headerActions?: React.ReactNode;
 }
 
+/**
+ * Tests ticked in the dialog, in selection order. Previously linked tests stay even when the
+ * current search results no longer list them, so adding one test never drops the others.
+ */
+export function resolveSelectedTests(
+  selections: Record<string, number>,
+  previous: Test[],
+  available: Test[]
+): Test[] {
+  const byId = new Map<string, Test>();
+  for (const test of [...previous, ...available]) byId.set(test.id, test);
+  return Object.keys(selections)
+    .filter((id) => selections[id] > 0 && byId.has(id))
+    .map((id) => byId.get(id) as Test)
+    .sort((a, b) => selections[a.id] - selections[b.id]);
+}
+
 export default function TestSelector({
   selectedTests = [],
   onTestsSelected,
@@ -244,10 +261,7 @@ export default function TestSelector({
   // Handle test selection confirmation - preserve selection order
   const handleSelectTests = () => {
     // Get selected tests sorted by their selection order
-    const selected = availableTests
-      .filter((test) => testSelections[test.id] > 0)
-      .sort((a, b) => testSelections[a.id] - testSelections[b.id]);
-    onTestsSelected(selected);
+    onTestsSelected(resolveSelectedTests(testSelections, tests, availableTests));
     setIsSelectTestsDialogOpen(false);
   };
 

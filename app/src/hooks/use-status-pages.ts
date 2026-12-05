@@ -207,8 +207,11 @@ export function useStatusPageDetail(statusPageId: string | null) {
     // Note: Removed placeholderData to ensure fresh data is shown immediately after fetch
   });
 
-  const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey, refetchType: 'all' });
+  // The list shows each page's status too, so a publish or edit refreshes it as well.
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: STATUS_PAGES_QUERY_KEY, refetchType: 'all' });
+    return queryClient.invalidateQueries({ queryKey, refetchType: 'all' });
+  };
 
   const isInitialLoading = query.isPending && query.isFetching && !isRestoring;
   const resolvedStatusPageDomain =

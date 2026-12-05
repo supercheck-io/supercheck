@@ -1506,7 +1506,8 @@ const Playground: React.FC<PlaygroundProps> = ({
                           isValidating ||
                           isAIAnalyzing ||
                           isAICreating ||
-                          !userCanRunTests
+                          !userCanRunTests ||
+                          !editorContent.trim()
                         }
                         className="flex items-center gap-2"
                         size="sm"
@@ -1515,7 +1516,9 @@ const Playground: React.FC<PlaygroundProps> = ({
                             ? "Test is currently running"
                             : !userCanRunTests
                               ? "Insufficient permissions to run tests"
-                              : "Run test"
+                              : !editorContent.trim()
+                                ? "Write a script to run it"
+                                : "Run test"
                         }
                       >
                         {isValidating ? (
