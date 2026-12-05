@@ -86,6 +86,7 @@ import {
   handleSubscriptionUpdated,
   handleOrderPaid,
   handleRefund,
+  handleCustomerStateChanged,
   handleCustomerCreated,
 } from "./polar-webhooks";
 import { runOrderedPolarEvent } from "./polar-event-transaction";
@@ -180,6 +181,12 @@ describe("Polar webhook helpers", () => {
     await expect(handleRefund({ data: { id: "order-1", customer_id: "customer-1" } }, "order.refunded")).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("deferred to the scheduled pass"));
     warn.mockRestore();
+  });
+
+  it("retries a fresh customer.state_changed when reconciliation fails", async () => {
+    (db.query.organization.findFirst as jest.Mock).mockResolvedValue({ id: "org-a" });
+    reconcile.mockRejectedValueOnce(new Error("Polar subscription changed during reconciliation; retry"));
+    await expect(handleCustomerStateChanged({ timestamp: new Date().toISOString(), data: { id: "customer-1" } })).rejects.toThrow("retry");
   });
 
   it("retries a fresh refund event when reconciliation fails", async () => {
