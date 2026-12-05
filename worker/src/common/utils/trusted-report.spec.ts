@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'child_process';
 import * as net from 'net';
+import { Logger } from '@nestjs/common';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -7,6 +8,8 @@ import {
   assertZipWithinLimits,
   buildHtmlReportFromBlob,
   READ_GUARD,
+  ReportTooLargeError,
+  noteSandboxFallback,
   sandboxedCommand,
 } from './trusted-report';
 
@@ -178,16 +181,30 @@ describe('buildHtmlReportFromBlob', () => {
       },
     );
 
-    onLinux(
+    (process.platform === 'linux' && !canUnshare ? it : it.skip)(
       'says so on stderr when the network namespace is unavailable',
       () => {
-        if (canUnshare) return;
         const [cmd, args] = sandboxedCommand('/bin/true', []);
         expect(spawnSync(cmd, args, { encoding: 'utf8' }).stderr).toContain(
           'merge-sandbox:no-network-namespace',
         );
       },
     );
+
+    it('logs the missing network namespace at most once per process', () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        noteSandboxFallback('merge-sandbox:no-network-namespace\n');
+        noteSandboxFallback('merge-sandbox:no-network-namespace\n');
+        noteSandboxFallback('unrelated stderr');
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(String(warn.mock.calls[0][0])).not.toContain(root);
+      } finally {
+        warn.mockRestore();
+      }
+    });
 
     onLinux('sets both the data and address-space limits', () => {
       const [cmd, args] = sandboxedCommand(
@@ -204,13 +221,17 @@ describe('buildHtmlReportFromBlob', () => {
     });
 
     onLinux('fails closed when the memory limit cannot be set', () => {
+      // The hard limit is already below the requested one, so `ulimit -d` is refused.
       const [cmd, args] = sandboxedCommand(
         process.execPath,
         ['-e', 'console.log("ran")'],
-        0,
+        2048,
       );
-      args[3] = 'not-a-number';
-      const result = spawnSync(cmd, args, { encoding: 'utf8' });
+      const result = spawnSync(
+        '/bin/sh',
+        ['-c', 'ulimit -H -d 1000; exec "$@"', 'outer', cmd, ...args],
+        { encoding: 'utf8' },
+      );
       expect(result.status).not.toBe(0);
       expect(result.stdout).not.toContain('ran');
     });
@@ -412,7 +433,7 @@ describe('buildHtmlReportFromBlob', () => {
     it('rejects an entry over the per-entry cap', async () => {
       await expect(
         assertZipWithinLimits(await plainZip('big.zip', [300 * MiB])),
-      ).rejects.toThrow('too large');
+      ).rejects.toBeInstanceOf(ReportTooLargeError);
     });
 
     it('rejects a zip whose entries add up past the total cap', async () => {

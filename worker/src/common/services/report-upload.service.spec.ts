@@ -4,10 +4,14 @@ import * as os from 'os';
 import * as path from 'path';
 import { S3Service } from '../../execution/services/s3.service';
 import { ReportUploadService } from './report-upload.service';
-import { buildHtmlReportFromBlob } from '../utils/trusted-report';
+import {
+  buildHtmlReportFromBlob,
+  ReportTooLargeError,
+} from '../utils/trusted-report';
 
 jest.mock('../utils/trusted-report', () => ({
   buildHtmlReportFromBlob: jest.fn(),
+  ReportTooLargeError: class ReportTooLargeError extends Error {},
 }));
 const buildReport = jest.mocked(buildHtmlReportFromBlob);
 
@@ -138,6 +142,29 @@ describe('ReportUploadService', () => {
     expect(s3Service.uploadDirectory).not.toHaveBeenCalled();
     // The merge message can echo a container file name, so only the error class is logged.
     expect(logged.mock.calls.flat().join(' ')).not.toContain('SECRET-VALUE');
+    logged.mockRestore();
+  });
+
+  it('tells the user when the blob is over the size caps', async () => {
+    const s3Service = createS3ServiceMock();
+    const service = new ReportUploadService(s3Service);
+    const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    buildReport.mockRejectedValue(new ReportTooLargeError());
+
+    const result = await service.uploadReport({
+      runDir: await createRunDirectory(),
+      testId: 'test-12345678',
+      executionId: 'execution-123',
+      s3ReportKeyPrefix: 'execution-123/report',
+      entityType: 'job',
+    });
+
+    expect(result).toEqual({
+      success: false,
+      reportUrl: null,
+      error: 'Report too large to build',
+    });
+    expect(s3Service.uploadDirectory).not.toHaveBeenCalled();
     logged.mockRestore();
   });
 

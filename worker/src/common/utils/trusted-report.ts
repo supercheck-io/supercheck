@@ -42,6 +42,14 @@ interface ZipOpener {
   ): void;
 }
 
+/** A blob exceeded the zip caps; the message is fixed text, safe to show the user. */
+export class ReportTooLargeError extends Error {
+  constructor() {
+    super('Report zip is too large to merge');
+    this.name = 'ReportTooLargeError';
+  }
+}
+
 export interface ZipBudget {
   entries: number;
   inflatedBytes: number;
@@ -132,7 +140,7 @@ export function sandboxedCommand(
 const logger = new Logger('TrustedReport');
 let warnedNoNetns = false;
 // Logs once per process, with no path or report detail, that the child runs without the network namespace.
-function noteSandboxFallback(stderr: unknown): void {
+export function noteSandboxFallback(stderr: unknown): void {
   if (warnedNoNetns || typeof stderr !== 'string') return;
   if (!stderr.includes(NO_NETNS_MARKER)) return;
   warnedNoNetns = true;
@@ -178,7 +186,7 @@ export async function assertZipWithinLimits(
             budget.inflatedBytes > MAX_TOTAL_INFLATED_BYTES
           ) {
             zip.close();
-            return reject(new Error('Report zip is too large to merge'));
+            return reject(new ReportTooLargeError());
           }
           zip.readEntry();
         });
