@@ -63,7 +63,7 @@ type UploadState = "idle" | "uploading" | "extracting" | "review" | "creating" |
 const ACCEPTED_FILE_TYPES = {
     "application/pdf": [".pdf"],
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
-    "text/markdown": [".md"],
+    "text/markdown": [".md", ".markdown"],
     "text/plain": [".txt"],
 };
 
@@ -72,6 +72,7 @@ const MAX_FILE_SIZE_MB = MAX_FILE_SIZE / (1024 * 1024);
 const FILE_TOO_LARGE_MESSAGE = `File too large. Maximum size is ${MAX_FILE_SIZE_MB} MB.`;
 const UNSUPPORTED_FILE_TYPE_MESSAGE = "Unsupported file type. Use PDF, Word (.docx), Markdown or plain text.";
 const TOO_MANY_FILES_MESSAGE = "Drop one file at a time.";
+const REJECTION_MESSAGES = new Set([FILE_TOO_LARGE_MESSAGE, UNSUPPORTED_FILE_TYPE_MESSAGE, TOO_MANY_FILES_MESSAGE]);
 
 /** Type first: shrinking a file of the wrong type would not help. */
 function rejectionMessage(fileRejections: FileRejection[]): string {
@@ -724,7 +725,8 @@ export function UploadDocumentDialog({
                                 <AlertCircle className="h-8 w-8 text-failure" />
                             </div>
                             <p className="text-lg font-semibold text-failure mb-2">
-                                Something went wrong
+                                {/* A rejected file is the user's input, not a failure of the app. */}
+                                {error && REJECTION_MESSAGES.has(error) ? "This file can't be uploaded" : "Something went wrong"}
                             </p>
                             <p className="text-sm text-muted-foreground mb-5 max-w-md mx-auto">{error}</p>
                             <Button variant="outline" onClick={resetState} className="gap-2">

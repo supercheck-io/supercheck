@@ -51,7 +51,17 @@ it("shows the type error for an unsupported file", async () => {
   expect(
     await screen.findByText("Unsupported file type. Use PDF, Word (.docx), Markdown or plain text."),
   ).toBeInTheDocument();
+  // A rejected file is the user's input, not an app failure.
+  expect(screen.getByText("This file can't be uploaded")).toBeInTheDocument();
+  expect(screen.queryByText("Something went wrong")).toBeNull();
   expect(extractRequirementsFromDocument).not.toHaveBeenCalled();
+});
+
+it("accepts a .markdown file that the browser reports without a Markdown type", async () => {
+  (extractRequirementsFromDocument as jest.Mock).mockResolvedValue({ success: true, requirements: [], documentId: "doc-1" });
+  renderDialog();
+  drop(getDropzone(), testFile("spec.markdown", "application/octet-stream", 2048));
+  await waitFor(() => expect(extractRequirementsFromDocument).toHaveBeenCalledTimes(1));
 });
 
 it("clears the rejection error and uploads a valid Markdown file", async () => {
