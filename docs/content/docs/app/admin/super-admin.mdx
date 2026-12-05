@@ -19,7 +19,7 @@ docker compose exec app node scripts/bootstrap-admin.js admin@yourdomain.com
 Without an argument the script reads `SUPER_ADMIN_EMAIL`. The app container also runs it on every start, so a `SUPER_ADMIN_EMAIL` passed into the container promotes that user at startup. Pass the variable into the container; setting it only in your host shell or `.env` does not forward it through the shipped Compose files.
 
 ```bash
-docker compose exec -e SUPER_ADMIN_EMAIL=admin@yourdomain.com \
+sudo docker compose exec -e SUPER_ADMIN_EMAIL=admin@yourdomain.com \
   app node scripts/bootstrap-admin.js
 ```
 
