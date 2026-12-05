@@ -85,6 +85,6 @@ describe("PRICING_FAQS", () => {
     expect(control).toContain("turning off the hard stop allows more overage");
     const paused = PRICING_FAQS.find((item) => item.question === "What pauses when I reach my overage cap?")?.answer;
     expect(paused).toContain("k6 load tests");
-    expect(paused).toContain("HTTP, website, ping, port, and MCP monitors keep running");
+    expect(paused).toContain("HTTP, website, ping, port, heartbeat, and MCP monitors keep running");
   });
 });

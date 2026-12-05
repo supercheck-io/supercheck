@@ -51,7 +51,7 @@ export function SpendingCapBanner({ enabled, canEditCap = false }: { enabled: bo
       <span className="flex items-center gap-2">
         <PauseCircle className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
         Overage cap reached. Browser checks, test and job runs, k6 load tests and full AI SRE
-        investigations are paused. HTTP, website, ping, port and MCP monitors keep running.
+        investigations are paused. HTTP, website, ping, port, heartbeat and MCP monitors keep running.
       </span>
       <Link href="/org-admin?tab=subscription" className="font-medium underline underline-offset-4">
         {/* Only the owner can change the cap; admins see it read-only. */}

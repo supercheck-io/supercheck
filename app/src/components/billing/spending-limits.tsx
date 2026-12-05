@@ -398,7 +398,7 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
                           : "Usage keeps running and is billed at overage rates. Alerts still go out."}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        HTTP, website, ping, port and MCP monitors keep running.
+                        HTTP, website, ping, port, heartbeat and MCP monitors keep running.
                       </p>
                     </div>
                     {spending && spending.limitEnabled && (

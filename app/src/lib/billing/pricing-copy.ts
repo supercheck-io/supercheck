@@ -62,7 +62,7 @@ export const SHARED_PRICING_FAQS = [
   {
     question: "What pauses when I reach my overage cap?",
     answer:
-      "With the hard stop on, new browser (Playwright) checks, test and job runs, k6 load tests, and full AI SRE investigations pause until the owner raises the cap or your billing period resets. HTTP, website, ping, port, and MCP monitors keep running. With the hard stop off, usage keeps billing at the overage rates and alerts still go out.",
+      "With the hard stop on, new browser (Playwright) checks, test and job runs, k6 load tests, and full AI SRE investigations pause until the owner raises the cap or your billing period resets. HTTP, website, ping, port, heartbeat, and MCP monitors keep running. With the hard stop off, usage keeps billing at the overage rates and alerts still go out.",
   },
   {
     question: "Do unused allowances roll over?",

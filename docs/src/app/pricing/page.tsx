@@ -412,7 +412,7 @@ export default function PricingPage() {
                         </p>
                         <ul className="mt-4 list-disc space-y-2 pl-5 text-fd-muted-foreground">
                             <li>At the default cap, a month costs at most about {usd(catalog.plus.monthlyPriceCents + catalog.plus.limits.defaultSpendingLimitCents)} on {catalog.plus.name} or {usd(catalog.pro.monthlyPriceCents + catalog.pro.limits.defaultSpendingLimitCents)} on {catalog.pro.name}, before tax and any extra {catalog.pro.name} seats.</li>
-                            <li>At the cap, new browser checks, test and job runs, k6 load tests and full AI SRE investigations pause. HTTP, website, ping, port and MCP monitors keep running.</li>
+                            <li>At the cap, new browser checks, test and job runs, k6 load tests and full AI SRE investigations pause. HTTP, website, ping, port, heartbeat and MCP monitors keep running.</li>
                             <li>Owners can raise the cap or turn off the hard stop. Runs already in progress can go slightly past the cap.</li>
                         </ul>
                     </div>

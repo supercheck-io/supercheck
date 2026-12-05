@@ -225,7 +225,7 @@ describe("SpendingLimits loading recovery", () => {
     expect(screen.getByRole("spinbutton", { name: "Monthly overage cap in USD" })).toBeDisabled();
     expect(screen.getByText("Only the organization owner can change the cap. You can change alerts.")).toBeInTheDocument();
     expect(screen.getByText("Usage keeps running and is billed at overage rates. Alerts still go out.")).toBeInTheDocument();
-    expect(screen.getByText("HTTP, website, ping, port and MCP monitors keep running.")).toBeInTheDocument();
+    expect(screen.getByText("HTTP, website, ping, port, heartbeat and MCP monitors keep running.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save alerts" }));
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => c[1]?.method === "PATCH")).toBe(true));
     const body = JSON.parse(fetchMock.mock.calls.find((c) => c[1]?.method === "PATCH")![1].body);
