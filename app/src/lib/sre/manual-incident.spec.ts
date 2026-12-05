@@ -1,7 +1,7 @@
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/utils/db", () => ({ db: { transaction: jest.fn(), insert: jest.fn() } }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
-jest.mock("@/lib/sre/incident-lifecycle", () => ({ getDefaultAssigneeId: jest.fn(), isAssignableUser: jest.fn() }));
+jest.mock("@/lib/sre/incident-lifecycle", () => ({ getDefaultAssigneeId: jest.fn(), isAssignableUser: jest.fn(), lockOwnerMemberships: jest.fn() }));
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: jest.fn().mockResolvedValue(true) }));
 const lapsedWriteBlock = jest.fn();
 jest.mock("@/lib/sre/lapsed-org-gate", () => ({ lapsedWriteBlock: (...a: unknown[]) => lapsedWriteBlock(...a) }));
@@ -22,7 +22,7 @@ jest.mock("@/lib/rbac/middleware", () => ({
 }));
 
 import { logAuditEvent } from "@/lib/audit-logger";
-import { getDefaultAssigneeId, isAssignableUser } from "@/lib/sre/incident-lifecycle";
+import { getDefaultAssigneeId, isAssignableUser, lockOwnerMemberships } from "@/lib/sre/incident-lifecycle";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { resolveIncidentResources } from "@/lib/sre/incident-resources";
 import { checkSreIncidentCreateRateLimit } from "@/lib/sre/sre-rate-limiter";
@@ -83,6 +83,15 @@ describe("createManualIncident", () => {
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "sre_incident_created_manual", metadata: expect.objectContaining({ source: "api", severity: "sev2" }) }));
     expect(notifyIncidentEvent).toHaveBeenCalledWith(expect.objectContaining({ event: "created", actorUserId: id(1), assigneeUserId: id(1) }));
     expect(maybeAutoInvestigateOnOpen).toHaveBeenCalledWith(expect.objectContaining({ incidentId: id(9) }));
+  });
+
+  it("leaves the incident unassigned when the declarer was downgraded before the locks", async () => {
+    mockTransaction();
+    jest.mocked(isAssignableUser).mockResolvedValueOnce(false);
+    const result = await createManualIncident(actor(), { title: "t" }, "api");
+    expect(result.ok).toBe(true);
+    expect(values[0]).toMatchObject({ assigneeUserId: null });
+    expect(lockOwnerMemberships).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userIds: [undefined, id(1)] }));
   });
 
   it("defaults severity to sev3 and assigns the service owner, who gets the created email", async () => {
