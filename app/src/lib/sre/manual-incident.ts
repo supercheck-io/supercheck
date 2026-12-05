@@ -6,7 +6,7 @@ import { sreIncidentResources, sreIncidents, sreIncidentTimelineEvents, sreServi
 import { logAuditEvent } from "@/lib/audit-logger";
 import { createLogger } from "@/lib/logger/index";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { getDefaultAssigneeId, isAssignableUser } from "@/lib/sre/incident-lifecycle";
+import { getDefaultAssigneeId, isAssignableUser, lockOwnerMemberships } from "@/lib/sre/incident-lifecycle";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { addIncidentResources, liveResourceKeys, MAX_INCIDENT_RESOURCES, resolveIncidentResources } from "@/lib/sre/incident-resources";
 import { watchIncident } from "@/lib/sre/incident-watchers";
@@ -114,10 +114,6 @@ export async function createManualIncident(
   if (data.commanderUserId && !(await isAssignableUser(organizationId, projectId, data.commanderUserId))) {
     return { ok: false, code: "invalid", error: "Commander must be an editor or admin of this project" };
   }
-  // Like alert-opened incidents: the service owner when a service is named, else the person declaring it.
-  const assigneeUserId =
-    (data.primaryServiceId ? await getDefaultAssigneeId(db, { ...scope, serviceId: data.primaryServiceId }) : null) ?? userId;
-
   // Spent only by a request that will write: bad ids, a wrong page or commander never use up the limit.
   const limit = await checkSreIncidentCreateRateLimit(organizationId, userId);
   if (!limit.allowed) {
@@ -128,7 +124,14 @@ export async function createManualIncident(
   const title = data.title.slice(0, 500);
   const summary = data.summary || null;
   const now = new Date();
-  const incident = await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
+    // Membership rows before anything else, as assignIncident takes them: a role change in flight is waited for, and the checks below read its result.
+    await lockOwnerMemberships(tx, { ...scope, userIds: [data.commanderUserId, userId] });
+    if (data.commanderUserId && !(await isAssignableUser(organizationId, projectId, data.commanderUserId, tx))) return null;
+    // Like alert-opened incidents: the service owner when a service is named, else the person declaring it.
+    const assigneeUserId =
+      (data.primaryServiceId ? await getDefaultAssigneeId(tx, { ...scope, serviceId: data.primaryServiceId }) : null) ??
+      ((await isAssignableUser(organizationId, projectId, userId, tx)) ? userId : null);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${organizationId}))`);
     const [numberRow] = await tx
       .select({ nextIncidentNumber: sql<number>`coalesce(max(${sreIncidents.incidentNumber}), 0) + 1` })
@@ -173,8 +176,11 @@ export async function createManualIncident(
         createdAt: now,
       });
     }
-    return created;
+    return { incident: created, assigneeUserId };
   });
+  // The pre-check passed but a role change committed before the locks: same answer as the pre-check.
+  if (!outcome) return { ok: false, code: "invalid", error: "Commander must be an editor or admin of this project" };
+  const { incident, assigneeUserId } = outcome;
 
   await logAuditEvent({
     userId,

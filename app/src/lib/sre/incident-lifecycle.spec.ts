@@ -176,6 +176,7 @@ it("writes no timeline event when the user held nothing", async () => {
 
 describe("acknowledgeIncident", () => {
   it("stamps the first acknowledgement, assigns the acknowledger, and notifies", async () => {
+    selectQueue.push([], []); // membership share locks
     selectQueue.push([{ id: actor.userId }]); // actor is assignable
     updateQueue.push([{ ...ref, assigneeUserId: actor.userId }]);
     const result = await acknowledgeIncident(actor, incidentId);
@@ -186,6 +187,7 @@ describe("acknowledgeIncident", () => {
   });
 
   it("does not auto-assign an acknowledger who cannot hold incidents (viewer)", async () => {
+    selectQueue.push([], []); // membership share locks
     selectQueue.push([]); // not assignable
     updateQueue.push([{ ...ref, assigneeUserId: null }]);
     expect(await acknowledgeIncident(actor, incidentId)).toMatchObject({ ok: true, changed: true, autoAssigned: false });
@@ -194,12 +196,14 @@ describe("acknowledgeIncident", () => {
   });
 
   it("keeps an existing assignee (autoAssigned false)", async () => {
+    selectQueue.push([], []); // membership share locks
     selectQueue.push([{ id: actor.userId }]);
     updateQueue.push([{ ...ref, assigneeUserId: assignee }]);
     expect(await acknowledgeIncident(actor, incidentId)).toMatchObject({ ok: true, autoAssigned: false });
   });
 
   it("is idempotent: a second acknowledgement changes and notifies nothing", async () => {
+    selectQueue.push([], []); // membership share locks
     selectQueue.push([{ id: actor.userId }]);
     updateQueue.push([]);
     selectQueue.push([{ ...ref, status: "investigating", acknowledgedAt: new Date() }]);
@@ -209,6 +213,7 @@ describe("acknowledgeIncident", () => {
   });
 
   it("refuses to acknowledge a resolved incident even when it was acknowledged before it resolved", async () => {
+    selectQueue.push([], []); // membership share locks
     selectQueue.push([{ id: actor.userId }]);
     updateQueue.push([]);
     selectQueue.push([{ ...ref, status: "resolved", acknowledgedAt: new Date() }]);
@@ -216,6 +221,7 @@ describe("acknowledgeIncident", () => {
   });
 
   it("refuses to acknowledge a resolved incident and reports missing ones", async () => {
+    selectQueue.push([], []); // membership share locks
     selectQueue.push([{ id: actor.userId }]);
     updateQueue.push([]);
     selectQueue.push([{ ...ref, status: "resolved", acknowledgedAt: null }]);
@@ -280,18 +286,18 @@ describe("getDefaultAssigneeId", () => {
   });
 
   it("prefers the service owner user when still an assignable member", async () => {
-    selectQueue.push([{ ownerUserId: assignee }], [], [{ id: assignee }]);
+    selectQueue.push([{ ownerUserId: assignee }], [], [], [], [{ id: assignee }]);
     expect(await getDefaultAssigneeId(executor as never, input)).toBe(assignee);
   });
 
   it("falls back to the primary user owner, skipping owners who are no longer members", async () => {
     const stale = "018f0000-0000-7000-8000-0000000000e2";
-    selectQueue.push([{ ownerUserId: stale }], [{ ownerRef: assignee }, { ownerRef: "team-platform" }], [], [{ id: assignee }]);
+    selectQueue.push([{ ownerUserId: stale }], [{ ownerRef: assignee }, { ownerRef: "team-platform" }], [], [], [], [], [], [{ id: assignee }]);
     expect(await getDefaultAssigneeId(executor as never, input)).toBe(assignee);
   });
 
   it("leaves the incident unassigned when no owner is assignable", async () => {
-    selectQueue.push([{ ownerUserId: assignee }], [], []);
+    selectQueue.push([{ ownerUserId: assignee }], [], [], [], []);
     expect(await getDefaultAssigneeId(executor as never, input)).toBeNull();
   });
 });

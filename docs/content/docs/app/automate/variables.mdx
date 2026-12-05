@@ -47,7 +47,7 @@ Optionally add a **description** for your team, then select **Add Variable**.
 
 ![Add a variable with Type set to Secret and a masked value](/screenshots/add-secret.png)
 
-Secret values are masked in the UI. Users with secret-view permission can reveal a value with the audited reveal action, which is refused while a super admin is impersonating a user. Converting a secret back to a variable requires a replacement value.
+Secret values are masked in the UI. Users with secret-view permission can reveal a value with the audited reveal action, which is refused while a self-hosted super admin is impersonating a user. Converting a secret back to a variable requires a replacement value.
 
 In k6, prefer `SharedArray` for file datasets shared across VUs. To rotate a dataset without changing scripts, keep the key and upload a replacement file.
 
@@ -245,7 +245,7 @@ Variables follow your project's role-based permissions:
 
 | Role | View | Create | Edit | Delete | View Secret Values |
 |------|------|--------|------|--------|-------------------|
-| **Super Admin** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Super Admin** (self-hosted) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Org Owner** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Org Admin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Project Admin** | ✅ | ✅ | ✅ | ✅ | ✅ |

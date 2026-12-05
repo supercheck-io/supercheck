@@ -83,6 +83,12 @@ describe("post-mortem stale-save guard", () => {
     expect(await stored(existing)).toEqual(original);
   });
 
+  it("treats a legacy post-mortem without updatedAt as the version a null token read", async () => {
+    const legacy = await newIncident({ sections: { summary: "old" } });
+    expect((await savePostmortem(actor, legacy, sections("edit"), null)).ok).toBe(true);
+    expect((await stored(legacy))!.sections.summary).toBe("edit");
+  });
+
   it("overwrites when expectedUpdatedAt is omitted", async () => {
     const id = await newIncident(original);
     expect((await savePostmortem(actor, id, sections("overwritten"))).ok).toBe(true);

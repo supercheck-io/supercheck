@@ -5,8 +5,8 @@ jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), transaction: jest.fn()
 jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: jest.fn() }));
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(), isAuthError: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
-jest.mock("@/lib/sre/incident-lifecycle", () => ({ unassignRevokedUser: jest.fn(), isAssignableUser: jest.fn() }));
-import { isAssignableUser, unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
+jest.mock("@/lib/sre/incident-lifecycle", () => ({ unassignRevokedUser: jest.fn(), unassignableProjectIds: jest.fn() }));
+import { unassignableProjectIds, unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
 import { PUT, DELETE } from "./route";
 import { apikey, invitation, member } from "@/db/schema";
 import { db } from "@/utils/db";
@@ -74,22 +74,23 @@ describe("incidents on an org role change", () => {
   });
 
   it("unassigns open incidents in projects where the new role cannot be assigned, after locking membership", async () => {
-    (isAssignableUser as jest.Mock).mockResolvedValue(false);
+    (unassignableProjectIds as jest.Mock).mockResolvedValue([projectId]);
     expect((await change("project_viewer")).status).toBe(200);
-    expect(isAssignableUser).toHaveBeenCalledWith("org-1", projectId, memberId, tx);
+    expect(unassignableProjectIds).toHaveBeenCalledTimes(1);
+    expect(unassignableProjectIds).toHaveBeenCalledWith("org-1", [projectId], memberId, tx);
     expect(unassignRevokedUser).toHaveBeenCalledWith(tx, { organizationId: "org-1", projectIds: [projectId], userId: memberId });
-    expect(lock.mock.invocationCallOrder[0]).toBeLessThan((isAssignableUser as jest.Mock).mock.invocationCallOrder[0]);
+    expect(lock.mock.invocationCallOrder[0]).toBeLessThan((unassignableProjectIds as jest.Mock).mock.invocationCallOrder[0]);
   });
 
   it("keeps incidents in projects where the member can still act", async () => {
-    (isAssignableUser as jest.Mock).mockResolvedValue(true);
+    (unassignableProjectIds as jest.Mock).mockResolvedValue([]);
     expect((await change("project_editor")).status).toBe(200);
     expect(unassignRevokedUser).not.toHaveBeenCalled();
   });
 
   it("skips the check for org-wide roles", async () => {
     expect((await change("org_admin")).status).toBe(200);
-    expect(isAssignableUser).not.toHaveBeenCalled();
+    expect(unassignableProjectIds).not.toHaveBeenCalled();
     expect(unassignRevokedUser).not.toHaveBeenCalled();
   });
 });

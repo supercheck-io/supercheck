@@ -1,0 +1,10 @@
+{
+  "title": "More",
+  "icon": "Ellipsis",
+  "defaultOpen": false,
+  "pages": [
+    "[Boxes][Services](/docs/app/admin/ai-sre-setup#services)",
+    "../automate/requirements",
+    "../automate/variables"
+  ]
+}

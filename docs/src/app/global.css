@@ -122,3 +122,13 @@ body {
   background-image: linear-gradient(90deg, hsl(220 90% 68%), hsl(195 90% 62%));
 }
 
+
+/* Sidebar group labels (Check, Respond, ...) match the app sidebar's group labels: small, muted, sentence case. */
+#nd-sidebar p.inline-flex.mb-1,
+#nd-sidebar-mobile p.inline-flex.mb-1 {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--color-fd-muted-foreground);
+  text-transform: none;
+  letter-spacing: normal;
+}

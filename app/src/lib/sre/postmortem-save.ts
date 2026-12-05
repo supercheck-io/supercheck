@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 
 import { sreIncidents } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -20,6 +20,11 @@ export function postmortemUnchanged(previous: SrePostmortem | null | undefined) 
   return previous.updatedAt
     ? sql`${sreIncidents.postmortem}->>'updatedAt' = ${previous.updatedAt}`
     : sql`${sreIncidents.postmortem}->>'updatedAt' is null`;
+}
+
+/** The row still holds the post-mortem version the caller read: its `updatedAt` token (null: it read none, or a legacy one without a token). */
+export function postmortemAtToken(expectedUpdatedAt: string | null) {
+  return expectedUpdatedAt === null ? or(isNull(sreIncidents.postmortem), sql`${sreIncidents.postmortem}->>'updatedAt' is null`)! : sql`${sreIncidents.postmortem}->>'updatedAt' = ${expectedUpdatedAt}`;
 }
 
 /**
@@ -53,8 +58,7 @@ export async function savePostmortem(
     // The checks sit in the UPDATE itself, so a save that lands between our read and write cannot be overwritten, and a reopen cannot be missed.
     const unchanged =
       expectedUpdatedAt === undefined ? postmortemUnchanged(incident.postmortem)
-      : expectedUpdatedAt === null ? isNull(sreIncidents.postmortem)
-      : sql`${sreIncidents.postmortem}->>'updatedAt' = ${expectedUpdatedAt}`;
+      : postmortemAtToken(expectedUpdatedAt);
     const updated = await db.update(sreIncidents).set({ postmortem, updatedAt: new Date() }).where(and(where, eq(sreIncidents.status, "resolved"), unchanged)).returning({ id: sreIncidents.id });
     if (updated.length === 0) {
       // Reopened between the read and the write: the next read reports it (or, with a token, the save is refused as stale).

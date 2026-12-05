@@ -107,11 +107,40 @@ describe("generateSrePostmortem", () => {
   // The token is derived from the version read, so a save landing mid-generation makes the write re-derive it from the new row.
   it("re-reads and retries when the post-mortem changed during generation, then gives up", async () => {
     updateRows = [];
-    queue.push([resolved], [], [], [{ count: 0 }], [], [resolved], [resolved]);
+    queue.push([resolved], [], [], [{ count: 0 }], [], [], [resolved], [resolved], [resolved]);
     const result = await generateSrePostmortem({ incidentId });
     expect(result).toEqual({ success: false, error: expect.stringContaining("changed while") });
     expect(updates).toHaveLength(3);
     expect(audit).not.toHaveBeenCalled();
+  });
+});
+
+describe("generateSrePostmortem stale guard", () => {
+  const edited = { sections: {}, updatedAt: "2026-10-01T12:00:00.000Z" };
+  it("keeps a human edit saved after the version the caller read, before spending a draft", async () => {
+    queue.push([{ ...resolved, postmortem: edited }]);
+    const result = await generateSrePostmortem({ incidentId, expectedUpdatedAt: "2026-10-01T11:00:00.000Z" });
+    expect(result).toEqual({ success: false, stale: true, error: expect.stringContaining("Reload") });
+    expect(rate).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+    expect(updates).toHaveLength(0);
+  });
+
+  it("answers stale instead of re-deriving when a save lands during generation", async () => {
+    updateRows = [];
+    queue.push([{ ...resolved, postmortem: edited }], [], [], [{ count: 0 }], [], [], [{ ...resolved, postmortem: edited }]);
+    const result = await generateSrePostmortem({ incidentId, expectedUpdatedAt: edited.updatedAt });
+    expect(result).toMatchObject({ success: false, stale: true });
+    expect(updates).toHaveLength(1);
+    expect(new PgDialect().sqlToQuery(wheres.at(-2) as never).params).toContain(edited.updatedAt);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("regenerates when the caller read the stored version, or no post-mortem", async () => {
+    queue.push([{ ...resolved, postmortem: edited }], [], [], [{ count: 0 }], []);
+    expect(await generateSrePostmortem({ incidentId, expectedUpdatedAt: edited.updatedAt })).toMatchObject({ success: true });
+    queue.push([resolved], [], [], [{ count: 0 }], []);
+    expect(await generateSrePostmortem({ incidentId, expectedUpdatedAt: null })).toMatchObject({ success: true });
   });
 });
 
