@@ -1597,10 +1597,12 @@ async function processOrderPaid(payload: PolarWebhookPayload) {
     // cancellation/revocation or overwrite a plan with the invoice's old plan.
     // Wait for the authoritative lifecycle event when activation is still pending.
     if (!subscriptionId || org.subscriptionId !== subscriptionId) {
+      // Retry while the activation can still land; after the window acknowledge, so a subscription that is
+      // never bound cannot fail the endpoint forever. Reconciliation applies the period from Polar.
       await updateWebhookResult(
         webhookEventKey,
         "order.paid",
-        "error",
+        withinOutOfOrderRetryWindow(payload) ? "error" : "skipped",
         "Waiting for subscription lifecycle event before applying payment",
       );
       return;
@@ -1827,6 +1829,7 @@ async function processSubscriptionUncanceled(payload: PolarWebhookPayload) {
       // Update dates from payload
       subscriptionStartedAt: subscriptionDates.startsAt,
       subscriptionEndsAt: subscriptionDates.endsAt,
+      ...getMemberUnitsFromPayload(payload),
     },
     getPolarWebhookDb(org.id),
   );
@@ -1850,8 +1853,22 @@ async function processSubscriptionUncanceled(payload: PolarWebhookPayload) {
 export async function handleCustomerStateChanged(payload: PolarWebhookPayload) {
   const org = await findOrganizationByCustomerId(payload.data.id);
   if (!org) return;
+  await reconcileWithoutFailingWebhook(org.id, "customer.state_changed");
+}
+
+/**
+ * customer.state_changed and refunds carry no state of their own, so a failed reconcile must not fail the
+ * webhook: repeated 5xx responses can get the endpoint disabled. The scheduled reconcile pass repairs it.
+ */
+async function reconcileWithoutFailingWebhook(organizationId: string, eventType: string): Promise<void> {
   const { reconcilePolarSubscription } = await import("@/lib/services/subscription-reconciliation");
-  await reconcilePolarSubscription(org.id);
+  try {
+    await reconcilePolarSubscription(organizationId);
+  } catch (error) {
+    console.warn(
+      `[Polar] ${eventType}: reconcile for org ${truncateId(organizationId)} deferred to the scheduled pass: ${error instanceof Error ? error.message : "unknown error"}`,
+    );
+  }
 }
 
 /**
@@ -1870,8 +1887,7 @@ export async function handleRefund(payload: PolarWebhookPayload, eventType: "ord
     `[Polar] ${eventType}: ${truncateId(typeof data.id === "string" ? data.id : undefined)} customer ${truncateId(customerId)} refunded ${typeof amount === "number" ? amount : "unknown"} ${typeof data.currency === "string" && /^[a-z]{3}$/i.test(data.currency) ? data.currency : ""}`.trim(),
   );
   if (!org) return;
-  const { reconcilePolarSubscription } = await import("@/lib/services/subscription-reconciliation");
-  await reconcilePolarSubscription(org.id);
+  await reconcileWithoutFailingWebhook(org.id, eventType);
 }
 
 /**

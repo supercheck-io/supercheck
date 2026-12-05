@@ -212,7 +212,8 @@ export async function POST(request: NextRequest) {
     if (error instanceof BillingCustomerConflictError) {
       return NextResponse.json({ error: error.message, code: "billing_customer_conflict" }, { status: 409 });
     }
-    console.error("[Billing] Failed to create Polar checkout:", error);
+    // Status only: a provider error body can echo the customer's email.
+    console.error(`[Billing] Failed to create Polar checkout (status ${String((error as { statusCode?: unknown })?.statusCode ?? "unknown")})`);
     return NextResponse.json(
       { error: "Failed to start billing checkout" },
       { status: 502 }

@@ -173,7 +173,16 @@ describe("Polar webhook helpers", () => {
       warn.mockRestore();
     });
 
-    it("is a safe no-op for an unknown customer", async () => {
+    it("acknowledges the refund when reconciliation fails, leaving repair to the scheduled pass", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    (db.query.organization.findFirst as jest.Mock).mockResolvedValue({ id: "org-a" });
+    reconcile.mockRejectedValueOnce(new Error("Polar subscription changed during reconciliation; retry"));
+    await expect(handleRefund({ data: { id: "order-1", customer_id: "customer-1" } }, "order.refunded")).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("deferred to the scheduled pass"));
+    warn.mockRestore();
+  });
+
+  it("is a safe no-op for an unknown customer", async () => {
       const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
       (db.query.organization.findFirst as jest.Mock).mockResolvedValue(undefined);
       await expect(handleRefund({ data: { id: "order-1", customer_id: "unknown-customer" } }, "order.refunded")).resolves.toBeUndefined();
