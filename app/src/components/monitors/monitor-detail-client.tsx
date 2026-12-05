@@ -31,6 +31,7 @@ import {
   Copy,
   ChartNoAxesCombined,
   CalendarClock,
+  Terminal,
   Timer,
   BrainCircuit,
   Coins,
@@ -119,7 +120,7 @@ import { HeartbeatPingUrlPanel } from "./heartbeat-ping-url-panel";
 import { HeartbeatPingHistory, heartbeatResultKind } from "./heartbeat-ping-history";
 import { HeartbeatStateBadge } from "./heartbeat-state-badge";
 import { useFitPanelRows } from "./use-fit-panel-rows";
-import { formatHeartbeatMinutes, formatPingAgo, formatPingDue, formatRunningFor, formatRunDuration } from "./heartbeat-format";
+import { formatHeartbeatMinutes, formatPingAgo, formatPingDue, formatStampInZone, formatRunningFor, formatRunDuration } from "./heartbeat-format";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { rawCutoff } from "@/lib/raw-cutoff";
 import { MonitorTagList } from "./monitor-tags-field";
@@ -191,8 +192,6 @@ const StatusHeaderIcon = ({ status }: { status: string }) => {
 
 const naToNull = (value: string) => (value === "N/A" ? null : value);
 
-const STAMP = "MMM d, yyyy HH:mm:ss";
-
 function MetricGroup({
   title,
   children,
@@ -201,9 +200,10 @@ function MetricGroup({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-lg border bg-card px-4 py-3 shadow-sm">
+    <div className="@container rounded-lg border bg-card px-4 py-3 shadow-sm">
       <p className="mb-2 text-xs font-medium text-muted-foreground">{title}</p>
-      <div className="grid auto-cols-fr grid-flow-col gap-3">{children}</div>
+      {/* Four stats wrap to 2×2 in a narrow card (phones, three-column rows) so values stay readable. */}
+      <div className="grid auto-cols-fr grid-flow-col gap-3 has-[>:nth-child(4)]:grid-flow-row has-[>:nth-child(4)]:grid-cols-2 @md:has-[>:nth-child(4)]:grid-flow-col @md:has-[>:nth-child(4)]:grid-cols-none">{children}</div>
     </div>
   );
 }
@@ -693,6 +693,8 @@ export function MonitorDetailClient({
     return () => window.clearInterval(id);
   }, [isRunning, router]);
   // Never pinged: stays pending and never alerts, so there is no deadline to show
+  // Cron schedules default to UTC (as the header says); interval monitors have no zone.
+  const heartbeatZone = heartbeat?.timezone || (heartbeat?.cron ? "UTC" : null);
   const neverPinged = Boolean(heartbeat && !heartbeat.lastPingAt);
   const nextPingAt = heartbeat && !neverPinged && heartbeat.nextExpectedAt ? new Date(heartbeat.nextExpectedAt) : null;
   const showHeartbeatSetup = isHeartbeat && !isNotificationView;
@@ -1388,22 +1390,31 @@ export function MonitorDetailClient({
                 label="Last ping"
                 valueTestId="heartbeat-stat-last-ping"
                 value={heartbeat.lastPingAt ? (hydrated ? formatPingAgo(new Date(heartbeat.lastPingAt), clockNow) : null) : "No pings yet"}
-                tooltip={heartbeat.lastPingAt ? format(new Date(heartbeat.lastPingAt), STAMP) : undefined}
+                tooltip={heartbeat.lastPingAt ? formatStampInZone(new Date(heartbeat.lastPingAt), heartbeatZone) : undefined}
               />
               <MetricStat
                 icon={<CalendarClock className="h-4 w-4 text-blue-500" />}
                 label="Next ping"
                 valueTestId="heartbeat-stat-next"
                 value={heartbeat.state === "paused" ? "Paused" : nextPingAt && hydrated ? formatPingDue(nextPingAt, clockNow) : null}
-                tooltip={heartbeat.state !== "paused" && nextPingAt ? format(nextPingAt, STAMP) : undefined}
+                tooltip={heartbeat.state !== "paused" && nextPingAt ? formatStampInZone(nextPingAt, heartbeatZone) : undefined}
               />
+              {heartbeat.lastExitCode != null && (
+                <MetricStat
+                  icon={<Terminal className="h-4 w-4 text-muted-foreground" />}
+                  label="Exit code"
+                  valueTestId="heartbeat-stat-exit-code"
+                  value={String(heartbeat.lastExitCode)}
+                  tooltip="Exit code sent with the last ping"
+                />
+              )}
               {tracksRunDuration ? (
                 <MetricStat
                   icon={<Timer className="h-4 w-4 text-sky-500" />}
                   label="Last run"
                   valueTestId="heartbeat-stat-duration"
                   value={runningSince ? (hydrated ? formatRunningFor(runningSince, clockNow) : null) : lastRunDuration}
-                  tooltip={runningSince ? `Started ${format(runningSince, STAMP)}` : undefined}
+                  tooltip={runningSince ? `Started ${formatStampInZone(runningSince, heartbeatZone)}` : undefined}
                 />
               ) : (
                 <MetricStat

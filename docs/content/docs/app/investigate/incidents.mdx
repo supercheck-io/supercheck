@@ -169,7 +169,7 @@ The **Timeline** lists key moments in UTC, named as in the Activity feed: creati
 | **Regenerate / Export** | **Regenerate draft** replaces the text after you confirm. **Export Markdown** saves a `.md` file |
 | **Limits** | Five drafts per person per incident per hour. Drafting needs permission to update incidents; view access can read and export |
 
-Read it outside the app with `supercheck incident postmortem <id>`, `GET /api/sre/incidents/{id}/postmortem` or the MCP `get_incident` tool. Save it with `supercheck incident postmortem-save <id>`, `PUT /api/sre/incidents/{id}/postmortem` or the MCP `save_incident_postmortem` tool (resolved incidents only). The editor and the CLI reject a save over a newer version and ask you to reload; the API and MCP do the same when the request sends `expectedUpdatedAt`, and a request without it overwrites. Review the draft before sharing; the **Activity** feed and resolution summary remain the record.
+Read it outside the app with `supercheck incident postmortem <id>`, `GET /api/sre/incidents/{id}/postmortem` or the MCP `get_incident` tool. Save it with `supercheck incident postmortem-save <id>` (CLI release after 0.6.0), `PUT /api/sre/incidents/{id}/postmortem` or the MCP `save_incident_postmortem` tool (resolved incidents only). The editor and the CLI reject a save over a newer version and ask you to reload; the API and MCP do the same when the request sends `expectedUpdatedAt`, and a request without it overwrites. Review the draft before sharing; the **Activity** feed and resolution summary remain the record.
 
 ## Reference
 

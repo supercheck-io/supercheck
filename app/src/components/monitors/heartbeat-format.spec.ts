@@ -4,6 +4,7 @@ import {
   formatPingDue,
   formatRunDuration,
   formatRunningFor,
+  formatStampInZone,
   heartbeatFormValues,
   heartbeatScheduleLabel,
   heartbeatSplitMinutes,
@@ -74,5 +75,17 @@ describe("heartbeat format helpers", () => {
     const now = Date.parse("2026-11-13T12:00:00Z");
     expect(formatRunningFor(new Date(now - 12 * 60_000), now)).toBe("Running · 12m");
     expect(formatRunningFor(new Date(now + 5_000), now)).toBe("Running · <1m");
+  });
+});
+
+describe("formatStampInZone", () => {
+  const at = new Date("2026-12-05T12:00:00Z");
+  it("shows the monitor's zone and names it", () => {
+    expect(formatStampInZone(at, "Asia/Kolkata")).toBe("Dec 5, 2026, 17:30:00 GMT+5:30");
+    expect(formatStampInZone(at, "UTC")).toBe("Dec 5, 2026, 12:00:00 UTC");
+  });
+  it("still labels the zone when none is set or the name is unknown", () => {
+    expect(formatStampInZone(at, null)).toMatch(/^Dec \d, 2026, \d{2}:\d{2}:\d{2} \S+/);
+    expect(formatStampInZone(at, "Not/AZone")).toMatch(/^Dec \d, 2026, \d{2}:\d{2}:\d{2} \S+/);
   });
 });

@@ -1,6 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { sameModel, MonitorDetailClient } from "./monitor-detail-client";
 import { formatTimestamp } from "@/lib/date-utils";
+import { formatStampInZone } from "./heartbeat-format";
+
+jest.mock("./heartbeat-format", () => {
+  const actual = jest.requireActual("./heartbeat-format");
+  return { ...actual, formatStampInZone: jest.fn(actual.formatStampInZone) };
+});
 
 const invalidateQueries = jest.fn();
 jest.mock("./monitor-tags-field", () => ({ MonitorTagList: () => null }));
@@ -490,6 +496,27 @@ describe("heartbeat monitor detail", () => {
       expect(within(overview).getByText(label)).toBeInTheDocument();
     }
     expect(screen.getByTestId("monitor-heartbeat-subtitle")).toHaveTextContent("Every 1 h · grace 10 min");
+  });
+
+  it("shows the last exit code only when a ping carried one", () => {
+    const { unmount } = render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged({ lastExitCode: 3 }))} />);
+    expect(screen.getByTestId("heartbeat-stat-exit-code")).toHaveTextContent(/^3$/);
+    unmount();
+    render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged({ lastExitCode: 0 }))} />);
+    expect(screen.getByTestId("heartbeat-stat-exit-code")).toHaveTextContent(/^0$/);
+  });
+
+  it("formats the ping tooltips in the monitor's time zone", () => {
+    jest.mocked(formatStampInZone).mockClear();
+    render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged({ cron: "0 2 * * *", timezone: "Asia/Kolkata" }))} />);
+    const zones = jest.mocked(formatStampInZone).mock.calls.map(([, zone]) => zone);
+    expect(zones.length).toBeGreaterThanOrEqual(2);
+    expect(zones.every((zone) => zone === "Asia/Kolkata")).toBe(true);
+  });
+
+  it("hides the exit code when none was received", () => {
+    render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged({ lastExitCode: null }))} />);
+    expect(screen.queryByTestId("heartbeat-stat-exit-code")).toBeNull();
   });
 
   it("shows last ping, next ping and last run duration in the overview", () => {

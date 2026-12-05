@@ -95,7 +95,7 @@ Using a trigger key on any other endpoint returns `401`. Missing or invalid cred
 - Store tokens in your CI/CD secret manager, never in source control.
 - Use a trigger key when a pipeline only starts one job.
 - Set an expiry for temporary access and revoke unused tokens.
-- A project allows at most 20 CLI tokens.
+- A project allows at most 20 active (enabled, unexpired) CLI tokens.
 - Tokens stop working when their owner leaves the organization.
 
 ## Rate Limiting
