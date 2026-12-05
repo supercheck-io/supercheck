@@ -53,7 +53,7 @@ In **Settings → Organization → Integrations**, select **Add connector**, cho
 <Accordions>
 <Accordion title="Read integrations through the API" id="get-sre-integrations">
 
-`GET /api/sre/integrations` returns the calling project's read-only SRE connectors, their setup options, and the notification-to-connector bindings in one call. Use a browser session, where the active project is used, or a CLI token, where the token's project is used. The endpoint needs `sre_connector:view`, which every project role has (Project Viewer and above).
+`GET /api/sre/integrations` returns the calling project's read-only SRE connectors, their setup options, and the notification-to-connector bindings in one call. Use a browser session, where the active project is used by default (send `x-project-id` to read another project you can access), or a CLI token, where the token's project is used. The endpoint needs `sre_connector:view`, which every project role has (Project Viewer and above).
 
 ```bash
 curl https://app.supercheck.io/api/sre/integrations \
@@ -82,7 +82,7 @@ curl https://app.supercheck.io/api/sre/integrations \
 
 The endpoint is read-only: connectors and bindings are created and changed in the app.
 
-**Errors:** `401` for a missing or invalid credential, `403` when the session or token cannot use the project, and `500` with `{ "success": false, "error": "Failed to load integrations" }` for an unexpected failure. When one lookup fails, the response is `500` with that lookup's error and the failed list empty.
+**Errors:** `401` for a missing or invalid credential, `403` when the session or token cannot use the project, `409` with `code: "PROJECT_MISMATCH"` when the active project changed in another tab, `500` with `{ "error": "Unable to authorize SRE API request" }` when authorization fails unexpectedly, and `500` with `{ "success": false, "error": "Failed to load integrations" }` for any other unexpected failure. When one lookup fails, the response is `500` with that lookup's error and the failed list empty.
 
 </Accordion>
 </Accordions>
