@@ -138,6 +138,7 @@ On a public server, sign-up is open to anyone who can reach the URL. Create your
 | `--dir <path>` | Install location (default: `/opt/supercheck`) |
 | `--no-prewarm` | Skip importing the ~3 GB worker image into the sandbox; the first test run downloads it |
 | `--docker-group` | Add the invoking sudo user to the `docker` group (root-equivalent access) |
+| `--no-color` | Disable colour output (also honours `NO_COLOR`) |
 | `--ignore-minio` | Start with empty storage even though a volume from the retired MinIO storage exists. Without it the installer stops, so data is not left behind |
 | `--help`, `-h` | Show all options |
 
@@ -185,7 +186,7 @@ Edit `.env` in `deploy/docker`, then run `sudo docker compose up -d --force-recr
 |----------|---------|---------|
 | `SIGNUP_ENABLED` | `true` | `false` disables open registration (invited users still work) |
 | `ALLOWED_EMAIL_DOMAINS` | empty | Comma-separated signup allowlist, for example `acme.com,acme.org` |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL`, `SMTP_USER`, `SMTP_PASSWORD` | unset | Email for alerts and invitations (disabled without `SMTP_HOST`) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL`, `SMTP_USER`, `SMTP_PASSWORD` | unset (`SMTP_PORT` `587`) | Email for alerts and invitations (disabled without `SMTP_HOST`) |
 | `ORG_DELETION_GRACE_DAYS` | `14` | Days an owner can cancel a requested organization deletion before the data is purged (0 to 365). The organization is read-only during the window. `0` removes the window (self-hosted only): the purge is queued at once and runs in the background, and if queueing fails the deletion sweep picks it up |
 | `ORG_DELETION_REAUTH_MINUTES` | `10` | Minutes a session may be old before an owner must sign in again to request an organization deletion (1 to 60) |
 | `AUDIT_EMAIL_SCRUB_DAYS` | `30` | Days before email addresses in audit log details are replaced by a hash. Audit logs are removed after 12 months |
@@ -346,13 +347,15 @@ From `deploy/docker`:
 sudo bash backup.sh
 ```
 
-This saves the database, storage, `.env` and certificates to `/var/backups/supercheck/<UTC time>/`, stopping the app and worker for about a minute. Copy backups off the server and keep them private: they contain your secrets.
+This saves the database, storage, `.env` and certificates to `/var/backups/supercheck/<UTC time>/`, stopping the services that write data (app, worker, RustFS and, when enabled, monitor-control and private-agent) for about a minute. Copy backups off the server and keep them private: they contain your secrets.
 
 To restore, install the same release as the backup (on a new server, install it first), stop remote workers, then run this. It permanently replaces the current `.env`, storage and database:
 
 ```bash
 sudo bash backup.sh --restore /var/backups/supercheck/<UTC time>
 ```
+
+The restore asks you to type `restore` unless you pass `--yes`. Redis queues are not restored, so runs queued before the backup do not resume.
 
 For daily backups (old backups are not deleted; prune them so the disk does not fill):
 
@@ -429,7 +432,7 @@ WORKER_IMAGE=$(sudo docker compose config --images | grep '/worker:' | head -n1)
 sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE" | sudo k3s ctr -n k8s.io images import -
 ```
 
-A worker reports the `agent-test` capability unless its execution image (`WORKER_IMAGE`) has an older full version tag than the worker, so keep both on the same version.
+A worker reports the `agent-test` capability unless its execution image (`WORKER_IMAGE`) has a different full version tag from the worker's, so keep both on the same version.
 
 </Accordion>
 <Accordion title="Runs stay queued after Redis restarted" id="queue-stalled">
