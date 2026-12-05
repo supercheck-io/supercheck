@@ -111,6 +111,8 @@ import {
   useMonitorPermissions,
   useMonitorHistory,
   type MonitorHistoryRange,
+  MONITOR_RESULTS_KEY,
+  MONITOR_STATS_KEY,
 } from "@/hooks/use-monitor-details";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useQueryClient } from "@tanstack/react-query";
@@ -689,9 +691,15 @@ export function MonitorDetailClient({
   useEffect(() => {
     if (!isHeartbeat) return;
     // A hidden tab skips the server render; the next tick after it is shown catches up.
-    const id = window.setInterval(() => { if (!document.hidden) router.refresh(); }, 30_000);
+    // The ping table and stats come from React Query, which router.refresh() does not reload.
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      router.refresh();
+      void queryClient.invalidateQueries({ queryKey: [...MONITOR_RESULTS_KEY, monitor.id] });
+      void queryClient.invalidateQueries({ queryKey: [...MONITOR_STATS_KEY, monitor.id] });
+    }, 30_000);
     return () => window.clearInterval(id);
-  }, [isHeartbeat, router]);
+  }, [isHeartbeat, router, queryClient, monitor.id]);
   // Never pinged: stays pending and never alerts, so there is no deadline to show
   // Cron schedules default to UTC (as the header says); interval monitors have no zone.
   const heartbeatZone = heartbeat?.timezone || (heartbeat?.cron ? "UTC" : null);

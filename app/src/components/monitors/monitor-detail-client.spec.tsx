@@ -46,6 +46,8 @@ let mockFetching = false;
 let mockPlaceholder = false;
 let locationFilterProps: { availableLocations: string[] } | null = null;
 jest.mock("@/hooks/use-monitor-details", () => ({
+  MONITOR_RESULTS_KEY: ["monitor-results"],
+  MONITOR_STATS_KEY: ["monitor-stats"],
   useMonitorStats: () => ({ stats: mockStats }),
   useMonitorResults: () => ({ results: mockResults, pagination: mockPagination, isFetching: mockFetching, isPlaceholderData: mockPlaceholder }),
   useMonitorPermissions: () => ({ canEdit: true, canDelete: true, canToggle: true, isLoading: false }),
@@ -587,9 +589,13 @@ describe("heartbeat monitor detail", () => {
     jest.useFakeTimers();
     try {
       mockRefresh.mockClear();
+      invalidateQueries.mockClear();
       const idle = render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged(), [runRow])} />);
       act(() => { jest.advanceTimersByTime(30_000); });
       expect(mockRefresh).toHaveBeenCalled();
+      // The ping table and stats reload too, since router.refresh() does not touch React Query.
+      const keys = invalidateQueries.mock.calls.map((c) => c[0].queryKey[0]);
+      expect(keys).toEqual(expect.arrayContaining(["monitor-results", "monitor-stats"]));
       idle.unmount();
       mockRefresh.mockClear();
       const running = pinged({ lastStartAt: new Date(Date.now() - 60_000).toISOString(), lastPingAt: new Date(Date.now() - 3_600_000).toISOString() });
