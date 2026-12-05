@@ -355,7 +355,7 @@ To restore, install the same release as the backup (on a new server, install it 
 sudo bash backup.sh --restore /var/backups/supercheck/<UTC time>
 ```
 
-The restore asks you to type `restore` unless you pass `--yes`. Redis queues are not restored, so runs queued before the backup do not resume.
+The restore asks you to type `restore` unless you pass `--yes`. Redis is not part of the backup: on a new server, runs that were queued when the backup was taken do not resume.
 
 For daily backups (old backups are not deleted; prune them so the disk does not fill):
 
@@ -432,7 +432,7 @@ WORKER_IMAGE=$(sudo docker compose config --images | grep '/worker:' | head -n1)
 sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE" | sudo k3s ctr -n k8s.io images import -
 ```
 
-A worker reports the `agent-test` capability unless its execution image (`WORKER_IMAGE`) has a different full version tag from the worker's, so keep both on the same version.
+A worker reports the `agent-test` capability unless its execution image (`WORKER_IMAGE`) has a tag that starts with a full version number (such as `1.6.0` or `1.6.0-custom`) different from the worker's version, so keep both on the same version.
 
 </Accordion>
 <Accordion title="Runs stay queued after Redis restarted" id="queue-stalled">
