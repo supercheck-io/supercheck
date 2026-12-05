@@ -82,7 +82,7 @@ curl https://app.supercheck.io/api/sre/integrations \
 
 The endpoint is read-only: connectors and bindings are created and changed in the app.
 
-**Errors:** `401` for a missing or invalid credential, `403` when the session or token cannot use the project, `409` with `{ "error": "Project changed in another tab" }` when the request sends `x-supercheck-project-id` for a project other than the active one, `500` with `{ "error": "Unable to authorize SRE API request" }` when authorization fails unexpectedly, and `500` with `{ "success": false, "error": "Failed to load integrations" }` for any other unexpected failure. When one lookup fails, the response is `500` with that lookup's error and the failed list empty.
+**Errors:** `401` for a missing or invalid credential, `403` when the session or token cannot use the project, `409` when a browser session sends `x-supercheck-project-id` for a project other than the one the request resolved to (the active project, or the `x-project-id` override), `500` with `{ "error": "Unable to authorize SRE API request" }` when authorization fails unexpectedly, and `500` with `{ "success": false, "error": "Failed to load integrations" }` for any other unexpected failure. When one lookup fails, the response is `500` with that lookup's error and the failed list empty.
 
 </Accordion>
 </Accordions>
