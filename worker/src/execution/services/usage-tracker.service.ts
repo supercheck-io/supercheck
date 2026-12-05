@@ -25,6 +25,7 @@ import {
 import {
   BILLING_NOT_CONFIGURED,
   BILLING_VERIFICATION_FAILED,
+  SPENDING_LIMIT_REACHED,
 } from './billing-check-reasons';
 export {
   BILLING_NOT_CONFIGURED,
@@ -813,7 +814,7 @@ export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {
       return {
         blocked: true,
         reason:
-          `Monthly spending limit of $${(cap.limitCents / 100).toFixed(2)} reached. ` +
+          `${SPENDING_LIMIT_REACHED} $${(cap.limitCents / 100).toFixed(2)} reached. ` +
           `Current spending: $${(totalOverageCents / 100).toFixed(2)}.`,
       };
     }

@@ -9,7 +9,7 @@ jest.mock('../../common/utils/smtp-transport', () => ({
 
 const send = smtp.sendMailToRecipients as jest.Mock;
 
-function build() {
+function build(name = 'Acme') {
   const redis = {
     exists: jest.fn().mockResolvedValue(0),
     setex: jest.fn().mockResolvedValue('OK'),
@@ -22,7 +22,7 @@ function build() {
   const db = {
     query: {
       organization: {
-        findFirst: jest.fn().mockResolvedValue({ name: 'Acme' }),
+        findFirst: jest.fn().mockResolvedValue({ name }),
       },
       billingSettings: { findFirst: jest.fn().mockResolvedValue(undefined) },
     },
@@ -50,6 +50,22 @@ describe('HardStopNotificationService', () => {
       '[Supercheck] Execution blocked: spending limit reached (Acme)',
     );
     expect(redis.setex).toHaveBeenCalled();
+  });
+
+  it('escapes the organization name and tells admins only the owner can raise the cap', async () => {
+    send.mockResolvedValue({ sentCount: 1, failedRecipients: [], errors: {} });
+    const { service } = build('<a href="https://evil.test">x</a>');
+    await service.notify(
+      'org-1',
+      'run-1',
+      'Monthly spending limit of $5.00 reached.',
+    );
+    const [, message] = send.mock.calls[0];
+    expect(message.html).not.toContain('<a href="https://evil.test">');
+    expect(message.html).toContain(
+      '&lt;a href=&quot;https://evil.test&quot;&gt;',
+    );
+    expect(message.html).toContain('The organization owner can raise');
   });
 
   it('does not set the rate limit when nobody was reached', async () => {

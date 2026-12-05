@@ -72,7 +72,8 @@ export async function GET() {
         db
           .select({ count: sql<number>`count(*)` })
           .from(statusPages)
-          .where(eq(statusPages.organizationId, organizationId)),
+          // Same count as publish enforcement: archived and draft pages do not use a slot.
+          .where(and(eq(statusPages.organizationId, organizationId), eq(statusPages.status, "published"))),
         db
           .select({ count: sql<number>`count(*)` })
           .from(projects)

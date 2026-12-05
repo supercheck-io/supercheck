@@ -18,7 +18,7 @@ async function fetchSpending(): Promise<UsageResponse> {
 }
 
 /** Tells org admins which work is paused while the hard-stop overage cap is reached. */
-export function SpendingCapBanner({ enabled }: { enabled: boolean }) {
+export function SpendingCapBanner({ enabled, canEditCap = false }: { enabled: boolean; canEditCap?: boolean }) {
   // A notice, not page content: ask once the page's own requests have gone out.
   const idle = useIdle();
   const { data, refetch } = useQuery({
@@ -51,10 +51,11 @@ export function SpendingCapBanner({ enabled }: { enabled: boolean }) {
       <span className="flex items-center gap-2">
         <PauseCircle className="h-4 w-4" aria-hidden="true" />
         Spending cap reached. Browser checks, test and job runs, k6 load tests and full AI SRE
-        investigations are paused. HTTP, website, ping and port monitors keep running.
+        investigations are paused. HTTP, website, ping, port and MCP monitors keep running.
       </span>
       <Link href="/org-admin?tab=subscription" className="font-medium underline underline-offset-4">
-        Raise the cap
+        {/* Only the owner can change the cap; admins see it read-only. */}
+        {canEditCap ? "Raise the cap" : "View the cap"}
       </Link>
     </div>
   );

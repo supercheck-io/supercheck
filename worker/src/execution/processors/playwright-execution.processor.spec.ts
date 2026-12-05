@@ -590,7 +590,8 @@ describe('PlaywrightExecutionProcessor', () => {
       it('emails admins when the spending limit blocks a run', async () => {
         mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
           blocked: true,
-          reason: 'Spending limit reached',
+          reason:
+            'Monthly spending limit of $70.00 reached. Current spending: $70.00.',
         });
         await processor.process(createMockJob(mockTestTask));
         expect(mockHardStopNotificationService.notify).toHaveBeenCalled();
@@ -635,7 +636,8 @@ describe('PlaywrightExecutionProcessor', () => {
       it('should send hard stop notification', async () => {
         mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
           blocked: true,
-          reason: 'Spending limit reached',
+          reason:
+            'Monthly spending limit of $70.00 reached. Current spending: $70.00.',
         });
         const job = createMockJob(mockTestTask);
 
@@ -644,8 +646,17 @@ describe('PlaywrightExecutionProcessor', () => {
         expect(mockHardStopNotificationService.notify).toHaveBeenCalledWith(
           organizationId,
           runId,
-          'Spending limit reached',
+          'Monthly spending limit of $70.00 reached. Current spending: $70.00.',
         );
+      });
+
+      it('does not send the spending limit email for a subscription block', async () => {
+        mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
+          blocked: true,
+          reason: 'An active subscription is required',
+        });
+        await processor.process(createMockJob(mockTestTask));
+        expect(mockHardStopNotificationService.notify).not.toHaveBeenCalled();
       });
 
       it('should skip billing check when no organizationId', async () => {

@@ -13,7 +13,7 @@ import { subscriptionService } from "./subscription-service";
 const date = z.string().datetime({ offset: true });
 const snapshotSchema = z.object({
   id: z.string().min(1), customer_id: z.string().min(1), product_id: z.string().min(1),
-  status: z.enum(["active", "past_due", "canceled", "unpaid", "incomplete", "incomplete_expired", "trialing", "paused"]),
+  status: z.enum(["active", "past_due", "canceled", "unpaid", "incomplete", "incomplete_expired", "trialing", "paused", "trial_ended"]),
   cancel_at_period_end: z.boolean(), created_at: date, modified_at: date.nullable(),
   current_period_start: date, current_period_end: date,
   pending_update: z.object({ product_id: z.string().nullable(), applies_at: date.nullable() }).nullish(),

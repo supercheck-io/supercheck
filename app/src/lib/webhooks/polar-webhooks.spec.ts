@@ -409,7 +409,7 @@ describe("Polar webhook helpers", () => {
       },
     );
 
-    it.each(["canceled", "unpaid", "incomplete", "incomplete_expired", "trialing"])(
+    it.each(["canceled", "unpaid", "incomplete", "incomplete_expired", "trialing", "trial_ended"])(
       "removes paid access for a %s subscription snapshot",
       async (status) => {
         mockWebhookClaim();

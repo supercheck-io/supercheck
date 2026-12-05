@@ -520,7 +520,7 @@ export function getSubscriptionStatusFromPayload(
       (payload.data.cancelAtPeriodEnd ?? payload.data.cancel_at_period_end) === true) {
     return "canceled";
   }
-  if (["canceled", "unpaid", "incomplete", "incomplete_expired", "trialing", "paused"].includes(status ?? "")) {
+  if (["canceled", "unpaid", "incomplete", "incomplete_expired", "trialing", "paused", "trial_ended"].includes(status ?? "")) {
     return "none";
   }
   if (

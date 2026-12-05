@@ -6,10 +6,10 @@ import { BILLING_SETTINGS_SAVED_EVENT, SpendingCapBanner } from "./spending-cap-
 let mockIdle = true;
 jest.mock("@/hooks/use-idle", () => ({ useIdle: () => mockIdle }));
 
-const renderBanner = (enabled: boolean) =>
+const renderBanner = (enabled: boolean, canEditCap = false) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <SpendingCapBanner enabled={enabled} />
+      <SpendingCapBanner enabled={enabled} canEditCap={canEditCap} />
     </QueryClientProvider>,
   );
 
@@ -25,7 +25,18 @@ describe("SpendingCapBanner", () => {
       json: async () => ({ spending: { limitEnabled: true, hardStopEnabled: true, isAtLimit: true } }),
     });
     renderBanner(true);
-    expect(await screen.findByRole("status")).toHaveTextContent("HTTP, website, ping and port monitors keep running");
+    expect(await screen.findByRole("status")).toHaveTextContent("HTTP, website, ping, port and MCP monitors keep running");
+    // Admins cannot change the cap, so the link does not promise it.
+    expect(screen.getByRole("link")).toHaveTextContent("View the cap");
+  });
+
+  it("offers to raise the cap only to the owner", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ spending: { limitEnabled: true, hardStopEnabled: true, isAtLimit: true } }),
+    });
+    renderBanner(true, true);
+    expect(await screen.findByRole("link")).toHaveTextContent("Raise the cap");
   });
 
   it("stays hidden below the cap, with a soft cap, and for non-admins", async () => {

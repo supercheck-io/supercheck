@@ -455,7 +455,8 @@ describe('k6 container-start metering', () => {
     expect(notify).not.toHaveBeenCalled();
     usage.shouldBlockExecution.mockResolvedValue({
       blocked: true,
-      reason: 'limit',
+      reason:
+        'Monthly spending limit of $70.00 reached. Current spending: $70.00.',
     });
     await processor.process(job());
     expect(notify).toHaveBeenCalledTimes(1);
