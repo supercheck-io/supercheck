@@ -66,13 +66,14 @@ import { ACTION_ICON } from "@/lib/action-icons";
 const NO_LINKED_TESTS: LinkedTest[] = [];
 
 // Form schema - following best practices like job form
-const requirementFormSchema = z.object({
+export const requirementFormSchema = z.object({
     title: z.string()
         .min(3, "Title must be at least 3 characters")
-        .max(200, "Title must be less than 200 characters"),
+        .max(500, "Title must be 500 characters or fewer"),
+    // Optional, like the server (REST caps it at 10000; the column is unbounded text).
     description: z.string()
-        .min(10, "Description must be at least 10 characters")
-        .max(2000, "Description must be less than 2000 characters"),
+        .max(10000, "Description must be 10000 characters or fewer")
+        .optional().nullable(),
     priority: z.enum(["low", "medium", "high"], {
         error: "Priority is required",
     }),
@@ -287,6 +288,7 @@ export function RequirementForm({
         try {
             const cleanedData = {
                 ...values,
+                description: values.description?.trim() ? values.description : null,
                 externalId: values.externalId && values.externalId.length > 0 ? values.externalId : null,
                 externalUrl: values.externalUrl && values.externalUrl.length > 0 ? values.externalUrl : null,
                 // If provider type is not 'Other', use the type as the provider name.

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { getLinkedTests, syncRequirementTests, updateRequirement } from "@/actions/requirements";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { RequirementForm } from "./requirement-form";
+import { RequirementForm, requirementFormSchema } from "./requirement-form";
 
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }) }));
 jest.mock("@/actions/requirements", () => ({
@@ -131,5 +131,33 @@ it("still refuses a submit that bypasses the disabled button before this visit's
   fireEvent.submit(container.querySelector("form")!);
   await waitFor(() => expect(toastError).toHaveBeenCalledWith("Linked tests haven't loaded yet", expect.anything()));
   expect(updateRequirement).not.toHaveBeenCalled();
+  client.clear();
+});
+
+describe("requirementFormSchema matches the server limits", () => {
+  const base = { title: "Login works", priority: "medium" as const };
+  it("accepts a missing, empty or short description", () => {
+    expect(requirementFormSchema.safeParse(base).success).toBe(true);
+    expect(requirementFormSchema.safeParse({ ...base, description: "" }).success).toBe(true);
+    expect(requirementFormSchema.safeParse({ ...base, description: "short" }).success).toBe(true);
+    expect(requirementFormSchema.safeParse({ ...base, description: null }).success).toBe(true);
+  });
+  it("caps the description at 10000 and the title at 500 characters", () => {
+    expect(requirementFormSchema.safeParse({ ...base, description: "a".repeat(10000) }).success).toBe(true);
+    expect(requirementFormSchema.safeParse({ ...base, description: "a".repeat(10001) }).success).toBe(false);
+    expect(requirementFormSchema.safeParse({ ...base, title: "a".repeat(500) }).success).toBe(true);
+    expect(requirementFormSchema.safeParse({ ...base, title: "a".repeat(501) }).success).toBe(false);
+  });
+});
+
+it("sends a cleared description as null", async () => {
+  (updateRequirement as jest.Mock).mockResolvedValue({ success: true });
+  (getLinkedTests as jest.Mock).mockResolvedValueOnce([]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const { container } = renderEdit(client);
+  fireEvent.change(await screen.findByDisplayValue("Users can sign in"), { target: { value: "" } });
+  await waitFor(() => expect(client.getQueryState(["requirement-linked-tests", "req-1"])?.status).toBe("success"));
+  fireEvent.submit(container.querySelector("form")!);
+  await waitFor(() => expect(updateRequirement).toHaveBeenCalledWith(expect.objectContaining({ description: null })));
   client.clear();
 });
