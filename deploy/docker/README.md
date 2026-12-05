@@ -133,7 +133,7 @@ Production self-hosted deployments use [gVisor](https://gvisor.dev) for sandboxe
 
 ## Upgrading and backups
 
-Run `sudo bash backup.sh` for a backup and `sudo bash install.sh --upgrade` (with the new release's installer) to upgrade. See [Upgrade](https://supercheck.io/docs/app/deployment/self-hosted#upgrade), [Backups](https://supercheck.io/docs/app/deployment/self-hosted#backups) and, for releases before `1.4.0`, [Upgrading from MinIO](https://supercheck.io/docs/app/deployment/self-hosted#upgrading-from-minio-breaking). With external services (`docker-compose-external.yml`), use the providers' backup tools.
+Run `sudo bash backup.sh` for a backup and `sudo bash install.sh --upgrade` (with the new release's installer) to upgrade. See [Upgrade](https://supercheck.io/docs/app/deployment/self-hosted#upgrade), [Backups](https://supercheck.io/docs/app/deployment/self-hosted#backups) and, for releases before `1.4.0`, [Upgrading from MinIO](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade). With external services (`docker-compose-external.yml`), use the providers' backup tools.
 
 ---
 

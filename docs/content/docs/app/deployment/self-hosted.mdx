@@ -281,7 +281,14 @@ sudo bash install.sh --upgrade
 
 Replace `v1.7.0` with the target release. The upgrade backs up the database, applies migrations, refreshes the sandbox and checks health, with a few minutes of downtime. Keep your settings in `.env`: the upgrade stops if other tracked files were edited. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers).
 
-If the upgrade log shows `Deferred migration ... failed`, two tests or two jobs in one project share a name. Rename one in the app, then run the upgrade again.
+If the upgrade log shows `Deferred migration ... failed`, two tests or two jobs in one project share a name. These read-only queries list the projects affected; rename one of each pair in the app, then run the upgrade again.
+
+```sql
+SELECT project_id, count(*) FROM tests GROUP BY project_id, lower(normalize(btrim(title, E' \t\r\n'), NFC)) HAVING count(*) > 1;
+SELECT project_id, count(*) FROM jobs WHERE deleting_at IS NULL GROUP BY project_id, lower(normalize(btrim(name, E' \t\r\n'), NFC)) HAVING count(*) > 1;
+```
+
+Upgrading from a release before 1.6.0, including MinIO installs before 1.4.0? Follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first.
 
 <Callout type="warn">
 Never run `docker compose down -v`: it deletes the database and stored reports.

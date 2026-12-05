@@ -15,7 +15,9 @@ This release adds heartbeat, MCP and AI endpoint monitors, agent tests, maintena
 ### Upgrade notes
 
 - **Execution sandbox check.** Re-run `setup-k3s.sh --execution-plane-only` on k3s installs, or test runs fail with an execution isolation error.
-- **Retention.** The first cleanup after upgrading deletes old raw results beyond the new windows.
+- **Upgrading from before 1.6.0.** Follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first, including the MinIO migration for releases before 1.4.0.
+- **Retention is always on.** The `*_CLEANUP_*`, `*_AGGREGATION_*`, `*_RETENTION_DAYS`, `PLAYGROUND_CLEANUP_*`, `DELETION_SWEEP_*` and `TELEMETRY_RETENTION_*` settings are ignored. A cleanup you switched off now runs, and the first run deletes raw results, job runs, alert history and telemetry older than the fixed windows. Back up first if you need that history.
+- **Update app and worker together.** Trial, deletion and credential jobs move to a new `data-lifecycle-urgent` queue, and the legacy `k6-job-scheduler` queue is gone. With more than one app replica, stop every old replica before starting the new version, or a k6 schedule edited by an old replica stops running.
 - **Email changes.** Mail comes from `Supercheck <SMTP_FROM_EMAIL>`, and sign-up, reset and invitation subjects start with `[Supercheck]`; update mail filters.
 - **Webhook retries.** Webhook channels retry failed deliveries, so custom receivers must ignore duplicates.
 - **Deprecated settings.** `NEXT_PUBLIC_BASE_URL`, `NEXTAUTH_SECRET`, `AUTH_SECRET`, `PRIVATE_AGENT_POLL_INTERVAL_MS` and `STATUS_PAGE_CNAME_TARGET` still work with a warning.
@@ -33,7 +35,9 @@ This release adds heartbeat, MCP and AI endpoint monitors, agent tests, maintena
 - **Service map and job pages.** A map of service dependencies and a dedicated page for each job with schedule, results and history.
 - **Project setup.** A guided first run adds monitors, alert channels and a status page, with a getting-started checklist.
 - **Monitor credentials and SSL.** HTTP monitor credentials can come from a project secret, and the SSL check is offered when creating a website monitor.
-- **Deletion and restore.** Deleting jobs, monitors, connectors and organizations runs safely in the background, and deleted projects can be restored.
+- **Deletion and restore.** Deleting jobs, monitors and organizations runs safely in the background, and deleted projects can be restored.
+- **Secret key rotation.** Set `SECRET_ENCRYPTION_KEY` to `NEW_KEY,OLD_KEY` to rotate; existing secrets stay readable through the old key.
+- **Flaky rate.** The Tests list shows how often each test passed only after a retry in the last 30 days.
 
 ### Changed
 
@@ -54,11 +58,12 @@ This release adds heartbeat, MCP and AI endpoint monitors, agent tests, maintena
 
 ### Removed
 
-- **Retired features.** The public demo server, Opsgenie channel and connector, and the unused SRE chat attachment option are removed.
+- **Retired features.** The Opsgenie channel and connector, and the unused SRE chat attachment option, are removed.
 
 ### Security
 
 - **Secret and impersonation safety.** Secrets are redacted from agent results, and impersonating super admins cannot reveal secrets or delete projects.
+- **Execution isolation.** Test runs cannot reach Azure or Oracle cloud metadata, and the k6 report is served apart from the app origin.
 
 ## [1.6.0] - 2026-11-05
 
