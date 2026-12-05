@@ -20,6 +20,9 @@ jest.mock("@/lib/services/usage-notification.service", () => ({
     getNotificationHistory: (...a: unknown[]) => mockHistory(...a),
   },
 }));
+jest.mock("@/lib/services/subscription-service", () => ({
+  subscriptionService: { getOrganizationPlanSafe: async () => ({ id: "plus" }) },
+}));
 const mockRole = jest.fn();
 jest.mock("@/lib/rbac/middleware", () => ({
   getUserOrgRole: (...a: unknown[]) => mockRole(...a),

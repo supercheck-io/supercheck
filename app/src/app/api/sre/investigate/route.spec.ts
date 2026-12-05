@@ -280,7 +280,7 @@ describe("SRE investigate API", () => {
     const body = await response.json();
 
     expect(response.status).toBe(402);
-    expect(body).toEqual({ error: "Your organization has reached its usage limit. Raise the limit or try again later.", code: "spending_limit" });
+    expect(body).toEqual({ error: "Your organization has reached its spending cap. The organization owner can raise it, or try again next billing period.", code: "spending_limit" });
     expect(mockStartSreIncidentInvestigation).not.toHaveBeenCalled();
     expect(mockCompleteSreIncidentInvestigation).not.toHaveBeenCalled();
   });

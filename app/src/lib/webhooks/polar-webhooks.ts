@@ -199,6 +199,11 @@ async function rejectUnboundCancel(
     await updateWebhookResult(webhookEventKey, eventType, "error", "Organization not found", true);
     return;
   }
+  // Cancel at period end keeps the subscription paid until then: retiring it would refuse its late activation.
+  if (eventType === "subscription.canceled" && getSubscriptionStatusFromPayload(payload) === "canceled") {
+    await updateWebhookResult(webhookEventKey, eventType, "skipped", "Scheduled cancellation before activation; reconciliation applies it");
+    return;
+  }
   const organizationId = getPolarWebhookOrganizationId();
   if (organizationId) {
     await getPolarWebhookDb(organizationId)
@@ -2010,8 +2015,12 @@ function orderedHandler(
         eventKey: eventType + ":" + getWebhookEventKey(payload, eventType),
         subscriptionId,
         canReplaceSubscription: eventType === "subscription.active",
-        ignoreWhenReplaced: eventType === "subscription.canceled" || eventType === "subscription.revoked"
-          ? { retry: withinOutOfOrderRetryWindow(payload) } : undefined,
+        // Only subscription.active can replace the binding; anything else about another subscription waits, then is acknowledged.
+        ignoreWhenReplaced: eventType === "subscription.active" ? undefined : {
+          retry: withinOutOfOrderRetryWindow(payload),
+          retire: eventType === "subscription.revoked" ||
+            (eventType === "subscription.canceled" && getSubscriptionStatusFromPayload(payload) !== "canceled"),
+        },
         // The organization can be deleted by an admin while this event waits for its row lock.
         organizationDeleted: subscriptionId ? () => belongsToDeletedOrganization(subscriptionId) : undefined,
         periodStart: getSubscriptionDatesFromPayload(payload).startsAt,

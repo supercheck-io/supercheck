@@ -92,6 +92,13 @@ export function estimateCosts(workload: Workload): EstimateResult {
           ? `${formatCount(supercheck.plan.includedPlaywrightMinutes)} min included + ${formatCount(supercheck.overageMinutes)} min overage`
           : `Within the ${formatCount(supercheck.plan.includedPlaywrightMinutes)} min included`,
     });
+    // The estimate is the cost of running everything; the default cap would pause checks before that.
+    const overageCost = supercheck.overageMinutes * supercheck.plan.overagePerMinute;
+    if (overageCost > supercheck.plan.defaultOverageCap) {
+      notices.push(
+        `This is above ${supercheck.plan.name}’s default ${formatUsd(supercheck.plan.defaultOverageCap)} overage cap. Raise the cap to keep every check running; otherwise browser checks pause when it is reached.`,
+      );
+    }
   } else {
     notices.push(
       `That many checks is above the ${LARGEST_PLAN.name} plan’s ${formatCount(LARGEST_PLAN.maxMonitors)}-monitor limit. Contact us for an Enterprise quote.`,
