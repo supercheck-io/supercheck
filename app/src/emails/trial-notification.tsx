@@ -1,6 +1,7 @@
 import { Section, Text } from "@react-email/components";
 import * as React from "react";
 import { BaseLayout, EmailButton, ManageBillingLink } from "./base-layout";
+import { TRIAL_RETENTION } from "@/lib/execution/trial-limits";
 
 export type TrialNotificationKind = "midway" | "ending" | "ended" | "browserHalf" | "browserFull";
 
@@ -39,7 +40,7 @@ const COPY: Record<
   ended: () => ({
     title: "Your trial has ended",
     heading: "Your free trial has ended",
-    body: "Your monitors are paused and your status pages are archived. Nothing was deleted: your tests, monitors, and history are kept. Choose a plan and your monitors and status pages are restored automatically.",
+    body: `Your monitors are paused and your status pages are archived. Nothing was deleted: your tests, monitors and status pages are kept, and check details from the last ${TRIAL_RETENTION.dataRetentionDays} days. Choose a plan and your monitors and status pages are restored automatically.`,
     cta: "Restore my setup",
   }),
   browserHalf: (_days, minutes) => ({

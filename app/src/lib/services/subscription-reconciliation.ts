@@ -32,8 +32,10 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
   if (!before?.polarCustomerId || !config) return false;
   const customerId = before.polarCustomerId;
   const base = config.server === "sandbox" ? "https://sandbox-api.polar.sh" : "https://api.polar.sh";
+  // One budget for every lookup: a webhook that reconciles must answer Polar within its 10 s delivery limit.
+  const deadline = AbortSignal.timeout(7000);
   const get = async (path: string): Promise<unknown> => {
-    const response = await fetch(base + path, { headers: { Authorization: `Bearer ${config.accessToken}`, "Polar-Version": POLAR_API_VERSION }, signal: AbortSignal.timeout(5000) });
+    const response = await fetch(base + path, { headers: { Authorization: `Bearer ${config.accessToken}`, "Polar-Version": POLAR_API_VERSION }, signal: deadline });
     if (!response.ok) throw new Error(`Polar reconciliation lookup failed (${response.status})`);
     return response.json();
   };

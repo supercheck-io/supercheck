@@ -523,10 +523,12 @@ describe("2026-10 webhook payloads through the real handlers", () => {
 
   it("does not retire a scheduled cancellation that arrives before its activation", async () => {
     // Cancel at period end keeps the subscription paid; a late activation must still bind it.
+    // The cancel is newer than the activation it overtook; it is acknowledged without moving the ordering clock.
     await expect(
-      deliver(handleSubscriptionCanceled, "subscription.canceled", subscription({ cancel_at_period_end: true }), "2026-10-01T00:00:01Z"),
-    ).resolves.toBeUndefined();
+      deliver(handleSubscriptionCanceled, "subscription.canceled", subscription({ cancel_at_period_end: true }), "2026-10-01T00:10:00Z"),
+    ).rejects.toMatchObject({ name: "UnrecoverableWebhookError" });
     expect((await org()).polarRetiredSubscriptionIds).not.toContain(SUB);
+    expect((await org()).polarWebhookTimestamp).toBeNull();
     await deliver(handleSubscriptionActive, "subscription.active", subscription(), "2026-10-01T00:00:05Z");
     expect(await org()).toMatchObject({ subscriptionId: SUB, subscriptionPlan: "pro" });
   });

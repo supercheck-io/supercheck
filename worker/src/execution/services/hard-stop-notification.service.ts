@@ -67,13 +67,21 @@ export class HardStopNotificationService implements OnApplicationShutdown {
     runId: string,
     blockReason: string,
   ): Promise<{ sent: boolean; reason?: string }> {
+    const redis = this.redisService.getClient();
+    const rateLimitKey = `${this.RATE_LIMIT_KEY_PREFIX}${organizationId}`;
+    let claimed = false;
     try {
-      // Check rate limit using Redis client
-      const redis = this.redisService.getClient();
-      const rateLimitKey = `${this.RATE_LIMIT_KEY_PREFIX}${organizationId}`;
-      const isRateLimited = await redis.exists(rateLimitKey);
+      // Claim the send atomically, so runs blocked at the same moment send one email between them.
+      claimed =
+        (await redis.set(
+          rateLimitKey,
+          '1',
+          'EX',
+          this.RATE_LIMIT_TTL_SECONDS,
+          'NX',
+        )) === 'OK';
 
-      if (isRateLimited) {
+      if (!claimed) {
         this.logger.debug(
           `[HardStop] Notification rate limited for org ${organizationId}`,
         );
@@ -104,8 +112,7 @@ export class HardStopNotificationService implements OnApplicationShutdown {
       );
 
       if (sent) {
-        // Set rate limit using Redis client
-        await redis.setex(rateLimitKey, this.RATE_LIMIT_TTL_SECONDS, '1');
+        claimed = false; // keep the claim: it is the rate limit
         this.logger.log(
           `[HardStop] Notification sent to ${recipients.length} recipient(s) for org ${organizationId}`,
         );
@@ -117,6 +124,9 @@ export class HardStopNotificationService implements OnApplicationShutdown {
         `[HardStop] Failed to send notification: ${error instanceof Error ? error.message : String(error)}`,
       );
       return { sent: false, reason: 'error' };
+    } finally {
+      // Nothing was sent: release the claim so the next blocked run can try again.
+      if (claimed) await redis.del(rateLimitKey).catch(() => undefined);
     }
   }
 

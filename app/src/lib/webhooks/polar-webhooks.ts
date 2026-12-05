@@ -200,9 +200,9 @@ async function rejectUnboundCancel(
     return;
   }
   // Cancel at period end keeps the subscription paid until then: retiring it would refuse its late activation.
+  // Throwing rolls back the ordering timestamp too, so an older activation that arrives next still binds.
   if (eventType === "subscription.canceled" && getSubscriptionStatusFromPayload(payload) === "canceled") {
-    await updateWebhookResult(webhookEventKey, eventType, "skipped", "Scheduled cancellation before activation; reconciliation applies it");
-    return;
+    throw new UnrecoverableWebhookError("Scheduled cancellation before activation; the activation or reconciliation applies it");
   }
   const organizationId = getPolarWebhookOrganizationId();
   if (organizationId) {

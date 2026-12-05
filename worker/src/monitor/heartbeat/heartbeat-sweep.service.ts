@@ -447,7 +447,8 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
       if (decision.result || decision.lateEpisodeKey) {
         const billing = await this.usageTrackerService.shouldBlockExecution(
           monitor.organizationId ?? '',
-          { monitorId: monitor.id },
+          // Heartbeats use no metered minutes: like HTTP and ping monitors, they keep alerting at the overage cap.
+          { monitorId: monitor.id, checkSpendingLimit: false },
         );
         if (billing.blocked) {
           // Billing holds are not downtime. The lease runs out and the monitor is looked at again in 3 minutes.
