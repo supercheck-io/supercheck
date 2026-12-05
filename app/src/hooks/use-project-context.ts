@@ -74,7 +74,9 @@ export function useProjectContextState(
   // An empty list is not authoritative: it also comes from a layout that rendered before
   // setup-defaults finished (or whose lookup failed), so the client must ask itself.
   const hasServerData = (hydrationProps?.initialProjects?.length ?? 0) > 0;
-  const usableCache = projectsCache?.projects.length ? projectsCache : null;
+  const seeded = hydrationProps?.initialProjects !== undefined;
+  // A cache may not override a seed the server just computed, even an empty one.
+  const usableCache = !seeded && projectsCache?.projects.length ? projectsCache : null;
   const initialProjectsValue = hasServerData 
     ? hydrationProps!.initialProjects 
     : (usableCache?.projects || []);
@@ -199,9 +201,9 @@ export function useProjectContextState(
   // to avoid redundant API calls and data flash
   useEffect(() => {
     if (!hasServerData) {
-      fetchProjects();
+      fetchProjects(seeded);
     }
-  }, [fetchProjects, hasServerData]);
+  }, [fetchProjects, hasServerData, seeded]);
 
   return {
     currentProject,

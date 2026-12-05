@@ -81,6 +81,16 @@ describe("empty project seed", () => {
     expect(global.fetch).toHaveBeenCalledWith("/api/projects");
   });
 
+  it("fetches once and ignores a cached list when the seed is empty", async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, data: [] }) });
+    const first = renderHook(() => useProjectContextState({ initialProjects: [project], initialCurrentProject: project }));
+    first.unmount();
+    const { result } = renderHook(() => useProjectContextState({ initialProjects: [], initialCurrentProject: null }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.projects).toEqual([]);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("does not trust a cached empty list", async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, data: [] }) });
     const first = renderHook(() => useProjectContextState());
