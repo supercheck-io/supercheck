@@ -115,11 +115,18 @@ describe("MainLayout data fetching", () => {
     (isSelfHosted as jest.Mock).mockReturnValue(false);
   };
 
+  it("shows an admin the spending cap without offering to raise it", async () => {
+    signedIn(cloudOrg());
+    (getUserOrgRole as jest.Mock).mockResolvedValue("org_admin");
+    const tree = await MainLayout({ children: null });
+    expect(findProps(tree, SpendingCapBanner)).toEqual({ enabled: true, canEditCap: false });
+  });
+
   it("shows the spending cap and owner banner flags for a paying org owner", async () => {
     signedIn(cloudOrg());
     (getUserOrgRole as jest.Mock).mockResolvedValue("org_owner");
     const tree = await MainLayout({ children: null });
-    expect(findProps(tree, SpendingCapBanner)).toEqual({ enabled: true });
+    expect(findProps(tree, SpendingCapBanner)).toEqual({ enabled: true, canEditCap: true });
     expect(findProps(tree, PendingDeletionBanner)).toMatchObject({ pending: false, isOwner: true });
   });
 
@@ -127,7 +134,7 @@ describe("MainLayout data fetching", () => {
     signedIn(cloudOrg());
     (getUserOrgRole as jest.Mock).mockResolvedValue("org_member");
     const tree = await MainLayout({ children: null });
-    expect(findProps(tree, SpendingCapBanner)).toEqual({ enabled: false });
+    expect(findProps(tree, SpendingCapBanner)).toEqual({ enabled: false, canEditCap: false });
     expect(findProps(tree, PendingDeletionBanner)).toMatchObject({ isOwner: false });
   });
 
@@ -135,7 +142,7 @@ describe("MainLayout data fetching", () => {
     signedIn(cloudOrg({ deletionRequestedAt: new Date() }));
     (getUserOrgRole as jest.Mock).mockRejectedValue(new Error("db down"));
     const tree = await MainLayout({ children: null });
-    expect(findProps(tree, SpendingCapBanner)).toEqual({ enabled: false });
+    expect(findProps(tree, SpendingCapBanner)).toEqual({ enabled: false, canEditCap: false });
     expect(findProps(tree, PendingDeletionBanner)).toMatchObject({ pending: true, isOwner: false });
   });
 
