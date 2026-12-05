@@ -1,7 +1,6 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Check, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { PlanFeature } from "@/lib/billing/pricing-copy";
@@ -11,7 +10,6 @@ interface PricingTierCardProps {
   price?: number;
   priceInterval?: string;
   tagline: string;
-  badge?: string;
   features: PlanFeature[];
   ctaText: string;
   ctaHref?: string;
@@ -27,7 +25,6 @@ export function PricingTierCard({
   price,
   priceInterval,
   tagline,
-  badge,
   features,
   ctaText,
   ctaHref,
@@ -45,20 +42,14 @@ export function PricingTierCard({
         highlighted ? "bg-background" : "bg-card",
       )}
     >
-      <div className="flex items-center gap-2">
-        <h2 className="text-sm font-medium">{name}</h2>
-        {badge && (
-          <Badge variant="outline" className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-            {badge}
-          </Badge>
-        )}
-      </div>
-      <div className="mt-4 flex items-baseline gap-1.5">
-        <span className="text-5xl font-semibold tracking-tight">
+      <h2 className="flex h-6 items-center text-sm font-medium">{name}</h2>
+      {/* Fixed height so the smaller "Custom" keeps the taglines in line with the priced plans. */}
+      <div className="mt-4 flex h-12 items-baseline gap-1.5">
+        <span className={cn("font-semibold tracking-tight", price === undefined ? "text-3xl" : "text-5xl")}>
           {price === undefined ? "Custom" : `$${price}`}
         </span>
         {price !== undefined && priceInterval && (
-          <span className="font-mono text-sm text-muted-foreground">/{priceInterval}</span>
+          <span className="text-sm text-muted-foreground">/{priceInterval}</span>
         )}
       </div>
       <p className="mt-4 min-h-10 max-w-xs text-pretty text-sm text-muted-foreground">{tagline}</p>

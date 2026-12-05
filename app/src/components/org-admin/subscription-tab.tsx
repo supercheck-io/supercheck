@@ -30,6 +30,7 @@ import { HardStopAlert } from "@/components/billing/hard-stop-alert";
 import { PlaywrightLogo } from "@/components/logo/playwright-logo";
 import { K6Logo } from "@/components/logo/k6-logo";
 import { ACTION_ICON } from "@/lib/action-icons";
+import { trialDaysLabel } from "@/components/trial-banner";
 
 interface SubscriptionData {
   organizationId?: string;
@@ -129,7 +130,14 @@ interface SpendingData {
 const planDetails: Record<string, { name: string; color: string }> = {
   plus: { name: "Plus", color: "bg-secondary text-secondary-foreground" },
   pro: { name: "Pro", color: "bg-primary text-primary-foreground" },
-  unlimited: { name: "Unlimited", color: "bg-green-500 text-white" },
+  unlimited: { name: "Unlimited", color: "bg-success/15 text-success" },
+};
+
+const STATUS_LABELS: Record<SubscriptionData["subscription"]["status"], string> = {
+  active: "Active",
+  past_due: "Payment overdue",
+  canceled: "Canceled",
+  none: "Not subscribed",
 };
 
 interface SubscriptionTabProps {
@@ -322,16 +330,15 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
           <div>
             <div className="flex flex-wrap items-center gap-3">
               <h3 className="text-2xl font-semibold">
-                {plan ? `${plan.name} Plan` : "No active plan"}
+                {plan ? `${plan.name} plan` : "No active plan"}
               </h3>
               <Badge
                 className={`${plan ? plan.color : "bg-muted text-muted-foreground"} text-sm`}
               >
-                {data.subscription.status === "past_due" ? "Payment overdue"
+                {data.subscription.status === "past_due" ? STATUS_LABELS.past_due
                   : expired ? "Subscription ended"
                   : data.subscription.status === "canceled" && hasSubscription ? "Cancellation scheduled"
-                  : data.subscription.status === "none" ? "Not subscribed"
-                  : data.subscription.status}
+                  : STATUS_LABELS[data.subscription.status] ?? data.subscription.status}
               </Badge>
               {/* Popover, not tooltip: tooltips do not open on touch taps. */}
               {hasSubscription && data.subscription.plan !== "unlimited" && (
@@ -342,7 +349,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
                   bullets={[
                     "This monthly subscription and its allowances cover this organization only.",
                     "k6 usage is peak VUs × execution minutes, rounded up per run. AI credits are a hard limit.",
-                    "Discounts, credits, and plan-change proration can change your invoice. Invoices and payment details are in Manage Subscription.",
+                    "Discounts, credits, and plan-change proration can change your invoice. Invoices and payment details are in Manage subscription.",
                   ]}
                 />
               )}
@@ -356,27 +363,21 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
               )}
             </div>
             {hasSubscription && (
-              <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground mt-1.5">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground mt-1.5">
                 <span className="flex items-center gap-2">
                   <Calendar className="h-4 w-4" />
-                  {daysRemaining === null ? "Billing period unavailable" : `${daysRemaining} days remaining`}
+                  {daysRemaining === null ? "Billing period unavailable"
+                    : daysRemaining === 0 ? "Billing period ends today"
+                    : `${daysRemaining} ${daysRemaining === 1 ? "day" : "days"} left in this billing period`}
                 </span>
-                <span>•</span>
-                <span
-                  className="flex items-center gap-2"
-                  title="Raw check results retention"
-                >
+                <span className="flex items-center gap-2">
                   <Database className="h-4 w-4" />
-                  {data.planFeatures.dataRetentionDays}d raw
+                  Check details kept {retentionLabel(data.planFeatures.dataRetentionDays)}
                 </span>
-                <span>•</span>
-                <span
-                  className="flex items-center gap-2"
-                  title="Hourly metrics retention (P95, avg, uptime); daily uptime is kept at least this long"
-                >
+                <span className="flex items-center gap-2">
                   <TrendingUp className="h-4 w-4" />
-                  {retentionLabel(data.planFeatures.aggregatedDataRetentionDays)} hourly,{" "}
-                  {retentionLabel(Math.max(data.planFeatures.aggregatedDataRetentionDays, catalog.minDailyAggregateRetentionDays))} daily
+                  Hourly charts kept {retentionLabel(data.planFeatures.aggregatedDataRetentionDays)}, daily uptime{" "}
+                  {retentionLabel(Math.max(data.planFeatures.aggregatedDataRetentionDays, catalog.minDailyAggregateRetentionDays))}
                 </span>
               </div>
             )}
@@ -387,7 +388,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
             {/* Current Period Estimate - Minimal display */}
             {hasSubscription && <div className="text-right">
               <p className="text-xs text-muted-foreground">
-                Estimate at list prices · USD, before tax
+                Estimate at list prices, in USD before tax
               </p>
               <p className="text-lg font-semibold">
                 {estimatedTotal === null
@@ -409,7 +410,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
                 disabled={openingPortal}
               >
                 <CreditCard className="h-4 w-4 mr-2" />
-                {openingPortal ? "Opening..." : "Manage Subscription"}
+                {openingPortal ? "Opening..." : "Manage subscription"}
                 <ExternalLink className={`h-3.5 w-3.5 ml-2 ${ACTION_ICON.open}`} />
               </Button>
             )}
@@ -431,19 +432,19 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
       )}
       {data.subscription.status === "past_due" && (
         <p role="alert" className="text-sm text-destructive">
-          Payment is overdue. The organization owner can update the payment method in Manage Subscription.
+          Payment is overdue. The organization owner can update the payment method in Manage subscription.
         </p>
       )}
       {data.subscription.status === "canceled" && hasSubscription && (
         <p className="text-sm text-muted-foreground">
           Your subscription will not renew. Access continues until the current period ends.
-          The organization owner can reverse the cancellation in Manage Subscription.
+          The organization owner can reverse the cancellation in Manage subscription.
         </p>
       )}
 
       {onTrial && (
         <p className="text-sm text-muted-foreground">
-          Free trial: {data.trial?.daysRemaining} {data.trial?.daysRemaining === 1 ? "day" : "days"} left. The allowances below
+          Free trial, {trialDaysLabel(data.trial?.daysRemaining ?? 0).toLowerCase()}. The allowances below
           are for the whole trial. Choose a plan to keep everything running when it ends.
         </p>
       )}
@@ -461,7 +462,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base font-medium">
-                Usage This Period
+                {onTrial ? "Trial usage" : "Usage this period"}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4 text-sm text-muted-foreground">
@@ -473,7 +474,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
                     className="text-[#E2574C]"
                   />
                 }
-                label="Playwright Execution Minutes"
+                label="Playwright minutes"
                 used={data.usage.playwrightMinutes.used}
                 included={data.usage.playwrightMinutes.included}
                 overage={data.usage.playwrightMinutes.overage}
@@ -483,7 +484,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
                 icon={
                   <K6Logo width={18} height={18} className="text-[#7d64ff]" />
                 }
-                label="k6 Virtual User Minutes"
+                label="k6 VU-minutes"
                 used={data.usage.k6VuMinutes.used}
                 included={data.usage.k6VuMinutes.included}
                 overage={data.usage.k6VuMinutes.overage}
@@ -491,15 +492,15 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
               />
               <UsageProgressBar
                 icon={<Sparkles className="h-5 w-5 text-ai" />}
-                label="AI Credits"
+                label="AI credits"
                 used={data.usage.aiCredits.used}
                 included={data.usage.aiCredits.included}
                 overage={data.usage.aiCredits.overage}
                 percentage={data.usage.aiCredits.percentage}
               />
               <UsageProgressBar
-                icon={<AlertCircle className="h-5 w-5 text-cyan-500" />}
-                label="SRE Investigations"
+                icon={<Sparkles className="h-5 w-5 text-ai" />}
+                label="AI SRE investigations"
                 used={data.usage.sreInvestigations.used}
                 included={data.usage.sreInvestigations.included}
                 overage={data.usage.sreInvestigations.overage}
@@ -512,7 +513,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base font-medium">
-                Resource Limits
+                Resource limits
               </CardTitle>
             </CardHeader>
             <CardContent className="text-sm">
@@ -525,7 +526,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
                 />
                 <CompactResourceCard
                   icon={Tally4}
-                  label="Status Pages"
+                  label="Status pages"
                   current={data.limits.statusPages.current}
                   limit={data.limits.statusPages.limit}
                 />
@@ -537,7 +538,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
                 />
                 <CompactResourceCard
                   icon={Users}
-                  label="Team Members"
+                  label="Team members"
                   current={data.limits.teamMembers.current}
                   limit={data.limits.teamMembers.limit}
                 />
@@ -572,7 +573,11 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
 // Usage is metered to four decimals. Keep them for sub-unit values (a
 // five-second run is 0.0833 minutes); two are enough to read larger totals.
 function retentionLabel(days: number) {
-  return days >= 365 ? `${Math.round(days / 365)}yr` : `${days}d`;
+  if (days >= 365) {
+    const years = Math.round(days / 365);
+    return years === 1 ? "1 year" : `${years} years`;
+  }
+  return days === 1 ? "1 day" : `${days} days`;
 }
 
 function formatUsage(value: number) {
@@ -624,7 +629,7 @@ function UsageProgressBar({
             </Badge>
           )}
           <span
-            className={`text-sm ${hasOverage ? "text-red-500 font-medium" : "text-muted-foreground"}`}
+            className={`text-sm ${hasOverage ? "text-destructive font-medium" : "text-muted-foreground"}`}
           >
             {formatUsage(used)} / {formatUsage(included)}
           </span>
@@ -650,7 +655,7 @@ function UsageProgressBar({
             />
             {/* Overage portion (red) */}
             <div
-              className="absolute h-full bg-red-500 transition-all duration-300 ease-in-out rounded-r-full"
+              className="absolute h-full bg-destructive transition-all duration-300 ease-in-out rounded-r-full"
               style={{
                 left: `${includedPortion}%`,
                 width: `${100 - includedPortion}%`,
@@ -658,7 +663,7 @@ function UsageProgressBar({
             />
             {/* Marker line at the included threshold */}
             <div
-              className="absolute h-full w-0.5 bg-white/80 z-10"
+              className="absolute h-full w-0.5 bg-background/80 z-10"
               style={{ left: `${includedPortion}%` }}
             />
           </>
@@ -692,7 +697,7 @@ function CompactResourceCard({
   return (
     <div className="flex items-center gap-2 p-2 rounded-md bg-muted/50">
       <Icon
-        className={`h-4 w-4 shrink-0 ${isAtLimit ? "text-red-500" : isNearLimit ? "text-amber-500" : "text-muted-foreground"}`}
+        className={`h-4 w-4 shrink-0 ${isAtLimit ? "text-destructive" : isNearLimit ? "text-warning" : "text-muted-foreground"}`}
       />
       <div className="min-w-0 flex-1">
         <p className="text-sm text-muted-foreground truncate">{label}</p>

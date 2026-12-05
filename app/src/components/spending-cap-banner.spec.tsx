@@ -25,7 +25,7 @@ describe("SpendingCapBanner", () => {
       json: async () => ({ spending: { limitEnabled: true, hardStopEnabled: true, isAtLimit: true } }),
     });
     renderBanner(true);
-    expect(await screen.findByRole("status")).toHaveTextContent("HTTP, website, ping, port and MCP monitors keep running");
+    expect(await screen.findByRole("status")).toHaveTextContent("HTTP, website, ping, port, heartbeat and MCP monitors keep running");
     // Admins cannot change the cap, so the link does not promise it.
     expect(screen.getByRole("link")).toHaveTextContent("View the cap");
   });
