@@ -41,7 +41,7 @@ import {
   retryPendingCredentialRevocations,
 } from "@/lib/security/password-reset-cleanup";
 import { db } from "@/utils/db";
-import { TELEMETRY_RETENTION_RULES, buildCountSql, purgeTelemetryTable, resolveBatchSize, resolveRetentionDays, resolveSafetyLimit } from "@/lib/telemetry-retention";
+import { TELEMETRY_RETENTION_RULES, buildCountSql, purgeTelemetryTable, resolveBatchSize, resolveSafetyLimit } from "@/lib/telemetry-retention";
 import { TRIAL_RETENTION } from "@/lib/execution/trial-limits";
 import {
   monitorResults,
@@ -2331,7 +2331,7 @@ export class TelemetryRetentionStrategy implements ICleanupStrategy {
       (await db.execute(sql.raw(statement))) as unknown as Record<string, unknown>[];
     for (const rule of TELEMETRY_RETENTION_RULES) {
       try {
-        const days = resolveRetentionDays(rule);
+        const days = rule.defaultDays;
         const deleted = dryRun
           ? Number((await run(buildCountSql(rule, days)))[0]?.n ?? 0)
           : await purgeTelemetryTable(run, rule, {
@@ -3135,28 +3135,16 @@ export function createDataLifecycleService(): DataLifecycleService {
     // Computes hourly P95, avg, uptime from raw monitor_results
     {
       entityType: "monitor_aggregation_hourly",
-      enabled: parseBooleanEnv(
-        process.env.MONITOR_AGGREGATION_HOURLY_ENABLED,
-        true
-      ),
-      cronSchedule: parseCronSchedule(
-        process.env.MONITOR_AGGREGATION_HOURLY_CRON,
-        "5 * * * *"
-      ),
+      enabled: true,
+      cronSchedule: "5 * * * *",
     },
 
     // Monitor Daily Aggregation
     // Computes daily P95, avg, uptime from raw monitor_results
     {
       entityType: "monitor_aggregation_daily",
-      enabled: parseBooleanEnv(
-        process.env.MONITOR_AGGREGATION_DAILY_ENABLED,
-        true
-      ),
-      cronSchedule: parseCronSchedule(
-        process.env.MONITOR_AGGREGATION_DAILY_CRON,
-        "15 0 * * *"
-      ),
+      enabled: true,
+      cronSchedule: "15 0 * * *",
     },
 
     { entityType: "run_artifacts", enabled: true, cronSchedule: "*/15 * * * *",
@@ -3171,7 +3159,7 @@ export function createDataLifecycleService(): DataLifecycleService {
       cronSchedule: "0 3 * * *",
       retentionDays: 90, // Fallback if plan settings unavailable
       customConfig: {
-        playgroundMaxAgeHours: parseInt(process.env.PLAYGROUND_CLEANUP_MAX_AGE_HOURS || "24", 10),
+        playgroundMaxAgeHours: 24,
       },
       batchSize: 100,
       maxRecordsPerRun: 10_000,
@@ -3181,16 +3169,10 @@ export function createDataLifecycleService(): DataLifecycleService {
     // Enabled by default - cleans up temporary playground artifacts (24h max age)
     {
       entityType: "playground_artifacts",
-      enabled: parseBooleanEnv(process.env.PLAYGROUND_CLEANUP_ENABLED, true),
-      cronSchedule: parseCronSchedule(
-        process.env.PLAYGROUND_CLEANUP_CRON,
-        "0 5 * * *" // 5 AM daily (24h cleanup cycle, after other cleanups)
-      ),
+      enabled: true,
+      cronSchedule: "0 5 * * *", // 5 AM daily (24h cleanup cycle, after other cleanups)
       customConfig: {
-        maxAgeHours: parseInt(
-          process.env.PLAYGROUND_CLEANUP_MAX_AGE_HOURS || "24",
-          10
-        ),
+        maxAgeHours: 24,
         bucketName:
           process.env.S3_TEST_BUCKET_NAME || "playwright-test-artifacts",
       },
@@ -3222,21 +3204,18 @@ export function createDataLifecycleService(): DataLifecycleService {
     // Background purge sweep: re-triggers stuck, due and orphaned deletions (cheap indexed reads)
     {
       entityType: "deletion_sweep",
-      enabled: parseBooleanEnv(process.env.DELETION_SWEEP_ENABLED, true),
-      cronSchedule: parseCronSchedule(process.env.DELETION_SWEEP_CRON, "*/2 * * * *"),
+      enabled: true,
+      cronSchedule: "*/2 * * * *",
     },
 
     // Alert History Cleanup
     // Enabled by default - prevents unbounded growth of alert notification history
-    // Default retention: 90 days (configurable via ALERT_HISTORY_RETENTION_DAYS)
+    // Default retention: 90 days (fixed)
     {
       entityType: "alert_history",
       enabled: true,
       cronSchedule: "30 4 * * *", // 4:30 AM daily (after webhook cleanup)
-      retentionDays: parseInt(
-        process.env.ALERT_HISTORY_RETENTION_DAYS || "90",
-        10
-      ),
+      retentionDays: 90,
       batchSize: 1000,
       maxRecordsPerRun: 100_000,
     },
@@ -3253,18 +3232,13 @@ export function createDataLifecycleService(): DataLifecycleService {
     },
 
     // Telemetry retention: heartbeats, finished private agent jobs, SRE snapshots/observations/alert events, notification outbox events.
-    // Per-table days: PRIVATE_AGENT_HEARTBEAT_RETENTION_DAYS (7), PRIVATE_AGENT_JOB_RETENTION_DAYS (30), SRE_HEALTH_SNAPSHOT_RETENTION_DAYS (90),
-    // SRE_DEPENDENCY_OBSERVATION_RETENTION_DAYS (90), SRE_ALERT_EVENT_RETENTION_DAYS (90),
-    // STATUS_PAGE_DELIVERY_RETENTION_DAYS (30, shared with delivery rows).
+    // Per-table days are `defaultDays` in TELEMETRY_RETENTION_RULES (status page notification events share the delivery rows' 30).
     {
       entityType: "telemetry_retention",
-      enabled: parseBooleanEnv(process.env.TELEMETRY_RETENTION_ENABLED, true),
-      cronSchedule: parseCronSchedule(
-        process.env.TELEMETRY_RETENTION_CRON,
-        "45 * * * *" // hourly: heartbeats arrive at ~2,880 rows per agent per day, so a daily pass would need a huge cap
-      ),
-      batchSize: resolveBatchSize(process.env.TELEMETRY_RETENTION_BATCH_SIZE),
-      maxRecordsPerRun: resolveSafetyLimit(process.env.TELEMETRY_RETENTION_SAFETY_LIMIT),
+      enabled: true,
+      cronSchedule: "45 * * * *", // hourly: heartbeats arrive at ~2,880 rows per agent per day, so a daily pass would need a huge cap
+      batchSize: 1000,
+      maxRecordsPerRun: 200_000,
     },
 
     // Trial lifecycle: end expired trials (pause monitors, archive status pages)

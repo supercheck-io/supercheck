@@ -43,10 +43,6 @@ declare namespace NodeJS {
     REDIS_SENTINEL_PASSWORD?: string;
 
 
-    // Playground Cleanup Configuration
-    PLAYGROUND_CLEANUP_ENABLED: string;
-    PLAYGROUND_CLEANUP_CRON: string;
-    PLAYGROUND_CLEANUP_MAX_AGE_HOURS: string;
 
     
     // Polar Payment Integration

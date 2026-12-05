@@ -12,6 +12,7 @@ import { S3Service } from '../../execution/services/s3.service';
 import { scrubSecretsFromReportDir } from '../utils/secret-stream';
 import {
   buildHtmlReportFromBlob,
+  ReportTooLargeError,
   type TrustedReport,
 } from '../utils/trusted-report';
 
@@ -76,7 +77,14 @@ export class ReportUploadService {
       this.logger.error(
         `HTML report build failed for test ${testId}: ${safeError(error)}`,
       );
-      return { success: false, reportUrl: null, error: 'Report build failed' };
+      return {
+        success: false,
+        reportUrl: null,
+        error:
+          error instanceof ReportTooLargeError
+            ? 'Report too large to build'
+            : 'Report build failed',
+      };
     }
     if (!report) {
       this.logger.warn(`No blob report found for test ${testId}`);
