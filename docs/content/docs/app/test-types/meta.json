@@ -1,0 +1,13 @@
+{
+  "title": "Test types",
+  "icon": "Shapes",
+  "defaultOpen": false,
+  "pages": [
+    "../automate/browser-test",
+    "../automate/api-test",
+    "../automate/database-test",
+    "../automate/custom-test",
+    "../automate/agent-test",
+    "../automate/performance-test"
+  ]
+}

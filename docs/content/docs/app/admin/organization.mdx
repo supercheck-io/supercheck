@@ -108,7 +108,7 @@ Deletion is never immediate. The organization enters a **pending deletion** wind
 
 - **Read-only.** Every member sees a banner with the date. Members can still view and export, but secret values stay hidden (reveal is refused with `ORG_PENDING_DELETION`), nothing runs, schedules and monitors stop, and nothing can be created, changed or invited.
 - **Cancel.** The owner can select **Cancel deletion** in the banner before the date; schedules and monitors resume. Other members see who can cancel.
-- **Early purge.** A Super Admin can end the window with **Purge now**, such as for a legal erasure request (see [Super Admin](/docs/app/admin/super-admin)). It can no longer be cancelled after that.
+- **Early purge.** On self-hosted installs, a Super Admin can end the window with **Purge now**, such as for a legal erasure request (see [Super Admin](/docs/app/admin/super-admin)). It can no longer be cancelled after that.
 - **Billing.** A subscription stops renewing and ends with the paid period. Cancelling the deletion restores renewal while the period is running; if it ended, subscribe again.
 - **Emails.** Owners are emailed when deletion is requested, 7 days and 1 day before, when cancelled, and when complete. Without a mail server (some self-hosted installations) no email is sent and the dialog confirms the date.
 - **After the window.** Every project, test, job, run, monitor, status page and stored report is deleted permanently and every member loses access. This cannot be undone.

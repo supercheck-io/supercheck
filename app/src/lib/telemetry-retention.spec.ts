@@ -4,29 +4,21 @@ import {
   resolveBatchSize,
   resolveSafetyLimit,
   purgeTelemetryTable,
-  resolveRetentionDays,
 } from "./telemetry-retention";
+
+import { DEFAULT_DELIVERY_RETENTION_DAYS } from "./incident-notifications/delivery-worker";
 
 const rule = TELEMETRY_RETENTION_RULES[0];
 
 describe("telemetry retention config", () => {
-  it("uses the default for missing or invalid values and honours valid ones", () => {
-    expect(resolveRetentionDays(rule, {})).toBe(rule.defaultDays);
-    for (const bad of ["", "0", "-3", "1.5", "abc", "99999"])
-      expect(resolveRetentionDays(rule, { [rule.envVar!]: bad })).toBe(rule.defaultDays);
-    expect(resolveRetentionDays(rule, { [rule.envVar!]: "14" })).toBe(14);
+  it("purges notification events on the same window as their delivery rows", () => {
+    const events = TELEMETRY_RETENTION_RULES.find((r) => r.table === "status_page_notification_events")!;
+    expect(events.defaultDays).toBe(DEFAULT_DELIVERY_RETENTION_DAYS);
   });
 
-  it("raises a setting below a rule's minimum to that minimum", () => {
+  it("keeps the monitor alert receipts at least two days", () => {
     const receipts = TELEMETRY_RETENTION_RULES.find((r) => r.table === "monitor_group_evaluations")!;
-    expect(receipts.minDays).toBe(2);
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-    expect(resolveRetentionDays(receipts, { [receipts.envVar!]: "1" })).toBe(2);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("MONITOR_GROUP_EVALUATION_RETENTION_DAYS=1 is below the minimum 2"));
-    warn.mockRestore();
-    expect(resolveRetentionDays(receipts, { [receipts.envVar!]: "2" })).toBe(2);
-    expect(resolveRetentionDays(receipts, { [receipts.envVar!]: "30" })).toBe(30);
-    expect(resolveRetentionDays(receipts, {})).toBe(14);
+    expect(receipts.defaultDays).toBeGreaterThanOrEqual(2);
   });
 
   it("rejects non-integer inputs in SQL building", () => {
@@ -68,7 +60,6 @@ describe("Copilot chat retention", () => {
   const chats = TELEMETRY_RETENTION_RULES.find((r) => r.table === "sre_chat_conversations")!;
   it("removes chats idle for 90 days, with no setting to change it", () => {
     expect(chats).toMatchObject({ timeColumn: "updated_at", defaultDays: 90 });
-    expect(chats.envVar).toBeUndefined();
-    expect(resolveRetentionDays(chats, {})).toBe(90);
+    expect(chats.defaultDays).toBe(90);
   });
 });

@@ -72,6 +72,18 @@ beforeAll(async () => {
   await client`INSERT INTO project_members (id, user_id, project_id, role) VALUES (${randomUUID()}, ${x}, ${project}, 'project_editor')`;
 });
 
+afterAll(async () => {
+  // Without this the two postgres pools stay open and jest never exits.
+  if (client) await client.end({ timeout: 5 });
+  if (maintenance) {
+    try {
+      await maintenance.unsafe(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
+    } finally {
+      await maintenance.end({ timeout: 5 });
+    }
+  }
+});
+
 beforeEach(async () => { await setRole("project_editor"); });
 
 it("a reopen that starts while a downgrade is in flight waits for it, then clears the owner", async () => {
