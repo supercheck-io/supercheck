@@ -13,7 +13,7 @@ Super Admin provides platform-level management for self-hosted deployments: user
 Run the bootstrap script inside the app container with the admin's email. The user must have signed up first.
 
 ```bash
-docker compose exec app node scripts/bootstrap-admin.js admin@yourdomain.com
+sudo docker compose exec app node scripts/bootstrap-admin.js admin@yourdomain.com
 ```
 
 Without an argument the script reads `SUPER_ADMIN_EMAIL`. The app container also runs it on every start, so a `SUPER_ADMIN_EMAIL` passed into the container promotes that user at startup. Pass the variable into the container; setting it only in your host shell or `.env` does not forward it through the shipped Compose files.
@@ -26,7 +26,7 @@ sudo docker compose exec -e SUPER_ADMIN_EMAIL=admin@yourdomain.com \
 To revoke the role:
 
 ```bash
-docker compose exec app node scripts/revoke-admin.js admin@yourdomain.com
+sudo docker compose exec app node scripts/revoke-admin.js admin@yourdomain.com
 ```
 
 Revoking sets the user's system role back to `project_viewer` and invalidates their sessions. Organization memberships and project assignments are managed separately.
