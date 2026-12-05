@@ -287,7 +287,12 @@ Store credentials as **Secrets** to encrypt saved values. Editing a secret start
 <Accordions>
 <Accordion title="Changing the encryption key" id="encryption-key">
 
-Secrets are encrypted with the instance's `SECRET_ENCRYPTION_KEY`. Secrets saved from this version on record which key encrypted them. To rotate, set the variable to the new key, a comma, then the old key (`NEW_KEY,OLD_KEY`) on the app and every worker. New and edited secrets use the new key, and existing secrets stay readable through the old one. Only the current key and one previous key are accepted.
+Secrets are encrypted with the instance's `SECRET_ENCRYPTION_KEY`. Secrets saved from this version on record which key encrypted them. To rotate, do it in two steps so every process can read the new key before anything is written with it:
+
+1. Set `OLD_KEY,NEW_KEY` on the app and every worker, and restart them. Nothing changes yet: the first key still encrypts.
+2. Set `NEW_KEY,OLD_KEY` everywhere and restart again. New and edited secrets now use the new key, and existing secrets stay readable through the old one.
+
+The first key in the list encrypts; any listed key decrypts. Only the current key and one previous key are accepted.
 
 If you replace the key without keeping the old one, existing secrets can no longer be decrypted and runs that use them fail. Re-enter each secret in that case.
 
