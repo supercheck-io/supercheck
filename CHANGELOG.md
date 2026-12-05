@@ -8,7 +8,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ## [1.7.0] - 2026-12-05
 
-This release adds heartbeat and MCP monitors, the AI endpoint preset, agent tests, maintenance windows, declared incidents with reminders and escalation, post-mortems, a service map, guided project setup and paging-service channels. Read the upgrade notes first: several migrations must be applied before you update the app.
+This release adds heartbeat and MCP monitors, the AI endpoint preset, agent tests, maintenance windows, declared incidents with reminders and escalation, a post-mortem timeline and post-mortem API access, a service map, guided project setup and paging-service channels. Read the upgrade notes first: several migrations must be applied before you update the app.
 
 ### Upgrade notes
 - **Encryption key rotation.** Secrets saved from this version on record which `SECRET_ENCRYPTION_KEY` encrypted them. To rotate, set the variable to `NEW_KEY,OLD_KEY` on the app and every worker; new writes use the new key and existing secrets stay readable through the old one. Upgrade the app and every worker first, because earlier versions read the whole value as one key. Existing secrets need no migration and keep working with the same key. Items move to the new key only when re-saved, so keep the old key listed until every connector, channel, webhook and variable secret has been re-entered. A single key behaves as before, including a key that contains a comma unless it is two or more comma-separated parts of 32 characters or more. No new environment variable.
