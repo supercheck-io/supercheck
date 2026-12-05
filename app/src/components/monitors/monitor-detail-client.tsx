@@ -31,6 +31,7 @@ import {
   Copy,
   ChartNoAxesCombined,
   CalendarClock,
+  Terminal,
   Timer,
   BrainCircuit,
   Coins,
@@ -119,7 +120,7 @@ import { HeartbeatPingUrlPanel } from "./heartbeat-ping-url-panel";
 import { HeartbeatPingHistory, heartbeatResultKind } from "./heartbeat-ping-history";
 import { HeartbeatStateBadge } from "./heartbeat-state-badge";
 import { useFitPanelRows } from "./use-fit-panel-rows";
-import { formatHeartbeatMinutes, formatPingAgo, formatPingDue, formatRunningFor, formatRunDuration } from "./heartbeat-format";
+import { formatHeartbeatMinutes, formatPingAgo, formatPingDue, formatStampInZone, formatRunningFor, formatRunDuration } from "./heartbeat-format";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { rawCutoff } from "@/lib/raw-cutoff";
 import { MonitorTagList } from "./monitor-tags-field";
@@ -1395,8 +1396,17 @@ export function MonitorDetailClient({
                 label="Next ping"
                 valueTestId="heartbeat-stat-next"
                 value={heartbeat.state === "paused" ? "Paused" : nextPingAt && hydrated ? formatPingDue(nextPingAt, clockNow) : null}
-                tooltip={heartbeat.state !== "paused" && nextPingAt ? format(nextPingAt, STAMP) : undefined}
+                tooltip={heartbeat.state !== "paused" && nextPingAt ? formatStampInZone(nextPingAt, heartbeat.timezone) : undefined}
               />
+              {heartbeat.lastExitCode != null && (
+                <MetricStat
+                  icon={<Terminal className="h-4 w-4 text-muted-foreground" />}
+                  label="Exit code"
+                  valueTestId="heartbeat-stat-exit-code"
+                  value={String(heartbeat.lastExitCode)}
+                  tooltip="Exit code sent with the last ping"
+                />
+              )}
               {tracksRunDuration ? (
                 <MetricStat
                   icon={<Timer className="h-4 w-4 text-sky-500" />}

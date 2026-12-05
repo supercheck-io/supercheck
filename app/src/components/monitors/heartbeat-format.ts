@@ -96,3 +96,21 @@ export function formatPingDue(at: Date, now: number = Date.now()): string {
 export function formatRunningFor(since: Date, now: number = Date.now()): string {
   return `Running · ${compactSpan(Math.max(0, now - since.getTime()))}`;
 }
+
+/**
+ * "Dec 5, 2026, 14:03:09 GMT+5:30": a timestamp in the monitor's time zone with the zone named.
+ * No zone (interval monitors) or an unknown one shows the viewer's own zone, still labelled.
+ */
+export function formatStampInZone(at: Date, timeZone?: string | null): string {
+  const options: Intl.DateTimeFormatOptions = {
+    month: "short", day: "numeric", year: "numeric",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZoneName: "short",
+  };
+  let fmt: Intl.DateTimeFormat;
+  try {
+    fmt = new Intl.DateTimeFormat("en-US", { ...options, timeZone: timeZone || undefined });
+  } catch {
+    fmt = new Intl.DateTimeFormat("en-US", options);
+  }
+  return fmt.format(at);
+}

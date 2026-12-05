@@ -492,6 +492,19 @@ describe("heartbeat monitor detail", () => {
     expect(screen.getByTestId("monitor-heartbeat-subtitle")).toHaveTextContent("Every 1 h · grace 10 min");
   });
 
+  it("shows the last exit code only when a ping carried one", () => {
+    const { unmount } = render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged({ lastExitCode: 3 }))} />);
+    expect(screen.getByTestId("heartbeat-stat-exit-code")).toHaveTextContent(/^3$/);
+    unmount();
+    render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged({ lastExitCode: 0 }))} />);
+    expect(screen.getByTestId("heartbeat-stat-exit-code")).toHaveTextContent(/^0$/);
+  });
+
+  it("hides the exit code when none was received", () => {
+    render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged({ lastExitCode: null }))} />);
+    expect(screen.queryByTestId("heartbeat-stat-exit-code")).toBeNull();
+  });
+
   it("shows last ping, next ping and last run duration in the overview", () => {
     render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged(), [runRow])} />);
     expect(screen.getByTestId("heartbeat-stat-last-ping")).toHaveTextContent(/^1m ago$/);
