@@ -76,8 +76,11 @@ afterAll(async () => {
   // Without this the two postgres pools stay open and jest never exits.
   if (client) await client.end({ timeout: 5 });
   if (maintenance) {
-    await maintenance.unsafe(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
-    await maintenance.end({ timeout: 5 });
+    try {
+      await maintenance.unsafe(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
+    } finally {
+      await maintenance.end({ timeout: 5 });
+    }
   }
 });
 
