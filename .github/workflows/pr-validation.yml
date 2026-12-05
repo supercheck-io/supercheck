@@ -621,7 +621,8 @@ jobs:
     timeout-minutes: 5
     runs-on: ubuntu-latest
     needs: [changes, migration-safety, app-quality-checks, worker-quality-checks, cli-quality-checks, tools-api-quality-checks, e2e-quality-checks, deploy-validation]
-    if: always()
+    # Runs after failures, but not when a newer push cancelled the whole run: that is not a failed check.
+    if: ${{ !cancelled() }}
 
     steps:
       # A job skipped because its area did not change is a pass; anything else must succeed.
