@@ -587,6 +587,34 @@ describe('PlaywrightExecutionProcessor', () => {
         expect(mockExecutionService.runSingleTest).not.toHaveBeenCalled();
       });
 
+      it('emails admins when the spending limit blocks a run', async () => {
+        mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
+          blocked: true,
+          reason: 'Spending limit reached',
+        });
+        await processor.process(createMockJob(mockTestTask));
+        expect(mockHardStopNotificationService.notify).toHaveBeenCalled();
+      });
+
+      it('sends no limit email when billing could not be checked', async () => {
+        mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
+          blocked: true,
+          reason: 'Unable to verify the organization spending limit',
+        });
+        const result = await processor.process(createMockJob(mockTestTask));
+        expect(result.error).toContain('BILLING_BLOCKED');
+        expect(mockHardStopNotificationService.notify).not.toHaveBeenCalled();
+      });
+
+      it('sends no limit email for a job run when billing is not configured', async () => {
+        mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
+          blocked: true,
+          reason: 'Cloud billing enforcement is not configured',
+        });
+        await processor.process(createMockJob(mockJobTask));
+        expect(mockHardStopNotificationService.notify).not.toHaveBeenCalled();
+      });
+
       it('should update run status to blocked', async () => {
         mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
           blocked: true,

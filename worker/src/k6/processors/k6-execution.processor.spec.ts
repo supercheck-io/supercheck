@@ -439,6 +439,28 @@ describe('k6 container-start metering', () => {
     expect(runK6Test).not.toHaveBeenCalled();
   });
 
+  it('sends the limit email only for a real limit, not a failed billing check', async () => {
+    const { processor, usage } = build(jest.fn());
+    const notify = jest.fn().mockResolvedValue(undefined);
+    (
+      processor as unknown as {
+        hardStopNotificationService: { notify: jest.Mock };
+      }
+    ).hardStopNotificationService = { notify };
+    usage.shouldBlockExecution.mockResolvedValue({
+      blocked: true,
+      reason: 'Unable to verify the organization spending limit',
+    });
+    await processor.process(job());
+    expect(notify).not.toHaveBeenCalled();
+    usage.shouldBlockExecution.mockResolvedValue({
+      blocked: true,
+      reason: 'limit',
+    });
+    await processor.process(job());
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
   it('fails the run terminally when Kubernetes stays unreachable past the bounded wait', async () => {
     const runK6Test = jest.fn();
     const { processor, set, usage, dbService } = build(runK6Test);

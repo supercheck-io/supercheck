@@ -22,6 +22,15 @@ import {
   ExecutionUsageTransaction,
   persistExecutionReceipt,
 } from './execution-usage-receipts';
+import {
+  BILLING_NOT_CONFIGURED,
+  BILLING_VERIFICATION_FAILED,
+} from './billing-check-reasons';
+export {
+  BILLING_NOT_CONFIGURED,
+  BILLING_VERIFICATION_FAILED,
+  isBillingCheckUnavailable,
+} from './billing-check-reasons';
 
 // Polar API version pinned to match stable quarterly release
 const POLAR_API_VERSION = '2026-10';
@@ -49,15 +58,11 @@ function isPolarEnabled(): boolean {
  * The spending limit check (shouldBlockExecution) runs BEFORE execution
  * starts and provides a "best effort" check based on current recorded usage.
  */
-/** Reasons that mean billing could not be checked (not that billing blocks the organization). */
-export const BILLING_VERIFICATION_FAILED = 'Unable to verify';
 /** Shown when a trial's monitor allowance does not cover this monitor. */
 export const TRIAL_BROWSER_ALLOWANCE_EXHAUSTED =
   'Trial browser allowance is used up';
 const TRIAL_MONITOR_ALLOWANCE_EXCEEDED =
   'Monitor exceeds the trial monitor allowance';
-export const BILLING_NOT_CONFIGURED =
-  'Cloud billing enforcement is not configured';
 
 @Injectable()
 export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {

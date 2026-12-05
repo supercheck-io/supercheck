@@ -138,7 +138,7 @@ describe("Polar webhook helpers", () => {
     const reconcile = jest.fn().mockResolvedValue(true);
     beforeEach(() => {
       reconcile.mockClear();
-      jest.doMock("@/lib/services/subscription-reconciliation", () => ({ reconcilePolarSubscription: reconcile }));
+      jest.doMock("@/lib/services/subscription-reconciliation", () => ({ reconcilePolarSubscription: reconcile, reconciliationErrorReason: (e: Error) => e.message }));
     });
     afterAll(() => jest.dontMock("@/lib/services/subscription-reconciliation"));
 
@@ -180,6 +180,12 @@ describe("Polar webhook helpers", () => {
     await expect(handleRefund({ data: { id: "order-1", customer_id: "customer-1" } }, "order.refunded")).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("deferred to the scheduled pass"));
     warn.mockRestore();
+  });
+
+  it("retries a fresh refund event when reconciliation fails", async () => {
+    (db.query.organization.findFirst as jest.Mock).mockResolvedValue({ id: "org-a" });
+    reconcile.mockRejectedValueOnce(new Error("Polar subscription changed during reconciliation; retry"));
+    await expect(handleRefund({ timestamp: new Date().toISOString(), data: { id: "order-1", customer_id: "customer-1" } }, "order.refunded")).rejects.toThrow("retry");
   });
 
   it("is a safe no-op for an unknown customer", async () => {

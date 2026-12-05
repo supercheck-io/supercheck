@@ -21,6 +21,7 @@ import {
 } from '../services/k6-execution.service';
 import { DbService } from '../../execution/services/db.service';
 import { UsageTrackerService } from '../../execution/services/usage-tracker.service';
+import { isBillingCheckUnavailable } from '../../execution/services/billing-check-reasons';
 import { HardStopNotificationService } from '../../execution/services/hard-stop-notification.service';
 import {
   CancellationService,
@@ -274,13 +275,15 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
       }
 
       // Send notification (non-blocking)
-      this.hardStopNotificationService
-        .notify(
-          taskData.organizationId,
-          runId,
-          blockCheck.reason || 'Spending limit reached',
-        )
-        .catch(() => {});
+      // A failed billing check is our outage, not the customer's limit: no limit email.
+      if (!isBillingCheckUnavailable(blockCheck.reason))
+        this.hardStopNotificationService
+          .notify(
+            taskData.organizationId,
+            runId,
+            blockCheck.reason || 'Spending limit reached',
+          )
+          .catch(() => {});
 
       return {
         success: false,

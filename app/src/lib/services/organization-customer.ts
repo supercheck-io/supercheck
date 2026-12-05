@@ -164,7 +164,7 @@ export async function ensurePolarCustomerAndLink(
   } catch (error) {
     // Status only: a provider error message can echo the customer's email.
     console.error(
-      `[Polar] Customer setup failed (status ${String((error as { statusCode?: unknown })?.statusCode ?? "unknown")})`,
+      `[Polar] Customer setup failed (${error instanceof Error ? error.name : "unknown error"}, status ${String((error as { statusCode?: unknown })?.statusCode ?? "unknown")})`,
     );
     if (options.throwOnError) throw error;
     return null;

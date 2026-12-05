@@ -17,6 +17,7 @@ import { ExecutionService } from '../services/execution.service';
 import { DbService } from '../services/db.service';
 import { JobNotificationService } from '../services/job-notification.service';
 import { UsageTrackerService } from '../services/usage-tracker.service';
+import { isBillingCheckUnavailable } from '../services/billing-check-reasons';
 import { HardStopNotificationService } from '../services/hard-stop-notification.service';
 import {
   CancellationService,
@@ -289,13 +290,15 @@ export class PlaywrightExecutionProcessor
           }
 
           // Send notification (non-blocking)
-          this.hardStopNotificationService
-            .notify(
-              job.data.organizationId,
-              runId || testId,
-              blockCheck.reason || 'Spending limit reached',
-            )
-            .catch(() => {});
+          // A failed billing check is our outage, not the customer's limit: no limit email.
+          if (!isBillingCheckUnavailable(blockCheck.reason))
+            this.hardStopNotificationService
+              .notify(
+                job.data.organizationId,
+                runId || testId,
+                blockCheck.reason || 'Spending limit reached',
+              )
+              .catch(() => {});
 
           return {
             success: false,
@@ -606,13 +609,15 @@ export class PlaywrightExecutionProcessor
       }
 
       // Send notification (non-blocking)
-      this.hardStopNotificationService
-        .notify(
-          jobData.organizationId,
-          runId,
-          blockCheck.reason || 'Spending limit reached',
-        )
-        .catch(() => {});
+      // A failed billing check is our outage, not the customer's limit: no limit email.
+      if (!isBillingCheckUnavailable(blockCheck.reason))
+        this.hardStopNotificationService
+          .notify(
+            jobData.organizationId,
+            runId,
+            blockCheck.reason || 'Spending limit reached',
+          )
+          .catch(() => {});
 
       return {
         jobId: runId,
