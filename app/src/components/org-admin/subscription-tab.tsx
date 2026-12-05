@@ -367,7 +367,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
                 <span className="flex items-center gap-2">
                   <Calendar className="h-4 w-4" />
                   {daysRemaining === null ? "Billing period unavailable"
-                    : daysRemaining === 0 ? "Billing period ends today"
+                    : daysRemaining === 0 ? "Billing period ended, renewal pending"
                     : `${daysRemaining} ${daysRemaining === 1 ? "day" : "days"} left in this billing period`}
                 </span>
                 <span className="flex items-center gap-2">

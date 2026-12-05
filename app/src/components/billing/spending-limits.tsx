@@ -327,7 +327,9 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
                   <div>
                     <p className="font-medium text-sm">Monthly overage cap</p>
                     <p className="text-xs text-muted-foreground">
-                      {enableLimit ? "The most overage billed in one billing period." : "No cap. All overage is billed."}
+                      {!enableLimit ? "No cap. All overage is billed."
+                        : hardStop ? "The most overage billed in one billing period. Runs already in progress can go slightly past it."
+                        : "Alerts go out at this amount. Usage keeps running past it."}
                     </p>
                     {capSource && !capEdited && (
                       <Badge variant="secondary" className="mt-1 text-xs">
