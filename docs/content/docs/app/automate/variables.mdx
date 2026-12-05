@@ -185,6 +185,64 @@ for (const user of users) {
 </Tab>
 </Tabs>
 
+## Project variable API
+
+Every endpoint is project-scoped at `/api/projects/{projectId}/variables`. Use a browser session or a CLI token for that project; a token scoped to another project gets `403`. Permissions match the access-control table under [Security](#security).
+
+| Endpoint | Permission | Use |
+|---|---|---|
+| `GET /api/projects/{projectId}/variables` | `variable:view` | List the project's variables. Secret values are left out of the response. |
+| `GET /api/projects/{projectId}/variables/{variableId}` | `variable:view` | One variable. A secret returns `value: "[ENCRYPTED]"`; file variables include `fileName`, `fileSize` and `mimeType`. |
+| `POST /api/projects/{projectId}/variables` | `variable:create` | Create a variable or secret from JSON. Create a file variable with `multipart/form-data` and the fields `key`, `file` and optional `description`. |
+| `PUT /api/projects/{projectId}/variables/{variableId}` | `variable:update` | Update a text variable or secret from JSON. Update a file variable with `multipart/form-data`; `file`, `key` and `description` are all optional. |
+| `DELETE /api/projects/{projectId}/variables/{variableId}` | `variable:delete` | Delete the variable. For a file variable the stored file is removed too, best effort: a storage error is logged and the delete still succeeds. |
+| `GET /api/projects/{projectId}/variables/{variableId}/download` | `variable:view` | File variables only. Streams the file with its `Content-Type` and a `Content-Disposition` attachment header. |
+| `POST /api/projects/{projectId}/variables/{variableId}/decrypt` | `variable:view_secrets` | Secrets only. Returns the plaintext value. File variables are not secrets and cannot be decrypted. |
+
+### File variable limits
+
+File variables accept `.csv`, `.json`, `.txt`, `.tsv`, `.xml`, `.yaml` and `.yml`, up to **5 MB** per file. The file name is capped at 255 characters and the description at 300. The key follows the [naming rules](#variable-naming-conventions). A `POST` or `PUT` that declares a `Content-Length` over 5 MB plus 1 MB of form overhead is rejected with `413` before it is buffered; an upload without that header is read and then rejected with `400` if the file is over 5 MB.
+
+Send file variables as `multipart/form-data`. Sending `type: "file"` as JSON returns `400` with `File variables must be created using multipart/form-data upload`. Once a variable is a file variable, update it only with `multipart/form-data`; a JSON update returns `400`.
+
+Creation and update responses strip `storagePath` and `encryptedValue`:
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "uuid",
+    "projectId": "uuid",
+    "key": "TEST_DATA",
+    "isSecret": false,
+    "type": "file",
+    "fileName": "users.csv",
+    "fileSize": 2048,
+    "mimeType": "text/csv",
+    "description": null
+  }
+}
+```
+
+The list response adds `canCreate`, `canDelete` and `canViewSecrets` (plus the older names `canCreateEdit` and `canManage`) for the current user.
+
+### Reveal a secret
+
+`POST .../decrypt` returns `{ "success": true, "data": { "id", "key", "value", "description" } }`. It requires `variable:view_secrets` and organization membership: a super admin who is not a member gets `404`. It is limited to 10 requests per minute per client IP on each app instance (requests without a trusted client IP share one limit), refuses a browser session that is impersonating a user, and reveals, including refused ones, are written to the audit log on a best-effort basis. A request for an unknown project or variable, or from a super admin who is not a member, returns `404` without an audit entry.
+
+### Errors
+
+| Status | When |
+|---|---|
+| `400` | A key that already exists, an invalid key, description, file type or file size, a file variable sent as JSON, a non-file download, or decrypting a variable that is not a secret |
+| `401` | Missing or invalid session or token |
+| `403` | Missing permission, a CLI token for another project, or an impersonated session trying to decrypt |
+| `404` | Unknown project or variable |
+| `409` | Deleting, renaming or making non-secret a secret that a monitor still references |
+| `413` | Upload whose `Content-Length` is over 5 MB plus 1 MB of form overhead |
+| `429` | More than 10 decrypt attempts per minute from one IP on one app instance |
+| `500` | Server error or a decryption failure |
+
 ## Reference
 
 <Accordions>

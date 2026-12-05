@@ -50,6 +50,43 @@ Choose **Map** beside **List** on the Services page (or open `/services?view=map
 
 In **Settings → Organization → Integrations**, select **Add connector**, choose the **Connector type** and set its service scope. Use the narrowest credential and scope your queries need, and validate after setup. See [Connectors](/docs/app/investigate/connectors) for providers. Connectors are optional.
 
+<Accordions>
+<Accordion title="Read integrations through the API" id="get-sre-integrations">
+
+`GET /api/sre/integrations` returns the calling project's read-only SRE connectors, their setup options, and the notification-to-connector bindings in one call. Use a browser session, where the active project is used by default (send `x-project-id` to read another project you can access), or a CLI token, where the token's project is used. The endpoint needs `sre_connector:view`, which every project role has (Project Viewer and above).
+
+```bash
+curl https://app.supercheck.io/api/sre/integrations \
+  -H "Authorization: Bearer sck_live_..."
+```
+
+**Response** (`200`):
+
+```json
+{
+  "success": true,
+  "error": null,
+  "connectors": [],
+  "setupOptions": { "services": [], "privateAgents": [] },
+  "bindings": [],
+  "bindingSetupOptions": { "notificationProviders": [], "connectors": [], "services": [] }
+}
+```
+
+| Field | Contents |
+|---|---|
+| `connectors` | Each connector's `id`, `name`, `type`, `status`, `riskLevel`, `executionMode` (`direct` or `private_agent`), `scopedServiceIds`, whether it has credentials, its query limits and its last validation result |
+| `setupOptions` | Active `services`, and the `privateAgents` that support connectors (with their status), that can be assigned to a connector |
+| `bindings` | Each binding's `integrationKey`, `correlationStrategy`, notification provider, external connector and bound services |
+| `bindingSetupOptions` | Enabled notification providers, bindable connectors and active services that can be used to create a binding |
+
+The endpoint is read-only: connectors and bindings are created and changed in the app.
+
+**Errors:** `401` for a missing or invalid credential, `403` when the session or token cannot use the project, `409` when a browser session sends `x-supercheck-project-id` for a project other than the one the request resolved to (the active project, or the `x-project-id` override), `500` with `{ "error": "Unable to authorize SRE API request" }` when authorization fails unexpectedly, and `500` with `{ "success": false, "error": "Failed to load integrations" }` for any other unexpected failure. When one lookup fails, the response is `500` with that lookup's error and the failed list empty.
+
+</Accordion>
+</Accordions>
+
 ## Saved queries (optional)
 
 Saved queries are named templates for read-only questions your team repeats, such as a service's 5xx rate over five minutes. You do not need one for stored evidence or live connector searches. In **Settings → Organization → Integrations**, choose **More → Saved queries**, then **Add query**.

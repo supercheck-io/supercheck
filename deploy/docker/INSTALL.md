@@ -12,7 +12,7 @@ sudo bash install.sh --version 1.6.0 --local --yes                              
 sudo bash install.sh --version 1.6.0 --domain app.example.com --email admin@example.com --yes   # public HTTPS
 ```
 
-Use `--dry-run` first to see the plan. Exit codes: 0 installed and healthy, 1 failed (log: `/var/log/supercheck/install.log`), 2 bad usage, 3 installed but the health check reports a problem. Re-running is safe: it keeps `.env` and skips finished steps.
+Use `--dry-run` first to see the plan. Exit codes: 0 installed and healthy, 1 failed (log: `/var/log/supercheck/install.log`), 2 bad usage, 3 installed but the health check reports a problem, 130 interrupted (re-run the same command to resume). Re-running is safe: it keeps `.env` and skips finished steps.
 
 ## Manual installation
 
