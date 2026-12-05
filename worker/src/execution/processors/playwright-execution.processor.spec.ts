@@ -587,6 +587,73 @@ describe('PlaywrightExecutionProcessor', () => {
         expect(mockExecutionService.runSingleTest).not.toHaveBeenCalled();
       });
 
+      it('emails admins when the spending limit blocks a run', async () => {
+        mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
+          blocked: true,
+          reason:
+            'Monthly spending limit of $70.00 reached. Current spending: $70.00.',
+        });
+        await processor.process(createMockJob(mockTestTask));
+        expect(mockHardStopNotificationService.notify).toHaveBeenCalled();
+      });
+
+      it('sends no limit email when billing could not be checked', async () => {
+        mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
+          blocked: true,
+          reason: 'Unable to verify the organization spending limit',
+        });
+        const result = await processor.process(createMockJob(mockTestTask));
+        expect(result.error).toContain('BILLING_BLOCKED');
+        expect(mockHardStopNotificationService.notify).not.toHaveBeenCalled();
+      });
+
+      it('retries a test or job run while a failed billing check has attempts left, then blocks', async () => {
+        mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
+          blocked: true,
+          reason: 'Unable to verify the organization spending limit',
+        });
+        for (const task of [mockTestTask, mockJobTask]) {
+          mockDbService.updateRunStatus.mockClear();
+          mockHardStopNotificationService.notify.mockClear();
+          const retrying = Object.assign(createMockJob(task as never), {
+            attemptsMade: 0,
+            opts: { attempts: 3 },
+          });
+          await expect(processor.process(retrying)).rejects.toThrow(
+            'Billing check unavailable; retrying',
+          );
+          expect(mockDbService.updateRunStatus).not.toHaveBeenCalledWith(
+            expect.anything(),
+            'blocked',
+            expect.anything(),
+            expect.anything(),
+          );
+          expect(mockHardStopNotificationService.notify).not.toHaveBeenCalled();
+        }
+        const last = Object.assign(createMockJob(mockTestTask), {
+          attemptsMade: 2,
+          opts: { attempts: 3 },
+        });
+        await expect(processor.process(last)).resolves.toMatchObject({
+          success: false,
+        });
+        expect(mockDbService.updateRunStatus).toHaveBeenCalledWith(
+          expect.anything(),
+          'blocked',
+          '0',
+          'Unable to verify the organization spending limit',
+        );
+      });
+
+      it('sends no limit email for a job run when billing is not configured', async () => {
+        mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
+          blocked: true,
+          reason: 'Cloud billing enforcement is not configured',
+        });
+        await processor.process(createMockJob(mockJobTask));
+        expect(mockHardStopNotificationService.notify).not.toHaveBeenCalled();
+      });
+
       it('should update run status to blocked', async () => {
         mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
           blocked: true,
@@ -607,7 +674,8 @@ describe('PlaywrightExecutionProcessor', () => {
       it('should send hard stop notification', async () => {
         mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
           blocked: true,
-          reason: 'Spending limit reached',
+          reason:
+            'Monthly spending limit of $70.00 reached. Current spending: $70.00.',
         });
         const job = createMockJob(mockTestTask);
 
@@ -616,8 +684,17 @@ describe('PlaywrightExecutionProcessor', () => {
         expect(mockHardStopNotificationService.notify).toHaveBeenCalledWith(
           organizationId,
           runId,
-          'Spending limit reached',
+          'Monthly spending limit of $70.00 reached. Current spending: $70.00.',
         );
+      });
+
+      it('does not send the spending limit email for a subscription block', async () => {
+        mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
+          blocked: true,
+          reason: 'An active subscription is required',
+        });
+        await processor.process(createMockJob(mockTestTask));
+        expect(mockHardStopNotificationService.notify).not.toHaveBeenCalled();
       });
 
       it('should skip billing check when no organizationId', async () => {

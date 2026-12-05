@@ -15,6 +15,7 @@ export interface SupercheckPlanCost {
   overagePerMinute: number;
   maxMonitors: number;
   runningCapacity: number;
+  defaultOverageCap: number;
 }
 
 export const SUPERCHECK_PLANS: readonly SupercheckPlanCost[] = (["plus", "pro"] as const).map(id => ({
@@ -25,6 +26,7 @@ export const SUPERCHECK_PLANS: readonly SupercheckPlanCost[] = (["plus", "pro"] 
   overagePerMinute: catalog[id].overageCents.playwrightMinutes / 100,
   maxMonitors: catalog[id].limits.maxMonitors,
   runningCapacity: catalog[id].limits.runningCapacity,
+  defaultOverageCap: catalog[id].limits.defaultSpendingLimitCents / 100,
 }));
 
 // Supercheck's shortest interval for browser (synthetic) checks.

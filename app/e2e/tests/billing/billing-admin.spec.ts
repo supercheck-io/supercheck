@@ -65,8 +65,8 @@ test.describe('Billing and usage @admin @billing', () => {
     } else {
       await expect(page).toHaveURL(/\/org-admin\?tab=subscription$/);
       await expect(page.getByRole('heading', { name: `${current.subscription.planName} Plan` })).toBeVisible();
-      await expect(page.getByText('Usage This Period', { exact: true })).toBeVisible();
-      await expect(page.getByText('Resource Limits', { exact: true })).toBeVisible();
+      await expect(page.getByText(/^(Usage this period|Trial usage)$/)).toBeVisible();
+      await expect(page.getByText('Resource limits', { exact: true })).toBeVisible();
     }
   });
 });

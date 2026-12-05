@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { TrialCard } from "@/components/billing/trial-card";
 import { PricingTierCard } from "@/components/billing/pricing-tier-card";
 import { PricingFaqs } from "@/components/billing/pricing-faqs";
+import { trialDaysLabel } from "@/components/trial-banner";
 import { trialFaqs } from "@/lib/billing/trial-copy";
 
 import {
@@ -379,7 +380,7 @@ export default function SubscribePage() {
                   : trialEnded
                     ? "Trial ended"
                     : trialActive
-                      ? `Free trial · ${access?.trial?.daysRemaining} days left`
+                      ? `Free trial, ${trialDaysLabel(access?.trial?.daysRemaining ?? 0).toLowerCase()}`
                       : expired
                         ? "Subscription ended"
                         : hasCurrentSubscription
@@ -515,7 +516,6 @@ export default function SubscribePage() {
                 price={plan.price}
                 priceInterval={plan.interval}
                 tagline={plan.description}
-                badge={plan.id === "pro" ? "Popular" : undefined}
                 features={planFeatureList(plan.id === "pro" ? "pro" : "plus", {
                   maxMonitors: Number(plan.features.monitors),
                   playwrightMinutesIncluded: Number(plan.features.playwrightMinutes),
@@ -533,7 +533,7 @@ export default function SubscribePage() {
                 ctaText={
                   expired
                     ? `Resubscribe to ${plan.name}`
-                    : `Continue with ${plan.name}`
+                    : `Subscribe to ${plan.name}`
                 }
                 onCtaClick={() => handleSubscribe(plan.id)}
                 loading={subscribing === plan.id}

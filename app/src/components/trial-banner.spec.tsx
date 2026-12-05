@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   TrialBanner,
   trialBannerMessage,
+  trialDaysLabel,
   TRIAL_ENDING_SOON_DAYS,
 } from "./trial-banner";
 
@@ -38,8 +39,23 @@ describe("trialBannerMessage", () => {
     );
   });
 
-  it("says the trial ends today on the last day", () => {
-    expect(trialBannerMessage(trial(1))).toBe("Your free trial ends today.");
+  it("uses the singular for the last day", () => {
+    expect(trialBannerMessage(trial(1))).toBe("Your free trial has 1 day left.");
+  });
+
+  it("says the trial ends today when no days are left", () => {
+    expect(trialBannerMessage(trial(0))).toBe("Your free trial ends today.");
+  });
+});
+
+describe("trialDaysLabel", () => {
+  it.each([
+    [0, "Ends today"],
+    [-1, "Ends today"],
+    [1, "1 day left"],
+    [6, "6 days left"],
+  ])("labels %i days as %s", (days, label) => {
+    expect(trialDaysLabel(days)).toBe(label);
   });
 });
 
@@ -62,7 +78,7 @@ describe("TrialBanner", () => {
 
   it("emphasises the final days", () => {
     renderBanner(trial(TRIAL_ENDING_SOON_DAYS));
-    expect(screen.getByRole("status").className).toContain("amber");
+    expect(screen.getByRole("status").className).toContain("bg-warning/10");
     renderBanner(trial(10));
   });
 

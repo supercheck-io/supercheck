@@ -4,6 +4,10 @@ import { executionUsageReceipts, usageEvents } from "@/db/schema";
 import { getPolarConfig, isPolarEnabled, isSelfHosted } from "@/lib/feature-flags";
 import { createPolarClient } from "@/lib/billing/polar-client";
 
+/** Name and status only: a billing provider error message embeds the response body. */
+const providerErrorSummary = (error: unknown) =>
+  `${error instanceof Error ? error.name : "unknown error"} (status ${String((error as { statusCode?: unknown })?.statusCode ?? "unknown")})`;
+
 /** Billing side of an organization deletion. Self-hosted and Polar-less installs: every function here is a no-op. */
 
 export class BillingCancellationError extends Error {}
@@ -41,7 +45,7 @@ export async function flushFinalUsage(organizationId: string, options: { strict:
     if (pending > 0) throw new BillingCancellationError("Could not send the organization's final usage to the billing provider yet.");
   } catch (error) {
     if (options.strict) throw error instanceof BillingCancellationError ? error : new BillingCancellationError("Could not send the organization's final usage to the billing provider.");
-    console.warn("[ORG_DELETION] Final usage flush incomplete; the usage sync keeps retrying while the organization exists:", error);
+    console.warn("[ORG_DELETION] Final usage flush incomplete; the usage sync keeps retrying while the organization exists:", providerErrorSummary(error));
   }
 }
 
@@ -82,7 +86,7 @@ async function resolveSubscriptionId(org: BillingOrg): Promise<string | null> {
     return owned[0]?.id ?? null;
   } catch (error) {
     if (error instanceof BillingCancellationError) throw error;
-    console.error("[ORG_DELETION] Failed to look up the customer's subscriptions:", error);
+    console.error("[ORG_DELETION] Failed to look up the customer's subscriptions:", providerErrorSummary(error));
     throw new BillingCancellationError("Could not check the organization's subscription with the billing provider. Retry once billing is available.");
   }
 }
@@ -105,7 +109,7 @@ export async function cancelSubscriptionAtPeriodEnd(org: BillingOrg): Promise<Ca
     current = await polar.subscriptions.get(subscriptionId);
   } catch (error) {
     if (isAlreadyGone(error)) return { status: "already", subscriptionId: org.subscriptionId };
-    console.error("[ORG_DELETION] Failed to read the subscription before cancelling it:", error);
+    console.error("[ORG_DELETION] Failed to read the subscription before cancelling it:", providerErrorSummary(error));
     throw new BillingPreWriteError(error instanceof BillingCancellationError ? error.message : "Could not check the subscription with the billing provider. Nothing was changed; retry once billing is available.");
   }
   try {
@@ -114,7 +118,7 @@ export async function cancelSubscriptionAtPeriodEnd(org: BillingOrg): Promise<Ca
     return { status: "cancelled", subscriptionId };
   } catch (error) {
     if (isAlreadyGone(error)) return { status: "already", subscriptionId };
-    console.error(`[ORG_DELETION] Failed to cancel subscription ${subscriptionId} at period end:`, error);
+    console.error(`[ORG_DELETION] Failed to cancel subscription ${subscriptionId} at period end:`, providerErrorSummary(error));
     throw new BillingCancellationError("Could not cancel the subscription with the billing provider. Nothing was changed; retry once billing is available.");
   }
 }
@@ -133,7 +137,7 @@ export async function reinstateSubscription(org: BillingOrg): Promise<"reinstate
     return "reinstated";
   } catch (error) {
     if (isAlreadyGone(error)) return "ended";
-    console.error(`[ORG_DELETION] Failed to reinstate subscription ${subscriptionId}:`, error);
+    console.error(`[ORG_DELETION] Failed to reinstate subscription ${subscriptionId}:`, providerErrorSummary(error));
     throw new BillingCancellationError("Could not reinstate the subscription with the billing provider.");
   }
 }
@@ -153,7 +157,7 @@ export async function revokeRemainingSubscription(org: BillingOrg): Promise<{ su
     await polar.subscriptions.revoke(subscriptionId);
   } catch (error) {
     if (isAlreadyGone(error)) return { subscriptionId };
-    console.error(`[ORG_DELETION] Failed to revoke subscription ${subscriptionId}:`, error);
+    console.error(`[ORG_DELETION] Failed to revoke subscription ${subscriptionId}:`, providerErrorSummary(error));
     throw new BillingCancellationError("Could not cancel the subscription with the billing provider. Organization records are unchanged; the purge retries.");
   }
   return { subscriptionId };

@@ -13,7 +13,7 @@ import { subscriptionService } from "./subscription-service";
 const date = z.string().datetime({ offset: true });
 const snapshotSchema = z.object({
   id: z.string().min(1), customer_id: z.string().min(1), product_id: z.string().min(1),
-  status: z.enum(["active", "past_due", "canceled", "unpaid", "incomplete", "incomplete_expired", "trialing", "paused"]),
+  status: z.enum(["active", "past_due", "canceled", "unpaid", "incomplete", "incomplete_expired", "trialing", "paused", "trial_ended"]),
   cancel_at_period_end: z.boolean(), created_at: date, modified_at: date.nullable(),
   current_period_start: date, current_period_end: date,
   pending_update: z.object({ product_id: z.string().nullable(), applies_at: date.nullable() }).nullish(),
@@ -32,8 +32,10 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
   if (!before?.polarCustomerId || !config) return false;
   const customerId = before.polarCustomerId;
   const base = config.server === "sandbox" ? "https://sandbox-api.polar.sh" : "https://api.polar.sh";
+  // One budget for every lookup: a webhook that reconciles must answer Polar within its 10 s delivery limit.
+  const deadline = AbortSignal.timeout(7000);
   const get = async (path: string): Promise<unknown> => {
-    const response = await fetch(base + path, { headers: { Authorization: `Bearer ${config.accessToken}`, "Polar-Version": POLAR_API_VERSION }, signal: AbortSignal.timeout(5000) });
+    const response = await fetch(base + path, { headers: { Authorization: `Bearer ${config.accessToken}`, "Polar-Version": POLAR_API_VERSION }, signal: deadline });
     if (!response.ok) throw new Error(`Polar reconciliation lookup failed (${response.status})`);
     return response.json();
   };
@@ -55,7 +57,7 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
     return value;
   };
   let snapshot = await readSubscription(subscriptionId);
-  if (["canceled", "unpaid", "incomplete_expired"].includes(snapshot.status)) {
+  if (["canceled", "unpaid", "incomplete_expired", "trial_ended"].includes(snapshot.status)) {
     // A missed activation may have replaced a previously bound, now-ended subscription.
     const replacement = await currentSubscriptionId();
     if (replacement && replacement !== subscriptionId) {
@@ -120,6 +122,9 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
 
 const OWN_ERRORS = /^(Polar reconciliation lookup failed \(\d{3}\)|Polar customer state binding mismatch|Multiple Polar subscriptions require manual reconciliation|Polar subscription binding mismatch|Unknown Polar subscription (product|status)|Invalid Polar subscription period|Polar subscription changed during reconciliation; retry|Retired Polar subscription cannot be restored|A replacement subscription must grant paid access|Polar reconciliation snapshot may be stale; retry)$/;
 const isOwnReconciliationError = (message: string) => OWN_ERRORS.test(message);
+/** A loggable reason: only our own messages, never an error text that could echo provider data. */
+export const reconciliationErrorReason = (error: unknown) =>
+  error instanceof Error && isOwnReconciliationError(error.message) ? error.message : error instanceof Error ? error.name : "unknown error";
 
 /** Rotate over bound customers, with a per-pass time/row bound and no network calls under a DB lock. */
 export async function reconcilePolarSubscriptions(assertOwned: () => void): Promise<void> {
@@ -138,7 +143,7 @@ export async function reconcilePolarSubscriptions(assertOwned: () => void): Prom
     catch (error) {
       // Sentry receives only this log's message, so name the reason there: only our own messages, never an error text
       // that could echo provider data (a JSON parse error quotes the body it failed on).
-      const reason = error instanceof Error && isOwnReconciliationError(error.message) ? error.message : error instanceof Error ? error.name : "unknown error";
+      const reason = reconciliationErrorReason(error);
       logger.error({ error, organizationId: org.id }, `Polar subscription reconciliation failed: ${reason}`);
     }
   }

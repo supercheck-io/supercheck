@@ -1,4 +1,5 @@
 /** @jest-environment node */
+jest.mock("@/lib/billing/billing-rate-limit", () => ({ billingRateLimitResponse: jest.fn(async () => null) }));
 jest.mock("@/lib/deletion/org-state");
 
 import { NextRequest } from "next/server";
@@ -273,6 +274,7 @@ describe("Polar billing routes: hostile and failing inputs", () => {
     });
 
     it("refuses to build return URLs over http in production", async () => {
+      const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
       process.env = {
         ...process.env,
         NODE_ENV: "production",
@@ -283,6 +285,9 @@ describe("Polar billing routes: hostile and failing inputs", () => {
           .status,
       ).toBe(502);
       expect(mockCheckoutCreate).not.toHaveBeenCalled();
+      // The operator can tell this configuration error from a provider failure.
+      expect(errorLog).toHaveBeenCalledWith(expect.stringContaining("Production billing requires an HTTPS application URL"));
+      errorLog.mockRestore();
     });
 
     it("refuses when the organization does not exist", async () => {

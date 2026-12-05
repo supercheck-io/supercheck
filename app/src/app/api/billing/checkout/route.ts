@@ -19,6 +19,7 @@ import { db } from "@/utils/db";
 import { eq } from "drizzle-orm";
 import { isOrgPendingDeletion, pendingDeletionResponse } from "@/lib/deletion/org-state";
 import { withNextPath } from "@/lib/auth/safe-next-path";
+import { billingRateLimitResponse } from "@/lib/billing/billing-rate-limit";
 
 // Fail soft: a continuation too long for a provider URL is dropped rather than failing checkout.
 const MAX_SUCCESS_URL = 2000;
@@ -39,12 +40,14 @@ const checkoutSchema = z.object({
   next: z.string().max(7000).optional(),
 }).strict();
 
+const HTTPS_APP_URL_REQUIRED = "Production billing requires an HTTPS application URL";
+
 function getAppUrl(request: NextRequest) {
   const configured = process.env.NEXT_PUBLIC_APP_URL ?? process.env.BETTER_AUTH_URL;
   const url = new URL(configured || request.nextUrl.origin);
 
   if (process.env.NODE_ENV === "production" && url.protocol !== "https:") {
-    throw new Error("Production billing requires an HTTPS application URL");
+    throw new Error(HTTPS_APP_URL_REQUIRED);
   }
 
   return url.origin;
@@ -92,9 +95,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const limited = await billingRateLimitResponse(userId, "checkout");
+    if (limited) return limited;
     const parsed = checkoutSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid billing plan" }, { status: 400 });
+      return NextResponse.json({ error: "Invalid checkout request" }, { status: 400 });
     }
     if (parsed.data.organizationId && parsed.data.organizationId !== organizationId) {
       return NextResponse.json({ error: "Selected organization changed. Refresh before subscribing." }, { status: 409 });
@@ -212,7 +217,9 @@ export async function POST(request: NextRequest) {
     if (error instanceof BillingCustomerConflictError) {
       return NextResponse.json({ error: error.message, code: "billing_customer_conflict" }, { status: 409 });
     }
-    console.error("[Billing] Failed to create Polar checkout:", error);
+    // Status only: a provider error body can echo the customer's email. Our own configuration error is safe to name.
+    const detail = error instanceof Error && error.message === HTTPS_APP_URL_REQUIRED ? HTTPS_APP_URL_REQUIRED : `${error instanceof Error ? error.name : "unknown error"}, status ${String((error as { statusCode?: unknown })?.statusCode ?? "unknown")}`;
+    console.error(`[Billing] Failed to create Polar checkout (${detail})`);
     return NextResponse.json(
       { error: "Failed to start billing checkout" },
       { status: 502 }

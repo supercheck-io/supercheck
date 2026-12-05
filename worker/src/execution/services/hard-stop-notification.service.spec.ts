@@ -9,10 +9,10 @@ jest.mock('../../common/utils/smtp-transport', () => ({
 
 const send = smtp.sendMailToRecipients as jest.Mock;
 
-function build() {
+function build(name = 'Acme') {
   const redis = {
-    exists: jest.fn().mockResolvedValue(0),
-    setex: jest.fn().mockResolvedValue('OK'),
+    set: jest.fn().mockResolvedValue('OK'),
+    del: jest.fn().mockResolvedValue(1),
   };
   const adminRows = [{ email: 'owner@acme.test' }];
   const chain: Record<string, jest.Mock> = {};
@@ -22,7 +22,7 @@ function build() {
   const db = {
     query: {
       organization: {
-        findFirst: jest.fn().mockResolvedValue({ name: 'Acme' }),
+        findFirst: jest.fn().mockResolvedValue({ name }),
       },
       billingSettings: { findFirst: jest.fn().mockResolvedValue(undefined) },
     },
@@ -49,7 +49,43 @@ describe('HardStopNotificationService', () => {
     expect(message.subject).toBe(
       '[Supercheck] Execution blocked: spending limit reached (Acme)',
     );
-    expect(redis.setex).toHaveBeenCalled();
+    expect(redis.set).toHaveBeenCalledWith(
+      expect.any(String),
+      '1',
+      'EX',
+      expect.any(Number),
+      'NX',
+    );
+    expect(redis.del).not.toHaveBeenCalled();
+  });
+
+  it('sends one email when several runs are blocked at once', async () => {
+    send.mockResolvedValue({ sentCount: 1, failedRecipients: [], errors: {} });
+    const { service, redis } = build();
+    let taken = false;
+    redis.set.mockImplementation(async () =>
+      taken ? null : ((taken = true), 'OK'),
+    );
+    await Promise.all(
+      [1, 2, 3].map((n) => service.notify('org-1', `run-${n}`, 'limit')),
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('escapes the organization name and tells admins only the owner can raise the cap', async () => {
+    send.mockResolvedValue({ sentCount: 1, failedRecipients: [], errors: {} });
+    const { service } = build('<a href="https://evil.test">x</a>');
+    await service.notify(
+      'org-1',
+      'run-1',
+      'Monthly spending limit of $5.00 reached.',
+    );
+    const [, message] = send.mock.calls[0];
+    expect(message.html).not.toContain('<a href="https://evil.test">');
+    expect(message.html).toContain(
+      '&lt;a href=&quot;https://evil.test&quot;&gt;',
+    );
+    expect(message.html).toContain('The organization owner can raise');
   });
 
   it('does not set the rate limit when nobody was reached', async () => {
@@ -62,14 +98,17 @@ describe('HardStopNotificationService', () => {
     await expect(service.notify('org-1', 'run-1', 'limit')).resolves.toEqual({
       sent: false,
     });
-    expect(redis.setex).not.toHaveBeenCalled();
+    // The claim is released so a later blocked run can try again.
+    expect(redis.del).toHaveBeenCalled();
   });
 
   it('counts a pending notification as in-flight work so the shutdown drain waits for it', async () => {
     send.mockResolvedValue({ sentCount: 1, failedRecipients: [], errors: {} });
     const { service, redis } = build();
-    let release!: (value: number) => void;
-    redis.exists.mockReturnValue(new Promise<number>((r) => (release = r)));
+    let release!: (value?: unknown) => void;
+    redis.set.mockReturnValue(
+      new Promise<string>((r) => (release = () => r('OK'))),
+    );
     const before = inFlightCount();
 
     const pending = service.notify('org-1', 'run-1', 'limit');

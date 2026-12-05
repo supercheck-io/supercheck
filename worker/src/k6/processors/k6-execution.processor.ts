@@ -21,6 +21,10 @@ import {
 } from '../services/k6-execution.service';
 import { DbService } from '../../execution/services/db.service';
 import { UsageTrackerService } from '../../execution/services/usage-tracker.service';
+import {
+  isSpendingLimitBlock,
+  retryIfBillingCheckFailed,
+} from '../../execution/services/billing-check-reasons';
 import { HardStopNotificationService } from '../../execution/services/hard-stop-notification.service';
 import {
   CancellationService,
@@ -243,6 +247,7 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
     const blockCheck = await this.usageTrackerService.shouldBlockExecution(
       taskData.organizationId,
     );
+    if (blockCheck.blocked) retryIfBillingCheckFailed(job, blockCheck.reason);
     if (blockCheck.blocked) {
       this.logger.warn(
         `[${runId}] K6 execution blocked by spending limit for org ${taskData.organizationId}`,
@@ -274,13 +279,15 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
       }
 
       // Send notification (non-blocking)
-      this.hardStopNotificationService
-        .notify(
-          taskData.organizationId,
-          runId,
-          blockCheck.reason || 'Spending limit reached',
-        )
-        .catch(() => {});
+      // Only the spending cap sends the limit email; subscription and quota blocks are not the cap.
+      if (isSpendingLimitBlock(blockCheck.reason))
+        this.hardStopNotificationService
+          .notify(
+            taskData.organizationId,
+            runId,
+            blockCheck.reason || 'Spending limit reached',
+          )
+          .catch(() => {});
 
       return {
         success: false,

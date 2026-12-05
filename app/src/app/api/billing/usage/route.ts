@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { requireUserAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { getUserOrgRole } from "@/lib/rbac/middleware";
 import { Role } from "@/lib/rbac/permissions";
-import { polarUsageService } from "@/lib/services/polar-usage.service";
+import { polarUsageService, type UsageMetrics } from "@/lib/services/polar-usage.service";
+import { subscriptionService } from "@/lib/services/subscription-service";
 
 /**
  * GET /api/billing/usage
@@ -32,7 +33,7 @@ export async function GET() {
 
     return NextResponse.json({
       organizationId,
-      usage: metrics,
+      usage: await withTrialUsage(organizationId, metrics),
       spending: {
         currentDollars: spendingStatus.currentSpendingCents / 100,
         limitDollars:
@@ -62,4 +63,21 @@ export async function GET() {
       { status: 500 }
     );
   }
+}
+
+/** A trial is metered by its own entitlement, not the billing counters: report the same figures as /api/billing/current. */
+async function withTrialUsage(organizationId: string, metrics: UsageMetrics): Promise<UsageMetrics> {
+  const plan = await subscriptionService.getOrganizationPlanSafe(organizationId);
+  if (plan.id !== "trial") return metrics;
+  const trial = await subscriptionService.getUsageSafe(organizationId);
+  const pct = (used: number, included: number) => (included > 0 ? Math.min(100, Math.floor((used / included) * 100)) : 0);
+  const row = (t: { used: number; included: number }) => ({ used: t.used, included: t.included, overage: 0, overageCostCents: 0, percentage: pct(t.used, t.included) });
+  return {
+    ...metrics,
+    playwrightMinutes: row(trial.playwrightMinutes),
+    k6VuMinutes: row(trial.k6VuMinutes),
+    aiCredits: row(trial.aiCredits),
+    sreInvestigations: row(trial.sreInvestigations),
+    totalOverageCostCents: 0,
+  };
 }

@@ -32,6 +32,7 @@ const enterpriseHref = mailtoHref(
 
 const fmt = (value: number | string) => Number(value).toLocaleString("en-US");
 const usd = (cents: number) => `$${fmt(cents / 100)}`;
+const minutes = (n: number) => (n === 1 ? '1 minute' : `${fmt(n)} minutes`);
 
 const plans: {
     name: string;
@@ -42,7 +43,6 @@ const plans: {
     cta: string;
     ctaLink: string;
     highlighted: boolean;
-    badge?: string;
 }[] = [
     {
         name: catalog.plus.name,
@@ -63,7 +63,6 @@ const plans: {
         cta: 'Join the Pro waitlist',
         ctaLink: waitlistHref('Pro'),
         highlighted: true,
-        badge: 'Popular',
     },
     {
         ...ENTERPRISE_PLAN,
@@ -74,11 +73,11 @@ const plans: {
 ];
 
 const overagePricing = [
-    { metric: 'Playwright minute', plus: `$${(catalog.plus.overageCents.playwrightMinutes / 100).toFixed(2)}`, pro: `$${(catalog.pro.overageCents.playwrightMinutes / 100).toFixed(3)}` },
+    { metric: 'Playwright minute', plus: `$${(catalog.plus.overageCents.playwrightMinutes / 100).toFixed(3)}`, pro: `$${(catalog.pro.overageCents.playwrightMinutes / 100).toFixed(3)}` },
     { metric: 'k6 VU-minute', plus: `$${(catalog.plus.overageCents.k6VuMinutes / 100).toFixed(3)} ($${(catalog.plus.overageCents.k6VuMinutes * 10).toLocaleString("en-US")} per 1,000)`, pro: `$${(catalog.pro.overageCents.k6VuMinutes / 100).toFixed(3)} ($${(catalog.pro.overageCents.k6VuMinutes * 10).toLocaleString("en-US")} per 1,000)` },
     { metric: 'AI SRE investigation (completed)', plus: `$${(catalog.plus.overageCents.sreInvestigationUnits / 100).toFixed(2)}`, pro: `$${(catalog.pro.overageCents.sreInvestigationUnits / 100).toFixed(2)}` },
     { metric: 'AI credits', plus: 'No overage', pro: 'No overage' },
-    { metric: 'Default monthly overage cap (hard stop)', plus: usd(catalog.plus.limits.defaultSpendingLimitCents), pro: usd(catalog.pro.limits.defaultSpendingLimitCents) },
+    { metric: 'Default monthly overage cap, with a hard stop', plus: usd(catalog.plus.limits.defaultSpendingLimitCents), pro: usd(catalog.pro.limits.defaultSpendingLimitCents) },
 ];
 
 const CHECK = '✓';
@@ -101,12 +100,12 @@ const comparisonFeatures: { category: string; description: string; icon: LucideI
             { name: 'k6 VU minutes/month', plus: `${Number(catalog.plus.limits.k6VuMinutesIncluded).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.k6VuMinutesIncluded).toLocaleString("en-US")}`, enterprise: CUSTOM },
             { name: 'AI credits/month', hint: 'Included, subject to fair use. No overage charges.', plus: `${Number(catalog.plus.limits.aiCreditsIncluded).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.aiCreditsIncluded).toLocaleString("en-US")}`, enterprise: CUSTOM },
             { name: 'AI SRE investigations/month', hint: 'Only completed investigation reports count', plus: `${Number(catalog.plus.limits.sreInvestigationUnitsIncluded).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.sreInvestigationUnitsIncluded).toLocaleString("en-US")}`, enterprise: CUSTOM },
-            { name: 'Default overage cap', hint: 'Monthly cap with a hard stop. Owners can raise, lower or turn it off.', plus: usd(catalog.plus.limits.defaultSpendingLimitCents), pro: usd(catalog.pro.limits.defaultSpendingLimitCents), enterprise: CUSTOM },
+            { name: 'Default overage cap', hint: 'Hard stop at the cap. Owners can raise or lower the cap, or turn off the hard stop.', plus: usd(catalog.plus.limits.defaultSpendingLimitCents), pro: usd(catalog.pro.limits.defaultSpendingLimitCents), enterprise: CUSTOM },
             { name: 'Read-only evidence connectors', hint: 'AI SRE reads logs, metrics, traces and deploys from GitHub, Kubernetes, Prometheus, Grafana, Sentry, Datadog and more', plus: 'Included', pro: 'Included', enterprise: CUSTOM },
             { name: 'Private Agent support', hint: 'Run connectors inside your own network without opening inbound access', plus: 'Included', pro: 'Included', enterprise: CUSTOM },
             { name: 'Concurrent runs', hint: 'Tests and jobs that run at once. Extra runs wait in the queue, up to the queued-runs limit.', plus: `${Number(catalog.plus.limits.runningCapacity).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.runningCapacity).toLocaleString("en-US")}`, enterprise: CUSTOM },
             { name: 'Queued runs', plus: `${Number(catalog.plus.limits.queuedCapacity).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.queuedCapacity).toLocaleString("en-US")}`, enterprise: CUSTOM },
-            { name: 'Minimum check interval', plus: '1 minute', pro: '1 minute', enterprise: CUSTOM },
+            { name: 'Minimum check interval', plus: minutes(catalog.plus.limits.minCheckIntervalMinutes), pro: minutes(catalog.pro.limits.minCheckIntervalMinutes), enterprise: CUSTOM },
             { name: 'Minimum synthetic check interval', plus: `${catalog.syntheticMinIntervalMinutes} minutes`, pro: `${catalog.syntheticMinIntervalMinutes} minutes`, enterprise: CUSTOM },
             { name: 'HTTP, SSL, ping, port and MCP monitoring locations', plus: 'Europe, North America, Asia Pacific', pro: 'Europe, North America, Asia Pacific', enterprise: CUSTOM },
             { name: 'Browser checks, Playwright tests and k6 execution', plus: 'Europe', pro: 'Europe', enterprise: CUSTOM },
@@ -131,8 +130,8 @@ const comparisonFeatures: { category: string; description: string; icon: LucideI
     },
     {
         category: 'Data retention', description: 'How long results and history are kept.', icon: Database, items: [
-            { name: 'Raw monitor data', hint: 'Every individual check result with its response and error', plus: `${Number(catalog.plus.limits.dataRetentionDays).toLocaleString("en-US")} days`, pro: `${Number(catalog.pro.limits.dataRetentionDays).toLocaleString("en-US")} days`, enterprise: CUSTOM },
-            { name: 'Hourly metrics', hint: 'Hourly response time and uptime charts', plus: `${Number(catalog.plus.limits.aggregatedDataRetentionDays).toLocaleString("en-US")} days`, pro: `${Number(catalog.pro.limits.aggregatedDataRetentionDays).toLocaleString("en-US")} days`, enterprise: CUSTOM },
+            { name: 'Check details', hint: 'Every individual check result with its response and error', plus: `${Number(catalog.plus.limits.dataRetentionDays).toLocaleString("en-US")} days`, pro: `${Number(catalog.pro.limits.dataRetentionDays).toLocaleString("en-US")} days`, enterprise: CUSTOM },
+            { name: 'Hourly charts', hint: 'Hourly response time and uptime charts', plus: `${Number(catalog.plus.limits.aggregatedDataRetentionDays).toLocaleString("en-US")} days`, pro: `${Number(catalog.pro.limits.aggregatedDataRetentionDays).toLocaleString("en-US")} days`, enterprise: CUSTOM },
             { name: 'Daily uptime history', hint: 'Daily uptime behind long-range charts and the 90-day status page bar', plus: `${Math.max(catalog.plus.limits.aggregatedDataRetentionDays, catalog.minDailyAggregateRetentionDays).toLocaleString("en-US")} days`, pro: `${Math.max(catalog.pro.limits.aggregatedDataRetentionDays, catalog.minDailyAggregateRetentionDays).toLocaleString("en-US")} days`, enterprise: CUSTOM },
             { name: 'Job run history', plus: `${Number(catalog.plus.limits.jobDataRetentionDays).toLocaleString("en-US")} days`, pro: `${Number(catalog.pro.limits.jobDataRetentionDays).toLocaleString("en-US")} days`, enterprise: CUSTOM },
         ]
@@ -278,17 +277,13 @@ export default function PricingPage() {
                     {plans.map((plan) => (
                         <div
                             key={plan.name}
-                            className={`flex flex-col border-fd-border p-6 sm:p-8 [&:not(:first-child)]:border-t lg:[&:not(:first-child)]:border-t-0 lg:[&:not(:first-child)]:border-l ${plan.highlighted ? 'bg-fd-background' : 'bg-fd-card/60'}`}
+                            className={`flex flex-col border-fd-border p-6 sm:p-8 [&:not(:first-child)]:border-t lg:[&:not(:first-child)]:border-t-0 lg:[&:not(:first-child)]:border-l bg-fd-background`}
                         >
-                            <div className="flex items-center gap-2">
-                                <h2 className="text-sm font-medium">{plan.name}</h2>
-                                {plan.badge && (
-                                    <span className="rounded-full border border-fd-border bg-fd-muted px-2 py-0.5 text-[11px] font-medium text-fd-muted-foreground">{plan.badge}</span>
-                                )}
-                            </div>
-                            <div className="mt-4 flex items-baseline gap-1.5">
-                                <span className="text-5xl font-semibold tracking-tight">{plan.price ?? 'Custom'}</span>
-                                {plan.period && <span className="font-mono text-sm text-fd-muted-foreground">{plan.period}</span>}
+                            <h2 className="flex h-6 items-center text-sm font-medium">{plan.name}</h2>
+                            {/* Fixed height so the smaller "Custom" keeps the taglines in line with the priced plans. */}
+                            <div className="mt-4 flex h-12 items-baseline gap-1.5">
+                                <span className={`font-semibold tracking-tight ${plan.price ? 'text-5xl' : 'text-3xl'}`}>{plan.price ?? 'Custom'}</span>
+                                {plan.period && <span className="text-sm text-fd-muted-foreground">{plan.period}</span>}
                             </div>
                             <p className="mt-4 min-h-10 max-w-xs text-pretty text-fd-muted-foreground">{plan.description}</p>
                             <ul className="mt-6 flex-1 space-y-3 border-t border-fd-border pt-6">
@@ -413,8 +408,13 @@ export default function PricingPage() {
                     <div className="mb-8 max-w-3xl">
                         <h2 id="overage-heading" className={sectionHeading}>Overage rates</h2>
                         <p className="mt-3 text-fd-muted-foreground">
-                            Charged only for usage beyond your monthly allowance. Every paid plan starts with an overage cap and a hard stop, so with the default cap a month costs about {usd(catalog.plus.monthlyPriceCents + catalog.plus.limits.defaultSpendingLimitCents)} on Plus or {usd(catalog.pro.monthlyPriceCents + catalog.pro.limits.defaultSpendingLimitCents)} on Pro at most before taxes, plus any extra {catalog.pro.name} member seats. Raising the cap or turning off the hard stop allows more overage. At the cap, new browser checks, test and job runs, k6 load tests and full AI SRE investigations pause. HTTP, website, ping, port and MCP monitors keep running. In-flight usage can run slightly past the cap.
+                            Charged only for usage beyond your monthly allowance. Every paid plan starts with an overage cap and a hard stop.
                         </p>
+                        <ul className="mt-4 list-disc space-y-2 pl-5 text-fd-muted-foreground">
+                            <li>At the default cap, a month costs at most about {usd(catalog.plus.monthlyPriceCents + catalog.plus.limits.defaultSpendingLimitCents)} on {catalog.plus.name} or {usd(catalog.pro.monthlyPriceCents + catalog.pro.limits.defaultSpendingLimitCents)} on {catalog.pro.name}, before tax and any extra {catalog.pro.name} seats.</li>
+                            <li>At the cap, new browser checks, test and job runs, k6 load tests and full AI SRE investigations pause. HTTP, website, ping, port, heartbeat and MCP monitors keep running.</li>
+                            <li>Owners can raise the cap or turn off the hard stop. Runs already in progress can go slightly past the cap.</li>
+                        </ul>
                     </div>
                     <div className="relative max-w-3xl overflow-x-auto rounded-xl border border-fd-border" role="region" aria-label="Usage overage pricing" tabIndex={0}>
                         <table className="w-full text-sm" aria-label="Usage overage rates">
