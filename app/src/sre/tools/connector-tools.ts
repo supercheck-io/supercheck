@@ -765,7 +765,6 @@ export async function searchIncidentLiveConnectorEvidence(
     input.stage &&
     // Outside an investigation run (chat) the stage is ignored: an ordinary bounded search runs.
     scope.investigationRunId &&
-    !connector.privateAgentId &&
     isStagedLogConnectorType(connector.type)
       ? input.stage
       : null;

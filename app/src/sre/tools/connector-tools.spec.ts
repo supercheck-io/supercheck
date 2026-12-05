@@ -383,6 +383,21 @@ describe("MCP connectors in the AI tool layer", () => {
       );
     });
 
+    it("sends the generated count to a Private Agent Loki connector as an instant query", async () => {
+      setup({ ...lokiRow, privateAgentId: "private-agent" });
+      db.query.privateAgents.findFirst.mockResolvedValue({ id: "private-agent" });
+      const router = jest.requireMock("@/lib/private-agents/job-router").routeSreConnectorQuery;
+      router.mockReturnValue({ routed: false, reason: "stop after routing" });
+      const tools = createSreConnectorTools({ ...scope, serviceId, investigationRunId: "018f0000-0000-7000-8000-0000000000aa" });
+      await tools.searchLiveConnectorEvidence.execute!(
+        { ...search, query: '{service_name="checkout-api"} |= "error"', stage: "statistics" },
+        { toolCallId: "agent-stats", messages: [] },
+      );
+      expect(router).toHaveBeenCalledWith(expect.objectContaining({
+        params: expect.objectContaining({ query: 'sum(count_over_time({service_name="checkout-api"} |= "error" [15m]))', instant: true }),
+      }));
+    });
+
     it("keeps a metric query the model wrote as a range query, and a plain search too", async () => {
       const { execute } = setup(lokiRow);
       const tools = createSreConnectorTools({ ...scope, serviceId, investigationRunId: "018f0000-0000-7000-8000-0000000000aa" });
