@@ -138,6 +138,7 @@ On a public server, sign-up is open to anyone who can reach the URL. Create your
 | `--dir <path>` | Install location (default: `/opt/supercheck`) |
 | `--no-prewarm` | Skip importing the ~3 GB worker image into the sandbox; the first test run downloads it |
 | `--docker-group` | Add the invoking sudo user to the `docker` group (root-equivalent access) |
+| `--ignore-minio` | Start with empty storage even though a volume from the retired MinIO storage exists; the installer otherwise stops so data is not left behind |
 | `--no-color` | Disable colour output (also honours `NO_COLOR`) |
 | `--help`, `-h` | Show all options |
 
@@ -387,7 +388,7 @@ WORKER_IMAGE=$(sudo docker compose config --images | grep '/worker:' | head -n1)
 sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE" | sudo k3s ctr -n k8s.io images import -
 ```
 
-Keep `WORKER_IMAGE` on the same version as the worker. Agent tests are turned off automatically only when the image tag starts with a different full version (such as `1.6.0`); with a named tag such as `prod` or a digest, check the versions match yourself.
+Keep `WORKER_IMAGE` on the same version as the worker. Agent tests are turned off automatically when the tag starts with a full version that is not exactly the worker's version (such as `1.6.0`, or `1.7.0-custom` on a `1.7.0` worker). Floating or named tags (`1.6`, `prod`, `latest`) and digests are trusted, so check those yourself.
 
 </Accordion>
 <Accordion title="Runs stay queued after Redis restarted" id="queue-stalled">
