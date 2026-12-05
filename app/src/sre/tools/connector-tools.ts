@@ -1050,7 +1050,8 @@ export async function searchIncidentLiveConnectorEvidence(
         investigationRunId: scope.investigationRunId ?? null,
         connectorId: connector.id,
         connectorType: connector.type,
-        toolName: "agent.connector.search.private_agent",
+        // A completed staged search counts as that stage, so the next stage is allowed.
+        toolName: stagedStage ? stagedEvidenceToolName(stagedStage) : "agent.connector.search.private_agent",
         inputHash: hashConnectorPayload(route.jobSpec),
         inputSummary: redactConnectorText(summarizeJobSpec(route.jobSpec)),
         outputHash: waitResult.job.resultHash ?? route.jobSpecHash,
@@ -1068,6 +1069,7 @@ export async function searchIncidentLiveConnectorEvidence(
         executionMode: "private_agent" as const,
         privateAgentJobId: jobId,
         queued: false,
+        stage: stagedStage,
         evidence: persistedEvidence.map(summarizeEvidenceItem),
         // Rows that passed the schema, before repeated log lines were grouped.
         rawCount: parsePrivateAgentEvidenceSummaries(waitResult.job.resultSummary, Math.min(params.budget.maxRows, MAX_TOOL_ROWS)).length,
