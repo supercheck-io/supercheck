@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { useDropzone } from "react-dropzone";
+import { useDropzone, type FileRejection } from "react-dropzone";
 import {
     Dialog,
     DialogContent,
@@ -68,6 +68,9 @@ const ACCEPTED_FILE_TYPES = {
 };
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+const MAX_FILE_SIZE_MB = MAX_FILE_SIZE / (1024 * 1024);
+const FILE_TOO_LARGE_MESSAGE = `File too large. Maximum size is ${MAX_FILE_SIZE_MB} MB.`;
+const UNSUPPORTED_FILE_TYPE_MESSAGE = "Unsupported file type. Use PDF, Word (.docx), Markdown or plain text.";
 
 /**
  * Convert technical error messages to user-friendly messages
@@ -247,6 +250,7 @@ export function UploadDocumentDialog({
         const uploadedFile = acceptedFiles[0];
         if (!uploadedFile) return;
 
+        setError(null);
         setFile(uploadedFile);
         setState("uploading");
         setProgress(20);
@@ -298,8 +302,17 @@ export function UploadDocumentDialog({
         }
     }, []);
 
+    const onDropRejected = useCallback((fileRejections: FileRejection[]) => {
+        const tooLarge = fileRejections.some(({ errors }) =>
+            errors.some((fileError) => fileError.code === "file-too-large")
+        );
+        setError(tooLarge ? FILE_TOO_LARGE_MESSAGE : UNSUPPORTED_FILE_TYPE_MESSAGE);
+        setState("error");
+    }, []);
+
     const { getRootProps, getInputProps, isDragActive } = useDropzone({
         onDrop,
+        onDropRejected,
         accept: ACCEPTED_FILE_TYPES,
         maxSize: MAX_FILE_SIZE,
         multiple: false,
