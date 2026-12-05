@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import React from "react";
 import { useProjectContextState, clearProjectsCache, ProjectContextProvider, useOpenedProjectId, useProjectContext } from "./use-project-context";
 import { announceProjectChange, reloadProjectContext } from "@/lib/project-navigation";
@@ -64,5 +64,45 @@ describe("useOpenedProjectId", () => {
 
   it("is undefined outside a project context, so no expected project is sent", () => {
     expect(renderHook(() => useOpenedProjectId()).result.current).toBeUndefined();
+  });
+});
+
+describe("empty project seed", () => {
+  const originalFetch = global.fetch;
+  beforeEach(() => { jest.clearAllMocks(); clearProjectsCache(); });
+  afterEach(() => { global.fetch = originalFetch; });
+
+  it("fetches projects when the layout seed is empty (rendered before setup-defaults finished)", async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, data: [project], currentProject: project }) });
+    const { result } = renderHook(() => useProjectContextState({ initialProjects: [], initialCurrentProject: null }));
+    expect(result.current.loading).toBe(true);
+    await waitFor(() => expect(result.current.currentProject).toEqual(project));
+    expect(result.current.projects).toEqual([project]);
+    expect(global.fetch).toHaveBeenCalledWith("/api/projects");
+  });
+
+  it("fetches once and ignores a cached list when the seed is empty", async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, data: [] }) });
+    const first = renderHook(() => useProjectContextState({ initialProjects: [project], initialCurrentProject: project }));
+    first.unmount();
+    const { result } = renderHook(() => useProjectContextState({ initialProjects: [], initialCurrentProject: null }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.projects).toEqual([]);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not trust a cached empty list", async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, data: [] }) });
+    const first = renderHook(() => useProjectContextState());
+    await waitFor(() => expect(first.result.current.loading).toBe(false));
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, data: [project], currentProject: project }) });
+    const { result } = renderHook(() => useProjectContextState());
+    await waitFor(() => expect(result.current.projects).toEqual([project]));
+  });
+
+  it("keeps a non-empty seed without fetching", () => {
+    global.fetch = jest.fn();
+    renderHook(() => useProjectContextState({ initialProjects: [project], initialCurrentProject: project }));
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 });

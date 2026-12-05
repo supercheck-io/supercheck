@@ -307,8 +307,8 @@ function SignUpPageContent() {
     }
 
     // Default: redirect to dashboard (or an allowlisted continuation such as /device)
-    router.push(nextPath ?? DEFAULT_SIGN_UP_NEXT);
-    setIsLoading(false);
+    // Full load so the layout re-reads the project that setup-defaults just created.
+    reloadProjectContext(clearProjectsCache, nextPath ?? DEFAULT_SIGN_UP_NEXT);
   };
 
   // Handler for CAPTCHA token updates (not needed for on-demand execution,
