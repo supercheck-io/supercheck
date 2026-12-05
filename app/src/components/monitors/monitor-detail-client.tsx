@@ -192,8 +192,6 @@ const StatusHeaderIcon = ({ status }: { status: string }) => {
 
 const naToNull = (value: string) => (value === "N/A" ? null : value);
 
-const STAMP = "MMM d, yyyy HH:mm:ss";
-
 function MetricGroup({
   title,
   children,
