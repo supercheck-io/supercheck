@@ -200,9 +200,10 @@ function MetricGroup({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-lg border bg-card px-4 py-3 shadow-sm">
+    <div className="@container rounded-lg border bg-card px-4 py-3 shadow-sm">
       <p className="mb-2 text-xs font-medium text-muted-foreground">{title}</p>
-      <div className="grid auto-cols-fr grid-flow-col gap-3">{children}</div>
+      {/* Four stats wrap to 2×2 in a narrow card (phones, three-column rows) so values stay readable. */}
+      <div className="grid auto-cols-fr grid-flow-col gap-3 has-[>:nth-child(4)]:grid-flow-row has-[>:nth-child(4)]:grid-cols-2 @md:has-[>:nth-child(4)]:grid-flow-col @md:has-[>:nth-child(4)]:grid-cols-none">{children}</div>
     </div>
   );
 }
