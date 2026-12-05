@@ -161,7 +161,7 @@ describe("2026-10 webhook payloads through the real handlers", () => {
       return new Response(JSON.stringify({ ...subscription(), status: "unpaid", created_at: "2026-10-01T00:00:00Z", modified_at: "2026-10-25T00:00:00Z" }));
     });
     try {
-      if (changed) await expect(handleCustomerStateChanged({ type: "customer.state_changed", data: { id: CUS } })).rejects.toThrow("retry");
+      if (changed) await expect(handleCustomerStateChanged({ type: "customer.state_changed", data: { id: CUS } })).resolves.toBeUndefined();
       else expect(await reconcilePolarSubscription(orgId)).toBe(true);
       expect((await org()).subscriptionStatus).toBe(changed ? "active" : "none");
       expect(Number((await org()).playwrightMinutesUsed)).toBe(11);
@@ -207,6 +207,15 @@ describe("2026-10 webhook payloads through the real handlers", () => {
     );
   });
 
+  it("starts the renewal's usage period on past due, so usage recorded while unpaid stays billable", async () => {
+    await deliver(handleSubscriptionActive, "subscription.active", subscription(), "2026-10-01T00:00:01Z");
+    const renewal = { current_period_start: "2026-11-01T00:00:00Z", current_period_end: "2026-12-01T00:00:00Z" };
+    await deliver(handleSubscriptionPastDue, "subscription.past_due", subscription({ status: "past_due", ...renewal }), "2026-11-01T00:05:00Z");
+    // Workers stamp usage with this period; a past end would park every run as a closed period.
+    expect((await org()).subscriptionStatus).toBe("past_due");
+    expect((await org()).usagePeriodEnd?.toISOString()).toBe("2026-12-01T00:00:00.000Z");
+  });
+
   describe("Pro member seats", () => {
     it("stores seats from subscription.active and a later seats-only subscription.updated", async () => {
       await deliver(handleSubscriptionActive, "subscription.active", subscription({ units: 25 }), "2026-10-01T00:00:01Z");
@@ -216,6 +225,14 @@ describe("2026-10 webhook payloads through the real handlers", () => {
       // Redelivering the activation with the current state but new seats is not skipped as "already active".
       await deliver(handleSubscriptionActive, "subscription.active", subscription({ units: 32 }), "2026-10-06T00:00:00Z");
       expect((await org()).memberUnits).toBe(32);
+    });
+
+    it("refreshes seats when a cancellation is undone", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ units: 25 }), "2026-10-01T00:00:01Z");
+      await deliver(handleSubscriptionCanceled, "subscription.canceled", subscription({ units: 25, cancel_at_period_end: true }), "2026-10-02T00:00:00Z");
+      await deliver(handleSubscriptionUncanceled, "subscription.uncanceled", subscription({ units: 31 }), "2026-10-03T00:00:00Z");
+      expect((await org()).subscriptionStatus).toBe("active");
+      expect((await org()).memberUnits).toBe(31);
     });
 
     it("keeps seats when a payload omits units, clears them on null, and ignores invalid values", async () => {
@@ -502,6 +519,36 @@ describe("2026-10 webhook payloads through the real handlers", () => {
     expect((await org()).polarRetiredSubscriptionIds).toContain(SUB);
     await deliver(handleSubscriptionActive, "subscription.active", subscription(), "2026-10-01T00:00:05Z");
     expect(await org()).toMatchObject({ subscriptionId: null, subscriptionStatus: "none" });
+  });
+
+  it("does not retire a scheduled cancellation that arrives before its activation", async () => {
+    // Cancel at period end keeps the subscription paid; a late activation must still bind it.
+    // The cancel is newer than the activation it overtook; it is acknowledged without moving the ordering clock.
+    await expect(
+      deliver(handleSubscriptionCanceled, "subscription.canceled", subscription({ cancel_at_period_end: true }), "2026-10-01T00:10:00Z"),
+    ).rejects.toMatchObject({ name: "UnrecoverableWebhookError" });
+    expect((await org()).polarRetiredSubscriptionIds).not.toContain(SUB);
+    expect((await org()).polarWebhookTimestamp).toBeNull();
+    await deliver(handleSubscriptionActive, "subscription.active", subscription(), "2026-10-01T00:00:05Z");
+    expect(await org()).toMatchObject({ subscriptionId: SUB, subscriptionPlan: "pro" });
+  });
+
+  it("acknowledges an old event about another subscription once the retry window passes, without retiring it", async () => {
+    await deliver(handleSubscriptionActive, "subscription.active", subscription({ id: "sub_new" }), "2026-10-01T00:00:01Z");
+    const fresh = new Date().toISOString();
+    await expect(deliver(handleSubscriptionUpdated, "subscription.updated", subscription({ id: "sub_old", status: "canceled" }), fresh))
+      .rejects.toMatchObject({ message: "Waiting for replacement subscription.active event" });
+    for (const [handler, type, data] of [
+      [handleSubscriptionUpdated, "subscription.updated", subscription({ id: "sub_old", status: "canceled" })],
+      [handleSubscriptionPastDue, "subscription.past_due", subscription({ id: "sub_old", status: "past_due" })],
+      [handleOrderPaid, "order.paid", { id: "ord_9", customer_id: CUS, product_id: "prod_pro", subscription_id: "sub_other",
+        metadata: { referenceId: orgId }, customer: { id: CUS, external_id: `organization:${orgId}`, metadata: {} } }],
+    ] as const) {
+      await expect(deliver(handler, type, data, "2026-10-01T00:00:02Z")).resolves.toBeUndefined();
+    }
+    expect(await org()).toMatchObject({ subscriptionId: "sub_new", subscriptionStatus: "active" });
+    // Not retired: a payment may belong to the paid replacement, which reconciliation or a late activation still binds.
+    expect((await org()).polarRetiredSubscriptionIds).toEqual([]);
   });
 
   it("for a subscription the organization does not hold: retries a fresh cancel/revoke, then acknowledges and retires it once old", async () => {
@@ -802,8 +849,15 @@ describe("2026-10 webhook payloads through the real handlers", () => {
 
     it("waits for the lifecycle event instead of applying a payment for an unbound subscription", async () => {
       await expect(
-        deliver(handleOrderPaid, "order.paid", order(), "2026-10-01T00:00:05Z"),
+        deliver(handleOrderPaid, "order.paid", order(), new Date().toISOString()),
       ).rejects.toThrow(/Waiting for subscription lifecycle/);
+      expect((await org()).subscriptionStatus).toBe("none");
+    });
+
+    it("acknowledges a payment for a subscription that is still unbound after the retry window", async () => {
+      await expect(
+        deliver(handleOrderPaid, "order.paid", order(), "2026-10-01T00:00:05Z"),
+      ).resolves.toBeUndefined();
       expect((await org()).subscriptionStatus).toBe("none");
     });
 
@@ -919,7 +973,8 @@ describe("2026-10 webhook payloads through the real handlers", () => {
           subscription({ id: "sub_other" }),
           "2026-10-02T00:00:00Z",
         ),
-      ).rejects.toThrow();
+        // Past the retry window it is acknowledged rather than retried forever; the binding still holds.
+      ).resolves.toBeUndefined();
       expect((await org()).subscriptionId).toBe(SUB);
     });
 

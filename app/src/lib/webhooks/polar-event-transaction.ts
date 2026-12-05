@@ -65,12 +65,13 @@ export async function runOrderedPolarEvent(
     /** True when the organization was deliberately deleted meanwhile: acknowledge instead of retrying. */
     organizationDeleted?: () => Promise<boolean>;
     /**
-     * A cancel/revoke for a subscription the organization does not hold. It may be stale (an old subscription)
-     * or early (a new one whose activation has not arrived). While `retry` is true (a fresh event) fail
-     * retryably so the activation can land first; afterwards acknowledge it and retire the subscription, so a
-     * late activation can never bind it.
+     * An event for a subscription the organization does not hold. It may be stale (an old subscription) or
+     * early (a new one whose activation has not arrived). While `retry` is true (a fresh event) fail retryably
+     * so the activation can land first; afterwards acknowledge it. A cancel or revoke also retires the
+     * subscription (`retire`), so a late activation can never bind it; other events must not, since the
+     * subscription may still be the paid replacement. Reconciliation applies whatever was skipped.
      */
-    ignoreWhenReplaced?: { retry: boolean };
+    ignoreWhenReplaced?: { retry: boolean; retire: boolean };
   },
   apply: () => Promise<void>,
 ) {
@@ -129,8 +130,10 @@ export async function runOrderedPolarEvent(
     );
     if (replacing && input.ignoreWhenReplaced) {
       if (input.ignoreWhenReplaced.retry) throw new Error("Waiting for replacement subscription.active event");
-      console.warn(`[Polar] Ignoring a ${input.eventKey.split(":")[0]} for a subscription organization ${org.id} does not hold; retiring it`);
-      await tx.update(organization).set({ polarRetiredSubscriptionIds: [...retired, input.subscriptionId!] }).where(eq(organization.id, org.id));
+      console.warn(`[Polar] Ignoring a ${input.eventKey.split(":")[0]} for a subscription organization ${org.id} does not hold${input.ignoreWhenReplaced.retire ? "; retiring it" : ""}`);
+      if (input.ignoreWhenReplaced.retire) {
+        await tx.update(organization).set({ polarRetiredSubscriptionIds: [...retired, input.subscriptionId!] }).where(eq(organization.id, org.id));
+      }
       return;
     }
     if (replacing) {

@@ -55,6 +55,7 @@ interface SliderProps {
 
 function Slider({ label, value, min, max, unit, onChange }: SliderProps) {
   const id = useId();
+  const valueText = `${formatCount(value)} ${unit}`;
   return (
     <div>
       <div className="mb-2 flex items-baseline justify-between gap-3">
@@ -62,7 +63,7 @@ function Slider({ label, value, min, max, unit, onChange }: SliderProps) {
           {label}
         </label>
         <output htmlFor={id} className="text-sm tabular-nums text-fd-muted-foreground">
-          {formatCount(value)} {unit}
+          {valueText}
         </output>
       </div>
       <input
@@ -72,8 +73,9 @@ function Slider({ label, value, min, max, unit, onChange }: SliderProps) {
         max={max}
         step={1}
         value={value}
+        aria-valuetext={valueText}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="h-2 w-full cursor-pointer accent-fd-primary"
+        className="h-2 w-full cursor-pointer rounded-full accent-fd-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary"
       />
     </div>
   );
@@ -193,16 +195,23 @@ export function VendorComparison() {
 
       <div className="mb-6 rounded-xl border border-fd-border bg-fd-card p-6">
         <div className="mb-6 flex flex-wrap gap-2" role="group" aria-label="Example workloads">
-          {PRESETS.map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              onClick={() => setWorkload(preset.workload)}
-              className="rounded-md border border-fd-border px-3 py-1 text-xs font-medium transition-colors hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary"
-            >
-              {preset.label}
-            </button>
-          ))}
+          {PRESETS.map((preset) => {
+            const selected =
+              preset.workload.checks === workload.checks &&
+              preset.workload.intervalMinutes === workload.intervalMinutes &&
+              preset.workload.durationSeconds === workload.durationSeconds;
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setWorkload(preset.workload)}
+                className={`rounded-md border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary ${selected ? 'border-fd-foreground bg-fd-foreground text-fd-background' : 'border-fd-border hover:bg-fd-accent'}`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
         </div>
 
         <div className="grid gap-6 md:grid-cols-3">

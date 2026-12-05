@@ -22,6 +22,15 @@ import { RedisService } from './redis.service';
  * spending limit hard stops. Implements rate limiting to prevent
  * notification spam (max 1 email per hour per organization).
  */
+const escapeHtml = (value: string) =>
+  value.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[
+        c
+      ]!,
+  );
+
 @Injectable()
 export class HardStopNotificationService implements OnApplicationShutdown {
   private readonly logger = new Logger(HardStopNotificationService.name);
@@ -58,13 +67,21 @@ export class HardStopNotificationService implements OnApplicationShutdown {
     runId: string,
     blockReason: string,
   ): Promise<{ sent: boolean; reason?: string }> {
+    const redis = this.redisService.getClient();
+    const rateLimitKey = `${this.RATE_LIMIT_KEY_PREFIX}${organizationId}`;
+    let claimed = false;
     try {
-      // Check rate limit using Redis client
-      const redis = this.redisService.getClient();
-      const rateLimitKey = `${this.RATE_LIMIT_KEY_PREFIX}${organizationId}`;
-      const isRateLimited = await redis.exists(rateLimitKey);
+      // Claim the send atomically, so runs blocked at the same moment send one email between them.
+      claimed =
+        (await redis.set(
+          rateLimitKey,
+          '1',
+          'EX',
+          this.RATE_LIMIT_TTL_SECONDS,
+          'NX',
+        )) === 'OK';
 
-      if (isRateLimited) {
+      if (!claimed) {
         this.logger.debug(
           `[HardStop] Notification rate limited for org ${organizationId}`,
         );
@@ -95,8 +112,7 @@ export class HardStopNotificationService implements OnApplicationShutdown {
       );
 
       if (sent) {
-        // Set rate limit using Redis client
-        await redis.setex(rateLimitKey, this.RATE_LIMIT_TTL_SECONDS, '1');
+        claimed = false; // keep the claim: it is the rate limit
         this.logger.log(
           `[HardStop] Notification sent to ${recipients.length} recipient(s) for org ${organizationId}`,
         );
@@ -108,6 +124,9 @@ export class HardStopNotificationService implements OnApplicationShutdown {
         `[HardStop] Failed to send notification: ${error instanceof Error ? error.message : String(error)}`,
       );
       return { sent: false, reason: 'error' };
+    } finally {
+      // Nothing was sent: release the claim so the next blocked run can try again.
+      if (claimed) await redis.del(rateLimitKey).catch(() => undefined);
     }
   }
 
@@ -236,20 +255,19 @@ export class HardStopNotificationService implements OnApplicationShutdown {
   <div style="background: #fff; border: 1px solid #e5e7eb; border-top: none; padding: 24px; border-radius: 0 0 8px 8px;">
     <p style="margin-top: 0;">Hi,</p>
     
-    <p>A test execution was blocked because your organization <strong>${organizationName}</strong> has reached its monthly spending limit with hard stop enabled.</p>
+    <p>A test execution was blocked because your organization <strong>${escapeHtml(organizationName)}</strong> has reached its monthly spending limit with hard stop enabled.</p>
     
     <div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 16px; margin: 20px 0;">
       <p style="margin: 0; font-weight: 600; color: #991b1b;">Block Reason:</p>
-      <p style="margin: 8px 0 0; color: #991b1b;">${blockReason}</p>
+      <p style="margin: 8px 0 0; color: #991b1b;">${escapeHtml(blockReason)}</p>
     </div>
     
     <p><strong>Run ID:</strong> <code style="background: #f3f4f6; padding: 2px 6px; border-radius: 4px; font-size: 14px;">${runId}</code></p>
     
     <h3 style="margin-top: 24px;">What You Can Do:</h3>
     <ul style="padding-left: 20px;">
-      <li>Increase your monthly spending limit</li>
-      <li>Disable hard stop (executions will continue with overage charges)</li>
-      <li>Wait for the next billing period when usage resets</li>
+      <li>The organization owner can raise the monthly spending limit or turn off hard stop (runs continue with overage charges)</li>
+      <li>Usage resets at the start of the next billing period</li>
     </ul>
     
     <div style="margin-top: 24px;">
@@ -259,7 +277,7 @@ export class HardStopNotificationService implements OnApplicationShutdown {
     <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 24px 0;">
     
     <p style="color: #6b7280; font-size: 14px; margin-bottom: 0;">
-      This is an automated notification from Supercheck. You're receiving this because you're an admin of ${organizationName}.
+      This is an automated notification from Supercheck. You're receiving this because you're an admin of ${escapeHtml(organizationName)}.
     </p>
   </div>
 </body>
@@ -288,9 +306,8 @@ ${blockReason}
 Run ID: ${runId}
 
 WHAT YOU CAN DO:
-- Increase your monthly spending limit
-- Disable hard stop (executions will continue with overage charges)
-- Wait for the next billing period when usage resets
+- The organization owner can raise the monthly spending limit or turn off hard stop (runs continue with overage charges)
+- Usage resets at the start of the next billing period
 
 Manage Billing Settings: ${billingUrl}
 

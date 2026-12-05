@@ -57,12 +57,12 @@ export const SHARED_PRICING_FAQS = [
   {
     question: "How can I control overage spending?",
     answer:
-      `Every paid plan starts with a monthly overage cap and a hard stop: ${plusCap} on Plus and ${proCap} on Pro. With the default cap and hard stop, a month costs about ${plusMax} on Plus or ${proMax} on Pro at most before taxes, plus any extra ${catalog.pro.name} member seats. Raising the cap or turning off the hard stop allows more overage. Owners and admins can raise or lower the cap, turn off the hard stop, or reset to the plan default in Organization admin, Subscription, spending controls. Only the owner can manage the paid subscription. Alert emails go out at 80% of the cap (and at 90% when the hard stop is on) and at 100%. In-flight execution usage can run slightly past the cap, so it is not an exact invoice cap. Plus with a full cap costs ${plusMax}, the same as the Pro price of ${proPrice}, so a team that regularly reaches the Plus cap should compare it with Pro.`,
+      `Every paid plan starts with a monthly overage cap and a hard stop: ${plusCap} on Plus and ${proCap} on Pro. With the default cap and hard stop, a month costs about ${plusMax} on Plus or ${proMax} on Pro at most before taxes, plus any extra ${catalog.pro.name} member seats. Raising the cap or turning off the hard stop allows more overage. The organization owner can raise or lower the cap, turn off the hard stop, or reset to the plan default in Organization admin, Subscription, Overage cap and alerts; admins see the cap read-only and can change alerts. Only the owner can manage the paid subscription. By default, alert emails go out when overage reaches 80%, 90% and 100% of the cap. The 90% email is sent only with the hard stop on, and the 100% email is always sent. In-flight execution usage can run slightly past the cap, so it is not an exact invoice cap. Plus with a full cap costs ${plusMax}, the same as the Pro price of ${proPrice}, so a team that regularly reaches the Plus cap should compare it with Pro.`,
   },
   {
     question: "What pauses when I reach my overage cap?",
     answer:
-      "With the hard stop on, new browser (Playwright) checks, test and job runs, k6 load tests, and full AI SRE investigations pause until the owner raises the cap or your billing period resets. HTTP, website, ping, port, and MCP monitors keep running. With the hard stop off, usage keeps billing at the overage rates and alerts still go out.",
+      "With the hard stop on, new browser (Playwright) checks, test and job runs, k6 load tests, and full AI SRE investigations pause until the owner raises the cap or your billing period resets. HTTP, website, ping, port, heartbeat, and MCP monitors keep running. With the hard stop off, usage keeps billing at the overage rates and alerts still go out.",
   },
   {
     question: "Do unused allowances roll over?",
@@ -127,7 +127,7 @@ export function planFeatureList(id: "plus" | "pro", limits: PlanFeatureLimits, o
     `${fmt(limits.k6VuMinutesIncluded)} k6 VU-minutes/month`,
     `${fmt(limits.aiCreditsIncluded)} AI credits/month, fair use`,
     `${fmt(limits.sreInvestigationUnitsIncluded)} completed AI SRE investigations/month`,
-    { text: `${usd(limits.defaultSpendingLimitCents)} default overage cap`, hint: overageRates ? `Overage: ${overageRates}. Hard stop at the cap; owners can change it.` : "Monthly cap with a hard stop. Owners can change it." },
+    { text: `${usd(limits.defaultSpendingLimitCents)} default overage cap`, hint: overageRates ? `Overage: ${overageRates}. Hard stop at the cap; owners can change it.` : "Hard stop at the cap. Owners can change it." },
     `${fmt(limits.runningCapacity)} concurrent runs`,
     id === "pro"
       ? { text: members, hint: `Then ${extraMember} per extra member per month, prorated, up to ${fmt(catalog.pro.maxTotalMembers)} members` }
@@ -153,6 +153,6 @@ export const ENTERPRISE_PLAN = {
 /** One-line plan basics shown under the plan grid on both pricing pages. */
 export const PLAN_BASICS = [
   `Priced per organization; extra ${catalog.pro.name} seats billed per seat`,
-  "Spending limits and usage alerts",
+  "Overage cap and usage alerts",
   "Cancel anytime",
 ];

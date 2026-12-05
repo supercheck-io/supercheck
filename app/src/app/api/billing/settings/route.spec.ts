@@ -106,6 +106,12 @@ describe("PATCH /api/billing/settings", () => {
     expect(billingSettingsService.updateSettings).not.toHaveBeenCalled();
   });
 
+  it("rejects unknown fields instead of saving an empty change", async () => {
+    const response = await PATCH(settingsRequest(JSON.stringify({ spendingLimitSource: "custom", monthlySpendingLimitCents: 1 })));
+    expect(response.status).toBe(400);
+    expect(billingSettingsService.updateSettings).not.toHaveBeenCalled();
+  });
+
   it("rejects malformed JSON as a client error", async () => {
     const response = await PATCH(settingsRequest("{invalid"));
     expect(response.status).toBe(400);

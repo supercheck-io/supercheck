@@ -2,11 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DB_PROVIDER_TOKEN } from '../db/db.constants';
 import type * as schema from '../db/schema';
-import {
-  BILLING_NOT_CONFIGURED,
-  BILLING_VERIFICATION_FAILED,
-  UsageTrackerService,
-} from '../execution/services/usage-tracker.service';
+import { UsageTrackerService } from '../execution/services/usage-tracker.service';
+import { isBillingCheckUnavailable } from '../execution/services/billing-check-reasons';
 
 /** Billing could not be checked (transient error or missing configuration): retry, do not decide. */
 export class BillingVerificationError extends Error {}
@@ -39,11 +36,7 @@ export class BillingHoldService {
         monitorId: monitor.id,
       },
     );
-    if (
-      result.blocked &&
-      (result.reason?.startsWith(BILLING_VERIFICATION_FAILED) ||
-        result.reason === BILLING_NOT_CONFIGURED)
-    ) {
+    if (result.blocked && isBillingCheckUnavailable(result.reason)) {
       throw new BillingVerificationError(result.reason);
     }
     return result;

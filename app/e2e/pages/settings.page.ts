@@ -545,7 +545,7 @@ export class BillingPage extends BasePage {
 
     this.manageSubscriptionButton = page
       .locator('[data-testid="manage-subscription-button"]')
-      .or(page.locator('button:has-text("Manage Subscription")'))
+      .or(page.locator('button:has-text("Manage subscription")'))
       .or(page.locator('a:has-text("Manage")'));
 
     this.usageDisplay = page
