@@ -207,6 +207,18 @@ describe("2026-10 webhook payloads through the real handlers", () => {
     );
   });
 
+  it("keeps usage when a renewal fails, then starts the new period once it is paid", async () => {
+    await deliver(handleSubscriptionActive, "subscription.active", subscription(), "2026-10-01T00:00:01Z");
+    await mockDatabase.update(schema.organization).set({ playwrightMinutesUsed: 42 }).where(eq(schema.organization.id, orgId));
+    const renewal = { current_period_start: "2026-11-01T00:00:00Z", current_period_end: "2026-12-01T00:00:00Z" };
+    await deliver(handleSubscriptionPastDue, "subscription.past_due", subscription({ status: "past_due", ...renewal }), "2026-11-01T00:05:00Z");
+    expect((await org()).subscriptionStatus).toBe("past_due");
+    expect(Number((await org()).playwrightMinutesUsed)).toBe(42);
+    await deliver(handleSubscriptionActive, "subscription.active", subscription(renewal), "2026-11-03T00:00:00Z");
+    expect((await org()).subscriptionStatus).toBe("active");
+    expect(Number((await org()).playwrightMinutesUsed)).toBe(0);
+  });
+
   describe("Pro member seats", () => {
     it("stores seats from subscription.active and a later seats-only subscription.updated", async () => {
       await deliver(handleSubscriptionActive, "subscription.active", subscription({ units: 25 }), "2026-10-01T00:00:01Z");

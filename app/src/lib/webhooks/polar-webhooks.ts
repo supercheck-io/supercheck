@@ -1262,7 +1262,7 @@ async function processSubscriptionCanceled(payload: PolarWebhookPayload) {
     org.id,
     {
       subscriptionStatus: canceledStatus,
-      ...(canceledStatus === "none" ? { subscriptionPlan: null, memberUnits: null } : {}),
+      ...(canceledStatus === "none" ? { subscriptionPlan: null } : {}),
       // Preserve the end date - access continues until this date
       ...(subscriptionDates.endsAt
         ? { subscriptionEndsAt: subscriptionDates.endsAt }
@@ -1385,11 +1385,8 @@ async function processSubscriptionPastDue(payload: PolarWebhookPayload) {
     getPolarWebhookDb(org.id),
   );
 
-  await resetUsageForNewBillingPeriod(
-    org,
-    subscriptionDates,
-    "subscription.past_due",
-  );
+  // Polar pauses the meter cycle while past due: no reset and no new credits until the renewal is paid, when
+  // subscription.active or order.paid starts the new period. Resetting here would show an allowance Polar never grants.
 
   console.log(
     `[Polar] ⚠️ Marked subscription past_due for org ${truncateId(org.id)}`,
