@@ -1,6 +1,5 @@
 import { execFileSync, spawnSync } from 'child_process';
 import * as net from 'net';
-import { Logger } from '@nestjs/common';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -9,7 +8,6 @@ import {
   buildHtmlReportFromBlob,
   READ_GUARD,
   ReportTooLargeError,
-  noteSandboxFallback,
   sandboxedCommand,
 } from './trusted-report';
 
@@ -192,18 +190,27 @@ describe('buildHtmlReportFromBlob', () => {
     );
 
     it('logs the missing network namespace at most once per process', () => {
-      const warn = jest
-        .spyOn(Logger.prototype, 'warn')
-        .mockImplementation(() => undefined);
-      try {
-        noteSandboxFallback('merge-sandbox:no-network-namespace\n');
-        noteSandboxFallback('merge-sandbox:no-network-namespace\n');
-        noteSandboxFallback('unrelated stderr');
-        expect(warn).toHaveBeenCalledTimes(1);
-        expect(String(warn.mock.calls[0][0])).not.toContain(root);
-      } finally {
-        warn.mockRestore();
-      }
+      jest.isolateModules(() => {
+        // A fresh copy of the module: other tests in this file may already have logged.
+        const fresh =
+          require('./trusted-report') as typeof import('./trusted-report');
+        // The fresh registry holds its own Nest, so spy on that Logger.
+        const { Logger: FreshLogger } =
+          require('@nestjs/common') as typeof import('@nestjs/common');
+        const warn = jest
+          .spyOn(FreshLogger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        try {
+          fresh.noteSandboxFallback('unrelated stderr');
+          expect(warn).not.toHaveBeenCalled();
+          fresh.noteSandboxFallback('merge-sandbox:no-network-namespace\n');
+          fresh.noteSandboxFallback('merge-sandbox:no-network-namespace\n');
+          expect(warn).toHaveBeenCalledTimes(1);
+          expect(String(warn.mock.calls[0][0])).not.toContain(root);
+        } finally {
+          warn.mockRestore();
+        }
+      });
     });
 
     onLinux('sets both the data and address-space limits', () => {
@@ -221,7 +228,7 @@ describe('buildHtmlReportFromBlob', () => {
     });
 
     onLinux('fails closed when the memory limit cannot be set', () => {
-      // The hard limit is already below the requested one, so `ulimit -d` is refused.
+      // The limit is already below the requested one and cannot be raised, so `ulimit -d` is refused.
       const [cmd, args] = sandboxedCommand(
         process.execPath,
         ['-e', 'console.log("ran")'],
@@ -229,11 +236,12 @@ describe('buildHtmlReportFromBlob', () => {
       );
       const result = spawnSync(
         '/bin/sh',
-        ['-c', 'ulimit -H -d 1000; exec "$@"', 'outer', cmd, ...args],
+        ['-c', 'ulimit -d 1048576 && exec "$@"', 'outer', cmd, ...args],
         { encoding: 'utf8' },
       );
       expect(result.status).not.toBe(0);
       expect(result.stdout).not.toContain('ran');
+      expect(result.stderr).toMatch(/ulimit/);
     });
 
     it('refuses sockets and name lookups through the guard', async () => {
