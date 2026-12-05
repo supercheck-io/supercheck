@@ -342,6 +342,7 @@ describe("connection pool safety", () => {
     });
     const original = mockDatabase;
     mockDatabase = drizzle(tiny, { schema });
+    let deadlockTimer: NodeJS.Timeout | undefined;
     try {
       const a = await newGrant();
       const b = await newGrant();
@@ -352,10 +353,15 @@ describe("connection pool safety", () => {
           exchangeDeviceCode({ deviceCode: a.deviceCode, clientId: DEVICE_CLIENT_ID }),
           exchangeDeviceCode({ deviceCode: b.deviceCode, clientId: DEVICE_CLIENT_ID }),
         ]),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("pool deadlock")), 10_000)),
+        new Promise<never>((_, reject) => {
+          deadlockTimer = setTimeout(() => reject(new Error("pool deadlock")), 10_000);
+        }),
       ]);
       expect(results.every((r) => r.ok)).toBe(true);
     } finally {
+      // An uncleared timer keeps the jest process alive for the full 10s and, with
+      // the rest of the suite, past the CI step's patience.
+      clearTimeout(deadlockTimer);
       mockDatabase = original;
       await tiny.end({ timeout: 5 });
     }
