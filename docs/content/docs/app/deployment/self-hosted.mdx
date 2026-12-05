@@ -68,7 +68,7 @@ flowchart TB
 ### Download the installer
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.6.0/deploy/docker/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.7.0/deploy/docker/install.sh -o install.sh
 ```
 
 Use the same release in the URL and `--version`. Add `--dry-run` in the next step to preview the plan.
@@ -81,7 +81,7 @@ Use the same release in the URL and `--version`. Add `--dry-run` in the next ste
 <Tabs items={['Guided', 'Local, no prompts', 'Public HTTPS, no prompts']}>
   <Tab value="Guided">
     ```bash
-    sudo bash install.sh --version 1.6.0
+    sudo bash install.sh --version 1.7.0
     ```
 
     The installer asks only what it cannot detect:
@@ -95,12 +95,12 @@ Use the same release in the URL and `--version`. Add `--dry-run` in the next ste
   </Tab>
   <Tab value="Local, no prompts">
     ```bash
-    sudo bash install.sh --version 1.6.0 --local --yes
+    sudo bash install.sh --version 1.7.0 --local --yes
     ```
   </Tab>
   <Tab value="Public HTTPS, no prompts">
     ```bash
-    sudo bash install.sh --version 1.6.0 --domain app.example.com --email you@example.com --yes
+    sudo bash install.sh --version 1.7.0 --domain app.example.com --email you@example.com --yes
     ```
   </Tab>
 </Tabs>
@@ -139,7 +139,6 @@ On a public server, sign-up is open to anyone who can reach the URL. Create your
 | `--no-prewarm` | Skip importing the ~3 GB worker image into the sandbox; the first test run downloads it |
 | `--docker-group` | Add the invoking sudo user to the `docker` group (root-equivalent access) |
 | `--no-color` | Disable colour output (also honours `NO_COLOR`) |
-| `--ignore-minio` | Start with empty storage even though a volume from the retired MinIO storage exists. Without it the installer stops, so data is not left behind |
 | `--help`, `-h` | Show all options |
 
 </Accordion>
@@ -192,7 +191,7 @@ Edit `.env` in `deploy/docker`, then run `sudo docker compose up -d --force-recr
 | `AUDIT_EMAIL_SCRUB_DAYS` | `30` | Days before email addresses in audit log details are replaced by a hash. Audit logs are removed after 12 months |
 | `SMTP_FROM_NAME`, `SMTP_REPLY_TO` | `Supercheck`, unset | Display name for the From address and an optional Reply-To address on every email |
 | `SMTP_BLOCKED_RECIPIENT_DOMAINS` | unset | Extra recipient domains never emailed (reserved domains such as `example.com` are always skipped) |
-| `AI_PROVIDER`, `AI_MODEL`, `OPENAI_API_KEY` | `openai`, `gpt-6-luna`, unset | AI features and AI SRE. Other providers: [Docker environment reference](https://github.com/supercheck-io/supercheck/blob/v1.6.0/deploy/docker/README.md#environment-variables) |
+| `AI_PROVIDER`, `AI_MODEL`, `OPENAI_API_KEY` | `openai`, `gpt-6-luna`, unset | AI features and AI SRE. Other providers: [Docker environment reference](https://github.com/supercheck-io/supercheck/blob/v1.7.0/deploy/docker/README.md#environment-variables) |
 | `SRE_AUTOMATION_ENABLED` | `false` | AI triage of alert incidents; can incur provider charges. Incidents open from alerts without it. Set in the app (the worker only needs `SRE_ENABLED`) |
 | `SRE_ENABLED` | `true` | Turns AI SRE (triage, investigations, chat) and opening incidents from alerts on or off. With `false`, alerts still notify but open no incidents |
 | `SRE_DAILY_TOKEN_LIMIT_PER_ORG` | `2000000` | Daily AI token limit per organization for AI SRE (UTC day). `0` disables |
@@ -273,71 +272,27 @@ To turn it off, remove both lines from `.env` and run `sudo docker compose up -d
 
 ## Upgrade
 
-Download the installer of the release you want and run it with `--upgrade` on the server:
+Run the installer of the release you want with `--upgrade`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.6.0/deploy/docker/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.7.0/deploy/docker/install.sh -o install.sh
 sudo bash install.sh --upgrade
 ```
 
-Replace `v1.6.0` with the target release. The upgrade dumps the database to `/var/backups/supercheck/`, applies migrations and checks health; expect a few minutes of downtime. It stops if tracked files were edited, so keep your changes in `.env`. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers).
+Replace `v1.7.0` with the target release. The upgrade backs up the database, applies migrations, refreshes the sandbox and checks health, with a few minutes of downtime. Keep your settings in `.env`: the upgrade stops if other tracked files were edited. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers).
 
-<Callout type="warn">
-Releases that make test and job names unique per project add two unique indexes after the main migration. If your database already holds two tests (or two live jobs) with the same name in one project, compared trimmed and case-insensitively, that index is not built: the upgrade log shows `Deferred migration ... failed` naming the index, the app keeps running, and the build is retried on every deploy. Nothing is renamed for you. After the upgrade, list the duplicate groups (project ids and counts only), rename the extra items in the app, then redeploy:
+If the upgrade log shows `Deferred migration ... failed`, two tests or two jobs in one project share a name. These read-only queries list the projects affected; rename one of each pair in the app, then restart the app from the install directory (`cd /opt/supercheck/deploy/docker`, or your `--dir`, then `sudo docker compose restart app`) so it retries the migration at startup.
 
 ```sql
-SELECT project_id, count(*) FROM tests
-GROUP BY project_id, lower(normalize(btrim(title, E' \t\r\n'), NFC)) HAVING count(*) > 1;
-
-SELECT project_id, count(*) FROM jobs WHERE deleting_at IS NULL
-GROUP BY project_id, lower(normalize(btrim(name, E' \t\r\n'), NFC)) HAVING count(*) > 1;
+SELECT project_id, count(*) FROM tests GROUP BY project_id, lower(normalize(btrim(title, E' \t\r\n'), NFC)) HAVING count(*) > 1;
+SELECT project_id, count(*) FROM jobs WHERE deleting_at IS NULL GROUP BY project_id, lower(normalize(btrim(name, E' \t\r\n'), NFC)) HAVING count(*) > 1;
 ```
-</Callout>
 
-Every upgrade must re-run `setup-k3s.sh` (`--upgrade` does this; with a manual update run it yourself). It refreshes the execution policy (NetworkPolicy, RBAC, quota) that keeps test runs off your host and private networks. To refresh only those manifests, without touching K3s or gVisor, run `sudo bash setup-k3s.sh --execution-plane-only`. An outdated policy is not harmless: each run first checks that it cannot reach the Kubernetes API and refuses to start otherwise.
+Upgrading from a release before 1.6.0, including MinIO installs before 1.4.0? Follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first.
 
 <Callout type="warn">
-Upgrading from a release before 1.6.0 runs migration `0056`, which drops columns the previous release still reads. Upgrade in a short maintenance window and do not roll back the image afterwards; restore the pre-upgrade backup instead. Keep the same `SECRET_ENCRYPTION_KEY`: older webhook secrets are encrypted with it during the upgrade. Unsubscribe links in emails sent before the upgrade stop working.
-
-Never run `docker compose down -v`: it deletes the database, stored artifacts and the queue.
+Never run `docker compose down -v`: it deletes the database and stored reports.
 </Callout>
-
-<Accordions>
-<Accordion title="Manual update" id="manual-update">
-
-For an `install.sh` checkout when `--upgrade` is unavailable. Replace `<x.y.z>` with the target release. `backup.sh` ships from 1.5.0; on an older release, dump the database and copy the storage volume first:
-
-```bash
-cd /opt/supercheck/deploy/docker
-sudo bash backup.sh
-sudo git -C /opt/supercheck fetch --depth 1 origin refs/tags/v<x.y.z>:refs/tags/v<x.y.z>
-sudo git -C /opt/supercheck checkout --detach refs/tags/v<x.y.z>
-sudo bash setup-k3s.sh
-sudoedit .env                            # set SUPERCHECK_VERSION=<x.y.z> (no leading v)
-sudo docker compose pull
-# The image tag Compose resolved (honours SUPERCHECK_VERSION in .env).
-WORKER_IMAGE=$(sudo docker compose config --images | grep '/worker:' | head -n1)
-sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE" | sudo k3s ctr -n k8s.io images import -
-sudo docker compose up -d --wait --wait-timeout 300
-curl --fail --silent --show-error http://localhost:3000/api/health
-```
-
-</Accordion>
-<Accordion title="Upgrading from MinIO (releases before 1.4.0)" id="upgrading-from-minio-breaking">
-
-MinIO and RustFS disk formats are incompatible, so migrate storage before you update. Stop remote workers, then run the migration from your **current** checkout's `deploy/docker` with the old stack running:
-
-```bash
-sudo curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.6.0/deploy/docker/migrate-minio-to-rustfs.sh -o migrate-minio-to-rustfs.sh && \
-sudo bash migrate-minio-to-rustfs.sh && sudo rm -- migrate-minio-to-rustfs.sh
-```
-
-It stops the app and worker while it copies and keeps the `minio-data` volume for recovery. Continue only after it succeeds: upgrade, then run `sudo docker compose up -d --remove-orphans` once. Check a status page and a test report before deleting the old volume.
-
-Releases before `1.3.3` predate the current sandbox: back up, then run `sudo bash setup-k3s.sh` before upgrading.
-
-</Accordion>
-</Accordions>
 
 ## Backups
 
@@ -432,7 +387,7 @@ WORKER_IMAGE=$(sudo docker compose config --images | grep '/worker:' | head -n1)
 sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE" | sudo k3s ctr -n k8s.io images import -
 ```
 
-A worker reports the `agent-test` capability unless its execution image (`WORKER_IMAGE`) has a tag that starts with a full version number (such as `1.6.0` or `1.6.0-custom`) different from the worker's version, so keep both on the same version.
+Keep `WORKER_IMAGE` on the same version as the worker. Agent tests are turned off automatically only when the image tag starts with a different full version (such as `1.6.0`); with a named tag such as `prod` or a digest, check the versions match yourself.
 
 </Accordion>
 <Accordion title="Runs stay queued after Redis restarted" id="queue-stalled">
