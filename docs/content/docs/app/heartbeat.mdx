@@ -60,6 +60,8 @@ The URL looks like `https://<your-app>/api/heartbeat/hb_<32 characters>`. Anyone
 
 - **Reveal** and **Copy** show it again. Editors and above see it; viewers see it masked.
 - **Rotate URL** issues a new URL and the old one stops working at once.
+
+The monitor page refreshes every 30 seconds while it is open. Ping times show in your browser's time zone, like the date filter; hover a time on a cron monitor to see it in the monitor's time zone.
 - It accepts `GET`, `POST` and `HEAD`. The body is ignored and never stored.
 - Known chat link previews (Slack, Teams, Discord) are ignored, but mail scanners and other link openers can record a ping. Do not paste the URL into chat or email. If it leaks, rotate it.
 
