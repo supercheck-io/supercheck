@@ -11,6 +11,7 @@ import { auth } from "@/utils/auth";
 import { headers } from "next/headers";
 import { db } from "@/utils/db";
 import { session } from "@/db/schema";
+import { revokeTrustedDevices } from "@/lib/auth/two-factor";
 import { eq, and, ne } from "drizzle-orm";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { isImpersonatedSession } from "@/lib/rbac/middleware";
@@ -75,6 +76,10 @@ export async function POST(request: NextRequest) {
     const totalSessions = sessionCountBefore.length;
 
     let invalidatedCount = 0;
+
+    // Signing out everywhere also ends trusted devices and pending second-factor challenges, so a device that was
+    // trusted before cannot sign back in without a code.
+    await revokeTrustedDevices(userId);
 
     if (invalidateAll) {
       // Invalidate ALL sessions including current

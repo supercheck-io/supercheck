@@ -213,7 +213,7 @@ export function AccountDialog({ open, onOpenChange }: { open: boolean; onOpenCha
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg" onEscapeKeyDown={keepOpen} onInteractOutside={keepOpen}>
+      <DialogContent className="sm:max-w-lg" hideClose={guarded} onEscapeKeyDown={keepOpen} onInteractOutside={keepOpen}>
         <DialogHeader>
           <DialogTitle>Account</DialogTitle>
           <DialogDescription>Manage your profile, sign-in security{isMcpEnabled ? " and connected apps" : ""}.</DialogDescription>

@@ -1,5 +1,5 @@
 import { APIError, getSessionFromCtx, isAPIError } from "better-auth/api";
-import { symmetricDecrypt } from "better-auth/crypto";
+import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { createOTP } from "@better-auth/utils/otp";
 import { and, eq, isNull, like, lte, or, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
@@ -69,7 +69,12 @@ async function verifyCurrentFactor(ctx: AuthHookContext, userId: string, code: s
   if (!ok) {
     try {
       const codes = JSON.parse(await symmetricDecrypt({ key, data: slot.backupCodes })) as unknown;
-      ok = Array.isArray(codes) && codes.includes(code);
+      if (Array.isArray(codes) && codes.includes(code)) {
+        // A backup code works once, here too. Compare-and-swap: of two parallel uses, only one removes it.
+        const rest = await symmetricEncrypt({ key, data: JSON.stringify(codes.filter((c) => c !== code)) });
+        const used = await db.update(t).set({ backupCodes: rest }).where(and(eq(t.id, slot.id), eq(t.backupCodes, slot.backupCodes))).returning({ id: t.id });
+        ok = used.length === 1;
+      }
     } catch {
       ok = false;
     }
@@ -201,14 +206,25 @@ async function sendTwoFactorChangeEmail(user: { email: string }, change: TwoFact
   }
 }
 
-/** The factor change already happened; a failed cleanup step is logged, never turned into an error response. */
-async function bestEffort(step: string, work: () => Promise<void>): Promise<void> {
-  try {
-    await work();
-  } catch (error) {
-    console.error(`Two-factor ${step} failed:`, error instanceof Error ? error.name : "unknown error");
+/**
+ * The factor change already happened; a failed cleanup step is logged, never turned into an error response.
+ * Revoking sessions and trusted devices is retried, since the docs promise it.
+ */
+async function bestEffort(step: string, work: () => Promise<void>, attempts = 1): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await work();
+    } catch (error) {
+      if (attempt < attempts) {
+        await new Promise((resolve) => setTimeout(resolve, 200 * attempt));
+        continue;
+      }
+      console.error(`Two-factor ${step} failed:`, error instanceof Error ? error.name : "unknown error");
+      return;
+    }
   }
 }
+const REVOKE_ATTEMPTS = 3;
 
 export async function twoFactorAfter(ctx: AuthHookContext): Promise<void> {
   const failed = isAPIError(ctx.context.returned);
@@ -218,13 +234,13 @@ export async function twoFactorAfter(ctx: AuthHookContext): Promise<void> {
 
   if (ctx.path === "/change-password") {
     const user = ctx.context.newSession?.user ?? (await getSessionFromCtx(ctx).catch(() => null))?.user;
-    if (user) await bestEffort("trusted-device cleanup", () => revokeTrustedDevices(user.id));
+    if (user) await bestEffort("trusted-device cleanup", () => revokeTrustedDevices(user.id), REVOKE_ATTEMPTS);
     return;
   }
   if (ctx.path === "/two-factor/verify-totp" && enrollingUser) {
-    await bestEffort("session cleanup", () => revokeOtherSessions(ctx, enrollingUser.id));
+    await bestEffort("session cleanup", () => revokeOtherSessions(ctx, enrollingUser.id), REVOKE_ATTEMPTS);
     // A device trusted under an earlier factor must not skip the new one.
-    await bestEffort("trusted-device cleanup", () => revokeTrustedDevices(enrollingUser.id));
+    await bestEffort("trusted-device cleanup", () => revokeTrustedDevices(enrollingUser.id), REVOKE_ATTEMPTS);
     await bestEffort("audit", () => recordTwoFactorChange(enrollingUser, "enabled"));
     return;
   }
@@ -232,8 +248,8 @@ export async function twoFactorAfter(ctx: AuthHookContext): Promise<void> {
   const user = (ctx.context.newSession?.user ?? (await getSessionFromCtx(ctx).catch(() => null))?.user) as SessionUser | undefined;
   if (!user) return;
   if (ctx.path === "/two-factor/disable") {
-    await bestEffort("session cleanup", () => revokeOtherSessions(ctx, user.id));
-    await bestEffort("trusted-device cleanup", () => revokeTrustedDevices(user.id));
+    await bestEffort("session cleanup", () => revokeOtherSessions(ctx, user.id), REVOKE_ATTEMPTS);
+    await bestEffort("trusted-device cleanup", () => revokeTrustedDevices(user.id), REVOKE_ATTEMPTS);
     await bestEffort("audit", () => recordTwoFactorChange(user, "disabled"));
   } else {
     await bestEffort("audit", () => recordTwoFactorChange(user, "backup_codes"));

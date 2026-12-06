@@ -55,8 +55,8 @@ function TwoFactorChallenge() {
         ? await authClient.twoFactor.verifyBackupCode({ code: value.trim(), trustDevice })
         : await authClient.twoFactor.verifyTotp({ code: value, trustDevice });
       if (failure) {
-        setError(challengeError(failure.code, useBackup));
-        setCode("");
+        setError(challengeError(failure.code, useBackup, failure.status));
+        if (failure.status !== 429) setCode("");
         return;
       }
       await continueAfterSignIn({ inviteToken, nextPath, push: router.push });

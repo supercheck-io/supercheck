@@ -386,6 +386,16 @@ describe("changing the second factor", () => {
     expect(fresh.json.backupCodes).toHaveLength(10);
   });
 
+  it("a backup code used in settings is spent, like at sign-in", async () => {
+    const { userId, password, jar } = await enrolledUser();
+    const [code] = await backupCodes(userId);
+    // Two parallel requests with one code: only one may use it.
+    const results = await Promise.all([1, 2].map(() => call("/two-factor/generate-backup-codes", { password, code }, jar)));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
+    expect(await backupCodes(userId)).not.toContain(code);
+    expect((await call("/two-factor/disable", { password, code }, jar)).json.code).toBe("INVALID_CODE");
+  });
+
   it("checks the password before the code, and locks after 10 wrong codes", async () => {
     const { userId, password, jar } = await enrolledUser();
     const wrongPassword = await call("/two-factor/disable", { password: "nope-nope-nope", code: await currentCode(userId) }, jar);

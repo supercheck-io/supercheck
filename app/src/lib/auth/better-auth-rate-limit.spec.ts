@@ -107,5 +107,7 @@ describe("betterAuthRateLimitRules", () => {
     expect(betterAuthRateLimitRules["/polar/webhooks"]).toBe(false);
     expect((betterAuthRateLimitRules["/sign-in/*"] as { max: number }).max).toBeGreaterThanOrEqual(30);
     expect(betterAuthRateLimitRules["/sign-up/*"]).toEqual({ window: 60, max: 10 });
+    // Overrides the plugin's 3 per 10 s per IP; code guessing is bounded per account instead.
+    expect(betterAuthRateLimitRules["/two-factor/*"]).toEqual({ window: 10, max: 30 });
   });
 });

@@ -31,6 +31,9 @@ export const betterAuthRateLimitRules: NonNullable<NonNullable<BetterAuthOptions
   "/polar/webhooks": false,
   "/sign-in/*": { window: 10, max: 30 },
   "/sign-up/*": { window: 60, max: 10 },
+  // The plugin's own 3 per 10 s per IP would block the fourth person behind one NAT, and anyone on the address could
+  // keep it spent. Code guessing is bounded per account: 5 tries per challenge, 10 failures lock for 15 minutes.
+  "/two-factor/*": { window: 10, max: 30 },
 };
 
 type RateLimitStorage = NonNullable<NonNullable<BetterAuthOptions["rateLimit"]>["customStorage"]>;
