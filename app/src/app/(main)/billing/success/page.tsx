@@ -128,6 +128,32 @@ function BillingSuccessContent() {
     pollSubscription();
   }, [verifySubscription, stopPolling]);
 
+  // A retry first asks the provider directly, so a lost webhook doesn't wait for the scheduled repair.
+  const retryVerification = useCallback(async () => {
+    const generation = pollingGeneration.current;
+    setIsVerifying(true);
+    setShowRetry(false);
+    setNavigationError(null);
+    const response = await fetch("/api/subscription/reconcile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(organizationId ? { organizationId } : {}),
+    }).catch(() => undefined);
+    // Left the page while the request was in flight: unmount already stopped polling.
+    if (generation !== pollingGeneration.current) return;
+    // The customer was deleted at the provider: polling cannot help, so show where to go instead.
+    if (response?.status === 409) {
+      const body = await response.json().catch(() => null) as { code?: string; error?: string } | null;
+      if (body?.code === "billing_customer_removed" && body.error) {
+        setIsVerifying(false);
+        setNavigationError(body.error);
+        setShowRetry(true);
+        return;
+      }
+    }
+    startPolling();
+  }, [organizationId, startPolling]);
+
   // Start polling on mount - wrapped in setTimeout to avoid synchronous setState warning
   useEffect(() => {
     // Use setTimeout to defer the initial call, avoiding synchronous setState in effect
@@ -198,7 +224,7 @@ function BillingSuccessContent() {
                   className="w-full"
                   size="lg"
                   variant="outline"
-                  onClick={() => startPolling()}
+                  onClick={() => void retryVerification()}
                 >
                   <RefreshCw className={`mr-2 h-4 w-4 ${ACTION_ICON.refresh}`} />
                   Retry Verification

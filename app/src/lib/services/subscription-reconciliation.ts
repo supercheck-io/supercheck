@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNotNull } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { organization } from "@/db/schema";
 import { POLAR_API_VERSION } from "@/lib/billing/polar-client";
@@ -21,11 +21,16 @@ const snapshotSchema = z.object({
 });
 const logger = createLogger({ module: "subscription-reconciliation" }) as {
   error: (data: unknown, message: string) => void;
+  warn: (data: unknown, message: string) => void;
 };
-let cursor: string | undefined;
+// Bound subscriptions first, then customers that never bound one (abandoned or webhook-less checkouts).
+let cursor: { bound: boolean; id?: string } = { bound: true };
+
+/** Thrown only when the caller asks to hear about it: the customer was deleted in Polar, so only support can relink it. */
+export const POLAR_CUSTOMER_REMOVED = "Polar customer was removed";
 
 /** Read-only provider requests; no checkout, payment, product or subscription mutations. */
-export async function reconcilePolarSubscription(organizationId: string): Promise<boolean> {
+export async function reconcilePolarSubscription(organizationId: string, options: { failIfCustomerRemoved?: boolean } = {}): Promise<boolean> {
   if (!isPolarEnabled()) return false;
   const before = await db.query.organization.findFirst({ where: eq(organization.id, organizationId) });
   const config = getPolarConfig();
@@ -39,24 +44,57 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
     if (!response.ok) throw new Error(`Polar reconciliation lookup failed (${response.status})`);
     return response.json();
   };
-  const currentSubscriptionId = async () => {
-    const state = z.object({ id: z.string(), active_subscriptions: z.array(z.object({ id: z.string(), product_id: z.string(), metadata: z.record(z.string(), z.unknown()).nullish() })) })
-      .parse(await get(`/v1/customers/${encodeURIComponent(customerId)}/state`));
+  const currentSubscriptionId = async (reportRemoved = false) => {
+    // A customer deleted in Polar has no subscription to bind, so there is nothing to reconcile.
+    const stateResponse = await get(`/v1/customers/${encodeURIComponent(customerId)}/state`).catch((error: unknown) => {
+      if (error instanceof Error && error.message === "Polar reconciliation lookup failed (404)") return null;
+      throw error;
+    });
+    // Polar soft-deletes customers, so the state may also be served with deleted_at set.
+    const deleted = (stateResponse as { deleted_at?: unknown } | null)?.deleted_at;
+    if (stateResponse === null || (typeof deleted === "string" && deleted)) {
+      // Also what a mis-linked customer id looks like, so leave a signal below error level.
+      logger.warn({ organizationId }, "Polar customer not found; nothing to reconcile");
+      if (reportRemoved) throw new Error(POLAR_CUSTOMER_REMOVED);
+      return null;
+    }
+    const state = z.object({ id: z.string(), external_id: z.string().nullish(),
+      active_subscriptions: z.array(z.object({ id: z.string(), product_id: z.string(), metadata: z.record(z.string(), z.unknown()).nullish() })) })
+      .parse(stateResponse);
     if (state.id !== customerId) throw new Error("Polar customer state binding mismatch");
-    // Legacy orgs can share a customer: never bind a subscription tagged to another org.
+    // Checkout tags every subscription with its organization. An untagged one is ours only on a customer created
+    // for this organization; a legacy user-level or reused customer may hold another organization's subscription.
+    const ownCustomer = state.external_id === `organization:${organizationId}`;
     const candidates = state.active_subscriptions.filter((sub) => getPlanFromProductId(sub.product_id) &&
-      (typeof sub.metadata?.referenceId !== "string" || sub.metadata.referenceId === organizationId));
+      (sub.metadata?.referenceId === organizationId || (ownCustomer && typeof sub.metadata?.referenceId !== "string")));
     if (candidates.length > 1) throw new Error("Multiple Polar subscriptions require manual reconciliation");
+    if (!candidates.length && state.active_subscriptions.some((sub) => getPlanFromProductId(sub.product_id) && typeof sub.metadata?.referenceId !== "string")) {
+      logger.warn({ organizationId }, "Untagged Polar subscription on a customer not created for this organization; needs a manual link");
+    }
     return candidates[0]?.id ?? null;
   };
-  let subscriptionId = before.subscriptionId ?? await currentSubscriptionId();
+  // Only an unbound organization is told its customer is gone: a bound one still gets its cancellation applied below.
+  let subscriptionId = before.subscriptionId ?? await currentSubscriptionId(!!options.failIfCustomerRemoved);
   if (!subscriptionId) return false;
   const readSubscription = async (id: string) => {
     const value = snapshotSchema.parse(await get(`/v1/subscriptions/${encodeURIComponent(id)}`));
     if (value.id !== id || value.customer_id !== before.polarCustomerId) throw new Error("Polar subscription binding mismatch");
     return value;
   };
-  let snapshot = await readSubscription(subscriptionId);
+  const NOT_FOUND = "Polar reconciliation lookup failed (404)";
+  let snapshot = await readSubscription(subscriptionId).catch(async (error: unknown) => {
+    // The bound subscription no longer exists in Polar: look for a tagged replacement instead of failing every pass.
+    if (!(error instanceof Error && error.message === NOT_FOUND) || !before.subscriptionId) throw error;
+    const replacement = await currentSubscriptionId();
+    if (!replacement || replacement === subscriptionId) return null;
+    subscriptionId = replacement;
+    return readSubscription(replacement);
+  });
+  if (!snapshot) {
+    // Left unchanged on purpose; error level so a lost revocation reaches Sentry for a human to review.
+    logger.error({ organizationId }, "Bound Polar subscription is gone and no replacement found; plan left unchanged, needs review");
+    return false;
+  }
   if (["canceled", "unpaid", "incomplete_expired", "trial_ended"].includes(snapshot.status)) {
     // A missed activation may have replaced a previously bound, now-ended subscription.
     const replacement = await currentSubscriptionId();
@@ -126,25 +164,71 @@ const isOwnReconciliationError = (message: string) => OWN_ERRORS.test(message);
 export const reconciliationErrorReason = (error: unknown) =>
   error instanceof Error && isOwnReconciliationError(error.message) ? error.message : error instanceof Error ? error.name : "unknown error";
 
+/** Organizations whose newest provider subscriptions are not bound locally yet: a checkout whose webhook was missed. */
+async function unboundNewSubscriptionOrgs(): Promise<string[]> {
+  const config = getPolarConfig();
+  if (!config) return [];
+  const base = config.server === "sandbox" ? "https://sandbox-api.polar.sh" : "https://api.polar.sh";
+  const response = await fetch(`${base}/v1/subscriptions/?status=active&status=trialing&status=past_due&sorting=-started_at&limit=10`, {
+    headers: { Authorization: `Bearer ${config.accessToken}`, "Polar-Version": POLAR_API_VERSION }, signal: AbortSignal.timeout(7000),
+  });
+  if (!response.ok) throw new Error(`Polar reconciliation lookup failed (${response.status})`);
+  const items = z.object({ items: z.array(z.object({ id: z.string(), customer_id: z.string(), status: z.string(),
+    metadata: z.record(z.string(), z.unknown()).nullish() })) })
+    .parse(await response.json()).items.filter((item) => ["active", "trialing", "past_due"].includes(item.status));
+  if (!items.length) return [];
+  const orgs = await db.query.organization.findMany({
+    where: inArray(organization.polarCustomerId, [...new Set(items.map((item) => item.customer_id))]),
+    columns: { id: true, polarCustomerId: true, subscriptionId: true, polarRetiredSubscriptionIds: true },
+  });
+  // Only a subscription checkout tagged to this organization; untagged legacy ones are left to the rotation.
+  // Walk items newest first so an org that stays unrepairable cannot hold a slot ahead of a newer checkout.
+  const picked = new Set<string>();
+  for (const item of items) {
+    const org = orgs.find((candidate) => item.customer_id === candidate.polarCustomerId &&
+      item.metadata?.referenceId === candidate.id && item.id !== candidate.subscriptionId &&
+      !candidate.polarRetiredSubscriptionIds.includes(item.id));
+    if (org) picked.add(org.id);
+    if (picked.size === 5) break;
+  }
+  return [...picked];
+}
+
 /** Rotate over bound customers, with a per-pass time/row bound and no network calls under a DB lock. */
 export async function reconcilePolarSubscriptions(assertOwned: () => void): Promise<void> {
   if (!isPolarEnabled()) return;
-  const organizations = await db.query.organization.findMany({
-    where: and(isNotNull(organization.polarCustomerId), ...(cursor ? [gt(organization.id, cursor)] : [])),
-    orderBy: [asc(organization.id)], limit: 25,
-  });
-  if (!organizations.length) { cursor = undefined; return; }
-  const deadline = Date.now() + 15_000;
-  for (const org of organizations) {
-    if (Date.now() >= deadline) break;
-    assertOwned();
-    cursor = org.id;
-    try { await reconcilePolarSubscription(org.id); }
+  const started = Date.now();
+  const deadline = started + 15_000;
+  // No new priority work starts after a few seconds, so unbindable organizations cannot starve the rotation.
+  const priorityDeadline = started + 5_000;
+  const reconcile = async (organizationId: string) => {
+    try { await reconcilePolarSubscription(organizationId); }
     catch (error) {
       // Sentry receives only this log's message, so name the reason there: only our own messages, never an error text
       // that could echo provider data (a JSON parse error quotes the body it failed on).
       const reason = reconciliationErrorReason(error);
-      logger.error({ error, organizationId: org.id }, `Polar subscription reconciliation failed: ${reason}`);
+      logger.error({ error, organizationId }, `Polar subscription reconciliation failed: ${reason}`);
     }
+  };
+  // A new checkout whose webhook was lost is repaired on the next pass, not after a full rotation.
+  let priority: string[] = [];
+  try { priority = await unboundNewSubscriptionOrgs(); }
+  catch (error) { logger.error({ error }, `Polar new subscription lookup failed: ${reconciliationErrorReason(error)}`); }
+  for (const organizationId of priority) {
+    if (Date.now() >= priorityDeadline) break;
+    assertOwned();
+    await reconcile(organizationId);
+  }
+  const organizations = await db.query.organization.findMany({
+    where: and(isNotNull(organization.polarCustomerId), cursor.bound ? isNotNull(organization.subscriptionId) : isNull(organization.subscriptionId),
+      ...(cursor.id ? [gt(organization.id, cursor.id)] : [])),
+    orderBy: [asc(organization.id)], limit: 25,
+  });
+  if (!organizations.length) { cursor = { bound: !cursor.bound }; return; }
+  for (const org of organizations) {
+    if (Date.now() >= deadline) break;
+    assertOwned();
+    cursor = { bound: cursor.bound, id: org.id };
+    await reconcile(org.id);
   }
 }
