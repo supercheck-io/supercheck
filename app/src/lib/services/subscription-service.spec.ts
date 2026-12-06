@@ -998,7 +998,81 @@ describe("SubscriptionService", () => {
       });
     });
 
-    describe("resetUsageCountersWithDates", () => {
+    describe("applyUsagePeriod", () => {
+    const start = new Date("2026-09-01T00:00:00Z");
+    const end = new Date("2026-10-01T00:00:00Z");
+    const mockUpdates = (resetRows: unknown[]) => {
+      const calls: { set: Record<string, unknown>; where: unknown }[] = [];
+      mockDbUpdate.mockImplementation(() => ({
+        set: (set: Record<string, unknown>) => ({
+          where: (where: unknown) => {
+            calls.push({ set, where });
+            return Object.assign(Promise.resolve(), { returning: jest.fn().mockResolvedValue(resetRows) });
+          },
+        }),
+      }));
+      return calls;
+    };
+
+    it("resets and stops when a newer period starts", async () => {
+      const calls = mockUpdates([{ id: testOrgId }]);
+      await expect(service.applyUsagePeriod(testOrgId, start, end, false)).resolves.toBe(true);
+      expect(calls).toHaveLength(1);
+      expect(calls[0].set).toMatchObject({ playwrightMinutesUsed: 0, usagePeriodStart: start, usagePeriodEnd: end });
+    });
+
+    it("moves only the end of a window at or after its start when no reset happens", async () => {
+      const calls = mockUpdates([]);
+      await expect(service.applyUsagePeriod(testOrgId, start, end, false)).resolves.toBe(false);
+      expect(calls).toHaveLength(2);
+      expect(calls[1].set).not.toHaveProperty("playwrightMinutesUsed");
+      // The end never moves back for the same start: an older end keeps the stored one.
+      const endValue = new PgDialect().sqlToQuery(calls[1].set.usagePeriodEnd as never);
+      expect(endValue.sql).toBe('CASE WHEN "organization"."usage_period_start" = $1::timestamptz AND "organization"."usage_period_end" > $2::timestamptz THEN "organization"."usage_period_end" ELSE $3::timestamptz END');
+      expect(endValue.params).toEqual([start.toISOString(), end.toISOString(), end.toISOString()]);
+      const predicate = new PgDialect().sqlToQuery(calls[1].where as never);
+      expect(predicate.sql).toContain('"organization"."usage_period_start" <=');
+      expect(predicate.params).toContain(testOrgId);
+    });
+
+    it("never resets while past due, only moves the end", async () => {
+      const calls = mockUpdates([{ id: testOrgId }]);
+      await expect(service.applyUsagePeriod(testOrgId, start, end, true)).resolves.toBe(false);
+      expect(calls).toHaveLength(1);
+      expect(calls[0].set).not.toHaveProperty("playwrightMinutesUsed");
+    });
+
+    it("initializes an unset window for a past-due event without dates", async () => {
+      const calls = mockUpdates([{ id: testOrgId }]);
+      await expect(service.applyUsagePeriod(testOrgId, null, null, true)).resolves.toBe(true);
+      expect(calls).toHaveLength(1);
+      const predicate = new PgDialect().sqlToQuery(calls[0].where as never);
+      expect(predicate.sql).toContain('"organization"."usage_period_start" is null');
+    });
+
+    it.each([[null, end], [start, null], [end, start], [start, start]])(
+      "writes no end for missing or inverted dates (%s, %s)", async (from, to) => {
+        const calls = mockUpdates([]);
+        await expect(service.applyUsagePeriod(testOrgId, from, to, true)).resolves.toBe(false);
+        expect(calls.filter((call) => !("playwrightMinutesUsed" in call.set))).toHaveLength(0);
+      });
+
+    it("keeps a stored end that runs past the new start when asked, and otherwise opens the next period", async () => {
+      const calls = mockUpdates([{ id: testOrgId }]);
+      await service.resetUsageCountersWithDates(testOrgId, start, end, undefined, true);
+      const value = new PgDialect().sqlToQuery(calls[0].set.usagePeriodEnd as never);
+      expect(value.sql).toBe('CASE WHEN "organization"."usage_period_end" > $1::timestamptz THEN "organization"."usage_period_end" ELSE $2::timestamptz END');
+      expect(value.params).toEqual([start.toISOString(), end.toISOString()]);
+    });
+  });
+
+  describe("resetUsageCountersWithDates", () => {
+      it("never resets for an inverted provider period", async () => {
+        mockDbUpdate.mockClear();
+        await expect(service.resetUsageCountersWithDates(testOrgId, new Date("2026-12-01T00:00:00Z"), new Date("2026-11-01T00:00:00Z"))).resolves.toBe(false);
+        await expect(service.applyUsagePeriod(testOrgId, new Date("2026-12-01T00:00:00Z"), new Date("2026-12-01T00:00:00Z"), false)).resolves.toBe(false);
+        expect(mockDbUpdate).not.toHaveBeenCalled();
+      });
       it("guards rollover atomically by organization and strictly newer period", async () => {
         const returning = jest.fn().mockResolvedValue([]);
         const where = jest.fn().mockReturnValue({ returning });
@@ -1056,11 +1130,17 @@ describe("SubscriptionService", () => {
       });
 
       it("should use current date when start date is null", async () => {
-        const endDate = new Date("2024-02-28");
+        const endDate = new Date(Date.now() + 30 * 86_400_000);
 
         await service.resetUsageCountersWithDates(testOrgId, null, endDate);
 
         expect(mockDbUpdate).toHaveBeenCalled();
+      });
+
+      it("opens no window when start date is null and the end has passed", async () => {
+        mockDbUpdate.mockClear();
+        await expect(service.resetUsageCountersWithDates(testOrgId, null, new Date("2024-02-28"))).resolves.toBe(false);
+        expect(mockDbUpdate).not.toHaveBeenCalled();
       });
 
       it("should calculate end date when end date is null", async () => {
