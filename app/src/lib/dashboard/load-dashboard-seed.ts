@@ -60,8 +60,10 @@ async function readDashboardSeed(): Promise<DashboardSeed | null> {
 
 function logSeedFailure(error: unknown) {
   // Name and code only: a failed query's message carries its parameters. Error level makes it a Sentry issue.
+  // A wrapped driver error keeps its SQLSTATE on the cause, so that code wins.
+  const coded = error as { name?: string; code?: string; cause?: { code?: string } } | null;
   logger.error(
-    { errorName: (error as { name?: string })?.name ?? "Error", code: (error as { code?: string })?.code ?? "" },
+    { errorName: coded?.name ?? "Error", code: coded?.cause?.code ?? coded?.code ?? "" },
     "Dashboard seed failed",
   );
 }

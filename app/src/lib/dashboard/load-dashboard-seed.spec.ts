@@ -76,6 +76,12 @@ describe("loadDashboardSeed", () => {
     expect(mockLogError).toHaveBeenCalledTimes(4);
   });
 
+  it("logs the SQLSTATE from a wrapped error's cause", async () => {
+    mockRequireAuthContext.mockRejectedValue(Object.assign(new Error("Failed query"), { code: "WRAPPED", cause: { code: "28P01" } }));
+    expect(await loadDashboardSeed()).toBeNull();
+    expect(mockLogError).toHaveBeenCalledWith({ errorName: "Error", code: "28P01" }, "Dashboard seed failed");
+  });
+
   it("reports a dashboard query failure even when its message mentions authentication", async () => {
     mockPayload.mockRejectedValue(new Error("Authentication failed"));
     expect(await loadDashboardSeed()).toBeNull();
