@@ -128,6 +128,18 @@ function BillingSuccessContent() {
     pollSubscription();
   }, [verifySubscription, stopPolling]);
 
+  // A retry first asks the provider directly, so a lost webhook doesn't wait for the scheduled repair.
+  const retryVerification = useCallback(async () => {
+    setIsVerifying(true);
+    setShowRetry(false);
+    await fetch("/api/subscription/reconcile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(organizationId ? { organizationId } : {}),
+    }).catch(() => undefined);
+    startPolling();
+  }, [organizationId, startPolling]);
+
   // Start polling on mount - wrapped in setTimeout to avoid synchronous setState warning
   useEffect(() => {
     // Use setTimeout to defer the initial call, avoiding synchronous setState in effect
@@ -198,7 +210,7 @@ function BillingSuccessContent() {
                   className="w-full"
                   size="lg"
                   variant="outline"
-                  onClick={() => startPolling()}
+                  onClick={() => void retryVerification()}
                 >
                   <RefreshCw className={`mr-2 h-4 w-4 ${ACTION_ICON.refresh}`} />
                   Retry Verification

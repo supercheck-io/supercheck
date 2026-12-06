@@ -8,7 +8,7 @@ const WINDOW_MS = 10 * 60 * 1000;
 /** A 429 response when this user has made too many billing provider calls, otherwise null. */
 export async function billingRateLimitResponse(
   userId: string,
-  operation: "checkout" | "portal" | "seats",
+  operation: "checkout" | "portal" | "seats" | "reconcile",
 ): Promise<NextResponse | null> {
   const limit = await checkAdminRateLimit(userId, `billing_${operation}`, MAX_BILLING_CALLS, WINDOW_MS);
   if (limit.allowed) return null;

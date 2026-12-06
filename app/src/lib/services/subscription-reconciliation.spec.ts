@@ -11,6 +11,10 @@ import { subscriptionService } from "./subscription-service";
 import { billingSettingsService } from "./billing-settings.service";
 import { reconcilePolarSubscription, reconcilePolarSubscriptions } from "./subscription-reconciliation";
 import { logger } from "@/lib/logger/index";
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
+
+const whereOf = (query: unknown) => new PgDialect().sqlToQuery((query as { where: SQL }).where);
 
 const org = { id: "org-1", polarCustomerId: "cus-1", subscriptionId: "sub-1", subscriptionPlan: "plus", subscriptionStatus: "active",
   polarWebhookTimestamp: new Date("2026-10-01T00:00:00Z"), polarWebhookEventKey: "old-event", polarRetiredSubscriptionIds: [] };
@@ -146,15 +150,56 @@ describe("authoritative Polar subscription reconciliation", () => {
     global.fetch = jest.fn().mockRejectedValue(new Error("provider unavailable"));
     await reconcilePolarSubscriptions(assertOwned);
     expect(assertOwned).toHaveBeenCalledTimes(2);
-    expect(global.fetch).toHaveBeenCalledTimes(2);
+    // One new-subscription lookup, then one lookup per organization; each failure is isolated.
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+    expect(errorSpy).toHaveBeenCalledWith(expect.anything(), "Polar new subscription lookup failed: Error");
     expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
     // Sentry gets only the log message, so the reason is in it.
     expect(errorSpy).toHaveBeenCalledWith(expect.objectContaining({ organizationId: "org-1" }), "Polar subscription reconciliation failed: Error");
+  });
+  it("repairs a new checkout whose webhook was lost before the rotation reaches it", async () => {
+    const findMany = jest.mocked(db.query.organization.findMany);
+    findMany.mockResolvedValueOnce([
+      { id: "org-new", polarCustomerId: "cus-new", subscriptionId: null, polarRetiredSubscriptionIds: [] },
+      { id: "org-bound", polarCustomerId: "cus-bound", subscriptionId: "sub-bound", polarRetiredSubscriptionIds: [] },
+      { id: "org-retired", polarCustomerId: "cus-retired", subscriptionId: null, polarRetiredSubscriptionIds: ["sub-retired"] },
+    ] as never).mockResolvedValueOnce([] as never);
+    jest.mocked(db.query.organization.findFirst).mockResolvedValue(undefined as never);
+    global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ items: [
+      { id: "sub-new", customer_id: "cus-new", status: "active" },
+      { id: "sub-bound", customer_id: "cus-bound", status: "active" },
+      { id: "sub-retired", customer_id: "cus-retired", status: "active" },
+      { id: "sub-ended", customer_id: "cus-ended", status: "canceled" },
+    ] }) });
+    const assertOwned = jest.fn();
+    await reconcilePolarSubscriptions(assertOwned);
+    expect(global.fetch).toHaveBeenCalledWith("https://sandbox-api.polar.sh/v1/subscriptions/?sorting=-started_at&limit=10", expect.anything());
+    // Only the live, unbound, never-retired subscription's organization jumps the queue.
+    expect(jest.mocked(db.query.organization.findFirst)).toHaveBeenCalledTimes(1);
+    expect(assertOwned).toHaveBeenCalledTimes(1);
+    expect(whereOf(findMany.mock.calls[0][0]).params).toEqual(["cus-new", "cus-bound", "cus-retired"]);
+  });
+  it("alternates a full scan of bound subscriptions with customers that never bound one", async () => {
+    const findMany = jest.mocked(db.query.organization.findMany);
+    jest.mocked(db.query.organization.findFirst).mockResolvedValue(undefined as never);
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ items: [] }) });
+    const seen: string[] = [];
+    findMany.mockImplementation((async (query: unknown) => { seen.push(whereOf(query).sql); return seen.length === 1 ? [{ id: "org-a" }] : []; }) as never);
+    for (let pass = 0; pass < 3; pass++) await reconcilePolarSubscriptions(jest.fn());
+    expect(seen).toHaveLength(3);
+    // The rotation keeps its cursor within a phase, then switches between bound and never-bound customers.
+    const phase = (sql: string) => sql.includes('"subscription_id" is not null') ? "bound" : "unbound";
+    expect(seen[1]).toContain('"id" > $1');
+    expect(phase(seen[1])).toBe(phase(seen[0]));
+    expect(phase(seen[2])).not.toBe(phase(seen[1]));
+    expect(seen[2]).not.toContain('"id" >');
+    findMany.mockReset();
   });
   it("names its own failures, never provider text", async () => {
     jest.mocked(db.query.organization.findMany).mockResolvedValueOnce([{ id: "org-1" }, { id: "org-2" }] as never);
     const errorSpy = jest.spyOn(logger, "error").mockImplementation(() => undefined as never);
     global.fetch = jest.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ items: [] }) })
       .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) })
       .mockResolvedValueOnce({ ok: true, json: async () => { throw new SyntaxError("Unexpected token a in JSON: a@b.co"); } });
     await reconcilePolarSubscriptions(jest.fn());

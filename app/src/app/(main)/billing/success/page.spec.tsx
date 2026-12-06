@@ -82,6 +82,19 @@ describe("single organization checkout return", () => {
     fireEvent.click(screen.getByRole("button", { name: /Retry Verification/ }));
     await act(async () => {});
     expect(screen.getByText("Subscription Activated!")).toBeInTheDocument();
+    // The retry asks the provider for this organization first, then checks the status again.
+    expect(mockFetch.mock.calls[30]).toEqual(["/api/subscription/reconcile", expect.objectContaining({ method: "POST", body: JSON.stringify({ organizationId: "org-oldest" }) })]);
+    expect(mockFetch.mock.calls[31][0]).toBe("/api/subscription/status");
+  });
+  it("still checks the status when the provider repair request fails", async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({ organizationId: "org-oldest", isActive: false, plan: null }) });
+    await verify();
+    await act(async () => { await jest.advanceTimersByTimeAsync(90000); });
+    mockFetch.mockImplementation(async (url: string) => url === "/api/subscription/reconcile"
+      ? Promise.reject(new Error("offline")) : { ok: true, json: async () => ({ organizationId: "org-oldest", isActive: true, plan: "pro" }) });
+    fireEvent.click(screen.getByRole("button", { name: /Retry Verification/ }));
+    await act(async () => {});
+    expect(screen.getByText("Subscription Activated!")).toBeInTheDocument();
   });
 
 });
