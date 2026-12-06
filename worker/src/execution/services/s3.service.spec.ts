@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { MEMORY_LIMITS } from '../../common/constants/memory.constants';
 import { S3Service } from './s3.service';
 import * as fs from 'fs/promises';
@@ -114,9 +115,7 @@ describe('S3Service first-boot bucket creation', () => {
       )
       .mockResolvedValueOnce({});
     const service = create(send);
-    const logger = (
-      service as unknown as { logger: Record<string, jest.SpyInstance> }
-    ).logger;
+    const logger = (service as unknown as { logger: Logger }).logger;
     const error = jest.spyOn(logger, 'error').mockImplementation();
     const warn = jest.spyOn(logger, 'warn').mockImplementation();
     jest.spyOn(logger, 'log').mockImplementation();
@@ -132,9 +131,7 @@ describe('S3Service first-boot bucket creation', () => {
   it('still retries and logs real errors at error level', async () => {
     const send = jest.fn().mockRejectedValue(new Error('connection reset'));
     const service = create(send);
-    const logger = (
-      service as unknown as { logger: Record<string, jest.SpyInstance> }
-    ).logger;
+    const logger = (service as unknown as { logger: Logger }).logger;
     const error = jest.spyOn(logger, 'error').mockImplementation();
     jest.spyOn(logger, 'warn').mockImplementation();
 
