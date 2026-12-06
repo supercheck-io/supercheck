@@ -860,6 +860,7 @@ const Playground: React.FC<PlaygroundProps> = ({
 
     closeEventSource();
     setIsRunning(true);
+    setFailureReason(null);
 
     try {
       const payload: Record<string, unknown> = {
@@ -930,7 +931,6 @@ const Playground: React.FC<PlaygroundProps> = ({
             : buildReportViewerUrl(result.testId);
 
         setReportUrl(resolvedReportUrl);
-        setFailureReason(null);
         setCurrentRunId(result.runId || result.testId); // Store runId for cancellation (runId is the database/queue ID)
 
         const eventSource = new EventSource(
@@ -994,7 +994,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                 const testPassed =
                   derivedStatus === "passed" || derivedStatus === "success";
                 setTestExecutionStatus(testPassed ? "passed" : "failed");
-                if (!testPassed && !isCancelled && typeof data.errorDetails === "string") {
+                if (!testPassed && !isCancelled && !data.hasReport && typeof data.errorDetails === "string") {
                   setFailureReason(data.errorDetails);
                 }
                 if (testPassed) {

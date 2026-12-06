@@ -11,6 +11,7 @@ import { runReportPath } from "@/lib/run-report-url";
 import { isAgentRun } from "@/lib/agent-test/run-is-agent";
 import { sanitizeAgentSummary } from "@/lib/agent-test/run-summary";
 import { publicRunFailureReason } from "@/lib/run-failure-reason";
+import { RUN_REPORT_ENTITY_TYPES, runHasReport } from "@/lib/run-report";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
@@ -67,7 +68,7 @@ export async function GET(
         and(
           sql`${reports.entityId} = ${runs.id}::text`,
           // "test" covers single-test runs (`test execute`, playground), whose report is keyed by the run id.
-          inArray(reports.entityType, ["job", "k6_job", "test", "k6_test"])
+          inArray(reports.entityType, RUN_REPORT_ENTITY_TYPES)
         )
       )
       .where(
@@ -102,7 +103,7 @@ export async function GET(
     const { agentMetadata, testType, ...rest } = run;
     const response = {
       ...rest,
-      errorDetails: publicRunFailureReason(rest.status, rest.errorDetails, Boolean(rest.reportUrl)),
+      errorDetails: publicRunFailureReason(rest.status, rest.errorDetails, runHasReport(rest.reportUrl)),
       agent: sanitizeAgentSummary({ agent: agentMetadata }),
       isAgentRun: await isAgentRun({ jobId: run.jobId, testId: run.testId, testType, projectId: authCtx.project.id }),
       reportUrl: runReportPath(run.id, run.reportUrl),

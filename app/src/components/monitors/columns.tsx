@@ -8,6 +8,7 @@ import { UUIDField } from "@/components/ui/uuid-field";
 import { toast } from "sonner";
 
 import { MonitorStatusIndicator } from "./monitor-status-indicator";
+import { HeartbeatStateBadge } from "./heartbeat-state-badge";
 import { displayMonitorType, monitorTypes } from "./data";
 import { maskUrlPassword } from "@/lib/mask-url-password";
 import { heartbeatGraceMinutes, heartbeatSchedule } from "@/lib/heartbeat/state";
@@ -145,7 +146,11 @@ export const columns: ColumnDef<Monitor>[] = [
         | "paused"
         | "pending"
         | "maintenance";
-      const indicator = <MonitorStatusIndicator status={statusValue} monitorId={row.original.id} />;
+      // A heartbeat shows the same derived state as its detail page (Pending settles on the first ping, Late is derived).
+      const heartbeat = row.original.type === "heartbeat" ? row.original.heartbeat : undefined;
+      const indicator = heartbeat && statusValue !== "maintenance"
+        ? <HeartbeatStateBadge state={heartbeat.state} />
+        : <MonitorStatusIndicator status={statusValue} monitorId={row.original.id} />;
       // Status stays the real up/down during a window; a wrench chip says alerts are muted. It is icon-only, so
       // the cell never wraps (a taller row would change the fitted page size).
       if (!row.original.inMaintenance || statusValue === "maintenance") return indicator;

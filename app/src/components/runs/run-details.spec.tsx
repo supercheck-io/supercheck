@@ -215,4 +215,15 @@ describe("RunDetails cancel run", () => {
       expect(toast.error).toHaveBeenCalledWith("Error cancelling run", { description: "Network down" })
     );
   });
+
+  it("keeps the viewer's own load errors for a failed run that has a report", async () => {
+    mockFetch("project_admin", { ok: true, body: { success: true } });
+    render(
+      <RunDetails
+        run={{ id: "run-1", jobId: "job-1", jobName: "Checkout", jobType: "playwright", status: "failed", errorDetails: "expect failed", reportUrl: "/api/test-results/run-1/report/index.html", testCount: 3 }}
+      />
+    );
+
+    expect(await screen.findByTestId("report-viewer")).toBeEmptyDOMElement();
+  });
 });

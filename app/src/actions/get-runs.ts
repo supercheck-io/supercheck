@@ -4,7 +4,8 @@ import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { db } from "@/utils/db";
 import { runs, reports, jobs, jobTests, projects, tests } from "@/db/schema";
 import type { JobType } from "@/db/schema";
-import { eq, and, count, sql } from "drizzle-orm";
+import { eq, and, count, sql, inArray } from "drizzle-orm";
+import { RUN_REPORT_ENTITY_TYPES, runHasReport } from "@/lib/run-report";
 import {
   requireAuth,
   getUserRole,
@@ -89,7 +90,7 @@ export async function getRun(
         reports,
         and(
           sql`${reports.entityId} = ${runs.id}::text`,
-          eq(reports.entityType, "job")
+          inArray(reports.entityType, RUN_REPORT_ENTITY_TYPES)
         )
       )
       .where(and(eq(runs.id, runId), liveRunOfLiveJob(runs.jobId)))
@@ -170,7 +171,7 @@ export async function getRun(
 
     const response: RunResponse = {
       ...run,
-      errorDetails: publicRunFailureReason(run.status, run.errorDetails, Boolean(run.reportUrl)),
+      errorDetails: publicRunFailureReason(run.status, run.errorDetails, runHasReport(run.reportUrl)),
       jobName: run.jobName || testTitle || (hasTest ? "Playground test" : undefined),
       projectName: run.projectName || undefined,
       // A single k6 test run has no job; its stored test type marks it as performance.

@@ -33,4 +33,18 @@ describe("publicRunFailureReason", () => {
     delete process.env.SELF_HOSTED;
     expect(publicRunFailureReason("failed", "expect failed", true)).toBe("expect failed");
   });
+
+  it("keeps the app's own messages on Cloud and replaces anything else, even text that mentions cancel", () => {
+    delete process.env.SELF_HOSTED;
+    expect(publicRunFailureReason("error", "Timed out waiting for the test report", false)).toBe("Timed out waiting for the test report");
+    expect(publicRunFailureReason("failed", "Test abc-1 is not a performance test and cannot be executed in a k6 job", false)).toContain("not a performance test");
+    expect(publicRunFailureReason("error", "Execution cancelled by user", false)).toBe("Execution cancelled by user");
+    for (const infra of ["Pod deleted during execution (cancelled)", "The operation was canceled. 10.43.0.1:443", "context canceled"]) {
+      expect(publicRunFailureReason("failed", infra, false)).toBe(CLOUD_RUN_FAILURE_REASON);
+    }
+  });
+
+  it("words the Cloud fallback neutrally, without claiming the run never started", () => {
+    expect(CLOUD_RUN_FAILURE_REASON).not.toMatch(/could not start/i);
+  });
 });

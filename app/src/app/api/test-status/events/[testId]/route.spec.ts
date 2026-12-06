@@ -27,8 +27,8 @@ jest.mock("@/lib/auth-context", () => ({
 import { db } from "@/utils/db";
 import { getQueueEventHub } from "@/lib/queue-event-hub";
 import { requireAuthContext } from "@/lib/auth-context";
-import { GET } from "./route";
 import { CLOUD_RUN_FAILURE_REASON } from "@/lib/run-failure-reason";
+import { GET } from "./route";
 import { shouldStreamTestStatusEvent } from "./route.helpers";
 import {
   fetchEventStatusReport,
@@ -258,6 +258,17 @@ describe("test-status stream lifecycle", () => {
   };
   const decoder = new TextDecoder();
 
+  it("hides raw infrastructure text when the persisted report row has no stored location", async () => {
+    const { reader } = await (async () => {
+      mockReportsFindFirst.mockResolvedValueOnce({ status: "error", reportPath: null, s3Url: null, errorDetails: "connect ECONNREFUSED 10.43.0.1:443" });
+      return open();
+    })();
+    await reader.read(); // connected
+    const text = decoder.decode((await reader.read()).value);
+    expect(text).toContain(CLOUD_RUN_FAILURE_REASON);
+    expect(text).not.toContain("10.43.0.1");
+  });
+
   it("closes the stream and stops reconciling after a terminal status", async () => {
     jest.useFakeTimers();
     try {
@@ -309,7 +320,7 @@ describe("test-status stream lifecycle", () => {
         text += decoder.decode(chunk.value);
       }
       expect(text).toContain('"derivedStatus":"failed"');
-      expect(text).toContain(CLOUD_RUN_FAILURE_REASON); // Cloud default: the stored text is not shown
+      expect(text).toContain("Timed out waiting for the test report"); // the app's own text stays visible on Cloud
     } finally {
       jest.useRealTimers();
     }

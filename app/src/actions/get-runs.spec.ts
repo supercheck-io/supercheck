@@ -3,7 +3,7 @@ jest.mock("@/lib/rbac/middleware", () => ({ requireAuth: jest.fn(async () => ({ 
 jest.mock("@/lib/agent-test/run-is-agent", () => ({ isAgentRun: jest.fn(async () => true) }));
 import { db } from "@/utils/db";
 import { isAgentRun } from "@/lib/agent-test/run-is-agent";
-import { projects, tests } from "@/db/schema";
+import { projects, reports, tests } from "@/db/schema";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { hasPermissionForUser, requireAuth, getUserRole } from "@/lib/rbac/middleware";
 import { getRun } from "./get-runs";
@@ -62,5 +62,14 @@ describe("run history authorization", () => {
   it("does not expose a run to a user without project permission", async () => {
     jest.mocked(hasPermissionForUser).mockResolvedValue(false);
     await expect(getRun("run")).rejects.toThrow("Failed to fetch run");
+  });
+
+  it("looks a run's report up under every report entity type and hides the stored text when there is none", async () => {
+    const leftJoin = jest.fn().mockReturnThis();
+    jest.mocked(db.select).mockReturnValue({ from: jest.fn().mockReturnThis(), leftJoin, where: jest.fn().mockReturnThis(), limit: jest.fn(async () => [{ ...run, status: "failed", errorDetails: "connect ECONNREFUSED 10.43.0.1:443", reportUrl: null }]) } as never);
+    const response = await getRun("run");
+    const reportJoin = leftJoin.mock.calls.find(([table]) => table === reports)?.[1];
+    expect(new PgDialect().sqlToQuery(reportJoin).params).toEqual(expect.arrayContaining(["job", "k6_job", "test", "k6_test"]));
+    expect(response?.errorDetails).not.toContain("10.43.0.1");
   });
 });

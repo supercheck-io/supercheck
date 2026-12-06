@@ -77,3 +77,10 @@ it("the search box still matches by name with the Tags column present, and never
   act(() => result.current.setGlobalFilter("bill"));
   expect(result.current.getRowModel().rows.map((row) => row.original.id)).toEqual(["billing"]);
 });
+
+it("shows a heartbeat's derived state, the same as its detail page", () => {
+  // Just pinged: the worker sweep has not moved the stored status off pending yet.
+  statusCell({ type: "heartbeat", status: "pending", heartbeat: { state: "up" } as Monitor["heartbeat"] });
+  expect(screen.getByText("Up")).toBeInTheDocument();
+  expect(screen.queryByText("Pending")).toBeNull();
+});
