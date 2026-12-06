@@ -1525,6 +1525,17 @@ export class JobRunsCleanupStrategy implements ICleanupStrategy {
       errors: [],
       details: { dryRun, multiTenant: true, organizationsProcessed: 0 },
     };
+    // Standalone rows follow the configured playground artifact age.
+    const cleanPlayground = async () => {
+      const before = result.recordsDeleted;
+      const remaining = maxRecords - Number(result.details.recordsProcessed || 0);
+      if (remaining > 0) {
+        await this.cleanupRuns(this.playgroundCondition(
+          new Date(Date.now() - this.playgroundMaxAgeHours * 3600000)
+        ), dryRun, remaining, result);
+      }
+      result.details.playgroundRunsDeleted = result.recordsDeleted - before;
+    };
     try {
       const orgRetentions = await getOrganizationJobRetentionSettings(this.config.retentionDays!);
       // Global cleanup only when no organization exists, never when every organization was skipped.
@@ -1533,6 +1544,7 @@ export class JobRunsCleanupStrategy implements ICleanupStrategy {
         await this.cleanupRuns(and(sql`${runs.jobId} IS NOT NULL`, inArray(runs.status, TERMINAL_RUN_STATUSES), lt(runs.createdAt, new Date(
           Date.now() - this.config.retentionDays! * 86400000
         )))!, dryRun, maxRecords, result);
+        await cleanPlayground();
       } else {
         const orgStats: Record<string, { deleted: number; s3Deleted: number; retentionDays: number }> = {};
         // Id order plus a cursor: the next run starts after the last organization this one reached.
@@ -1566,7 +1578,10 @@ export class JobRunsCleanupStrategy implements ICleanupStrategy {
             retentionDays: orgRetention.jobRetentionDays,
           };
         }
-        // Budget the cap left unused goes back to capped organizations, past rows that kept failing.
+        // Playground runs go first so a capped organization's backlog cannot take their budget.
+        await cleanPlayground();
+        // Budget left over goes back to capped organizations, past rows that kept failing.
+        // A dry run only counts (it cannot know which rows would fail), so it under-reports what a real run may delete.
         for (const org of capped) {
           const budgetLeft = maxRecords - Number(result.details.recordsProcessed || 0);
           if (budgetLeft <= 0) break;
@@ -1584,17 +1599,7 @@ export class JobRunsCleanupStrategy implements ICleanupStrategy {
         result.details.organizationsProcessed = Object.keys(orgStats).length;
         result.details.orgStats = orgStats;
         if (!dryRun) await context.cursor?.set(JOB_RUNS_CURSOR_KEY, exhausted ? null : lastReached);
-
       }
-      // Standalone rows follow the configured playground artifact age.
-      const before = result.recordsDeleted;
-      const remaining = maxRecords - Number(result.details.recordsProcessed || 0);
-      if (remaining > 0) {
-        await this.cleanupRuns(this.playgroundCondition(
-          new Date(Date.now() - this.playgroundMaxAgeHours * 3600000)
-        ), dryRun, remaining, result);
-      }
-      result.details.playgroundRunsDeleted = result.recordsDeleted - before;
     } catch (error) {
       result.success = false;
       result.errors.push(error instanceof Error ? error.message : String(error));

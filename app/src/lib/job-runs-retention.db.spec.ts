@@ -69,20 +69,71 @@ it("expires only old terminal playground runs, including historical rows without
   expect((await client`SELECT count(*) FROM runs`)[0].count).toBe("11");
 });
 
-it("revisits a capped organization past its undeletable oldest runs with the unused budget", async () => {
-  jest.spyOn(Date, "now").mockReturnValue(now);
-  await client`DELETE FROM runs`;
-  await client`INSERT INTO organization VALUES ('org-a'), ('org-b')`;
+// Each organization has `bad` runs that never delete (bad artifact URL), then `good` runs behind them.
+const seedOrg = async (org: string, good: number, bad = 2000) => {
   const jobId = randomUUID();
-  await client`INSERT INTO jobs VALUES (${jobId}, 'org-a')`;
-  // 2000 oldest runs keep failing to delete; the healthy ones sit behind them.
+  await client`INSERT INTO organization VALUES (${org})`;
+  await client`INSERT INTO jobs VALUES (${jobId}, ${org})`;
   await client`INSERT INTO runs (id, job_id, status, created_at, report_s3_url)
-    SELECT gen_random_uuid(), ${jobId}, 'failed', ${ago(24 * 60)}::timestamp + n * interval '1 second', 'bad' FROM generate_series(1, 2000) n`;
+    SELECT gen_random_uuid(), ${jobId}, 'failed', ${ago(24 * 60)}::timestamp + n * interval '1 second', 'bad' FROM generate_series(1, ${bad}::int) n`;
   await client`INSERT INTO runs (id, job_id, status, created_at)
-    SELECT gen_random_uuid(), ${jobId}, 'passed', ${ago(24 * 50)}::timestamp + n * interval '1 second' FROM generate_series(1, 50) n`;
-  const config = { entityType: "job_runs" as const, cronSchedule: "0 * * * *", enabled: true, retentionDays: 30, batchSize: 1000, maxRecordsPerRun: 5000 };
-  const result = await new JobRunsCleanupStrategy(config).execute(false);
+    SELECT gen_random_uuid(), ${jobId}, 'passed', ${ago(24 * 50)}::timestamp + n * interval '1 second' FROM generate_series(1, ${good}::int) n`;
+};
+const reset = async () => {
+  jest.spyOn(Date, "now").mockReturnValue(now);
+  await client`DELETE FROM runs`; await client`DELETE FROM jobs`; await client`DELETE FROM organization`;
+};
+const run = (maxRecordsPerRun: number) => new JobRunsCleanupStrategy({
+  entityType: "job_runs" as const, cronSchedule: "0 * * * *", enabled: true, retentionDays: 30, batchSize: 1000, maxRecordsPerRun,
+}).execute(false);
+const count = async (where: "passed" | "all") =>
+  Number((await (where === "passed" ? client`SELECT count(*) FROM runs WHERE status = 'passed'` : client`SELECT count(*) FROM runs`))[0].count);
+
+it("revisits a capped organization past its undeletable runs with the unused budget", async () => {
+  await reset();
+  await seedOrg("org-a", 50); await seedOrg("org-b", 0, 0);
+  const result = await run(5000);
   expect(result.recordsDeleted).toBe(50);
-  expect((await client`SELECT count(*) FROM runs WHERE status = 'passed'`)[0].count).toBe("0");
-  expect((await client`SELECT count(*) FROM runs`)[0].count).toBe("2000");
+  expect(await count("passed")).toBe(0);
+  expect(await count("all")).toBe(2000);
+});
+
+it("stops the revisit at the budget when it is only a little over one cap", async () => {
+  await reset();
+  await seedOrg("org-a", 50); await seedOrg("org-b", 0, 0);
+  const result = await run(2030);
+  expect(result.recordsDeleted).toBe(30);
+  expect(result.details.recordsProcessed).toBe(2030);
+  expect(await count("passed")).toBe(20);
+});
+
+it("never processes more than the budget when it is smaller than one cap", async () => {
+  await reset();
+  await seedOrg("org-a", 50); await seedOrg("org-b", 0, 0);
+  const result = await run(1500);
+  expect(result.details.recordsProcessed).toBe(1500);
+  expect(result.recordsDeleted).toBe(0);
+});
+
+it("shares the leftover budget between capped organizations in order", async () => {
+  await reset();
+  await seedOrg("org-a", 50); await seedOrg("org-b", 50); await seedOrg("org-c", 0, 0);
+  const result = await run(5000);
+  expect(result.recordsDeleted).toBe(100);
+  expect(await count("passed")).toBe(0);
+  await reset();
+  await seedOrg("org-a", 50); await seedOrg("org-b", 50); await seedOrg("org-c", 0, 0);
+  const tight = await run(4030);
+  expect(tight.recordsDeleted).toBe(30);
+  expect(await count("passed")).toBe(70);
+});
+
+it("gives expired playground runs their budget before a capped organization's revisit", async () => {
+  await reset();
+  await seedOrg("org-a", 50); await seedOrg("org-b", 0, 0);
+  for (let i = 0; i < 5; i++) await client`INSERT INTO runs (id, status, created_at, completed_at) VALUES (${randomUUID()}, 'passed', ${ago(72)}, ${ago(48)})`;
+  const result = await run(2050);
+  expect(result.details.playgroundRunsDeleted).toBe(5);
+  expect(result.recordsDeleted).toBe(50);
+  expect(result.details.recordsProcessed).toBe(2050);
 });
