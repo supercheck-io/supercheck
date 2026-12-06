@@ -304,7 +304,7 @@ export function buildMcpConfig(options: McpOptions & { protocol?: string }, moni
 
 monitorCommand
   .command('create')
-  .description('Create a new monitor')
+  .description('Create a new monitor (opens sev2 incidents on failure; the monitor sends no alerts until you add channels)')
   .requiredOption('--name <name>', 'Monitor name')
   .option('--url <url>', 'URL or hostname to monitor (required except for synthetic tests)')
   .option('--type <type>', 'Monitor type (http_request, website, ping_host, port_check, synthetic_test, heartbeat, mcp_server)', 'http_request')
