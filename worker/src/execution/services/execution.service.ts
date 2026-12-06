@@ -1499,9 +1499,10 @@ export class ExecutionService implements OnModuleDestroy {
           // Look for common Playwright failure summaries in stdout
           const failureMatch = execResult.stdout.match(/(\d+ failed)/);
           if (failureMatch) {
-            extractedError = `${failureMatch[1]} - Check report/logs for details.`;
+            extractedError = `${failureMatch[1]}. See the report for details.`;
           } else {
-            extractedError = 'Script execution failed. Check report/logs.'; // Fallback if stderr is empty/unhelpful
+            extractedError =
+              'Script execution failed. See the report for details.'; // Fallback if stderr is empty/unhelpful
           }
         } else {
           extractedError = 'Script execution failed with no error message.'; // Absolute fallback
