@@ -14,7 +14,6 @@ jest.mock("@/lib/billing/billing-rate-limit", () => ({ billingRateLimitResponse:
 jest.mock("@/lib/feature-flags", () => ({ isPolarEnabled: () => mockPolarEnabled() }));
 jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: (...a: unknown[]) => mockRole(...a) }));
 jest.mock("@/lib/rbac/permissions", () => ({ Role: { ORG_OWNER: "org_owner" } }));
-jest.mock("@/lib/security/same-origin", () => ({ requireSameOriginRequest: (r: NextRequest) => r.headers.get("origin") === "https://evil.example" ? NextResponse.json({}, { status: 403 }) : null }));
 jest.mock("@/lib/services/subscription-reconciliation", () => ({
   reconcilePolarSubscription: (...a: unknown[]) => mockReconcile(...a),
   reconciliationErrorReason: (e: unknown) => e instanceof Error && e.message.startsWith("Polar") ? e.message : "Error",
@@ -22,7 +21,8 @@ jest.mock("@/lib/services/subscription-reconciliation", () => ({
 import { POST } from "./route";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
-const request = (body?: unknown, origin?: string) => new NextRequest("http://localhost/api/subscription/reconcile", {
+// The real same-origin check runs: a browser POST carries the app's own Origin.
+const request = (body?: unknown, origin: string | null = "http://localhost") => new NextRequest("http://localhost/api/subscription/reconcile", {
   method: "POST",
   headers: { "content-type": "application/json", ...(origin ? { origin } : {}) },
   body: body === undefined ? undefined : JSON.stringify(body),
@@ -88,9 +88,14 @@ it("refuses an organization that is being deleted", async () => {
 });
 
 it("accepts a request without a JSON body", async () => {
-  const response = await POST(new NextRequest("http://localhost/api/subscription/reconcile", { method: "POST" }));
+  const response = await POST(new NextRequest("http://localhost/api/subscription/reconcile", { method: "POST", headers: { origin: "http://localhost" } }));
   expect(response.status).toBe(200);
   expect(mockReconcile).toHaveBeenCalledWith(ORG);
+});
+
+it("refuses a request with neither Origin nor Referer", async () => {
+  expect((await POST(request({}, null))).status).toBe(403);
+  expect(mockReconcile).not.toHaveBeenCalled();
 });
 
 it("answers 401 without a session and 500 on an unexpected failure", async () => {

@@ -78,10 +78,23 @@ describe("authoritative Polar subscription reconciliation", () => {
       await expect(reconcilePolarSubscription("org-1")).rejects.toThrow();
       expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
     });
-  it.each([404, 429, 503])("does not revoke access on an HTTP %i lookup failure", async (status) => {
+  it.each([429, 503])("does not revoke access on an HTTP %i lookup failure", async (status) => {
     global.fetch = jest.fn().mockResolvedValue({ ok: false, status });
     await expect(reconcilePolarSubscription("org-1")).rejects.toThrow();
     expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
+  });
+  it("does not revoke access when the bound subscription is gone and there is no replacement", async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 404 });
+    await expect(reconcilePolarSubscription("org-1")).resolves.toBe(false);
+    expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
+  });
+  it("binds a tagged replacement when the bound subscription no longer exists in Polar", async () => {
+    global.fetch = jest.fn().mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "cus-1", external_id: "user-1", active_subscriptions: [
+        { id: "sub-2", product_id: "product-plus", metadata: { referenceId: "org-1" } }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...snapshot, id: "sub-2" }) });
+    await expect(reconcilePolarSubscription("org-1")).resolves.toBe(true);
+    expect(subscriptionService.updateSubscription).toHaveBeenCalledWith("org-1", expect.objectContaining({ subscriptionId: "sub-2" }), expect.anything());
   });
   it("recovers a missed initial activation only from the bound customer's unique recognized subscription", async () => {
     const initial = { ...org, subscriptionId: null, subscriptionPlan: null };

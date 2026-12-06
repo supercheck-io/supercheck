@@ -71,7 +71,19 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
     if (value.id !== id || value.customer_id !== before.polarCustomerId) throw new Error("Polar subscription binding mismatch");
     return value;
   };
-  let snapshot = await readSubscription(subscriptionId);
+  const NOT_FOUND = "Polar reconciliation lookup failed (404)";
+  let snapshot = await readSubscription(subscriptionId).catch(async (error: unknown) => {
+    // The bound subscription no longer exists in Polar: look for a tagged replacement instead of failing every pass.
+    if (!(error instanceof Error && error.message === NOT_FOUND) || !before.subscriptionId) throw error;
+    const replacement = await currentSubscriptionId();
+    if (!replacement || replacement === subscriptionId) return null;
+    subscriptionId = replacement;
+    return readSubscription(replacement);
+  });
+  if (!snapshot) {
+    logger.warn({ organizationId }, "Bound Polar subscription not found and no replacement; nothing to reconcile");
+    return false;
+  }
   if (["canceled", "unpaid", "incomplete_expired", "trial_ended"].includes(snapshot.status)) {
     // A missed activation may have replaced a previously bound, now-ended subscription.
     const replacement = await currentSubscriptionId();
