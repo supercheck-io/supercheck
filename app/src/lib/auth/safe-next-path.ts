@@ -1,10 +1,10 @@
 /**
  * Post-authentication continuation targets are restricted to an explicit
  * allowlist of local paths, so a crafted `?next=` can never become an open
- * redirect. Only the device-approval page, the organization admin page (re-sign-in before deleting an
+ * redirect. Only the device-approval page, an invitation, the organization admin page (re-sign-in before deleting an
  * organization), organization switching, project setup and the pre-filled monitor form may be resumed.
  */
-const DEVICE_PATH = /^\/(?:device(?:\?code=[A-Za-z0-9-]{1,16})?|org-admin|switch-organization\?org=[0-9a-fA-F-]{36}|setup(?:\/welcome|\?project=[0-9a-fA-F-]{36})?)$/;
+const DEVICE_PATH = /^\/(?:device(?:\?code=[A-Za-z0-9-]{1,16})?|invite\/[0-9a-fA-F-]{36}|org-admin|switch-organization\?org=[0-9a-fA-F-]{36}|setup(?:\/welcome|\?project=[0-9a-fA-F-]{36})?)$/;
 
 /**
  * "Monitor this" from the free tools on supercheck.io: a pre-filled monitor form. Values stay
@@ -86,4 +86,16 @@ export function buildOAuthResumePath(
 
 export function isOAuthResumePath(path: string | null | undefined): boolean {
   return typeof path === "string" && path.startsWith(`${OAUTH_AUTHORIZE_PATH}?`);
+}
+
+/**
+ * Where the two-factor challenge continues after GitHub/Google sign-in: any allowlisted path, or the OAuth resume
+ * path the social button was given. The resume target is the constant authorize endpoint, which checks its own
+ * signature, so carrying it in `next` cannot become an open redirect.
+ */
+export function sanitizeChallengeNext(raw: string | null | undefined): string | null {
+  if (isOAuthResumePath(raw) && (raw as string).length <= OAUTH_AUTHORIZE_PATH.length + 1 + MAX_OAUTH_RESUME_QUERY) {
+    return /[\\\u0000-\u001f#]/.test(raw as string) ? null : (raw as string);
+  }
+  return sanitizeNextPath(raw);
 }

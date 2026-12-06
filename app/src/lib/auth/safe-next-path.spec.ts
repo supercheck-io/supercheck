@@ -5,6 +5,7 @@ import {
   buildOAuthResumePath,
   isOAuthResumePath,
   sanitizeNextPath,
+  sanitizeChallengeNext,
 } from "./safe-next-path";
 
 describe("sanitizeNextPath", () => {
@@ -185,5 +186,25 @@ describe("isOAuthResumePath", () => {
     expect(isOAuthResumePath("/device")).toBe(false);
     expect(isOAuthResumePath("/api/auth/oauth2/token?x=1")).toBe(false);
     expect(isOAuthResumePath(null)).toBe(false);
+  });
+});
+
+describe("sanitizeChallengeNext", () => {
+  const invite = "/invite/01a149f7-ce26-70e2-997b-806e9f48d9de";
+  it("keeps the continuations a social sign-in can carry into the two-factor challenge", () => {
+    expect(sanitizeChallengeNext(invite)).toBe(invite);
+    expect(sanitizeChallengeNext("/device?code=ABCD-1234")).toBe("/device?code=ABCD-1234");
+    expect(sanitizeChallengeNext("/api/auth/oauth2/authorize?response_type=code&client_id=a&sig=s&exp=1")).toBe(
+      "/api/auth/oauth2/authorize?response_type=code&client_id=a&sig=s&exp=1",
+    );
+  });
+  it("rejects anything else", () => {
+    expect(sanitizeChallengeNext("https://evil.example/")).toBeNull();
+    expect(sanitizeChallengeNext("//evil.example")).toBeNull();
+    expect(sanitizeChallengeNext("/invite/not-a-uuid")).toBeNull();
+    expect(sanitizeChallengeNext("/api/auth/oauth2/token?x=1")).toBeNull();
+    expect(sanitizeChallengeNext(`/api/auth/oauth2/authorize?${"x".repeat(5000)}`)).toBeNull();
+    expect(sanitizeChallengeNext("/api/auth/oauth2/authorize?a=1\nb")).toBeNull();
+    expect(sanitizeChallengeNext(null)).toBeNull();
   });
 });

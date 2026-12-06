@@ -208,11 +208,12 @@ export class MonitorService {
   }
 
   async executeMonitor(
-    jobData: MonitorJobDataDto,
+    queuedJobData: MonitorJobDataDto,
     location: MonitoringLocation = process.env.WORKER_LOCATION?.toLowerCase() ||
       'local',
   ): Promise<MonitorExecutionResult | null> {
     // Removed log - only log warnings, errors, and status changes
+    let jobData = queuedJobData;
 
     // Check if monitor is paused before execution
     try {
@@ -268,6 +269,26 @@ export class MonitorService {
           `Monitor ${jobData.monitorId} skipped: ${billing.reason}`,
         );
         return null;
+      }
+      // The queued job is a snapshot from when it was enqueued. A type change since then would skip the capability
+      // and spending checks made for the old type, so skip this check (no result); the next cycle is routed for the
+      // new type. A target or config edit is run as saved now, not as queued (except the timeout, below).
+      if (monitor.type !== queuedJobData.type) return null;
+      jobData = {
+        ...queuedJobData,
+        target: monitor.target,
+        config: monitor.config ?? queuedJobData.config,
+      };
+      // The cycle deadline was sized from the queued timeout, so an edit must not lengthen the probe past it.
+      if (
+        jobData.config &&
+        queuedJobData.config?.timeoutSeconds !== jobData.config.timeoutSeconds
+      ) {
+        jobData.config = { ...jobData.config };
+        if (queuedJobData.config?.timeoutSeconds === undefined)
+          delete jobData.config.timeoutSeconds;
+        else
+          jobData.config.timeoutSeconds = queuedJobData.config.timeoutSeconds;
       }
     } catch (dbError) {
       this.logger.error(

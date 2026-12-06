@@ -145,7 +145,7 @@ Lists up to five **resolved incidents from the last 180 days** in the same proje
 
 | Item | Contents |
 |---|---|
-| **Evidence items** | Observations such as HTTP response codes, latency spikes, test assertions, traces and log lines. A repeated log line is one item whose summary gives the count and first and last seen, such as `×90 · first 10:02:11 · last 10:14:55 UTC` ([log grouping](/docs/app/investigate/connectors#log-grouping)) |
+| **Evidence items** | Observations such as HTTP response codes, latency spikes, test assertions, traces, log lines and [recent deploys](/docs/app/investigate/deployments). A repeated log line is one item whose summary gives the count and first and last seen, such as `×90 · first 10:02:11 · last 10:14:55 UTC` ([log grouping](/docs/app/investigate/connectors#log-grouping)) |
 | **Evidence brief** | A quick AI summary of saved evidence (**Summary**, **Impact**, **Likely cause**, **Evidence gaps**, **Next checks**). It is the **Conclusion** until an investigation has run, and can be copied or downloaded as Markdown. **Generate brief** / **Regenerate brief** are offered until an investigation completes; a brief never replaces an investigation's conclusion or confidence |
 
 ![Investigation tab](/screenshots/incident-evidence-brief.png)
@@ -179,7 +179,7 @@ Read it outside the app with `supercheck incident postmortem <id>`, `GET /api/sr
 
 When a monitor or job alert fires (alerts enabled, a channel attached, outside a maintenance window), Supercheck opens an incident. This needs no AI provider and happens even if alert delivery fails.
 
-**Monitors need no channel for incidents.** With **Open an incident when this alerts** on, a monitor opens, updates and resolves incidents without a notification channel. A monitor with alerts off can still open incidents if you switch that option on (off by default when alerts are off). No alert is sent in those cases, but the assignee or service owner may receive incident emails. Jobs open incidents from their delivered alerts.
+**Monitors need no channel for incidents.** With **Open an incident when this alerts** on, a monitor opens, updates and resolves incidents without a notification channel. A monitor with alerts off can still open incidents if you switch that option on (off by default when alerts are off). Monitors created through the API, CLI or config-as-code without an `alertConfig` start with alerts off and this option on at SEV2. Sending an `alertConfig` with alerts off (`{ "enabled": false }`) turns incidents off for ordinary monitors, but heartbeat and MCP server monitors re-apply the incident default, and `{ "enabled": true }` keeps incidents on for every type. Set `incidentEnabled` to `false` to turn them off for any monitor. A monitor with alerts off sends no alert, but the assignee or service owner may receive incident emails. Jobs open incidents from their delivered alerts.
 
 **Alert count.** Each incident counts the alerts it absorbed: 1 when it opens, plus one per repeat alert while open, with the time of the latest. It appears in the **Alerts** column, the sidebar, the API (`alertCount`, `lastAlertAt`) and the MCP `get_incident` tool.
 

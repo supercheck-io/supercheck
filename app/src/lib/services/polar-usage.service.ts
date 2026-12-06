@@ -1,6 +1,6 @@
 import { ceilUsageCostCents } from "@/lib/billing/usage-cost";
 import { DEFAULT_OVERAGE_PRICING_CENTS } from "@/lib/billing/pricing-defaults";
-import { getBillingReconciliationStatus, REJECTED_USAGE_EVENT_ERROR } from "@/lib/billing/reconciliation-status";
+import { CLOSED_USAGE_PERIOD_ERROR, getBillingReconciliationStatus, REJECTED_USAGE_EVENT_ERROR, RENEWAL_PENDING_USAGE_ERROR } from "@/lib/billing/reconciliation-status";
 import { reconcilePolarSubscriptions } from "./subscription-reconciliation";
 /**
  * Polar Usage Service
@@ -25,7 +25,7 @@ import {
   overagePricing,
   planLimits,
 } from "@/db/schema";
-import { eq, and, sql, gt, lte, or, isNull, isNotNull, ne, notInArray } from "drizzle-orm";
+import { eq, and, sql, gt, gte, lte, or, isNull, isNotNull, notInArray } from "drizzle-orm";
 import { isPolarEnabled, getPolarConfig } from "@/lib/feature-flags";
 import { createLogger } from "@/lib/logger/index";
 import {
@@ -100,7 +100,18 @@ const MIN_INGEST_BUDGET_MS = 250;
 const ORGANIZATION_FLUSH_LIMIT = 200;
 const ORGANIZATION_FLUSH_BUDGET_MS = 30_000;
 export { POLAR_API_VERSION };
-export const CLOSED_USAGE_PERIOD_ERROR = "Billing period closed; manual reconciliation required";
+export { CLOSED_USAGE_PERIOD_ERROR };
+export { RENEWAL_PENDING_USAGE_ERROR };
+/** How long usage waits for a missed renewal before it is parked for a person. */
+const RENEWAL_GRACE_MS = 24 * 60 * 60 * 1000;
+/** The organization counter each usage event type adds to (same mapping as the worker and the SRE ledger). */
+const RENEWAL_COUNTER: Record<string, string | undefined> = {
+  playwright_execution: "playwright_minutes_used",
+  monitor_execution: "playwright_minutes_used",
+  k6_execution: "k6_vu_minutes_used",
+  sre_investigation: "sre_investigation_units_used",
+  ai_usage: "ai_credits_used",
+};
 const MAX_REJECTED_USAGE_ATTEMPTS = 3;
 
 /** Polar's HTTP status only: response bodies can echo customer identifiers, so they are never kept. */
@@ -212,10 +223,10 @@ class PolarUsageService {
    */
   private async syncEventToPolar(
     eventId: string,
-    database: Pick<typeof db, "query" | "update"> = db,
+    database: Pick<typeof db, "query" | "update" | "execute"> = db,
     /** Latest time this send may take; bounds the request so a caller holding locks has a hard limit. */
     deadline?: number,
-  ): Promise<boolean> {
+  ): Promise<boolean | "pending"> {
     try {
       const polar = await this.getPolarClient();
       if (!polar) {
@@ -233,16 +244,52 @@ class PolarUsageService {
         return false;
       }
       if (usageEvent.syncedToPolar) return true;
-      // Polar bills by receipt time. Replaying a closed period into a new
-      // cycle can charge the wrong allowance, so retain it for reconciliation.
-      if (!usageEvent.billingPeriodEnd || usageEvent.billingPeriodEnd.getTime() <= Date.now()) {
-        throw new Error(CLOSED_USAGE_PERIOD_ERROR);
-      }
 
       // Get organization with Polar customer ID
       const org = await database.query.organization.findFirst({
         where: eq(organization.id, usageEvent.organizationId),
       });
+
+      // Polar bills by receipt time. Replaying a closed period into a new
+      // cycle can charge the wrong allowance, so retain it for reconciliation.
+      const stampedEnd = usageEvent.billingPeriodEnd;
+      if (!stampedEnd || stampedEnd.getTime() <= Date.now()) {
+        const createdAt = usageEvent.createdAt;
+        // Recorded after its stamped period ended: the renewal had not reached us, so it belongs to the next period.
+        if (!stampedEnd || !createdAt || createdAt < stampedEnd) throw new Error(CLOSED_USAGE_PERIOD_ERROR);
+        const start = org?.usagePeriodStart;
+        const end = org?.usagePeriodEnd;
+        // The new window must also still be open: Polar bills by receipt time.
+        if (!start || !end || end <= stampedEnd || start > createdAt || createdAt >= end || end.getTime() <= Date.now()) {
+          // The wait runs from when the usage was recorded: a renewal already a day late must not park new usage at once.
+          throw new Error(Date.now() - createdAt.getTime() < RENEWAL_GRACE_MS ? RENEWAL_PENDING_USAGE_ERROR : CLOSED_USAGE_PERIOD_ERROR);
+        }
+        // Move the event and, when the renewal reset the counters, count it in the new period too, so the
+        // spending cap sees what Polar will bill. A past-due window keeps its start and counters: no second count.
+        // The waiting retries do not count toward the rejection budget.
+        const move = sql`UPDATE usage_events SET billing_period_start = ${start.toISOString()}::timestamptz,
+          billing_period_end = ${end.toISOString()}::timestamptz, sync_attempts = 0
+          WHERE id = ${eventId}::uuid AND billing_period_end = ${stampedEnd.toISOString()}::timestamptz
+            -- The window read above must still be current: a reset in between moves nothing.
+            AND EXISTS (SELECT 1 FROM organization WHERE id = ${usageEvent.organizationId}
+              AND usage_period_start = ${start.toISOString()}::timestamptz AND usage_period_end = ${end.toISOString()}::timestamptz)
+          RETURNING id`;
+        const counter = Object.hasOwn(RENEWAL_COUNTER, usageEvent.eventType) ? RENEWAL_COUNTER[usageEvent.eventType] : undefined;
+        const moved = (await database.execute(counter && start > usageEvent.billingPeriodStart
+          ? sql`WITH moved AS (${move}), counted AS (UPDATE organization SET ${sql.raw(counter)} = COALESCE(${sql.raw(counter)}, 0) + ${usageEvent.units}::numeric
+              WHERE id = ${usageEvent.organizationId} AND EXISTS (SELECT 1 FROM moved) RETURNING id)
+              SELECT id FROM moved`
+          : move)) as unknown as unknown[];
+        // Nothing moved: a renewal or a concurrent sender changed things after the read above. Send only if another
+        // sender already moved this event into the organization's current window; otherwise retry from fresh state,
+        // so Polar never receives an event that is not counted in the window it lands in.
+        if (moved.length === 0) {
+          const [current] = (await database.execute(sql`SELECT 1 FROM usage_events e JOIN organization o ON o.id = e.organization_id
+            WHERE e.id = ${eventId}::uuid AND e.billing_period_start = o.usage_period_start AND e.billing_period_end = o.usage_period_end
+              AND o.usage_period_end > now()`)) as unknown as unknown[];
+          if (!current) throw new Error(RENEWAL_PENDING_USAGE_ERROR);
+        }
+      }
 
       if (!org?.polarCustomerId) {
         throw new Error("Organization has no Polar customer ID");
@@ -344,8 +391,10 @@ class PolarUsageService {
       logger.info({ eventId }, "Synced usage event to Polar");
       return true;
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Unknown error";
-      logger.error({ message, eventId }, "Failed to sync usage event to Polar");
+      const raw = error instanceof Error ? error.message : "Unknown error";
+      logger.error({ message: raw, eventId }, "Failed to sync usage event to Polar");
+      // A drizzle query error embeds the SQL and its parameters: never store that in the row.
+      const message = raw.startsWith("Failed query") ? "Database error while syncing usage" : raw;
       const rejected = error instanceof PolarIngestError && isNonRetryableIngestStatus(error.status);
 
       // shortcut: syncAttempts is cumulative, so earlier transient failures count toward parking; fine for a safety net, count rejections separately if it parks too eagerly.
@@ -356,19 +405,21 @@ class PolarUsageService {
           syncError: rejected
             ? sql`CASE WHEN ${usageEvents.syncAttempts} + 1 >= ${MAX_REJECTED_USAGE_ATTEMPTS} THEN ${REJECTED_USAGE_EVENT_ERROR} ELSE ${message} END`
             : message,
-          syncAttempts: sql`${usageEvents.syncAttempts} + 1`,
+          // Waiting for a renewal is not a failed attempt: it must not use up the rejection budget.
+          syncAttempts: message === RENEWAL_PENDING_USAGE_ERROR ? usageEvents.syncAttempts : sql`${usageEvents.syncAttempts} + 1`,
           lastSyncAttempt: new Date(),
         })
         .where(eq(usageEvents.id, eventId));
 
-      return false;
+      // Waiting for a renewal is not a failure: it must not mark the scheduler tick as failed.
+      return message === RENEWAL_PENDING_USAGE_ERROR ? "pending" : false;
     }
   }
 
   /**
    * Sends an organization's unsynced usage now. Called before its subscription is cancelled
    * immediately, because Polar invoices only the usage ingested up to the cancellation.
-   * Events of a closed billing period stay parked, as in the scheduled sync.
+   * Events recorded inside a closed billing period stay parked, as in the scheduled sync.
    * Returns how many syncable events are still unsent (0 means everything was delivered).
    */
   async flushOrganizationUsage(organizationId: string): Promise<{ synced: number; pending: number }> {
@@ -376,8 +427,10 @@ class PolarUsageService {
       where: and(
         eq(usageEvents.organizationId, organizationId),
         eq(usageEvents.syncedToPolar, false),
-        gt(usageEvents.billingPeriodEnd, new Date()),
-        or(isNull(usageEvents.syncError), ne(usageEvents.syncError, REJECTED_USAGE_EVENT_ERROR)),
+        // Open periods, plus usage recorded after its stamped period ended (the renewal gap), which the
+        // sender moves into the new period or reports as pending, so a cancellation never drops it.
+        or(gt(usageEvents.billingPeriodEnd, new Date()), gte(usageEvents.createdAt, usageEvents.billingPeriodEnd)),
+        or(isNull(usageEvents.syncError), notInArray(usageEvents.syncError, [CLOSED_USAGE_PERIOD_ERROR, REJECTED_USAGE_EVENT_ERROR])),
       ),
       columns: { id: true },
       orderBy: (events, { asc }) => [asc(events.createdAt)],
@@ -390,7 +443,7 @@ class PolarUsageService {
       // Too little budget left to finish a request: stop without recording a failed attempt for a healthy event.
       if (deadline - Date.now() < MIN_INGEST_BUDGET_MS) break;
       // Stop on the first failure: the deletion aborts anyway, so do not hold its locks for more sends.
-      if (await this.syncEventToPolar(event.id, db, deadline)) synced++;
+      if (await this.syncEventToPolar(event.id, db, deadline) === true) synced++;
       else break;
     }
     return { synced, pending: pendingEvents.length - synced };
@@ -677,6 +730,7 @@ class PolarUsageService {
           attemptedIds.push(event.id);
           try {
             const synced = await this.syncEventToPolar(event.id);
+            if (synced === "pending") continue;
             if (synced) {
               succeeded++;
             } else {

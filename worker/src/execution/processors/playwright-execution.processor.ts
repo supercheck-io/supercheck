@@ -193,22 +193,31 @@ export class PlaywrightExecutionProcessor
     try {
       return await this.executionService.hasActiveExecution(runId, {
         boundUncertainty: true,
+        runStarted: () => this.dbService.isRunStarted(runId),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const recorded = await this.dbService
-        .failRunUnlessCancelled(runId, message)
+        .failRunUnlessCancelled(runId, message, {
+          // Guard only the fast-fail bound; after the full tolerance a claimed run is failed as before.
+          onlyUnclaimed: (error as { fastFail?: boolean }).fastFail === true,
+        })
         .then(
-          () => true,
+          (failed): 'failed' | 'claimed' =>
+            failed === false ? 'claimed' : 'failed',
           (err: Error) => {
             this.logger.error(
               `[${runId}] Failed to mark run failed after unverifiable execution state: ${err.message}`,
             );
-            return false;
+            return 'unrecorded' as const;
           },
         );
+      // A worker claimed the run meanwhile: it owns a live run, so keep delaying instead of failing it.
+      if (recorded === 'claimed') return true;
       // Nothing claimed the run yet, so retry rather than give up with the failure unrecorded.
-      throw recorded ? new UnrecoverableError(message) : new Error(message);
+      throw recorded === 'failed'
+        ? new UnrecoverableError(message)
+        : new Error(message);
     }
   }
 

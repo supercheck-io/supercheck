@@ -1,5 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
+const mockUsers: { value: Record<string, unknown> } = { value: { users: [], isLoading: false } };
+const refetchUsers = jest.fn();
 jest.mock("next/navigation", () => ({
   usePathname: () => "/super-admin",
   useRouter: () => ({ replace: jest.fn() }),
@@ -14,7 +16,7 @@ jest.mock("@/hooks/use-super-admin", () => ({
       organizations: { totalOrganizations: 5555, totalProjects: 6666, totalJobs: 7777, totalTests: 8888, totalMonitors: 9999, totalRuns: 12345 },
     },
   }),
-  useSuperAdminUsers: () => ({ users: [], isLoading: false }),
+  useSuperAdminUsers: () => mockUsers.value,
   useSuperAdminOrganizations: () => ({ organizations: [], isLoading: false }),
   useSuperAdminDataInvalidation: () => ({ invalidateStats: jest.fn(), invalidateUsers: jest.fn() }),
 }));
@@ -24,7 +26,41 @@ jest.mock("@/components/admin/locations-table", () => ({ LocationsTable: () => n
 
 import SuperAdminPage from "./page";
 
+describe("Super Admin users tab", () => {
+  beforeEach(() => {
+    jest.spyOn(require("next/navigation"), "useSearchParams").mockReturnValue(new URLSearchParams("tab=users"));
+    refetchUsers.mockClear();
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("shows an error with Retry when the users failed to load", () => {
+    mockUsers.value = { users: [], isLoading: false, error: new Error("HTTP 500"), refetch: refetchUsers };
+    render(<SuperAdminPage />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load users.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetchUsers).toHaveBeenCalled();
+  });
+
+  it("keeps the table and shows a Retry line when a refetch fails with cached users", () => {
+    mockUsers.value = { users: [{ id: "1" }], isLoading: false, error: new Error("HTTP 500"), refetch: refetchUsers };
+    render(<SuperAdminPage />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not refresh users.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetchUsers).toHaveBeenCalled();
+  });
+
+  it("names the number of users actually listed in the cap notice", () => {
+    mockUsers.value = { users: [{ id: "1" }, { id: "2" }], truncated: true, isLoading: false };
+    render(<SuperAdminPage />);
+    expect(screen.getByText(/Showing the newest 2 users/)).toBeInTheDocument();
+  });
+});
+
 describe("Super Admin overview", () => {
+  beforeEach(() => {
+    mockUsers.value = { users: [], isLoading: false };
+  });
+
   it("shows each platform figure exactly once", () => {
     render(<SuperAdminPage />);
     for (const value of ["1,111", "2,222", "5,555", "6,666", "7,777", "8,888", "9,999", "12,345"]) {

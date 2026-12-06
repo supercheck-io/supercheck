@@ -11,6 +11,8 @@ const CODE_MESSAGES: Record<string, string> = {
   SELF_SIGNED_CERT_IN_CHAIN: "TLS certificate error: the certificate chain contains a self-signed certificate",
   UNABLE_TO_VERIFY_LEAF_SIGNATURE: "TLS certificate error: the certificate chain could not be verified",
   UNABLE_TO_GET_ISSUER_CERT_LOCALLY: "TLS certificate error: the certificate issuer is not trusted",
+  EPROTO: "TLS handshake failed: the endpoint rejected the secure connection (check that it serves HTTPS on this port)",
+  CERT_NOT_YET_VALID: "TLS certificate error: the endpoint certificate is not valid yet",
   ERR_TLS_CERT_ALTNAME_INVALID: "TLS certificate error: the certificate does not match the endpoint host name",
 };
 
@@ -23,6 +25,8 @@ export function describeConnectionError(error: unknown, fallback: string): strin
   for (let depth = 0; depth < 4 && current instanceof Error; depth += 1) {
     const code = (current as { code?: unknown }).code;
     if (typeof code === "string" && CODE_MESSAGES[code]) return `${CODE_MESSAGES[code]} (${code})`;
+    // OpenSSL error codes (ERR_SSL_*) carry raw library text in the message; keep only the code.
+    if (typeof code === "string" && code.startsWith("ERR_SSL_")) return `TLS handshake failed (${code})`;
     current = (current as { cause?: unknown }).cause;
   }
   if (error instanceof Error) {

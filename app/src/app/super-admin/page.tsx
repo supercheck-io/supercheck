@@ -64,7 +64,7 @@ export default function AdminDashboard() {
   );
 
   const { stats, isLoading: statsLoading } = useSuperAdminStats();
-  const { users, isLoading: usersLoading } = useSuperAdminUsers();
+  const { users, truncated: usersTruncated, isLoading: usersLoading, error: usersError, refetch: refetchUsers } = useSuperAdminUsers();
   const { organizations, isLoading: orgsLoading, error: orgsError, refetch: refetchOrganizations } = useSuperAdminOrganizations();
   const { invalidateStats, invalidateUsers, invalidateOrganizations } = useSuperAdminDataInvalidation();
 
@@ -287,9 +287,24 @@ export default function AdminDashboard() {
         </TabsContent>
 
         <TabsContent value="users" className="mt-0 space-y-4">
-
+          {usersTruncated && (
+            <p className="text-sm text-muted-foreground">
+              Showing the newest {users.length.toLocaleString()} users; older accounts are not listed.
+            </p>
+          )}
+          {usersError && users.length > 0 && (
+            <p role="alert" className="text-sm text-destructive">
+              Could not refresh users.{" "}
+              <Button type="button" variant="link" className="h-auto p-0 text-destructive underline" onClick={() => void refetchUsers()}>Retry</Button>
+            </p>
+          )}
           {usersLoading && users.length === 0 ? (
             <TabLoadingSpinner message="Loading users..." />
+          ) : usersError && users.length === 0 ? (
+            <p role="alert" className="text-sm text-destructive">
+              Could not load users.{" "}
+              <Button type="button" variant="link" className="h-auto p-0 text-destructive underline" onClick={() => void refetchUsers()}>Retry</Button>
+            </p>
           ) : (
             <UserTable
               users={users}

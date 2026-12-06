@@ -351,3 +351,8 @@ export const checkSetupLockRateLimit = (userId: string) => checkSreRateLimit(`se
 /** Release has its own, generous budget so a spent claim budget never leaves a lock stuck. */
 export const checkSetupReleaseRateLimit = (userId: string) => checkSreRateLimit(`setup-release:${userId}`, 120, 60 * 1000);
 export const checkSetupPersonaRateLimit = (userId: string) => checkSreRateLimit(`setup-persona:${userId}`, 20, 60 * 1000);
+/** Deploy recording from CI: 120 a minute per user or CLI token. Fails open, so a Redis outage never fails a deploy job. */
+export async function checkSreDeploymentRateLimit(callerId: string): Promise<SreRateLimitResult> {
+  const result = await checkSreRateLimit(`deployment-record:${callerId}`, 120, 60 * 1000);
+  return result.unavailable ? { allowed: true, remaining: 1 } : result;
+}
