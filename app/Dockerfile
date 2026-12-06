@@ -89,6 +89,8 @@ RUN --mount=type=secret,id=sentry_auth_token \
 # Production image, copy all the files and run next
 FROM base AS runner
 ARG SUPERCHECK_BUILD_SHA
+# Server code reads the version at runtime (Sentry release), not only the client bundle.
+ARG NEXT_PUBLIC_SUPERCHECK_VERSION
 WORKDIR /app
 
 # Add OCI labels to link package to repository
@@ -99,6 +101,7 @@ LABEL org.opencontainers.image.description="Next.js frontend service for Superch
 
 ENV NODE_ENV=production
 ENV SUPERCHECK_BUILD_SHA=${SUPERCHECK_BUILD_SHA}
+ENV NEXT_PUBLIC_SUPERCHECK_VERSION=${NEXT_PUBLIC_SUPERCHECK_VERSION}
 
 # Create user
 RUN groupadd --system --gid 1001 nodejs && \

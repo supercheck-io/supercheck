@@ -28,12 +28,14 @@ export async function GET() {
     }
 
     const metrics = await polarUsageService.getUsageMetrics(organizationId);
-    // Reuse the metrics above instead of computing the same usage a second time.
-    const spendingStatus = await polarUsageService.getSpendingStatus(organizationId, undefined, metrics);
+    const usage = await withTrialUsage(organizationId, metrics);
+    // Reuse the metrics above instead of computing the same usage a second time. A trial has no overage,
+    // so its spending must not come from stale paid counters.
+    const spendingStatus = await polarUsageService.getSpendingStatus(organizationId, undefined, usage);
 
     return NextResponse.json({
       organizationId,
-      usage: await withTrialUsage(organizationId, metrics),
+      usage,
       spending: {
         currentDollars: spendingStatus.currentSpendingCents / 100,
         limitDollars:
