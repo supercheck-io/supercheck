@@ -84,6 +84,7 @@ import {
   handleSubscriptionPastDue,
   handleSubscriptionCanceled,
   handleSubscriptionUpdated,
+  handleSubscriptionUncanceled,
   handleOrderPaid,
   handleRefund,
   handleCustomerStateChanged,
@@ -450,6 +451,32 @@ describe("Polar webhook helpers", () => {
         id: "org_123", subscriptionPlan: null, subscriptionStatus: "none", subscriptionId: "sub_new", polarCustomerId: "cus_123",
       });
       await handleSubscriptionUpdated({ id: "evt_updated_first", type: "subscription.updated",
+        data: { id: "sub_new", status: "active", product_id: "prod_plus", customer_id: "cus_123" },
+      });
+      expect(restoreTrialSuspensions).toHaveBeenCalledWith("org_123", expect.anything());
+    });
+
+    it("does not restore from an active subscription.updated that grants no plan", async () => {
+      const { restoreTrialSuspensions } = jest.requireMock("@/lib/execution/trial-lifecycle");
+      restoreTrialSuspensions.mockClear();
+      mockWebhookClaim();
+      (db.query.organization.findFirst as jest.Mock).mockResolvedValue({
+        id: "org_123", subscriptionPlan: null, subscriptionStatus: "none", subscriptionId: "sub_new", polarCustomerId: "cus_123",
+      });
+      await handleSubscriptionUpdated({ id: "evt_updated_no_product", type: "subscription.updated",
+        data: { id: "sub_new", status: "active", customer_id: "cus_123" },
+      });
+      expect(restoreTrialSuspensions).not.toHaveBeenCalled();
+    });
+
+    it("restores what the trial end paused when a subscription is uncanceled", async () => {
+      const { restoreTrialSuspensions } = jest.requireMock("@/lib/execution/trial-lifecycle");
+      restoreTrialSuspensions.mockClear();
+      mockWebhookClaim();
+      (db.query.organization.findFirst as jest.Mock).mockResolvedValue({
+        id: "org_123", subscriptionPlan: "plus", subscriptionStatus: "canceled", subscriptionId: "sub_new", polarCustomerId: "cus_123",
+      });
+      await handleSubscriptionUncanceled({ id: "evt_uncanceled", type: "subscription.uncanceled",
         data: { id: "sub_new", status: "active", product_id: "prod_plus", customer_id: "cus_123" },
       });
       expect(restoreTrialSuspensions).toHaveBeenCalledWith("org_123", expect.anything());

@@ -1189,8 +1189,9 @@ async function processSubscriptionUpdated(payload: PolarWebhookPayload) {
   );
 
   // subscription.updated can land before subscription.active; the latter then finds the state already applied
-  // and skips its own restore, so a trial conversion restores here too.
-  if (status === "active") await restoreSuspendedTrialResources(org.id);
+  // and skips its own restore, so a trial conversion restores here too. Only when a paid plan is granted: an
+  // active payload without a known product keeps no plan, and must not reopen paused resources.
+  if (status === "active" && newPlan) await restoreSuspendedTrialResources(org.id);
 
   console.log(
     `[Polar] ✅ Updated ${newPlan || "existing"}/${status} for org ${truncateId(org.id)}${shouldDeferPlanChange ? " (pending plan change deferred)" : ""}`,
@@ -1849,6 +1850,8 @@ async function processSubscriptionUncanceled(payload: PolarWebhookPayload) {
     },
     getPolarWebhookDb(org.id),
   );
+
+  await restoreSuspendedTrialResources(org.id);
 
   console.log(
     `[Polar] ✅ UNCANCELED subscription restored for org ${truncateId(org.id)} - ${plan} plan`,
