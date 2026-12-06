@@ -512,6 +512,7 @@ describe('k6 container-start metering', () => {
     expect(dbService.failRunUnlessCancelled).toHaveBeenCalledWith(
       'run-id',
       expect.stringContaining('Unable to verify Kubernetes execution state'),
+      { onlyUnclaimed: true },
     );
     expect(set).not.toHaveBeenCalled();
     expect(runK6Test).not.toHaveBeenCalled();
@@ -758,6 +759,24 @@ describe('k6 container-start metering', () => {
     expect(set).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'failed' }),
     );
+  });
+
+  it('keeps delaying, not failing, when a worker claimed the run before the fast-fail write', async () => {
+    const runK6Test = jest.fn();
+    const { processor, dbService } = build(runK6Test);
+    (
+      processor as unknown as {
+        k6ExecutionService: { hasActiveExecution: jest.Mock };
+      }
+    ).k6ExecutionService.hasActiveExecution = jest
+      .fn()
+      .mockRejectedValue(
+        new Error('Unable to verify Kubernetes execution state'),
+      );
+    dbService.failRunUnlessCancelled.mockResolvedValueOnce(false);
+    const failure = processor.process(job());
+    await expect(failure).rejects.not.toBeInstanceOf(UnrecoverableError);
+    expect(runK6Test).not.toHaveBeenCalled();
   });
 
   it('leaves the job retryable when the failure cannot be recorded', async () => {

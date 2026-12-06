@@ -822,7 +822,11 @@ export class DbService implements OnModuleInit {
    * Fail a run that never started, unless the user cancelled it. The marker guard sits in the same
    * write, so a cancel landing between a separate check and the write cannot be overwritten.
    */
-  async failRunUnlessCancelled(runId: string, reason: string): Promise<void> {
+  async failRunUnlessCancelled(
+    runId: string,
+    reason: string,
+    options: { onlyUnclaimed?: boolean } = {},
+  ): Promise<boolean> {
     const [failed] = await this.db
       .update(runs)
       .set({
@@ -839,12 +843,26 @@ export class DbService implements OnModuleInit {
             isNull(runs.errorDetails),
             ne(runs.errorDetails, RUN_CANCELLATION_MARKER),
           ),
+          // Fast-fail path: a worker that claimed the run meanwhile owns it; never fail its live run.
+          options.onlyUnclaimed
+            ? sql`${runs.metadata}->>'executionClaimedAt' IS NULL`
+            : undefined,
         ),
       )
       .returning({ id: runs.id, jobId: runs.jobId });
     if (!failed) {
+      if (options.onlyUnclaimed && (await this.isRunStarted(runId))) {
+        const live = await this.db.query.runs.findFirst({
+          where: and(
+            eq(runs.id, runId),
+            inArray(runs.status, ['queued', 'running']),
+          ),
+          columns: { id: true },
+        });
+        if (live) return false;
+      }
       await this.finalizeCancelledRun(runId);
-      return;
+      return true;
     }
     if (failed.jobId) {
       try {
@@ -857,6 +875,7 @@ export class DbService implements OnModuleInit {
         );
       }
     }
+    return true;
   }
 
   /** A committed terminal result makes a redelivered queue task a replay. */

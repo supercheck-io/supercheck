@@ -97,7 +97,7 @@ it('lets cancellation win an execution claim blocked behind its transaction', as
 });
 it('lets a cancellation blocked behind the capacity give-up write keep the run cancelled', async () => {
   const id = await seed(null, 'running');
-  let fail!: Promise<void>;
+  let fail!: Promise<boolean>;
   await client.begin(async (tx) => {
     await tx.unsafe('UPDATE runs SET error_details=$1 WHERE id=$2', [
       marker,

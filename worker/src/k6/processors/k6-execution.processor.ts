@@ -121,18 +121,23 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const recorded = await this.dbService
-        .failRunUnlessCancelled(runId, message)
+        .failRunUnlessCancelled(runId, message, { onlyUnclaimed: true })
         .then(
-          () => true,
+          (failed): 'failed' | 'claimed' =>
+            failed === false ? 'claimed' : 'failed',
           (err: Error) => {
             this.logger.error(
               `[${runId}] Failed to mark run failed after unverifiable execution state: ${err.message}`,
             );
-            return false;
+            return 'unrecorded' as const;
           },
         );
+      // A worker claimed the run meanwhile: it owns a live run, so keep delaying instead of failing it.
+      if (recorded === 'claimed') return true;
       // Nothing claimed the run yet, so retry rather than give up with the failure unrecorded.
-      throw recorded ? new UnrecoverableError(message) : new Error(message);
+      throw recorded === 'failed'
+        ? new UnrecoverableError(message)
+        : new Error(message);
     }
   }
 
