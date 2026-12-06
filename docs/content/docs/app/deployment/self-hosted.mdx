@@ -364,6 +364,8 @@ Re-running `sudo bash setup-k3s.sh` is safe. If the server's IP address changed,
 
 `Infrastructure error: Execution pod was rejected by the cluster: ...` means Kubernetes admission control denied the execution pod; the message names the policy. Fix or relax that policy for the `supercheck-execution` namespace.
 
+`Unable to verify Kubernetes execution state for <run> after N attempts: ...` means the worker could not reach the Kubernetes API. With `N` of 3 and `connect ECONNREFUSED`, the API has not answered since the worker started, so no cluster is listening: run `sudo bash setup-k3s.sh`, confirm the worker kubeconfig is mounted, then retry. Once the API has answered, the worker waits for 30 failed checks before giving up, so a k3s restart does not fail runs.
+
 </Accordion>
 <Accordion title="gVisor sandbox check fails" id="gvisor-check">
 
