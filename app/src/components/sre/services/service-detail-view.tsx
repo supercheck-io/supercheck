@@ -968,8 +968,9 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                           <TableBadge tone={DEPLOYMENT_STATUS_TONES[deployment.status]} compact className="h-5 px-1.5">
                             {DEPLOYMENT_STATUS_LABELS[deployment.status]}
                           </TableBadge>
-                          <TableBadge tone="slate" compact className="h-5 px-1.5">
-                            {deployment.environment}
+                          {/* Environment names run to 50 characters: cap the badge at the row width and truncate. */}
+                          <TableBadge tone="slate" compact className="h-5 min-w-0 max-w-full px-1.5" title={deployment.environment}>
+                            <span className="truncate">{deployment.environment}</span>
                           </TableBadge>
                           {deployment.version && deployment.commitSha && (
                             <span className="font-mono">{deployment.commitSha.slice(0, 7)}</span>

@@ -15,6 +15,8 @@ const httpUrl = z
   .url()
   .refine((value) => /^https?:\/\//i.test(value), "Use an http or https URL")
   .refine((value) => {
+    // Zod runs this even after .url() failed; that issue already reports a malformed value.
+    if (!URL.canParse(value)) return true;
     const url = new URL(value);
     return !url.username && !url.password;
   }, "Remove credentials from the URL");

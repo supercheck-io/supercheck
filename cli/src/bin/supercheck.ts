@@ -92,7 +92,8 @@ const program = new Command()
       : {}
     for (const key of ['page', 'limit'] as const) {
       if (typeof actionOpts[key] === 'string') {
-        const max = key === 'limit' ? (['test', 'run'].includes(actionCommand.parent?.name() ?? '') ? 1000 : 100) : undefined
+        const parent = actionCommand.parent?.name() ?? ''
+        const max = key === 'limit' ? (['test', 'run'].includes(parent) ? 1000 : parent === 'deployments' ? 200 : 100) : undefined
         parseIntStrict(actionOpts[key], `--${key}`, { min: 1, max })
       }
     }

@@ -67,6 +67,7 @@ it("cites deploys of the primary and affected services from the day before the i
     deploy(primary.id, project.id, hoursAgo(40), "v1.9.0"), // older than a day before the incident
     deploy(unrelated.id, project.id, hoursAgo(1.5), "s-1"), // not linked to the incident
     deploy(foreign.id, other.id, hoursAgo(1.5), "x-1"), // another project
+    deploy(primary.id, project.id, hoursAgo(0.9), "v2.0.1"), // after the incident started
   ]);
 
   const result = await collectNativeEvidence({ organizationId: org.id, projectId: project.id, incidentId: incident.id });

@@ -194,6 +194,7 @@ describe("POST /api/sre/deployments", () => {
     ["a non-http URL", { url: "javascript:alert(1)" }],
     ["an unknown field", { extra: 1 }],
     ["credentials in the URL", { url: "https://user:glpat-secret@gitlab.example/p/-/pipelines/1" }],
+    ["a URL with no host", { url: "https://" }],
     ["a terminal escape in the version", { version: "v1\u001b]8;;https://evil.example\u0007x" }],
     ["a bidi override in the author", { author: "dev\u202Eevil" }],
   ])("rejects %s", async (_name, extra) => {

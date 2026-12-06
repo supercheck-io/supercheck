@@ -1244,6 +1244,9 @@ paths:
                   maxLength: 50
                   pattern: ^[A-Za-z0-9._-]+$
                   default: production
+                  description: Set when the deploy is first recorded (default production). A later
+                    call with the same reference keeps the stored environment,
+                    whatever it sends.
                 version:
                   type: string
                   maxLength: 128

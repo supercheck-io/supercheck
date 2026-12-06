@@ -203,9 +203,14 @@ function renderCitationMarker(ids: string[], context: CitationContext, key: stri
   );
 }
 
+// Markdown backslash escapes (briefs escape evidence text) hide the character from the parser, then show it literally.
+const hideEscapes = (s: string) =>
+  s.replace(/\\([\\`*_[\]()<>#!|~])/g, (_, c: string) => String.fromCharCode(0xe000 + c.charCodeAt(0)));
+const showEscapes = (s: string) => s.replace(/[\ue000-\ue07f]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xe000));
+
 function renderInlineMarkdown(source: string, citations?: CitationContext) {
   const nodes: ReactNode[] = [];
-  const text = citations ? markCitations(source, citations) : source;
+  const text = citations ? markCitations(hideEscapes(source), citations) : hideEscapes(source);
   const pattern = /(\[\[cite:[^\]]+\]\]|\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]*\))/g;
   const parts = text.split(pattern);
 
@@ -221,7 +226,7 @@ function renderInlineMarkdown(source: string, citations?: CitationContext) {
     if (part.startsWith("**") && part.endsWith("**")) {
       // Bold text can hold a citation marker; render it inside the bold span.
       const inner = part.slice(2, -2);
-      nodes.push(<strong key={`${part}-${index}`}>{citations ? renderInlineMarkdown(inner, citations) : inner}</strong>);
+      nodes.push(<strong key={`${part}-${index}`}>{citations ? renderInlineMarkdown(inner, citations) : showEscapes(inner)}</strong>);
       return;
     }
 
@@ -231,7 +236,7 @@ function renderInlineMarkdown(source: string, citations?: CitationContext) {
           key={`${part}-${index}`}
           className="rounded bg-muted px-1 py-0.5 font-mono text-[0.92em]"
         >
-          {part.slice(1, -1)}
+          {showEscapes(part.slice(1, -1))}
         </code>,
       );
       return;
@@ -239,7 +244,8 @@ function renderInlineMarkdown(source: string, citations?: CitationContext) {
 
     const link = /^\[([^\]]+)\]\(([^)\s]*)\)$/.exec(part);
     if (link) {
-      const [, label, href] = link;
+      const [, rawLabel, href] = link;
+      const label = showEscapes(rawLabel);
       // Models emit placeholder targets like "(#)"; only real web links become anchors.
       nodes.push(
         APP_LINK.test(href) ? (
@@ -267,7 +273,7 @@ function renderInlineMarkdown(source: string, citations?: CitationContext) {
       return;
     }
 
-    nodes.push(part);
+    nodes.push(showEscapes(part));
   });
 
   return nodes;

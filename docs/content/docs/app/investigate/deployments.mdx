@@ -36,12 +36,15 @@ In GitHub Actions and GitLab CI the command fills in the commit SHA, author, a l
         if: always()
         env:
           SUPERCHECK_TOKEN: ${{ secrets.SUPERCHECK_TOKEN }}
+          # Pass GitHub values through env, never inline: a ref name can contain shell syntax.
+          RELEASE: ${{ github.ref_name }}
+          STATUS: ${{ job.status == 'success' && 'succeeded' || 'failed' }}
         run: |
           npx @supercheck/cli deployments record \
             --service checkout-api \
             --env production \
-            --release "${{ github.ref_name }}" \
-            --status ${{ job.status == 'success' && 'succeeded' || 'failed' }}
+            --release "$RELEASE" \
+            --status "$STATUS"
 ```
 
 </Tab>

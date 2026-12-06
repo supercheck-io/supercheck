@@ -77,6 +77,10 @@ export function fallbackBrief(
     };
   }
 
+  // Deploys lead the list; the headline item keeps a place among the cited five even when it is not first.
+  const shown = evidence.slice(0, 5);
+  if (!shown.includes(first)) shown[shown.length - 1] = first;
+
   return {
     suspectedFailureDomain:
       first.evidenceType === "metric"
@@ -92,8 +96,7 @@ export function fallbackBrief(
       "Limited to the services and resources named in the evidence; broader impact is not established.",
       "",
       "## Evidence",
-      ...evidence
-        .slice(0, 5)
+      ...shown
         .map(
           (item) =>
             `- **${plainMarkdown(item.title)}** (${item.evidenceType}): ${plainMarkdown(item.summary ?? "No summary available.")}`,
@@ -107,7 +110,7 @@ export function fallbackBrief(
       "- Run an investigation for a full analysis.",
     ].join("\n"),
     confidenceScore: Number(first.confidence ?? 0.5),
-    citedEvidenceIds: evidence.slice(0, 5).map((item) => item.id),
+    citedEvidenceIds: shown.map((item) => item.id),
     provider: "fallback",
     modelId,
   };

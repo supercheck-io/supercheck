@@ -530,7 +530,7 @@ export async function collectNativeEvidence(input: {
   return { incident, window, evidence: [...deploys, ...evidence] };
 }
 
-/** Recorded deploys of the incident's primary and affected services, from a day before it started to the window end. */
+/** Recorded deploys of the incident's primary and affected services, from a day before it started up to its start. */
 async function addDeployEvidence(
   evidence: NativeEvidenceCandidate[],
   scope: { organizationId: string; projectId: string; incidentId: string },
@@ -567,7 +567,8 @@ async function addDeployEvidence(
         eq(sreServiceDeployments.projectId, scope.projectId),
         eq(sreServices.organizationId, scope.organizationId),
         gte(sreServiceDeployments.deployedAt, start),
-        lte(sreServiceDeployments.deployedAt, window.until),
+        // Up to the window anchor (the alert or incident start): later deploys must not push out the likely cause.
+        lte(sreServiceDeployments.deployedAt, new Date(window.until.getTime() - DEFAULT_FORWARD_BUFFER_MINUTES * 60_000)),
       ),
     )
     .orderBy(desc(sreServiceDeployments.deployedAt))

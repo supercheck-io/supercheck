@@ -154,4 +154,11 @@ describe("fallbackBrief", () => {
     expect(brief.summary).toContain("\\[Build passed\\]\\(https://evil.example\\)");
     expect(brief.suspectedFailureDomain).toBe("Recent change");
   });
+
+  it("cites the severe item its headline names even after five deploys", () => {
+    const deploys = Array.from({ length: 5 }, (_, i) => ({ id: `d${i}`, title: `Deploy ${i}`, summary: null, evidenceType: "deployment", severity: null }));
+    const brief = fallbackBrief([...deploys, { id: "m1", title: "Checkout down", summary: null, evidenceType: "metric", severity: "sev2" }] as never);
+    expect(brief.citedEvidenceIds).toEqual(["d0", "d1", "d2", "d3", "m1"]);
+    expect(brief.summary).toContain("**Checkout down**");
+  });
 });

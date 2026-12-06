@@ -802,7 +802,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     {
       service: searchArg("exact service name").describe("service name (case-insensitive exact match)"),
       environment: z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9._-]+$/).optional(),
-      since,
+      since: since.describe("ISO 8601 time; only deploys that started (deployedAt) at or after it"),
       limit: z.number().int().min(1).max(MAX_LIMIT).default(20),
     },
     async ({ service, environment, since: from, limit }) => {
@@ -815,7 +815,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
           id: d.id,
           serviceId: d.serviceId,
           service: safeText(d.serviceName, 100),
-          environment: d.environment,
+          environment: safeText(d.environment, 50),
           version: safeText(d.version, 128),
           status: d.status,
           commitSha: d.commitSha,
