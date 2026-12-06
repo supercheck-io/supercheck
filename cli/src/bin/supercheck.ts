@@ -38,6 +38,7 @@ import { doctorCommand } from '../commands/doctor.js'
 import { upgradeCommand } from '../commands/upgrade.js'
 import { incidentCommand } from '../commands/incidents.js'
 import { serviceCommand } from '../commands/services.js'
+import { deploymentsCommand } from '../commands/deployments.js'
 import { maintenanceCommand } from '../commands/maintenance.js'
 import { sreCommand } from '../commands/sre.js'
 import { analyticsCommand } from '../commands/analytics.js'
@@ -91,7 +92,8 @@ const program = new Command()
       : {}
     for (const key of ['page', 'limit'] as const) {
       if (typeof actionOpts[key] === 'string') {
-        const max = key === 'limit' ? (['test', 'run'].includes(actionCommand.parent?.name() ?? '') ? 1000 : 100) : undefined
+        const parent = actionCommand.parent?.name() ?? ''
+        const max = key === 'limit' ? (['test', 'run'].includes(parent) ? 1000 : parent === 'deployments' ? 200 : 100) : undefined
         parseIntStrict(actionOpts[key], `--${key}`, { min: 1, max })
       }
     }
@@ -190,6 +192,7 @@ program.addCommand(auditCommand)
 // Register commands — AI SRE
 program.addCommand(incidentCommand)
 program.addCommand(serviceCommand)
+program.addCommand(deploymentsCommand)
 program.addCommand(maintenanceCommand)
 program.addCommand(sreCommand)
 program.addCommand(analyticsCommand)

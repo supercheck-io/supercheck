@@ -158,6 +158,17 @@ describe("telemetry retention purge", () => {
     expect(await purge("sre_service_health_snapshots")).toBe(0);
   });
 
+  it("deployments: purges after 13 months but keeps each service's latest deploy", async () => {
+    const [svc, proj] = [id(), id()];
+    const deploy = (days: number, service = svc) =>
+      `INSERT INTO sre_service_deployments (id, service_id, project_id, deployed_at, source) VALUES ('${id()}','${service}','${proj}',${ago(days)},'api')`;
+    await seed([deploy(500), deploy(400), deploy(10)]);
+    expect(rule("sre_service_deployments").defaultDays).toBe(395);
+    expect(await purge("sre_service_deployments")).toBe(2);
+    await seed([deploy(500, id())]); // a quiet service's only deploy stays
+    expect(await purge("sre_service_deployments")).toBe(0);
+  });
+
   it("monitor group receipts: purges by age only, leaving recent receipts and every check result", async () => {
     const monitor = id();
     const receipt = (days: number, processed: boolean) =>

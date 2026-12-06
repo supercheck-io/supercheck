@@ -11,6 +11,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 ### Added
 
 - **Two-factor authentication.** Users on every plan can require a code from an authenticator app, with 10 single-use backup codes, after password, GitHub or Google sign-in. Turn it on under **Account → Security**. Changes are audited and emailed, and super admins can reset it for a verified user who lost their device. Self-hosted: keep `BETTER_AUTH_SECRET` stable, since it encrypts the 2FA secrets.
+- **Deploy tracking.** Record deploys from CI with `supercheck deployments record` or `POST /api/sre/deployments`. Service pages show recent deploys with version, status and environment; AI SRE briefs and investigations cite deploys of the incident's services from the day before it started; the MCP server adds `list_deployments`. Deploys are kept for 13 months.
 
 ## [1.7.0] - 2026-12-05
 

@@ -48,6 +48,21 @@ describe("SreMessageContent", () => {
     expect(screen.queryByText("**API**")).not.toBeInTheDocument();
   });
 
+  it("shows escaped evidence text literally and never as formatting", () => {
+    const { container } = render(
+      <SreMessageContent content={"- **build\\_42 \\*\\*x\\*\\*** (deployment): see \\[docs\\]\\(https://evil.example\\) \\`rm\\`"} />,
+    );
+    expect(screen.getByText("build_42 **x**")).toBeInTheDocument();
+    expect(container.textContent).toContain("see [docs](https://evil.example) `rm`");
+    expect(container.querySelector("a")).toBeNull();
+    expect(container.querySelector("code")).toBeNull();
+  });
+
+  it("keeps backslashes inside code spans", () => {
+    render(<SreMessageContent content={"Run `sed 's/\\(.*\\)/x/'` now"} />);
+    expect(screen.getByText("sed 's/\\(.*\\)/x/'")).toBeInTheDocument();
+  });
+
   it("renders markdown tables", () => {
     render(
       <SreMessageContent

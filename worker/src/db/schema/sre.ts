@@ -40,7 +40,9 @@ type SreHealth = 'healthy' | 'degraded' | 'failing' | 'unknown';
 type SreDiscoverySuggestionType =
   'create_service' | 'merge_services' | 'add_resource' | 'add_dependency';
 type SreSuggestionStatus = 'pending' | 'approved' | 'rejected';
-type SreDeploymentSource = 'github' | 'kubernetes' | 'ci';
+type SreDeploymentSource = 'github' | 'kubernetes' | 'ci' | 'api';
+type SreDeploymentStatus =
+  'in_progress' | 'succeeded' | 'failed' | 'rolled_back';
 type SreSeverity = 'sev1' | 'sev2' | 'sev3' | 'sev4';
 type SreAlertStatus = 'firing' | 'resolved' | 'silenced' | 'deduplicated';
 type SreAlertSourceType =
@@ -532,12 +534,37 @@ export const sreServiceDeployments = pgTable(
       .$type<SreDeploymentSource>()
       .notNull(),
     sourceRef: varchar('source_ref', { length: 255 }),
+    environment: varchar('environment', { length: 50 })
+      .notNull()
+      .default('production'),
+    version: varchar('version', { length: 128 }),
+    status: varchar('status', { length: 20 })
+      .$type<SreDeploymentStatus>()
+      .notNull()
+      .default('succeeded'),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
     metadata: jsonb('metadata').$type<Record<string, unknown>>(),
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
   (table) => ({
+    deployedAtIdx: index('sre_service_deployments_deployed_at_idx').on(
+      table.deployedAt,
+    ),
+    serviceSourceRefUniqueIdx: uniqueIndex(
+      'sre_service_deployments_service_source_ref_unique_idx',
+    )
+      .on(table.serviceId, table.sourceRef)
+      .where(sql`source_ref IS NOT NULL`),
+    statusCheck: check(
+      'sre_service_deployments_status_check',
+      sql`${table.status} IN ('in_progress', 'succeeded', 'failed', 'rolled_back')`,
+    ),
+    finishedAfterStartCheck: check(
+      'sre_service_deployments_finished_after_start_check',
+      sql`${table.finishedAt} IS NULL OR ${table.finishedAt} >= ${table.deployedAt}`,
+    ),
     serviceDeployedAtIdx: index(
       'sre_service_deployments_service_deployed_at_idx',
     ).on(table.serviceId, table.deployedAt),

@@ -4,6 +4,7 @@
   "pages": [
     "incidents",
     "copilot",
+    "deployments",
     "connectors"
   ]
 }

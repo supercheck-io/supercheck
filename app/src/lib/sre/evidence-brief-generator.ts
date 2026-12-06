@@ -77,24 +77,29 @@ export function fallbackBrief(
     };
   }
 
+  // Deploys lead the list; the headline item keeps a place among the cited five even when it is not first.
+  const shown = evidence.slice(0, 5);
+  if (!shown.includes(first)) shown[shown.length - 1] = first;
+
   return {
     suspectedFailureDomain:
       first.evidenceType === "metric"
         ? "Monitoring signal"
-        : "Execution artifact",
+        : first.evidenceType === "deployment"
+          ? "Recent change"
+          : "Execution artifact",
     summary: [
       "## Summary",
-      `AI brief generation was unavailable, so this is a basic summary of the strongest saved evidence: ${first.title}.`,
+      `AI brief generation was unavailable, so this is a basic summary of the strongest saved evidence: ${plainMarkdown(first.title)}.`,
       "",
       "## Impact",
       "Limited to the services and resources named in the evidence; broader impact is not established.",
       "",
       "## Evidence",
-      ...evidence
-        .slice(0, 5)
+      ...shown
         .map(
           (item) =>
-            `- **${item.title}** (${item.evidenceType}): ${item.summary ?? "No summary available."}`,
+            `- **${plainMarkdown(item.title)}** (${item.evidenceType}): ${plainMarkdown(item.summary ?? "No summary available.")}`,
         ),
       "",
       "## Evidence gaps",
@@ -105,10 +110,15 @@ export function fallbackBrief(
       "- Run an investigation for a full analysis.",
     ].join("\n"),
     confidenceScore: Number(first.confidence ?? 0.5),
-    citedEvidenceIds: evidence.slice(0, 5).map((item) => item.id),
+    citedEvidenceIds: shown.map((item) => item.id),
     provider: "fallback",
     modelId,
   };
+}
+
+/** Evidence text can come from CI or alerts: escape Markdown so it cannot add links or formatting to the brief. */
+function plainMarkdown(text: string) {
+  return text.replace(/[\\`*_[\]()<>#!|~]/g, "\\$&");
 }
 
 function extractJson(text: string) {
