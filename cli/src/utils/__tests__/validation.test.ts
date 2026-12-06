@@ -241,21 +241,21 @@ describe('validation diagnostics', () => {
     const { ApiClient } = await import('../../api/client.js')
     const client = new ApiClient()
     jest.spyOn(client, 'post').mockRejectedValue(new ApiRequestError(
-      'API request failed → 400', 400,
+      'API request failed: POST /api/validate-script → 400', 400,
       { error: 'Syntax error: Unexpected ";"', line: 4, column: 13 },
     ))
     const [result] = await validateScripts(client, [{ name: 'bad', script: 'const x = ;' }])
-    expect(result.error).toBe('API request failed → 400: Syntax error: Unexpected ";" (line 4, column 13)')
+    expect(result.error).toBe('Syntax error: Unexpected ";" (line 4, column 13)')
   })
 
-  it('does not repeat a 413 response body', async () => {
+  it('shows the server message, not the request method and path, for a 413', async () => {
     const { ApiClient } = await import('../../api/client.js')
     const client = new ApiClient()
     jest.spyOn(client, 'post').mockRejectedValue(new ApiRequestError(
-      'API request failed → 413', 413, { error: 'Script cannot exceed 1000000 characters' },
+      'API request failed: POST /api/validate-script → 413', 413, { error: 'Script cannot exceed 1000000 characters' },
     ))
     const [result] = await validateScripts(client, [{ name: 'large', script: 'test()' }])
-    expect(result.error).toBe('API request failed → 413: Script cannot exceed 1000000 characters')
+    expect(result.error).toBe('Script cannot exceed 1000000 characters')
   })
 
   it.each([401, 403, 404, 405, 408, 409, 429, 503, undefined])('rethrows a %s failure instead of reporting an invalid script', async (status) => {

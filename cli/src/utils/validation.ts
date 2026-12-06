@@ -216,7 +216,7 @@ export async function validateScripts(
         results.push({
           name: input.name,
           valid: false,
-          error: `${err.message}: ${formatValidationError(err.responseBody)}`,
+          error: formatValidationError(err.responseBody), // err.message names the request path, which users must not see
         })
         continue
       }
