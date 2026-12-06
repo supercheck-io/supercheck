@@ -44,9 +44,27 @@ describe("loadDashboardSeed", () => {
     "Authentication failed",
     "No active project found. Please ensure you have access to at least one project.",
   ])("resolves to null without logging a failure for an expected session state (%s)", async (message) => {
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
     mockRequireAuthContext.mockRejectedValue(new Error(message));
     expect(await loadDashboardSeed()).toBeNull();
     expect(mockLogError).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled(); // the old code logged these with console.error
+    consoleError.mockRestore();
+  });
+
+  it.each([
+    'password authentication failed for user "supercheck"',
+    "NOAUTH Authentication required.",
+  ])("reports a database or Redis login failure during sign-in as an outage (%s)", async (message) => {
+    mockRequireAuthContext.mockRejectedValue(new Error(message));
+    expect(await loadDashboardSeed()).toBeNull();
+    expect(mockLogError).toHaveBeenCalledWith(expect.objectContaining({ errorName: "Error" }), "Dashboard seed failed");
+  });
+
+  it("reports a dashboard query failure even when its message mentions authentication", async () => {
+    mockPayload.mockRejectedValue(new Error("Authentication failed"));
+    expect(await loadDashboardSeed()).toBeNull();
+    expect(mockLogError).toHaveBeenCalledTimes(1);
   });
 
   it("lets Next's own control-flow errors (redirect, dynamic usage) through", async () => {

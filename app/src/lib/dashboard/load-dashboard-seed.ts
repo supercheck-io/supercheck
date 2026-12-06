@@ -21,9 +21,26 @@ export function loadDashboardSeed(): Promise<DashboardSeed | null> {
   return withDeadline(readDashboardSeed(), SEED_DEADLINE_MS, null);
 }
 
+// Postgres and Redis report their own login failures with "authentication" in the message: an outage, not a signed-out user.
+const BACKEND_AUTH_FAILURE = /password authentication failed|NOAUTH|WRONGPASS/i;
+
+/** An expired session or a user without a project is normal here: the client request handles it. */
+function isSignedOutOrNoProject(error: unknown): boolean {
+  if (error instanceof Error && BACKEND_AUTH_FAILURE.test(error.message)) return false;
+  return isAuthError(error) || isProjectConfigError(error);
+}
+
 async function readDashboardSeed(): Promise<DashboardSeed | null> {
+  let context: Awaited<ReturnType<typeof requireAuthContext>>;
   try {
-    const context = await requireAuthContext();
+    context = await requireAuthContext();
+  } catch (error) {
+    unstable_rethrow(error);
+    if (isSignedOutOrNoProject(error)) return null;
+    logSeedFailure(error);
+    return null;
+  }
+  try {
     if (!checkPermissionWithContext("project", "view", context)) return null;
     // Stamped when the read starts: a slow read must not look newer than data fetched while it ran.
     const startedAt = Date.now();
@@ -31,13 +48,16 @@ async function readDashboardSeed(): Promise<DashboardSeed | null> {
     return { userId: context.userId, projectId: context.project.id, data, updatedAt: startedAt };
   } catch (error) {
     unstable_rethrow(error);
-    // An expired session or a user without a project is normal here: the client request handles it.
-    if (isAuthError(error) || isProjectConfigError(error)) return null;
-    // Name and code only: a failed query's message carries its parameters. Error level makes it a Sentry issue.
-    logger.error(
-      { errorName: (error as { name?: string })?.name ?? "Error", code: (error as { code?: string })?.code ?? "" },
-      "Dashboard seed failed",
-    );
+    // Past sign-in every failure is a real one, whatever its message says.
+    logSeedFailure(error);
     return null;
   }
+}
+
+function logSeedFailure(error: unknown) {
+  // Name and code only: a failed query's message carries its parameters. Error level makes it a Sentry issue.
+  logger.error(
+    { errorName: (error as { name?: string })?.name ?? "Error", code: (error as { code?: string })?.code ?? "" },
+    "Dashboard seed failed",
+  );
 }
