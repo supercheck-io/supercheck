@@ -108,5 +108,18 @@ describe("single organization checkout return", () => {
     await act(async () => {});
     expect(screen.getByText("Subscription Activated!")).toBeInTheDocument();
   });
-
+  it("shows the support message and stops polling when the billing account was removed", async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({ organizationId: "org-oldest", isActive: false, plan: null }) });
+    await verify();
+    await act(async () => { await jest.advanceTimersByTimeAsync(90000); });
+    mockFetch.mockImplementation(async (url: string) => url === "/api/subscription/reconcile"
+      ? { ok: false, status: 409, json: async () => ({ code: "billing_customer_removed", error: "This organization's billing account was removed. Contact support at hello@supercheck.io to set up billing again." }) }
+      : { ok: true, json: async () => ({ organizationId: "org-oldest", isActive: false, plan: null }) });
+    fireEvent.click(screen.getByRole("button", { name: /Retry Verification/ }));
+    await act(async () => {});
+    const calls = mockFetch.mock.calls.length;
+    expect(screen.getByRole("alert")).toHaveTextContent("hello@supercheck.io");
+    await act(async () => { await jest.advanceTimersByTimeAsync(10000); });
+    expect(mockFetch.mock.calls.length).toBe(calls);
+  });
 });

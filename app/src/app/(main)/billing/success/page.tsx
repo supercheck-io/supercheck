@@ -134,13 +134,23 @@ function BillingSuccessContent() {
     setIsVerifying(true);
     setShowRetry(false);
     setNavigationError(null);
-    await fetch("/api/subscription/reconcile", {
+    const response = await fetch("/api/subscription/reconcile", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(organizationId ? { organizationId } : {}),
     }).catch(() => undefined);
     // Left the page while the request was in flight: unmount already stopped polling.
     if (generation !== pollingGeneration.current) return;
+    // The customer was deleted at the provider: polling cannot help, so show where to go instead.
+    if (response?.status === 409) {
+      const body = await response.json().catch(() => null) as { code?: string; error?: string } | null;
+      if (body?.code === "billing_customer_removed" && body.error) {
+        setIsVerifying(false);
+        setNavigationError(body.error);
+        setShowRetry(true);
+        return;
+      }
+    }
     startPolling();
   }, [organizationId, startPolling]);
 

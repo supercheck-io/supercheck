@@ -44,7 +44,7 @@ export async function reconcilePolarSubscription(organizationId: string, options
     if (!response.ok) throw new Error(`Polar reconciliation lookup failed (${response.status})`);
     return response.json();
   };
-  const currentSubscriptionId = async () => {
+  const currentSubscriptionId = async (reportRemoved = false) => {
     // A customer deleted in Polar has no subscription to bind, so there is nothing to reconcile.
     const stateResponse = await get(`/v1/customers/${encodeURIComponent(customerId)}/state`).catch((error: unknown) => {
       if (error instanceof Error && error.message === "Polar reconciliation lookup failed (404)") return null;
@@ -55,7 +55,7 @@ export async function reconcilePolarSubscription(organizationId: string, options
     if (stateResponse === null || (typeof deleted === "string" && deleted)) {
       // Also what a mis-linked customer id looks like, so leave a signal below error level.
       logger.warn({ organizationId }, "Polar customer not found; nothing to reconcile");
-      if (options.failIfCustomerRemoved) throw new Error(POLAR_CUSTOMER_REMOVED);
+      if (reportRemoved) throw new Error(POLAR_CUSTOMER_REMOVED);
       return null;
     }
     const state = z.object({ id: z.string(), external_id: z.string().nullish(),
@@ -73,7 +73,8 @@ export async function reconcilePolarSubscription(organizationId: string, options
     }
     return candidates[0]?.id ?? null;
   };
-  let subscriptionId = before.subscriptionId ?? await currentSubscriptionId();
+  // Only an unbound organization is told its customer is gone: a bound one still gets its cancellation applied below.
+  let subscriptionId = before.subscriptionId ?? await currentSubscriptionId(!!options.failIfCustomerRemoved);
   if (!subscriptionId) return false;
   const readSubscription = async (id: string) => {
     const value = snapshotSchema.parse(await get(`/v1/subscriptions/${encodeURIComponent(id)}`));
@@ -191,7 +192,7 @@ export async function reconcilePolarSubscriptions(assertOwned: () => void): Prom
   if (!isPolarEnabled()) return;
   const started = Date.now();
   const deadline = started + 15_000;
-  // The priority repair, lookup included, gets a few seconds so unbindable organizations cannot starve the rotation.
+  // No new priority work starts after a few seconds, so unbindable organizations cannot starve the rotation.
   const priorityDeadline = started + 5_000;
   const reconcile = async (organizationId: string) => {
     try { await reconcilePolarSubscription(organizationId); }
