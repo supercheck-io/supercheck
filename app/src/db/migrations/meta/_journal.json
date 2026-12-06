@@ -708,6 +708,13 @@
       "when": 1796587592652,
       "tag": "0100_deployment_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796588458091,
+      "tag": "0101_subscriber_purge_at_idx",
+      "breakpoints": true
     }
   ]
 }

@@ -41,6 +41,7 @@ const UNFILTERED_OK: Record<string, string> = {
   "lib/data-lifecycle-service.ts": "retention cleanup and system-wide storage stats",
   "lib/security/disable-trigger-keys.ts": "organization-level key shutdown",
   "lib/job-status-sync.ts": "recomputes a job's own status from its runs",
+  "lib/ai/monitor-window-stats.ts": "aggregates results of a monitor id the route already resolved through the helper",
   "lib/monitor-write.ts": "locks and mirrors rows of a monitor its caller already resolved through the helper",
   "lib/capacity-manager.ts": "run lifecycle writes by run id; the purge cancels runs of a deleting job",
   "lib/monitor-schedule-reconcile.ts": "decides on loaded rows (row.deletingAt) and only clears stale scheduler ids",

@@ -527,6 +527,21 @@ it("deletes only terminal deliveries older than the retention window", async () 
   expect(remaining[0].subscriberId).toBe(recentSubscriber.id);
 });
 
+it("deletes an expired delivery backlog larger than one batch", async () => {
+  const [incident] = await mockDatabase.insert(schema.incidents).values({ statusPageId: pageId, name: "Backlog" }).returning();
+  const [update] = await mockDatabase.insert(schema.incidentUpdates).values({ incidentId: incident.id, body: "Backlog", status: "investigating" }).returning();
+  const [event] = await mockDatabase.insert(schema.statusPageNotificationEvents).values({ incidentId: incident.id, updateId: update.id }).returning();
+  const subscribers = await mockDatabase
+    .insert(schema.statusPageSubscribers)
+    .values(Array.from({ length: 1005 }, (_, i) => ({ statusPageId: pageId, mode: "email" as const, email: `backlog-${i}@example.com`, verifiedAt: new Date() })))
+    .returning();
+  await mockDatabase.insert(schema.statusPageNotificationDeliveries).values(
+    subscribers.map((subscriber) => ({ eventId: event.id, subscriberId: subscriber.id, mode: "email" as const, status: "delivered" as const, updatedAt: new Date(Date.now() - 31 * 86400000) })),
+  );
+  await deleteExpiredDeliveries(30);
+  expect(await mockDatabase.query.statusPageNotificationDeliveries.findMany()).toHaveLength(0);
+});
+
 it("does not recreate a manually resolved automatic incident until the component recovers", async () => {
   await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
   await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));

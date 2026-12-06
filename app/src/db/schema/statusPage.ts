@@ -432,6 +432,7 @@ export const statusPageSubscribers = pgTable("status_page_subscribers", {
     .on(table.verificationToken)
     .where(sql`verification_token IS NOT NULL`),
     statusPageSubscribersActiveIdx: index("status_page_subscribers_active_idx").on(table.statusPageId).where(sql`purge_at IS NULL`),
+    statusPageSubscribersPurgeAtIdx: index("status_page_subscribers_purge_at_idx").on(table.purgeAt).where(sql`purge_at IS NOT NULL`),
     statusPageSubscribersStatusPageIdIdx: index("status_page_subscribers_status_page_id_idx").on(table.statusPageId),
     statusPageSubscribersModeCheck: check("status_page_subscribers_mode_check", sql`${table.mode} IN ('email', 'webhook', 'slack')`),
   })
