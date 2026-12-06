@@ -7,6 +7,7 @@ jest.mock("@/utils/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "user-1", name: "Ada", email: "ada@example.com", image: null } } }),
   authClient: { updateUser: (...a: unknown[]) => mockUpdateUser(...a), $store: { notify: jest.fn() } },
 }));
+jest.mock("@/components/account/security-tab", () => ({ SecurityTab: () => <div>security settings</div> }));
 jest.mock("@/components/connected-apps/connected-apps", () => ({ ConnectedApps: () => <div>apps list</div> }));
 jest.mock("@/components/leave-organization-dialog", () => ({ LeaveOrganizationDialog: () => <div>leave organization row</div> }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));

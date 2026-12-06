@@ -11,6 +11,7 @@ import { auth } from "@/utils/auth";
 import { headers } from "next/headers";
 import { db } from "@/utils/db";
 import { session } from "@/db/schema";
+import { revokeTrustedDevices } from "@/lib/auth/two-factor";
 import { eq, and, ne } from "drizzle-orm";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { isImpersonatedSession } from "@/lib/rbac/middleware";
@@ -22,7 +23,8 @@ const logger = createLogger({ module: "invalidate-sessions" });
 /**
  * POST /api/auth/invalidate-sessions
  * 
- * Invalidates all user sessions except the current one.
+ * Invalidates all user sessions except the current one. Trusted 2FA devices are always removed too, including the
+ * current device, so its next sign-in asks for a code again.
  * 
  * Request body (optional):
  * - invalidateAll: boolean - If true, also invalidates the current session (logout everywhere)
@@ -75,6 +77,10 @@ export async function POST(request: NextRequest) {
     const totalSessions = sessionCountBefore.length;
 
     let invalidatedCount = 0;
+
+    // Signing out everywhere also ends trusted devices and pending second-factor challenges, so a device that was
+    // trusted before cannot sign back in without a code.
+    await revokeTrustedDevices(userId);
 
     if (invalidateAll) {
       // Invalidate ALL sessions including current

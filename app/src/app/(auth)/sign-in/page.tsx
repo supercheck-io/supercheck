@@ -1,9 +1,7 @@
 "use client";
 
-import { buildOAuthResumePath, isOAuthResumePath, sanitizeNextPath } from "@/lib/auth/safe-next-path";
-import { hardNavigate } from "@/lib/auth/hard-navigate";
-import { clearProjectsCache } from "@/hooks/use-project-context";
-import { announceProjectChange, reloadProjectContext } from "@/lib/project-navigation";
+import { buildOAuthResumePath, sanitizeChallengeNext } from "@/lib/auth/safe-next-path";
+import { continueAfterSignIn } from "@/lib/auth/after-sign-in";
 import { signIn } from "@/utils/auth-client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
@@ -29,7 +27,10 @@ export default function SignInPage() {
 function SignInPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [error, setError] = useState<string | null>(null);
+  // The GitHub/Google two-factor gate sends people back here if the code prompt could not start.
+  const [error, setError] = useState<string | null>(() =>
+    searchParams.get("error") === "two_factor" ? "We couldn't start two-factor verification. Sign in again." : null,
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [inviteData, setInviteData] = useState<InviteData | null>(null);
   const [isFromNotification, setIsFromNotification] = useState(false);
@@ -42,7 +43,8 @@ function SignInPageContent() {
   const nextPath = useMemo(
     // An MCP client's authorization request resumes after sign-in; otherwise only
     // the allowlisted `next` continuations apply.
-    () => buildOAuthResumePath(searchParams) ?? sanitizeNextPath(searchParams.get("next")),
+    // `sanitizeChallengeNext` also keeps an OAuth resume carried in `next` by "Sign in again" on the 2FA challenge.
+    () => buildOAuthResumePath(searchParams) ?? sanitizeChallengeNext(searchParams.get("next")),
     [searchParams],
   );
 
@@ -133,7 +135,7 @@ function SignInPageContent() {
       // (a retry after a wrong password would otherwise resend a spent token).
       // No stale-token fallback: a spent token only fails verification server-side.
       const freshToken = await captchaRef.current?.execute();
-      const { error } = await signIn.email({
+      const { data, error } = await signIn.email({
         email,
         password,
         fetchOptions: {
@@ -164,32 +166,12 @@ function SignInPageContent() {
         // Keep pre-lockout errors generic. Exposing attempts remaining only for
         // known accounts enables account enumeration.
         setError(error.message || "An error occurred");
+      } else if ((data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
+        // Password accepted; the session starts only after the second factor. Keep the invite and `next` context.
+        const query = searchParams.toString();
+        router.push(`/sign-in/two-factor${query ? `?${query}` : ""}`);
       } else {
-        // If user signed in with an invite token, auto-accept the invitation
-        if (inviteToken) {
-          try {
-            const acceptResponse = await fetch(`/api/invite/${inviteToken}`, {
-              method: "POST",
-            });
-            const acceptResult = await acceptResponse.json();
-            if (acceptResponse.ok && acceptResult.success) {
-              console.log(`✅ Auto-accepted invitation to ${acceptResult.data?.organizationName}`);
-              announceProjectChange();
-              // Same landing as every other invite path: the persona question first.
-              reloadProjectContext(clearProjectsCache, "/setup/welcome");
-              return;
-            }
-          } catch (acceptError) {
-            console.error("Error auto-accepting invitation:", acceptError);
-          }
-          // Fallback: redirect to invite page for manual acceptance
-          router.push(`/invite/${inviteToken}`);
-        } else if (isOAuthResumePath(nextPath)) {
-          // The authorize endpoint answers with a redirect, so leave the SPA router.
-          hardNavigate(nextPath as string);
-        } else {
-          router.push(nextPath ?? "/");
-        }
+        await continueAfterSignIn({ inviteToken, nextPath, push: router.push });
       }
     } catch (err) {
       console.error("Sign-in error:", err);

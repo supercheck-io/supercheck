@@ -8,7 +8,7 @@ import postgres from "postgres";
 const databaseName = `deploy_tracking_${randomUUID().replaceAll("-", "")}`;
 let maintenance: ReturnType<typeof postgres>;
 let client: ReturnType<typeof postgres>;
-const migration = readFileSync(join(__dirname, "0098_deployment_tracking.sql"), "utf8");
+const migration = readFileSync(join(__dirname, "0100_deployment_tracking.sql"), "utf8");
 
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL required");

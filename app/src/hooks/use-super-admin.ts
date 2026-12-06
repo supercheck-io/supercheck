@@ -26,6 +26,7 @@ export interface AdminUser {
   banned: boolean;
   banReason?: string;
   banExpires?: string;
+  twoFactorEnabled?: boolean | null;
 }
 
 export interface AdminOrganization {
