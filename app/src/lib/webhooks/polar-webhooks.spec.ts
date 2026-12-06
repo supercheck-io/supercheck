@@ -322,7 +322,7 @@ describe("Polar webhook helpers", () => {
     });
     expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
     expect(subscriptionService.resetUsageCountersWithDates).toHaveBeenCalledWith(
-      "org_123", new Date("2026-07-01T00:00:00Z"), new Date("2026-08-01T00:00:00Z"), db);
+      "org_123", new Date("2026-07-01T00:00:00Z"), new Date("2026-08-01T00:00:00Z"), db, true);
     expect(subscriptionService.applyUsagePeriod).not.toHaveBeenCalled();
     expect(runOrderedPolarEvent).toHaveBeenCalledWith(expect.objectContaining({
       organizationId: "org_123", affectsSubscriptionState: false,

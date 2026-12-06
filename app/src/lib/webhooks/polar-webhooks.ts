@@ -456,7 +456,7 @@ async function resetUsageForNewBillingPeriod(
   }
 
   const reset = mode === "reset_only"
-    ? await subscriptionService.resetUsageCountersWithDates(org.id, dates.startsAt, dates.endsAt, getPolarWebhookDb(org.id))
+    ? await subscriptionService.resetUsageCountersWithDates(org.id, dates.startsAt, dates.endsAt, getPolarWebhookDb(org.id), true)
     : await subscriptionService.applyUsagePeriod(org.id, dates.startsAt, dates.endsAt, mode === "past_due", getPolarWebhookDb(org.id));
   if (!reset) return false;
 
@@ -1202,7 +1202,8 @@ async function processSubscriptionUpdated(payload: PolarWebhookPayload) {
     org,
     subscriptionDates,
     "subscription.updated",
-    status === "past_due" ? "past_due" : "apply",
+    // An update without a status keeps the stored one (updateSubscription), so a past-due org stays past due.
+    (status ?? org.subscriptionStatus) === "past_due" ? "past_due" : "apply",
   );
 
   console.log(

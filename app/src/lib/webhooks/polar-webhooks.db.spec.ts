@@ -292,6 +292,27 @@ describe("2026-10 webhook payloads through the real handlers", () => {
       expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 0 });
     });
 
+    it("keeps the kept window when a past-due org gets an update without a status", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-29 * day));
+      await deliver(handleSubscriptionPastDue, "subscription.past_due",
+        subscription({ status: "past_due", current_period_start: p1, current_period_end: p2 }), iso(-50 * 60 * 1000));
+      await recordUsage(3);
+      await deliver(handleSubscriptionUpdated, "subscription.updated",
+        subscription({ status: undefined, current_period_start: p1, current_period_end: p2 }), iso(-40 * 60 * 1000));
+      expect((await org()).subscriptionStatus).toBe("past_due");
+      expect(await window()).toEqual({ start: ms(p0), end: ms(p2), used: 3 });
+    });
+
+    it("does not let a delayed order.paid shorten a newer window end when it resets", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-29 * day));
+      await deliver(handleSubscriptionPastDue, "subscription.past_due",
+        subscription({ status: "past_due", current_period_start: p1, current_period_end: p3 }), iso(-50 * 60 * 1000));
+      await deliver(handleOrderPaid, "order.paid", { id: "ord_late", customer_id: CUS, product_id: "prod_pro", subscription_id: SUB,
+        current_period_start: p1, current_period_end: p2, metadata: { referenceId: orgId },
+        customer: { id: CUS, external_id: `organization:${orgId}`, metadata: {} } }, iso(-40 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p1), end: ms(p3), used: 0 });
+    });
+
     it("moves only the end of the usage window when the billing date moves", async () => {
       await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p1, current_period_end: p2 }), iso(-30 * 60 * 1000));
       await recordUsage(4);

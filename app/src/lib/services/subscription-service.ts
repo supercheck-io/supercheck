@@ -918,6 +918,8 @@ export class SubscriptionService {
     startsAt: Date | null,
     endsAt: Date | null,
     database: Pick<typeof db, "update"> = db,
+    // For events that are not timestamp-ordered: never pull the stored end back to an older one.
+    keepLaterEnd = false,
   ) {
     const now = new Date();
 
@@ -941,7 +943,9 @@ export class SubscriptionService {
         aiCreditsUsed: 0,
         sreInvestigationUnitsUsed: "0",
         usagePeriodStart: periodStart,
-        usagePeriodEnd: periodEnd,
+        usagePeriodEnd: keepLaterEnd
+          ? sql`GREATEST(COALESCE(${organization.usagePeriodEnd}, ${periodEnd.toISOString()}::timestamptz), ${periodEnd.toISOString()}::timestamptz)`
+          : periodEnd,
         // Lifecycle handlers own subscription dates; a paid invoice must not
         // extend canceled access or overwrite a newer subscription snapshot.
       })
@@ -978,7 +982,8 @@ export class SubscriptionService {
     pastDue: boolean,
     database: Pick<typeof db, "update"> = db,
   ) {
-    if (!pastDue && (await this.resetUsageCountersWithDates(organizationId, startsAt, endsAt, database))) {
+    // Without a start date the reset only initializes an unset window, so it is safe while past due too.
+    if ((!pastDue || !startsAt) && (await this.resetUsageCountersWithDates(organizationId, startsAt, endsAt, database))) {
       return true;
     }
     if (!startsAt || !endsAt || endsAt <= startsAt) return false;
