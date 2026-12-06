@@ -21,6 +21,7 @@ import { db } from "@/utils/db";
 import { getCurrentUser } from "@/lib/session";
 import { logAdminEvent } from "@/lib/audit-logger";
 import { pruneAvatars } from "@/lib/user-avatar";
+import { verification } from "@/db/schema";
 import { DELETE, POST, PUT } from "./route";
 beforeEach(() => {
   jest.clearAllMocks();
@@ -41,6 +42,16 @@ it("records the administrator and deleted account inside the deletion transactio
   // The audit row is written through the transaction handle, not the shared pool.
   expect(pruneAvatars).toHaveBeenCalledWith("0c11ab1e-7460-5139-b3b8-920f69f95082", null, 0);
   expect(logAdminEvent).toHaveBeenCalledWith("admin", "user_deleted", "0c11ab1e-7460-5139-b3b8-920f69f95082", "user", "0c11ab1e-7460-5139-b3b8-920f69f95082", { targetEmail: "target@example.test" }, expect.objectContaining({ delete: expect.any(Function) }));
+});
+it("removes the user's verification rows (trusted devices, second-factor challenges) in the same transaction", async () => {
+  const deleted: unknown[] = [];
+  (db.transaction as jest.Mock).mockImplementation(async (fn) => fn({
+    delete: (table: unknown) => { deleted.push(table); return { where: async () => undefined }; },
+    update: () => ({ set: () => ({ where: async () => undefined }) }),
+  }));
+  const response = await DELETE(new NextRequest("http://localhost/api/admin/users/target"), { params: Promise.resolve({ id: "0c11ab1e-7460-5139-b3b8-920f69f95082" }) });
+  expect(response.status).toBe(200);
+  expect(deleted).toContain(verification);
 });
 it("does not claim deletion when the transaction fails", async () => {
   (db.transaction as jest.Mock).mockRejectedValue(new Error("rollback"));

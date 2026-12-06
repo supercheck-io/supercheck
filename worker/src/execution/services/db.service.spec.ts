@@ -157,7 +157,7 @@ describe('failRunUnlessCancelled', () => {
     sync.mockRejectedValueOnce(new Error('db down'));
     await expect(
       service.failRunUnlessCancelled('run-id', 'reason'),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(true);
     expect(error).toHaveBeenCalled();
   });
 

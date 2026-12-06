@@ -1,4 +1,5 @@
 import { registerConsumer } from '../../common/consumer-watchdog.service';
+import { ExecutionService } from '../../execution/services/execution.service';
 import { ExecutionCapacityError } from '../../execution/services/execution-admission.service';
 import { deferForCapacity } from '../../common/capacity-deferral';
 import {
@@ -91,6 +92,7 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
     protected readonly usageTrackerService: UsageTrackerService,
     protected readonly hardStopNotificationService: HardStopNotificationService,
     protected readonly cancellationService: CancellationService,
+    protected readonly executionService: ExecutionService,
   ) {
     super();
     this.logger = new Logger(processorName);
@@ -116,22 +118,31 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
     try {
       return await this.k6ExecutionService.hasActiveExecution(runId, {
         boundUncertainty: true,
+        runStarted: () => this.dbService.isRunStarted(runId),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const recorded = await this.dbService
-        .failRunUnlessCancelled(runId, message)
+        .failRunUnlessCancelled(runId, message, {
+          // Guard only the fast-fail bound; after the full tolerance a claimed run is failed as before.
+          onlyUnclaimed: (error as { fastFail?: boolean }).fastFail === true,
+        })
         .then(
-          () => true,
+          (failed): 'failed' | 'claimed' =>
+            failed === false ? 'claimed' : 'failed',
           (err: Error) => {
             this.logger.error(
               `[${runId}] Failed to mark run failed after unverifiable execution state: ${err.message}`,
             );
-            return false;
+            return 'unrecorded' as const;
           },
         );
+      // A worker claimed the run meanwhile: it owns a live run, so keep delaying instead of failing it.
+      if (recorded === 'claimed') return true;
       // Nothing claimed the run yet, so retry rather than give up with the failure unrecorded.
-      throw recorded ? new UnrecoverableError(message) : new Error(message);
+      throw recorded === 'failed'
+        ? new UnrecoverableError(message)
+        : new Error(message);
     }
   }
 
@@ -558,6 +569,17 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
       }
 
       if (taskData.jobId) {
+        // Once the terminal status is committed, so coverage sees this run. Awaited so a shutdown
+        // cannot drop it; it never throws (errors are logged inside).
+        await this.executionService.updateRequirementCoverageAfterRun(
+          {
+            jobId: taskData.jobId,
+            organizationId: taskData.organizationId,
+            projectId: taskData.projectId,
+          },
+          runId,
+        );
+
         // Use the same execution error check for final job status
         const finalStatus =
           wasCancelled || isExecutionError
@@ -928,6 +950,7 @@ export class K6ExecutionProcessor
     usageTrackerService: UsageTrackerService,
     hardStopNotificationService: HardStopNotificationService,
     cancellationService: CancellationService,
+    executionService: ExecutionService,
   ) {
     super(
       'K6ExecutionProcessor',
@@ -938,6 +961,7 @@ export class K6ExecutionProcessor
       usageTrackerService,
       hardStopNotificationService,
       cancellationService,
+      executionService,
     );
   }
 

@@ -76,6 +76,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
+import type { SreDeploymentStatus } from "@/db/schema";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { environmentTone, TIER_HINT, TIER_TONES } from "@/components/sre/services/service-style";
@@ -176,6 +177,19 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
   );
 }
 const ROW_LIST = "-mx-4 divide-y border-t";
+
+const DEPLOYMENT_STATUS_TONES: Record<SreDeploymentStatus, TableBadgeTone> = {
+  in_progress: "info",
+  succeeded: "success",
+  failed: "danger",
+  rolled_back: "warning",
+};
+const DEPLOYMENT_STATUS_LABELS: Record<SreDeploymentStatus, string> = {
+  in_progress: "In progress",
+  succeeded: "Succeeded",
+  failed: "Failed",
+  rolled_back: "Rolled back",
+};
 
 function formatDate(value: Date | string) {
   return new Intl.DateTimeFormat(undefined, {
@@ -928,22 +942,40 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
               <CardContent className={PANEL_CONTENT}>
                 {detail.recentDeployments.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
-                    No deployments are recorded for this service. Deployment
-                    context comes from linked GitHub or GitLab connectors
-                    during investigations.
+                    No deploys recorded yet. Add{" "}
+                    <code className="font-mono text-xs">supercheck deployments record</code> to your deploy job so
+                    incidents and investigations can line up with releases.{" "}
+                    <a
+                      href="https://supercheck.io/docs/app/investigate/deployments"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-medium text-foreground underline underline-offset-4"
+                    >
+                      Set up deploy tracking
+                    </a>
                   </p>
                 ) : (
                   <ul className="-mx-2 space-y-1">
                     {deployments.map((deployment) => (
                       <li key={deployment.id} className="rounded-md px-2 py-1.5">
                         <p className="line-clamp-2 break-words text-sm font-medium">
-                          {deployment.commitMessage ||
-                            deployment.commitSha ||
-                            `${deployment.source} deployment`}
+                          {deployment.version ||
+                            deployment.commitMessage ||
+                            deployment.commitSha?.slice(0, 12) ||
+                            "Deploy"}
                         </p>
-                        <p className="text-xs text-muted-foreground">
-                          <span className="capitalize">{deployment.source}</span> ·{" "}
-                          {formatDate(deployment.deployedAt)}
+                        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <TableBadge tone={DEPLOYMENT_STATUS_TONES[deployment.status]} compact className="h-5 px-1.5">
+                            {DEPLOYMENT_STATUS_LABELS[deployment.status]}
+                          </TableBadge>
+                          {/* Environment names run to 50 characters: cap the badge at the row width and truncate. */}
+                          <TableBadge tone="slate" compact className="h-5 min-w-0 max-w-full px-1.5" title={deployment.environment}>
+                            <span className="truncate">{deployment.environment}</span>
+                          </TableBadge>
+                          {deployment.version && deployment.commitSha && (
+                            <span className="font-mono">{deployment.commitSha.slice(0, 7)}</span>
+                          )}
+                          <span>{formatDate(deployment.deployedAt)}</span>
                         </p>
                       </li>
                     ))}

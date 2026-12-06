@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConnectedApps } from "@/components/connected-apps/connected-apps";
+import { SecurityTab } from "@/components/account/security-tab";
 import { LeaveOrganizationDialog } from "@/components/leave-organization-dialog";
 
 const AVATAR_SIZE = 256;
@@ -205,24 +206,29 @@ export function AccountDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   const { data: session } = useSession();
   // Remount once the session loads, so the name field starts from the real name.
   const profile = <ProfileTab key={session?.user?.id ?? "loading"} onClose={() => onOpenChange(false)} />;
+  const [guarded, setGuarded] = useState(false);
+  const keepOpen = (event: Event) => {
+    if (guarded) event.preventDefault();
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" hideClose={guarded} onEscapeKeyDown={keepOpen} onInteractOutside={keepOpen}>
         <DialogHeader>
           <DialogTitle>Account</DialogTitle>
-          <DialogDescription>Manage your profile{isMcpEnabled ? " and connected apps" : ""}.</DialogDescription>
+          <DialogDescription>Manage your profile, sign-in security{isMcpEnabled ? " and connected apps" : ""}.</DialogDescription>
         </DialogHeader>
-        {isMcpEnabled ? (
-          <Tabs defaultValue="profile">
-            <TabsList>
-              <TabsTrigger value="profile">Profile</TabsTrigger>
-              <TabsTrigger value="connected-apps">Connected apps</TabsTrigger>
-            </TabsList>
-            <TabsContent value="profile" forceMount className="pt-4 data-[state=inactive]:hidden">{profile}</TabsContent>
-            <TabsContent value="connected-apps" className="pt-4 max-h-[60vh] overflow-y-auto"><ConnectedApps /></TabsContent>
-          </Tabs>
-        ) : profile}
+        <Tabs defaultValue="profile">
+          <TabsList>
+            <TabsTrigger value="profile">Profile</TabsTrigger>
+            <TabsTrigger value="security">Security</TabsTrigger>
+            {isMcpEnabled && <TabsTrigger value="connected-apps">Connected apps</TabsTrigger>}
+          </TabsList>
+          <TabsContent value="profile" forceMount className="pt-4 data-[state=inactive]:hidden">{profile}</TabsContent>
+          {/* Kept mounted so backup codes on screen survive a tab switch. */}
+          <TabsContent value="security" forceMount className="pt-4 max-h-[60vh] overflow-y-auto data-[state=inactive]:hidden"><SecurityTab onGuardChange={setGuarded} /></TabsContent>
+          {isMcpEnabled && <TabsContent value="connected-apps" className="pt-4 max-h-[60vh] overflow-y-auto"><ConnectedApps /></TabsContent>}
+        </Tabs>
       </DialogContent>
     </Dialog>
   );

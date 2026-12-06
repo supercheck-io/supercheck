@@ -90,7 +90,7 @@ const OVERAGE_PRICING_SEED = [
     playwrightMinutePriceCents: catalog.plus.overageCents.playwrightMinutes,
     k6VuMinutePriceCents: 1, // Legacy fallback for older workers
     k6VuMinutePriceCentsOverride: catalog.plus.overageCents.k6VuMinutes,
-    aiCreditPriceCents: 5, // Legacy column: AI has no paid overage and no reader prices it
+    aiCreditPriceCents: 0, // AI credits have no paid overage
     sreInvestigationUnitPriceCents: catalog.plus.overageCents.sreInvestigationUnits,
   },
   {
@@ -98,7 +98,7 @@ const OVERAGE_PRICING_SEED = [
     playwrightMinutePriceCents: catalog.pro.overageCents.playwrightMinutes,
     k6VuMinutePriceCents: 1, // Legacy fallback for older workers
     k6VuMinutePriceCentsOverride: catalog.pro.overageCents.k6VuMinutes,
-    aiCreditPriceCents: 3, // Legacy column: AI has no paid overage and no reader prices it
+    aiCreditPriceCents: 0, // AI credits have no paid overage
     sreInvestigationUnitPriceCents: catalog.pro.overageCents.sreInvestigationUnits,
   },
 ];

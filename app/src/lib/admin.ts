@@ -195,6 +195,7 @@ export async function getAllUsers(limit = 50, offset = 0) {
       banned: user.banned,
       banReason: user.banReason,
       banExpires: user.banExpires,
+      twoFactorEnabled: user.twoFactorEnabled,
     })
     .from(user)
     .orderBy(desc(user.id)) // UUIDv7 is time-ordered (PostgreSQL 18+)

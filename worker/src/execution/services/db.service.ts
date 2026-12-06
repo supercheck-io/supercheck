@@ -769,6 +769,8 @@ export class DbService implements OnModuleInit {
       .set({
         status: 'running',
         startedAt: sql`coalesce(${runs.startedAt}, now())`,
+        // Worker-only marker: the app sets startedAt at insert, so it cannot tell "claimed" apart.
+        metadata: sql`coalesce(${runs.metadata}, '{}'::jsonb) || jsonb_build_object('executionClaimedAt', coalesce(${runs.metadata}->>'executionClaimedAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')))`,
       })
       .where(
         and(
@@ -820,7 +822,11 @@ export class DbService implements OnModuleInit {
    * Fail a run that never started, unless the user cancelled it. The marker guard sits in the same
    * write, so a cancel landing between a separate check and the write cannot be overwritten.
    */
-  async failRunUnlessCancelled(runId: string, reason: string): Promise<void> {
+  async failRunUnlessCancelled(
+    runId: string,
+    reason: string,
+    options: { onlyUnclaimed?: boolean } = {},
+  ): Promise<boolean> {
     const [failed] = await this.db
       .update(runs)
       .set({
@@ -837,12 +843,26 @@ export class DbService implements OnModuleInit {
             isNull(runs.errorDetails),
             ne(runs.errorDetails, RUN_CANCELLATION_MARKER),
           ),
+          // Fast-fail path: a worker that claimed the run meanwhile owns it; never fail its live run.
+          options.onlyUnclaimed
+            ? sql`${runs.metadata}->>'executionClaimedAt' IS NULL`
+            : undefined,
         ),
       )
       .returning({ id: runs.id, jobId: runs.jobId });
     if (!failed) {
+      if (options.onlyUnclaimed && (await this.isRunStarted(runId))) {
+        const live = await this.db.query.runs.findFirst({
+          where: and(
+            eq(runs.id, runId),
+            inArray(runs.status, ['queued', 'running']),
+          ),
+          columns: { id: true },
+        });
+        if (live) return false;
+      }
       await this.finalizeCancelledRun(runId);
-      return;
+      return true;
     }
     if (failed.jobId) {
       try {
@@ -855,6 +875,7 @@ export class DbService implements OnModuleInit {
         );
       }
     }
+    return true;
   }
 
   /** A committed terminal result makes a redelivered queue task a replay. */
@@ -866,6 +887,15 @@ export class DbService implements OnModuleInit {
       ),
       columns: { id: true, status: true, errorDetails: true },
     });
+  }
+
+  /** Whether a worker already claimed the run (metadata.executionClaimedAt, set by claimRunExecution). */
+  async isRunStarted(runId: string): Promise<boolean> {
+    const run = await this.db.query.runs.findFirst({
+      where: eq(runs.id, runId),
+      columns: { metadata: true },
+    });
+    return !!run?.metadata?.executionClaimedAt;
   }
 
   // Still used by the k6 processor.

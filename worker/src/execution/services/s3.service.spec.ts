@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { MEMORY_LIMITS } from '../../common/constants/memory.constants';
 import { S3Service } from './s3.service';
 import * as fs from 'fs/promises';
@@ -93,5 +94,91 @@ describe('S3Service file variable handling', () => {
 
     expect(uploadedKeys).toEqual(['execution-123/report/index.html']);
     expect(sdkClient.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('S3Service first-boot bucket creation', () => {
+  function create(send: jest.Mock) {
+    const service = new S3Service({
+      get: jest.fn((_key: string, defaultValue?: unknown) => defaultValue),
+    } as never);
+    (service as unknown as { s3Client: unknown }).s3Client = { send };
+    (service as unknown as { isSelfHosted: boolean }).isSelfHosted = true;
+    return service;
+  }
+
+  it('creates a missing bucket without retrying or logging errors', async () => {
+    const send = jest
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error('missing'), { name: 'NoSuchBucket' }),
+      )
+      .mockResolvedValueOnce({});
+    const service = create(send);
+    const logger = (service as unknown as { logger: Logger }).logger;
+    const error = jest.spyOn(logger, 'error').mockImplementation();
+    const warn = jest.spyOn(logger, 'warn').mockImplementation();
+    jest.spyOn(logger, 'log').mockImplementation();
+
+    await service.ensureBucketExists('new-bucket');
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0].constructor.name).toBe('CreateBucketCommand');
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each([['NotFound', { name: 'NotFound' }]])(
+    'treats %s as a missing bucket',
+    async (_label, shape) => {
+      const send = jest
+        .fn()
+        .mockRejectedValueOnce(Object.assign(new Error('missing'), shape))
+        .mockResolvedValueOnce({});
+      const service = create(send);
+      const logger = (service as unknown as { logger: Logger }).logger;
+      const error = jest.spyOn(logger, 'error').mockImplementation();
+      const warn = jest.spyOn(logger, 'warn').mockImplementation();
+      jest.spyOn(logger, 'log').mockImplementation();
+
+      await service.ensureBucketExists('new-bucket');
+
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send.mock.calls[1][0].constructor.name).toBe(
+        'CreateBucketCommand',
+      );
+      expect(error).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not treat a bare 404 (proxy or path-style) as a missing bucket', async () => {
+    const send = jest.fn().mockRejectedValue(
+      Object.assign(new Error('404'), {
+        name: 'UnknownError',
+        $metadata: { httpStatusCode: 404 },
+      }),
+    );
+    const service = create(send);
+    const logger = (service as unknown as { logger: Logger }).logger;
+    jest.spyOn(logger, 'error').mockImplementation();
+    jest.spyOn(logger, 'warn').mockImplementation();
+
+    await service.ensureBucketExists('b');
+
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
+  it('still retries and logs real errors at error level', async () => {
+    const send = jest.fn().mockRejectedValue(new Error('connection reset'));
+    const service = create(send);
+    const logger = (service as unknown as { logger: Logger }).logger;
+    const error = jest.spyOn(logger, 'error').mockImplementation();
+    jest.spyOn(logger, 'warn').mockImplementation();
+
+    await service.ensureBucketExists('b');
+
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(error).toHaveBeenCalled();
   });
 });

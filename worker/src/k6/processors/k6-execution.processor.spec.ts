@@ -125,6 +125,9 @@ describe('k6 durable completion', () => {
         {
           isCancelled: jest.fn().mockResolvedValue(false),
         } as unknown as Dependencies[6],
+        {
+          updateRequirementCoverageAfterRun: jest.fn(),
+        } as unknown as Dependencies[7],
       );
       const job = {
         id: 'queue-id',
@@ -234,6 +237,9 @@ describe('k6 location capability backstop', () => {
       {
         isCancelled: jest.fn().mockResolvedValue(false),
       } as unknown as Dependencies[6],
+      {
+        updateRequirementCoverageAfterRun: jest.fn(),
+      } as unknown as Dependencies[7],
     );
     return { processor, set, runK6Test };
   }
@@ -322,6 +328,9 @@ describe('k6 container-start metering', () => {
       {
         isCancelled: jest.fn().mockResolvedValue(false),
       } as unknown as Dependencies[6],
+      {
+        updateRequirementCoverageAfterRun: jest.fn(),
+      } as unknown as Dependencies[7],
     );
     return { processor, usage, set, dbService };
   }
@@ -512,6 +521,7 @@ describe('k6 container-start metering', () => {
     expect(dbService.failRunUnlessCancelled).toHaveBeenCalledWith(
       'run-id',
       expect.stringContaining('Unable to verify Kubernetes execution state'),
+      { onlyUnclaimed: false },
     );
     expect(set).not.toHaveBeenCalled();
     expect(runK6Test).not.toHaveBeenCalled();
@@ -760,6 +770,33 @@ describe('k6 container-start metering', () => {
     );
   });
 
+  it('keeps delaying, not failing, when a worker claimed the run before the fast-fail write', async () => {
+    const runK6Test = jest.fn();
+    const { processor, dbService } = build(runK6Test);
+    (
+      processor as unknown as {
+        k6ExecutionService: { hasActiveExecution: jest.Mock };
+      }
+    ).k6ExecutionService.hasActiveExecution = jest.fn().mockRejectedValue(
+      Object.assign(new Error('Unable to verify Kubernetes execution state'), {
+        fastFail: true,
+      }),
+    );
+    dbService.failRunUnlessCancelled.mockResolvedValueOnce(false);
+    const delayed = jest.fn().mockResolvedValue(undefined);
+    const queued = Object.assign(job(), { moveToDelayed: delayed });
+    await expect(processor.process(queued)).rejects.toBeInstanceOf(
+      DelayedError,
+    );
+    expect(dbService.failRunUnlessCancelled).toHaveBeenCalledWith(
+      'run-id',
+      expect.any(String),
+      { onlyUnclaimed: true },
+    );
+    expect(delayed).toHaveBeenCalled();
+    expect(runK6Test).not.toHaveBeenCalled();
+  });
+
   it('leaves the job retryable when the failure cannot be recorded', async () => {
     const runK6Test = jest.fn();
     const { processor, dbService, set, usage } = build(runK6Test);
@@ -843,6 +880,7 @@ describe('k6 execution admission', () => {
       {} as Dependencies[4],
       {} as Dependencies[5],
       {} as Dependencies[6],
+      {} as Dependencies[7],
     );
     const result = await processor.process({
       data: { runId: 'run-id', location: 'eu' },
@@ -933,6 +971,9 @@ describe('k6 interrupted completion with a summary on hand', () => {
       {
         isCancelled: jest.fn().mockResolvedValue(false),
       } as unknown as Dependencies[6],
+      {
+        updateRequirementCoverageAfterRun: jest.fn(),
+      } as unknown as Dependencies[7],
     );
 
     await processor.process({
@@ -1036,6 +1077,9 @@ describe('k6 result text of a job deleted mid-run', () => {
       {
         isCancelled: jest.fn().mockResolvedValue(false),
       } as unknown as Dependencies[6],
+      {
+        updateRequirementCoverageAfterRun: jest.fn(),
+      } as unknown as Dependencies[7],
     );
     (
       processor as unknown as {
@@ -1068,5 +1112,123 @@ describe('k6 result text of a job deleted mid-run', () => {
         errorDetails: 'Cancellation requested by user',
       }),
     );
+  });
+});
+
+describe('k6 requirement coverage after a run', () => {
+  async function runOnce(jobId: string | null) {
+    const tx = {
+      query: { k6PerformanceRuns: { findFirst: jest.fn() } },
+      select: jest.fn().mockReturnValue({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnValue({
+            for: jest.fn().mockResolvedValue([{ id: 'test-id' }]),
+          }),
+        }),
+      }),
+      insert: jest.fn().mockReturnValue({ values: jest.fn() }),
+      update: jest.fn().mockReturnValue({
+        set: jest.fn().mockReturnValue({ where: jest.fn() }),
+      }),
+    };
+    const db = {
+      update: jest.fn().mockReturnValue({
+        set: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnValue(
+            Object.assign(Promise.resolve([]), {
+              execute: jest.fn().mockResolvedValue([]),
+            }),
+          ),
+        }),
+      }),
+      execute: jest
+        .fn()
+        .mockResolvedValue([{ supports_browser: true, supports_k6: true }]),
+    };
+    const usage = {
+      shouldBlockExecution: jest.fn().mockResolvedValue({ blocked: false }),
+      trackK6Execution: jest.fn().mockResolvedValue({ blocked: false }),
+      completeRunWithUsage: jest.fn(
+        async (
+          _input: unknown,
+          persist: (transaction: ExecutionUsageTransaction) => Promise<void>,
+        ) => persist(tx as unknown as ExecutionUsageTransaction),
+      ),
+    };
+    const order: string[] = [];
+    usage.completeRunWithUsage.mockImplementation(async (_i, persist) => {
+      await persist(tx as unknown as ExecutionUsageTransaction);
+      order.push('committed');
+    });
+    const updateRequirementCoverageAfterRun = jest
+      .fn()
+      .mockImplementation(async () => {
+        order.push('coverage');
+      });
+    type Dependencies = ConstructorParameters<typeof K6ExecutionProcessor>;
+    const processor = new K6ExecutionProcessor(
+      {
+        runK6Test: jest.fn().mockResolvedValue({
+          success: true,
+          durationMs: 1000,
+          billableMs: 1000,
+          billingVirtualUsers: 1,
+          thresholdsPassed: true,
+          summary: {},
+        }),
+        hasActiveExecution: jest.fn().mockResolvedValue(false),
+      } as unknown as Dependencies[0],
+      {
+        db,
+        getTerminalRun: jest.fn().mockResolvedValue(undefined),
+        claimRunExecution: jest.fn().mockResolvedValue(true),
+        isJobDeleting: jest.fn().mockResolvedValue(false),
+        finalizeCancelledRun: jest.fn().mockResolvedValue(false),
+        syncJobStatusFromRuns: jest.fn().mockResolvedValue(undefined),
+      } as unknown as Dependencies[1],
+      { get: () => 'eu' } as unknown as Dependencies[2],
+      {
+        handleJobNotifications: jest.fn().mockResolvedValue(undefined),
+      } as unknown as Dependencies[3],
+      usage as unknown as Dependencies[4],
+      {} as Dependencies[5],
+      {
+        isCancelled: jest.fn().mockResolvedValue(false),
+      } as unknown as Dependencies[6],
+      { updateRequirementCoverageAfterRun } as unknown as Dependencies[7],
+    );
+    const data = {
+      runId: 'run-id',
+      testId: 'test-id',
+      organizationId: 'org-id',
+      projectId: 'project-id',
+      script: '',
+      tests: [],
+      ...(jobId ? { jobId } : {}),
+    };
+    await processor.process({
+      id: 'queue-id',
+      data,
+    } as unknown as Job<K6ExecutionTask>);
+    return { updateRequirementCoverageAfterRun, order };
+  }
+
+  it('refreshes coverage after the terminal status commits for a job run', async () => {
+    const { updateRequirementCoverageAfterRun, order } =
+      await runOnce('job-id');
+    expect(updateRequirementCoverageAfterRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        jobId: 'job-id',
+        organizationId: 'org-id',
+        projectId: 'project-id',
+      }),
+      'run-id',
+    );
+    expect(order).toEqual(['committed', 'coverage']);
+  });
+
+  it('does not touch coverage for a single-test or playground run', async () => {
+    const { updateRequirementCoverageAfterRun } = await runOnce(null);
+    expect(updateRequirementCoverageAfterRun).not.toHaveBeenCalled();
   });
 });
