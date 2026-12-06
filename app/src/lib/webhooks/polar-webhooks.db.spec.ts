@@ -228,8 +228,8 @@ describe("2026-10 webhook payloads through the real handlers", () => {
       units: "1", billingPeriodStart: new Date(0), billingPeriodEnd: renewedAt, nextAttemptAt: new Date() });
     const status = await getBillingReconciliationStatus();
     expect(status).toMatchObject({ pendingEvents: 2, parkedEvents: 1, pendingReceipts: 2, parkedReceipts: 1, requiresAttention: true });
-    // The oldest pending event ignores the parked one, so parked usage does not also trip the stuck-sync alarm.
-    expect(new Date(status.oldestPendingAt!).getTime()).toBeGreaterThan(renewedAt.getTime());
+    // The age check ignores parked usage and usage waiting for a renewal: neither is a stuck sync.
+    expect(status.oldestPendingAt).toBeNull();
   });
 
   it("activates the plan from a snake_case subscription.active and stores the billing period", async () => {
