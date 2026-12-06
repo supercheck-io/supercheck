@@ -253,13 +253,173 @@ describe("2026-10 webhook payloads through the real handlers", () => {
     );
   });
 
-  it("starts the renewal's usage period on past due, so usage recorded while unpaid stays billable", async () => {
-    await deliver(handleSubscriptionActive, "subscription.active", subscription(), "2026-10-01T00:00:01Z");
-    const renewal = { current_period_start: "2026-11-01T00:00:00Z", current_period_end: "2026-12-01T00:00:00Z" };
-    await deliver(handleSubscriptionPastDue, "subscription.past_due", subscription({ status: "past_due", ...renewal }), "2026-11-01T00:05:00Z");
-    // Workers stamp usage with this period; a past end would park every run as a closed period.
-    expect((await org()).subscriptionStatus).toBe("past_due");
-    expect((await org()).usagePeriodEnd?.toISOString()).toBe("2026-12-01T00:00:00.000Z");
+  describe("usage window across a renewal", () => {
+    const iso = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
+    const day = 24 * 60 * 60 * 1000;
+    const p0 = iso(-30 * day), p1 = iso(-60 * 60 * 1000), p2 = iso(30 * day), p3 = iso(45 * day);
+    // Mirrors the worker: count the minutes and stamp the event with the org's current usage window.
+    const recordUsage = async (minutes: number) => {
+      const current = await org();
+      await mockDatabase.update(schema.organization).set({ playwrightMinutesUsed: (current.playwrightMinutesUsed ?? 0) + minutes })
+        .where(eq(schema.organization.id, orgId));
+      await mockDatabase.insert(schema.usageEvents).values({ organizationId: orgId, eventType: "playwright_execution", eventName: "playwright_minutes",
+        units: String(minutes), unitType: "minutes", billingPeriodStart: current.usagePeriodStart!, billingPeriodEnd: current.usagePeriodEnd!, createdAt: new Date() });
+    };
+    const window = async () => {
+      const current = await org();
+      return { start: current.usagePeriodStart?.toISOString(), end: current.usagePeriodEnd?.toISOString(), used: current.playwrightMinutesUsed };
+    };
+    const ms = (value: string) => new Date(value).toISOString();
+
+    it("keeps the unpaid cycle's usage on past due, keeps it syncable, and resets once on recovery", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-29 * day));
+      await mockDatabase.update(schema.organization).set({ playwrightMinutesUsed: 7 }).where(eq(schema.organization.id, orgId));
+
+      await deliver(handleSubscriptionPastDue, "subscription.past_due",
+        subscription({ status: "past_due", current_period_start: p1, current_period_end: p2 }), iso(-50 * 60 * 1000));
+      expect((await org()).subscriptionStatus).toBe("past_due");
+      // Counters and start are kept; the end follows Polar so new usage is not stamped with a closed period.
+      expect(await window()).toEqual({ start: ms(p0), end: ms(p2), used: 7 });
+      // A repeat as subscription.updated with status past_due does not reset either.
+      await deliver(handleSubscriptionUpdated, "subscription.updated",
+        subscription({ status: "past_due", current_period_start: p1, current_period_end: p2 }), iso(-45 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p0), end: ms(p2), used: 7 });
+
+      await recordUsage(3);
+      expect((await org()).playwrightMinutesUsed).toBe(10);
+      const { polarUsageService } = await import("@/lib/services/polar-usage.service");
+      const savedFetch = global.fetch;
+      const savedEnv = { SELF_HOSTED: process.env.SELF_HOSTED, POLAR_ACCESS_TOKEN: process.env.POLAR_ACCESS_TOKEN, POLAR_WEBHOOK_SECRET: process.env.POLAR_WEBHOOK_SECRET, POLAR_SERVER: process.env.POLAR_SERVER };
+      Object.assign(process.env, { SELF_HOSTED: "false", POLAR_ACCESS_TOKEN: "test", POLAR_WEBHOOK_SECRET: "test", POLAR_SERVER: "sandbox" });
+      global.fetch = jest.fn(async () => new Response(JSON.stringify({ inserted: 1, duplicates: 0 })));
+      try {
+        expect(await polarUsageService.flushOrganizationUsage(orgId)).toEqual({ synced: 1, pending: 0 });
+      } finally {
+        global.fetch = savedFetch;
+        for (const [key, value] of Object.entries(savedEnv)) {
+          if (value === undefined) delete process.env[key]; else process.env[key] = value;
+        }
+      }
+
+      // Recovery starts the paid period once; a later order.paid for the same period keeps new usage.
+      await deliver(handleSubscriptionUpdated, "subscription.updated",
+        subscription({ status: "active", current_period_start: p1, current_period_end: p2 }), iso(-20 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 0 });
+      await recordUsage(2);
+      await deliver(handleOrderPaid, "order.paid", { id: "ord_renewal", customer_id: CUS, product_id: "prod_pro", subscription_id: SUB,
+        current_period_start: p1, current_period_end: p2, metadata: { referenceId: orgId },
+        customer: { id: CUS, external_id: `organization:${orgId}`, metadata: {} } }, iso(-10 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 2 });
+    });
+
+    it("never lets a retried order.paid of the unpaid cycle pull the past-due window end back", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-29 * day));
+      await deliver(handleSubscriptionPastDue, "subscription.past_due",
+        subscription({ status: "past_due", current_period_start: p1, current_period_end: p2 }), iso(-50 * 60 * 1000));
+      // order.paid is not timestamp-ordered: Polar's retry of the earlier invoice can land after past due.
+      await deliver(handleOrderPaid, "order.paid", { id: "ord_previous", customer_id: CUS, product_id: "prod_pro", subscription_id: SUB,
+        current_period_start: p0, current_period_end: p1, metadata: { referenceId: orgId },
+        customer: { id: CUS, external_id: `organization:${orgId}`, metadata: {} } }, iso(-29 * day));
+      expect(await window()).toEqual({ start: ms(p0), end: ms(p2), used: 0 });
+    });
+
+    it("resets once when recovery arrives as subscription.active", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-29 * day));
+      await deliver(handleSubscriptionPastDue, "subscription.past_due",
+        subscription({ status: "past_due", current_period_start: p1, current_period_end: p2 }), iso(-50 * 60 * 1000));
+      await recordUsage(3);
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p1, current_period_end: p2 }), iso(-20 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 0 });
+    });
+
+    it("opens a usage window when the first event an organization sees is past due", async () => {
+      await deliver(handleSubscriptionPastDue, "subscription.past_due",
+        subscription({ status: "past_due", current_period_start: p1, current_period_end: p2 }), iso(-50 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 0 });
+    });
+
+    it("keeps the kept window when a past-due org gets an update without a status", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-29 * day));
+      await deliver(handleSubscriptionPastDue, "subscription.past_due",
+        subscription({ status: "past_due", current_period_start: p1, current_period_end: p2 }), iso(-50 * 60 * 1000));
+      await recordUsage(3);
+      await deliver(handleSubscriptionUpdated, "subscription.updated",
+        subscription({ status: undefined, current_period_start: p1, current_period_end: p2 }), iso(-40 * 60 * 1000));
+      expect((await org()).subscriptionStatus).toBe("past_due");
+      expect(await window()).toEqual({ start: ms(p0), end: ms(p2), used: 3 });
+    });
+
+    it("does not let a delayed order.paid shorten a newer window end when it resets", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-29 * day));
+      await deliver(handleSubscriptionPastDue, "subscription.past_due",
+        subscription({ status: "past_due", current_period_start: p1, current_period_end: p3 }), iso(-50 * 60 * 1000));
+      await deliver(handleOrderPaid, "order.paid", { id: "ord_late", customer_id: CUS, product_id: "prod_pro", subscription_id: SUB,
+        current_period_start: p1, current_period_end: p2, metadata: { referenceId: orgId },
+        customer: { id: CUS, external_id: `organization:${orgId}`, metadata: {} } }, iso(-40 * 60 * 1000));
+      // Still past due: the invoice leaves the window to the recovery event.
+      expect(await window()).toEqual({ start: ms(p0), end: ms(p3), used: 0 });
+    });
+
+    it("never lets a delayed order.paid extend a window a newer update shortened", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-29 * day));
+      await deliver(handleSubscriptionPastDue, "subscription.past_due",
+        subscription({ status: "past_due", current_period_start: p1, current_period_end: p3 }), iso(-50 * 60 * 1000));
+      await deliver(handleSubscriptionUpdated, "subscription.updated",
+        subscription({ status: "past_due", current_period_start: p1, current_period_end: p2 }), iso(-45 * 60 * 1000));
+      await deliver(handleOrderPaid, "order.paid", { id: "ord_old_end", customer_id: CUS, product_id: "prod_pro", subscription_id: SUB,
+        current_period_start: p1, current_period_end: p3, metadata: { referenceId: orgId },
+        customer: { id: CUS, external_id: `organization:${orgId}`, metadata: {} } }, iso(-55 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p0), end: ms(p2), used: 0 });
+    });
+
+    it("resets once across several unpaid cycles, on the recovery event", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-29 * day));
+      await deliver(handleSubscriptionPastDue, "subscription.past_due",
+        subscription({ status: "past_due", current_period_start: p1, current_period_end: p2 }), iso(-50 * 60 * 1000));
+      await deliver(handleSubscriptionUpdated, "subscription.updated",
+        subscription({ status: "past_due", current_period_start: p2, current_period_end: p3 }), iso(-45 * 60 * 1000));
+      await deliver(handleOrderPaid, "order.paid", { id: "ord_cycle_1", customer_id: CUS, product_id: "prod_pro", subscription_id: SUB,
+        current_period_start: p1, current_period_end: p2, metadata: { referenceId: orgId },
+        customer: { id: CUS, external_id: `organization:${orgId}`, metadata: {} } }, iso(-30 * 60 * 1000));
+      await recordUsage(2);
+      expect(await window()).toEqual({ start: ms(p0), end: ms(p3), used: 2 });
+      await deliver(handleSubscriptionUpdated, "subscription.updated",
+        subscription({ status: "active", current_period_start: p2, current_period_end: p3 }), iso(-20 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p2), end: ms(p3), used: 0 });
+      await recordUsage(1);
+      await deliver(handleOrderPaid, "order.paid", { id: "ord_cycle_2", customer_id: CUS, product_id: "prod_pro", subscription_id: SUB,
+        current_period_start: p2, current_period_end: p3, metadata: { referenceId: orgId },
+        customer: { id: CUS, external_id: `organization:${orgId}`, metadata: {} } }, iso(-10 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p2), end: ms(p3), used: 1 });
+    });
+
+    it("opens the next period from a renewal payment that arrives before the subscription update", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-29 * day));
+      await recordUsage(2);
+      await deliver(handleOrderPaid, "order.paid", { id: "ord_first", customer_id: CUS, product_id: "prod_pro", subscription_id: SUB,
+        current_period_start: p1, current_period_end: p2, metadata: { referenceId: orgId },
+        customer: { id: CUS, external_id: `organization:${orgId}`, metadata: {} } }, iso(-30 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 0 });
+      await recordUsage(1);
+      await deliver(handleSubscriptionUpdated, "subscription.updated", subscription({ current_period_start: p1, current_period_end: p2 }), iso(-20 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 1 });
+    });
+
+    it("moves only the end of the usage window when the billing date moves", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p1, current_period_end: p2 }), iso(-30 * 60 * 1000));
+      await recordUsage(4);
+      await deliver(handleSubscriptionUpdated, "subscription.updated", subscription({ current_period_start: p1, current_period_end: p3 }), iso(-20 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p1), end: ms(p3), used: 4 });
+      // An older period never pulls the window back.
+      await deliver(handleSubscriptionUpdated, "subscription.updated", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-10 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p1), end: ms(p3), used: 4 });
+    });
+    it("never moves the window end back for the same start", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p1, current_period_end: p3 }), iso(-30 * 60 * 1000));
+      await recordUsage(4);
+      await deliver(handleSubscriptionUpdated, "subscription.updated", subscription({ current_period_start: p1, current_period_end: p2 }), iso(-20 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p1), end: ms(p3), used: 4 });
+    });
   });
 
   describe("Pro member seats", () => {
@@ -869,6 +1029,13 @@ describe("2026-10 webhook payloads through the real handlers", () => {
         subscriptionStatus: "none",
         subscriptionPlan: null,
       });
+    });
+
+    it("applies a customer deletion at the same instant as the applied subscription event", async () => {
+      await client`UPDATE organization SET polar_customer_id = ${CUS} WHERE id = ${orgId}`;
+      await deliver(handleSubscriptionActive, "subscription.active", subscription(), "2026-10-01T00:00:01Z");
+      await deliver(handleCustomerDeleted, "customer.deleted", { id: CUS }, "2026-10-01T00:00:01Z");
+      expect(await org()).toMatchObject({ subscriptionStatus: "none", subscriptionPlan: null });
     });
   });
 

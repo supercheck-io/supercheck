@@ -445,6 +445,8 @@ async function resetUsageForNewBillingPeriod(
   org: typeof organization.$inferSelect,
   dates: { startsAt: Date | null; endsAt: Date | null },
   eventType: string,
+  // order.paid is not timestamp-ordered: it resets only to a newer period and keeps a stored end that runs past it.
+  mode: "apply" | "past_due" | "reset_only" = "apply",
 ): Promise<boolean> {
   // Renewal period resets must be tied to explicit Polar billing period dates.
   // Missing dates fall back elsewhere for first activation, but should not
@@ -452,13 +454,13 @@ async function resetUsageForNewBillingPeriod(
   if (!dates.startsAt || !dates.endsAt || isSameBillingPeriod(org, dates)) {
     return false;
   }
+  // While past due the ordered recovery event (subscription.active/updated) starts the paid period exactly once;
+  // an invoice for one of several unpaid cycles must not reset in between.
+  if (mode === "reset_only" && org.subscriptionStatus === "past_due") return false;
 
-  const reset = await subscriptionService.resetUsageCountersWithDates(
-    org.id,
-    dates.startsAt,
-    dates.endsAt,
-    getPolarWebhookDb(org.id),
-  );
+  const reset = mode === "reset_only"
+    ? await subscriptionService.resetUsageCountersWithDates(org.id, dates.startsAt, dates.endsAt, getPolarWebhookDb(org.id), true)
+    : await subscriptionService.applyUsagePeriod(org.id, dates.startsAt, dates.endsAt, mode === "past_due", getPolarWebhookDb(org.id));
   if (!reset) return false;
 
   await billingSettingsService.resetNotificationsForPeriod(
@@ -998,10 +1000,11 @@ async function processSubscriptionActive(payload: PolarWebhookPayload) {
   );
 
   // Reset usage counters using Polar's subscription dates (not calendar months)
-  const reset = await subscriptionService.resetUsageCountersWithDates(
+  const reset = await subscriptionService.applyUsagePeriod(
     org.id,
     subscriptionDates.startsAt,
     subscriptionDates.endsAt,
+    status === "past_due",
     getPolarWebhookDb(org.id),
   );
 
@@ -1014,23 +1017,7 @@ async function processSubscriptionActive(payload: PolarWebhookPayload) {
 
   console.log(`[Polar] ✅ Activated ${plan} for org ${truncateId(org.id)}`);
 
-  // Bring back the monitors and status pages the trial end paused or archived.
-  // This must never fail the webhook: the subscription itself is already saved.
-  try {
-    // Reuse the webhook's own transaction: a second connection per event can exhaust the pool when
-    // events arrive together, with every event waiting for a connection another one holds.
-    const restored = await restoreTrialSuspensions(org.id, getPolarWebhookDb(org.id));
-    if (restored.monitorsResumed || restored.statusPagesRestored) {
-      console.log(
-        `[Polar] Restored ${restored.monitorsResumed} monitors and ${restored.statusPagesRestored} status pages for org ${truncateId(org.id)}`,
-      );
-    }
-  } catch (restoreError) {
-    console.error(
-      `[Polar] Failed to restore trial resources for org ${truncateId(org.id)}:`,
-      restoreError,
-    );
-  }
+  await restoreSuspendedTrialResources(org.id);
 
   // Mark webhook as successfully processed
   await updateWebhookResult(
@@ -1202,7 +1189,14 @@ async function processSubscriptionUpdated(payload: PolarWebhookPayload) {
     org,
     subscriptionDates,
     "subscription.updated",
+    // An update without a status keeps the stored one (updateSubscription), so a past-due org stays past due.
+    (status ?? org.subscriptionStatus) === "past_due" ? "past_due" : "apply",
   );
+
+  // subscription.updated can land before subscription.active; the latter then finds the state already applied
+  // and skips its own restore, so a trial conversion restores here too. Only when a paid plan is granted: an
+  // active payload without a known product keeps no plan, and must not reopen paused resources.
+  if (status === "active" && newPlan) await restoreSuspendedTrialResources(org.id);
 
   console.log(
     `[Polar] ✅ Updated ${newPlan || "existing"}/${status} for org ${truncateId(org.id)}${shouldDeferPlanChange ? " (pending plan change deferred)" : ""}`,
@@ -1215,6 +1209,28 @@ async function processSubscriptionUpdated(payload: PolarWebhookPayload) {
     "success",
     `Updated to ${newPlan || "existing"}/${status}`,
   );
+}
+
+/**
+ * Bring back the monitors and status pages the trial end paused or archived. Never fails the webhook:
+ * the subscription itself is already saved. Safe to repeat (nothing is left to restore the second time).
+ */
+async function restoreSuspendedTrialResources(organizationId: string): Promise<void> {
+  try {
+    // Reuse the webhook's own transaction: a second connection per event can exhaust the pool when
+    // events arrive together, with every event waiting for a connection another one holds.
+    const restored = await restoreTrialSuspensions(organizationId, getPolarWebhookDb(organizationId));
+    if (restored.monitorsResumed || restored.statusPagesRestored) {
+      console.log(
+        `[Polar] Restored ${restored.monitorsResumed} monitors and ${restored.statusPagesRestored} status pages for org ${truncateId(organizationId)}`,
+      );
+    }
+  } catch (restoreError) {
+    console.error(
+      `[Polar] Failed to restore trial resources for org ${truncateId(organizationId)}:`,
+      restoreError,
+    );
+  }
 }
 
 /**
@@ -1394,6 +1410,7 @@ async function processSubscriptionPastDue(payload: PolarWebhookPayload) {
     org,
     subscriptionDates,
     "subscription.past_due",
+    "past_due",
   );
 
   console.log(
@@ -1618,6 +1635,7 @@ async function processOrderPaid(payload: PolarWebhookPayload) {
       org,
       subscriptionDates,
       "order.paid",
+      "reset_only",
     );
 
     console.log(
@@ -1840,6 +1858,8 @@ async function processSubscriptionUncanceled(payload: PolarWebhookPayload) {
     getPolarWebhookDb(org.id),
   );
 
+  await restoreSuspendedTrialResources(org.id);
+
   console.log(
     `[Polar] ✅ UNCANCELED subscription restored for org ${truncateId(org.id)} - ${plan} plan`,
   );
@@ -2015,6 +2035,7 @@ function orderedHandler(
         eventKey: eventType + ":" + getWebhookEventKey(payload, eventType),
         subscriptionId,
         canReplaceSubscription: eventType === "subscription.active",
+        revokesAccess: eventType === "customer.deleted",
         // Only subscription.active can replace the binding; anything else about another subscription waits, then is acknowledged.
         ignoreWhenReplaced: eventType === "subscription.active" ? undefined : {
           retry: withinOutOfOrderRetryWindow(payload),
