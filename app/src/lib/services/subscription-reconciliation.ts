@@ -95,7 +95,10 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
         (status === "past_due" && org.usagePeriodStart
           ? org.usagePeriodStart <= periodStart
           : org.usagePeriodStart?.getTime() === periodStart.getTime()) &&
-        org.usagePeriodEnd?.getTime() === periodEnd.getTime()) return false;
+        // A late paid invoice may have kept a later end (it never shortens the window).
+        (status === "past_due" && org.usagePeriodEnd
+          ? org.usagePeriodEnd >= periodEnd
+          : org.usagePeriodEnd?.getTime() === periodEnd.getTime())) return false;
       throw new Error("Polar reconciliation snapshot may be stale; retry");
     }
     const replacing = org.subscriptionId && org.subscriptionId !== snapshot.id;

@@ -445,7 +445,7 @@ async function resetUsageForNewBillingPeriod(
   org: typeof organization.$inferSelect,
   dates: { startsAt: Date | null; endsAt: Date | null },
   eventType: string,
-  // order.paid is not timestamp-ordered, so a retried old invoice may only reset to a newer period, never move the end.
+  // order.paid is not timestamp-ordered: it resets only to a newer period and keeps a stored end that runs past it.
   mode: "apply" | "past_due" | "reset_only" = "apply",
 ): Promise<boolean> {
   // Renewal period resets must be tied to explicit Polar billing period dates.

@@ -55,8 +55,10 @@ describe("authoritative Polar subscription reconciliation", () => {
     await expect(reconcilePolarSubscription("org-1")).rejects.toThrow("retry");
     expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
   });
-  it.each([["2026-09-01", "2026-11-01", true], ["2026-10-01", "2026-11-01", true], ["2026-09-01", "2026-10-01", false]])(
-    "accepts an older past-due snapshot only when the kept usage window (%s to %s) ends with Polar's period", async (start, end, accepted) => {
+  it.each([["2026-09-01", "2026-11-01", true], ["2026-10-01", "2026-11-01", true], ["2026-09-01", "2026-10-01", false],
+    // A late paid invoice kept a later end; the older snapshot must not be reported as stale on every pass.
+    ["2026-10-01", "2026-12-01", true]])(
+    "accepts an older past-due snapshot only when the kept usage window (%s to %s) reaches Polar's period end", async (start, end, accepted) => {
       const usagePeriodStart = new Date(`${start}T00:00:00Z`);
       global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ ...snapshot, status: "past_due" }) });
       locked = { ...org, subscriptionStatus: "past_due", polarWebhookTimestamp: new Date("2026-10-26T00:00:00Z"),

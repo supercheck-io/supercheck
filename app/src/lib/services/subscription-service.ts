@@ -918,9 +918,13 @@ export class SubscriptionService {
     startsAt: Date | null,
     endsAt: Date | null,
     database: Pick<typeof db, "update"> = db,
-    // For events that are not timestamp-ordered: never pull the stored end back to an older one.
-    keepLaterEnd = false,
+    // For events that are not timestamp-ordered (order.paid): keep the stored end while that window still runs past
+    // the new start, so an old invoice never overrides a newer subscription update. Use the invoice end only to open
+    // the next period after the stored window has ended.
+    keepStoredEnd = false,
   ) {
+    // An inverted provider period would zero the counters and leave a window that ended before it started.
+    if (startsAt && endsAt && endsAt <= startsAt) return false;
     const now = new Date();
 
     // Use Polar dates if available, otherwise calculate defaults
@@ -943,8 +947,8 @@ export class SubscriptionService {
         aiCreditsUsed: 0,
         sreInvestigationUnitsUsed: "0",
         usagePeriodStart: periodStart,
-        usagePeriodEnd: keepLaterEnd
-          ? sql`GREATEST(COALESCE(${organization.usagePeriodEnd}, ${periodEnd.toISOString()}::timestamptz), ${periodEnd.toISOString()}::timestamptz)`
+        usagePeriodEnd: keepStoredEnd
+          ? sql`CASE WHEN ${organization.usagePeriodEnd} > ${periodStart.toISOString()}::timestamptz THEN ${organization.usagePeriodEnd} ELSE ${periodEnd.toISOString()}::timestamptz END`
           : periodEnd,
         // Lifecycle handlers own subscription dates; a paid invoice must not
         // extend canceled access or overwrite a newer subscription snapshot.
