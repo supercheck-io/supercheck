@@ -118,6 +118,13 @@ describe("MemberSeats", () => {
     await waitFor(() => expect(screen.queryByLabelText("Total members")).not.toBeInTheDocument());
   });
 
+  it("tells the owner when more members are in use than seats are paid for", () => {
+    const { rerender } = render(<MemberSeats organizationId="org_1" plan="pro" seats={{ ...proSeats, current: 31, limit: 30 }} canManage onSaved={jest.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("You use 31 members but pay for 30 seats. Add seats or remove members");
+    rerender(<MemberSeats organizationId="org_1" plan="pro" seats={{ ...proSeats, current: 30, limit: 30 }} canManage onSaved={jest.fn()} />);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("will not go below the members in use", () => {
     render(<MemberSeats organizationId="org_1" plan="pro" seats={{ ...proSeats, current: 31, limit: 32 }} canManage onSaved={jest.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Change member seats" }));

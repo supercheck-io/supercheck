@@ -2116,6 +2116,7 @@ describe('ContainerExecutorService', () => {
       expect(podSpec.serviceAccountName).toBe('execution-runner');
       expect(job.spec.template.metadata.annotations).toEqual({
         'supercheck.io/scrape-logs': 'false',
+        'cluster-autoscaler.kubernetes.io/safe-to-evict': 'false',
       });
       expect(podSpec.automountServiceAccountToken).toBe(false);
       expect(bootstrapScript).not.toContain('egress');

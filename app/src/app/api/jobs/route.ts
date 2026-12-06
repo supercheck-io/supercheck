@@ -32,6 +32,8 @@ import { decodeStoredTestScript } from "@/lib/test-script";
 
 import { randomUUID } from "crypto";
 import { loadCreators } from "@/lib/creators";
+import { publicRunFailureReason } from "@/lib/run-failure-reason";
+import { runHasReportSql } from "@/lib/run-report";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
@@ -207,6 +209,7 @@ export async function GET(request: Request) {
           completedAt: runs.completedAt,
           durationMs: runs.durationMs,
           errorDetails: runs.errorDetails,
+          hasReport: runHasReportSql(),
         })
         .from(runs)
         .where(inArray(runs.jobId, jobIds))
@@ -292,7 +295,7 @@ export async function GET(request: Request) {
           ? {
               id: lastRun.id,
               status: lastRun.status,
-              errorDetails: lastRun.errorDetails,
+              errorDetails: publicRunFailureReason(lastRun.status, lastRun.errorDetails, lastRun.hasReport),
               durationMs: lastRun.durationMs,
               startedAt: lastRun.startedAt
                 ? lastRun.startedAt.toISOString()

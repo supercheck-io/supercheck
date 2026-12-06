@@ -199,6 +199,8 @@ const Playground: React.FC<PlaygroundProps> = ({
   const [isReportLoading, setIsReportLoading] = useState(false);
 
   const [reportUrl, setReportUrl] = useState<string | null>(null);
+  // Why the last run failed (already safe for this deployment); shown when it left no report.
+  const [failureReason, setFailureReason] = useState<string | null>(null);
   const [performanceRunId, setPerformanceRunId] = useState<string | null>(null);
   const k6ToastRunRef = useRef<string | null>(null);
   // Run the user asked to cancel: the report may report it as an error before the cancel call returns.
@@ -858,6 +860,7 @@ const Playground: React.FC<PlaygroundProps> = ({
 
     closeEventSource();
     setIsRunning(true);
+    setFailureReason(null);
 
     try {
       const payload: Record<string, unknown> = {
@@ -991,6 +994,9 @@ const Playground: React.FC<PlaygroundProps> = ({
                 const testPassed =
                   derivedStatus === "passed" || derivedStatus === "success";
                 setTestExecutionStatus(testPassed ? "passed" : "failed");
+                if (!testPassed && !isCancelled && !data.hasReport && typeof data.errorDetails === "string") {
+                  setFailureReason(data.errorDetails);
+                }
                 if (testPassed) {
                   setLastExecutedScript(editorContent);
                 }
@@ -1795,6 +1801,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                         <ReportViewer
                           reportUrl={reportUrl}
                           isRunning={isRunning || isReportLoading}
+                          failureReason={failureReason}
                           containerClassName="h-full w-full relative border-1 rounded-bl-lg"
                           iframeClassName="h-full w-full rounded-bl-lg"
                         />

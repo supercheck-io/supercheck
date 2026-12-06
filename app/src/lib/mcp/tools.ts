@@ -27,6 +27,7 @@ import {
   statusPageComponentMonitors,
   statusPageComponents,
   incidents as statusPageIncidents,
+  reports,
   statusPages,
   tags,
   testRequirements,
@@ -48,6 +49,8 @@ import { getNotificationPolicy } from "@/lib/sre/notification-policy";
 import { sanitizeAgentSummary } from "@/lib/agent-test/run-summary";
 import { heartbeatSummary } from "@/lib/heartbeat/state";
 import { newestIncidentTimelineEvents } from "@/lib/sre/incident-timeline-query";
+import { publicRunFailureReason } from "@/lib/run-failure-reason";
+import { runHasReportSql } from "@/lib/run-report";
 import { loadProviderHealth } from "@/lib/notification-providers/channel-health";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
 
@@ -311,17 +314,17 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     return { runs: items.map(runDto), nextCursor };
   });
 
-  tool("get_run", "Get one run with a redacted, truncated error excerpt. For agent tests, failure messages are clipped to 200 characters and may quote the agent's reply; prompts and replies are never returned." + UNTRUSTED, "run", { id: idArg }, async ({ id }) => {
+  tool("get_run", "Get one run with a redacted, truncated error excerpt. On Cloud, a run that failed without a report shows a safe reason (the generic message, or a curated app or worker message such as a timeout) instead of the raw error. For agent tests, failure messages are clipped to 200 characters and may quote the agent's reply; prompts and replies are never returned." + UNTRUSTED, "run", { id: idArg }, async ({ id }) => {
     const [r] = await db
-      .select({ ...runColumns, errorDetails: runs.errorDetails, agentMetadata: sql<unknown>`${runs.metadata}->'agent'` })
+      .select({ ...runColumns, errorDetails: runs.errorDetails, hasReport: runHasReportSql(), agentMetadata: sql<unknown>`${runs.metadata}->'agent'` })
       .from(runs)
       .where(runScope([eq(runs.id, id)]))
       .limit(1);
     if (!r) throw new NotFoundError("Run not found");
-    const { errorDetails, agentMetadata, ...rest } = r;
+    const { errorDetails, hasReport, agentMetadata, ...rest } = r;
     // Numbers, tool names and clipped failures only; never prompts or replies.
     const agent = sanitizeAgentSummary({ agent: agentMetadata }, (value, max) => safeText(value, max) ?? "");
-    return { run: { ...runDto(rest), error: safeText(errorDetails), ...(agent ? { agent } : {}) } };
+    return { run: { ...runDto(rest), error: safeText(publicRunFailureReason(rest.status, errorDetails, hasReport)), ...(agent ? { agent } : {}) } };
   });
 
   // Heartbeat state for heartbeat monitors (never the ping URL or token); undefined, so omitted, for other types.

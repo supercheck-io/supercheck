@@ -1,5 +1,6 @@
 import { getExecutionPolicy, assertExecutionWorkload, ExecutionWorkloadError, type ExecutionPolicy } from "./execution/execution-policy";
 import Redis from "ioredis";
+import { QUEUED_RUN_LOST_MESSAGE, QUEUED_RUN_UNREADABLE_MESSAGE } from "./execution-errors";
 import { watchConsumer } from "./consumer-watchdog";
 import { checkCapacityLimits } from "./middleware/plan-enforcement";
 
@@ -654,7 +655,7 @@ export class CapacityManager {
         const queuedAt = Number(await redis.zscore(queuedKey, jobId));
         if (Number.isFinite(queuedAt) && Date.now() - queuedAt < 60_000) return false;
         // The payload expired or was lost: leaving the run 'queued' would block its schedule forever.
-        await this.discardUnreadableJob(organizationId, jobId, 'The queued run payload was lost and the run was discarded');
+        await this.discardUnreadableJob(organizationId, jobId, QUEUED_RUN_LOST_MESSAGE);
         return false;
       }
       try {
@@ -749,7 +750,7 @@ export class CapacityManager {
   private async discardUnreadableJob(
     organizationId: string,
     jobId: string,
-    reason = 'The queued run could not be read and was discarded',
+    reason = QUEUED_RUN_UNREADABLE_MESSAGE,
   ): Promise<void> {
     try {
       const redis = await this.getRedis();

@@ -21,7 +21,7 @@ stateDiagram-v2
 
 | State | Meaning | Alerts |
 |---|---|---|
-| **Pending** | No ping yet | None. A never-pinged monitor never goes down |
+| **Pending** | No ping yet. The first ping moves it to Up (or Down for a `/fail` ping) right away, in the monitors list and on the monitor page | None. A never-pinged monitor never goes down |
 | **Up** | The last ping arrived on time | None |
 | **Late** | Interval passed, grace period not. The monitor stays up and uptime is unaffected | Optional **Ping is late** warning, off by default ([Warnings](/docs/app/communicate/alerts#warnings)) |
 | **Down** | No ping within interval + grace, or `/fail` | Failure alert and a sev2 incident (severity and incidents are configurable in the alert settings). The next ping sends a recovery alert and resolves the incident, unless someone acknowledged it |

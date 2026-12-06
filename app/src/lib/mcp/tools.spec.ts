@@ -12,7 +12,7 @@ function chain(): unknown {
   };
   return c;
 }
-jest.mock("@/utils/db", () => ({ db: { select: () => chain() } }));
+jest.mock("@/utils/db", () => ({ db: { select: (...a: unknown[]) => (calls.push(["dbSelect", a]), chain()) } }));
 const loadProviderHealth = jest.fn();
 jest.mock("@/lib/notification-providers/channel-health", () => ({ loadProviderHealth: (...a: unknown[]) => loadProviderHealth(...a) }));
 const decryptConfig = jest.fn();
@@ -116,6 +116,16 @@ describe("MCP tools", () => {
     const res = await handlers.get("list_jobs")!({ limit: 5 });
     expect(res).toMatchObject({ isError: true, structuredContent: { code: "internal_error" } });
     expect(JSON.stringify(res)).not.toContain("secret_table");
+  });
+
+  it("get_run counts a report only when its stored location is set", async () => {
+    queue.push([{ id: id(1), jobId: null, status: "failed", trigger: "manual", location: null, durationMs: 1, startedAt: null, completedAt: null, errorDetails: "connect ECONNREFUSED 10.43.0.1:443", hasReport: false }]);
+    const run = await handlers.get("get_run")!({ id: id(1) });
+    expect(JSON.stringify(run)).not.toContain("10.43.0.1");
+    const select = (calls as [string, unknown[]][]).find(([m, a]) => m === "dbSelect" && a[0] && (a[0] as { hasReport?: unknown }).hasReport);
+    const rendered = new PgDialect().sqlToQuery((select![1][0] as { hasReport: SQL }).hasReport);
+    expect(rendered.sql).toContain("is not null");
+    expect(rendered.params).toEqual(expect.arrayContaining(["job", "k6_job", "test", "k6_test"]));
   });
 
   it("strips credentials, path and query from monitor targets", async () => {
@@ -606,4 +616,14 @@ describe("MCP tools", () => {
     expect(res.structuredContent.commands).toEqual(expect.arrayContaining(["supercheck requirement --help", "supercheck pull", "supercheck diff", "supercheck deploy"]));
     expect(JSON.stringify(res.structuredContent)).toContain("// @type agent");
   });
+});
+
+// Cloud is the mode these specs assert; a developer's .env may set SELF_HOSTED=true.
+const originalSelfHosted = process.env.SELF_HOSTED;
+beforeAll(() => {
+  process.env.SELF_HOSTED = "false";
+});
+afterAll(() => {
+  if (originalSelfHosted === undefined) delete process.env.SELF_HOSTED;
+  else process.env.SELF_HOSTED = originalSelfHosted;
 });

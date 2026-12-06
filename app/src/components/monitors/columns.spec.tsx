@@ -77,3 +77,28 @@ it("the search box still matches by name with the Tags column present, and never
   act(() => result.current.setGlobalFilter("bill"));
   expect(result.current.getRowModel().rows.map((row) => row.original.id)).toEqual(["billing"]);
 });
+
+it("shows a heartbeat's derived state, the same as its detail page", () => {
+  // Just pinged: the worker sweep has not moved the stored status off pending yet.
+  statusCell({ type: "heartbeat", status: "pending", heartbeat: { state: "up" } as Monitor["heartbeat"] });
+  expect(screen.getByText("Up")).toBeInTheDocument();
+  expect(screen.queryByText("Pending")).toBeNull();
+});
+
+it("the Status filter matches the state a heartbeat's badge shows", () => {
+  const column = columns.find((c) => "accessorKey" in c && c.accessorKey === "status")!;
+  const filter = column.filterFn as (row: unknown, id: string, value: string[]) => boolean;
+  const row = (original: Partial<Monitor>) => ({ original, getValue: () => original.status });
+  const down = row({ type: "heartbeat", status: "pending", heartbeat: { state: "down" } as Monitor["heartbeat"] });
+  expect(filter(down, "status", ["down"])).toBe(true);
+  expect(filter(down, "status", ["pending"])).toBe(false);
+  expect(filter(row({ type: "heartbeat", status: "up", heartbeat: { state: "late" } as Monitor["heartbeat"] }), "status", ["up"])).toBe(true);
+  expect(filter(row({ type: "website", status: "pending" }), "status", ["pending"])).toBe(true);
+});
+
+it("the Status facet counts a heartbeat under the state its badge shows", () => {
+  const column = columns.find((c) => "accessorKey" in c && c.accessorKey === "status")!;
+  const unique = (column as unknown as { getUniqueValues: (row: unknown) => unknown[] }).getUniqueValues;
+  expect(unique({ type: "heartbeat", status: "pending", heartbeat: { state: "down" } })).toEqual(["down"]);
+  expect(unique({ type: "website", status: "pending" })).toEqual(["pending"]);
+});

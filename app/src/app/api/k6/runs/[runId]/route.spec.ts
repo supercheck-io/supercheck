@@ -67,3 +67,23 @@ it("is 404 when the run is not in the caller's project, and scopes the lookup to
   expect(values).toContain('"org-1"');
   expect(values).toContain(runId);
 });
+
+it("replaces raw infrastructure text on Cloud when the run has no report, and keeps it with one", async () => {
+  delete process.env.SELF_HOSTED;
+  const row = { runId, status: "failed", runStatus: "failed", errorDetails: "connect ECONNREFUSED 10.43.0.1:443", runReportUrl: null };
+  mockLimit.mockResolvedValue([row]);
+  const body = await (await get()).json();
+  expect(JSON.stringify(body)).not.toContain("10.43.0.1");
+  mockLimit.mockResolvedValue([{ ...row, errorDetails: "thresholds crossed", runReportUrl: "http://rustfs:9000/b/index.html" }]);
+  expect((await (await get()).json()).errorDetails).toBe("thresholds crossed");
+});
+
+// Cloud is the mode these specs assert; a developer's .env may set SELF_HOSTED=true.
+const originalSelfHosted = process.env.SELF_HOSTED;
+beforeAll(() => {
+  process.env.SELF_HOSTED = "false";
+});
+afterAll(() => {
+  if (originalSelfHosted === undefined) delete process.env.SELF_HOSTED;
+  else process.env.SELF_HOSTED = originalSelfHosted;
+});
