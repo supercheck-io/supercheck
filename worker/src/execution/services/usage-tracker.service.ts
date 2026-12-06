@@ -90,7 +90,9 @@ export function renewedPeriod(
     end &&
     end > stampedEnd &&
     start <= receipt.createdAt &&
-    receipt.createdAt < end
+    receipt.createdAt < end &&
+    // Polar bills by receipt time: a replacement window that has already ended is closed too.
+    end.getTime() > now
   ) {
     return { start, end };
   }

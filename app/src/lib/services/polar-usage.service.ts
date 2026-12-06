@@ -275,10 +275,20 @@ class PolarUsageService {
               AND usage_period_start = ${start.toISOString()}::timestamptz AND usage_period_end = ${end.toISOString()}::timestamptz)
           RETURNING id`;
         const counter = Object.hasOwn(RENEWAL_COUNTER, usageEvent.eventType) ? RENEWAL_COUNTER[usageEvent.eventType] : undefined;
-        await database.execute(counter && start > usageEvent.billingPeriodStart
-          ? sql`WITH moved AS (${move}) UPDATE organization SET ${sql.raw(counter)} = COALESCE(${sql.raw(counter)}, 0) + ${usageEvent.units}::numeric
-              WHERE id = ${usageEvent.organizationId} AND EXISTS (SELECT 1 FROM moved)`
-          : move);
+        const moved = (await database.execute(counter && start > usageEvent.billingPeriodStart
+          ? sql`WITH moved AS (${move}), counted AS (UPDATE organization SET ${sql.raw(counter)} = COALESCE(${sql.raw(counter)}, 0) + ${usageEvent.units}::numeric
+              WHERE id = ${usageEvent.organizationId} AND EXISTS (SELECT 1 FROM moved) RETURNING id)
+              SELECT id FROM moved`
+          : move)) as unknown as unknown[];
+        // Nothing moved: a renewal or a concurrent sender changed things after the read above. Send only if another
+        // sender already moved this event into the organization's current window; otherwise retry from fresh state,
+        // so Polar never receives an event that is not counted in the window it lands in.
+        if (moved.length === 0) {
+          const [current] = (await database.execute(sql`SELECT 1 FROM usage_events e JOIN organization o ON o.id = e.organization_id
+            WHERE e.id = ${eventId}::uuid AND e.billing_period_start = o.usage_period_start AND e.billing_period_end = o.usage_period_end
+              AND o.usage_period_end > now()`)) as unknown as unknown[];
+          if (!current) throw new Error(RENEWAL_PENDING_USAGE_ERROR);
+        }
       }
 
       if (!org?.polarCustomerId) {

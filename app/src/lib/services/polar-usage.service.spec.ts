@@ -450,13 +450,14 @@ describe("PolarUsageService retry idempotency", () => {
 
   describe("usage recorded between a renewal and its webhook", () => {
     const hour = 3_600_000;
-    const run = async (event: Record<string, unknown>, org: Record<string, unknown>) => {
+    const run = async (event: Record<string, unknown>, org: Record<string, unknown>, executeResults: unknown[][] = [[{ id: "gap-event" }]]) => {
       mockDb.query.usageEvents.findMany.mockResolvedValue([event]);
       mockDb.query.usageEvents.findFirst.mockResolvedValue(event);
       mockDb.query.organization.findFirst.mockResolvedValue({ polarCustomerId: "customer-1", ...org });
       const updateSet = jest.fn(() => ({ where: jest.fn().mockResolvedValue([]) }));
       mockDb.update.mockReturnValue({ set: updateSet });
       mockDb.execute.mockReset().mockResolvedValue([]);
+      for (const rows of executeResults) mockDb.execute.mockResolvedValueOnce(rows);
       mockDb.selectDistinct.mockReturnValue({ from: () => ({ leftJoin: () => ({ where: jest.fn().mockResolvedValue([]) }) }) });
       mockPostgresClient.begin.mockImplementation(async (callback) => callback(jest.fn().mockResolvedValue([{ locked: true }])));
       global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ inserted: 1 }) });
@@ -490,6 +491,17 @@ describe("PolarUsageService retry idempotency", () => {
         "gap-event", renewedAt.toISOString(), "3", "org-1"]));
       expect(global.fetch).toHaveBeenCalledTimes(1);
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncedToPolar: true }));
+    });
+    it("does not send when a renewal moved the window after the read, so nothing was moved", async () => {
+      const { updateSet } = await run(stale, next, [[], []]);
+      expect(executed()).toHaveLength(2);
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing renewal not received yet; retrying" }));
+    });
+    it("sends when another sender already moved it into the current window", async () => {
+      await run(stale, next, [[], [{ "?column?": 1 }]]);
+      expect(executed()[1].sql).toContain("e.billing_period_start = o.usage_period_start");
+      expect(global.fetch).toHaveBeenCalledTimes(1);
     });
     it("does not count it twice in a past-due window that kept its start and counters", async () => {
       await run(stale, { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: next.usagePeriodEnd });

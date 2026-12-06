@@ -1032,6 +1032,22 @@ describe('renewal gap', () => {
     expect(findFirst).not.toHaveBeenCalled();
   });
 
+  it('does not move a receipt into a replacement window that has already ended', () => {
+    const hour = 3_600_000;
+    const now = Date.now();
+    const receipt = {
+      createdAt: new Date(now - 3 * hour),
+      billingPeriodEnd: new Date(now - 4 * hour),
+    };
+    const ended = {
+      usagePeriodStart: receipt.billingPeriodEnd,
+      usagePeriodEnd: new Date(now - hour),
+    };
+    expect(() => renewedPeriod(receipt, ended, now)).toThrow(
+      'Billing renewal not received yet; retrying',
+    );
+  });
+
   it.each([
     ['Billing renewal not received yet; retrying', 'retries in a minute'],
     [
