@@ -9,7 +9,7 @@ import { db } from "@/utils/db";
 import { isPolarEnabled } from "@/lib/feature-flags";
 import { subscriptionService } from "./subscription-service";
 import { billingSettingsService } from "./billing-settings.service";
-import { reconcilePolarSubscription, reconcilePolarSubscriptions } from "./subscription-reconciliation";
+import { POLAR_CUSTOMER_REMOVED, reconcilePolarSubscription, reconcilePolarSubscriptions } from "./subscription-reconciliation";
 import { logger } from "@/lib/logger/index";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
@@ -126,6 +126,14 @@ describe("authoritative Polar subscription reconciliation", () => {
     await expect(reconcilePolarSubscription("org-1")).resolves.toBe(false);
     expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
   });
+  it.each([["404", { ok: false, status: 404 }], ["deleted_at set", { ok: true, json: async () => ({ id: "cus-1", deleted_at: "2026-12-01T00:00:00Z", active_subscriptions: [] }) }]])(
+    "reports a customer deleted in Polar (%s) only when asked, and otherwise reconciles nothing", async (_name, response) => {
+      jest.mocked(db.query.organization.findFirst).mockResolvedValue({ ...org, subscriptionId: null } as never);
+      global.fetch = jest.fn().mockResolvedValue(response);
+      await expect(reconcilePolarSubscription("org-1")).resolves.toBe(false);
+      await expect(reconcilePolarSubscription("org-1", { failIfCustomerRemoved: true })).rejects.toThrow(POLAR_CUSTOMER_REMOVED);
+      expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
+    });
   it("rejects ambiguous customer state instead of choosing a subscription", async () => {
     jest.mocked(db.query.organization.findFirst).mockResolvedValue({ ...org, subscriptionId: null } as never);
     global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ id: "cus-1", external_id: "organization:org-1", active_subscriptions: [
@@ -260,6 +268,21 @@ describe("authoritative Polar subscription reconciliation", () => {
     await reconcilePolarSubscriptions(jest.fn());
     expect(db.query.organization.findFirst).toHaveBeenCalledTimes(5);
     expect(findMany).toHaveBeenCalledTimes(2);
+  });
+  it("stops the priority repair after a few seconds so the rotation still runs", async () => {
+    let now = Date.now();
+    const nowSpy = jest.spyOn(Date, "now").mockImplementation(() => now);
+    const findMany = jest.mocked(db.query.organization.findMany);
+    const orgs = Array.from({ length: 5 }, (_, i) => ({ id: `org-${i}`, polarCustomerId: `cus-${i}`, subscriptionId: null, polarRetiredSubscriptionIds: [] }));
+    findMany.mockResolvedValueOnce(orgs as never).mockResolvedValueOnce([{ id: "org-rotation" }] as never);
+    // Every reconcile takes 3 s: only two fit in the priority window, leaving time for the rotation's organization.
+    jest.mocked(db.query.organization.findFirst).mockImplementation((async () => { now += 3000; return undefined; }) as never);
+    global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({
+      items: orgs.map((org, i) => ({ id: `sub-${i}`, customer_id: org.polarCustomerId, status: "active", metadata: { referenceId: org.id } })) }) });
+    await reconcilePolarSubscriptions(jest.fn());
+    nowSpy.mockRestore();
+    expect(db.query.organization.findFirst).toHaveBeenCalledTimes(3);
+    expect(db.query.organization.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.anything() }));
   });
   it("alternates a full scan of bound subscriptions with customers that never bound one", async () => {
     const findMany = jest.mocked(db.query.organization.findMany);

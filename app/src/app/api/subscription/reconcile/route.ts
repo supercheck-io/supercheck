@@ -7,7 +7,7 @@ import { isPolarEnabled } from "@/lib/feature-flags";
 import { getUserOrgRole } from "@/lib/rbac/middleware";
 import { Role } from "@/lib/rbac/permissions";
 import { requireSameOriginRequest } from "@/lib/security/same-origin";
-import { reconcilePolarSubscription, reconciliationErrorReason } from "@/lib/services/subscription-reconciliation";
+import { POLAR_CUSTOMER_REMOVED, reconcilePolarSubscription, reconciliationErrorReason } from "@/lib/services/subscription-reconciliation";
 
 /**
  * POST /api/subscription/reconcile
@@ -36,8 +36,15 @@ export async function POST(request: NextRequest) {
     if (limited) return limited;
     if (!isPolarEnabled()) return NextResponse.json({ reconciled: false });
     try {
-      return NextResponse.json({ reconciled: await reconcilePolarSubscription(organizationId) });
+      return NextResponse.json({ reconciled: await reconcilePolarSubscription(organizationId, { failIfCustomerRemoved: true }) });
     } catch (error) {
+      // Same answer as checkout and the portal: retrying cannot help, only support can link a new customer.
+      if (error instanceof Error && error.message === POLAR_CUSTOMER_REMOVED) {
+        return NextResponse.json(
+          { error: "This organization's billing account was removed. Contact support at hello@supercheck.io to set up billing again.", code: "billing_customer_removed" },
+          { status: 409 },
+        );
+      }
       console.error(`[Billing] Subscription reconcile failed: ${reconciliationErrorReason(error)}`);
       return NextResponse.json({ error: "Could not confirm the subscription with the billing provider" }, { status: 502 });
     }

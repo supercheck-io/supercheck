@@ -26,8 +26,11 @@ const logger = createLogger({ module: "subscription-reconciliation" }) as {
 // Bound subscriptions first, then customers that never bound one (abandoned or webhook-less checkouts).
 let cursor: { bound: boolean; id?: string } = { bound: true };
 
+/** Thrown only when the caller asks to hear about it: the customer was deleted in Polar, so only support can relink it. */
+export const POLAR_CUSTOMER_REMOVED = "Polar customer was removed";
+
 /** Read-only provider requests; no checkout, payment, product or subscription mutations. */
-export async function reconcilePolarSubscription(organizationId: string): Promise<boolean> {
+export async function reconcilePolarSubscription(organizationId: string, options: { failIfCustomerRemoved?: boolean } = {}): Promise<boolean> {
   if (!isPolarEnabled()) return false;
   const before = await db.query.organization.findFirst({ where: eq(organization.id, organizationId) });
   const config = getPolarConfig();
@@ -47,9 +50,12 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
       if (error instanceof Error && error.message === "Polar reconciliation lookup failed (404)") return null;
       throw error;
     });
-    if (stateResponse === null) {
+    // Polar soft-deletes customers, so the state may also be served with deleted_at set.
+    const deleted = (stateResponse as { deleted_at?: unknown } | null)?.deleted_at;
+    if (stateResponse === null || (typeof deleted === "string" && deleted)) {
       // Also what a mis-linked customer id looks like, so leave a signal below error level.
       logger.warn({ organizationId }, "Polar customer not found; nothing to reconcile");
+      if (options.failIfCustomerRemoved) throw new Error(POLAR_CUSTOMER_REMOVED);
       return null;
     }
     const state = z.object({ id: z.string(), external_id: z.string().nullish(),
@@ -183,7 +189,10 @@ async function unboundNewSubscriptionOrgs(): Promise<string[]> {
 /** Rotate over bound customers, with a per-pass time/row bound and no network calls under a DB lock. */
 export async function reconcilePolarSubscriptions(assertOwned: () => void): Promise<void> {
   if (!isPolarEnabled()) return;
-  const deadline = Date.now() + 15_000;
+  const started = Date.now();
+  const deadline = started + 15_000;
+  // The priority repair, lookup included, gets a few seconds so unbindable organizations cannot starve the rotation.
+  const priorityDeadline = started + 5_000;
   const reconcile = async (organizationId: string) => {
     try { await reconcilePolarSubscription(organizationId); }
     catch (error) {
@@ -198,7 +207,7 @@ export async function reconcilePolarSubscriptions(assertOwned: () => void): Prom
   try { priority = await unboundNewSubscriptionOrgs(); }
   catch (error) { logger.error({ error }, `Polar new subscription lookup failed: ${reconciliationErrorReason(error)}`); }
   for (const organizationId of priority) {
-    if (Date.now() >= deadline) break;
+    if (Date.now() >= priorityDeadline) break;
     assertOwned();
     await reconcile(organizationId);
   }

@@ -16,6 +16,7 @@ jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: (...a: unknown[]) =>
 jest.mock("@/lib/rbac/permissions", () => ({ Role: { ORG_OWNER: "org_owner" } }));
 jest.mock("@/lib/services/subscription-reconciliation", () => ({
   reconcilePolarSubscription: (...a: unknown[]) => mockReconcile(...a),
+  POLAR_CUSTOMER_REMOVED: "Polar customer was removed",
   reconciliationErrorReason: (e: unknown) => e instanceof Error && e.message.startsWith("Polar") ? e.message : "Error",
 }));
 import { POST } from "./route";
@@ -42,7 +43,7 @@ it("reconciles the owner's active organization", async () => {
   const response = await POST(request({ organizationId: ORG }));
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ reconciled: true });
-  expect(mockReconcile).toHaveBeenCalledWith(ORG);
+  expect(mockReconcile).toHaveBeenCalledWith(ORG, { failIfCustomerRemoved: true });
   expect(mockRateLimit).toHaveBeenCalledWith("u1", "reconcile");
 });
 
@@ -81,6 +82,13 @@ it("hides provider text when the lookup fails", async () => {
   spy.mockRestore();
 });
 
+it("answers 409 billing_customer_removed when the customer was deleted at the provider", async () => {
+  mockReconcile.mockRejectedValue(new Error("Polar customer was removed"));
+  const response = await POST(request({}));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ code: "billing_customer_removed", error: expect.stringContaining("hello@supercheck.io") });
+});
+
 it("refuses an organization that is being deleted", async () => {
   mockPendingDeletion.mockResolvedValue(true);
   expect((await POST(request({}))).status).toBe(409);
@@ -90,7 +98,7 @@ it("refuses an organization that is being deleted", async () => {
 it("accepts a request without a JSON body", async () => {
   const response = await POST(new NextRequest("http://localhost/api/subscription/reconcile", { method: "POST", headers: { origin: "http://localhost" } }));
   expect(response.status).toBe(200);
-  expect(mockReconcile).toHaveBeenCalledWith(ORG);
+  expect(mockReconcile).toHaveBeenCalledWith(ORG, { failIfCustomerRemoved: true });
 });
 
 it("refuses a request with neither Origin nor Referer", async () => {
