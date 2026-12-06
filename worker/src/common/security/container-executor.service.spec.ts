@@ -1191,7 +1191,7 @@ describe('ContainerExecutorService', () => {
 
     it('fails loudly after a prolonged outage instead of delaying forever', async () => {
       failingApi();
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 29; i++) {
         await expect(
           service.hasActiveExecution('run-2', { boundUncertainty: true }),
         ).resolves.toBe(true);
@@ -1242,7 +1242,7 @@ describe('ContainerExecutorService', () => {
         listNamespacedJob: jest.fn().mockRejectedValue(refused()),
       } as unknown as NonNullable<(typeof service)['batchApi']>;
       const runStarted = jest.fn().mockResolvedValue(true);
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 29; i++) {
         await expect(
           service.hasActiveExecution('run-live', {
             boundUncertainty: true,
@@ -1269,7 +1269,7 @@ describe('ContainerExecutorService', () => {
         boundUncertainty: true,
         runStarted: jest.fn().mockRejectedValue(new Error('db down')),
       };
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 29; i++) {
         await expect(
           service.hasActiveExecution('run-dbdown', opts),
         ).resolves.toBe(true);
@@ -1294,8 +1294,8 @@ describe('ContainerExecutorService', () => {
         for (let i = 0; i < n; i++) await service.hasActiveExecution(id, opts);
         return service.hasActiveExecution(id, opts).catch((e) => e);
       };
-      expect(await run('r-new', false, 3)).toMatchObject({ fastFail: true });
-      expect(await run('r-claimed', true, 30)).toMatchObject({
+      expect(await run('r-new', false, 2)).toMatchObject({ fastFail: true });
+      expect(await run('r-claimed', true, 29)).toMatchObject({
         fastFail: false,
       });
     });
@@ -1314,7 +1314,7 @@ describe('ContainerExecutorService', () => {
         boundUncertainty: true,
         runStarted: jest.fn().mockResolvedValue(false),
       };
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 2; i++) {
         await service.hasActiveExecution('run-new', opts);
       }
       await expect(service.hasActiveExecution('run-new', opts)).rejects.toThrow(
@@ -1341,7 +1341,7 @@ describe('ContainerExecutorService', () => {
         runStarted: async () => false,
       };
       await service.hasActiveExecution('run-warm', opts);
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 29; i++) {
         await expect(
           service.hasActiveExecution('run-warm', opts),
         ).resolves.toBe(true);
@@ -1358,7 +1358,7 @@ describe('ContainerExecutorService', () => {
       service['batchApi'] = {
         listNamespacedJob: jest.fn().mockRejectedValue(refused()),
       } as unknown as NonNullable<(typeof service)['batchApi']>;
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 2; i++) {
         await expect(
           service.hasActiveExecution('run-refused', {
             boundUncertainty: true,

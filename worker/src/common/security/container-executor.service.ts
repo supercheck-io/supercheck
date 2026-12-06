@@ -283,7 +283,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   private static readonly QUOTA_POD_RECHECK_MS = 2_000;
   /** Consecutive unverifiable activity checks (10s apart) before failing loudly. */
   private static readonly MAX_UNCERTAIN_EXECUTION_CHECKS = 30;
-  // Refused connections fail fast (about 30s at the 10s redelivery delay) so a missing cluster is not a 5 minute hang.
+  // Refused connections fail fast (the 3rd failed check, about 20-30s at the 10s redelivery delay) so a missing cluster is not a 5 minute hang.
   private static readonly MAX_REFUSED_EXECUTION_CHECKS = 3;
   private static readonly OUTCOME_POLL_FAST_UNTIL_MS = 15_000;
   private static readonly OUTCOME_POLL_MEDIUM_UNTIL_MS = 120_000;
@@ -628,7 +628,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         const max = refused
           ? ContainerExecutorService.MAX_REFUSED_EXECUTION_CHECKS
           : ContainerExecutorService.MAX_UNCERTAIN_EXECUTION_CHECKS;
-        if (uncertain > max) {
+        if (uncertain >= max) {
           this.uncertainExecutionChecks.delete(runId);
           if (refused) {
             this.logger.error(
