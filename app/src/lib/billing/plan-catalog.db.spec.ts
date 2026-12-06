@@ -83,3 +83,15 @@ it("0098 leaves custom (non-stock) contract values alone", async () => {
   expect(limits.maxOrganizations).toBe(25);
   expect(rates.aiCreditPriceCents).toBe(7);
 });
+
+it("0098 leaves a custom contract alone even when it shares an old stock value", async () => {
+  // Custom Plus: its own Playwright rate, but the historical AI rate (5) and organization limit (2).
+  await client`UPDATE plan_limits SET max_organizations = 2 WHERE plan = 'plus'`;
+  await client`UPDATE overage_pricing SET ai_credit_price_cents = 5, playwright_minute_price_cents = 4 WHERE plan = 'plus'`;
+  const sql = readFileSync(path.join(__dirname, "../../db/migrations/0098_stale_plan_values.sql"), "utf8");
+  for (const statement of sql.split("--> statement-breakpoint")) await client.unsafe(statement);
+  const [limits] = await database.select().from(schema.planLimits).where(eq(schema.planLimits.plan, "plus"));
+  const [rates] = await database.select().from(schema.overagePricing).where(eq(schema.overagePricing.plan, "plus"));
+  expect(limits.maxOrganizations).toBe(2);
+  expect(rates.aiCreditPriceCents).toBe(5);
+});
