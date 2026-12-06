@@ -41,7 +41,8 @@ type SreDiscoverySuggestionType =
   'create_service' | 'merge_services' | 'add_resource' | 'add_dependency';
 type SreSuggestionStatus = 'pending' | 'approved' | 'rejected';
 type SreDeploymentSource = 'github' | 'kubernetes' | 'ci' | 'api';
-type SreDeploymentStatus = 'in_progress' | 'succeeded' | 'failed' | 'rolled_back';
+type SreDeploymentStatus =
+  'in_progress' | 'succeeded' | 'failed' | 'rolled_back';
 type SreSeverity = 'sev1' | 'sev2' | 'sev3' | 'sev4';
 type SreAlertStatus = 'firing' | 'resolved' | 'silenced' | 'deduplicated';
 type SreAlertSourceType =
