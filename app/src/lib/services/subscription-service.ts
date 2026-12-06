@@ -923,9 +923,9 @@ export class SubscriptionService {
     // the next period after the stored window has ended.
     keepStoredEnd = false,
   ) {
-    // An inverted provider period would zero the counters and leave a window that ended before it started.
-    if (startsAt && endsAt && endsAt <= startsAt) return false;
     const now = new Date();
+    // An inverted provider period would zero the counters and leave a window that ended before it started.
+    if (endsAt && endsAt <= (startsAt ?? now)) return false;
 
     // Use Polar dates if available, otherwise calculate defaults
     const periodStart = startsAt || now;

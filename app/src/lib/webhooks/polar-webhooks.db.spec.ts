@@ -310,7 +310,8 @@ describe("2026-10 webhook payloads through the real handlers", () => {
       await deliver(handleOrderPaid, "order.paid", { id: "ord_late", customer_id: CUS, product_id: "prod_pro", subscription_id: SUB,
         current_period_start: p1, current_period_end: p2, metadata: { referenceId: orgId },
         customer: { id: CUS, external_id: `organization:${orgId}`, metadata: {} } }, iso(-40 * 60 * 1000));
-      expect(await window()).toEqual({ start: ms(p1), end: ms(p3), used: 0 });
+      // Still past due: the invoice leaves the window to the recovery event.
+      expect(await window()).toEqual({ start: ms(p0), end: ms(p3), used: 0 });
     });
 
     it("never lets a delayed order.paid extend a window a newer update shortened", async () => {
@@ -322,7 +323,28 @@ describe("2026-10 webhook payloads through the real handlers", () => {
       await deliver(handleOrderPaid, "order.paid", { id: "ord_old_end", customer_id: CUS, product_id: "prod_pro", subscription_id: SUB,
         current_period_start: p1, current_period_end: p3, metadata: { referenceId: orgId },
         customer: { id: CUS, external_id: `organization:${orgId}`, metadata: {} } }, iso(-55 * 60 * 1000));
-      expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 0 });
+      expect(await window()).toEqual({ start: ms(p0), end: ms(p2), used: 0 });
+    });
+
+    it("resets once across several unpaid cycles, on the recovery event", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-29 * day));
+      await deliver(handleSubscriptionPastDue, "subscription.past_due",
+        subscription({ status: "past_due", current_period_start: p1, current_period_end: p2 }), iso(-50 * 60 * 1000));
+      await deliver(handleSubscriptionUpdated, "subscription.updated",
+        subscription({ status: "past_due", current_period_start: p2, current_period_end: p3 }), iso(-45 * 60 * 1000));
+      await deliver(handleOrderPaid, "order.paid", { id: "ord_cycle_1", customer_id: CUS, product_id: "prod_pro", subscription_id: SUB,
+        current_period_start: p1, current_period_end: p2, metadata: { referenceId: orgId },
+        customer: { id: CUS, external_id: `organization:${orgId}`, metadata: {} } }, iso(-30 * 60 * 1000));
+      await recordUsage(2);
+      expect(await window()).toEqual({ start: ms(p0), end: ms(p3), used: 2 });
+      await deliver(handleSubscriptionUpdated, "subscription.updated",
+        subscription({ status: "active", current_period_start: p2, current_period_end: p3 }), iso(-20 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p2), end: ms(p3), used: 0 });
+      await recordUsage(1);
+      await deliver(handleOrderPaid, "order.paid", { id: "ord_cycle_2", customer_id: CUS, product_id: "prod_pro", subscription_id: SUB,
+        current_period_start: p2, current_period_end: p3, metadata: { referenceId: orgId },
+        customer: { id: CUS, external_id: `organization:${orgId}`, metadata: {} } }, iso(-10 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p2), end: ms(p3), used: 1 });
     });
 
     it("opens the next period from a renewal payment that arrives before the subscription update", async () => {

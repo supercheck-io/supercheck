@@ -1099,11 +1099,17 @@ describe("SubscriptionService", () => {
       });
 
       it("should use current date when start date is null", async () => {
-        const endDate = new Date("2024-02-28");
+        const endDate = new Date(Date.now() + 30 * 86_400_000);
 
         await service.resetUsageCountersWithDates(testOrgId, null, endDate);
 
         expect(mockDbUpdate).toHaveBeenCalled();
+      });
+
+      it("opens no window when start date is null and the end has passed", async () => {
+        mockDbUpdate.mockClear();
+        await expect(service.resetUsageCountersWithDates(testOrgId, null, new Date("2024-02-28"))).resolves.toBe(false);
+        expect(mockDbUpdate).not.toHaveBeenCalled();
       });
 
       it("should calculate end date when end date is null", async () => {

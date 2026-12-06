@@ -454,6 +454,9 @@ async function resetUsageForNewBillingPeriod(
   if (!dates.startsAt || !dates.endsAt || isSameBillingPeriod(org, dates)) {
     return false;
   }
+  // While past due the ordered recovery event (subscription.active/updated) starts the paid period exactly once;
+  // an invoice for one of several unpaid cycles must not reset in between.
+  if (mode === "reset_only" && org.subscriptionStatus === "past_due") return false;
 
   const reset = mode === "reset_only"
     ? await subscriptionService.resetUsageCountersWithDates(org.id, dates.startsAt, dates.endsAt, getPolarWebhookDb(org.id), true)
