@@ -13,7 +13,7 @@ const MESSAGES: Record<SreBillingErrorCode, string> = {
   subscription_required: "An active subscription is required to use AI SRE.",
   organization_not_found: "Organization not found.",
   polar_customer_missing: "An active subscription is required to use AI SRE.",
-  polar_customer_invalid: "Billing could not be verified for this organization. Contact support.",
+  polar_customer_invalid: "This organization's billing account was removed. Contact support to set up billing again.",
   trial_limit: "Your trial allowance for AI SRE is used. Subscribe to continue.",
 };
 
