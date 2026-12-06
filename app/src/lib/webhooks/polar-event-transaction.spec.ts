@@ -116,9 +116,6 @@ describe("Polar event transactions", () => {
     });
   });
 
-  beforeEach(() => jest.useFakeTimers({ now: at.getTime() + 1000 }));
-  afterEach(() => jest.useRealTimers());
-
   it.each([
     ["another subscription", { subscriptionId: "sub-2" }],
     ["a customer event", { subscriptionId: null }],
@@ -138,22 +135,6 @@ describe("Polar event transactions", () => {
       runOrderedPolarEvent({ ...input, ...overrides }, apply),
     ).rejects.toThrow("Ambiguous");
     expect(apply).not.toHaveBeenCalled();
-  });
-
-  it("acknowledges a tie that is still ambiguous after the retry window", async () => {
-    const { set } = setup({
-      polarWebhookTimestamp: at,
-      polarWebhookEventKey: "different-event",
-      subscriptionStatus: "none",
-      subscriptionPlan: null,
-    });
-    jest.setSystemTime(at.getTime() + 16 * 60 * 1000);
-    const apply = jest.fn();
-    await expect(
-      runOrderedPolarEvent({ ...input, snapshot: { status: "active", plan: "plus" } }, apply),
-    ).rejects.toMatchObject({ name: "UnrecoverableWebhookError" });
-    expect(apply).not.toHaveBeenCalled();
-    expect(set).not.toHaveBeenCalled();
   });
 
   it("does not advance the cursor when the handler fails", async () => {

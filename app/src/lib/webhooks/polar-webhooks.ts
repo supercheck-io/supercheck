@@ -16,7 +16,6 @@ import {
   runOrderedPolarEvent,
   UnrecoverableWebhookError,
   getPolarWebhookOrganizationId,
-  OUT_OF_ORDER_RETRY_WINDOW_MS,
 } from "./polar-event-transaction";
 
 export { UnrecoverableWebhookError };
@@ -179,6 +178,7 @@ async function updateWebhookResult(
  * cannot retry forever and get the endpoint disabled. A cancel/revoke for a subscription the
  * organization already replaced is stale and never reaches here (runOrderedPolarEvent acknowledges it).
  */
+const OUT_OF_ORDER_RETRY_WINDOW_MS = 15 * 60 * 1000;
 function withinOutOfOrderRetryWindow(payload: PolarWebhookPayload): boolean {
   const sentAt = new Date(payload.timestamp ?? NaN).getTime();
   return Number.isFinite(sentAt) && Date.now() - sentAt < OUT_OF_ORDER_RETRY_WINDOW_MS;

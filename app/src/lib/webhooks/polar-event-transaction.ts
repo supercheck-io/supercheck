@@ -51,9 +51,6 @@ export type UnrecoverableWebhookContext = {
   subscriptionId?: string;
 };
 
-/** How long after it was sent an out-of-order event is still retried; afterwards it is acknowledged. */
-export const OUT_OF_ORDER_RETRY_WINDOW_MS = 15 * 60 * 1000;
-
 export async function runOrderedPolarEvent(
   input: {
     organizationId: string;
@@ -118,17 +115,10 @@ export async function runOrderedPolarEvent(
           snapshot.status === org.subscriptionStatus &&
           (snapshot.status === "none" || snapshot.plan === org.subscriptionPlan),
       );
-      if (difference === 0 && !consistentTie) {
-        // A tie never settles by retrying, and ten failed deliveries disable the endpoint. Past the window,
-        // acknowledge it with no state change: the scheduled reconciliation applies Polar's current state.
-        if (Date.now() - timestamp.getTime() >= OUT_OF_ORDER_RETRY_WINDOW_MS)
-          throw new UnrecoverableWebhookError(
-            "Ambiguous Polar event order; the scheduled reconciliation applies the current subscription state",
-          );
+      if (difference === 0 && !consistentTie)
         throw new Error(
           "Ambiguous Polar event order; reconcile customer state before retrying",
         );
-      }
     }
 
     const retired = org.polarRetiredSubscriptionIds ?? [];

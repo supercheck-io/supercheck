@@ -39,7 +39,6 @@ jest.mock("./polar-event-transaction", () => ({
   getPolarWebhookDb: () => jest.requireMock("@/utils/db").db,
   runOrderedPolarEvent: jest.fn((_input, apply) => apply()),
   getPolarWebhookOrganizationId: () => "org_123",
-  OUT_OF_ORDER_RETRY_WINDOW_MS: 15 * 60 * 1000,
   UnrecoverableWebhookError: jest.requireActual("./polar-event-transaction").UnrecoverableWebhookError,
 }));
 
