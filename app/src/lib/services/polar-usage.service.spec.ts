@@ -3,7 +3,7 @@ jest.mock("@/lib/billing/usage-sync-lease", () => ({
   withUsageSyncLease: jest.fn(async (run) => run(() => {})),
 }));
 jest.mock("./subscription-reconciliation", () => ({ reconcilePolarSubscriptions: jest.fn() }));
-jest.mock("@/lib/billing/reconciliation-status", () => ({ CLOSED_USAGE_PERIOD_ERROR: "Billing period closed; manual reconciliation required", REJECTED_USAGE_EVENT_ERROR: "Rejected by Polar; manual reconciliation required", getBillingReconciliationStatus: jest.fn().mockResolvedValue({ requiresAttention: false }) }));
+jest.mock("@/lib/billing/reconciliation-status", () => ({ CLOSED_USAGE_PERIOD_ERROR: "Billing period closed; manual reconciliation required", REJECTED_USAGE_EVENT_ERROR: "Rejected by Polar; manual reconciliation required", RENEWAL_PENDING_USAGE_ERROR: "Billing renewal not received yet; retrying", getBillingReconciliationStatus: jest.fn().mockResolvedValue({ requiresAttention: false }) }));
 import { POLAR_API_VERSION } from "@/lib/billing/polar-client";
 import { sql } from "drizzle-orm";
 import { withUsageSyncLease } from "@/lib/billing/usage-sync-lease";
@@ -516,6 +516,8 @@ describe("PolarUsageService retry idempotency", () => {
       expect(mockDb.execute).not.toHaveBeenCalled();
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing renewal not received yet; retrying" }));
       expect(result).toMatchObject({ succeeded: 0, failed: 0 });
+      // Waiting is not an attempt: the counter column is left as it is, not incremented.
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncAttempts: "usageEvents.syncAttempts" }));
     });
     it("does not move it into a window that has also closed", async () => {
       const old = { ...stale, createdAt: new Date(Date.now() - 3 * hour), billingPeriodEnd: new Date(Date.now() - 4 * hour) };

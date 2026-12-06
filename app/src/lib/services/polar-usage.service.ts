@@ -1,6 +1,6 @@
 import { ceilUsageCostCents } from "@/lib/billing/usage-cost";
 import { DEFAULT_OVERAGE_PRICING_CENTS } from "@/lib/billing/pricing-defaults";
-import { CLOSED_USAGE_PERIOD_ERROR, getBillingReconciliationStatus, REJECTED_USAGE_EVENT_ERROR } from "@/lib/billing/reconciliation-status";
+import { CLOSED_USAGE_PERIOD_ERROR, getBillingReconciliationStatus, REJECTED_USAGE_EVENT_ERROR, RENEWAL_PENDING_USAGE_ERROR } from "@/lib/billing/reconciliation-status";
 import { reconcilePolarSubscriptions } from "./subscription-reconciliation";
 /**
  * Polar Usage Service
@@ -101,8 +101,7 @@ const ORGANIZATION_FLUSH_LIMIT = 200;
 const ORGANIZATION_FLUSH_BUDGET_MS = 30_000;
 export { POLAR_API_VERSION };
 export { CLOSED_USAGE_PERIOD_ERROR };
-/** Usage stamped with a period that ended before it was recorded: its renewal has not arrived yet, so it is retried. */
-export const RENEWAL_PENDING_USAGE_ERROR = "Billing renewal not received yet; retrying";
+export { RENEWAL_PENDING_USAGE_ERROR };
 /** How long usage waits for a missed renewal before it is parked for a person. */
 const RENEWAL_GRACE_MS = 24 * 60 * 60 * 1000;
 /** The organization counter each usage event type adds to (same mapping as the worker and the SRE ledger). */
@@ -406,7 +405,8 @@ class PolarUsageService {
           syncError: rejected
             ? sql`CASE WHEN ${usageEvents.syncAttempts} + 1 >= ${MAX_REJECTED_USAGE_ATTEMPTS} THEN ${REJECTED_USAGE_EVENT_ERROR} ELSE ${message} END`
             : message,
-          syncAttempts: sql`${usageEvents.syncAttempts} + 1`,
+          // Waiting for a renewal is not a failed attempt: it must not use up the rejection budget.
+          syncAttempts: message === RENEWAL_PENDING_USAGE_ERROR ? usageEvents.syncAttempts : sql`${usageEvents.syncAttempts} + 1`,
           lastSyncAttempt: new Date(),
         })
         .where(eq(usageEvents.id, eventId));
