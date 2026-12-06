@@ -8,6 +8,7 @@ import { OrgTable } from "@/components/admin/org-table";
 import {
   useSuperAdminStats,
   useSuperAdminUsers,
+  MAX_LISTED_USERS,
   useSuperAdminOrganizations,
   useSuperAdminDataInvalidation,
 } from "@/hooks/use-super-admin";
@@ -287,7 +288,11 @@ export default function AdminDashboard() {
         </TabsContent>
 
         <TabsContent value="users" className="mt-0 space-y-4">
-
+          {users.length >= MAX_LISTED_USERS && (
+            <p className="text-sm text-muted-foreground">
+              Showing the newest {MAX_LISTED_USERS.toLocaleString()} users; older accounts are not listed.
+            </p>
+          )}
           {usersLoading && users.length === 0 ? (
             <TabLoadingSpinner message="Loading users..." />
           ) : (

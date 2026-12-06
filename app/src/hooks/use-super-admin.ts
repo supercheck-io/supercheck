@@ -57,6 +57,8 @@ export async function fetchSuperAdminStats(): Promise<SystemStats> {
 const USERS_PAGE_SIZE = 200;
 /** Stops a server that ignores offset from looping forever: 100 pages is 20,000 users. */
 const MAX_USER_PAGES = 100;
+/** The most users the list loads; past this it is incomplete. */
+export const MAX_LISTED_USERS = USERS_PAGE_SIZE * MAX_USER_PAGES;
 
 export async function fetchSuperAdminUsers(): Promise<AdminUser[]> {
   const users = new Map<string, AdminUser>();
