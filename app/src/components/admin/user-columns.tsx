@@ -29,6 +29,7 @@ export interface AdminUser {
   image?: string | null;
   role?: string;
   banned?: boolean;
+  twoFactorEnabled?: boolean | null;
   banReason?: string;
   createdAt: string;
   organizations?: UserOrganization[];

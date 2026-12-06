@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, type SQL } from "drizzle-orm";
 import { tool } from "ai";
 import { z } from "zod";
 
@@ -49,46 +49,73 @@ function truncateText(
     : redacted;
 }
 
+/** Deploys shown ahead of telemetry in a native list: enough to name the likely change, never the whole list. */
+const MAX_LEADING_DEPLOYS = 3;
+
 export async function listStoredSreEvidence(input: StoredSreEvidenceQuery) {
   const limit = Math.min(Math.max(input.limit ?? 10, 1), MAX_EVIDENCE_ITEMS);
-  const rows = await db
-    .select({
-      id: sreEvidenceItems.id,
-      sourceType: sreEvidenceItems.sourceType,
-      sourceUri: sreEvidenceItems.sourceUri,
-      title: sreEvidenceItems.title,
-      summary: sreEvidenceItems.summary,
-      rawContentExcerpt: sreEvidenceItems.rawContentExcerpt,
-      evidenceType: sreEvidenceItems.evidenceType,
-      severity: sreEvidenceItems.severity,
-      confidence: sreEvidenceItems.confidence,
-      citationQuery: sreEvidenceItems.citationQuery,
-      citationResultHash: sreEvidenceItems.citationResultHash,
-      observedAt: sreEvidenceItems.observedAt,
-      createdAt: sreEvidenceItems.createdAt,
-    })
-    .from(sreEvidenceItems)
-    .where(
-      and(
-        eq(sreEvidenceItems.organizationId, input.organizationId),
-        eq(sreEvidenceItems.projectId, input.projectId),
-        eq(sreEvidenceItems.incidentId, input.incidentId),
-        input.sourceMode === "native"
-          ? eq(sreEvidenceItems.sourceType, "native")
-          : inArray(sreEvidenceItems.sourceType, connectorSourceTypes),
-        input.evidenceType
-          ? eq(
-              sreEvidenceItems.evidenceType,
-              input.evidenceType as typeof sreEvidenceItems.evidenceType._.data,
-            )
-          : undefined,
-      ),
-    )
-    .orderBy(
-      desc(sreEvidenceItems.observedAt),
-      desc(sreEvidenceItems.createdAt),
-    )
-    .limit(limit);
+  const select = (extra: SQL | undefined, max: number, order: SQL[]) =>
+    db
+      .select({
+        id: sreEvidenceItems.id,
+        sourceType: sreEvidenceItems.sourceType,
+        sourceUri: sreEvidenceItems.sourceUri,
+        title: sreEvidenceItems.title,
+        summary: sreEvidenceItems.summary,
+        rawContentExcerpt: sreEvidenceItems.rawContentExcerpt,
+        evidenceType: sreEvidenceItems.evidenceType,
+        severity: sreEvidenceItems.severity,
+        confidence: sreEvidenceItems.confidence,
+        citationQuery: sreEvidenceItems.citationQuery,
+        citationResultHash: sreEvidenceItems.citationResultHash,
+        observedAt: sreEvidenceItems.observedAt,
+        createdAt: sreEvidenceItems.createdAt,
+      })
+      .from(sreEvidenceItems)
+      .where(
+        and(
+          eq(sreEvidenceItems.organizationId, input.organizationId),
+          eq(sreEvidenceItems.projectId, input.projectId),
+          eq(sreEvidenceItems.incidentId, input.incidentId),
+          input.sourceMode === "native"
+            ? eq(sreEvidenceItems.sourceType, "native")
+            : inArray(sreEvidenceItems.sourceType, connectorSourceTypes),
+          input.evidenceType
+            ? eq(
+                sreEvidenceItems.evidenceType,
+                input.evidenceType as typeof sreEvidenceItems.evidenceType._.data,
+              )
+            : undefined,
+          extra,
+        ),
+      )
+      .orderBy(...order)
+      .limit(max);
+  const newestFirst = [desc(sreEvidenceItems.observedAt), desc(sreEvidenceItems.createdAt)];
+
+  let rows: Awaited<ReturnType<typeof select>>;
+  if (input.sourceMode === "native" && !input.evidenceType) {
+    // Recorded deploys are older than the incident's telemetry, so a newest-first cut would drop the likely cause.
+    // Lead with a few, one per deploy (a re-collection after the deploy finished stores a newer copy), then telemetry.
+    const deployRows = await select(eq(sreEvidenceItems.evidenceType, "deployment"), MAX_EVIDENCE_ITEMS, [desc(sreEvidenceItems.createdAt)]);
+    const seen = new Set<string>();
+    const unique = deployRows
+      .filter((row) => {
+        const key = row.citationQuery ?? row.id;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      // Stored order follows insertion, not deploy time: lead with the deploys closest to the incident.
+      .sort((a, b) => (b.observedAt?.getTime() ?? 0) - (a.observedAt?.getTime() ?? 0));
+    const deploys = unique.slice(0, Math.min(MAX_LEADING_DEPLOYS, Math.ceil(limit / 2)));
+    const rest = await select(ne(sreEvidenceItems.evidenceType, "deployment"), limit - deploys.length, newestFirst);
+    // Little telemetry: the remaining deploys fill the room.
+    rest.push(...unique.slice(deploys.length, deploys.length + limit - deploys.length - rest.length));
+    rows = [...deploys, ...rest];
+  } else {
+    rows = await select(undefined, limit, newestFirst);
+  }
 
   return rows.map((row) => ({
     id: row.id,

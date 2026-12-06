@@ -61,10 +61,10 @@ export async function onRequest(context: CFContext): Promise<Response> {
         : undefined,
   });
 
-  // Remove the browser origin so the upstream server doesn't reject the request
-  proxied.headers.forEach((_value, key) => {
-    if (key.toLowerCase() === 'origin') proxied.headers.delete(key);
-  });
+  // Remove the browser origin and referer: the app's same-origin check would reject the docs site, while a request
+  // with neither header is treated as a non-browser client and authenticated by its token.
+  proxied.headers.delete('origin');
+  proxied.headers.delete('referer');
 
   let res: Response;
   try {

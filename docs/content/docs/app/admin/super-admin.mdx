@@ -136,7 +136,7 @@ Select **Impersonate User** to confirm.
 
 ![Impersonate User Dialog](/screenshots/super-admin-impersonate-user.png)
 
-A banner at the bottom shows "Impersonating" with the user's email; select **Stop** to return to your admin session. You see the platform as the user does. These are refused while impersonating: creating CLI tokens, trigger keys and recorder keys; approving a CLI device login; connecting or disconnecting MCP apps; registering or rotating Private Agents; checkout, the billing portal, billing settings and seat changes; deleting or purging organizations, cancelling an organization deletion, deleting or restoring projects and deleting users; starting another impersonation; changing the profile, credentials, sessions and linked accounts; revealing secret values or heartbeat ping URLs; and using secrets in monitors. Secret names and metadata still list; refused reveals are audited.
+A banner at the bottom shows "Impersonating" with the user's email; select **Stop** to return to your admin session. You see the platform as the user does. These are refused while impersonating: creating CLI tokens, trigger keys and recorder keys; approving a CLI device login; connecting or disconnecting MCP apps; registering or rotating Private Agents; checkout, the billing portal, billing settings and seat changes; deleting or purging organizations, cancelling an organization deletion, deleting or restoring projects and deleting users; starting another impersonation; changing the profile, credentials, sessions, linked accounts and two-factor settings; revealing secret values or heartbeat ping URLs; and using secrets in monitors. Secret names and metadata still list; refused reveals are audited.
 
 ![Impersonation Banner](/screenshots/super-admin-impersonation-banner.png)
 
@@ -161,6 +161,21 @@ Enter a reason (minimum 20 characters), then select **Ban User** to confirm.
 ![Ban User Dialog](/screenshots/super-admin-ban-user.png)
 
 Banning is reversible: the user cannot sign in until unbanned, and their data is preserved. To unban, select **Unban User** from the same menu.
+
+### Reset two-factor authentication
+
+Use this when a user has lost both their authenticator app and their backup codes. Verify the request first, for example by replying to the user's account email, because a reset removes a protection from the account.
+
+<Steps>
+<Step>
+Open **Super Admin → Users** and the user's menu (**⋮**). The action appears only for users who have [two-factor authentication](/docs/app/admin/two-factor) on.
+</Step>
+<Step>
+Select **Reset two-factor**, then **Reset two-factor** again to confirm.
+</Step>
+</Steps>
+
+The reset removes the user's authenticator and backup codes and trusted devices, signs them out everywhere, revokes their CLI tokens and connected apps, records the reset in the audit log and emails the user. The email is best effort, so also tell the user yourself through your support channel. You can't reset your own 2FA here or while impersonating; turn your own off from **Account → Security**.
 
 ## Security controls
 
