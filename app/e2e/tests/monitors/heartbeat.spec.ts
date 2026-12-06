@@ -13,14 +13,15 @@ const stateBadge = (page: Page) =>
 // Pings are evaluated by the worker's heartbeat sweep (every 30 s), so state changes need a running worker.
 const SWEEP_TIMEOUT = 120_000;
 
-// The badge follows the latest ping at once; the ping history row is written by the worker sweep.
+// The badge follows the latest ping at once; the ping history row can lag it, so reload until it shows.
 async function expectLatestPingRow(page: Page, monitorId: string, kind: string) {
   await expect
     .poll(
       async () => {
         await page.goto(`/monitors/${monitorId}`, { waitUntil: "domcontentloaded" });
+        // Rows load client-side after hydration; give each reload a few seconds to render them.
         const row = page.getByTestId("heartbeat-ping-row").first();
-        return (await row.count()) ? row.getAttribute("data-kind") : null;
+        return row.getAttribute("data-kind", { timeout: 4_000 }).catch(() => null);
       },
       { timeout: SWEEP_TIMEOUT, intervals: [5_000] },
     )
