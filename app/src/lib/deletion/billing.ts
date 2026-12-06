@@ -42,7 +42,7 @@ export async function flushFinalUsage(organizationId: string, options: { strict:
   try {
     const { polarUsageService } = await import("@/lib/services/polar-usage.service");
     const { pending } = await polarUsageService.flushOrganizationUsage(organizationId);
-    if (pending > 0) throw new BillingCancellationError("The organization's final usage is not billed yet: it is waiting on a renewal from the billing provider or is still being retried.");
+    if (pending > 0) throw new BillingCancellationError("The organization's final usage is not billed yet: it is waiting on a renewal from the billing provider, still being retried, or needs manual reconciliation.");
   } catch (error) {
     if (options.strict) throw error instanceof BillingCancellationError ? error : new BillingCancellationError("Could not send the organization's final usage to the billing provider.");
     console.warn("[ORG_DELETION] Final usage flush incomplete; the usage sync keeps retrying while the organization exists:", providerErrorSummary(error));
