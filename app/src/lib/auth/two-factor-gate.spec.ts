@@ -31,5 +31,6 @@ describe("gateSocialSignIn", () => {
   it("retries a transient delete failure and still starts the challenge", async () => {
     const deleteSession = jest.fn().mockRejectedValueOnce(new Error("blip")).mockResolvedValue(undefined);
     await expect(gateSocialSignIn(fakeCtx(deleteSession))).rejects.toEqual({ redirectTo: "http://localhost:3000/sign-in/two-factor" });
+    expect(deleteSession).toHaveBeenCalledTimes(2);
   });
 });

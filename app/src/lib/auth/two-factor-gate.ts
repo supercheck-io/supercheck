@@ -88,11 +88,12 @@ export async function gateSocialSignIn(ctx: GateContext): Promise<void> {
       await ctx.context.internalAdapter.deleteSession(created.session.token);
       deleted = true;
     } catch (error) {
-      ctx.context.logger.error("Two-factor gate could not delete the session", error instanceof Error ? error.name : "unknown error");
+      ctx.context.logger.error("Two-factor gate could not delete the session", error instanceof Error ? error.name : "unknown error", created.user.id);
+      if (attempt < DELETE_ATTEMPTS - 1) await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
     }
   }
   // The after-hook runner merges a thrown APIError's headers with the cookie expiry above, so the browser drops the
-  // session cookie and nobody holds the token of the session that could not be deleted.
+  // session cookie. The orphaned session row expires on its own; the logged user id lets an operator revoke it sooner.
   if (!deleted) throw ctx.redirect(`${origin}/sign-in?error=two_factor`);
 
   try {

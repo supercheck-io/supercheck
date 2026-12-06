@@ -293,6 +293,20 @@ describe("two-factor sign-in", () => {
     expect(hasSession(revoked.jar)).toBe(false);
   });
 
+  it("social sign-in fails closed when the new session cannot be deleted", async () => {
+    const { userId } = await enrolledUser();
+    const adapter = (await auth.$context).internalAdapter;
+    const spy = jest.spyOn(adapter, "deleteSession").mockRejectedValue(new Error("db down"));
+    try {
+      const cb = await call("/test/callback", { userId });
+      expect(cb.status).toBe(302);
+      expect(cb.location).toBe(`${BASE}/sign-in?error=two_factor`);
+      expect(hasSession(cb.jar)).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("a social sign-in for a user without 2FA is untouched", async () => {
     const email = `${randomUUID()}@example.com`;
     const signUp = await call("/sign-up/email", { email, password: "correct-horse-battery", name: "Bo" });
