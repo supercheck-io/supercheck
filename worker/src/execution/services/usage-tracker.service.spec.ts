@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { organization } from '../../db/schema/organization';
-import { UsageTrackerService } from './usage-tracker.service';
+import { renewedPeriod, UsageTrackerService } from './usage-tracker.service';
 
 // Cloud sync requires an explicit Polar server; there is no default.
 process.env.POLAR_SERVER = 'sandbox';
@@ -950,5 +950,85 @@ describe('UsageTrackerService execution blocking', () => {
       blocked: true,
       reason: 'Unable to verify the organization spending limit',
     });
+  });
+});
+
+describe('renewal gap', () => {
+  const hour = 3_600_000;
+  const renewedAt = new Date('2026-12-10T00:00:00Z');
+  const next = {
+    usagePeriodStart: renewedAt,
+    usagePeriodEnd: new Date('2027-01-10T00:00:00Z'),
+  };
+  const now = renewedAt.getTime() + hour;
+
+  it('moves a receipt recorded after its stamped period ended into the renewed period', () => {
+    const receipt = {
+      createdAt: new Date(renewedAt.getTime() + 60_000),
+      billingPeriodEnd: renewedAt,
+    };
+    expect(renewedPeriod(receipt, next, now)).toEqual({
+      start: next.usagePeriodStart,
+      end: next.usagePeriodEnd,
+    });
+  });
+
+  it('retries while the renewal has not arrived, then parks it after a day', () => {
+    const receipt = {
+      createdAt: new Date(renewedAt.getTime() + 60_000),
+      billingPeriodEnd: renewedAt,
+    };
+    const stale = {
+      usagePeriodStart: new Date('2026-11-10T00:00:00Z'),
+      usagePeriodEnd: renewedAt,
+    };
+    expect(() => renewedPeriod(receipt, stale, now)).toThrow(
+      'Billing renewal not received yet; retrying',
+    );
+    expect(() =>
+      renewedPeriod(receipt, stale, renewedAt.getTime() + 25 * hour),
+    ).toThrow(
+      'Execution usage billing period closed; manual reconciliation required',
+    );
+  });
+
+  it('never moves usage recorded inside a period that has since closed', () => {
+    const receipt = {
+      createdAt: new Date(renewedAt.getTime() - 60_000),
+      billingPeriodEnd: renewedAt,
+    };
+    expect(() => renewedPeriod(receipt, next, now)).toThrow(
+      'Execution usage billing period closed; manual reconciliation required',
+    );
+  });
+
+  it('leaves a closed or not-yet-renewed event to the scheduler instead of parking it', async () => {
+    const execute = jest.fn();
+    const findFirst = jest.fn();
+    const service = new UsageTrackerService({
+      execute,
+      query: { organization: { findFirst } },
+    } as never);
+    const originalToken = process.env.POLAR_ACCESS_TOKEN;
+    process.env.POLAR_ACCESS_TOKEN = 'test-token';
+    try {
+      await (
+        service as unknown as {
+          syncEventToPolar: (...args: unknown[]) => Promise<void>;
+        }
+      ).syncEventToPolar(
+        'org-1',
+        'event-1',
+        'playwright_minutes',
+        1,
+        new Date(),
+        new Date(Date.now() - 1000),
+      );
+    } finally {
+      if (originalToken === undefined) delete process.env.POLAR_ACCESS_TOKEN;
+      else process.env.POLAR_ACCESS_TOKEN = originalToken;
+    }
+    expect(execute).not.toHaveBeenCalled();
+    expect(findFirst).not.toHaveBeenCalled();
   });
 });

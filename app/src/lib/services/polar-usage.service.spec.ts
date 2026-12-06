@@ -3,7 +3,7 @@ jest.mock("@/lib/billing/usage-sync-lease", () => ({
   withUsageSyncLease: jest.fn(async (run) => run(() => {})),
 }));
 jest.mock("./subscription-reconciliation", () => ({ reconcilePolarSubscriptions: jest.fn() }));
-jest.mock("@/lib/billing/reconciliation-status", () => ({ REJECTED_USAGE_EVENT_ERROR: "Rejected by Polar; manual reconciliation required", getBillingReconciliationStatus: jest.fn().mockResolvedValue({ requiresAttention: false }) }));
+jest.mock("@/lib/billing/reconciliation-status", () => ({ CLOSED_USAGE_PERIOD_ERROR: "Billing period closed; manual reconciliation required", REJECTED_USAGE_EVENT_ERROR: "Rejected by Polar; manual reconciliation required", getBillingReconciliationStatus: jest.fn().mockResolvedValue({ requiresAttention: false }) }));
 import { POLAR_API_VERSION } from "@/lib/billing/polar-client";
 import { sql } from "drizzle-orm";
 import { withUsageSyncLease } from "@/lib/billing/usage-sync-lease";
@@ -442,6 +442,51 @@ describe("PolarUsageService retry idempotency", () => {
     expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({
       syncError: "Billing period closed; manual reconciliation required",
     }));
+  });
+
+  describe("usage recorded between a renewal and its webhook", () => {
+    const hour = 3_600_000;
+    const run = async (event: Record<string, unknown>, org: Record<string, unknown>) => {
+      mockDb.query.usageEvents.findMany.mockResolvedValue([event]);
+      mockDb.query.usageEvents.findFirst.mockResolvedValue(event);
+      mockDb.query.organization.findFirst.mockResolvedValue({ polarCustomerId: "customer-1", ...org });
+      const updateSet = jest.fn(() => ({ where: jest.fn().mockResolvedValue([]) }));
+      mockDb.update.mockReturnValue({ set: updateSet });
+      mockDb.selectDistinct.mockReturnValue({ from: () => ({ leftJoin: () => ({ where: jest.fn().mockResolvedValue([]) }) }) });
+      mockPostgresClient.begin.mockImplementation(async (callback) => callback(jest.fn().mockResolvedValue([{ locked: true }])));
+      global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ inserted: 1 }) });
+      await polarUsageService.syncPendingEvents();
+      return updateSet;
+    };
+    const renewedAt = new Date(Date.now() - hour);
+    const stale = { id: "gap-event", organizationId: "org-1", eventType: "playwright_execution", units: "1", unitType: "minutes",
+      createdAt: new Date(renewedAt.getTime() + 60_000), billingPeriodStart: new Date(renewedAt.getTime() - 30 * 24 * hour),
+      billingPeriodEnd: renewedAt, syncAttempts: 0 };
+    const next = { usagePeriodStart: renewedAt, usagePeriodEnd: new Date(renewedAt.getTime() + 30 * 24 * hour) };
+
+    it("moves it into the new period once the renewal has arrived, then sends it", async () => {
+      const updateSet = await run(stale, next);
+      expect(updateSet).toHaveBeenCalledWith({ billingPeriodStart: next.usagePeriodStart, billingPeriodEnd: next.usagePeriodEnd });
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncedToPolar: true }));
+    });
+    it("retries while the renewal has not arrived, without parking it", async () => {
+      const updateSet = await run(stale, { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: renewedAt });
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing renewal not received yet; retrying" }));
+    });
+    it("parks it for a person when the renewal never arrives", async () => {
+      const old = { ...stale, createdAt: new Date(Date.now() - 47 * hour), billingPeriodEnd: new Date(Date.now() - 48 * hour) };
+      const updateSet = await run(old, { usagePeriodStart: old.billingPeriodStart, usagePeriodEnd: old.billingPeriodEnd });
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing period closed; manual reconciliation required" }));
+    });
+    it("never moves usage recorded inside a period that has since closed", async () => {
+      const updateSet = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) }, next);
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(updateSet).not.toHaveBeenCalledWith(expect.objectContaining({ billingPeriodEnd: next.usagePeriodEnd }));
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing period closed; manual reconciliation required" }));
+    });
   });
 
   it.each([

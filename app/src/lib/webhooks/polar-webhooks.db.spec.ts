@@ -180,10 +180,21 @@ describe("2026-10 webhook payloads through the real handlers", () => {
 
   it("reports parked usage and receipts with real aggregate SQL", async () => {
     await mockDatabase.insert(schema.usageEvents).values({ organizationId: orgId, eventType: "playwright_execution", eventName: "playwright_minutes",
-      units: "1", unitType: "minutes", billingPeriodStart: new Date(0), billingPeriodEnd: new Date(1000), createdAt: new Date(0) });
+      units: "1", unitType: "minutes", billingPeriodStart: new Date(0), billingPeriodEnd: new Date(1000), createdAt: new Date(0),
+      syncError: "Billing period closed; manual reconciliation required" });
+    // Waiting for a renewal is pending, not parked: it needs no person yet.
+    const renewedAt = new Date(Date.now() - 60_000);
+    await mockDatabase.insert(schema.usageEvents).values({ organizationId: orgId, eventType: "playwright_execution", eventName: "playwright_minutes",
+      units: "1", unitType: "minutes", billingPeriodStart: new Date(0), billingPeriodEnd: renewedAt, createdAt: new Date(),
+      syncError: "Billing renewal not received yet; retrying" });
     await mockDatabase.insert(schema.executionUsageReceipts).values({ id: randomUUID(), organizationId: orgId, runId: "parked-run", eventType: "playwright_execution",
       units: "1", billingPeriodStart: new Date(0), billingPeriodEnd: new Date(1000), nextAttemptAt: null });
-    expect(await getBillingReconciliationStatus()).toMatchObject({ pendingEvents: 1, parkedEvents: 1, pendingReceipts: 1, parkedReceipts: 1, requiresAttention: true });
+    await mockDatabase.insert(schema.executionUsageReceipts).values({ id: randomUUID(), organizationId: orgId, runId: "renewal-run", eventType: "playwright_execution",
+      units: "1", billingPeriodStart: new Date(0), billingPeriodEnd: renewedAt, nextAttemptAt: new Date() });
+    const status = await getBillingReconciliationStatus();
+    expect(status).toMatchObject({ pendingEvents: 2, parkedEvents: 1, pendingReceipts: 2, parkedReceipts: 1, requiresAttention: true });
+    // The oldest pending event ignores the parked one, so parked usage does not also trip the stuck-sync alarm.
+    expect(new Date(status.oldestPendingAt!).getTime()).toBeGreaterThan(renewedAt.getTime());
   });
 
   it("activates the plan from a snake_case subscription.active and stores the billing period", async () => {

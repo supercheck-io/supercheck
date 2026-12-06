@@ -1,6 +1,6 @@
 import { ceilUsageCostCents } from "@/lib/billing/usage-cost";
 import { DEFAULT_OVERAGE_PRICING_CENTS } from "@/lib/billing/pricing-defaults";
-import { getBillingReconciliationStatus, REJECTED_USAGE_EVENT_ERROR } from "@/lib/billing/reconciliation-status";
+import { CLOSED_USAGE_PERIOD_ERROR, getBillingReconciliationStatus, REJECTED_USAGE_EVENT_ERROR } from "@/lib/billing/reconciliation-status";
 import { reconcilePolarSubscriptions } from "./subscription-reconciliation";
 /**
  * Polar Usage Service
@@ -100,7 +100,11 @@ const MIN_INGEST_BUDGET_MS = 250;
 const ORGANIZATION_FLUSH_LIMIT = 200;
 const ORGANIZATION_FLUSH_BUDGET_MS = 30_000;
 export { POLAR_API_VERSION };
-export const CLOSED_USAGE_PERIOD_ERROR = "Billing period closed; manual reconciliation required";
+export { CLOSED_USAGE_PERIOD_ERROR };
+/** Usage stamped with a period that ended before it was recorded: its renewal has not arrived yet, so it is retried. */
+export const RENEWAL_PENDING_USAGE_ERROR = "Billing renewal not received yet; retrying";
+/** How long usage waits for a missed renewal before it is parked for a person. */
+const RENEWAL_GRACE_MS = 24 * 60 * 60 * 1000;
 const MAX_REJECTED_USAGE_ATTEMPTS = 3;
 
 /** Polar's HTTP status only: response bodies can echo customer identifiers, so they are never kept. */
@@ -233,16 +237,27 @@ class PolarUsageService {
         return false;
       }
       if (usageEvent.syncedToPolar) return true;
-      // Polar bills by receipt time. Replaying a closed period into a new
-      // cycle can charge the wrong allowance, so retain it for reconciliation.
-      if (!usageEvent.billingPeriodEnd || usageEvent.billingPeriodEnd.getTime() <= Date.now()) {
-        throw new Error(CLOSED_USAGE_PERIOD_ERROR);
-      }
 
       // Get organization with Polar customer ID
       const org = await database.query.organization.findFirst({
         where: eq(organization.id, usageEvent.organizationId),
       });
+
+      // Polar bills by receipt time. Replaying a closed period into a new
+      // cycle can charge the wrong allowance, so retain it for reconciliation.
+      const stampedEnd = usageEvent.billingPeriodEnd;
+      if (!stampedEnd || stampedEnd.getTime() <= Date.now()) {
+        const createdAt = usageEvent.createdAt;
+        // Recorded after its stamped period ended: the renewal had not reached us, so it belongs to the next period.
+        if (!stampedEnd || !createdAt || createdAt < stampedEnd) throw new Error(CLOSED_USAGE_PERIOD_ERROR);
+        const start = org?.usagePeriodStart;
+        const end = org?.usagePeriodEnd;
+        if (!start || !end || end <= stampedEnd || start > createdAt || createdAt >= end) {
+          throw new Error(Date.now() - stampedEnd.getTime() < RENEWAL_GRACE_MS ? RENEWAL_PENDING_USAGE_ERROR : CLOSED_USAGE_PERIOD_ERROR);
+        }
+        await database.update(usageEvents).set({ billingPeriodStart: start, billingPeriodEnd: end })
+          .where(and(eq(usageEvents.id, eventId), eq(usageEvents.billingPeriodEnd, stampedEnd)));
+      }
 
       if (!org?.polarCustomerId) {
         throw new Error("Organization has no Polar customer ID");
