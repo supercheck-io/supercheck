@@ -2919,8 +2919,9 @@ paths:
         warning off. For every monitor type, omitting `alertConfig` creates the
         monitor with alerts off and incidents on at sev2, resolving
         automatically on recovery; send `alertConfig` (for example
-        `{"enabled":false}`) to opt out of the incident default. See
-        /docs/app/heartbeat.'
+        `{"enabled":false}`) to opt out. Heartbeat and `mcp_server` monitors
+        keep the sev2 incident default even when `alertConfig` is sent; send
+        `"incidentEnabled":false` to turn it off. See /docs/app/heartbeat.'
       tags:
         - Monitors
       requestBody:
