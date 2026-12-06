@@ -847,18 +847,23 @@ describe("SubscriptionService", () => {
         });
 
         it.each([401, 403, 429, 500, 503])(
-          "preserves local access on Polar HTTP %s without caching the error",
+          "preserves local access on Polar HTTP %s without caching an invalid customer",
           async (status) => {
             mockFetch.mockResolvedValueOnce({ ok: false, status });
 
             await expect(
               service.requireValidPolarCustomer(testOrgId),
             ).resolves.not.toThrow();
+
+            // Once the fail-open window has passed, a definitive 404 is honoured.
+            const now = Date.now();
+            const spy = jest.spyOn(Date, "now").mockReturnValue(now + 31000);
             mockFetch.mockResolvedValueOnce({ ok: false, status: 404 });
             await expect(
               service.requireValidPolarCustomer(testOrgId),
             ).rejects.toThrow("Polar customer not found");
             expect(mockFetch).toHaveBeenCalledTimes(2);
+            spy.mockRestore();
           },
         );
 
@@ -921,20 +926,43 @@ describe("SubscriptionService", () => {
         expect(mockFetch).toHaveBeenCalledTimes(1);
       });
 
-      it("should not cache API errors and should fail open", async () => {
-        mockFetch.mockRejectedValueOnce(new Error("Network error"));
+      describe("Polar outage (fail-open)", () => {
+        let nowSpy: jest.SpyInstance;
+        let now: number;
+        beforeEach(() => {
+          now = Date.now();
+          nowSpy = jest.spyOn(Date, "now").mockImplementation(() => now);
+        });
+        afterEach(() => nowSpy.mockRestore());
 
-        // Should NOT throw - fails open on network errors
-        await expect(
-          service.requireValidPolarCustomer(testOrgId),
-        ).resolves.not.toThrow();
+        it.each([
+          ["timeout", () => mockFetch.mockRejectedValue(Object.assign(new Error("t"), { name: "AbortError" }))],
+          ["network error", () => mockFetch.mockRejectedValue(new Error("Network error"))],
+          ["HTTP 503", () => mockFetch.mockResolvedValue({ ok: false, status: 503 })],
+        ])("after a %s, repeats within the window make no fetch and fail open", async (_name, fail) => {
+          fail();
+          await service.requireValidPolarCustomer(testOrgId);
+          await service.requireValidPolarCustomer(testOrgId);
+          await service.blockUntilSubscribed(testOrgId);
+          expect(mockFetch).toHaveBeenCalledTimes(1);
 
-        // Reset fetch to succeed
-        mockFetch.mockResolvedValue({ ok: true, status: 200 });
+          // After the window Polar is asked again, and a recovered answer is cached normally.
+          now += 31000;
+          mockFetch.mockReset();
+          mockFetch.mockResolvedValue({ ok: true, status: 200 });
+          await service.requireValidPolarCustomer(testOrgId);
+          expect(mockFetch).toHaveBeenCalledTimes(1);
+          now += 31000;
+          await service.requireValidPolarCustomer(testOrgId);
+          expect(mockFetch).toHaveBeenCalledTimes(1);
+        });
 
-        // Should retry API (error was not cached)
-        await service.requireValidPolarCustomer(testOrgId);
-        expect(mockFetch).toHaveBeenCalledTimes(2);
+        it("does not turn a cached 404 into a fail-open, or a fail-open into invalid", async () => {
+          mockFetch.mockResolvedValue({ ok: false, status: 404 });
+          await expect(service.requireValidPolarCustomer(testOrgId)).rejects.toThrow("Polar customer not found");
+          await expect(service.requireValidPolarCustomer(testOrgId)).rejects.toThrow("Polar customer not found");
+          expect(mockFetch).toHaveBeenCalledTimes(1);
+        });
       });
     });
   });

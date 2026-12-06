@@ -14,6 +14,8 @@ import { getActiveTrial, getTrialUsage, trialPlanLimits } from "@/lib/execution/
 export { POLAR_API_VERSION };
 const POLAR_API_TIMEOUT_MS = 5000; // 5 second timeout for Polar API calls
 const CUSTOMER_VALIDATION_CACHE_TTL_MS = 60000; // 60 second cache TTL
+// Shorter than the verdict cache so recovery from a Polar outage is noticed quickly.
+const POLAR_FAIL_OPEN_TTL_MS = 30000;
 const POLAR_SANDBOX_URL = "https://sandbox-api.polar.sh";
 const POLAR_PRODUCTION_URL = "https://api.polar.sh";
 
@@ -110,6 +112,12 @@ export class SubscriptionService {
   >();
 
   /**
+   * Expiry of a fail-open result (Polar unreachable), per cache key. Never a verdict: a later
+   * lookup replaces it, and it is checked after the verdict cache so a cached 404 still wins.
+   */
+  private failOpenUntil = new Map<string, number>();
+
+  /**
    * Counter for cache accesses - triggers cleanup periodically
    */
   private cacheAccessCount = 0;
@@ -123,6 +131,9 @@ export class SubscriptionService {
       if (now - value.timestamp > CUSTOMER_VALIDATION_CACHE_TTL_MS) {
         this.validationCache.delete(key);
       }
+    }
+    for (const [key, until] of this.failOpenUntil.entries()) {
+      if (until <= now) this.failOpenUntil.delete(key);
     }
   }
 
@@ -155,6 +166,12 @@ export class SubscriptionService {
     ) {
       return cached.valid;
     }
+    // Polar failed moments ago: do not make every gated request wait for the timeout again.
+    if ((this.failOpenUntil.get(cacheKey) ?? 0) > Date.now()) return true;
+    const failOpen = () => {
+      this.failOpenUntil.set(cacheKey, Date.now() + POLAR_FAIL_OPEN_TTL_MS);
+      return true;
+    };
 
     // Clean expired cache entries periodically (every 50 accesses or when size > 100)
     this.cacheAccessCount++;
@@ -209,10 +226,11 @@ export class SubscriptionService {
           // Only a definitive 404 proves the customer is missing. Preserve
           // locally verified subscription access during provider/rate-limit
           // failures, and do not cache them as an invalid customer.
-          return true;
+          return failOpen();
         }
 
         // Cache the result
+        this.failOpenUntil.delete(cacheKey);
         this.validationCache.set(cacheKey, {
           valid: isValid,
           timestamp: Date.now(),
@@ -230,16 +248,15 @@ export class SubscriptionService {
         console.error(
           "[SubscriptionService] Polar API timeout - failing open to avoid blocking legitimate users",
         );
-        return true;
+        return failOpen();
       } else {
         console.error(
           "[SubscriptionService] Error validating Polar customer:",
           error,
         );
       }
-      // Don't cache errors - allow retry on next request
       // Fail open on unexpected errors to avoid blocking users due to Polar outages
-      return true;
+      return failOpen();
     }
   }
 
