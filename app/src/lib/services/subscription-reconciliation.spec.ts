@@ -166,18 +166,45 @@ describe("authoritative Polar subscription reconciliation", () => {
     ] as never).mockResolvedValueOnce([] as never);
     jest.mocked(db.query.organization.findFirst).mockResolvedValue(undefined as never);
     global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ items: [
-      { id: "sub-new", customer_id: "cus-new", status: "active" },
-      { id: "sub-bound", customer_id: "cus-bound", status: "active" },
-      { id: "sub-retired", customer_id: "cus-retired", status: "active" },
-      { id: "sub-ended", customer_id: "cus-ended", status: "canceled" },
+      { id: "sub-new", customer_id: "cus-new", status: "active", metadata: { referenceId: "org-new" } },
+      { id: "sub-bound", customer_id: "cus-bound", status: "active", metadata: { referenceId: "org-bound" } },
+      { id: "sub-retired", customer_id: "cus-retired", status: "active", metadata: { referenceId: "org-retired" } },
+      { id: "sub-ended", customer_id: "cus-ended", status: "canceled", metadata: { referenceId: "org-ended" } },
     ] }) });
     const assertOwned = jest.fn();
     await reconcilePolarSubscriptions(assertOwned);
-    expect(global.fetch).toHaveBeenCalledWith("https://sandbox-api.polar.sh/v1/subscriptions/?sorting=-started_at&limit=10", expect.anything());
+    expect(global.fetch).toHaveBeenCalledWith("https://sandbox-api.polar.sh/v1/subscriptions/?status=active&status=trialing&status=past_due&sorting=-started_at&limit=10",
+      expect.objectContaining({ headers: expect.objectContaining({ "Polar-Version": "2026-10" }) }));
     // Only the live, unbound, never-retired subscription's organization jumps the queue.
     expect(jest.mocked(db.query.organization.findFirst)).toHaveBeenCalledTimes(1);
     expect(assertOwned).toHaveBeenCalledTimes(1);
     expect(whereOf(findMany.mock.calls[0][0]).params).toEqual(["cus-new", "cus-bound", "cus-retired"]);
+  });
+  it("never prioritises a subscription tagged to another organization or an untagged one on a shared customer", async () => {
+    const findMany = jest.mocked(db.query.organization.findMany);
+    findMany.mockResolvedValueOnce([
+      { id: "org-a", polarCustomerId: "cus-shared", subscriptionId: null, polarRetiredSubscriptionIds: [] },
+    ] as never).mockResolvedValueOnce([] as never);
+    jest.mocked(db.query.organization.findFirst).mockResolvedValue(undefined as never);
+    global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ items: [
+      { id: "sub-b", customer_id: "cus-shared", status: "active", metadata: { referenceId: "org-b" } },
+      { id: "sub-legacy", customer_id: "cus-shared", status: "active", metadata: {} },
+    ] }) });
+    const assertOwned = jest.fn();
+    await reconcilePolarSubscriptions(assertOwned);
+    expect(db.query.organization.findFirst).not.toHaveBeenCalled();
+    expect(assertOwned).not.toHaveBeenCalled();
+  });
+  it("caps the priority list so the rotation still runs", async () => {
+    const findMany = jest.mocked(db.query.organization.findMany);
+    const orgs = Array.from({ length: 8 }, (_, i) => ({ id: `org-${i}`, polarCustomerId: `cus-${i}`, subscriptionId: null, polarRetiredSubscriptionIds: [] }));
+    findMany.mockResolvedValueOnce(orgs as never).mockResolvedValueOnce([] as never);
+    jest.mocked(db.query.organization.findFirst).mockResolvedValue(undefined as never);
+    global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({
+      items: orgs.map((org, i) => ({ id: `sub-${i}`, customer_id: org.polarCustomerId, status: "active", metadata: { referenceId: org.id } })) }) });
+    await reconcilePolarSubscriptions(jest.fn());
+    expect(db.query.organization.findFirst).toHaveBeenCalledTimes(5);
+    expect(findMany).toHaveBeenCalledTimes(2);
   });
   it("alternates a full scan of bound subscriptions with customers that never bound one", async () => {
     const findMany = jest.mocked(db.query.organization.findMany);

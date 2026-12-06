@@ -130,13 +130,17 @@ function BillingSuccessContent() {
 
   // A retry first asks the provider directly, so a lost webhook doesn't wait for the scheduled repair.
   const retryVerification = useCallback(async () => {
+    const generation = pollingGeneration.current;
     setIsVerifying(true);
     setShowRetry(false);
+    setNavigationError(null);
     await fetch("/api/subscription/reconcile", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(organizationId ? { organizationId } : {}),
     }).catch(() => undefined);
+    // Left the page while the request was in flight: unmount already stopped polling.
+    if (generation !== pollingGeneration.current) return;
     startPolling();
   }, [organizationId, startPolling]);
 

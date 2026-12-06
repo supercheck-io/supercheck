@@ -86,6 +86,18 @@ describe("single organization checkout return", () => {
     expect(mockFetch.mock.calls[30]).toEqual(["/api/subscription/reconcile", expect.objectContaining({ method: "POST", body: JSON.stringify({ organizationId: "org-oldest" }) })]);
     expect(mockFetch.mock.calls[31][0]).toBe("/api/subscription/status");
   });
+  it("does not resume polling after leaving the page during a retry", async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({ organizationId: "org-oldest", isActive: false, plan: null }) });
+    const { unmount } = render(<BillingSuccessPage />);
+    await act(async () => { await jest.advanceTimersByTimeAsync(90000); });
+    let release: (value: unknown) => void = () => {};
+    mockFetch.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    fireEvent.click(screen.getByRole("button", { name: /Retry Verification/ }));
+    const calls = mockFetch.mock.calls.length;
+    unmount();
+    await act(async () => { release({ ok: true }); await jest.advanceTimersByTimeAsync(5000); });
+    expect(mockFetch.mock.calls.length).toBe(calls);
+  });
   it("still checks the status when the provider repair request fails", async () => {
     mockFetch.mockResolvedValue({ ok: true, json: async () => ({ organizationId: "org-oldest", isActive: false, plan: null }) });
     await verify();

@@ -132,19 +132,22 @@ async function unboundNewSubscriptionOrgs(): Promise<string[]> {
   const config = getPolarConfig();
   if (!config) return [];
   const base = config.server === "sandbox" ? "https://sandbox-api.polar.sh" : "https://api.polar.sh";
-  const response = await fetch(`${base}/v1/subscriptions/?sorting=-started_at&limit=10`, {
+  const response = await fetch(`${base}/v1/subscriptions/?status=active&status=trialing&status=past_due&sorting=-started_at&limit=10`, {
     headers: { Authorization: `Bearer ${config.accessToken}`, "Polar-Version": POLAR_API_VERSION }, signal: AbortSignal.timeout(7000),
   });
   if (!response.ok) throw new Error(`Polar reconciliation lookup failed (${response.status})`);
-  const items = z.object({ items: z.array(z.object({ id: z.string(), customer_id: z.string(), status: z.string() })) })
+  const items = z.object({ items: z.array(z.object({ id: z.string(), customer_id: z.string(), status: z.string(),
+    metadata: z.record(z.string(), z.unknown()).nullish() })) })
     .parse(await response.json()).items.filter((item) => ["active", "trialing", "past_due"].includes(item.status));
   if (!items.length) return [];
   const orgs = await db.query.organization.findMany({
     where: inArray(organization.polarCustomerId, [...new Set(items.map((item) => item.customer_id))]),
     columns: { id: true, polarCustomerId: true, subscriptionId: true, polarRetiredSubscriptionIds: true },
   });
+  // Only a subscription checkout tagged to this organization; untagged legacy ones are left to the rotation.
   return orgs.filter((org) => items.some((item) => item.customer_id === org.polarCustomerId &&
-    item.id !== org.subscriptionId && !org.polarRetiredSubscriptionIds.includes(item.id))).map((org) => org.id);
+    item.metadata?.referenceId === org.id && item.id !== org.subscriptionId &&
+    !org.polarRetiredSubscriptionIds.includes(item.id))).map((org) => org.id).slice(0, 5);
 }
 
 /** Rotate over bound customers, with a per-pass time/row bound and no network calls under a DB lock. */
@@ -165,7 +168,7 @@ export async function reconcilePolarSubscriptions(assertOwned: () => void): Prom
   try { priority = await unboundNewSubscriptionOrgs(); }
   catch (error) { logger.error({ error }, `Polar new subscription lookup failed: ${reconciliationErrorReason(error)}`); }
   for (const organizationId of priority) {
-    if (Date.now() >= deadline) return;
+    if (Date.now() >= deadline) break;
     assertOwned();
     await reconcile(organizationId);
   }

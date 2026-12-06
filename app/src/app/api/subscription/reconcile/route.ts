@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUserAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { billingRateLimitResponse } from "@/lib/billing/billing-rate-limit";
+import { isOrgPendingDeletion, pendingDeletionResponse } from "@/lib/deletion/org-state";
 import { isPolarEnabled } from "@/lib/feature-flags";
 import { getUserOrgRole } from "@/lib/rbac/middleware";
 import { Role } from "@/lib/rbac/permissions";
@@ -29,6 +30,8 @@ export async function POST(request: NextRequest) {
     if (await getUserOrgRole(userId, organizationId) !== Role.ORG_OWNER) {
       return NextResponse.json({ error: "Only the organization owner can confirm the subscription" }, { status: 403 });
     }
+    // Deletion already cancelled the plan; nothing to confirm for an organization being deleted.
+    if (await isOrgPendingDeletion(organizationId, { fresh: true })) return pendingDeletionResponse();
     const limited = await billingRateLimitResponse(userId, "reconcile");
     if (limited) return limited;
     if (!isPolarEnabled()) return NextResponse.json({ reconciled: false });

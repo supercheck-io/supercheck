@@ -6,7 +6,10 @@ const mockRole = jest.fn();
 const mockRateLimit = jest.fn();
 const mockAuth = jest.fn();
 const mockPolarEnabled = jest.fn();
-jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: () => mockAuth(), isAuthError: () => false, authErrorStatus: () => 401 }));
+const mockPendingDeletion = jest.fn();
+class AuthError extends Error {}
+jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: () => mockAuth(), isAuthError: (e: unknown) => e instanceof AuthError, authErrorStatus: () => 401 }));
+jest.mock("@/lib/deletion/org-state", () => ({ isOrgPendingDeletion: (...a: unknown[]) => mockPendingDeletion(...a), pendingDeletionResponse: () => NextResponse.json({}, { status: 409 }) }));
 jest.mock("@/lib/billing/billing-rate-limit", () => ({ billingRateLimitResponse: (...a: unknown[]) => mockRateLimit(...a) }));
 jest.mock("@/lib/feature-flags", () => ({ isPolarEnabled: () => mockPolarEnabled() }));
 jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: (...a: unknown[]) => mockRole(...a) }));
@@ -32,6 +35,7 @@ beforeEach(() => {
   mockRateLimit.mockResolvedValue(null);
   mockPolarEnabled.mockReturnValue(true);
   mockReconcile.mockResolvedValue(true);
+  mockPendingDeletion.mockResolvedValue(false);
 });
 
 it("reconciles the owner's active organization", async () => {
@@ -74,5 +78,26 @@ it("hides provider text when the lookup fails", async () => {
   expect(response.status).toBe(502);
   expect(JSON.stringify(await response.json())).not.toContain("a@b.co");
   expect(spy.mock.calls.flat().join(" ")).not.toContain("a@b.co");
+  spy.mockRestore();
+});
+
+it("refuses an organization that is being deleted", async () => {
+  mockPendingDeletion.mockResolvedValue(true);
+  expect((await POST(request({}))).status).toBe(409);
+  expect(mockReconcile).not.toHaveBeenCalled();
+});
+
+it("accepts a request without a JSON body", async () => {
+  const response = await POST(new NextRequest("http://localhost/api/subscription/reconcile", { method: "POST" }));
+  expect(response.status).toBe(200);
+  expect(mockReconcile).toHaveBeenCalledWith(ORG);
+});
+
+it("answers 401 without a session and 500 on an unexpected failure", async () => {
+  mockAuth.mockRejectedValueOnce(new AuthError("Authentication required"));
+  expect((await POST(request({}))).status).toBe(401);
+  const spy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+  mockRole.mockRejectedValueOnce(new Error("db down"));
+  expect((await POST(request({}))).status).toBe(500);
   spy.mockRestore();
 });
