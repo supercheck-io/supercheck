@@ -35,6 +35,7 @@ Read tools are marked `readOnlyHint: true`. Optional tools are not, and `delete_
 | `get_status_page` | status pages | `id` | One status page plus its components and their monitor IDs. Never subscribers |
 | `list_services` | services | `limit`, `cursor` | Service catalog: `name`, `description`, `tier`, `environment`, `ownerTeam`, `tags`, `status` |
 | `get_service` | services | `id` | One service plus its dependencies in both directions, owning teams, repository host and latest health |
+| `list_deployments` | services | `service`, `environment`, `since`, `limit` | Recorded deploys, newest first: `service`, `environment`, `version`, `status`, `commitSha`, `commitMessage`, `author`, `url` (scheme and host only), `source`, `deployedAt`, `finishedAt`; `truncated` when more exist |
 | `list_variables` | variables | `limit`, `cursor` | `key`, `type`, `isSecret`, `description`, `updatedAt`. Never values |
 | `list_incidents` | incidents | `limit`, `cursor`, `status`, `severity`, `assignee`, `number`, `search`, `since` | `number`, `title`, `severity`, `status`, `statusLabel`, `primaryServiceId`, `primaryServiceName` (`null` when none), `createdAt`, `resolvedAt`, `assigneeUserId`, `commanderUserId`, `acknowledgedAt`, `acknowledgedByUserId`, `mitigatedAt` |
 | `list_maintenance_windows` | monitors | `state` (`active`, `scheduled`, `past`), `monitorId`, `serviceId` | `id`, `title`, `state`, `scope`, `recurrence`, `timezone`, `occurrenceStartsAt`, `occurrenceEndsAt`, `targets` |

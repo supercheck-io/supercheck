@@ -8,6 +8,10 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ## [Unreleased]
 
+### Added
+
+- **Deploy tracking.** Record deploys from CI with `supercheck deployments record` or `POST /api/sre/deployments`. Service pages show recent deploys with version, status and environment; AI SRE briefs and investigations cite deploys of the incident's services from the day before it started; the MCP server adds `list_deployments`. Deploys are kept for 13 months.
+
 ## [1.7.0] - 2026-12-05
 
 This release adds heartbeat, MCP and AI endpoint monitors, agent tests, maintenance windows and incident handling.

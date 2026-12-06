@@ -166,6 +166,7 @@ describe("MCP tools", () => {
     ["get_status_page", "status_page", { id: id(1) }],
     ["list_services", "sre_service", {}],
     ["get_service", "sre_service", { id: id(1) }],
+    ["list_deployments", "sre_service", {}],
     ["list_variables", "variable", {}],
     ["get_incident_timeline", "sre_incident", { incidentId: id(1) }],
     ["list_notification_channels", "notification", {}],

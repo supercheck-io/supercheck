@@ -31,7 +31,7 @@ export const MCP_PERMISSIONS = [
     description: "Tests, runs, monitors, incidents, investigations and more. Variable names, never their values.",
     tools: [
       "get_context", "list_tests", "get_test", "list_jobs", "get_job", "list_runs", "get_run", "list_monitors", "get_monitor",
-      "list_requirements", "get_requirement", "list_status_pages", "get_status_page", "list_services", "get_service",
+      "list_requirements", "get_requirement", "list_status_pages", "get_status_page", "list_services", "get_service", "list_deployments",
       "list_variables", "list_incidents", "get_incident", "get_incident_timeline", "list_maintenance_windows",
       "get_maintenance_window", "list_notification_channels", "get_incident_policy", "list_investigations",
       "get_investigation", "prepare_local_authoring",
