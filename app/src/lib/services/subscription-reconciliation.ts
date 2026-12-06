@@ -42,7 +42,7 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
     return response.json();
   };
   const currentSubscriptionId = async () => {
-    // A customer deleted in Polar has no subscription to bind; checkout and the portal tell the owner to contact support.
+    // A customer deleted in Polar has no subscription to bind, so there is nothing to reconcile.
     const stateResponse = await get(`/v1/customers/${encodeURIComponent(customerId)}/state`).catch((error: unknown) => {
       if (error instanceof Error && error.message === "Polar reconciliation lookup failed (404)") return null;
       throw error;
@@ -62,6 +62,9 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
     const candidates = state.active_subscriptions.filter((sub) => getPlanFromProductId(sub.product_id) &&
       (sub.metadata?.referenceId === organizationId || (ownCustomer && typeof sub.metadata?.referenceId !== "string")));
     if (candidates.length > 1) throw new Error("Multiple Polar subscriptions require manual reconciliation");
+    if (!candidates.length && state.active_subscriptions.some((sub) => getPlanFromProductId(sub.product_id) && typeof sub.metadata?.referenceId !== "string")) {
+      logger.warn({ organizationId }, "Untagged Polar subscription on a customer not created for this organization; needs a manual link");
+    }
     return candidates[0]?.id ?? null;
   };
   let subscriptionId = before.subscriptionId ?? await currentSubscriptionId();
@@ -81,7 +84,8 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
     return readSubscription(replacement);
   });
   if (!snapshot) {
-    logger.warn({ organizationId }, "Bound Polar subscription not found and no replacement; nothing to reconcile");
+    // Left unchanged on purpose; error level so a lost revocation reaches Sentry for a human to review.
+    logger.error({ organizationId }, "Bound Polar subscription is gone and no replacement found; plan left unchanged, needs review");
     return false;
   }
   if (["canceled", "unpaid", "incomplete_expired", "trial_ended"].includes(snapshot.status)) {

@@ -85,8 +85,11 @@ describe("authoritative Polar subscription reconciliation", () => {
   });
   it("does not revoke access when the bound subscription is gone and there is no replacement", async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 404 });
+    const errorSpy = jest.spyOn(logger, "error").mockImplementation(() => undefined as never);
     await expect(reconcilePolarSubscription("org-1")).resolves.toBe(false);
     expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith({ organizationId: "org-1" }, expect.stringContaining("needs review"));
+    errorSpy.mockRestore();
   });
   it("binds a tagged replacement when the bound subscription no longer exists in Polar", async () => {
     global.fetch = jest.fn().mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) })
@@ -149,9 +152,21 @@ describe("authoritative Polar subscription reconciliation", () => {
       locked = initial as unknown as typeof org;
       global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ id: "cus-1", external_id: externalId,
         active_subscriptions: [{ id: "sub-other", product_id: "product-pro" }] }) });
+      const warnSpy = jest.spyOn(logger, "warn").mockImplementation(() => undefined as never);
       await expect(reconcilePolarSubscription("org-1")).resolves.toBe(false);
       expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith({ organizationId: "org-1" }, expect.stringContaining("manual link"));
+      warnSpy.mockRestore();
     });
+  it("does not warn about untagged subscriptions when the customer has no subscription", async () => {
+    const initial = { ...org, subscriptionId: null, subscriptionPlan: null };
+    jest.mocked(db.query.organization.findFirst).mockResolvedValue(initial as never);
+    global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ id: "cus-1", external_id: "user-1", active_subscriptions: [] }) });
+    const warnSpy = jest.spyOn(logger, "warn").mockImplementation(() => undefined as never);
+    await expect(reconcilePolarSubscription("org-1")).resolves.toBe(false);
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
   it("replaces an ended binding only with a subscription tagged to this organization on a shared customer", async () => {
     global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ ...snapshot, status: "canceled" }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "cus-1", external_id: "user-1", active_subscriptions: [
