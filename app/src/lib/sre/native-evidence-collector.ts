@@ -13,7 +13,10 @@ import {
   sreIncidentAlerts,
   sreIncidentTimelineEvents,
   sreIncidents,
+  sreServiceDeployments,
+  sreServices,
 } from "@/db/schema";
+import { listIncidentResources } from "@/lib/sre/incident-resources";
 import { db } from "@/utils/db";
 import { monitorConfigForRead, monitorResultForRead, monitorTargetForRead } from "@/lib/monitor-read-config";
 import { alertSeverity } from "@/lib/sre/alert-severity";
@@ -22,9 +25,12 @@ import { MONITOR_READ_COLUMNS } from "@/lib/monitor-response";
 
 const DEFAULT_LOOKBACK_MINUTES = 120;
 const DEFAULT_FORWARD_BUFFER_MINUTES = 10;
+/** Deploys are a cause, not a symptom: look back a full day from the incident start, wider than the telemetry window. */
+const DEPLOY_LOOKBACK_HOURS = 24;
+const MAX_DEPLOY_EVIDENCE = 5;
 const MAX_EXCERPT_LENGTH = 1800;
 
-type EvidenceType = "metric" | "log" | "artifact" | "event";
+type EvidenceType = "metric" | "log" | "artifact" | "event" | "deployment";
 
 export type NativeEvidenceCandidate = {
   sourceUri: string;
@@ -517,5 +523,86 @@ export async function collectNativeEvidence(input: {
     }
   }
 
-  return { incident, window, evidence };
+  // Deploys go first: the brief keeps only the first items, and a busy monitor would otherwise push the likely cause out.
+  const deploys: NativeEvidenceCandidate[] = [];
+  await addDeployEvidence(deploys, input, incident, window);
+
+  return { incident, window, evidence: [...deploys, ...evidence] };
+}
+
+/** Recorded deploys of the incident's primary and affected services, from a day before it started up to its start. */
+async function addDeployEvidence(
+  evidence: NativeEvidenceCandidate[],
+  scope: { organizationId: string; projectId: string; incidentId: string },
+  incident: { primaryServiceId: string | null; createdAt: Date },
+  window: NativeEvidenceWindow,
+) {
+  const affected = await listIncidentResources(scope, scope.incidentId);
+  const serviceIds = [
+    ...new Set([incident.primaryServiceId, ...affected.filter((r) => r.type === "service").map((r) => r.id)].filter((id): id is string => !!id)),
+  ];
+  if (serviceIds.length === 0) return;
+  const start = new Date(Math.min(incident.createdAt.getTime(), window.since.getTime() + DEFAULT_LOOKBACK_MINUTES * 60_000) - DEPLOY_LOOKBACK_HOURS * 3_600_000);
+  const deploys = await db
+    .select({
+      id: sreServiceDeployments.id,
+      serviceId: sreServiceDeployments.serviceId,
+      serviceName: sreServices.name,
+      environment: sreServiceDeployments.environment,
+      version: sreServiceDeployments.version,
+      status: sreServiceDeployments.status,
+      commitSha: sreServiceDeployments.commitSha,
+      commitMessage: sreServiceDeployments.commitMessage,
+      deployedBy: sreServiceDeployments.deployedBy,
+      prUrl: sreServiceDeployments.prUrl,
+      source: sreServiceDeployments.source,
+      deployedAt: sreServiceDeployments.deployedAt,
+      finishedAt: sreServiceDeployments.finishedAt,
+    })
+    .from(sreServiceDeployments)
+    .innerJoin(sreServices, eq(sreServices.id, sreServiceDeployments.serviceId))
+    .where(
+      and(
+        inArray(sreServiceDeployments.serviceId, serviceIds),
+        eq(sreServiceDeployments.projectId, scope.projectId),
+        eq(sreServices.organizationId, scope.organizationId),
+        gte(sreServiceDeployments.deployedAt, start),
+        // Up to the window anchor (the alert or incident start): later deploys must not push out the likely cause.
+        lte(sreServiceDeployments.deployedAt, new Date(window.until.getTime() - DEFAULT_FORWARD_BUFFER_MINUTES * 60_000)),
+      ),
+    )
+    .orderBy(desc(sreServiceDeployments.deployedAt))
+    .limit(MAX_DEPLOY_EVIDENCE);
+
+  for (const deploy of deploys) {
+    const minutesBefore = Math.round((incident.createdAt.getTime() - deploy.deployedAt.getTime()) / 60_000);
+    const timing = minutesBefore >= 0 ? `${minutesBefore} minutes before the incident started` : `${-minutesBefore} minutes after the incident started`;
+    const label = redact(deploy.version ?? deploy.commitSha?.slice(0, 12) ?? "a deploy");
+    addEvidence(evidence, {
+      sourceUri: `/services/${deploy.serviceId}`,
+      title: `Deploy of ${deploy.serviceName}: ${label} (${deploy.status.replaceAll("_", " ")})`,
+      summary: `${deploy.serviceName} was deployed to ${deploy.environment} ${timing}.`,
+      // CI text is untrusted: redacted here and fenced as untrusted data when the prompt is built.
+      rawContentExcerpt: excerpt({
+        environment: deploy.environment,
+        version: deploy.version,
+        status: deploy.status,
+        commitSha: deploy.commitSha,
+        commitMessage: deploy.commitMessage,
+        author: deploy.deployedBy,
+        url: deploy.prUrl,
+        source: deploy.source,
+        deployedAt: deploy.deployedAt.toISOString(),
+        finishedAt: deploy.finishedAt?.toISOString() ?? null,
+      }),
+      evidenceType: "deployment",
+      severity: null,
+      // A deploy shortly before the incident is a stronger lead than one a day earlier.
+      confidence: minutesBefore >= 0 && minutesBefore <= 120 ? 0.8 : 0.5,
+      observedAt: deploy.deployedAt,
+      citationQuery: `sre_service_deployments.id = ${deploy.id}`,
+      tags: { source: "supercheck_native", resourceType: "deployment", environment: deploy.environment },
+      metadata: { deploymentId: deploy.id, serviceId: deploy.serviceId, commitSha: deploy.commitSha },
+    });
+  }
 }

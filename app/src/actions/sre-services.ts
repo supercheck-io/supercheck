@@ -21,6 +21,8 @@ import {
   statusPageComponents,
   statusPages,
   tests,
+  type SreDeploymentSource,
+  type SreDeploymentStatus,
 } from "@/db/schema";
 import { PROJECT_MISMATCH_MESSAGE, requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
@@ -208,7 +210,10 @@ export type SreServiceDetail = {
   }>;
   recentDeployments: Array<{
     id: string;
-    source: "github" | "kubernetes" | "ci";
+    source: SreDeploymentSource;
+    environment: string;
+    version: string | null;
+    status: SreDeploymentStatus;
     commitSha: string | null;
     commitMessage: string | null;
     deployedAt: Date;
@@ -978,6 +983,9 @@ export async function getSreServiceDetail(input: { id: string }): Promise<
         .select({
           id: sreServiceDeployments.id,
           source: sreServiceDeployments.source,
+          environment: sreServiceDeployments.environment,
+          version: sreServiceDeployments.version,
+          status: sreServiceDeployments.status,
           commitSha: sreServiceDeployments.commitSha,
           commitMessage: sreServiceDeployments.commitMessage,
           deployedAt: sreServiceDeployments.deployedAt,
