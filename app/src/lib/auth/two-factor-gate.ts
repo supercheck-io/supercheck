@@ -3,6 +3,9 @@ import { createAuthMiddleware } from "better-auth/api";
 import { deleteSessionCookie, expireCookie } from "better-auth/cookies";
 import { generateRandomString } from "better-auth/crypto";
 import { createHMAC } from "@better-auth/utils/hmac";
+import { eq } from "drizzle-orm";
+import { db } from "@/utils/db";
+import { verification } from "@/db/schema";
 
 /**
  * Better Auth's twoFactor plugin challenges only password sign-in. This plugin gives GitHub/Google sign-in
@@ -38,9 +41,9 @@ async function consumeTrustedDevice(ctx: GateContext, userId: string): Promise<b
   const [token, identifier] = value.split("!");
   const sign = (id: string) => createHMAC("SHA-256", "base64urlnopad").sign(ctx.context.secret, `${userId}!${id}`);
   if (token && identifier && token === (await sign(identifier))) {
-    const record = await ctx.context.internalAdapter.findVerificationValue(identifier);
+    // Claim the grant by deleting it: a revocation that ran first leaves nothing to claim, so no new grant is written.
+    const [record] = await db.delete(verification).where(eq(verification.identifier, identifier)).returning();
     if (record && record.value === userId && record.expiresAt > new Date()) {
-      await ctx.context.internalAdapter.deleteVerificationByIdentifier(identifier);
       const next = `trust-device-${generateRandomString(32)}`;
       await ctx.context.internalAdapter.createVerificationValue({
         value: userId,
@@ -67,7 +70,12 @@ async function startChallenge(ctx: GateContext, userId: string): Promise<void> {
 export async function gateSocialSignIn(ctx: GateContext): Promise<void> {
   const created = ctx.context.newSession;
   if (!created?.user || !(created.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled) return;
-  if (await consumeTrustedDevice(ctx, created.user.id)) return;
+  // Any failure while checking the trust cookie counts as untrusted, so the fail-closed path below still runs.
+  const trusted = await consumeTrustedDevice(ctx, created.user.id).catch((error) => {
+    ctx.context.logger.error("Trusted-device check failed", error instanceof Error ? error.name : "unknown error");
+    return false;
+  });
+  if (trusted) return;
 
   // Fail closed: the session goes first, so nothing below can leave the user signed in without the second factor.
   deleteSessionCookie(ctx, true);

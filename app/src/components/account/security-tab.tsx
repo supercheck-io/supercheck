@@ -95,7 +95,7 @@ function BackupCodes({ codes, onDone }: { codes: string[]; onDone: () => void })
   );
 }
 
-export function SecurityTab() {
+export function SecurityTab({ onGuardChange }: { onGuardChange?: (guarded: boolean) => void } = {}) {
   const { data: session } = useSession();
   const user = session?.user as { twoFactorEnabled?: boolean | null } | undefined;
   const enabled = !!user?.twoFactorEnabled;
@@ -107,15 +107,31 @@ export function SecurityTab() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure>(null);
 
+  const [accountsFailed, setAccountsFailed] = useState(false);
+  const [accountsAttempt, setAccountsAttempt] = useState(0);
+
   useEffect(() => {
     let live = true;
-    authClient.listAccounts().then(({ data }) => {
-      if (live) setHasPassword(!!data?.some((account) => account.providerId === "credential"));
-    });
+    // A failed lookup must not look like a passwordless account: the form would then omit the password it needs.
+    authClient
+      .listAccounts()
+      .then(({ data }) => {
+        if (!live) return;
+        if (!data) return setAccountsFailed(true);
+        setHasPassword(data.some((account) => account.providerId === "credential"));
+      })
+      .catch(() => {
+        if (live) setAccountsFailed(true);
+      });
     return () => {
       live = false;
     };
-  }, []);
+  }, [accountsAttempt]);
+
+  // Codes on screen are shown once; the account dialog must not close by Escape or an outside click and lose them.
+  useEffect(() => {
+    onGuardChange?.(busy || step.kind === "scan" || step.kind === "codes");
+  }, [busy, step.kind, onGuardChange]);
 
   function reset() {
     setStep({ kind: "idle" });
@@ -223,14 +239,33 @@ export function SecurityTab() {
         </Alert>
       )}
 
+      {!impersonating && accountsFailed && hasPassword === null && (
+        <Alert variant="error" role="alert">
+          <AlertDescription>
+            Couldn&apos;t load your sign-in methods.
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto p-0 pl-1"
+              onClick={() => {
+                setAccountsFailed(false);
+                setAccountsAttempt((n) => n + 1);
+              }}
+            >
+              Try again
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
       {!impersonating && step.kind === "idle" && (
         <div className="flex flex-wrap justify-end gap-2">
           {enabled ? (
             <>
-              <Button type="button" variant="outline" onClick={() => setStep({ kind: "confirm", action: "codes" })}>
+              <Button type="button" variant="outline" disabled={hasPassword === null} onClick={() => setStep({ kind: "confirm", action: "codes" })}>
                 New backup codes
               </Button>
-              <Button type="button" variant="outline" onClick={() => setStep({ kind: "confirm", action: "disable" })}>
+              <Button type="button" variant="outline" disabled={hasPassword === null} onClick={() => setStep({ kind: "confirm", action: "disable" })}>
                 Turn off
               </Button>
             </>

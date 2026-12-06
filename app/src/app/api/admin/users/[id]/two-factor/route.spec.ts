@@ -53,3 +53,12 @@ it("answers 404 for an id that is not a user id", async () => {
   expect((await reset("not-a-uuid")).status).toBe(404);
   expect(resetTwoFactor).not.toHaveBeenCalled();
 });
+
+it("treats an uppercase id as the same user: refuses self-reset and cleans up with the stored id", async () => {
+  jest.mocked(getCurrentUser).mockResolvedValueOnce({ id: TARGET } as never);
+  expect((await reset(TARGET.toUpperCase())).status).toBe(400);
+  expect(resetTwoFactor).not.toHaveBeenCalled();
+  expect((await reset(TARGET.toUpperCase())).status).toBe(200);
+  expect(resetTwoFactor).toHaveBeenCalledWith(TARGET);
+  expect(revokeCredentialsAfterPasswordResetSafely).toHaveBeenCalledWith(TARGET);
+});

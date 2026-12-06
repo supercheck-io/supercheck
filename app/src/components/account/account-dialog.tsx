@@ -206,10 +206,14 @@ export function AccountDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   const { data: session } = useSession();
   // Remount once the session loads, so the name field starts from the real name.
   const profile = <ProfileTab key={session?.user?.id ?? "loading"} onClose={() => onOpenChange(false)} />;
+  const [guarded, setGuarded] = useState(false);
+  const keepOpen = (event: Event) => {
+    if (guarded) event.preventDefault();
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" onEscapeKeyDown={keepOpen} onInteractOutside={keepOpen}>
         <DialogHeader>
           <DialogTitle>Account</DialogTitle>
           <DialogDescription>Manage your profile, sign-in security{isMcpEnabled ? " and connected apps" : ""}.</DialogDescription>
@@ -222,7 +226,7 @@ export function AccountDialog({ open, onOpenChange }: { open: boolean; onOpenCha
           </TabsList>
           <TabsContent value="profile" forceMount className="pt-4 data-[state=inactive]:hidden">{profile}</TabsContent>
           {/* Kept mounted so backup codes on screen survive a tab switch. */}
-          <TabsContent value="security" forceMount className="pt-4 max-h-[60vh] overflow-y-auto data-[state=inactive]:hidden"><SecurityTab /></TabsContent>
+          <TabsContent value="security" forceMount className="pt-4 max-h-[60vh] overflow-y-auto data-[state=inactive]:hidden"><SecurityTab onGuardChange={setGuarded} /></TabsContent>
           {isMcpEnabled && <TabsContent value="connected-apps" className="pt-4 max-h-[60vh] overflow-y-auto"><ConnectedApps /></TabsContent>}
         </Tabs>
       </DialogContent>

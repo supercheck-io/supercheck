@@ -25,9 +25,11 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     }
     const admin = await getCurrentUser();
     if (!admin) return NextResponse.json({ error: "Authentication required" }, { status: 401 });
-    const { id } = await params;
-    if (!isUuid(id)) return NextResponse.json({ error: "User not found" }, { status: 404 });
-    if (id === admin.id) {
+    const { id: rawId } = await params;
+    if (!isUuid(rawId)) return NextResponse.json({ error: "User not found" }, { status: 404 });
+    // Ids are stored lowercase; compare and clean up with the canonical spelling.
+    const id = rawId.toLowerCase();
+    if (id === admin.id.toLowerCase()) {
       return NextResponse.json({ error: "Turn off your own two-factor authentication from your account settings" }, { status: 400 });
     }
     const limit = await checkAdminRateLimit(admin.id, "reset_two_factor", 10, 10 * 60 * 1000);
@@ -35,11 +37,11 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
 
     const [target] = await db.select({ id: user.id, email: user.email, name: user.name }).from(user).where(eq(user.id, id)).limit(1);
     if (!target) return NextResponse.json({ error: "User not found" }, { status: 404 });
-    if (!(await resetTwoFactor(id))) {
+    if (!(await resetTwoFactor(target.id))) {
       return NextResponse.json({ error: "This user does not use two-factor authentication" }, { status: 409 });
     }
-    await revokeCredentialsAfterPasswordResetSafely(id);
-    await logAdminEvent(admin.id, "two_factor_reset", id, "user", id);
+    await revokeCredentialsAfterPasswordResetSafely(target.id);
+    await logAdminEvent(admin.id, "two_factor_reset", target.id, "user", target.id);
     await recordTwoFactorChange(target, "reset_by_admin", { resetBy: admin.id });
     return NextResponse.json({ success: true });
   } catch (error) {

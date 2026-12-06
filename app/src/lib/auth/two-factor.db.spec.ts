@@ -44,7 +44,7 @@ jest.mock("@/lib/email-renderer", () => ({
   }),
 }));
 
-import { allowSessionForTwoFactorUser, resetTwoFactor, twoFactorAfter, twoFactorBefore } from "./two-factor";
+import { allowSessionForTwoFactorUser, resetTwoFactor, revokeTrustedDevices, twoFactorAfter, twoFactorBefore } from "./two-factor";
 import { CHALLENGE_PAGE, TRUST_DEVICE_COOKIE, TWO_FACTOR_COOKIE, gateSocialSignIn, twoFactorSocialGate } from "./two-factor-gate";
 
 const SECRET = "test-secret-for-two-factor-0123456789abcdef";
@@ -284,6 +284,13 @@ describe("two-factor sign-in", () => {
     expect(again.location).toBe(`${BASE}/invite/abc?x=1`);
     expect(hasSession(again.jar)).toBe(true);
     expect([...again.jar.values()]).not.toContain(oldTrust);
+
+    // After revocation (password change, reset) the same cookie no longer skips the challenge.
+    const rotated = new Map([...again.jar].filter(([k]) => k.endsWith(TRUST_DEVICE_COOKIE)));
+    await revokeTrustedDevices(userId);
+    const revoked = await call("/test/callback", { userId }, rotated);
+    expect(revoked.location).toContain(CHALLENGE_PAGE);
+    expect(hasSession(revoked.jar)).toBe(false);
   });
 
   it("a social sign-in for a user without 2FA is untouched", async () => {

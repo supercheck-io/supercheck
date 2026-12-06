@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNull, like } from "drizzle-orm";
+import { and, or, count, eq, inArray, isNull, like } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { db } from "@/utils/db";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -47,10 +47,16 @@ async function revokeOnce(userId: string): Promise<void> {
     await tx
       .delete(verification)
       .where(and(like(verification.identifier, "reset-password:%"), eq(verification.value, userId)));
-    // A trusted-device cookie would otherwise keep skipping the second factor after the account is recovered.
+    // A trusted-device cookie would otherwise keep skipping the second factor after the account is recovered, and a
+    // second-factor challenge started with the old password must not finish after it.
     await tx
       .delete(verification)
-      .where(and(like(verification.identifier, "trust-device-%"), eq(verification.value, userId)));
+      .where(
+        and(
+          or(like(verification.identifier, "trust-device-%"), like(verification.identifier, "2fa-%")),
+          eq(verification.value, userId),
+        ),
+      );
   });
 }
 

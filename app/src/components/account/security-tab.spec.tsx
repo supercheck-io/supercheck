@@ -54,7 +54,9 @@ it("turning off sends the password and a code, then refreshes the session", asyn
   session(true);
   jest.mocked(authClient.$fetch).mockResolvedValue({ data: { status: true }, error: null } as never);
   render(<SecurityTab />);
-  fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
+  const turnOff = await screen.findByRole("button", { name: "Turn off" });
+  await waitFor(() => expect(turnOff).toBeEnabled());
+  fireEvent.click(turnOff);
   fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "pw" } });
   fireEvent.change(screen.getByLabelText("Authentication or backup code"), { target: { value: " 123456 " } });
   fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
@@ -82,4 +84,31 @@ it("hides the controls while impersonating", async () => {
   render(<SecurityTab />);
   expect(await screen.findByText(/can't be viewed or changed while impersonating/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Turn off" })).not.toBeInTheDocument();
+});
+
+it("does not treat a failed account lookup as passwordless, and retries it", async () => {
+  session(true);
+  jest.mocked(authClient.listAccounts)
+    .mockResolvedValueOnce({ data: null, error: { status: 500 } } as never)
+    .mockResolvedValueOnce({ data: [{ providerId: "credential" }] } as never);
+  render(<SecurityTab />);
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Turn off" })).toBeEnabled());
+  expect(screen.queryByText(/Couldn.t load your sign-in methods/)).not.toBeInTheDocument();
+  expect(authClient.listAccounts).toHaveBeenCalledTimes(2);
+});
+
+it("asks the dialog to stay open while setup codes are on screen", async () => {
+  session(false);
+  const onGuardChange = jest.fn();
+  jest.mocked(authClient.twoFactor.enable).mockResolvedValue({ data: { totpURI: URI, backupCodes: ["aaaaa-bbbbb"] }, error: null } as never);
+  render(<SecurityTab onGuardChange={onGuardChange} />);
+  const setup = await screen.findByRole("button", { name: "Set up two-factor authentication" });
+  await waitFor(() => expect(setup).toBeEnabled());
+  expect(onGuardChange).toHaveBeenLastCalledWith(false);
+  fireEvent.click(setup);
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "pw" } });
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await screen.findByTestId("qr");
+  expect(onGuardChange).toHaveBeenLastCalledWith(true);
 });
