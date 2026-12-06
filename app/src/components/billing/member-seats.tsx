@@ -120,7 +120,7 @@ export function MemberSeats({
         <p className="text-muted-foreground">Ask the organization owner to change member seats.</p>
       )}
       {seats.current > seats.limit && (
-        <p role="alert" className="w-full text-amber-700 dark:text-amber-400">
+        <p role="alert" className="w-full text-warning">
           You use {seats.current} members but pay for {seats.limit} seats. Add seats or remove members; no new members can join until then.
         </p>
       )}
