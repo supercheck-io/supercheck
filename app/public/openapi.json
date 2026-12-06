@@ -1489,6 +1489,299 @@
         }
       }
     },
+    "/api/sre/deployments": {
+      "get": {
+        "operationId": "listSreDeployments",
+        "summary": "List deployments",
+        "tags": [
+          "AI SRE"
+        ],
+        "description": "Recorded deploys in the authenticated project, newest first. Needs view access to services.",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "query",
+            "description": "Service name (case-insensitive exact match). An unknown name returns an empty list.",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 50
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "description": "Only deploys at or after this time.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only deploys before this time; pass the last row's deployedAt to page.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deploys, newest first; `truncated` is true when more matched.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "deployments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "serviceId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "serviceName": {
+                            "type": "string"
+                          },
+                          "environment": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "in_progress",
+                              "succeeded",
+                              "failed",
+                              "rolled_back"
+                            ]
+                          },
+                          "commitSha": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "commitMessage": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "author": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "url": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "source": {
+                            "type": "string",
+                            "enum": [
+                              "github",
+                              "kubernetes",
+                              "ci",
+                              "api"
+                            ]
+                          },
+                          "sourceRef": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "deployedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "finishedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filters"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          }
+        }
+      },
+      "post": {
+        "operationId": "recordSreDeployment",
+        "summary": "Record a deployment",
+        "tags": [
+          "AI SRE"
+        ],
+        "description": "Records a deploy of a service in the authenticated project, so service pages and AI SRE investigations can line deploys up with incidents. Only `service` is required. Send the same `sourceRef` again to update a deploy: post `in_progress` when it starts and `succeeded` or `failed` when it ends. A repeated `in_progress` never undoes a finished deploy. Times may be up to 30 days in the past and 5 minutes in the future. Needs update access to services; limited to 120 per minute per user or CLI token.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "service"
+                ],
+                "properties": {
+                  "service": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "description": "Service name from the service catalog (case-insensitive)."
+                  },
+                  "environment": {
+                    "type": "string",
+                    "maxLength": 50,
+                    "pattern": "^[A-Za-z0-9._-]+$",
+                    "default": "production"
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "Release version or tag."
+                  },
+                  "commitSha": {
+                    "type": "string",
+                    "pattern": "^[0-9a-fA-F]{7,40}$"
+                  },
+                  "commitMessage": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "author": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "maxLength": 500,
+                    "description": "http or https link to the pipeline, release or pull request. Shown as a link; never fetched."
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "in_progress",
+                      "succeeded",
+                      "failed",
+                      "rolled_back"
+                    ],
+                    "default": "succeeded"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "github",
+                      "kubernetes",
+                      "ci",
+                      "api"
+                    ],
+                    "default": "api"
+                  },
+                  "sourceRef": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "description": "Your reference for this deploy, unique per service. Repeat calls with the same value update it."
+                  },
+                  "deployedAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the deploy started. Defaults to now."
+                  },
+                  "finishedAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When it finished. Not allowed with `in_progress`; defaults to now for a final status."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Deploy recorded. Body: `{ success, created: true, deployment: { id, serviceId, status } }`."
+          },
+          "200": {
+            "description": "An existing deploy with this `sourceRef` was updated (or kept, when it was already final and the call sent `in_progress`)."
+          },
+          "400": {
+            "description": "Invalid body"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient permission, or a cross-origin browser request"
+          },
+          "404": {
+            "description": "No active service with that name in this project"
+          },
+          "413": {
+            "description": "Body over 16 KB"
+          },
+          "429": {
+            "description": "Too many deploys recorded; see Retry-After"
+          }
+        }
+      }
+    },
     "/api/sre/services/{id}": {
       "get": {
         "operationId": "getSreService",

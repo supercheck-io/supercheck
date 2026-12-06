@@ -42,6 +42,7 @@ import { assertNoNul, McpToolFailure, registerSreTools, type ToolRegistrar } fro
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { safeJson, safeTarget, safeText } from "./redact";
+import { listDeployments } from "@/lib/sre/deployments";
 import { incidentsEnabled } from "@/lib/incident-settings";
 import { getNotificationPolicy } from "@/lib/sre/notification-policy";
 import { sanitizeAgentSummary } from "@/lib/agent-test/run-summary";
@@ -793,6 +794,42 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
       },
     };
   });
+
+  tool(
+    "list_deployments",
+    "List recorded deploys in this project, newest first. Filter by service name, environment or time." + UNTRUSTED,
+    "sre_service",
+    {
+      service: searchArg("exact service name").describe("service name (case-insensitive exact match)"),
+      environment: z.string().trim().min(1).max(50).optional(),
+      since,
+      limit: z.number().int().min(1).max(MAX_LIMIT).default(20),
+    },
+    async ({ service, environment, since: from, limit }) => {
+      const { deployments, truncated } = await listDeployments(
+        { organizationId: ctx.organizationId, projectId: ctx.projectId },
+        { service, environment, since: from ? new Date(from) : undefined, limit },
+      );
+      return {
+        deployments: deployments.map((d) => ({
+          id: d.id,
+          serviceId: d.serviceId,
+          service: safeText(d.serviceName, 100),
+          environment: d.environment,
+          version: safeText(d.version, 128),
+          status: d.status,
+          commitSha: d.commitSha,
+          commitMessage: safeText(d.commitMessage, 500),
+          author: safeText(d.author, 200),
+          url: d.url ? safeTarget(d.url) : null,
+          source: d.source,
+          deployedAt: iso(d.deployedAt),
+          finishedAt: iso(d.finishedAt),
+        })),
+        truncated,
+      };
+    },
+  );
 
   // Variables carry no organization column: require the project to belong to this organization too.
   tool("list_variables", "List variable names and types. Values are never returned." + UNTRUSTED, "variable", page, async ({ limit, cursor }) => {

@@ -81,7 +81,9 @@ export function fallbackBrief(
     suspectedFailureDomain:
       first.evidenceType === "metric"
         ? "Monitoring signal"
-        : "Execution artifact",
+        : first.evidenceType === "deployment"
+          ? "Recent change"
+          : "Execution artifact",
     summary: [
       "## Summary",
       `AI brief generation was unavailable, so this is a basic summary of the strongest saved evidence: ${first.title}.`,

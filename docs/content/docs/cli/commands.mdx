@@ -647,6 +647,15 @@ Copilot is read-only. Use an incident your token can access, and add `--live-con
 
 `service list`, `service get <service-id>`, `service health <service-id>` and `service dependencies <service-id>` are read-only and need `sre_service:view`.
 
+### Deployments
+
+| Command | What it does | Key flags |
+|---|---|---|
+| `deployments record` | Record a deploy of a service. In GitHub Actions and GitLab CI the commit, author, run link and run reference are filled in | `--service` (required), `--env`, `--release`, `--commit`, `--message`, `--author`, `--url`, `--status`, `--ref`, `--started-at`, `--finished-at` |
+| `deployments list` | List recorded deploys, newest first | `--service`, `--env`, `--since`, `--limit` |
+
+`record` needs `sre_service:update`; `list` needs `sre_service:view`. See [Deploy tracking](/docs/app/investigate/deployments).
+
 ## Monitoring-as-Code
 
 | Command | What it does | Key flags |

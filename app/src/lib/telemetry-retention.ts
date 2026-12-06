@@ -66,6 +66,14 @@ export const TELEMETRY_RETENTION_RULES: readonly TelemetryRetentionRule[] = [
     // receipt is mirrored onto a result row; keep receipts past that window (at least 2 days) so a purge never re-applies a group.
   },
   {
+    // Recorded deploys feed the service views and AI SRE evidence; 13 months covers a year-on-year look.
+    table: "sre_service_deployments",
+    timeColumn: "deployed_at",
+    defaultDays: 395,
+    // Keep each service's latest deploy so "last deployed" survives a quiet service.
+    protect: `EXISTS (SELECT 1 FROM sre_service_deployments n WHERE n.service_id = {a}.service_id AND (n.deployed_at, n.id) > ({a}.deployed_at, {a}.id))`,
+  },
+  {
     // Copilot chats idle this long; their messages and action cards go with them (cascade). Any new message
     // moves updated_at, so a chat still in use is never removed. A small table: one row per chat.
     table: "sre_chat_conversations",

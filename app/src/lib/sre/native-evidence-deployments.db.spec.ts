@@ -1,0 +1,82 @@
+/** @jest-environment node */
+import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import path from "node:path";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import * as schema from "@/db/schema";
+
+let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
+jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
+
+import { collectNativeEvidence } from "./native-evidence-collector";
+
+const execFileAsync = promisify(execFile);
+const dbName = `deploy_evidence_${randomUUID().replaceAll("-", "")}`;
+let maintenance: ReturnType<typeof postgres>;
+let client: ReturnType<typeof postgres>;
+
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL required");
+  maintenance = postgres(process.env.TEST_DATABASE_URL, { max: 1, onnotice: () => {} });
+  await maintenance.unsafe(`CREATE DATABASE "${dbName}"`);
+  const target = new URL(process.env.TEST_DATABASE_URL);
+  target.pathname = `/${dbName}`;
+  const appRoot = path.resolve(__dirname, "../../..");
+  await execFileAsync(process.execPath, [path.join(appRoot, "scripts/db-migrate.js")], {
+    cwd: appRoot,
+    env: { ...process.env, DATABASE_URL: target.toString(), SELF_HOSTED: "true", NODE_ENV: "test" },
+    timeout: 90000,
+  });
+  client = postgres(target.toString(), { max: 5, onnotice: () => {} });
+  mockDatabase = drizzle(client, { schema });
+}, 120000);
+
+afterAll(async () => {
+  await client?.end({ timeout: 5 });
+  if (maintenance) {
+    await maintenance.unsafe(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+    await maintenance.end({ timeout: 5 });
+  }
+});
+
+const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
+
+it("cites deploys of the primary and affected services from the day before the incident, never other projects", async () => {
+  const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org", createdAt: new Date() }).returning();
+  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
+  const [other] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P2" }).returning();
+  const [primary, affected, unrelated] = await mockDatabase.insert(schema.sreServices).values([
+    { organizationId: org.id, projectId: project.id, name: "checkout-api" },
+    { organizationId: org.id, projectId: project.id, name: "payments" },
+    { organizationId: org.id, projectId: project.id, name: "search" },
+  ]).returning();
+  const [foreign] = await mockDatabase.insert(schema.sreServices).values({ organizationId: org.id, projectId: other.id, name: "checkout-api" }).returning();
+  const [incident] = await mockDatabase.insert(schema.sreIncidents).values({
+    organizationId: org.id, projectId: project.id, incidentNumber: 1, title: "Checkout errors", severity: "sev2", status: "triggered",
+    primaryServiceId: primary.id, createdAt: hoursAgo(1),
+  }).returning();
+  await mockDatabase.insert(schema.sreIncidentResources).values({ incidentId: incident.id, resourceType: "service", resourceId: affected.id });
+  const deploy = (serviceId: string, projectId: string, at: Date, version: string, commitMessage?: string) =>
+    ({ serviceId, projectId, deployedAt: at, source: "ci" as const, version, commitMessage });
+  await mockDatabase.insert(schema.sreServiceDeployments).values([
+    deploy(primary.id, project.id, hoursAgo(1.5), "v2.0.0", "Ship it, token=abc123"),
+    deploy(affected.id, project.id, hoursAgo(20), "p-9"),
+    deploy(primary.id, project.id, hoursAgo(40), "v1.9.0"), // older than a day before the incident
+    deploy(unrelated.id, project.id, hoursAgo(1.5), "s-1"), // not linked to the incident
+    deploy(foreign.id, other.id, hoursAgo(1.5), "x-1"), // another project
+  ]);
+
+  const result = await collectNativeEvidence({ organizationId: org.id, projectId: project.id, incidentId: incident.id });
+  const deploys = result!.evidence.filter((e) => e.evidenceType === "deployment");
+  expect(deploys.map((e) => e.title)).toEqual([
+    "Deploy of checkout-api: v2.0.0 (succeeded)",
+    "Deploy of payments: p-9 (succeeded)",
+  ]);
+  expect(deploys[0].summary).toBe("checkout-api was deployed to production 30 minutes before the incident started.");
+  expect(deploys[0].confidence).toBe(0.8);
+  expect(deploys[1].confidence).toBe(0.5);
+  expect(deploys[0].rawContentExcerpt).toContain("[REDACTED]");
+  expect(deploys[0].rawContentExcerpt).not.toContain("abc123");
+});

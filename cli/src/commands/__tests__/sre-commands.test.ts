@@ -1,4 +1,4 @@
-import { jest, describe, it, expect, beforeEach } from '@jest/globals'
+import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals'
 
 const mockGet = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
 const mockPost = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
@@ -57,6 +57,7 @@ jest.unstable_mockModule('../../utils/sse.js', () => ({
 
 const { incidentCommand } = await import('../incidents.js')
 const { serviceCommand } = await import('../services.js')
+const { deploymentsCommand, detectCi } = await import('../deployments.js')
 const { sreCommand } = await import('../sre.js')
 const { monitorCommand } = await import('../monitors.js')
 const { runCommand } = await import('../runs.js')
@@ -800,5 +801,58 @@ describe('AI SRE CLI Commands', () => {
       expect(mockPost).not.toHaveBeenCalled()
     })
   })
-})
 
+  describe('deployments commands', () => {
+    const record = deploymentsCommand.commands.find((command) => command.name() === 'record')!
+    const ciVars = ['GITHUB_ACTIONS', 'GITHUB_SHA', 'GITHUB_ACTOR', 'GITHUB_SERVER_URL', 'GITHUB_REPOSITORY', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GITLAB_CI']
+    const saved: Record<string, string | undefined> = {}
+    beforeEach(() => {
+      for (const option of record.options) record.setOptionValue(option.attributeName(), option.defaultValue)
+      for (const key of ciVars) { saved[key] = process.env[key]; delete process.env[key] }
+    })
+    afterEach(() => {
+      for (const key of ciVars) { if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key] }
+    })
+
+    it('record in GitHub Actions fills commit, author, run link and a per-run reference', async () => {
+      Object.assign(process.env, {
+        GITHUB_ACTIONS: 'true', GITHUB_SHA: 'abc1234def', GITHUB_ACTOR: 'octocat', GITHUB_SERVER_URL: 'https://github.com',
+        GITHUB_REPOSITORY: 'acme/shop', GITHUB_RUN_ID: '42', GITHUB_RUN_ATTEMPT: '2',
+      })
+      mockPost.mockResolvedValueOnce({ data: { created: true, deployment: { id: 'd1', status: 'in_progress' } } })
+      await deploymentsCommand.parseAsync(['node', 'deployments', 'record', '--service', 'checkout-api', '--release', 'v1.2.0', '--status', 'in_progress'])
+      expect(mockPost).toHaveBeenCalledWith('/api/sre/deployments', {
+        service: 'checkout-api', environment: 'production', version: 'v1.2.0', commitSha: 'abc1234def', author: 'octocat',
+        url: 'https://github.com/acme/shop/actions/runs/42', status: 'in_progress', source: 'ci', sourceRef: 'github:acme/shop:42:2:production',
+      }, { retries: 0 })
+      expect(mockOutputDetail).toHaveBeenCalledWith({ id: 'd1', status: 'in_progress', created: true })
+    })
+
+    it('record outside CI sends only what was given', async () => {
+      mockPost.mockResolvedValueOnce({ data: { created: true, deployment: { id: 'd2' } } })
+      await deploymentsCommand.parseAsync(['node', 'deployments', 'record', '--service', 'api', '--env', 'staging', '--commit', 'feedbeef'])
+      expect(mockPost).toHaveBeenCalledWith('/api/sre/deployments', { service: 'api', environment: 'staging', commitSha: 'feedbeef', status: 'succeeded' }, { retries: 0 })
+    })
+
+    it('record rejects an unknown status', async () => {
+      record.exitOverride()
+      record.configureOutput({ writeErr: () => {} })
+      await expect(deploymentsCommand.parseAsync(['node', 'deployments', 'record', '--service', 'api', '--status', 'done'])).rejects.toThrow()
+      expect(mockPost).not.toHaveBeenCalled()
+    })
+
+    it('GitLab CI gives the pipeline as the reference and the commit title', () => {
+      expect(detectCi({ GITLAB_CI: 'true', CI_COMMIT_SHA: 'aa11bb22', CI_COMMIT_TITLE: 'Fix', GITLAB_USER_LOGIN: 'dev', CI_PIPELINE_URL: 'https://gitlab.com/p/-/pipelines/9', CI_PIPELINE_ID: '9', CI_PROJECT_PATH: 'g/p' }, 'staging')).toEqual({
+        source: 'ci', commitSha: 'aa11bb22', commitMessage: 'Fix', author: 'dev', url: 'https://gitlab.com/p/-/pipelines/9', sourceRef: 'gitlab:g/p:9:staging',
+      })
+      expect(detectCi({}, 'production')).toEqual({})
+    })
+
+    it('list passes filters as query parameters', async () => {
+      mockGet.mockResolvedValueOnce({ data: { deployments: [{ id: 'd1' }] } })
+      await deploymentsCommand.parseAsync(['node', 'deployments', 'list', '--service', 'api', '--env', 'staging', '--limit', '10'])
+      expect(mockGet).toHaveBeenCalledWith('/api/sre/deployments?service=api&environment=staging&limit=10')
+      expect(mockOutput).toHaveBeenCalledWith([{ id: 'd1' }], expect.any(Object))
+    })
+  })
+})

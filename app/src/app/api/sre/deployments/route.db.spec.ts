@@ -1,0 +1,212 @@
+/** @jest-environment node */
+import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import path from "node:path";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { eq } from "drizzle-orm";
+import { NextRequest } from "next/server";
+import * as schema from "@/db/schema";
+
+let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
+type Ctx = { userId: string; organizationId: string; orgPendingDeletion: boolean; isCliAuth: boolean; cliTokenId?: string; project: { id: string; userRole: string } };
+let mockContext: Ctx;
+jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
+jest.mock("@/lib/auth-context", () => ({
+  requireAuthContext: jest.fn(async () => mockContext),
+  isAuthError: jest.fn(() => false),
+  authErrorStatus: jest.fn(() => 401),
+}));
+// The real permission matrix decides; the session-bound impersonation lookup is stubbed (it boots Better Auth).
+jest.mock("@/lib/rbac/middleware", () => {
+  const { hasPermission } = jest.requireActual("@/lib/rbac/permissions");
+  const { normalizeRole } = jest.requireActual("@/lib/rbac/role-normalizer");
+  return {
+    checkPermissionWithContext: (resource: string, action: string, c: Ctx) =>
+      hasPermission({ userId: c.userId, role: normalizeRole(c.project.userRole), organizationId: c.organizationId, projectId: c.project.id, assignedProjectIds: [c.project.id], orgPendingDeletion: c.orgPendingDeletion }, resource, action),
+    isImpersonatedSession: jest.fn(async () => false),
+  };
+});
+const mockRateLimit = jest.fn();
+jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkSreDeploymentRateLimit: (...args: unknown[]) => mockRateLimit(...args) }));
+const mockAudit = jest.fn();
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...args: unknown[]) => mockAudit(...args) }));
+
+import { GET, POST } from "./route";
+
+const execFileAsync = promisify(execFile);
+const dbName = `deployments_${randomUUID().replaceAll("-", "")}`;
+let maintenance: ReturnType<typeof postgres>;
+let client: ReturnType<typeof postgres>;
+let orgId: string;
+let projectId: string;
+let siblingProjectId: string;
+let otherOrgId: string;
+let otherOrgProjectId: string;
+let userId: string;
+let serviceId: string;
+
+const ctx = (role: string, overrides: Partial<Ctx> = {}): Ctx => ({
+  userId, organizationId: orgId, orgPendingDeletion: false, isCliAuth: false, project: { id: projectId, userRole: role }, ...overrides,
+});
+const record = (body: unknown, headers: Record<string, string> = {}) =>
+  POST(new NextRequest("https://app.test/api/sre/deployments", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } }));
+const list = (query = "") => GET(new NextRequest(`https://app.test/api/sre/deployments${query}`));
+const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL required");
+  maintenance = postgres(process.env.TEST_DATABASE_URL, { max: 1, onnotice: () => {} });
+  await maintenance.unsafe(`CREATE DATABASE "${dbName}"`);
+  const target = new URL(process.env.TEST_DATABASE_URL);
+  target.pathname = `/${dbName}`;
+  const appRoot = path.resolve(__dirname, "../../../../..");
+  await execFileAsync(process.execPath, [path.join(appRoot, "scripts/db-migrate.js")], {
+    cwd: appRoot,
+    env: { ...process.env, DATABASE_URL: target.toString(), SELF_HOSTED: "true", NODE_ENV: "test" },
+    timeout: 90000,
+  });
+  client = postgres(target.toString(), { max: 10, onnotice: () => {} });
+  mockDatabase = drizzle(client, { schema });
+
+  const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org", createdAt: new Date() }).returning();
+  const [other] = await mockDatabase.insert(schema.organization).values({ name: "Other", createdAt: new Date() }).returning();
+  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
+  const [sibling] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P2" }).returning();
+  const [foreign] = await mockDatabase.insert(schema.projects).values({ organizationId: other.id, name: "F" }).returning();
+  const [user] = await mockDatabase.insert(schema.user).values({ name: "U", email: `${randomUUID()}@example.test` }).returning();
+  [orgId, projectId, siblingProjectId, otherOrgId, otherOrgProjectId, userId] = [org.id, project.id, sibling.id, other.id, foreign.id, user.id];
+  const [service] = await mockDatabase.insert(schema.sreServices).values({ organizationId: orgId, projectId, name: "checkout-api" }).returning();
+  serviceId = service.id;
+  // Same name in another project and another org: never matched from this project.
+  await mockDatabase.insert(schema.sreServices).values([
+    { organizationId: orgId, projectId: siblingProjectId, name: "billing" },
+    { organizationId: otherOrgId, projectId: otherOrgProjectId, name: "checkout-api" },
+  ]);
+}, 120000);
+
+afterAll(async () => {
+  await client?.end({ timeout: 5 });
+  if (maintenance) {
+    await maintenance.unsafe(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+    await maintenance.end({ timeout: 5 });
+  }
+});
+
+beforeEach(() => {
+  mockContext = ctx("project_editor");
+  mockRateLimit.mockResolvedValue({ allowed: true });
+  mockAudit.mockReset();
+});
+
+describe("POST /api/sre/deployments", () => {
+  it("records a deploy for a service named in any case and audits it", async () => {
+    const res = await record({ service: "Checkout-API", version: "v1.4.2", commitSha: "ABCDEF1234567", author: "ci-bot" }, { "user-agent": "supercheck-cli/1.0" });
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.deployment).toMatchObject({ serviceId, status: "succeeded" });
+    const [row] = await mockDatabase.select().from(schema.sreServiceDeployments).where(eq(schema.sreServiceDeployments.id, body.deployment.id));
+    expect(row).toMatchObject({ projectId, environment: "production", version: "v1.4.2", commitSha: "abcdef1234567", deployedBy: "ci-bot", source: "api" });
+    expect(row.finishedAt).not.toBeNull();
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "sre_deployment_recorded", metadata: expect.objectContaining({ via: "cli" }) }));
+  });
+
+  it("start, finish, then a retried start keeps the finished deploy", async () => {
+    const sourceRef = `run-${randomUUID()}`;
+    const startedAt = minutesAgo(10);
+    const start = await record({ service: "checkout-api", status: "in_progress", sourceRef, deployedAt: startedAt });
+    expect(start.status).toBe(201);
+    const finish = await record({ service: "checkout-api", status: "succeeded", sourceRef, finishedAt: minutesAgo(2) });
+    expect(finish.status).toBe(200);
+    const retry = await record({ service: "checkout-api", status: "in_progress", sourceRef, deployedAt: startedAt });
+    expect(retry.status).toBe(200);
+    expect((await retry.json()).deployment.status).toBe("succeeded");
+    const rows = await mockDatabase.select().from(schema.sreServiceDeployments).where(eq(schema.sreServiceDeployments.sourceRef, sourceRef));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe("succeeded");
+    expect(rows[0].deployedAt.toISOString()).toBe(startedAt);
+    expect(rows[0].finishedAt!.getTime()).toBeGreaterThanOrEqual(rows[0].deployedAt.getTime());
+  });
+
+  it("a final status can still change (succeeded, then rolled back)", async () => {
+    const sourceRef = `run-${randomUUID()}`;
+    await record({ service: "checkout-api", status: "succeeded", sourceRef });
+    const rolledBack = await record({ service: "checkout-api", status: "rolled_back", sourceRef });
+    expect((await rolledBack.json()).deployment.status).toBe("rolled_back");
+  });
+
+  it.each([
+    ["a service in another project", { service: "billing" }],
+    ["an unknown service", { service: "nope" }],
+  ])("answers 404 for %s", async (_name, body) => {
+    expect((await record(body)).status).toBe(404);
+  });
+
+  it("never matches a service from another org", async () => {
+    mockContext = ctx("project_editor", { organizationId: otherOrgId });
+    // The project is this org's; the other org's same-named service must not be found through it.
+    expect((await record({ service: "checkout-api" })).status).toBe(404);
+  });
+
+  it.each([
+    ["a future time", { deployedAt: new Date(Date.now() + 60 * 60_000).toISOString() }],
+    ["a time over 30 days ago", { deployedAt: new Date(Date.now() - 31 * 24 * 60 * 60_000).toISOString() }],
+    ["a finish before the start", { deployedAt: minutesAgo(5), finishedAt: minutesAgo(10) }],
+    ["a finish on an in-progress deploy", { status: "in_progress", finishedAt: minutesAgo(1) }],
+    ["a bad commit SHA", { commitSha: "not-a-sha" }],
+    ["a non-http URL", { url: "javascript:alert(1)" }],
+    ["an unknown field", { extra: 1 }],
+  ])("rejects %s", async (_name, extra) => {
+    expect((await record({ service: "checkout-api", ...extra })).status).toBe(400);
+  });
+
+  it("rejects a NUL byte", async () => {
+    expect((await record({ service: "checkout-api", commitMessage: "a\u0000b" })).status).toBe(400);
+  });
+
+  it("refuses a viewer", async () => {
+    mockContext = ctx("project_viewer");
+    expect((await record({ service: "checkout-api" })).status).toBe(403);
+  });
+
+  it("refuses a cross-origin browser request", async () => {
+    expect((await record({ service: "checkout-api" }, { origin: "https://evil.example" })).status).toBe(403);
+  });
+
+  it("answers 429 when the caller is over the limit, keyed by the CLI token", async () => {
+    mockContext = ctx("project_editor", { isCliAuth: true, cliTokenId: "token-1" });
+    mockRateLimit.mockResolvedValue({ allowed: false, resetTime: Date.now() + 30_000 });
+    const res = await record({ service: "checkout-api" });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBeTruthy();
+    expect(mockRateLimit).toHaveBeenCalledWith("token-1");
+  });
+});
+
+describe("GET /api/sre/deployments", () => {
+  it("lists only this project's deploys, newest first, with filters", async () => {
+    await mockDatabase.insert(schema.sreServiceDeployments).values({
+      serviceId: (await mockDatabase.select().from(schema.sreServices).where(eq(schema.sreServices.projectId, siblingProjectId)))[0].id,
+      projectId: siblingProjectId,
+      deployedAt: new Date(),
+      source: "api",
+    });
+    await record({ service: "checkout-api", environment: "staging", version: "s1" });
+    const all = await (await list()).json();
+    expect(all.deployments.length).toBeGreaterThan(0);
+    expect(all.deployments.every((d: { serviceId: string }) => d.serviceId === serviceId)).toBe(true);
+    const times = all.deployments.map((d: { deployedAt: string }) => new Date(d.deployedAt).getTime());
+    expect([...times].sort((a, b) => b - a)).toEqual(times);
+    const staging = await (await list("?environment=staging")).json();
+    expect(staging.deployments.map((d: { version: string }) => d.version)).toEqual(["s1"]);
+    expect((await (await list("?service=billing")).json()).deployments).toEqual([]);
+  });
+
+  it("lets a viewer read and rejects bad filters", async () => {
+    mockContext = ctx("project_viewer");
+    expect((await list("?limit=5")).status).toBe(200);
+    expect((await list("?limit=500")).status).toBe(400);
+    expect((await list("?since=yesterday")).status).toBe(400);
+  });
+});

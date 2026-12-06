@@ -1,0 +1,98 @@
+---
+title: Deploy tracking
+description: Record deploys from CI so incidents and investigations line up with releases
+icon: Rocket
+---
+
+Most incidents start with a change. Record each deploy from your pipeline, and Supercheck shows it on the service page and gives it to AI SRE as evidence when an incident opens.
+
+```text
+ deploy job ──► supercheck deployments record ──► POST /api/sre/deployments
+                                                         │
+                         ┌───────────────────────────────┼──────────────────────────────┐
+                         ▼                               ▼                              ▼
+              Service page: Recent deployments   AI SRE evidence (24 h          MCP: list_deployments
+                                                 before the incident)
+```
+
+## Record a deploy
+
+Add one step to the job that deploys your service, after the deploy succeeds. The service name must match a service in the [service catalog](/docs/app/investigate/incidents) of the token's project.
+
+```bash
+supercheck deployments record --service checkout-api --env production --release v1.4.2
+```
+
+In GitHub Actions and GitLab CI the command fills in the commit SHA, author, a link to the run and a run reference by itself. Flags you pass win over detected values.
+
+<Tabs items={['GitHub Actions', 'GitLab CI']}>
+<Tab value="GitHub Actions">
+
+```yaml title=".github/workflows/deploy.yml"
+      - name: Deploy
+        run: ./deploy.sh
+
+      - name: Record deploy in Supercheck
+        if: always()
+        env:
+          SUPERCHECK_TOKEN: ${{ secrets.SUPERCHECK_TOKEN }}
+        run: |
+          npx @supercheck/cli deployments record \
+            --service checkout-api \
+            --env production \
+            --release "${{ github.ref_name }}" \
+            --status ${{ job.status == 'success' && 'succeeded' || 'failed' }}
+```
+
+</Tab>
+<Tab value="GitLab CI">
+
+```yaml title=".gitlab-ci.yml"
+deploy:
+  script:
+    - ./deploy.sh
+  after_script:
+    - |
+      if [ "$CI_JOB_STATUS" = "success" ]; then STATUS=succeeded; else STATUS=failed; fi
+      npx @supercheck/cli deployments record --service checkout-api --env production --release "$CI_COMMIT_TAG" --status "$STATUS"
+```
+
+</Tab>
+</Tabs>
+
+To show a deploy while it runs, record it twice in the same run: `--status in_progress` before, then `succeeded` or `failed` after. Both calls carry the same run reference, so they update one deploy. A repeated `in_progress` call never undoes a finished deploy.
+
+The token needs a role that can edit services (Project Editor or above). Viewers can list deploys.
+
+## Fields
+
+| Flag | API field | Notes |
+|---|---|---|
+| `--service` | `service` | Required. Service name, case-insensitive |
+| `--env` | `environment` | Defaults to `production` |
+| `--release` | `version` | Release version or tag |
+| `--commit` | `commitSha` | 7 to 40 hex characters |
+| `--message` | `commitMessage` | Up to 2,000 characters |
+| `--author` | `author` | Who deployed |
+| `--url` | `url` | http or https link to the pipeline, release or pull request. Shown as a link, never fetched |
+| `--status` | `status` | `in_progress`, `succeeded` (default), `failed` or `rolled_back` |
+| `--ref` | `sourceRef` | Your own reference; repeat calls with the same one update the deploy |
+| `--started-at`, `--finished-at` | `deployedAt`, `finishedAt` | ISO 8601. Up to 30 days in the past and 5 minutes ahead |
+
+Without the CLI, call the [Record a deployment](/docs/api/ai-sre/recordSreDeployment) endpoint with a CLI token.
+
+## Where deploys show up
+
+| Place | What you see |
+|---|---|
+| **Service page → Recent deployments** | The latest 20 deploys with version, status, environment and commit |
+| **AI SRE** | Evidence briefs and investigations cite deploys of the incident's primary and affected services from 24 hours before it started. A deploy in the two hours before the incident counts as a stronger lead |
+| **CLI** | `supercheck deployments list --service checkout-api --env production` |
+| **MCP** | The read-only `list_deployments` tool |
+
+## Good to know
+
+- Deploys are never shown on public status pages.
+- Commit messages, authors and versions come from your CI. AI SRE treats them as untrusted data and redacts secrets in them before use.
+- Deploys are kept for 13 months. The latest deploy of each service is always kept.
+- Recording is limited to 120 deploys a minute per user or CLI token.
