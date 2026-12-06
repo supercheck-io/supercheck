@@ -997,8 +997,11 @@ describe("SubscriptionService", () => {
       const calls = mockUpdates([]);
       await expect(service.applyUsagePeriod(testOrgId, start, end, false)).resolves.toBe(false);
       expect(calls).toHaveLength(2);
-      expect(calls[1].set).toEqual(expect.objectContaining({ usagePeriodEnd: end }));
       expect(calls[1].set).not.toHaveProperty("playwrightMinutesUsed");
+      // The end never moves back for the same start: an older end keeps the stored one.
+      const endValue = new PgDialect().sqlToQuery(calls[1].set.usagePeriodEnd as never);
+      expect(endValue.sql).toBe('CASE WHEN "organization"."usage_period_start" = $1::timestamptz AND "organization"."usage_period_end" > $2::timestamptz THEN "organization"."usage_period_end" ELSE $3::timestamptz END');
+      expect(endValue.params).toEqual([start.toISOString(), end.toISOString(), end.toISOString()]);
       const predicate = new PgDialect().sqlToQuery(calls[1].where as never);
       expect(predicate.sql).toContain('"organization"."usage_period_start" <=');
       expect(predicate.params).toContain(testOrgId);

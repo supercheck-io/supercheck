@@ -977,7 +977,7 @@ export class SubscriptionService {
    * Past due: Polar pauses the meter cycle until the renewal is paid, so the counters and start are
    * kept and only the end moves, keeping usage recorded meanwhile counted and syncable. Recovery
    * then resets once, because the kept start is older than the paid period's start.
-   * A billing-date move (same start, new end) also moves only the end.
+   * A billing-date move (same start, later end) also moves only the end; the end never moves back for the same start.
    */
   async applyUsagePeriod(
     organizationId: string,
@@ -995,7 +995,8 @@ export class SubscriptionService {
       .update(organization)
       .set({
         usagePeriodStart: sql`COALESCE(${organization.usagePeriodStart}, ${startsAt.toISOString()}::timestamptz)`,
-        usagePeriodEnd: endsAt,
+        // An unordered event or older snapshot for the same start must not pull the window end back and close it early.
+        usagePeriodEnd: sql`CASE WHEN ${organization.usagePeriodStart} = ${startsAt.toISOString()}::timestamptz AND ${organization.usagePeriodEnd} > ${endsAt.toISOString()}::timestamptz THEN ${organization.usagePeriodEnd} ELSE ${endsAt.toISOString()}::timestamptz END`,
       })
       .where(
         and(

@@ -368,6 +368,12 @@ describe("2026-10 webhook payloads through the real handlers", () => {
       await deliver(handleSubscriptionUpdated, "subscription.updated", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-10 * 60 * 1000));
       expect(await window()).toEqual({ start: ms(p1), end: ms(p3), used: 4 });
     });
+    it("never moves the window end back for the same start", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p1, current_period_end: p3 }), iso(-30 * 60 * 1000));
+      await recordUsage(4);
+      await deliver(handleSubscriptionUpdated, "subscription.updated", subscription({ current_period_start: p1, current_period_end: p2 }), iso(-20 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p1), end: ms(p3), used: 4 });
+    });
   });
 
   describe("Pro member seats", () => {
