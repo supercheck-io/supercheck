@@ -61,6 +61,15 @@ describe("loadDashboardSeed", () => {
     expect(mockLogError).toHaveBeenCalledWith(expect.objectContaining({ errorName: "Error" }), "Dashboard seed failed");
   });
 
+  it("reports any Postgres authorization failure by its code", async () => {
+    mockRequireAuthContext.mockRejectedValue(Object.assign(new Error("Authentication failed"), { code: "28000" }));
+    expect(await loadDashboardSeed()).toBeNull();
+    expect(mockLogError).toHaveBeenCalledWith({ errorName: "Error", code: "28000" }, "Dashboard seed failed");
+    mockRequireAuthContext.mockRejectedValue(new Error('peer authentication failed for user "supercheck"'));
+    await loadDashboardSeed();
+    expect(mockLogError).toHaveBeenCalledTimes(2);
+  });
+
   it("reports a dashboard query failure even when its message mentions authentication", async () => {
     mockPayload.mockRejectedValue(new Error("Authentication failed"));
     expect(await loadDashboardSeed()).toBeNull();
