@@ -22,14 +22,14 @@ export function loadDashboardSeed(): Promise<DashboardSeed | null> {
 }
 
 // Postgres and Redis report their own login failures with "authentication" in the message: an outage, not a signed-out user.
-const BACKEND_AUTH_FAILURE = /\b\w+ authentication failed for user|NOAUTH|WRONGPASS/i;
+const BACKEND_AUTH_FAILURE = /password authentication failed|\b\w+ authentication failed for user|NOAUTH|WRONGPASS/i;
 /** Postgres SQLSTATE class 28: invalid authorization (password, ident, peer, cert, SCRAM and the rest). */
 const POSTGRES_AUTH_CODES = new Set(["28000", "28P01"]);
 
 /** An expired session or a user without a project is normal here: the client request handles it. */
 function isSignedOutOrNoProject(error: unknown): boolean {
-  const code = (error as { code?: unknown; cause?: { code?: unknown } } | null)?.code ?? (error as { cause?: { code?: unknown } } | null)?.cause?.code;
-  if (typeof code === "string" && POSTGRES_AUTH_CODES.has(code)) return false;
+  const coded = error as { code?: unknown; cause?: { code?: unknown } } | null;
+  if ([coded?.code, coded?.cause?.code].some((code) => typeof code === "string" && POSTGRES_AUTH_CODES.has(code))) return false;
   if (error instanceof Error && BACKEND_AUTH_FAILURE.test(error.message)) return false;
   return isAuthError(error) || isProjectConfigError(error);
 }

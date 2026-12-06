@@ -68,6 +68,12 @@ describe("loadDashboardSeed", () => {
     mockRequireAuthContext.mockRejectedValue(new Error('peer authentication failed for user "supercheck"'));
     await loadDashboardSeed();
     expect(mockLogError).toHaveBeenCalledTimes(2);
+    // A code on the wrapper must not hide the Postgres code on its cause, and a bare password failure still counts.
+    mockRequireAuthContext.mockRejectedValue(Object.assign(new Error("Authentication failed"), { code: "WRAPPED", cause: { code: "28P01" } }));
+    await loadDashboardSeed();
+    mockRequireAuthContext.mockRejectedValue(new Error("password authentication failed"));
+    await loadDashboardSeed();
+    expect(mockLogError).toHaveBeenCalledTimes(4);
   });
 
   it("reports a dashboard query failure even when its message mentions authentication", async () => {
