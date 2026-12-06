@@ -1031,4 +1031,48 @@ describe('renewal gap', () => {
     expect(execute).not.toHaveBeenCalled();
     expect(findFirst).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['Billing renewal not received yet; retrying', 'retries in a minute'],
+    [
+      'Execution usage billing period closed; manual reconciliation required',
+      'parks it',
+    ],
+  ])('a receipt failing with "%s" %s', async (error, outcome) => {
+    const set = jest.fn(() => ({ where: jest.fn().mockResolvedValue([]) }));
+    const service = new UsageTrackerService({
+      query: {
+        executionUsageReceipts: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: 'receipt-1',
+            organizationId: 'org-1',
+            runId: 'run-1',
+            eventType: 'playwright_execution',
+            units: '1',
+            metadata: {},
+            settledAt: null,
+          }),
+        },
+      },
+      update: jest.fn(() => ({ set })),
+    } as never);
+    jest
+      .spyOn(
+        service as unknown as { recordUsageEvent: () => Promise<void> },
+        'recordUsageEvent',
+      )
+      .mockRejectedValue(new Error(error));
+    const before = Date.now();
+    await (
+      service as unknown as {
+        settleExecutionReceipt: (id: string) => Promise<void>;
+      }
+    ).settleExecutionReceipt('receipt-1');
+    const { nextAttemptAt } = (
+      set.mock.calls[0] as unknown as [{ nextAttemptAt: Date | null }]
+    )[0];
+    if (outcome === 'parks it') expect(nextAttemptAt).toBeNull();
+    else
+      expect(nextAttemptAt!.getTime()).toBeGreaterThanOrEqual(before + 60_000);
+  });
 });

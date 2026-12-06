@@ -21,6 +21,7 @@ jest.mock("@/utils/db", () => ({
     },
     selectDistinct: jest.fn(),
     update: jest.fn(),
+    execute: jest.fn(),
   },
   postgresClient: { begin: jest.fn() },
 }));
@@ -46,8 +47,10 @@ jest.mock("@/db/schema", () => ({
 jest.mock("drizzle-orm", () => ({
   eq: jest.fn((left, right) => ({ op: "eq", left, right })),
   and: jest.fn((...conditions) => ({ op: "and", conditions })),
-  sql: jest.fn(() => ({ op: "sql" })),
+  sql: Object.assign(jest.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({ op: "sql", strings, values })),
+    { raw: jest.fn((text: string) => ({ op: "raw", text })) }),
   gt: jest.fn((left, right) => ({ op: "gt", left, right })),
+  gte: jest.fn((left, right) => ({ op: "gte", left, right })),
   lte: jest.fn((left, right) => ({ op: "lte", left, right })),
   notInArray: jest.fn((left, right) => ({ op: "notInArray", left, right })),
   ne: jest.fn((left, right) => ({ op: "ne", left, right })),
@@ -102,6 +105,7 @@ const mockDb = db as unknown as {
   };
   selectDistinct: jest.Mock;
   update: jest.Mock;
+  execute: jest.Mock;
 };
 const mockPostgresClient = postgresClient as unknown as {
   begin: jest.Mock;
@@ -452,40 +456,79 @@ describe("PolarUsageService retry idempotency", () => {
       mockDb.query.organization.findFirst.mockResolvedValue({ polarCustomerId: "customer-1", ...org });
       const updateSet = jest.fn(() => ({ where: jest.fn().mockResolvedValue([]) }));
       mockDb.update.mockReturnValue({ set: updateSet });
+      mockDb.execute.mockReset().mockResolvedValue([]);
       mockDb.selectDistinct.mockReturnValue({ from: () => ({ leftJoin: () => ({ where: jest.fn().mockResolvedValue([]) }) }) });
       mockPostgresClient.begin.mockImplementation(async (callback) => callback(jest.fn().mockResolvedValue([{ locked: true }])));
       global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ inserted: 1 }) });
-      await polarUsageService.syncPendingEvents();
-      return updateSet;
+      const result = await polarUsageService.syncPendingEvents();
+      return { updateSet, result };
     };
+    // The drizzle mock records template parts: flatten them into "sql" text and bound "params".
+    const flatten = (node: unknown, params: unknown[]): string => {
+      const n = node as { op?: string; strings?: string[]; values?: unknown[]; text?: string };
+      if (n?.op === "raw") return n.text ?? "";
+      if (n?.op === "sql") return (n.strings ?? []).map((part, i) => part + (i < (n.values?.length ?? 0) ? flatten(n.values![i], params) : "")).join("");
+      params.push(node);
+      return "$";
+    };
+    const executed = () => mockDb.execute.mock.calls.map(([query]) => { const params: unknown[] = []; return { sql: flatten(query, params), params }; });
     const renewedAt = new Date(Date.now() - hour);
-    const stale = { id: "gap-event", organizationId: "org-1", eventType: "playwright_execution", units: "1", unitType: "minutes",
+    const stale = { id: "gap-event", organizationId: "org-1", eventType: "playwright_execution", units: "3", unitType: "minutes",
       createdAt: new Date(renewedAt.getTime() + 60_000), billingPeriodStart: new Date(renewedAt.getTime() - 30 * 24 * hour),
-      billingPeriodEnd: renewedAt, syncAttempts: 0 };
+      billingPeriodEnd: renewedAt, syncAttempts: 2 };
     const next = { usagePeriodStart: renewedAt, usagePeriodEnd: new Date(renewedAt.getTime() + 30 * 24 * hour) };
 
-    it("moves it into the new period once the renewal has arrived, then sends it", async () => {
-      const updateSet = await run(stale, next);
-      expect(updateSet).toHaveBeenCalledWith({ billingPeriodStart: next.usagePeriodStart, billingPeriodEnd: next.usagePeriodEnd });
+    it("moves it into the new period, counts it there, then sends it", async () => {
+      const { updateSet } = await run(stale, next);
+      const [query] = executed();
+      expect(query.sql).toContain("WITH moved AS (UPDATE usage_events SET billing_period_start");
+      expect(query.sql).toContain("sync_attempts = 0");
+      expect(query.sql).toContain("WHERE id = $::uuid AND billing_period_end = $::timestamptz RETURNING id");
+      expect(query.sql).toContain("UPDATE organization SET playwright_minutes_used = COALESCE(playwright_minutes_used, 0) +");
+      expect(query.params).toEqual(expect.arrayContaining([next.usagePeriodStart.toISOString(), next.usagePeriodEnd.toISOString(),
+        "gap-event", renewedAt.toISOString(), "3", "org-1"]));
       expect(global.fetch).toHaveBeenCalledTimes(1);
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncedToPolar: true }));
     });
-    it("retries while the renewal has not arrived, without parking it", async () => {
-      const updateSet = await run(stale, { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: renewedAt });
+    it("does not count it twice in a past-due window that kept its start and counters", async () => {
+      await run(stale, { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: next.usagePeriodEnd });
+      const [query] = executed();
+      expect(query.sql).not.toContain("UPDATE organization");
+      expect(query.sql).toContain("UPDATE usage_events SET billing_period_start");
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+    it("retries while the renewal has not arrived, without parking it or failing the tick", async () => {
+      const { updateSet, result } = await run(stale, { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: renewedAt });
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(mockDb.execute).not.toHaveBeenCalled();
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing renewal not received yet; retrying" }));
+      expect(result).toMatchObject({ succeeded: 0, failed: 0 });
+    });
+    it("does not move it into a window that has also closed", async () => {
+      const old = { ...stale, createdAt: new Date(Date.now() - 3 * hour), billingPeriodEnd: new Date(Date.now() - 4 * hour) };
+      const { updateSet } = await run(old, { usagePeriodStart: old.billingPeriodEnd, usagePeriodEnd: new Date(Date.now() - hour) });
+      expect(mockDb.execute).not.toHaveBeenCalled();
       expect(global.fetch).not.toHaveBeenCalled();
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing renewal not received yet; retrying" }));
     });
     it("parks it for a person when the renewal never arrives", async () => {
       const old = { ...stale, createdAt: new Date(Date.now() - 47 * hour), billingPeriodEnd: new Date(Date.now() - 48 * hour) };
-      const updateSet = await run(old, { usagePeriodStart: old.billingPeriodStart, usagePeriodEnd: old.billingPeriodEnd });
+      const { updateSet } = await run(old, { usagePeriodStart: old.billingPeriodStart, usagePeriodEnd: old.billingPeriodEnd });
       expect(global.fetch).not.toHaveBeenCalled();
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing period closed; manual reconciliation required" }));
     });
     it("never moves usage recorded inside a period that has since closed", async () => {
-      const updateSet = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) }, next);
+      const { updateSet } = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) }, next);
       expect(global.fetch).not.toHaveBeenCalled();
-      expect(updateSet).not.toHaveBeenCalledWith(expect.objectContaining({ billingPeriodEnd: next.usagePeriodEnd }));
+      expect(mockDb.execute).not.toHaveBeenCalled();
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing period closed; manual reconciliation required" }));
+    });
+    it("flushes renewal-gap usage before a cancellation instead of skipping it", async () => {
+      mockDb.query.usageEvents.findMany.mockResolvedValue([]);
+      await polarUsageService.flushOrganizationUsage("org-1");
+      const where = JSON.stringify(mockDb.query.usageEvents.findMany.mock.calls[0][0].where);
+      expect(where).toContain('{"op":"gte","left":"usageEvents.createdAt"');
+      expect(where).toContain("Billing period closed; manual reconciliation required");
     });
   });
 
@@ -515,7 +558,7 @@ describe("PolarUsageService retry idempotency", () => {
 
     const set = updateSet.mock.calls.at(-1)?.[0] as unknown as { syncError: unknown };
     if (parked) {
-      expect(set.syncError).toEqual({ op: "sql" });
+      expect(set.syncError).toMatchObject({ op: "sql" });
       const caseCall = (jest.mocked(sql).mock.calls as unknown as [TemplateStringsArray, ...unknown[]][]).find(([strings]) => strings.join("").includes("CASE WHEN"));
       expect(caseCall?.slice(1)).toEqual([expect.anything(), 3, "Rejected by Polar; manual reconciliation required", `Polar API error (${status})`]);
     } else {
