@@ -187,4 +187,16 @@ describe("authoritative Polar subscription reconciliation", () => {
     expect(errorSpy).toHaveBeenCalledWith(expect.anything(), "Polar subscription reconciliation failed: Polar reconciliation lookup failed (503)");
     expect(errorSpy).toHaveBeenCalledWith(expect.anything(), "Polar subscription reconciliation failed: SyntaxError");
   });
+  it("asks for a page larger than 25 so the time budget decides how far a pass gets", async () => {
+    jest.mocked(db.query.organization.findMany).mockResolvedValueOnce([] as never);
+    await reconcilePolarSubscriptions(jest.fn());
+    expect(db.query.organization.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 100 }));
+  });
+  it("ends the pass when Polar rate-limits instead of failing every remaining org", async () => {
+    jest.mocked(db.query.organization.findMany).mockResolvedValueOnce([{ id: "org-a" }, { id: "org-b" }, { id: "org-c" }] as never);
+    jest.spyOn(logger, "error").mockImplementation(() => undefined as never);
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 429, json: async () => ({}) });
+    await reconcilePolarSubscriptions(jest.fn());
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
 });
