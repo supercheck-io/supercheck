@@ -1258,6 +1258,24 @@ describe('ContainerExecutorService', () => {
       ).rejects.toThrow(/after 30 attempts/);
     });
 
+    it('counts a run as started when runStarted rejects', async () => {
+      service['ensureKubernetesClients'] = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      service['batchApi'] = {
+        listNamespacedJob: jest.fn().mockRejectedValue(refused()),
+      } as unknown as NonNullable<(typeof service)['batchApi']>;
+      const opts = {
+        boundUncertainty: true,
+        runStarted: jest.fn().mockRejectedValue(new Error('db down')),
+      };
+      for (let i = 0; i < 30; i++) {
+        await expect(
+          service.hasActiveExecution('run-dbdown', opts),
+        ).resolves.toBe(true);
+      }
+    });
+
     it('fails fast, loudly, when an unstarted run cannot reach the API', async () => {
       service['ensureKubernetesClients'] = jest
         .fn()
@@ -1325,7 +1343,7 @@ describe('ContainerExecutorService', () => {
         process.env.KUBERNETES_SERVICE_HOST = '10.43.0.1';
         (fsPromises.stat as jest.Mock).mockRejectedValue(new Error('ENOENT'));
         try {
-          await service.ensureKubernetesClients().catch(() => undefined);
+          await service['ensureKubernetesClients']().catch(() => undefined);
           expect(fsPromises.stat).not.toHaveBeenCalled();
         } finally {
           delete process.env.KUBERNETES_SERVICE_HOST;

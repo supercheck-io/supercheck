@@ -769,6 +769,8 @@ export class DbService implements OnModuleInit {
       .set({
         status: 'running',
         startedAt: sql`coalesce(${runs.startedAt}, now())`,
+        // Worker-only marker: the app sets startedAt at insert, so it cannot tell "claimed" apart.
+        metadata: sql`coalesce(${runs.metadata}, '{}'::jsonb) || jsonb_build_object('executionClaimedAt', coalesce(${runs.metadata}->>'executionClaimedAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')))`,
       })
       .where(
         and(
@@ -868,13 +870,13 @@ export class DbService implements OnModuleInit {
     });
   }
 
-  /** Whether a worker already claimed the run (startedAt is set on first claim). */
+  /** Whether a worker already claimed the run (metadata.executionClaimedAt, set by claimRunExecution). */
   async isRunStarted(runId: string): Promise<boolean> {
     const run = await this.db.query.runs.findFirst({
       where: eq(runs.id, runId),
-      columns: { startedAt: true },
+      columns: { metadata: true },
     });
-    return !!run?.startedAt;
+    return !!run?.metadata?.executionClaimedAt;
   }
 
   // Still used by the k6 processor.

@@ -618,7 +618,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         // that a brief API outage must not mark failed.
         const refused =
           isConnectionRefused(error) &&
-          !(await (options.runStarted?.() ?? Promise.resolve(true)));
+          !(await (options.runStarted
+            ? options.runStarted().catch(() => true)
+            : true));
         const max = refused
           ? ContainerExecutorService.MAX_REFUSED_EXECUTION_CHECKS
           : ContainerExecutorService.MAX_UNCERTAIN_EXECUTION_CHECKS;

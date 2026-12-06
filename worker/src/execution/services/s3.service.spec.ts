@@ -128,29 +128,45 @@ describe('S3Service first-boot bucket creation', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['NotFound', { name: 'NotFound' }],
-    [
-      'a bare 404',
-      { name: 'UnknownError', $metadata: { httpStatusCode: 404 } },
-    ],
-  ])('treats %s as a missing bucket', async (_label, shape) => {
-    const send = jest
-      .fn()
-      .mockRejectedValueOnce(Object.assign(new Error('missing'), shape))
-      .mockResolvedValueOnce({});
+  it.each([['NotFound', { name: 'NotFound' }]])(
+    'treats %s as a missing bucket',
+    async (_label, shape) => {
+      const send = jest
+        .fn()
+        .mockRejectedValueOnce(Object.assign(new Error('missing'), shape))
+        .mockResolvedValueOnce({});
+      const service = create(send);
+      const logger = (service as unknown as { logger: Logger }).logger;
+      const error = jest.spyOn(logger, 'error').mockImplementation();
+      const warn = jest.spyOn(logger, 'warn').mockImplementation();
+      jest.spyOn(logger, 'log').mockImplementation();
+
+      await service.ensureBucketExists('new-bucket');
+
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send.mock.calls[1][0].constructor.name).toBe(
+        'CreateBucketCommand',
+      );
+      expect(error).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not treat a bare 404 (proxy or path-style) as a missing bucket', async () => {
+    const send = jest.fn().mockRejectedValue(
+      Object.assign(new Error('404'), {
+        name: 'UnknownError',
+        $metadata: { httpStatusCode: 404 },
+      }),
+    );
     const service = create(send);
     const logger = (service as unknown as { logger: Logger }).logger;
-    const error = jest.spyOn(logger, 'error').mockImplementation();
-    const warn = jest.spyOn(logger, 'warn').mockImplementation();
-    jest.spyOn(logger, 'log').mockImplementation();
+    jest.spyOn(logger, 'error').mockImplementation();
+    jest.spyOn(logger, 'warn').mockImplementation();
 
-    await service.ensureBucketExists('new-bucket');
+    await service.ensureBucketExists('b');
 
-    expect(send).toHaveBeenCalledTimes(2);
-    expect(send.mock.calls[1][0].constructor.name).toBe('CreateBucketCommand');
-    expect(error).not.toHaveBeenCalled();
-    expect(warn).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(3);
   });
 
   it('still retries and logs real errors at error level', async () => {

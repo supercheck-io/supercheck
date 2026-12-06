@@ -293,7 +293,10 @@ export class K6ExecutionService {
    */
   async hasActiveExecution(
     runId: string,
-    options?: { boundUncertainty?: boolean },
+    options?: {
+      boundUncertainty?: boolean;
+      runStarted?: () => Promise<boolean>;
+    },
   ): Promise<boolean> {
     return this.containerExecutorService.hasActiveExecution(runId, options);
   }
