@@ -975,6 +975,42 @@ describe('MonitorService', () => {
       executeHttp.mockRestore();
     });
 
+    it('drops a timeout added by an edit when the queued job had none, since the cycle deadline assumed the default', async () => {
+      const executeHttp = jest
+        .spyOn(
+          service as unknown as {
+            executeHttpRequest: (...args: unknown[]) => Promise<unknown>;
+          },
+          'executeHttpRequest',
+        )
+        .mockResolvedValue({
+          status: 'up',
+          details: {},
+          responseTimeMs: 1,
+          isUp: true,
+        });
+      mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+        ...mockMonitor,
+        config: {
+          ...mockMonitor.config,
+          timeoutSeconds: 120,
+          expectedStatusCodes: '201',
+        },
+      });
+      const { timeoutSeconds: _queued, ...queuedConfig } = {
+        ...mockJobData.config,
+        timeoutSeconds: undefined,
+      };
+      void _queued;
+
+      await service.executeMonitor({ ...mockJobData, config: queuedConfig });
+
+      const config = executeHttp.mock.calls[0][1] as Record<string, unknown>;
+      expect(config).not.toHaveProperty('timeoutSeconds');
+      expect(config).toMatchObject({ expectedStatusCodes: '201' });
+      executeHttp.mockRestore();
+    });
+
     it('skips a job queued for a type the monitor no longer has', async () => {
       const executeHttp = jest.spyOn(
         service as unknown as { executeHttpRequest: () => Promise<unknown> },
