@@ -34,6 +34,12 @@ const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 // this lease lapses. The BullMQ job id is the delivery id, so a re-add after a
 // lost worker is idempotent.
 const ENQUEUE_LEASE_MS = 5 * 60 * 1000;
+// Six attempts with a 60 s exponential base retry for about 31 minutes (60+120+240+480+960 s), so a subscriber
+// endpoint that is down briefly still gets the notification. The row's own attempts counter uses the same limit.
+export const MAX_DELIVERY_ATTEMPTS = 6;
+export const DELIVERY_BACKOFF_BASE_MS = 60_000;
+const RETENTION_DELETE_BATCH = 1000;
+const MAX_RETENTION_BATCHES = 50;
 const TERMINAL_DELIVERY_STATUSES = ["delivered", "failed", "skipped"] as const;
 let lastRetentionRunAt = 0;
 
@@ -60,7 +66,7 @@ export async function enqueuePendingDeliveries(queue: Queue) {
     .where(
       and(
         eq(deliveries.status, "pending"),
-        sql`${deliveries.attempts} >= 4`,
+        sql`${deliveries.attempts} >= ${MAX_DELIVERY_ATTEMPTS}`,
         or(
           isNull(deliveries.leasedUntil),
           lte(deliveries.leasedUntil, new Date()),
@@ -86,7 +92,7 @@ export async function enqueuePendingDeliveries(queue: Queue) {
         if (state === "completed" || state === "failed")
           await previous.remove();
       }
-      await queue.add("deliver", { deliveryId: delivery.id }, { jobId: delivery.id, attempts: 4, backoff: { type: "exponential", delay: 10000 }, removeOnComplete: { age: 86400, count: 1000 }, removeOnFail: { age: 604800, count: 1000 } });
+      await queue.add("deliver", { deliveryId: delivery.id }, { jobId: delivery.id, attempts: MAX_DELIVERY_ATTEMPTS, backoff: { type: "exponential", delay: DELIVERY_BACKOFF_BASE_MS }, removeOnComplete: { age: 86400, count: 1000 }, removeOnFail: { age: 604800, count: 1000 } });
       queuedIds.push(delivery.id);
     }
     queued += pending.length;
@@ -177,7 +183,7 @@ async function findPendableDeliveries(limit: number, excludeIds: string[]) {
     .where(
       and(
         eq(deliveries.status, "pending"),
-        lt(deliveries.attempts, 4),
+        lt(deliveries.attempts, MAX_DELIVERY_ATTEMPTS),
         or(
           isNull(deliveries.leasedUntil),
           lte(deliveries.leasedUntil, new Date()),
@@ -215,14 +221,23 @@ export async function deleteExpiredDeliveries(
   now = new Date(),
 ): Promise<void> {
   const cutoff = new Date(now.getTime() - retentionDays * 86400000);
-  await db
-    .delete(deliveries)
-    .where(
-      and(
-        inArray(deliveries.status, [...TERMINAL_DELIVERY_STATUSES]),
-        or(isNull(deliveries.updatedAt), lt(deliveries.updatedAt, cutoff)),
-      ),
-    );
+  const expired = and(
+    inArray(deliveries.status, [...TERMINAL_DELIVERY_STATUSES]),
+    or(isNull(deliveries.updatedAt), lt(deliveries.updatedAt, cutoff)),
+  );
+  // Bounded batches keep one hourly pass short; a larger backlog drains over the next passes.
+  for (let batch = 0; batch < MAX_RETENTION_BATCHES; batch++) {
+    const deleted = await db
+      .delete(deliveries)
+      .where(
+        inArray(
+          deliveries.id,
+          db.select({ id: deliveries.id }).from(deliveries).where(expired).limit(RETENTION_DELETE_BATCH),
+        ),
+      )
+      .returning({ id: deliveries.id });
+    if (deleted.length < RETENTION_DELETE_BATCH) break;
+  }
 }
 
 /**
@@ -235,7 +250,7 @@ function heldLease(delivery: { id: string; attempts: number }) {
     eq(deliveries.id, delivery.id),
     // On the final attempt the lease-expiry sweep may already have marked the
     // row failed while this send was still running; the real outcome wins.
-    delivery.attempts >= 4
+    delivery.attempts >= MAX_DELIVERY_ATTEMPTS
       ? inArray(deliveries.status, ["pending", "failed"])
       : eq(deliveries.status, "pending"),
     eq(deliveries.attempts, delivery.attempts),
@@ -254,7 +269,7 @@ export async function processDelivery(deliveryId: string) {
       and(
         eq(deliveries.id, deliveryId),
         eq(deliveries.status, "pending"),
-        lt(deliveries.attempts, 4),
+        lt(deliveries.attempts, MAX_DELIVERY_ATTEMPTS),
         or(
           isNull(deliveries.leasedUntil),
           lte(deliveries.leasedUntil, new Date()),
@@ -309,7 +324,7 @@ export async function processDelivery(deliveryId: string) {
               update,
               delivery.subscriberId,
               event.isCreation,
-              delivery.attempts >= 4,
+              delivery.attempts >= MAX_DELIVERY_ATTEMPTS,
             )
           : await sendSlackNotifications(
               incident.id,
@@ -317,7 +332,7 @@ export async function processDelivery(deliveryId: string) {
               update,
               delivery.subscriberId,
               event.isCreation,
-              delivery.attempts >= 4,
+              delivery.attempts >= MAX_DELIVERY_ATTEMPTS,
             );
     if (!result.success) throw new Error(result.message);
     await db
@@ -334,7 +349,7 @@ export async function processDelivery(deliveryId: string) {
     await db
       .update(deliveries)
       .set({
-        status: delivery.attempts >= 4 ? "failed" : "pending",
+        status: delivery.attempts >= MAX_DELIVERY_ATTEMPTS ? "failed" : "pending",
         leasedUntil: null,
         enqueuedAt: null,
         lastError:

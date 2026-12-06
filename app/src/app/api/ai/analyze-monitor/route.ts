@@ -15,9 +15,9 @@ import { headers } from "next/headers";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { db } from "@/utils/db";
 import { monitors, monitorResults } from "@/db/schema";
-import { eq, desc, and, gte } from "drizzle-orm";
+import { eq, desc, and } from "drizzle-orm";
 import { getS3FileContentFromUrl, getS3FileContent } from "@/lib/s3-proxy";
-import { excludeSupersededSyntheticResults } from "@/lib/monitor-result-filters";
+import { getMonitorWindowStats } from "@/lib/ai/monitor-window-stats";
 import { MONITOR_READ_COLUMNS } from "@/lib/monitor-response";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 
@@ -181,64 +181,8 @@ export async function POST(request: NextRequest) {
       .orderBy(desc(monitorResults.checkedAt))
       .limit(10);
 
-    // Step 7: Fetch aggregated stats for the last 24h and 7d
-    const now = new Date();
-    const twentyFourHoursAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-
-    const results24h = await db
-      .select()
-      .from(monitorResults)
-      .where(
-        and(
-          eq(monitorResults.monitorId, monitorId),
-          gte(monitorResults.checkedAt, twentyFourHoursAgo),
-          excludeSupersededSyntheticResults
-        )
-      );
-
-    const results7d = await db
-      .select()
-      .from(monitorResults)
-      .where(
-        and(
-          eq(monitorResults.monitorId, monitorId),
-          gte(monitorResults.checkedAt, sevenDaysAgo),
-          excludeSupersededSyntheticResults
-        )
-      );
-
-    // Calculate stats
-    const calculateStats = (results: typeof results24h) => {
-      if (results.length === 0) {
-        return { avgResponseMs: null, p95ResponseMs: null, successRate: null, checkCount: 0 };
-      }
-
-      const responseTimes = results
-        .map((r) => r.responseTimeMs)
-        .filter((t): t is number => t !== null && t !== undefined)
-        .sort((a, b) => a - b);
-
-      const upCount = results.filter((r) => r.status === "up").length;
-      const successRate = (upCount / results.length) * 100;
-
-      const avgResponseMs = responseTimes.length > 0
-        ? responseTimes.reduce((a, b) => a + b, 0) / responseTimes.length
-        : null;
-
-      const p95Index = Math.floor(responseTimes.length * 0.95);
-      const p95ResponseMs = responseTimes.length > 0 ? responseTimes[p95Index] || responseTimes[responseTimes.length - 1] : null;
-
-      return {
-        avgResponseMs,
-        p95ResponseMs,
-        successRate,
-        checkCount: results.length,
-      };
-    };
-
-    const stats24h = calculateStats(results24h);
-    const stats7d = calculateStats(results7d);
+    // Step 7: Aggregated stats for the last 24h and 7d, computed in SQL
+    const { stats24h, stats7d } = await getMonitorWindowStats(monitorId);
 
     // Step 8: For synthetic monitors, fetch HTML report if available
     let testReportHtml: string | null = null;
