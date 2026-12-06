@@ -21,6 +21,7 @@ const snapshotSchema = z.object({
 });
 const logger = createLogger({ module: "subscription-reconciliation" }) as {
   error: (data: unknown, message: string) => void;
+  warn: (data: unknown, message: string) => void;
 };
 // Bound subscriptions first, then customers that never bound one (abandoned or webhook-less checkouts).
 let cursor: { bound: boolean; id?: string } = { bound: true };
@@ -46,7 +47,11 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
       if (error instanceof Error && error.message === "Polar reconciliation lookup failed (404)") return null;
       throw error;
     });
-    if (stateResponse === null) return null;
+    if (stateResponse === null) {
+      // Also what a mis-linked customer id looks like, so leave a signal below error level.
+      logger.warn({ organizationId }, "Polar customer not found; nothing to reconcile");
+      return null;
+    }
     const state = z.object({ id: z.string(), external_id: z.string().nullish(),
       active_subscriptions: z.array(z.object({ id: z.string(), product_id: z.string(), metadata: z.record(z.string(), z.unknown()).nullish() })) })
       .parse(stateResponse);
