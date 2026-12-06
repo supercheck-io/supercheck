@@ -274,7 +274,7 @@ Synthetic monitors can only use locations that allow browser execution; others a
 | Setting | What it does | Default |
 |---------|-------------|---------|
 | **Open an incident when this alerts** | Opens an incident, or joins the open one for this monitor | On |
-| **Severity** | *Auto* derives SEV1 to SEV4 from the alert, or pick a fixed level | Auto (SEV2 for monitors created through the API, CLI or config-as-code without an `alertConfig`, and for heartbeat and MCP server monitors) |
+| **Severity** | *Auto* derives SEV1 to SEV4 from the alert, or pick a fixed level | Auto, except a fixed SEV2 for monitors created through the API, CLI or config-as-code without an `alertConfig`, and for heartbeat and MCP server monitors |
 | **Resolve automatically on recovery if nobody acknowledged it** | Resolves the incident when the monitor recovers, even if recovery alerts are off | On |
 
 See [How alerts become incidents](/docs/app/investigate/incidents#how-alerts-become-incidents).
