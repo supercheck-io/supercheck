@@ -2,6 +2,7 @@ jest.mock("@/lib/execution/trial-lifecycle", () => ({ restoreTrialSuspensions: j
 jest.mock("@/lib/services/subscription-service", () => ({
   subscriptionService: {
     updateSubscription: jest.fn(),
+    applyUsagePeriod: jest.fn(),
     resetUsageCountersWithDates: jest.fn(),
   },
 }));
@@ -95,7 +96,7 @@ describe("Polar webhook helpers", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (
-      subscriptionService.resetUsageCountersWithDates as jest.Mock
+      subscriptionService.applyUsagePeriod as jest.Mock
     ).mockResolvedValue(true);
     process.env.POLAR_PLUS_PRODUCT_ID = "prod_plus";
     process.env.POLAR_PRO_PRODUCT_ID = "prod_pro";
@@ -320,8 +321,11 @@ describe("Polar webhook helpers", () => {
         current_period_end: "2026-08-01T00:00:00Z" },
     });
     expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
-    expect(subscriptionService.resetUsageCountersWithDates).toHaveBeenCalledWith(
-      "org_123", new Date("2026-07-01T00:00:00Z"), new Date("2026-08-01T00:00:00Z"), db);
+    // While past due, the ordered recovery event starts the paid period, not the invoice.
+    if (subscriptionStatus === "past_due") expect(subscriptionService.resetUsageCountersWithDates).not.toHaveBeenCalled();
+    else expect(subscriptionService.resetUsageCountersWithDates).toHaveBeenCalledWith(
+      "org_123", new Date("2026-07-01T00:00:00Z"), new Date("2026-08-01T00:00:00Z"), db, true);
+    expect(subscriptionService.applyUsagePeriod).not.toHaveBeenCalled();
     expect(runOrderedPolarEvent).toHaveBeenCalledWith(expect.objectContaining({
       organizationId: "org_123", affectsSubscriptionState: false,
     }), expect.any(Function));
@@ -344,7 +348,7 @@ describe("Polar webhook helpers", () => {
 
       expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
       expect(
-        subscriptionService.resetUsageCountersWithDates,
+        subscriptionService.applyUsagePeriod,
       ).not.toHaveBeenCalled();
       expect(set).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -434,7 +438,7 @@ describe("Polar webhook helpers", () => {
         id: "org_123", subscriptionPlan: null, subscriptionStatus: "none", subscriptionId: null, polarCustomerId: "cus_123",
         usagePeriodStart: null, usagePeriodEnd: null,
       });
-      (subscriptionService.resetUsageCountersWithDates as jest.Mock).mockResolvedValue(true);
+      (subscriptionService.applyUsagePeriod as jest.Mock).mockResolvedValue(true);
       await handleSubscriptionActive({ id: "evt_active_restore", type: "subscription.active",
         data: { id: "sub_new", status: "active", product_id: "prod_plus", customer_id: "cus_123",
           current_period_start: "2026-06-01T00:00:00Z", current_period_end: "2026-07-01T00:00:00Z" },
@@ -451,7 +455,7 @@ describe("Polar webhook helpers", () => {
         id: "org_123", subscriptionPlan: null, subscriptionStatus: "none", subscriptionId: null, polarCustomerId: "cus_123",
         usagePeriodStart: null, usagePeriodEnd: null,
       });
-      (subscriptionService.resetUsageCountersWithDates as jest.Mock).mockResolvedValue(true);
+      (subscriptionService.applyUsagePeriod as jest.Mock).mockResolvedValue(true);
       await expect(handleSubscriptionActive({ id: "evt_active_restore_fail", type: "subscription.active",
         data: { id: "sub_new", status: "active", product_id: "prod_plus", customer_id: "cus_123",
           current_period_start: "2026-06-01T00:00:00Z", current_period_end: "2026-07-01T00:00:00Z" },
@@ -468,7 +472,7 @@ describe("Polar webhook helpers", () => {
         usagePeriodStart: new Date("2026-06-01T00:00:00Z"),
         usagePeriodEnd: new Date("2026-07-01T00:00:00Z"),
       });
-      (subscriptionService.resetUsageCountersWithDates as jest.Mock).mockResolvedValue(false);
+      (subscriptionService.applyUsagePeriod as jest.Mock).mockResolvedValue(false);
       await handleSubscriptionActive({ id: "evt_active_upgrade", type: "subscription.active",
         data: { id: "sub_123", status: "active", product_id: "prod_pro", customer_id: "cus_123",
           current_period_start: "2026-06-01T00:00:00Z", current_period_end: "2026-07-01T00:00:00Z" },
@@ -610,7 +614,7 @@ describe("Polar webhook helpers", () => {
           usagePeriodEnd: new Date("2026-07-01T00:00:00.000Z"),
         });
         (
-          subscriptionService.resetUsageCountersWithDates as jest.Mock
+          subscriptionService.applyUsagePeriod as jest.Mock
         ).mockResolvedValue(reset);
 
         await handleSubscriptionUpdated({

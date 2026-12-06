@@ -5,7 +5,7 @@
 
 import { db } from "@/utils/db";
 import { organization, planLimits, type SubscriptionPlan } from "@/db/schema";
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { isPolarEnabled, getPolarConfig } from "@/lib/feature-flags";
 import { POLAR_API_VERSION } from "@/lib/billing/polar-client";
 import { getActiveTrial, getTrialUsage, trialPlanLimits } from "@/lib/execution/trial-limits";
@@ -918,8 +918,14 @@ export class SubscriptionService {
     startsAt: Date | null,
     endsAt: Date | null,
     database: Pick<typeof db, "update"> = db,
+    // For events that are not timestamp-ordered (order.paid): keep the stored end while that window still runs past
+    // the new start, so an old invoice never overrides a newer subscription update. Use the invoice end only to open
+    // the next period after the stored window has ended.
+    keepStoredEnd = false,
   ) {
     const now = new Date();
+    // An inverted provider period would zero the counters and leave a window that ended before it started.
+    if (endsAt && endsAt <= (startsAt ?? now)) return false;
 
     // Use Polar dates if available, otherwise calculate defaults
     const periodStart = startsAt || now;
@@ -941,7 +947,9 @@ export class SubscriptionService {
         aiCreditsUsed: 0,
         sreInvestigationUnitsUsed: "0",
         usagePeriodStart: periodStart,
-        usagePeriodEnd: periodEnd,
+        usagePeriodEnd: keepStoredEnd
+          ? sql`CASE WHEN ${organization.usagePeriodEnd} > ${periodStart.toISOString()}::timestamptz THEN ${organization.usagePeriodEnd} ELSE ${periodEnd.toISOString()}::timestamptz END`
+          : periodEnd,
         // Lifecycle handlers own subscription dates; a paid invoice must not
         // extend canceled access or overwrite a newer subscription snapshot.
       })
@@ -962,6 +970,42 @@ export class SubscriptionService {
       .returning({ id: organization.id });
 
     return reset.length > 0;
+  }
+
+  /**
+   * Apply Polar's billing period to the usage window. Returns true when the counters were reset.
+   * Past due: Polar pauses the meter cycle until the renewal is paid, so the counters and start are
+   * kept and only the end moves, keeping usage recorded meanwhile counted and syncable. Recovery
+   * then resets once, because the kept start is older than the paid period's start.
+   * A billing-date move (same start, later end) also moves only the end; the end never moves back for the same start.
+   */
+  async applyUsagePeriod(
+    organizationId: string,
+    startsAt: Date | null,
+    endsAt: Date | null,
+    pastDue: boolean,
+    database: Pick<typeof db, "update"> = db,
+  ) {
+    // Without a start date the reset only initializes an unset window, so it is safe while past due too.
+    if ((!pastDue || !startsAt) && (await this.resetUsageCountersWithDates(organizationId, startsAt, endsAt, database))) {
+      return true;
+    }
+    if (!startsAt || !endsAt || endsAt <= startsAt) return false;
+    await database
+      .update(organization)
+      .set({
+        usagePeriodStart: sql`COALESCE(${organization.usagePeriodStart}, ${startsAt.toISOString()}::timestamptz)`,
+        // For the same start the end only moves forward: an older end (an unordered event, a stale snapshot) must not close the window early.
+        usagePeriodEnd: sql`CASE WHEN ${organization.usagePeriodStart} = ${startsAt.toISOString()}::timestamptz AND ${organization.usagePeriodEnd} > ${endsAt.toISOString()}::timestamptz THEN ${organization.usagePeriodEnd} ELSE ${endsAt.toISOString()}::timestamptz END`,
+      })
+      .where(
+        and(
+          eq(organization.id, organizationId),
+          // Never move the window of a newer period back to an older one.
+          or(isNull(organization.usagePeriodStart), lte(organization.usagePeriodStart, startsAt)),
+        ),
+      );
+    return false;
   }
 
   /**
