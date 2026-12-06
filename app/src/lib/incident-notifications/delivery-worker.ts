@@ -36,6 +36,8 @@ const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 const ENQUEUE_LEASE_MS = 5 * 60 * 1000;
 // Six attempts with a 60 s exponential base retry for about 31 minutes (60+120+240+480+960 s), so a subscriber
 // endpoint that is down briefly still gets the notification. The row's own attempts counter uses the same limit.
+// Side effect: a later update for the same incident is not enqueued while an earlier delivery to that subscriber is
+// still pending (the not-exists guard in the enqueue query keeps updates in order), so a failing endpoint delays them by up to that window.
 export const MAX_DELIVERY_ATTEMPTS = 6;
 export const DELIVERY_BACKOFF_BASE_MS = 60_000;
 const RETENTION_DELETE_BATCH = 1000;

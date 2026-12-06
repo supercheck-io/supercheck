@@ -247,6 +247,19 @@ describe("Artifact retention strategies", () => {
     expect(stored.get("cleanup:job_runs:org-cursor")).toBe("org-2");
   });
 
+  it("lets a single organization use the whole job-run budget, but caps one that has another waiting", async () => {
+    const plans = [{ plan: "plus", jobDataRetentionDays: 30 }];
+    const one = [{ organizationId: "org-1", subscriptionPlan: "plus" }];
+    selections = [one, plans, [], []];
+    await new JobRunsCleanupStrategy({ ...jobConfig, batchSize: 10000, maxRecordsPerRun: 10000 }).execute();
+    expect(limits[0]).toBe(10000);
+    limits.length = 0;
+    selections = [[...one, { organizationId: "org-2", subscriptionPlan: "plus" }], plans, [], [], [], []];
+    await new JobRunsCleanupStrategy({ ...jobConfig, batchSize: 10000, maxRecordsPerRun: 10000 }).execute();
+    expect(limits[0]).toBe(2000);
+    expect(limits[1]).toBe(10000);
+  });
+
   it("cleans healthy job rows and metadata in a partially failed S3 batch", async () => {
     jobSelections("tenant");
     selections[2] = [{ id: "run-1", createdAt: oldCreatedAt }, { id: "run-2", createdAt: oldCreatedAt }];

@@ -485,7 +485,7 @@ export const RETENTION_LAG_ALERT_DAYS = 2;
 const MONITOR_RESULTS_CURSOR_KEY = "cleanup:monitor_results:org-cursor";
 const MONITOR_AGGREGATES_CURSOR_KEY = "cleanup:monitor_aggregates:org-cursor";
 const JOB_RUNS_CURSOR_KEY = "cleanup:job_runs:org-cursor";
-/** Rows one organization may use of a job_runs run, so the first organizations with a backlog cannot use the whole budget. */
+/** Rows one organization may use of a job_runs run while another organization still waits in the pass; the last one uses what is left. */
 const JOB_RUNS_PER_ORG_CAP = 2000;
 
 /** Organizations after the cursor first, then the ones before it, so a stopped run continues where it ended. */
@@ -1538,17 +1538,18 @@ export class JobRunsCleanupStrategy implements ICleanupStrategy {
         const ordered = dryRun ? sorted : resumeOrder(sorted, (await context.cursor?.get(JOB_RUNS_CURSOR_KEY)) ?? null);
         let lastReached: string | null = null;
         let exhausted = true;
-        for (const orgRetention of ordered) {
+        for (const [index, orgRetention] of ordered.entries()) {
           if (Number(result.details.recordsProcessed || 0) >= maxRecords) { exhausted = false; break; }
           lastReached = orgRetention.organizationId;
           const before = result.recordsDeleted;
           const beforeS3 = result.s3ObjectsDeleted!;
+          const budgetLeft = maxRecords - Number(result.details.recordsProcessed || 0);
           try {
             await this.cleanupRuns(and(
               sql`${runs.jobId} in (select ${jobs.id} from ${jobs} where ${jobs.organizationId} = ${orgRetention.organizationId})`,
               inArray(runs.status, TERMINAL_RUN_STATUSES),
               lt(runs.createdAt, new Date(Date.now() - orgRetention.jobRetentionDays * 86400000))
-            )!, dryRun, Math.min(JOB_RUNS_PER_ORG_CAP, maxRecords - Number(result.details.recordsProcessed || 0)), result);
+            )!, dryRun, index < ordered.length - 1 ? Math.min(JOB_RUNS_PER_ORG_CAP, budgetLeft) : budgetLeft, result);
           } catch (error) {
             result.success = false;
             result.errors.push(error instanceof Error ? error.message : String(error));
