@@ -53,12 +53,19 @@ export async function fetchSuperAdminStats(): Promise<SystemStats> {
   return data.data;
 }
 
+/** The users API returns at most 200 per page (newest first, by id), so read every page. */
+const USERS_PAGE_SIZE = 200;
+
 export async function fetchSuperAdminUsers(): Promise<AdminUser[]> {
-  const response = await fetch("/api/admin/users?limit=10000&offset=0");
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const data = await response.json();
-  if (!data.success) throw new Error(data.error || "Failed to fetch users");
-  return data.data;
+  const users: AdminUser[] = [];
+  for (let offset = 0; ; offset += USERS_PAGE_SIZE) {
+    const response = await fetch(`/api/admin/users?limit=${USERS_PAGE_SIZE}&offset=${offset}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!data.success) throw new Error(data.error || "Failed to fetch users");
+    users.push(...data.data);
+    if (!data.pagination?.hasMore) return users;
+  }
 }
 
 export async function fetchSuperAdminOrganizations(): Promise<AdminOrganization[]> {
