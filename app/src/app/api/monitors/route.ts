@@ -423,8 +423,12 @@ export async function POST(req: NextRequest) {
 
     // Prepare alert configuration - ensure it's properly structured and saved to alertConfig column
     let alertConfig: AlertConfig | null = null;
-    if (rawData.alertConfig) {
-      const normalized = normalizeMonitorAlertConfig(withMcpAlertDefaults(rawData.type, rawData.alertConfig), null, rawData.type);
+    // A create with no alertConfig (API, CLI, config-as-code, onboarding) opens incidents like MCP and heartbeat creates;
+    // sending alertConfig opts out of these defaults ({enabled:false} turns incidents off), except heartbeat and mcp_server,
+    // which re-apply the incident default unless incidentEnabled:false.
+    const requestedAlertConfig = rawData.alertConfig && typeof rawData.alertConfig === "object" ? rawData.alertConfig : { incidentEnabled: true, incidentSeverity: "sev2", autoResolveIncident: true };
+    {
+      const normalized = normalizeMonitorAlertConfig(withMcpAlertDefaults(rawData.type, requestedAlertConfig), null, rawData.type);
       if (!normalized.ok) {
         return NextResponse.json({ error: normalized.error }, { status: 400 });
       }
