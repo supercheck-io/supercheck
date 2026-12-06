@@ -228,6 +228,7 @@ describe("periodic repair sweep", () => {
   it("reschedules enabled monitors with no scheduledJobId or no repeatable, and leaves healthy ones alone", async () => {
     queue.getRepeatableJobs.mockResolvedValue([repeatable(A)]);
     selects.push(
+      [{ ...activeRow(A), scheduledJobId: A }], // orphan check: A keeps its repeatable
       [{ id: A, scheduledJobId: A }, { id: B, scheduledJobId: null }, { id: C, scheduledJobId: C }], // active list
       [activeRow(B)], // re-read of B (null scheduledJobId)
       [activeRow(C)], // re-read of C (repeatable lost)
@@ -235,6 +236,14 @@ describe("periodic repair sweep", () => {
     await expect(repairMonitorSchedules()).resolves.toEqual({ repaired: 2, failed: 0 });
     expect(queue.add.mock.calls.map(([name]) => name).sort()).toEqual([`scheduled-monitor-${B}`, `scheduled-monitor-${C}`]);
     expect(updates).toHaveLength(2);
+  });
+
+  it("removes an extra stale-cadence repeatable inside the sweep", async () => {
+    queue.getRepeatableJobs.mockResolvedValue([repeatable(A, 1, "key:current"), repeatable(A, 5, "key:stale")]);
+    selects.push([{ ...activeRow(A), scheduledJobId: A }], [{ id: A, scheduledJobId: A }]);
+    await expect(repairMonitorSchedules()).resolves.toEqual({ repaired: 0, failed: 0 });
+    expect(queue.removeRepeatableByKey).toHaveBeenCalledTimes(1);
+    expect(queue.removeRepeatableByKey).toHaveBeenCalledWith("key:stale");
   });
 
   it("skips a monitor paused between the list and the re-read, and counts a failing one without stopping", async () => {

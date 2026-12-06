@@ -1,3 +1,4 @@
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { StalledJobHandlerService } from './stalled-job-handler.service';
 
 describe('StalledJobHandlerService', () => {
@@ -29,6 +30,9 @@ describe('StalledJobHandlerService', () => {
           from: () => ({
             leftJoin: () => ({
               where: () => ({
+                orderBy() {
+                  return this;
+                },
                 limit: async () => [
                   {
                     id: 'run-id',
@@ -138,6 +142,9 @@ describe('StalledJobHandlerService', () => {
           from: () => ({
             leftJoin: () => ({
               where: () => ({
+                orderBy() {
+                  return this;
+                },
                 limit: async () => [
                   {
                     id: 'queued-run',
@@ -181,7 +188,14 @@ describe('StalledJobHandlerService', () => {
   it('reads orphaned queued runs in their own query, so skipped rows cannot crowd them out', async () => {
     const select = jest.fn(() => ({
       from: () => ({
-        leftJoin: () => ({ where: () => ({ limit: async () => [] }) }),
+        leftJoin: () => ({
+          where: () => ({
+            orderBy() {
+              return this;
+            },
+            limit: async () => [],
+          }),
+        }),
       }),
     }));
     const service = new StalledJobHandlerService(
@@ -199,6 +213,30 @@ describe('StalledJobHandlerService', () => {
     expect(select).toHaveBeenCalledTimes(2);
   });
 
+  it('sweeps oldest runs first, so a backlog over the limit does not starve them', async () => {
+    const orderBy = jest.fn().mockReturnValue({ limit: async () => [] });
+    const select = jest.fn(() => ({
+      from: () => ({ leftJoin: () => ({ where: () => ({ orderBy }) }) }),
+    }));
+    const service = new StalledJobHandlerService(
+      { db: { select } } as never,
+      { get: jest.fn() } as never,
+      {} as never,
+      { handleJobNotifications: jest.fn() } as never,
+    );
+    const state = service as unknown as {
+      redisClient: object;
+      checkAndHandleStalledJobs: () => Promise<void>;
+    };
+    state.redisClient = {};
+    await state.checkAndHandleStalledJobs();
+    expect(orderBy).toHaveBeenCalledTimes(2);
+    for (const [order] of orderBy.mock.calls) {
+      const { sql } = new PgDialect().sqlToQuery(order);
+      expect(sql).toBe('"runs"."created_at" asc');
+    }
+  });
+
   it('settles jobs left running even when no run is active', async () => {
     const settleJobsWithoutActiveRuns = jest.fn().mockResolvedValue(1);
     const service = new StalledJobHandlerService(
@@ -206,7 +244,14 @@ describe('StalledJobHandlerService', () => {
         db: {
           select: () => ({
             from: () => ({
-              leftJoin: () => ({ where: () => ({ limit: async () => [] }) }),
+              leftJoin: () => ({
+                where: () => ({
+                  orderBy() {
+                    return this;
+                  },
+                  limit: async () => [],
+                }),
+              }),
             }),
           }),
         },
@@ -228,7 +273,14 @@ describe('StalledJobHandlerService', () => {
   it('still sweeps stalled runs when settling jobs fails', async () => {
     const select = jest.fn(() => ({
       from: () => ({
-        leftJoin: () => ({ where: () => ({ limit: async () => [] }) }),
+        leftJoin: () => ({
+          where: () => ({
+            orderBy() {
+              return this;
+            },
+            limit: async () => [],
+          }),
+        }),
       }),
     }));
     const service = new StalledJobHandlerService(
@@ -259,6 +311,9 @@ describe('StalledJobHandlerService', () => {
           from: () => ({
             leftJoin: () => ({
               where: () => ({
+                orderBy() {
+                  return this;
+                },
                 limit: async () => [
                   {
                     id: 'run-id',
@@ -317,6 +372,9 @@ describe('StalledJobHandlerService', () => {
           from: () => ({
             leftJoin: () => ({
               where: () => ({
+                orderBy() {
+                  return this;
+                },
                 limit: async () => [
                   {
                     id: 'run-id',
