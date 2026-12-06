@@ -117,8 +117,8 @@ describe("Polar event transactions", () => {
   });
 
   it.each([
-    ["another subscription", { subscriptionId: "sub-2" }],
-    ["a customer event", { subscriptionId: null }],
+    ["a customer event that does not revoke access", { subscriptionId: null }],
+    ["an activation of another subscription", { subscriptionId: "sub-2" }],
     ["an active snapshot after revocation", { snapshot: { status: "active", plan: "plus" } }],
     ["a different plan", { snapshot: { status: "none", plan: null }, orgStatus: "active" }],
     ["an unknown status", { snapshot: { status: undefined, plan: "plus" } }],
@@ -133,6 +133,61 @@ describe("Polar event transactions", () => {
     const apply = jest.fn();
     await expect(
       runOrderedPolarEvent({ ...input, ...overrides }, apply),
+    ).rejects.toThrow("Ambiguous");
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  const tied = {
+    polarWebhookTimestamp: at,
+    polarWebhookEventKey: "different-event",
+    subscriptionStatus: "active",
+    subscriptionPlan: "plus",
+  };
+
+  it("retires an old subscription's event tied with the applied one instead of failing", async () => {
+    const { set } = setup(tied);
+    const apply = jest.fn();
+    await runOrderedPolarEvent(
+      {
+        ...input,
+        subscriptionId: "sub-old",
+        canReplaceSubscription: false,
+        ignoreWhenReplaced: { retry: false, retire: true },
+      },
+      apply,
+    );
+    expect(apply).not.toHaveBeenCalled();
+    expect(set).toHaveBeenCalledWith({ polarRetiredSubscriptionIds: ["sub-old"] });
+  });
+
+  it("waits for the replacement on a tied old-subscription event inside the retry window", async () => {
+    setup(tied);
+    const apply = jest.fn();
+    await expect(
+      runOrderedPolarEvent(
+        { ...input, subscriptionId: "sub-old", canReplaceSubscription: false, ignoreWhenReplaced: { retry: true, retire: false } },
+        apply,
+      ),
+    ).rejects.toThrow("Waiting for replacement");
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("applies a customer deletion tied with the applied event", async () => {
+    const { set } = setup(tied);
+    const apply = jest.fn();
+    await runOrderedPolarEvent({ ...input, subscriptionId: null, revokesAccess: true }, apply);
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(set).toHaveBeenCalledWith({ polarWebhookTimestamp: at, polarWebhookEventKey: input.eventKey });
+  });
+
+  it.each([
+    ["a conflicting snapshot", { status: "none", plan: null }],
+    ["an active snapshot after revocation", { status: "active", plan: "plus" }],
+  ])("still fails retryably for %s on the bound subscription", async (_, snapshot) => {
+    setup({ ...tied, subscriptionStatus: snapshot.status === "none" ? "active" : "none", subscriptionPlan: snapshot.status === "none" ? "plus" : null });
+    const apply = jest.fn();
+    await expect(
+      runOrderedPolarEvent({ ...input, snapshot, ignoreWhenReplaced: { retry: false, retire: false } }, apply),
     ).rejects.toThrow("Ambiguous");
     expect(apply).not.toHaveBeenCalled();
   });

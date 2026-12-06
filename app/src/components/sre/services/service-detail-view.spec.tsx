@@ -173,7 +173,7 @@ describe("ServiceDetailView", () => {
       );
       expect(screen.getByText("No recent incidents")).toBeInTheDocument();
       expect(screen.getByText("No alerts are linked to this service.")).toBeInTheDocument();
-      expect(screen.getByText(/GitHub or GitLab connectors/)).toBeInTheDocument();
+      expect(screen.getByText(/No deploys recorded yet/)).toBeInTheDocument();
       fireEvent.mouseDown(screen.getByRole("tab", { name: /Dependencies/ }), {
         button: 0,
         ctrlKey: false,
@@ -314,6 +314,35 @@ describe("ServiceDetailView", () => {
     expect(screen.getByRole("button", { name: "Show fewer" })).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("shows version, status and environment of a recorded deploy, and how to record one when there are none", () => {
+    const { unmount } = render(
+      <ServiceDetailView
+        initialDetail={detailFixture({
+          recentDeployments: [{
+            id: "deploy-1",
+            source: "ci" as const,
+            environment: "staging",
+            version: "v2.3.0",
+            status: "rolled_back" as const,
+            commitSha: "abcdef1234567890",
+            commitMessage: "Fix checkout",
+            deployedAt: new Date("2026-11-01T00:00:00Z"),
+          }],
+        })}
+      />,
+    );
+    expect(screen.getByText("v2.3.0")).toBeInTheDocument();
+    expect(screen.getByText("Rolled back")).toBeInTheDocument();
+    expect(screen.getByText("staging")).toBeInTheDocument();
+    expect(screen.getByText("abcdef1")).toBeInTheDocument();
+    unmount();
+    render(<ServiceDetailView initialDetail={detailFixture({ recentDeployments: [] })} />);
+    expect(screen.getByRole("link", { name: "Set up deploy tracking" })).toHaveAttribute(
+      "href",
+      "https://supercheck.io/docs/app/investigate/deployments",
+    );
+  });
+
   it("expands recent deployments past five and collapses them again", () => {
     render(
       <ServiceDetailView
@@ -321,6 +350,9 @@ describe("ServiceDetailView", () => {
           recentDeployments: Array.from({ length: 6 }, (_, index) => ({
             id: `deploy-${index}`,
             source: "github" as const,
+            environment: "production",
+            version: null,
+            status: "succeeded" as const,
             commitSha: null,
             commitMessage: `Deploy ${index}`,
             deployedAt: new Date("2026-11-01T00:00:00Z"),

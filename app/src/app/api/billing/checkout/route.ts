@@ -12,6 +12,7 @@ import { getUserOrgRole, getImpersonationState } from "@/lib/rbac/middleware";
 import { Role } from "@/lib/rbac/permissions";
 import { requireSameOriginRequest } from "@/lib/security/same-origin";
 import { BillingCustomerConflictError, ensurePolarCustomerAndLink } from "@/lib/services/organization-customer";
+import { customerRemovedResponse, isCustomerGone, isCustomerStateGone } from "@/lib/billing/customer-removed";
 import { createPolarClient } from "@/lib/billing/polar-client";
 import { countSeatsInUse, PRO_INCLUDED_MEMBERS } from "@/lib/billing/member-seats";
 import { getCurrentUser } from "@/lib/session";
@@ -170,7 +171,14 @@ export async function POST(request: NextRequest) {
     });
     // Webhooks can lag a completed payment; ask Polar so a second tab cannot open a duplicate subscription.
     // A race between two simultaneous tabs is closed by Polar's allow_multiple_subscriptions=false on the organization.
-    const customerState = await polar.customers.getState(org.polarCustomerId);
+    let customerState: Awaited<ReturnType<typeof polar.customers.getState>>;
+    try {
+      customerState = await polar.customers.getState(org.polarCustomerId);
+    } catch (error) {
+      if (isCustomerGone(error)) return customerRemovedResponse();
+      throw error;
+    }
+    if (isCustomerStateGone(customerState)) return customerRemovedResponse();
     // Legacy orgs can share a customer: skip subscriptions tagged to another org, block untagged ones (fail closed).
     const ownsActiveSubscription = customerState.active_subscriptions.some((subscription) => {
       const referenceId = (subscription.metadata as Record<string, unknown> | undefined)?.referenceId;

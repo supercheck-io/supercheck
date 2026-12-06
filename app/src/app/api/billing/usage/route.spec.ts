@@ -8,7 +8,7 @@ jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: jest.fn(async () => 
 jest.mock("@/lib/rbac/permissions", () => ({ Role: { ORG_ADMIN: "org_admin", ORG_OWNER: "org_owner" } }));
 
 const counters = (used: number, included: number) => ({ used, included, overage: 0, overageCostCents: 0, percentage: 0 });
-const metrics = {
+let metrics = {
   playwrightMinutes: counters(0, 60),
   k6VuMinutes: counters(0, 0),
   aiCredits: counters(0, 10),
@@ -37,6 +37,7 @@ jest.mock("@/lib/services/subscription-service", () => ({
 }));
 
 import { GET } from "./route";
+import { polarUsageService } from "@/lib/services/polar-usage.service";
 
 describe("GET /api/billing/usage for a trial", () => {
   it("reports a trial's own usage, matching /api/billing/current", async () => {
@@ -51,5 +52,12 @@ describe("GET /api/billing/usage for a trial", () => {
     mockPlan.mockResolvedValue({ id: "plus" });
     const body = await (await GET()).json();
     expect(body.usage.playwrightMinutes).toMatchObject({ used: 0, included: 60 });
+  });
+
+  it("computes a trial's spending from its own usage, not stale paid counters", async () => {
+    mockPlan.mockResolvedValue({ id: "trial" });
+    metrics = { ...metrics, totalOverageCostCents: 5000 };
+    await GET();
+    expect(polarUsageService.getSpendingStatus).toHaveBeenLastCalledWith("org_1", undefined, expect.objectContaining({ totalOverageCostCents: 0 }));
   });
 });

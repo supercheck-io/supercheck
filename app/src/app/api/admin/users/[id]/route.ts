@@ -8,7 +8,7 @@ import {
   projectVariables,
   notificationProviders, notifications,
   statusPages, incidents, incidentUpdates, incidentTemplates, postmortems,
-  auditLogs, member,
+  auditLogs, member, verification,
 } from '@/db/schema';
 import { requireAdmin } from '@/lib/admin';
 import { adminDeniedResponse } from '@/lib/admin-errors';
@@ -312,6 +312,9 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
         userId: null,
         details: sql`coalesce(${auditLogs.details}, '{}'::jsonb) || jsonb_build_object('deletedUserId', ${userId}::text)`,
       }).where(eq(auditLogs.userId, userId));
+
+      // 3b. Verification rows hold the user id as text (trusted devices, 2FA challenges), so no cascade reaches them.
+      await tx.delete(verification).where(eq(verification.value, userId));
 
       // 4. Delete user — CASCADE handles: session, account, member,
       //    project_members, invitation.inviterId

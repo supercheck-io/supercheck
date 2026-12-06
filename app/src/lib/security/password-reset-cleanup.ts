@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNull, like } from "drizzle-orm";
+import { and, or, count, eq, inArray, isNull, like } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { db } from "@/utils/db";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -21,7 +21,8 @@ import {
  *   since deleting them would break pipelines that merely hold the key);
  * - device sign-in grants the user approved but the CLI has not yet exchanged, which would
  *   otherwise mint a brand-new CLI token after the reset;
- * - every other pending reset link, so an older emailed link cannot overwrite the new password.
+ * - every other pending reset link, so an older emailed link cannot overwrite the new password;
+ * - trusted-device grants, which would otherwise skip the second factor for up to 30 days.
  *
  * This deliberately removes everything the user has, including anything created after the reset. A retry
  * runs some time after a failed first attempt, and the owner may have reconnected an app meanwhile; that app
@@ -46,6 +47,16 @@ async function revokeOnce(userId: string): Promise<void> {
     await tx
       .delete(verification)
       .where(and(like(verification.identifier, "reset-password:%"), eq(verification.value, userId)));
+    // A trusted-device cookie would otherwise keep skipping the second factor after the account is recovered, and a
+    // second-factor challenge started with the old password must not finish after it.
+    await tx
+      .delete(verification)
+      .where(
+        and(
+          or(like(verification.identifier, "trust-device-%"), like(verification.identifier, "2fa-%")),
+          eq(verification.value, userId),
+        ),
+      );
   });
 }
 
