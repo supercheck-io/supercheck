@@ -1,0 +1,62 @@
+/** @jest-environment node */
+
+const mockLimit = jest.fn();
+const mockRunFind = jest.fn();
+const mockReportFind = jest.fn();
+jest.mock("@/utils/db", () => {
+  const chain = { from: () => chain, leftJoin: () => chain, where: () => chain, limit: (...a: unknown[]) => mockLimit(...a) };
+  return { db: { select: () => chain, query: { runs: { findFirst: (...a: unknown[]) => mockRunFind(...a) }, reports: { findFirst: (...a: unknown[]) => mockReportFind(...a) } } } };
+});
+jest.mock("@/lib/queue-event-hub", () => ({ getQueueEventHub: jest.fn() }));
+jest.mock("@/lib/auth-context", () => ({ requireAuthContext: jest.fn(), isAuthError: () => false, authErrorStatus: () => 500 }));
+jest.mock("@/lib/deletion/visibility", () => ({ liveRunOfLiveJob: jest.fn() }));
+
+import { getQueueEventHub } from "@/lib/queue-event-hub";
+import { requireAuthContext } from "@/lib/auth-context";
+import { CLOUD_RUN_FAILURE_REASON } from "@/lib/run-failure-reason";
+import { GET } from "./route";
+
+const runId = "00000000-0000-4000-8000-000000000001";
+
+// The first frame after ": connected" is the run's current state.
+async function initialFrame() {
+  mockLimit.mockResolvedValue([{ runId, runProjectId: "p", jobId: null, jobOrgId: null, jobProjectId: null }]);
+  (requireAuthContext as jest.Mock).mockResolvedValue({ organizationId: "o", project: { id: "p" } });
+  (getQueueEventHub as jest.Mock).mockReturnValue({ ready: async () => undefined, subscribe: () => jest.fn() });
+  const abort = new AbortController();
+  const response = await GET(new Request(`http://localhost/api/job-status/events/${runId}`, { signal: abort.signal }));
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  await reader.read(); // connected
+  const chunk = decoder.decode((await reader.read()).value);
+  abort.abort();
+  return JSON.parse(chunk.replace(/^data: /, ""));
+}
+
+describe("job-status events for one run: failure text", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    delete process.env.SELF_HOSTED;
+    mockRunFind.mockResolvedValue({ id: runId, status: "failed", errorDetails: "connect ECONNREFUSED 10.43.0.1:443" });
+  });
+
+  it("hides raw infrastructure text when the run has no stored report", async () => {
+    mockReportFind.mockResolvedValue({ s3Url: null });
+    expect((await initialFrame()).errorDetails).toBe(CLOUD_RUN_FAILURE_REASON);
+  });
+
+  it("keeps the stored text when the run has a report", async () => {
+    mockReportFind.mockResolvedValue({ s3Url: "http://rustfs/r/index.html" });
+    expect((await initialFrame()).errorDetails).toContain("ECONNREFUSED");
+  });
+});
+
+// Cloud is the mode these specs assert; a developer's .env may set SELF_HOSTED=true.
+const originalSelfHosted = process.env.SELF_HOSTED;
+beforeAll(() => {
+  process.env.SELF_HOSTED = "false";
+});
+afterAll(() => {
+  if (originalSelfHosted === undefined) delete process.env.SELF_HOSTED;
+  else process.env.SELF_HOSTED = originalSelfHosted;
+});

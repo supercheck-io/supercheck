@@ -50,18 +50,14 @@ export async function fetchEventStatusReport(
     return buildReportQuery("k6_test", matchingRun.id);
   }
 
-  return buildReportQuery("test", testId);
+  // The event's own run: the row keyed by the test id is an alias that keeps an earlier run's stored location.
+  return buildReportQuery("test", event.queueJobId);
 }
 
 export async function fetchInitialStatusReport(
   testId: string,
   projectId: string
 ): Promise<InitialStatusSnapshot | null> {
-  const playwrightReport = await buildReportQuery("test", testId);
-  if (playwrightReport) {
-    return playwrightReport;
-  }
-
   const latestK6Run = await db.query.runs.findFirst({
     where: and(
       eq(runs.projectId, projectId),
@@ -73,12 +69,15 @@ export async function fetchInitialStatusReport(
   });
 
   if (!latestK6Run) {
-    return null;
+    // No run points at this test: a legacy report keyed by the test id is all there is.
+    return (await buildReportQuery("test", testId)) ?? null;
   }
 
-  const k6Report = await buildReportQuery("k6_test", latestK6Run.id);
-  if (k6Report) {
-    return k6Report;
+  // The latest run's own report, never the test-id alias row (it keeps an earlier run's stored location).
+  const runReport =
+    (await buildReportQuery("test", latestK6Run.id)) ?? (await buildReportQuery("k6_test", latestK6Run.id));
+  if (runReport) {
+    return runReport;
   }
 
   if (latestK6Run.status && noReportTerminalStatuses.has(latestK6Run.status)) {

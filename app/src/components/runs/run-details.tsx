@@ -307,6 +307,15 @@ export function RunDetails({
       : currentStatus;
   const statusInfo = runStatuses.find((s) => s.value === displayStatus);
 	  const isBillingBlocked = isBillingBlockedStatus(currentStatus);
+  // A failed run with no report explains itself; billing blocks and cancellations have their own display, and
+  // a run with a report keeps the viewer's own load errors (its stored text is the user's test failure).
+  const failureReason =
+    !run.reportUrl &&
+    ["failed", "error"].includes(currentStatus) &&
+    displayStatus !== "cancelled" &&
+    currentErrorDetails
+      ? currentErrorDetails
+      : null;
 
   const handleDeleteRun = async () => {
     setIsDeleting(true);
@@ -720,6 +729,7 @@ export function RunDetails({
             <ReportViewer
               reportUrl={reportUrl}
               isRunning={currentStatus === "running"}
+              failureReason={failureReason}
               backToLabel="Back to Runs"
               backToUrl="/runs"
               containerClassName={

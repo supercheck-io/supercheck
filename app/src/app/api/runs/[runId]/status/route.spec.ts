@@ -31,6 +31,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { db } from "@/utils/db";
 import { AuthError, requireAuthContext } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
+import { CLOUD_RUN_FAILURE_REASON } from "@/lib/run-failure-reason";
 import { GET } from "./route";
 
 const runId = "4f87e7cf-200f-5ec1-8ce4-3edcb1590232";
@@ -140,6 +141,34 @@ describe("GET /api/runs/[runId]/status", () => {
     });
   });
 
+  it("replaces raw infrastructure text on Cloud when the failed run has no report", async () => {
+    selectRows([
+      {
+        id: runId,
+        jobId: "job-1",
+        status: "failed",
+        startedAt: null,
+        completedAt: null,
+        durationMs: 0,
+        errorDetails: "Unable to verify Kubernetes execution state: connect ECONNREFUSED 10.43.0.1:443",
+      },
+    ]);
+
+    const body = await (await request()).json();
+    expect(body.errorDetails).toBe(CLOUD_RUN_FAILURE_REASON);
+    expect(JSON.stringify(body)).not.toContain("10.43.0.1");
+  });
+
+  it("treats a report row without a stored location as no report, and looks up every report type", async () => {
+    selectRows([{ id: runId, jobId: "job-1", status: "failed", startedAt: null, completedAt: null, durationMs: 0, errorDetails: "connect ECONNREFUSED 10.43.0.1:443" }]);
+    (db.query.reports.findFirst as jest.Mock).mockResolvedValue({ s3Url: null });
+
+    const body = await (await request()).json();
+    expect(body.errorDetails).toBe(CLOUD_RUN_FAILURE_REASON);
+    const where = (db.query.reports.findFirst as jest.Mock).mock.calls[0][0].where;
+    expect(new PgDialect().sqlToQuery(where).params).toEqual(expect.arrayContaining(["job", "k6_job", "test", "k6_test"]));
+  });
+
   it("returns a null report url when the run has no stored report", async () => {
     selectRows([
       {
@@ -171,4 +200,14 @@ describe("GET /api/runs/[runId]/status", () => {
       spy.mockRestore();
     }
   });
+});
+
+// Cloud is the mode these specs assert; a developer's .env may set SELF_HOSTED=true.
+const originalSelfHosted = process.env.SELF_HOSTED;
+beforeAll(() => {
+  process.env.SELF_HOSTED = "false";
+});
+afterAll(() => {
+  if (originalSelfHosted === undefined) delete process.env.SELF_HOSTED;
+  else process.env.SELF_HOSTED = originalSelfHosted;
 });

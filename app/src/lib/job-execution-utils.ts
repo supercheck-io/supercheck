@@ -4,7 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { resolveProjectVariables, extractVariableNames } from "./variable-resolver";
 import type { VariableResolutionResult } from "./variable-resolver";
 import { decodeStoredTestScript } from "./test-script";
-import { VariableResolutionError } from "./variable-resolution-error";
+import { VariableResolutionError, VARIABLES_UNRESOLVED_MESSAGE } from "./variable-resolution-error";
 
 /**
  * Interface for processed test script
@@ -51,8 +51,8 @@ export async function applyVariablesToTestScripts(
       const keys = [...new Set(blocking.filter((key): key is string => !!key))];
       throw new VariableResolutionError(
         keys.length > 0
-          ? `Project variables could not be resolved: ${keys.join(", ")}`
-          : "Project variables could not be resolved"
+          ? `${VARIABLES_UNRESOLVED_MESSAGE}: ${keys.join(", ")}`
+          : VARIABLES_UNRESOLVED_MESSAGE
       );
     }
   }

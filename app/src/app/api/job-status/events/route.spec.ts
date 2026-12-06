@@ -73,4 +73,25 @@ describe("job-status events: hasJobId", () => {
     const payload = await payloadFor(runRow({ runMetadata: { source: "playground", testId: "test-1" } }), { entityId: "test-1" });
     expect(payload).toMatchObject({ jobId: "test-1", hasJobId: false });
   });
+
+  it("never forwards the raw queue failure text or return value to the browser", async () => {
+    const payload = await payloadFor(runRow({ runJobId: "job-1", jobOrgId: "org-1" }), {
+      status: "failed",
+      failedReason: "connect ECONNREFUSED 10.43.0.1:443",
+      returnValue: { error: "connect ECONNREFUSED 10.43.0.1:443" },
+    });
+    expect(JSON.stringify(payload)).not.toContain("10.43.0.1");
+    expect(payload).not.toHaveProperty("failedReason");
+    expect(payload).not.toHaveProperty("returnValue");
+  });
+});
+
+// Cloud is the mode these specs assert; a developer's .env may set SELF_HOSTED=true.
+const originalSelfHosted = process.env.SELF_HOSTED;
+beforeAll(() => {
+  process.env.SELF_HOSTED = "false";
+});
+afterAll(() => {
+  if (originalSelfHosted === undefined) delete process.env.SELF_HOSTED;
+  else process.env.SELF_HOSTED = originalSelfHosted;
 });

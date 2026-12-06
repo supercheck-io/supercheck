@@ -4,6 +4,7 @@ import { db } from "@/utils/db";
 import { k6PerformanceRuns, runs } from "@/db/schema";
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import { detectTimeoutError } from "@/lib/timeout-utils";
+import { publicRunFailureReason } from "@/lib/run-failure-reason";
 
 export const isCancellationError = (
   details: string | null | undefined
@@ -72,8 +73,9 @@ export function buildTimeoutResponse(
       message: `${label} execution timed out after ${timeoutDurationMinutes} minute${
         timeoutDurationMinutes !== 1 ? "s" : ""
       }`,
+      // Called only for runs without a report; stored text the user may not see falls back to the default.
       details:
-        errorDetails ||
+        (publicRunFailureReason("error", errorDetails, false) === errorDetails ? errorDetails : null) ||
         `Execution timed out after ${timeoutDurationMinutes} minutes`,
       timeoutInfo: {
         isTimeout: true,
