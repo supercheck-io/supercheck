@@ -824,6 +824,13 @@ describe("2026-10 webhook payloads through the real handlers", () => {
         subscriptionPlan: null,
       });
     });
+
+    it("applies a customer deletion at the same instant as the applied subscription event", async () => {
+      await client`UPDATE organization SET polar_customer_id = ${CUS} WHERE id = ${orgId}`;
+      await deliver(handleSubscriptionActive, "subscription.active", subscription(), "2026-10-01T00:00:01Z");
+      await deliver(handleCustomerDeleted, "customer.deleted", { id: CUS }, "2026-10-01T00:00:01Z");
+      expect(await org()).toMatchObject({ subscriptionStatus: "none", subscriptionPlan: null });
+    });
   });
 
   describe("orders", () => {

@@ -2015,6 +2015,7 @@ function orderedHandler(
         eventKey: eventType + ":" + getWebhookEventKey(payload, eventType),
         subscriptionId,
         canReplaceSubscription: eventType === "subscription.active",
+        revokesAccess: eventType === "customer.deleted",
         // Only subscription.active can replace the binding; anything else about another subscription waits, then is acknowledged.
         ignoreWhenReplaced: eventType === "subscription.active" ? undefined : {
           retry: withinOutOfOrderRetryWindow(payload),
