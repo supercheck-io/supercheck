@@ -4158,7 +4158,7 @@
       "post": {
         "operationId": "createMonitor",
         "summary": "Create a monitor",
-        "description": "Create a new uptime or performance monitor. For `type: heartbeat` the target is empty and the response adds `heartbeat.pingUrl` (returned only here). New heartbeat monitors default to a sev2 incident on a missed run and the `heartbeat_late` warning off. See /docs/app/heartbeat.",
+        "description": "Create a new uptime or performance monitor. For `type: heartbeat` the target is empty and the response adds `heartbeat.pingUrl` (returned only here). New heartbeat monitors default to the `heartbeat_late` warning off. For every monitor type, omitting `alertConfig` creates the monitor with alerts off and incidents on at sev2, resolving automatically on recovery; send `alertConfig` (for example `{\"enabled\":false}`) to opt out of the incident default. See /docs/app/heartbeat.",
         "tags": [
           "Monitors"
         ],

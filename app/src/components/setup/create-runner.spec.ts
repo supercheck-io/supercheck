@@ -64,9 +64,9 @@ describe("buildCreateItems", () => {
     expect(items[1].payload).not.toHaveProperty("config.enableSslCheck");
   });
 
-  it("omits alertConfig when the alerts step is skipped or has no channels", () => {
-    expect(build(draft(), { skipped: ["alerts"] })[0].payload).not.toHaveProperty("alertConfig");
-    expect(build(draft({ alerts: { providerIds: [] } }))[0].payload).not.toHaveProperty("alertConfig");
+  it("sends alertConfig enabled:false when the alerts step is skipped or has no channels", () => {
+    expect(build(draft(), { skipped: ["alerts"] })[0].payload).toMatchObject({ alertConfig: { enabled: false } });
+    expect(build(draft({ alerts: { providerIds: [] } }))[0].payload).toMatchObject({ alertConfig: { enabled: false } });
   });
 
   it("builds heartbeat, AI endpoint and MCP monitors with warnings only for their kinds", () => {

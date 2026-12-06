@@ -141,7 +141,8 @@ export function buildCreateItems(draft: SetupDraft, opts: BuildOptions): CreateI
   // These kinds send nothing until their limit is set, and setup sets none, so they stay off.
   const needsLimit = new Set<string>(["ai_tokens_high", "mcp_slow"]);
   const alertConfig = (type: string, extra: { ssl?: boolean; aiEndpoint?: boolean } = {}) => {
-    if (providerIds.length === 0) return undefined;
+    // Explicit, so the server's incident default for a create without alertConfig does not reach onboarding monitors.
+    if (providerIds.length === 0) return { enabled: false };
     const kinds = warnings ? warningKindsForMonitorType(type, { aiEndpoint: extra.aiEndpoint }).filter((kind) => !needsLimit.has(kind)) : [];
     return {
       enabled: true,
