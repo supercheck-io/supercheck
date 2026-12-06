@@ -35,7 +35,13 @@ jest.mock("@/lib/feature-flags", () => ({
   getPolarConfig: jest.fn(),
 }));
 
+jest.mock("@/lib/billing/member-seats", () => ({
+  ...jest.requireActual("@/lib/billing/member-seats"),
+  countSeatsInUse: jest.fn(),
+}));
+
 // Import mocked modules
+import { countSeatsInUse } from "@/lib/billing/member-seats";
 import { db } from "@/utils/db";
 import { isPolarEnabled, getPolarConfig } from "@/lib/feature-flags";
 
@@ -694,6 +700,23 @@ describe("SubscriptionService", () => {
 
           expect(mockDbUpdate).toHaveBeenCalled();
         });
+      });
+
+      describe("Seat shortfall", () => {
+        it.each([[26, true], [31, false], [null, false]])(
+          "stores %s paid seats against 31 in use and warns only on a shortfall (%s)",
+          async (memberUnits, warns) => {
+            (countSeatsInUse as jest.Mock).mockResolvedValue(31);
+            const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+            await service.updateSubscription(testOrgId, { memberUnits });
+            expect(mockDbUpdate).toHaveBeenCalled();
+            if (warns) {
+              expect(warn).toHaveBeenCalledWith(expect.stringContaining("uses 31 seats but pays for 26"));
+              expect(warn.mock.calls[0][0]).not.toContain(testOrgId);
+            } else expect(warn).not.toHaveBeenCalled();
+            warn.mockRestore();
+          },
+        );
       });
 
       describe("Security Cases", () => {

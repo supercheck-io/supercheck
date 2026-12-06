@@ -9,6 +9,7 @@ import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { isPolarEnabled, getPolarConfig } from "@/lib/feature-flags";
 import { POLAR_API_VERSION } from "@/lib/billing/polar-client";
 import { getActiveTrial, getTrialUsage, trialPlanLimits } from "@/lib/execution/trial-limits";
+import { countSeatsInUse, PRO_INCLUDED_MEMBERS } from "@/lib/billing/member-seats";
 
 // Constants for configuration
 export { POLAR_API_VERSION };
@@ -650,7 +651,7 @@ export class SubscriptionService {
       subscriptionStartedAt?: Date | null;
       subscriptionEndsAt?: Date | null;
     },
-    database: Pick<typeof db, "update"> = db,
+    database: Pick<typeof db, "update" | "select"> = db,
   ) {
     // SECURITY: Block unlimited plans in cloud mode
     if (isPolarEnabled() && data.subscriptionPlan === "unlimited") {
@@ -680,6 +681,21 @@ export class SubscriptionService {
         ...data,
       })
       .where(eq(organization.id, organizationId));
+
+    // Paid seats can drop below members already in use; nothing is removed, but new seats stay blocked.
+    if (data.memberUnits) {
+      try {
+        const inUse = await countSeatsInUse(database, organizationId);
+        const paid = Math.max(PRO_INCLUDED_MEMBERS, data.memberUnits);
+        if (inUse > paid) {
+          console.warn(
+            `[SubscriptionService] Org ${organizationId.substring(0, 8)}... uses ${inUse} seats but pays for ${paid}`,
+          );
+        }
+      } catch {
+        // Diagnostic only; a failed plain count is not worth failing the update.
+      }
+    }
   }
 
   /**
