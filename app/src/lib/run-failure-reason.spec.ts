@@ -46,6 +46,14 @@ describe("publicRunFailureReason", () => {
     }
   });
 
+  it("keeps a timed-out run's timeout text on Cloud but hides it when anything is appended", () => {
+    delete process.env.SELF_HOSTED;
+    for (const message of ["Execution timed out after 30000ms", "k6 execution timed out before completion."]) {
+      expect(publicRunFailureReason("error", message, false)).toBe(message);
+    }
+    expect(publicRunFailureReason("error", "Execution timed out after 30000ms; host 10.0.0.1", false)).toBe(CLOUD_RUN_FAILURE_REASON);
+  });
+
   it("keeps the app's own messages on Cloud and replaces anything else, even text that mentions cancel", () => {
     delete process.env.SELF_HOSTED;
     expect(publicRunFailureReason("error", "Timed out waiting for the test report", false)).toBe("Timed out waiting for the test report");

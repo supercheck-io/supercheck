@@ -37,6 +37,7 @@ const APP_FAILURE_MESSAGES = new Set([
   "The job was deleted while this run was in progress.", // K6_JOB_DELETED_RESULT, worker/src/k6/processors/k6-execution.processor.ts
   "Execution timed out - marked as stalled by automatic recovery", // STALLED_ERROR_MESSAGE, worker/src/execution/services/stalled-job-handler.service.ts
   "Execution capacity was full and the run could not be confirmed as not started, so it was not retried", // EXECUTION_QUOTA_UNCONFIRMED_ERROR, worker/src/common/security/container-executor.service.ts
+  "k6 execution timed out before completion.", // worker/src/k6/processors/k6-execution.processor.ts
   "Interrupted by worker restart", // WORKER_INTERRUPTED_ERROR, worker/src/common/security/container-executor.service.ts
   "Execution capacity stayed full for 30 minutes; the run was not started", // worker/src/common/capacity-deferral.ts
   "Organization execution capacity stayed occupied; the run was not started", // worker/src/common/capacity-deferral.ts
@@ -54,6 +55,8 @@ const APP_FAILURE_MESSAGES = new Set([
   "The k6/browser module is not supported. Use Playwright tests for browser automation.",
 ]);
 const APP_FAILURE_PATTERNS = [
+  // Run timeout with its number only (worker/src/common/security/container-executor.service.ts).
+  /^Execution timed out after \d+ms$/,
   // Variable keys only, never values (VariableResolutionError).
   new RegExp(`^${escape(VARIABLES_UNRESOLVED_MESSAGE)}(: [\\w.-]+(, [\\w.-]+)*)?$`),
   /^k6 option "[\w$.-]+" \(\d+(\.\d+)?(e[+-]?\d+)?\) exceeds the maximum of \d+ virtual users\.$/,
