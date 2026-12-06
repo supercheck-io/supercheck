@@ -73,7 +73,7 @@ export async function reconcilePolarSubscription(organizationId: string, options
     }
     return candidates[0]?.id ?? null;
   };
-  // Only an unbound organization is told its customer is gone: a bound one still gets its cancellation applied below.
+  // A bound organization is told its customer is gone only when its subscription is gone too; otherwise its cancellation is applied below.
   let subscriptionId = before.subscriptionId ?? await currentSubscriptionId(!!options.failIfCustomerRemoved);
   if (!subscriptionId) return false;
   const readSubscription = async (id: string) => {
