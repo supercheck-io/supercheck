@@ -651,7 +651,7 @@ export class SubscriptionService {
       subscriptionStartedAt?: Date | null;
       subscriptionEndsAt?: Date | null;
     },
-    database: Pick<typeof db, "update" | "select"> = db,
+    database: Pick<typeof db, "update"> = db,
   ) {
     // SECURITY: Block unlimited plans in cloud mode
     if (isPolarEnabled() && data.subscriptionPlan === "unlimited") {
@@ -683,9 +683,10 @@ export class SubscriptionService {
       .where(eq(organization.id, organizationId));
 
     // Paid seats can drop below members already in use; nothing is removed, but new seats stay blocked.
+    // Diagnostic only: count on the pool, never inside the caller's transaction, so a failed count cannot abort it.
     if (data.memberUnits) {
       try {
-        const inUse = await countSeatsInUse(database, organizationId);
+        const inUse = await countSeatsInUse(db, organizationId);
         const paid = Math.max(PRO_INCLUDED_MEMBERS, data.memberUnits);
         if (inUse > paid) {
           console.warn(
