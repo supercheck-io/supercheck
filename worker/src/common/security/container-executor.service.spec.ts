@@ -1,5 +1,6 @@
 jest.mock('fs/promises');
 
+import * as fsPromises from 'fs/promises';
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
@@ -1190,7 +1191,7 @@ describe('ContainerExecutorService', () => {
 
     it('fails loudly after a prolonged outage instead of delaying forever', async () => {
       failingApi();
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 29; i++) {
         await expect(
           service.hasActiveExecution('run-2', { boundUncertainty: true }),
         ).resolves.toBe(true);
@@ -1222,6 +1223,201 @@ describe('ContainerExecutorService', () => {
       await expect(
         service.hasActiveExecution('run-4', { boundUncertainty: true }),
       ).resolves.toBe(true);
+    });
+  });
+
+  describe('first run without a cluster', () => {
+    const refused = () =>
+      Object.assign(new Error('fetch failed'), {
+        cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:6443'), {
+          code: 'ECONNREFUSED',
+        }),
+      });
+
+    it('keeps the long tolerance for a run that already started', async () => {
+      service['ensureKubernetesClients'] = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      service['batchApi'] = {
+        listNamespacedJob: jest.fn().mockRejectedValue(refused()),
+      } as unknown as NonNullable<(typeof service)['batchApi']>;
+      const runStarted = jest.fn().mockResolvedValue(true);
+      for (let i = 0; i < 29; i++) {
+        await expect(
+          service.hasActiveExecution('run-live', {
+            boundUncertainty: true,
+            runStarted,
+          }),
+        ).resolves.toBe(true);
+      }
+      await expect(
+        service.hasActiveExecution('run-live', {
+          boundUncertainty: true,
+          runStarted,
+        }),
+      ).rejects.toThrow(/after 30 attempts/);
+    });
+
+    it('counts a run as started when runStarted rejects', async () => {
+      service['ensureKubernetesClients'] = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      service['batchApi'] = {
+        listNamespacedJob: jest.fn().mockRejectedValue(refused()),
+      } as unknown as NonNullable<(typeof service)['batchApi']>;
+      const opts = {
+        boundUncertainty: true,
+        runStarted: jest.fn().mockRejectedValue(new Error('db down')),
+      };
+      for (let i = 0; i < 29; i++) {
+        await expect(
+          service.hasActiveExecution('run-dbdown', opts),
+        ).resolves.toBe(true);
+      }
+    });
+
+    it('flags only the never-claimed bound as a fast fail, so a claimed run still fails after the full tolerance', async () => {
+      service['ensureKubernetesClients'] = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      service['batchApi'] = {
+        listNamespacedJob: jest.fn().mockRejectedValue(refused()),
+      } as unknown as NonNullable<(typeof service)['batchApi']>;
+      jest
+        .spyOn(service['logger'], 'error')
+        .mockImplementation(() => undefined);
+      const run = async (id: string, started: boolean, n: number) => {
+        const opts = {
+          boundUncertainty: true,
+          runStarted: async () => started,
+        };
+        for (let i = 0; i < n; i++) await service.hasActiveExecution(id, opts);
+        return service.hasActiveExecution(id, opts).catch((e) => e);
+      };
+      expect(await run('r-new', false, 2)).toMatchObject({ fastFail: true });
+      expect(await run('r-claimed', true, 29)).toMatchObject({
+        fastFail: false,
+      });
+    });
+
+    it('fails fast, loudly, when an unstarted run cannot reach the API', async () => {
+      service['ensureKubernetesClients'] = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      service['batchApi'] = {
+        listNamespacedJob: jest.fn().mockRejectedValue(refused()),
+      } as unknown as NonNullable<(typeof service)['batchApi']>;
+      const error = jest
+        .spyOn(service['logger'], 'error')
+        .mockImplementation(() => undefined);
+      const opts = {
+        boundUncertainty: true,
+        runStarted: jest.fn().mockResolvedValue(false),
+      };
+      for (let i = 0; i < 2; i++) {
+        await service.hasActiveExecution('run-new', opts);
+      }
+      await expect(service.hasActiveExecution('run-new', opts)).rejects.toThrow(
+        /after 3 attempts/,
+      );
+      expect(error).toHaveBeenCalledWith(
+        expect.stringMatching(/run-new.*setup-k3s\.sh/),
+      );
+    });
+
+    it('keeps the long tolerance when the API refuses after it has answered once', async () => {
+      service['ensureKubernetesClients'] = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      const listNamespacedJob = jest
+        .fn()
+        .mockResolvedValueOnce({ items: [] })
+        .mockRejectedValue(refused());
+      service['batchApi'] = {
+        listNamespacedJob,
+      } as unknown as NonNullable<(typeof service)['batchApi']>;
+      const opts = {
+        boundUncertainty: true,
+        runStarted: async () => false,
+      };
+      await service.hasActiveExecution('run-warm', opts);
+      for (let i = 0; i < 29; i++) {
+        await expect(
+          service.hasActiveExecution('run-warm', opts),
+        ).resolves.toBe(true);
+      }
+      await expect(
+        service.hasActiveExecution('run-warm', opts),
+      ).rejects.toThrow(/after 30 attempts/);
+    });
+
+    it('fails fast when the Kubernetes API refuses connections', async () => {
+      service['ensureKubernetesClients'] = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      service['batchApi'] = {
+        listNamespacedJob: jest.fn().mockRejectedValue(refused()),
+      } as unknown as NonNullable<(typeof service)['batchApi']>;
+      for (let i = 0; i < 2; i++) {
+        await expect(
+          service.hasActiveExecution('run-refused', {
+            boundUncertainty: true,
+            runStarted: async () => false,
+          }),
+        ).resolves.toBe(true);
+      }
+      await expect(
+        service.hasActiveExecution('run-refused', {
+          boundUncertainty: true,
+          runStarted: async () => false,
+        }),
+      ).rejects.toThrow(/after 3 attempts/);
+    });
+
+    describe('kubeconfig', () => {
+      const original = process.env.KUBECONFIG;
+      const target = '/run/secrets/supercheck-kubeconfig';
+      beforeEach(() => {
+        service['kubeConfig'] = null;
+        (
+          service['ensureKubernetesClients'] as unknown as jest.SpyInstance
+        ).mockRestore();
+      });
+      afterEach(() => {
+        if (original === undefined) delete process.env.KUBECONFIG;
+        else process.env.KUBECONFIG = original;
+      });
+
+      it('skips the kubeconfig file check in-cluster', async () => {
+        process.env.KUBECONFIG = target;
+        process.env.KUBERNETES_SERVICE_HOST = '10.43.0.1';
+        (fsPromises.stat as jest.Mock).mockRejectedValue(new Error('ENOENT'));
+        try {
+          await service['ensureKubernetesClients']().catch(() => undefined);
+          expect(fsPromises.stat).not.toHaveBeenCalled();
+        } finally {
+          delete process.env.KUBERNETES_SERVICE_HOST;
+        }
+      });
+
+      it.each([
+        ['a directory', () => Promise.resolve({ isFile: () => false })],
+        ['missing', () => Promise.reject(new Error('ENOENT'))],
+      ])(
+        'logs one clear line and keeps running when the kubeconfig is %s',
+        async (_kind, stat) => {
+          process.env.KUBECONFIG = target;
+          (fsPromises.stat as jest.Mock).mockImplementation(stat);
+          const error = jest
+            .spyOn(service['logger'], 'error')
+            .mockImplementation(() => undefined);
+          await expect(service.onModuleInit()).resolves.toBeUndefined();
+          expect(error).toHaveBeenCalledTimes(1);
+          expect(error).toHaveBeenCalledWith(
+            `kubeconfig missing at ${target}; run setup-k3s.sh on the host, then restart the worker`,
+          );
+        },
+      );
     });
   });
 

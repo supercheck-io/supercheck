@@ -27,6 +27,7 @@ import {
   statusPageComponentMonitors,
   statusPageComponents,
   incidents as statusPageIncidents,
+  reports,
   statusPages,
   tags,
   testRequirements,
@@ -42,11 +43,14 @@ import { assertNoNul, McpToolFailure, registerSreTools, type ToolRegistrar } fro
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { safeJson, safeTarget, safeText } from "./redact";
+import { listDeployments } from "@/lib/sre/deployments";
 import { incidentsEnabled } from "@/lib/incident-settings";
 import { getNotificationPolicy } from "@/lib/sre/notification-policy";
 import { sanitizeAgentSummary } from "@/lib/agent-test/run-summary";
 import { heartbeatSummary } from "@/lib/heartbeat/state";
 import { newestIncidentTimelineEvents } from "@/lib/sre/incident-timeline-query";
+import { publicRunFailureReason } from "@/lib/run-failure-reason";
+import { runHasReportSql } from "@/lib/run-report";
 import { loadProviderHealth } from "@/lib/notification-providers/channel-health";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
 
@@ -310,17 +314,17 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     return { runs: items.map(runDto), nextCursor };
   });
 
-  tool("get_run", "Get one run with a redacted, truncated error excerpt. For agent tests, failure messages are clipped to 200 characters and may quote the agent's reply; prompts and replies are never returned." + UNTRUSTED, "run", { id: idArg }, async ({ id }) => {
+  tool("get_run", "Get one run with a redacted, truncated error excerpt. On Cloud, a run that failed without a report shows a safe reason (the generic message, or a curated app or worker message such as a timeout) instead of the raw error. For agent tests, failure messages are clipped to 200 characters and may quote the agent's reply; prompts and replies are never returned." + UNTRUSTED, "run", { id: idArg }, async ({ id }) => {
     const [r] = await db
-      .select({ ...runColumns, errorDetails: runs.errorDetails, agentMetadata: sql<unknown>`${runs.metadata}->'agent'` })
+      .select({ ...runColumns, errorDetails: runs.errorDetails, hasReport: runHasReportSql(), agentMetadata: sql<unknown>`${runs.metadata}->'agent'` })
       .from(runs)
       .where(runScope([eq(runs.id, id)]))
       .limit(1);
     if (!r) throw new NotFoundError("Run not found");
-    const { errorDetails, agentMetadata, ...rest } = r;
+    const { errorDetails, hasReport, agentMetadata, ...rest } = r;
     // Numbers, tool names and clipped failures only; never prompts or replies.
     const agent = sanitizeAgentSummary({ agent: agentMetadata }, (value, max) => safeText(value, max) ?? "");
-    return { run: { ...runDto(rest), error: safeText(errorDetails), ...(agent ? { agent } : {}) } };
+    return { run: { ...runDto(rest), error: safeText(publicRunFailureReason(rest.status, errorDetails, hasReport)), ...(agent ? { agent } : {}) } };
   });
 
   // Heartbeat state for heartbeat monitors (never the ping URL or token); undefined, so omitted, for other types.
@@ -793,6 +797,42 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
       },
     };
   });
+
+  tool(
+    "list_deployments",
+    "List recorded deploys in this project, newest first. Filter by service name, environment or time." + UNTRUSTED,
+    "sre_service",
+    {
+      service: searchArg("exact service name").describe("service name (case-insensitive exact match)"),
+      environment: z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9._-]+$/).optional(),
+      since: since.describe("ISO 8601 time; only deploys that started (deployedAt) at or after it"),
+      limit: z.number().int().min(1).max(MAX_LIMIT).default(20),
+    },
+    async ({ service, environment, since: from, limit }) => {
+      const { deployments, truncated } = await listDeployments(
+        { organizationId: ctx.organizationId, projectId: ctx.projectId },
+        { service, environment, since: from ? new Date(from) : undefined, limit },
+      );
+      return {
+        deployments: deployments.map((d) => ({
+          id: d.id,
+          serviceId: d.serviceId,
+          service: safeText(d.serviceName, 100),
+          environment: safeText(d.environment, 50),
+          version: safeText(d.version, 128),
+          status: d.status,
+          commitSha: d.commitSha,
+          commitMessage: safeText(d.commitMessage, 500),
+          author: safeText(d.author, 200),
+          url: d.url ? safeTarget(d.url) : null,
+          source: d.source,
+          deployedAt: iso(d.deployedAt),
+          finishedAt: iso(d.finishedAt),
+        })),
+        truncated,
+      };
+    },
+  );
 
   // Variables carry no organization column: require the project to belong to this organization too.
   tool("list_variables", "List variable names and types. Values are never returned." + UNTRUSTED, "variable", page, async ({ limit, cursor }) => {

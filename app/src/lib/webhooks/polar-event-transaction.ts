@@ -62,6 +62,8 @@ export async function runOrderedPolarEvent(
     affectsSubscriptionState?: boolean;
     /** Normalized subscription state carried by this event, for tie checks. */
     snapshot?: { status: string | undefined; plan: string | null };
+    /** Terminal event that only ends access (customer deletion): safe to apply on a timestamp tie. */
+    revokesAccess?: boolean;
     /** True when the organization was deliberately deleted meanwhile: acknowledge instead of retrying. */
     organizationDeleted?: () => Promise<boolean>;
     /**
@@ -106,7 +108,17 @@ export async function runOrderedPolarEvent(
       // one state change. Apply a tie only when it is on the bound
       // subscription and carries the state already applied; a conflicting
       // snapshot (e.g. active after revoked) could restore access, so it and
-      // any other tie fail retryably for reconciliation.
+      // any other tie fail retryably for reconciliation. Two exceptions cannot
+      // restore access: an event for a subscription the organization does not
+      // hold (the retired/replacing logic below ignores or retires it; an
+      // activation that could replace the binding stays ambiguous), and a
+      // terminal revocation.
+      const otherSubscriptionTie = Boolean(
+        input.subscriptionId &&
+          org.subscriptionId &&
+          input.subscriptionId !== org.subscriptionId &&
+          !input.canReplaceSubscription,
+      );
       const snapshot = input.snapshot;
       const consistentTie = Boolean(
         input.subscriptionId &&
@@ -115,7 +127,7 @@ export async function runOrderedPolarEvent(
           snapshot.status === org.subscriptionStatus &&
           (snapshot.status === "none" || snapshot.plan === org.subscriptionPlan),
       );
-      if (difference === 0 && !consistentTie)
+      if (difference === 0 && !consistentTie && !otherSubscriptionTie && !input.revokesAccess)
         throw new Error(
           "Ambiguous Polar event order; reconcile customer state before retrying",
         );

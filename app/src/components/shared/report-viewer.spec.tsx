@@ -92,6 +92,42 @@ describe("ReportViewer", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("does not time out the report while the run is still executing", async () => {
+    mockReportStatuses([200]);
+    const { rerender } = render(<ReportViewer reportUrl={reportUrl} isRunning />);
+
+    // A run longer than the load timeout and its retries must not leave a stale "timed out" error behind.
+    for (let i = 0; i < 20; i += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(10_000);
+      });
+    }
+    rerender(<ReportViewer reportUrl={reportUrl} isRunning={false} />);
+
+    expect(screen.queryByText(/timed out/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Report Not Found")).not.toBeInTheDocument();
+  });
+
+  it("shows the failure reason instead of a report error when a failed run has no report", async () => {
+    global.fetch = jest.fn(async () => ({ status: 404, ok: false }) as Response) as unknown as typeof fetch;
+    render(<ReportViewer reportUrl={reportUrl} failureReason="The run could not start." />);
+    for (let i = 0; i < 20; i += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(10_000);
+      });
+    }
+
+    expect(screen.getByText("The run could not start.")).toBeInTheDocument();
+    expect(screen.queryByText(/report server might be unreachable/i)).not.toBeInTheDocument();
+  });
+
+  it("shows the failure reason at once for a finished run, without waiting for report polling", async () => {
+    mockReportStatuses([202]);
+    render(<ReportViewer reportUrl={reportUrl} failureReason="The run failed without producing a report." />);
+
+    expect(screen.getByText("The run failed without producing a report.")).toBeInTheDocument();
+  });
+
   it("reports a report that is still generating after the wait and retries on Reload", async () => {
     mockReportStatuses([202]);
     render(<ReportViewer reportUrl={reportUrl} />);

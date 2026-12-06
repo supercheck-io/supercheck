@@ -217,8 +217,6 @@ export async function GET(request: Request) {
               jobType: runData.jobType,
 	              trigger: event.trigger,
 	              timestamp: event.timestamp,
-	              returnValue: event.returnValue,
-	              failedReason: event.failedReason,
 	              errorDetails: billingBlockDetails,
 	              hasJobId: !!runData.jobId,
 	            };

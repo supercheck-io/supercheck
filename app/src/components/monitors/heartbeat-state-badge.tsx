@@ -18,7 +18,7 @@ export function heartbeatStateLabel(state: HeartbeatDisplayState): string {
 export function HeartbeatStateBadge({ state }: { state: HeartbeatDisplayState }) {
   const { label, tone, icon: Icon } = STATES[state] ?? STATES.pending;
   return (
-    <TableBadge tone={tone} className="gap-1" data-testid="heartbeat-state-badge" data-state={state}>
+    <TableBadge tone={tone} className="gap-1 whitespace-nowrap" data-testid="heartbeat-state-badge" data-state={state}>
       <Icon className="h-3.5 w-3.5" aria-hidden="true" />
       {label}
     </TableBadge>

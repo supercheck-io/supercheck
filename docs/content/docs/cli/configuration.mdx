@@ -309,6 +309,8 @@ The ping URL is a secret and never part of the config. `deploy` prints it once w
 | `incidentSeverity` | `string` | auto | `sev1` to `sev4`. Omit to derive severity from the alert |
 | `autoResolveIncident` | `boolean` | `true` | Resolve the incident when the check recovers, if nobody acknowledged it |
 
+When a monitor is created without `alertConfig`, the server sets `incidentEnabled: true`, `incidentSeverity: sev2` and `autoResolveIncident: true` with alerts off and no channels (incident notifications still follow the project's incident policy). Add an `alertConfig` with `enabled: true` and `notificationProviders` to be notified. Deploy and diff skip the comparison only when the top-level `alertConfig` is omitted. A partial object is compared too, and an omitted `enabled` counts as `false`.
+
 </Accordion>
 <Accordion title="requirements[]" id="requirements">
 

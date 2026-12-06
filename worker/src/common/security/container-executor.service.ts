@@ -68,6 +68,18 @@ export function isClusterUnavailable(error: unknown): boolean {
   return typeof message === 'string' && CLUSTER_NETWORK_ERROR.test(message);
 }
 
+/** KUBECONFIG points at nothing usable (Docker bind-mounts a missing host file as a directory). */
+class KubeconfigMissingError extends Error {}
+
+/** Connection refused: nothing listens at the API address, so retrying a status check will not help. */
+function isConnectionRefused(error: unknown): boolean {
+  return (
+    error instanceof KubeconfigMissingError ||
+    networkErrorCodes(error).some((c) => /ECONNREFUSED/.test(c)) ||
+    /ECONNREFUSED/.test(String((error as { message?: unknown })?.message))
+  );
+}
+
 /** The pod never appeared because the namespace ResourceQuota stayed full. */
 class ExecutionQuotaError extends Error {}
 
@@ -271,6 +283,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   private static readonly QUOTA_POD_RECHECK_MS = 2_000;
   /** Consecutive unverifiable activity checks (10s apart) before failing loudly. */
   private static readonly MAX_UNCERTAIN_EXECUTION_CHECKS = 30;
+  // Refused connections fail fast (the 3rd failed check, about 20-30s at the 10s redelivery delay) so a missing cluster is not a 5 minute hang.
+  private static readonly MAX_REFUSED_EXECUTION_CHECKS = 3;
   private static readonly OUTCOME_POLL_FAST_UNTIL_MS = 15_000;
   private static readonly OUTCOME_POLL_MEDIUM_UNTIL_MS = 120_000;
   private static readonly OUTCOME_POLL_FAST_MS = 1_000;
@@ -329,6 +343,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   private kubeConfig: k8s.KubeConfig | null = null;
   private batchApi: k8s.BatchV1Api | null = null;
   private coreApi: k8s.CoreV1Api | null = null;
+  /** Set once any Kubernetes API call succeeds; a later refusal is an API restart, not a missing cluster. */
+  private kubernetesReachable = false;
   private podEventsUnavailableLogged = false;
   private logClient: k8s.Log | null = null;
   private execClient: k8s.Exec | null = null;
@@ -477,7 +493,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleInit(): Promise<void> {
-    await this.ensureKubernetesClients();
+    try {
+      await this.ensureKubernetesClients();
+    } catch (error) {
+      if (!(error instanceof KubeconfigMissingError)) throw error;
+      // Monitors and other non-execution features still work, so stay up; each run re-checks and fails with this message.
+      this.logger.error(error.message);
+    }
     this.logger.log('Container executor initialized');
     this.logger.log(`Execution namespace: ${this.executionNamespace}`);
     this.logger.log(`Default execution image: ${this.defaultImage}`);
@@ -566,7 +588,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
    */
   async hasActiveExecution(
     runId: string,
-    options: { boundUncertainty?: boolean } = {},
+    options: {
+      boundUncertainty?: boolean;
+      /** Lazy: only asked after a refused connection. Absent means "assume started" (safe). */
+      runStarted?: () => Promise<boolean>;
+    } = {},
   ): Promise<boolean> {
     if (this.runningJobs.has(runId)) return true;
 
@@ -576,6 +602,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         namespace: this.executionNamespace,
         labelSelector: `supercheck.io/run-id=${this.buildLabelValue(runId)}`,
       });
+      this.kubernetesReachable = true;
       this.uncertainExecutionChecks.delete(runId);
       return jobs.items.some(
         (job) =>
@@ -590,12 +617,30 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       );
       if (options.boundUncertainty) {
         const uncertain = (this.uncertainExecutionChecks.get(runId) ?? 0) + 1;
-        if (
-          uncertain > ContainerExecutorService.MAX_UNCERTAIN_EXECUTION_CHECKS
-        ) {
+        // Fast fail only for a run that never started: a started run may own a live Pod
+        // that a brief API outage must not mark failed.
+        const refused =
+          !this.kubernetesReachable &&
+          isConnectionRefused(error) &&
+          !(await (options.runStarted
+            ? options.runStarted().catch(() => true)
+            : true));
+        const max = refused
+          ? ContainerExecutorService.MAX_REFUSED_EXECUTION_CHECKS
+          : ContainerExecutorService.MAX_UNCERTAIN_EXECUTION_CHECKS;
+        if (uncertain >= max) {
           this.uncertainExecutionChecks.delete(runId);
-          throw new Error(
-            `Unable to verify Kubernetes execution state for ${runId} after ${ContainerExecutorService.MAX_UNCERTAIN_EXECUTION_CHECKS} attempts: ${reason}`,
+          if (refused) {
+            this.logger.error(
+              `Run ${runId} failed: execution cluster unreachable (${reason}). Run setup-k3s.sh on the host, then restart the worker.`,
+            );
+          }
+          // fastFail: only the never-claimed bound; the tolerant 30-check bound must fail a claimed run too.
+          throw Object.assign(
+            new Error(
+              `Unable to verify Kubernetes execution state for ${runId} after ${max} attempts: ${reason}`,
+            ),
+            { fastFail: refused },
           );
         }
         this.uncertainExecutionChecks.set(runId, uncertain);
@@ -877,6 +922,19 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    // In-cluster credentials come from the service account, not a kubeconfig file.
+    const files = process.env.KUBERNETES_SERVICE_HOST
+      ? []
+      : (process.env.KUBECONFIG ?? '').split(path.delimiter).filter(Boolean);
+    const stats = await Promise.all(
+      files.map((file) => fs.stat(file).catch(() => null)),
+    );
+    if (files.length && !stats.some((stat) => stat?.isFile())) {
+      throw new KubeconfigMissingError(
+        `kubeconfig missing at ${files.join(path.delimiter)}; run setup-k3s.sh on the host, then restart the worker`,
+      );
+    }
+
     const k8sModule =
       this.k8sModule || (await import('@kubernetes/client-node'));
     this.k8sModule = k8sModule;
@@ -1008,6 +1066,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         body: job,
       });
       jobCreated = true;
+      this.kubernetesReachable = true;
       const jobUid = createdJob.metadata?.uid;
       if (!jobUid) {
         throw new Error(

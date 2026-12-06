@@ -16,6 +16,15 @@ describe("describeConnectionError", () => {
     expect(message).toContain(code);
   });
 
+  it("hides raw OpenSSL text behind a short TLS message", () => {
+    const raw = "write EPROTO 40ED:error:0A000438:SSL routines:ssl3_read_bytes:tlsv1 alert internal error:../deps/openssl/ssl/record/rec_layer_s3.c:918:SSL alert number 80";
+    const message = describeConnectionError(Object.assign(new Error(raw), { code: "EPROTO" }), "failed");
+    expect(message).toContain("TLS handshake failed");
+    expect(message).not.toMatch(/openssl|rec_layer/i);
+    const ssl = describeConnectionError(withCause("ERR_SSL_WRONG_VERSION_NUMBER"), "failed");
+    expect(ssl).toBe("TLS handshake failed (ERR_SSL_WRONG_VERSION_NUMBER)");
+  });
+
   it("keeps ordinary messages and names timeouts", () => {
     expect(describeConnectionError(new Error("credentials rejected with HTTP 401"), "failed")).toBe("credentials rejected with HTTP 401");
     expect(describeConnectionError(Object.assign(new Error("aborted"), { name: "TimeoutError" }), "failed")).toContain("timed out");

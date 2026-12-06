@@ -77,6 +77,56 @@ beforeEach(() => {
   dbSelect.mockReturnValue({ from: () => ({ where: async () => [] }) });
 });
 
+describe("create without alertConfig", () => {
+  const { insertMonitorRecord, scheduleCreatedMonitor } = jest.requireMock("@/lib/monitor-service") as { insertMonitorRecord: jest.Mock; scheduleCreatedMonitor: jest.Mock };
+  const { checkPermissionWithContext } = jest.requireMock("@/lib/rbac/middleware") as { checkPermissionWithContext: jest.Mock };
+  const createWith = (extra: object) =>
+    POST(
+      new NextRequest("http://localhost/api/monitors", {
+        method: "POST",
+        body: JSON.stringify({ name: "m", type: "http_request", target: "https://example.com", ...extra }),
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+  beforeEach(() => {
+    checkPermissionWithContext.mockReturnValue(true);
+    dbSelect.mockReturnValue({ from: () => ({ where: async () => [], innerJoin: () => ({ where: () => ({ limit: async () => [{ id: "new" }] }) }) }) });
+    insertWithinPlanLimit.mockImplementation(async (opts: { insert: (tx: unknown) => Promise<unknown> }) => {
+      const tx = { select: () => ({ from: () => ({ where: () => ({ for: async () => [{ id: "project-1" }] }) }) }) };
+      await opts.insert(tx);
+      return { ok: true, row: { newMonitor: { id: "new" }, enabled: true } };
+    });
+    insertMonitorRecord.mockResolvedValue({ newMonitor: { id: "new" }, enabled: true });
+    scheduleCreatedMonitor.mockResolvedValue({ id: "new" });
+  });
+
+  it("gets the incident defaults (API, CLI and config-as-code creates)", async () => {
+    expect((await createWith({})).status).toBe(201);
+    expect(insertMonitorRecord.mock.calls[0][0].alertConfig).toMatchObject({ incidentEnabled: true, incidentSeverity: "sev2", autoResolveIncident: true });
+  });
+
+  it.each([
+    ["heartbeat", { target: undefined, config: {} }, { failureThreshold: 1, warnings: { heartbeat_late: false } }],
+  ])("applies the %s defaults when alertConfig is omitted", async (type, extra, expected) => {
+    const res = await createWith({ type, ...extra });
+    expect(res.status).toBe(201);
+    expect(insertMonitorRecord.mock.calls[0][0].alertConfig).toMatchObject({ incidentEnabled: true, incidentSeverity: "sev2", ...expected });
+  });
+
+  it("treats alertConfig null like omitted", async () => {
+    expect((await createWith({ alertConfig: null })).status).toBe(201);
+    expect(insertMonitorRecord.mock.calls[0][0].alertConfig).toMatchObject({ incidentEnabled: true });
+  });
+
+  it("keeps an explicit alertConfig of enabled:false without adding incident defaults", async () => {
+    expect((await createWith({ alertConfig: { enabled: false } })).status).toBe(201);
+    const stored = insertMonitorRecord.mock.calls[0][0].alertConfig;
+    expect(stored).toMatchObject({ enabled: false });
+    expect(stored.incidentEnabled).toBeUndefined();
+  });
+});
+
 it("returns 403 to a caller without monitor:create before rate limiting or billing checks", async () => {
   const { checkPermissionWithContext } = jest.requireMock("@/lib/rbac/middleware") as { checkPermissionWithContext: jest.Mock };
   const { checkMonitorApiRateLimit } = jest.requireMock("@/lib/session-security") as { checkMonitorApiRateLimit: jest.Mock };

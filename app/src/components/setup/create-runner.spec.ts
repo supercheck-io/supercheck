@@ -64,9 +64,19 @@ describe("buildCreateItems", () => {
     expect(items[1].payload).not.toHaveProperty("config.enableSslCheck");
   });
 
-  it("omits alertConfig when the alerts step is skipped or has no channels", () => {
-    expect(build(draft(), { skipped: ["alerts"] })[0].payload).not.toHaveProperty("alertConfig");
-    expect(build(draft({ alerts: { providerIds: [] } }))[0].payload).not.toHaveProperty("alertConfig");
+  it("sends alertConfig enabled:false when the alerts step is skipped or has no channels", () => {
+    expect(build(draft(), { skipped: ["alerts"] })[0].payload).toMatchObject({ alertConfig: { enabled: false } });
+    expect(build(draft({ alerts: { providerIds: [] } }))[0].payload).toMatchObject({ alertConfig: { enabled: false } });
+  });
+
+  it("also turns incidents off for heartbeat and MCP monitors when there are no channels", () => {
+    const d = draft({
+      alerts: { providerIds: [] },
+      monitors: { pages: [], heartbeat: { name: "hb", frequencyMinutes: 5 }, mcpMonitor: { name: "MCP", url: "https://mcp.example.com/mcp" } },
+    });
+    const items = build(d);
+    expect(items.map((i) => i.kind)).toEqual(["heartbeat", "mcp_server"]);
+    for (const i of items) expect(i.payload).toMatchObject({ alertConfig: { enabled: false, incidentEnabled: false } });
   });
 
   it("builds heartbeat, AI endpoint and MCP monitors with warnings only for their kinds", () => {

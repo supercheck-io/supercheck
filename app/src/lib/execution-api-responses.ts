@@ -6,6 +6,7 @@ import type { ExecutionRateLimitResult } from "./execution-rate-limiter";
 import {
   getExecutionQueueRunError,
   isExecutionQueueError,
+  QUEUE_FAILED_MESSAGE,
 } from "./execution-errors";
 
 const RETRY_AFTER_SECONDS = 5;
@@ -84,7 +85,7 @@ export function getSafeExecutionQueueErrorDetails(error: unknown): string {
   if (error instanceof VariableResolutionError) return error.message;
   return isExecutionQueueError(error)
     ? getExecutionQueueRunError(error)
-    : "Failed to queue execution";
+    : QUEUE_FAILED_MESSAGE;
 }
 
 /**

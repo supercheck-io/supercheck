@@ -35,7 +35,13 @@ jest.mock("@/lib/feature-flags", () => ({
   getPolarConfig: jest.fn(),
 }));
 
+jest.mock("@/lib/billing/member-seats", () => ({
+  ...jest.requireActual("@/lib/billing/member-seats"),
+  countSeatsInUse: jest.fn(),
+}));
+
 // Import mocked modules
+import { countSeatsInUse, PRO_INCLUDED_MEMBERS } from "@/lib/billing/member-seats";
 import { db } from "@/utils/db";
 import { isPolarEnabled, getPolarConfig } from "@/lib/feature-flags";
 
@@ -696,6 +702,57 @@ describe("SubscriptionService", () => {
         });
       });
 
+      describe("Seat shortfall", () => {
+        beforeEach(() => {
+          jest.spyOn(service, "getPlanLimits").mockResolvedValue({ plan: "pro", maxTeamMembers: PRO_INCLUDED_MEMBERS } as never);
+        });
+
+        it("uses the plan row's included members, not the catalog default", async () => {
+          (service.getPlanLimits as jest.Mock).mockResolvedValue({ plan: "pro", maxTeamMembers: 40 });
+          (countSeatsInUse as jest.Mock).mockResolvedValue(35);
+          const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+          await service.updateSubscription(testOrgId, { memberUnits: 30 });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(warn).not.toHaveBeenCalled();
+          warn.mockRestore();
+        });
+
+        it.each([[26, true], [31, false], [null, false]])(
+          "stores %s paid seats against 31 in use and warns only on a shortfall (%s)",
+          async (memberUnits, warns) => {
+            (countSeatsInUse as jest.Mock).mockResolvedValue(31);
+            const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+            await service.updateSubscription(testOrgId, { memberUnits });
+            await new Promise((resolve) => setTimeout(resolve, 0)); // the count is not awaited by the update
+            expect(mockDbUpdate).toHaveBeenCalled();
+            if (warns) {
+              expect(warn).toHaveBeenCalledWith(expect.stringContaining("uses 31 seats but pays for 26"));
+              expect(warn.mock.calls[0][0]).not.toContain(testOrgId);
+              expect(warn.mock.calls[0][0]).toContain(testOrgId.slice(-8));
+            } else expect(warn).not.toHaveBeenCalled();
+            warn.mockRestore();
+          },
+        );
+
+        it("warns for an active Pro subscription with no paid seats, but not for an ended one", async () => {
+          (countSeatsInUse as jest.Mock).mockResolvedValue(31);
+          const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+          await service.updateSubscription(testOrgId, { subscriptionPlan: "pro", subscriptionStatus: "none", memberUnits: null });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(warn).not.toHaveBeenCalled();
+          await service.updateSubscription(testOrgId, { subscriptionPlan: "pro", subscriptionStatus: "active", memberUnits: null });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(warn).toHaveBeenCalledWith(expect.stringContaining(`pays for ${PRO_INCLUDED_MEMBERS}`));
+          warn.mockRestore();
+        });
+
+        it("never fails or waits on the update when the count fails", async () => {
+          (countSeatsInUse as jest.Mock).mockRejectedValue(new Error("pool exhausted"));
+          await expect(service.updateSubscription(testOrgId, { memberUnits: 26 })).resolves.toBeUndefined();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+      });
+
       describe("Security Cases", () => {
         it("should block unlimited plan in cloud mode", async () => {
           await expect(
@@ -830,7 +887,28 @@ describe("SubscriptionService", () => {
 
           await expect(
             service.requireValidPolarCustomer(testOrgId),
-          ).rejects.toThrow("Polar customer not found");
+          ).rejects.toThrow("billing account was removed");
+        });
+      });
+
+      describe("Soft-deleted customer", () => {
+        it("rejects a 200 customer with deleted_at set", async () => {
+          mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: "cus-1", deleted_at: "2026-12-01T00:00:00Z" }) });
+
+          await expect(
+            service.requireValidPolarCustomer(testOrgId),
+          ).rejects.toThrow("billing account was removed");
+        });
+
+        it.each([
+          ["deleted_at null", async () => ({ id: "cus-1", deleted_at: null })],
+          ["an unreadable body", async () => { throw new SyntaxError("bad json"); }],
+        ])("keeps access for a 200 customer with %s", async (_name, json) => {
+          mockFetch.mockResolvedValue({ ok: true, status: 200, json });
+
+          await expect(
+            service.requireValidPolarCustomer(testOrgId),
+          ).resolves.not.toThrow();
         });
       });
 
@@ -847,18 +925,23 @@ describe("SubscriptionService", () => {
         });
 
         it.each([401, 403, 429, 500, 503])(
-          "preserves local access on Polar HTTP %s without caching the error",
+          "preserves local access on Polar HTTP %s without caching an invalid customer",
           async (status) => {
             mockFetch.mockResolvedValueOnce({ ok: false, status });
 
             await expect(
               service.requireValidPolarCustomer(testOrgId),
             ).resolves.not.toThrow();
+
+            // Once the fail-open window has passed, a definitive 404 is honoured.
+            const now = Date.now();
+            const spy = jest.spyOn(Date, "now").mockReturnValue(now + 31000);
             mockFetch.mockResolvedValueOnce({ ok: false, status: 404 });
             await expect(
               service.requireValidPolarCustomer(testOrgId),
-            ).rejects.toThrow("Polar customer not found");
+            ).rejects.toThrow("billing account was removed");
             expect(mockFetch).toHaveBeenCalledTimes(2);
+            spy.mockRestore();
           },
         );
 
@@ -921,20 +1004,43 @@ describe("SubscriptionService", () => {
         expect(mockFetch).toHaveBeenCalledTimes(1);
       });
 
-      it("should not cache API errors and should fail open", async () => {
-        mockFetch.mockRejectedValueOnce(new Error("Network error"));
+      describe("Polar outage (fail-open)", () => {
+        let nowSpy: jest.SpyInstance;
+        let now: number;
+        beforeEach(() => {
+          now = Date.now();
+          nowSpy = jest.spyOn(Date, "now").mockImplementation(() => now);
+        });
+        afterEach(() => nowSpy.mockRestore());
 
-        // Should NOT throw - fails open on network errors
-        await expect(
-          service.requireValidPolarCustomer(testOrgId),
-        ).resolves.not.toThrow();
+        it.each([
+          ["timeout", () => mockFetch.mockRejectedValue(Object.assign(new Error("t"), { name: "AbortError" }))],
+          ["network error", () => mockFetch.mockRejectedValue(new Error("Network error"))],
+          ["HTTP 503", () => mockFetch.mockResolvedValue({ ok: false, status: 503 })],
+        ])("after a %s, repeats within the window make no fetch and fail open", async (_name, fail) => {
+          fail();
+          await service.requireValidPolarCustomer(testOrgId);
+          await service.requireValidPolarCustomer(testOrgId);
+          await service.blockUntilSubscribed(testOrgId);
+          expect(mockFetch).toHaveBeenCalledTimes(1);
 
-        // Reset fetch to succeed
-        mockFetch.mockResolvedValue({ ok: true, status: 200 });
+          // After the window Polar is asked again, and a recovered answer is cached normally.
+          now += 31000;
+          mockFetch.mockReset();
+          mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: "cus-1", deleted_at: null }) });
+          await service.requireValidPolarCustomer(testOrgId);
+          expect(mockFetch).toHaveBeenCalledTimes(1);
+          now += 31000;
+          await service.requireValidPolarCustomer(testOrgId);
+          expect(mockFetch).toHaveBeenCalledTimes(1);
+        });
 
-        // Should retry API (error was not cached)
-        await service.requireValidPolarCustomer(testOrgId);
-        expect(mockFetch).toHaveBeenCalledTimes(2);
+        it("does not turn a cached 404 into a fail-open, or a fail-open into invalid", async () => {
+          mockFetch.mockResolvedValue({ ok: false, status: 404 });
+          await expect(service.requireValidPolarCustomer(testOrgId)).rejects.toThrow("billing account was removed");
+          await expect(service.requireValidPolarCustomer(testOrgId)).rejects.toThrow("billing account was removed");
+          expect(mockFetch).toHaveBeenCalledTimes(1);
+        });
       });
     });
   });
@@ -970,7 +1076,81 @@ describe("SubscriptionService", () => {
       });
     });
 
-    describe("resetUsageCountersWithDates", () => {
+    describe("applyUsagePeriod", () => {
+    const start = new Date("2026-09-01T00:00:00Z");
+    const end = new Date("2026-10-01T00:00:00Z");
+    const mockUpdates = (resetRows: unknown[]) => {
+      const calls: { set: Record<string, unknown>; where: unknown }[] = [];
+      mockDbUpdate.mockImplementation(() => ({
+        set: (set: Record<string, unknown>) => ({
+          where: (where: unknown) => {
+            calls.push({ set, where });
+            return Object.assign(Promise.resolve(), { returning: jest.fn().mockResolvedValue(resetRows) });
+          },
+        }),
+      }));
+      return calls;
+    };
+
+    it("resets and stops when a newer period starts", async () => {
+      const calls = mockUpdates([{ id: testOrgId }]);
+      await expect(service.applyUsagePeriod(testOrgId, start, end, false)).resolves.toBe(true);
+      expect(calls).toHaveLength(1);
+      expect(calls[0].set).toMatchObject({ playwrightMinutesUsed: 0, usagePeriodStart: start, usagePeriodEnd: end });
+    });
+
+    it("moves only the end of a window at or after its start when no reset happens", async () => {
+      const calls = mockUpdates([]);
+      await expect(service.applyUsagePeriod(testOrgId, start, end, false)).resolves.toBe(false);
+      expect(calls).toHaveLength(2);
+      expect(calls[1].set).not.toHaveProperty("playwrightMinutesUsed");
+      // The end never moves back for the same start: an older end keeps the stored one.
+      const endValue = new PgDialect().sqlToQuery(calls[1].set.usagePeriodEnd as never);
+      expect(endValue.sql).toBe('CASE WHEN "organization"."usage_period_start" = $1::timestamptz AND "organization"."usage_period_end" > $2::timestamptz THEN "organization"."usage_period_end" ELSE $3::timestamptz END');
+      expect(endValue.params).toEqual([start.toISOString(), end.toISOString(), end.toISOString()]);
+      const predicate = new PgDialect().sqlToQuery(calls[1].where as never);
+      expect(predicate.sql).toContain('"organization"."usage_period_start" <=');
+      expect(predicate.params).toContain(testOrgId);
+    });
+
+    it("never resets while past due, only moves the end", async () => {
+      const calls = mockUpdates([{ id: testOrgId }]);
+      await expect(service.applyUsagePeriod(testOrgId, start, end, true)).resolves.toBe(false);
+      expect(calls).toHaveLength(1);
+      expect(calls[0].set).not.toHaveProperty("playwrightMinutesUsed");
+    });
+
+    it("initializes an unset window for a past-due event without dates", async () => {
+      const calls = mockUpdates([{ id: testOrgId }]);
+      await expect(service.applyUsagePeriod(testOrgId, null, null, true)).resolves.toBe(true);
+      expect(calls).toHaveLength(1);
+      const predicate = new PgDialect().sqlToQuery(calls[0].where as never);
+      expect(predicate.sql).toContain('"organization"."usage_period_start" is null');
+    });
+
+    it.each([[null, end], [start, null], [end, start], [start, start]])(
+      "writes no end for missing or inverted dates (%s, %s)", async (from, to) => {
+        const calls = mockUpdates([]);
+        await expect(service.applyUsagePeriod(testOrgId, from, to, true)).resolves.toBe(false);
+        expect(calls.filter((call) => !("playwrightMinutesUsed" in call.set))).toHaveLength(0);
+      });
+
+    it("keeps a stored end that runs past the new start when asked, and otherwise opens the next period", async () => {
+      const calls = mockUpdates([{ id: testOrgId }]);
+      await service.resetUsageCountersWithDates(testOrgId, start, end, undefined, true);
+      const value = new PgDialect().sqlToQuery(calls[0].set.usagePeriodEnd as never);
+      expect(value.sql).toBe('CASE WHEN "organization"."usage_period_end" > $1::timestamptz THEN "organization"."usage_period_end" ELSE $2::timestamptz END');
+      expect(value.params).toEqual([start.toISOString(), end.toISOString()]);
+    });
+  });
+
+  describe("resetUsageCountersWithDates", () => {
+      it("never resets for an inverted provider period", async () => {
+        mockDbUpdate.mockClear();
+        await expect(service.resetUsageCountersWithDates(testOrgId, new Date("2026-12-01T00:00:00Z"), new Date("2026-11-01T00:00:00Z"))).resolves.toBe(false);
+        await expect(service.applyUsagePeriod(testOrgId, new Date("2026-12-01T00:00:00Z"), new Date("2026-12-01T00:00:00Z"), false)).resolves.toBe(false);
+        expect(mockDbUpdate).not.toHaveBeenCalled();
+      });
       it("guards rollover atomically by organization and strictly newer period", async () => {
         const returning = jest.fn().mockResolvedValue([]);
         const where = jest.fn().mockReturnValue({ returning });
@@ -1028,11 +1208,17 @@ describe("SubscriptionService", () => {
       });
 
       it("should use current date when start date is null", async () => {
-        const endDate = new Date("2024-02-28");
+        const endDate = new Date(Date.now() + 30 * 86_400_000);
 
         await service.resetUsageCountersWithDates(testOrgId, null, endDate);
 
         expect(mockDbUpdate).toHaveBeenCalled();
+      });
+
+      it("opens no window when start date is null and the end has passed", async () => {
+        mockDbUpdate.mockClear();
+        await expect(service.resetUsageCountersWithDates(testOrgId, null, new Date("2024-02-28"))).resolves.toBe(false);
+        expect(mockDbUpdate).not.toHaveBeenCalled();
       });
 
       it("should calculate end date when end date is null", async () => {

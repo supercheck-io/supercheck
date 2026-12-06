@@ -40,3 +40,9 @@ export function getExecutionQueueRunError(error: ExecutionQueueError): string {
       return AGENT_WORKERS_PENDING_MESSAGE;
   }
 }
+
+/** Run errors the queue-capacity code writes when it discards a queued run it can no longer read. */
+export const QUEUED_RUN_LOST_MESSAGE = "The queued run payload was lost and the run was discarded";
+export const QUEUED_RUN_UNREADABLE_MESSAGE = "The queued run could not be read and was discarded";
+/** Stored when execution cannot be queued for a reason that is not an ExecutionQueueError. */
+export const QUEUE_FAILED_MESSAGE = "Failed to queue execution";

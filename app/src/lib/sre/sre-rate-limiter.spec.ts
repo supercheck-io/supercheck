@@ -10,7 +10,7 @@ jest.mock("@/lib/logger/index", () => ({
   })),
 }));
 
-import { checkSreChatRateLimit, checkSreIncidentUpdateRateLimit } from "./sre-rate-limiter";
+import { checkSreChatRateLimit, checkSreDeploymentRateLimit, checkSreIncidentUpdateRateLimit } from "./sre-rate-limiter";
 
 const { getRedisConnection: mockGetRedisConnection } = jest.requireMock(
   "@/lib/queue",
@@ -184,6 +184,13 @@ describe("checkSreChatRateLimit", () => {
       },
       "SRE rate limiting error, denying request",
     );
+  });
+});
+
+describe("checkSreDeploymentRateLimit", () => {
+  it("fails open when Redis is unavailable, so a deploy job never fails on it", async () => {
+    mockGetRedisConnection.mockResolvedValueOnce(null);
+    await expect(checkSreDeploymentRateLimit("token-1")).resolves.toEqual({ allowed: true, remaining: 1 });
   });
 });
 

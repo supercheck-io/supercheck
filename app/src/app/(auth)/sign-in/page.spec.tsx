@@ -111,4 +111,12 @@ describe("sign-in page CAPTCHA handling", () => {
       expect(push).toHaveBeenCalledWith(expect.stringContaining(`/verify-email?email=`))
     );
   });
+
+  it("sends a 2FA user to the challenge with the invite and next context", async () => {
+    mockQuery.value = `invite=${VALID_TOKEN}`;
+    mockSignIn.mockResolvedValue({ data: { twoFactorRedirect: true }, error: null });
+    render(<SignInPage />);
+    attempt();
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/sign-in/two-factor?invite=${VALID_TOKEN}`));
+  });
 });

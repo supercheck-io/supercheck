@@ -5,15 +5,18 @@
 
 import { db } from "@/utils/db";
 import { organization, planLimits, type SubscriptionPlan } from "@/db/schema";
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { isPolarEnabled, getPolarConfig } from "@/lib/feature-flags";
 import { POLAR_API_VERSION } from "@/lib/billing/polar-client";
 import { getActiveTrial, getTrialUsage, trialPlanLimits } from "@/lib/execution/trial-limits";
+import { countSeatsInUse, effectiveMemberLimit } from "@/lib/billing/member-seats";
 
 // Constants for configuration
 export { POLAR_API_VERSION };
 const POLAR_API_TIMEOUT_MS = 5000; // 5 second timeout for Polar API calls
 const CUSTOMER_VALIDATION_CACHE_TTL_MS = 60000; // 60 second cache TTL
+// Shorter than the verdict cache so recovery from a Polar outage is noticed quickly.
+const POLAR_FAIL_OPEN_TTL_MS = 30000;
 const POLAR_SANDBOX_URL = "https://sandbox-api.polar.sh";
 const POLAR_PRODUCTION_URL = "https://api.polar.sh";
 
@@ -110,6 +113,12 @@ export class SubscriptionService {
   >();
 
   /**
+   * Expiry of a fail-open result (Polar unreachable), per cache key. Never a verdict: a later
+   * lookup replaces it, and it is checked after the verdict cache so a cached 404 still wins.
+   */
+  private failOpenUntil = new Map<string, number>();
+
+  /**
    * Counter for cache accesses - triggers cleanup periodically
    */
   private cacheAccessCount = 0;
@@ -123,6 +132,9 @@ export class SubscriptionService {
       if (now - value.timestamp > CUSTOMER_VALIDATION_CACHE_TTL_MS) {
         this.validationCache.delete(key);
       }
+    }
+    for (const [key, until] of this.failOpenUntil.entries()) {
+      if (until <= now) this.failOpenUntil.delete(key);
     }
   }
 
@@ -155,6 +167,12 @@ export class SubscriptionService {
     ) {
       return cached.valid;
     }
+    // Polar failed moments ago: do not make every gated request wait for the timeout again.
+    if ((this.failOpenUntil.get(cacheKey) ?? 0) > Date.now()) return true;
+    const failOpen = () => {
+      this.failOpenUntil.set(cacheKey, Date.now() + POLAR_FAIL_OPEN_TTL_MS);
+      return true;
+    };
 
     // Clean expired cache entries periodically (every 50 accesses or when size > 100)
     this.cacheAccessCount++;
@@ -192,27 +210,37 @@ export class SubscriptionService {
           },
         );
 
-        clearTimeout(timeoutId);
-
         let isValid = false;
         if (response.ok) {
-          isValid = true; // Customer exists in Polar
+          // Polar soft-deletes customers: a 200 with deleted_at set is as gone as a 404. An unreadable body stays fail-open.
+          // The timeout stays armed until the body is read, so a stalled body cannot hang the request.
+          const body = (await response.json().catch(() => null)) as { deleted_at?: unknown } | null;
+          clearTimeout(timeoutId);
+          isValid = !(typeof body?.deleted_at === "string" && body.deleted_at);
+          if (!isValid) {
+            console.warn(
+              `[SubscriptionService] Polar customer deleted (org: ${organizationId.substring(0, 8)}...)`,
+            );
+          }
         } else if (response.status === 404) {
+          clearTimeout(timeoutId);
           console.warn(
             `[SubscriptionService] Polar customer not found (org: ${organizationId.substring(0, 8)}...)`,
           );
           isValid = false;
         } else {
+          clearTimeout(timeoutId);
           console.error(
             `[SubscriptionService] Polar API error: ${response.status} (org: ${organizationId.substring(0, 8)}...)`,
           );
           // Only a definitive 404 proves the customer is missing. Preserve
           // locally verified subscription access during provider/rate-limit
           // failures, and do not cache them as an invalid customer.
-          return true;
+          return failOpen();
         }
 
         // Cache the result
+        this.failOpenUntil.delete(cacheKey);
         this.validationCache.set(cacheKey, {
           valid: isValid,
           timestamp: Date.now(),
@@ -230,16 +258,15 @@ export class SubscriptionService {
         console.error(
           "[SubscriptionService] Polar API timeout - failing open to avoid blocking legitimate users",
         );
-        return true;
+        return failOpen();
       } else {
         console.error(
           "[SubscriptionService] Error validating Polar customer:",
           error,
         );
       }
-      // Don't cache errors - allow retry on next request
       // Fail open on unexpected errors to avoid blocking users due to Polar outages
-      return true;
+      return failOpen();
     }
   }
 
@@ -286,7 +313,7 @@ export class SubscriptionService {
     );
     if (!customerExists) {
       throw new SubscriptionAccessDeniedError(
-        "Polar customer not found. Please contact support or subscribe to a new plan.",
+        "This organization's billing account was removed. Contact support at hello@supercheck.io to set up billing again.",
         "polar_customer_invalid",
       );
     }
@@ -680,6 +707,24 @@ export class SubscriptionService {
         ...data,
       })
       .where(eq(organization.id, organizationId));
+
+    // Paid seats can drop below members already in use; nothing is removed, but new seats stay blocked. A null on an
+    // active Pro subscription means only the included members; ended subscriptions also clear seats to null, so skip those.
+    const activePro = data.subscriptionPlan === "pro" && (data.subscriptionStatus === "active" || data.subscriptionStatus === "past_due");
+    if (data.memberUnits || (data.memberUnits === null && activePro)) {
+      // Diagnostic only, so not awaited: it must neither hold the caller's transaction open waiting for a second
+      // pooled connection nor fail the update. The Pro plan row is authoritative for the included members.
+      const memberUnits = data.memberUnits;
+      void Promise.all([countSeatsInUse(db, organizationId), this.getPlanLimits("pro")])
+        .then(([inUse, plan]) => {
+          const paid = effectiveMemberLimit(plan, memberUnits);
+          if (inUse > paid) {
+            // UUIDv7 prefixes are timestamp bits; the suffix identifies the organization.
+            console.warn(`[SubscriptionService] Org ...${organizationId.slice(-8)} uses ${inUse} seats but pays for ${paid}`);
+          }
+        })
+        .catch(() => undefined);
+    }
   }
 
   /**
@@ -918,8 +963,14 @@ export class SubscriptionService {
     startsAt: Date | null,
     endsAt: Date | null,
     database: Pick<typeof db, "update"> = db,
+    // For events that are not timestamp-ordered (order.paid): keep the stored end while that window still runs past
+    // the new start, so an old invoice never overrides a newer subscription update. Use the invoice end only to open
+    // the next period after the stored window has ended.
+    keepStoredEnd = false,
   ) {
     const now = new Date();
+    // An inverted provider period would zero the counters and leave a window that ended before it started.
+    if (endsAt && endsAt <= (startsAt ?? now)) return false;
 
     // Use Polar dates if available, otherwise calculate defaults
     const periodStart = startsAt || now;
@@ -941,7 +992,9 @@ export class SubscriptionService {
         aiCreditsUsed: 0,
         sreInvestigationUnitsUsed: "0",
         usagePeriodStart: periodStart,
-        usagePeriodEnd: periodEnd,
+        usagePeriodEnd: keepStoredEnd
+          ? sql`CASE WHEN ${organization.usagePeriodEnd} > ${periodStart.toISOString()}::timestamptz THEN ${organization.usagePeriodEnd} ELSE ${periodEnd.toISOString()}::timestamptz END`
+          : periodEnd,
         // Lifecycle handlers own subscription dates; a paid invoice must not
         // extend canceled access or overwrite a newer subscription snapshot.
       })
@@ -962,6 +1015,42 @@ export class SubscriptionService {
       .returning({ id: organization.id });
 
     return reset.length > 0;
+  }
+
+  /**
+   * Apply Polar's billing period to the usage window. Returns true when the counters were reset.
+   * Past due: Polar pauses the meter cycle until the renewal is paid, so the counters and start are
+   * kept and only the end moves, keeping usage recorded meanwhile counted and syncable. Recovery
+   * then resets once, because the kept start is older than the paid period's start.
+   * A billing-date move (same start, later end) also moves only the end; the end never moves back for the same start.
+   */
+  async applyUsagePeriod(
+    organizationId: string,
+    startsAt: Date | null,
+    endsAt: Date | null,
+    pastDue: boolean,
+    database: Pick<typeof db, "update"> = db,
+  ) {
+    // Without a start date the reset only initializes an unset window, so it is safe while past due too.
+    if ((!pastDue || !startsAt) && (await this.resetUsageCountersWithDates(organizationId, startsAt, endsAt, database))) {
+      return true;
+    }
+    if (!startsAt || !endsAt || endsAt <= startsAt) return false;
+    await database
+      .update(organization)
+      .set({
+        usagePeriodStart: sql`COALESCE(${organization.usagePeriodStart}, ${startsAt.toISOString()}::timestamptz)`,
+        // For the same start the end only moves forward: an older end (an unordered event, a stale snapshot) must not close the window early.
+        usagePeriodEnd: sql`CASE WHEN ${organization.usagePeriodStart} = ${startsAt.toISOString()}::timestamptz AND ${organization.usagePeriodEnd} > ${endsAt.toISOString()}::timestamptz THEN ${organization.usagePeriodEnd} ELSE ${endsAt.toISOString()}::timestamptz END`,
+      })
+      .where(
+        and(
+          eq(organization.id, organizationId),
+          // Never move the window of a newer period back to an older one.
+          or(isNull(organization.usagePeriodStart), lte(organization.usagePeriodStart, startsAt)),
+        ),
+      );
+    return false;
   }
 
   /**
