@@ -11,6 +11,7 @@ let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 
 import { collectNativeEvidence } from "./native-evidence-collector";
+import { listStoredSreEvidence } from "@/sre/tools/evidence-tools";
 
 const execFileAsync = promisify(execFile);
 const dbName = `deploy_evidence_${randomUUID().replaceAll("-", "")}`;
@@ -81,4 +82,21 @@ it("cites deploys of the primary and affected services from the day before the i
   expect(deploys[1].confidence).toBe(0.5);
   expect(deploys[0].rawContentExcerpt).toContain("[REDACTED]");
   expect(deploys[0].rawContentExcerpt).not.toContain("abc123");
+});
+
+it("lists stored deploy evidence first, so a short newest-first cut for investigations keeps it", async () => {
+  const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org2", createdAt: new Date() }).returning();
+  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
+  const [incident] = await mockDatabase.insert(schema.sreIncidents).values({
+    organizationId: org.id, projectId: project.id, incidentNumber: 1, title: "Errors", severity: "sev2", status: "triggered",
+  }).returning();
+  const base = { organizationId: org.id, projectId: project.id, incidentId: incident.id, sourceType: "native" as const, sourceUri: "supercheck://x" };
+  await mockDatabase.insert(schema.sreEvidenceItems).values([
+    { ...base, title: "Deploy of api: v2 (succeeded)", evidenceType: "deployment", observedAt: hoursAgo(3) },
+    ...Array.from({ length: 10 }, (_, i) => ({ ...base, title: `Monitor result ${i}`, evidenceType: "metric" as const, observedAt: hoursAgo(i / 10) })),
+  ]);
+  const listed = await listStoredSreEvidence({ organizationId: org.id, projectId: project.id, incidentId: incident.id, sourceMode: "native", limit: 8 });
+  expect(listed).toHaveLength(8);
+  expect(listed[0].evidenceType).toBe("deployment");
+  expect(listed[1].title).toBe("Monitor result 0");
 });

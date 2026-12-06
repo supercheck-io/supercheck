@@ -21,7 +21,7 @@ Every command is `supercheck <group> <command>`. Run `supercheck <command> --hel
 | [Tokens and projects](#tokens-and-projects) | `token list/create/enable/disable/revoke`, `project list/members` |
 | [Notification providers](#notification-providers) | `notification list/get/create/update/delete/test` |
 | [Alerts and audit](#alerts-and-audit) | `alert history`, `audit` |
-| [AI SRE](#ai-sre) | `incident …`, `sre …`, `service …` |
+| [AI SRE](#ai-sre) | `incident …`, `sre …`, `service …`, `deployments record/list` |
 | [Maintenance windows](#maintenance-windows) | `maintenance list/get/create/update/end/extend/cancel/delete` |
 | [Monitoring-as-Code](#monitoring-as-code) | `pull`, `diff`, `deploy`, `destroy` |
 | [Utilities](#utilities) | `health`, `locations`, `upgrade`, `doctor` |
@@ -654,7 +654,7 @@ Copilot is read-only. Use an incident your token can access, and add `--live-con
 | `deployments record` | Record a deploy of a service. In GitHub Actions and GitLab CI the commit, author, run link and run reference are filled in | `--service` (required), `--env`, `--release`, `--commit`, `--message`, `--author`, `--url`, `--status`, `--ref`, `--started-at`, `--finished-at` |
 | `deployments list` | List recorded deploys, newest first | `--service`, `--env`, `--since`, `--limit` |
 
-`record` needs `sre_service:update`; `list` needs `sre_service:view`. See [Deploy tracking](/docs/app/investigate/deployments).
+`record` needs `sre_service:update`; `list` needs `sre_service:view`. Both need a CLI and a Supercheck server released after CLI 0.7.0 and Supercheck 1.7.0; an older server reports that it is too old. See [Deploy tracking](/docs/app/investigate/deployments).
 
 ## Monitoring-as-Code
 

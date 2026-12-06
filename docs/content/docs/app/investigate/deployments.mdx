@@ -11,13 +11,13 @@ Most incidents start with a change. Record each deploy from your pipeline, and S
                                                          │
                          ┌───────────────────────────────┼──────────────────────────────┐
                          ▼                               ▼                              ▼
-              Service page: Recent deployments   AI SRE evidence (24 h          MCP: list_deployments
-                                                 before the incident)
+              Service page: Recent deployments   AI SRE evidence (from a       MCP: list_deployments
+                                                 day before the incident)
 ```
 
 ## Record a deploy
 
-Add one step to the job that deploys your service, after the deploy succeeds. The service name must match a service in the [service catalog](/docs/app/investigate/incidents) of the token's project.
+Add one step to the job that deploys your service, after the deploy succeeds. The service name must match an active service in the [service catalog](/docs/app/admin/ai-sre-setup#services) of the token's project.
 
 ```bash
 supercheck deployments record --service checkout-api --env production --release v1.4.2
@@ -70,16 +70,16 @@ The token needs a role that can edit services (Project Editor or above). Viewers
 
 | Flag | API field | Notes |
 |---|---|---|
-| `--service` | `service` | Required. Service name, case-insensitive |
+| `--service` | `service` | Required. Name of an active service, case-insensitive. An exact-case match wins |
 | `--env` | `environment` | Defaults to `production` |
 | `--release` | `version` | Release version or tag |
 | `--commit` | `commitSha` | 7 to 40 hex characters |
 | `--message` | `commitMessage` | Up to 2,000 characters |
 | `--author` | `author` | Who deployed |
-| `--url` | `url` | http or https link to the pipeline, release or pull request. Shown as a link, never fetched |
+| `--url` | `url` | http or https link to the pipeline, release or pull request, without credentials. Stored and returned by the API, never fetched |
 | `--status` | `status` | `in_progress`, `succeeded` (default), `failed` or `rolled_back` |
 | `--ref` | `sourceRef` | Your own reference; repeat calls with the same one update the deploy |
-| `--started-at`, `--finished-at` | `deployedAt`, `finishedAt` | ISO 8601. Up to 30 days in the past and 5 minutes ahead |
+| `--started-at`, `--finished-at` | `deployedAt`, `finishedAt` | ISO 8601. Up to 30 days in the past and 5 minutes ahead. Without them the start and finish are the time of the call. A later call never moves the finish earlier or the start before an earlier recorded start |
 
 Without the CLI, call the [Record a deployment](/docs/api/ai-sre/recordSreDeployment) endpoint with a CLI token.
 
@@ -88,7 +88,7 @@ Without the CLI, call the [Record a deployment](/docs/api/ai-sre/recordSreDeploy
 | Place | What you see |
 |---|---|
 | **Service page → Recent deployments** | The latest 20 deploys with version, status, environment and commit |
-| **AI SRE** | Evidence briefs and investigations cite deploys of the incident's primary and affected services from 24 hours before it started. A deploy in the two hours before the incident counts as a stronger lead |
+| **AI SRE** | Evidence briefs, investigations and triage cite deploys of the incident's primary and affected services from 24 hours before its first signal, listed ahead of other evidence. A deploy in the two hours before the incident counts as a stronger lead |
 | **CLI** | `supercheck deployments list --service checkout-api --env production` |
 | **MCP** | The read-only `list_deployments` tool |
 
@@ -97,4 +97,6 @@ Without the CLI, call the [Record a deployment](/docs/api/ai-sre/recordSreDeploy
 - Deploys are never shown on public status pages.
 - Commit messages, authors and versions come from your CI. AI SRE treats them as untrusted data and redacts secrets in them before use.
 - Deploys are kept for 13 months. The latest deploy of each service is always kept.
-- Recording is limited to 120 deploys a minute per user or CLI token.
+- Recording is limited to 120 deploys a minute per user or CLI token. The limit is skipped if it cannot be checked, so a deploy job never fails on it.
+- Version, author, reference and commit message are plain text: control characters and direction marks are rejected.
+- To page through `GET /api/sre/deployments`, pass the last row's `deployedAt` as `before` and its `id` as `beforeId`.

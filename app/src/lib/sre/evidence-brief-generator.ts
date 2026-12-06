@@ -86,7 +86,7 @@ export function fallbackBrief(
           : "Execution artifact",
     summary: [
       "## Summary",
-      `AI brief generation was unavailable, so this is a basic summary of the strongest saved evidence: ${first.title}.`,
+      `AI brief generation was unavailable, so this is a basic summary of the strongest saved evidence: ${plainMarkdown(first.title)}.`,
       "",
       "## Impact",
       "Limited to the services and resources named in the evidence; broader impact is not established.",

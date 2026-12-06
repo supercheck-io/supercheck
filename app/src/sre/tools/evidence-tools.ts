@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { tool } from "ai";
 import { z } from "zod";
 
@@ -85,6 +85,9 @@ export async function listStoredSreEvidence(input: StoredSreEvidenceQuery) {
       ),
     )
     .orderBy(
+      // Deploys (at most a few per incident) come first: they are older than the incident's telemetry, and a
+      // newest-first cut would otherwise drop the likely cause.
+      sql`(${sreEvidenceItems.evidenceType} = 'deployment') DESC`,
       desc(sreEvidenceItems.observedAt),
       desc(sreEvidenceItems.createdAt),
     )

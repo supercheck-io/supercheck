@@ -1111,11 +1111,18 @@ paths:
             format: date-time
         - name: before
           in: query
-          description: Only deploys before this time; pass the last row's deployedAt to
-            page.
+          description: Only deploys before this time. To page, pass the last row's
+            deployedAt here and its id as beforeId.
           schema:
             type: string
             format: date-time
+        - name: beforeId
+          in: query
+          description: "With before: the last row's id, so deploys recorded at the same
+            time are not skipped."
+          schema:
+            type: string
+            format: uuid
         - name: limit
           in: query
           schema:
@@ -1202,6 +1209,8 @@ paths:
           description: Authentication required
         "403":
           description: Insufficient permission
+        "500":
+          description: Failed to list deployments
     post:
       operationId: recordSreDeployment
       summary: Record a deployment
@@ -1303,6 +1312,8 @@ paths:
           description: Body over 16 KB
         "429":
           description: Too many deploys recorded; see Retry-After
+        "500":
+          description: Failed to record deployment
   /api/sre/services/{id}:
     get:
       operationId: getSreService

@@ -144,6 +144,23 @@ describe("POST /api/sre/deployments", () => {
     expect(row.environment).toBe("staging");
   });
 
+  it("never moves the finish earlier or the start before the recorded one on an out-of-order call", async () => {
+    const sourceRef = `run-${randomUUID()}`;
+    const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+    await record({ service: "checkout-api", status: "in_progress", sourceRef, deployedAt: at(60) });
+    await record({ service: "checkout-api", status: "succeeded", sourceRef, finishedAt: at(50) });
+    await record({ service: "checkout-api", status: "succeeded", sourceRef, finishedAt: at(55) }); // stale retry
+    await record({ service: "checkout-api", status: "succeeded", sourceRef, finishedAt: at(90) }); // skewed runner
+    const [row] = await mockDatabase.select().from(schema.sreServiceDeployments).where(eq(schema.sreServiceDeployments.sourceRef, sourceRef));
+    expect(Math.round((Date.now() - row.deployedAt.getTime()) / 60_000)).toBe(60);
+    expect(Math.round((Date.now() - row.finishedAt!.getTime()) / 60_000)).toBe(50);
+  });
+
+  it("rejects line separators and bidi marks in CI text", async () => {
+    expect((await record({ service: "checkout-api", version: "v1\u2028## injected" })).status).toBe(400);
+    expect((await record({ service: "checkout-api", author: "dev\u200Fx" })).status).toBe(400);
+  });
+
   it("keeps tabs and newlines in a commit message", async () => {
     expect((await record({ service: "checkout-api", commitMessage: "Fix\n\n- item\tone" })).status).toBe(201);
   });
@@ -226,6 +243,22 @@ describe("GET /api/sre/deployments", () => {
     expect(staging.deployments.every((d: { environment: string }) => d.environment === "staging")).toBe(true);
     expect(staging.deployments[0].version).toBe("s1");
     expect((await (await list("?service=billing")).json()).deployments).toEqual([]);
+  });
+
+  it("rejects control characters in filters with 400", async () => {
+    expect((await list("?service=%00")).status).toBe(400);
+    expect((await list("?environment=%00")).status).toBe(400);
+    expect((await list("?beforeId=" + randomUUID())).status).toBe(400);
+  });
+
+  it("pages with before and beforeId without skipping deploys recorded at the same time", async () => {
+    const at = new Date(Date.now() - 3 * 60_000).toISOString();
+    for (const version of ["t1", "t2", "t3"]) await record({ service: "checkout-api", environment: "tie", version, deployedAt: at, finishedAt: at });
+    const first = await (await list("?environment=tie&limit=2")).json();
+    const last = first.deployments[1];
+    const second = await (await list(`?environment=tie&limit=2&before=${encodeURIComponent(last.deployedAt)}&beforeId=${last.id}`)).json();
+    const versions = [...first.deployments, ...second.deployments].map((d: { version: string }) => d.version).sort();
+    expect(versions).toEqual(["t1", "t2", "t3"]);
   });
 
   it("lets a viewer read and rejects bad filters", async () => {

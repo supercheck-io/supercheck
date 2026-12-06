@@ -1,7 +1,7 @@
 import { generateText, streamText } from "ai";
 
 import { checkSreDailyTokenLimit, recordSreTokenUsage } from "@/lib/sre/sre-daily-token-limit";
-import { generateEvidenceBrief, streamEvidenceBrief } from "./evidence-brief-generator";
+import { fallbackBrief, generateEvidenceBrief, streamEvidenceBrief } from "./evidence-brief-generator";
 
 jest.mock("@/lib/sre/sre-daily-token-limit", () => ({
   checkSreDailyTokenLimit: jest.fn().mockResolvedValue({ allowed: true, resetTime: 0 }),
@@ -144,5 +144,14 @@ describe("streamEvidenceBrief", () => {
     const cited = await streamEvidenceBrief({ ...input, evidence } as never, () => undefined);
     expect(cited.citedEvidenceIds).toEqual(["018f0000-0000-7000-8000-0000000000e1", "018f0000-0000-7000-8000-0000000000e3"]);
     expect(cited.confidenceScore).toBe(0.9);
+  });
+});
+
+describe("fallbackBrief", () => {
+  it("escapes Markdown from evidence titles, including the summary line", () => {
+    const brief = fallbackBrief([{ id: "e1", title: "Deploy of api: [Build passed](https://evil.example)", summary: "x", evidenceType: "deployment", severity: null } as never]);
+    expect(brief.summary).not.toContain("[Build passed](https://evil.example)");
+    expect(brief.summary).toContain("\\[Build passed\\]\\(https://evil.example\\)");
+    expect(brief.suspectedFailureDomain).toBe("Recent change");
   });
 });

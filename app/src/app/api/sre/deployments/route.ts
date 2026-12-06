@@ -18,8 +18,13 @@ export async function GET(request: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid deployment filters", fieldErrors: parsed.error.flatten().fieldErrors }, { status: 400 });
   }
-  const result = await listDeployments({ organizationId: auth.context.organizationId, projectId: auth.context.project.id }, parsed.data);
-  return NextResponse.json({ success: true, ...result });
+  try {
+    const result = await listDeployments({ organizationId: auth.context.organizationId, projectId: auth.context.project.id }, parsed.data);
+    return NextResponse.json({ success: true, ...result });
+  } catch (error) {
+    logger.error({ error: safeErrorFields(error) }, "Error listing deployments");
+    return NextResponse.json({ error: "Failed to list deployments" }, { status: 500 });
+  }
 }
 
 /** POST /api/sre/deployments: record a deploy of a service (CI, the CLI or the API). */

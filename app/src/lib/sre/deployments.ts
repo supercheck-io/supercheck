@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/utils/db";
 import { SRE_DEPLOYMENT_STATUSES, sreServiceDeployments, sreServices, type SreDeploymentStatus } from "@/db/schema";
@@ -20,16 +20,18 @@ const httpUrl = z
   }, "Remove credentials from the URL");
 
 // CI text reaches terminals, the UI, MCP and AI prompts: no control or bidi characters (a message may keep tabs and newlines).
-const CONTROL = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/;
-const CONTROL_EXCEPT_WHITESPACE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/;
+const CONTROL = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/;
+const CONTROL_EXCEPT_WHITESPACE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/;
 const plainLine = (max: number) => z.string().trim().min(1).max(max).refine((v) => !CONTROL.test(v), "Remove control characters");
 
 const isoTime = z.string().datetime({ offset: true }).transform((value) => new Date(value));
+const serviceName = plainLine(100);
+const environmentName = z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9._-]+$/, "Use letters, numbers, dots, dashes or underscores");
 
 export const recordDeploymentSchema = z
   .object({
-    service: z.string().trim().min(1).max(100),
-    environment: z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9._-]+$/, "Use letters, numbers, dots, dashes or underscores").default("production"),
+    service: serviceName,
+    environment: environmentName.default("production"),
     version: plainLine(128).optional(),
     commitSha: z.string().trim().regex(/^[0-9a-fA-F]{7,40}$/, "Use a 7 to 40 character commit SHA").transform((v) => v.toLowerCase()).optional(),
     commitMessage: z.string().max(2000).refine((v) => !CONTROL_EXCEPT_WHITESPACE.test(v), "Remove control characters").optional(),
@@ -62,13 +64,16 @@ export type RecordDeploymentInput = z.input<typeof recordDeploymentSchema>;
 
 export const listDeploymentsSchema = z
   .object({
-    service: z.string().trim().min(1).max(100).optional(),
-    environment: z.string().trim().min(1).max(50).optional(),
+    service: serviceName.optional(),
+    environment: environmentName.optional(),
     since: isoTime.optional(),
     before: isoTime.optional(),
+    /** With `before`: the last row's id, so deploys at the same time are not skipped between pages. */
+    beforeId: z.string().uuid().optional(),
     limit: z.coerce.number().int().min(1).max(DEPLOYMENT_LIST_LIMIT).default(50),
   })
-  .strict();
+  .strict()
+  .refine((input) => !input.beforeId || input.before, { path: ["beforeId"], message: "Use with before" });
 
 type Scope = { organizationId: string; projectId: string };
 
@@ -151,6 +156,7 @@ export async function recordDeployment(scope: Scope, raw: z.output<typeof record
   }
 
   const t = sreServiceDeployments;
+  const startSql = raw.deployedAt ? sql`LEAST(${t.deployedAt}, excluded.deployed_at)` : sql`${t.deployedAt}`;
   const [row] = await db
     .insert(t)
     .values(values)
@@ -159,9 +165,10 @@ export async function recordDeployment(scope: Scope, raw: z.output<typeof record
       targetWhere: sql`source_ref IS NOT NULL`,
       set: {
         status: sql`excluded.status`,
-        // Keep the earliest start; the finish time is the latest one reported.
-        deployedAt: sql`LEAST(${t.deployedAt}, excluded.deployed_at)`,
-        finishedAt: sql`CASE WHEN excluded.finished_at IS NULL THEN ${t.finishedAt} ELSE GREATEST(LEAST(${t.deployedAt}, excluded.deployed_at), excluded.finished_at) END`,
+        // Keep the earliest reported start (a default start of "now" never moves it); the finish only moves later
+        // and never before the start.
+        deployedAt: startSql,
+        finishedAt: sql`CASE WHEN excluded.finished_at IS NULL THEN ${t.finishedAt} ELSE GREATEST(${startSql}, ${t.finishedAt}, excluded.finished_at) END`,
         version: sql`COALESCE(excluded.version, ${t.version})`,
         commitSha: sql`COALESCE(excluded.commit_sha, ${t.commitSha})`,
         commitMessage: sql`COALESCE(excluded.commit_message, ${t.commitMessage})`,
@@ -192,7 +199,12 @@ export async function listDeployments(scope: Scope, filters: z.output<typeof lis
   if (filters.service) where.push(sql`lower(${sreServices.name}) = lower(${filters.service})`);
   if (filters.environment) where.push(eq(sreServiceDeployments.environment, filters.environment));
   if (filters.since) where.push(gte(sreServiceDeployments.deployedAt, filters.since));
-  if (filters.before) where.push(lt(sreServiceDeployments.deployedAt, filters.before));
+  if (filters.before) {
+    const before = lt(sreServiceDeployments.deployedAt, filters.before);
+    where.push(filters.beforeId
+      ? or(before, and(eq(sreServiceDeployments.deployedAt, filters.before), lt(sreServiceDeployments.id, filters.beforeId)))!
+      : before);
+  }
   const rows = await db
     .select(deploymentColumns)
     .from(sreServiceDeployments)
