@@ -76,3 +76,12 @@ it("reports an empty window as null stats", async () => {
   expect(stats24h).toEqual(empty);
   expect(stats7d).toEqual(empty);
 });
+
+it("falls back to the window max when the p95 is 0 ms", async () => {
+  const id = randomUUID();
+  for (let i = 0; i < 21; i++)
+    await client`INSERT INTO monitor_results (monitor_id, status, response_time_ms, is_up, checked_at)
+      VALUES (${id}, 'up', ${i === 20 ? 100 : 0}, true, ${new Date(now.getTime() - 3600000).toISOString()})`;
+  const { stats24h } = await getMonitorWindowStats(id, now);
+  expect(stats24h.p95ResponseMs).toBe(100);
+});

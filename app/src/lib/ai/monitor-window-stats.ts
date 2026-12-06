@@ -21,7 +21,8 @@ const windowColumns = (since: Date) => {
     up: sql<number>`count(*) FILTER (WHERE ${inWindow} AND ${monitorResults.status} = 'up')::int`,
     avg: sql<number | null>`(avg(${monitorResults.responseTimeMs}) FILTER (WHERE ${inWindow}))::float8`,
     // Sorted array indexed at floor(n * 0.95): the same p95 rule as before, from the response times alone.
-    p95: sql<number | null>`(${responseTimes})[floor(count(${monitorResults.responseTimeMs}) FILTER (WHERE ${inWindow}) * 0.95)::int + 1]`,
+    // A p95 of 0 falls back to the window's max, as the old `percentile || max` did.
+    p95: sql<number | null>`COALESCE(NULLIF((${responseTimes})[floor(count(${monitorResults.responseTimeMs}) FILTER (WHERE ${inWindow}) * 0.95)::int + 1], 0), max(${monitorResults.responseTimeMs}) FILTER (WHERE ${inWindow}))`,
   };
 };
 

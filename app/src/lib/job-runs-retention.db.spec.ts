@@ -5,7 +5,15 @@ import { drizzle } from "drizzle-orm/postgres-js";
 
 let mockDatabase: ReturnType<typeof drizzle>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
-jest.mock("./s3-cleanup", () => ({ createS3CleanupService: () => ({}) }));
+jest.mock("./s3-cleanup", () => ({
+  createS3CleanupService: () => ({
+    // A run whose artifact URL is "bad" can never be deleted.
+    getRunArtifactInputs: (run: { reportS3Url?: string | null }) => { if (run.reportS3Url === "bad") throw new Error("bad url"); return []; },
+    deleteReports: async () => ({ success: true, deletedObjects: [], failedObjects: [] }),
+    getFailedReportEntityIds: () => [],
+  }),
+}));
+jest.mock("@/lib/resource-deletion/linked-records", () => ({ removeK6RunLinks: async () => undefined }));
 jest.mock("./feature-flags", () => ({ isPolarEnabled: () => false }));
 jest.mock("./monitor-aggregation-service", () => ({ monitorAggregationService: {} }));
 import { JobRunsCleanupStrategy } from "./data-lifecycle-service";
@@ -25,7 +33,11 @@ beforeAll(async () => {
   await client.unsafe(`CREATE TABLE organization (id text PRIMARY KEY);
     CREATE TABLE plan_limits (plan text, job_data_retention_days integer);
     CREATE TABLE runs (id uuid PRIMARY KEY, job_id uuid, status text,
-      created_at timestamp, completed_at timestamp)`);
+      created_at timestamp, completed_at timestamp, report_s3_url text, logs_s3_url text, metadata jsonb);
+    CREATE TABLE jobs (id uuid PRIMARY KEY, organization_id text);
+    CREATE TABLE reports (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid, created_by_user_id uuid,
+      entity_type text NOT NULL, entity_id text NOT NULL, report_path text NOT NULL, status text DEFAULT 'running',
+      s3_url text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`);
 });
 afterAll(async () => {
   await client?.end({ timeout: 5 });
@@ -55,4 +67,22 @@ it("expires only old terminal playground runs, including historical rows without
   const longer = await new JobRunsCleanupStrategy({ ...config, customConfig: { playgroundMaxAgeHours: 48 } }).execute(true);
   expect(longer).toMatchObject({ success: true, recordsDeleted: 0 });
   expect((await client`SELECT count(*) FROM runs`)[0].count).toBe("11");
+});
+
+it("revisits a capped organization past its undeletable oldest runs with the unused budget", async () => {
+  jest.spyOn(Date, "now").mockReturnValue(now);
+  await client`DELETE FROM runs`;
+  await client`INSERT INTO organization VALUES ('org-a'), ('org-b')`;
+  const jobId = randomUUID();
+  await client`INSERT INTO jobs VALUES (${jobId}, 'org-a')`;
+  // 2000 oldest runs keep failing to delete; the healthy ones sit behind them.
+  await client`INSERT INTO runs (id, job_id, status, created_at, report_s3_url)
+    SELECT gen_random_uuid(), ${jobId}, 'failed', ${ago(24 * 60)}::timestamp + n * interval '1 second', 'bad' FROM generate_series(1, 2000) n`;
+  await client`INSERT INTO runs (id, job_id, status, created_at)
+    SELECT gen_random_uuid(), ${jobId}, 'passed', ${ago(24 * 50)}::timestamp + n * interval '1 second' FROM generate_series(1, 50) n`;
+  const config = { entityType: "job_runs" as const, cronSchedule: "0 * * * *", enabled: true, retentionDays: 30, batchSize: 1000, maxRecordsPerRun: 5000 };
+  const result = await new JobRunsCleanupStrategy(config).execute(false);
+  expect(result.recordsDeleted).toBe(50);
+  expect((await client`SELECT count(*) FROM runs WHERE status = 'passed'`)[0].count).toBe("0");
+  expect((await client`SELECT count(*) FROM runs`)[0].count).toBe("2000");
 });
