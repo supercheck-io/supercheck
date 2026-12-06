@@ -207,6 +207,8 @@ function renderCitationMarker(ids: string[], context: CitationContext, key: stri
 const hideEscapes = (s: string) =>
   s.replace(/\\([\\`*_[\]()<>#!|~])/g, (_, c: string) => String.fromCharCode(0xe000 + c.charCodeAt(0)));
 const showEscapes = (s: string) => s.replace(/[\ue000-\ue07f]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xe000));
+// Code spans and link targets keep their backslashes, as in CommonMark.
+const keepEscapes = (s: string) => s.replace(/[\ue000-\ue07f]/g, (c) => "\\" + String.fromCharCode(c.charCodeAt(0) - 0xe000));
 
 function renderInlineMarkdown(source: string, citations?: CitationContext) {
   const nodes: ReactNode[] = [];
@@ -236,7 +238,7 @@ function renderInlineMarkdown(source: string, citations?: CitationContext) {
           key={`${part}-${index}`}
           className="rounded bg-muted px-1 py-0.5 font-mono text-[0.92em]"
         >
-          {showEscapes(part.slice(1, -1))}
+          {keepEscapes(part.slice(1, -1))}
         </code>,
       );
       return;
@@ -244,7 +246,8 @@ function renderInlineMarkdown(source: string, citations?: CitationContext) {
 
     const link = /^\[([^\]]+)\]\(([^)\s]*)\)$/.exec(part);
     if (link) {
-      const [, rawLabel, href] = link;
+      const [, rawLabel, rawHref] = link;
+      const href = showEscapes(rawHref);
       const label = showEscapes(rawLabel);
       // Models emit placeholder targets like "(#)"; only real web links become anchors.
       nodes.push(

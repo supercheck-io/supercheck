@@ -58,6 +58,11 @@ describe("SreMessageContent", () => {
     expect(container.querySelector("code")).toBeNull();
   });
 
+  it("keeps backslashes inside code spans", () => {
+    render(<SreMessageContent content={"Run `sed 's/\\(.*\\)/x/'` now"} />);
+    expect(screen.getByText("sed 's/\\(.*\\)/x/'")).toBeInTheDocument();
+  });
+
   it("renders markdown tables", () => {
     render(
       <SreMessageContent

@@ -129,3 +129,21 @@ it("leads with at most three deploys, one per deploy, and never lets deploys cro
   const connector = await listStoredSreEvidence({ ...scope, sourceMode: "connector", limit: 3 });
   expect(connector[0].title).toBe("Error rate spike");
 });
+
+it("leads with the deploys closest to the incident and fills spare room with the rest", async () => {
+  const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org4", createdAt: new Date() }).returning();
+  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
+  const [incident] = await mockDatabase.insert(schema.sreIncidents).values({
+    organizationId: org.id, projectId: project.id, incidentNumber: 1, title: "Errors", severity: "sev2", status: "triggered",
+  }).returning();
+  const base = { organizationId: org.id, projectId: project.id, incidentId: incident.id, sourceUri: "supercheck://x", sourceType: "native" as const };
+  // Collected newest deploy first, so insert time runs opposite to deploy time.
+  await mockDatabase.insert(schema.sreEvidenceItems).values([
+    ...[1, 2, 3, 4, 5].map((n) => ({ ...base, evidenceType: "deployment" as const, title: `Deploy ${n}`,
+      citationQuery: `sre_service_deployments.id = e${n}`, observedAt: hoursAgo(n), createdAt: new Date(Date.now() - (6 - n) * 1000) })),
+    { ...base, evidenceType: "metric" as const, title: "Monitor result", observedAt: hoursAgo(0.1) },
+  ]);
+  const scope = { organizationId: org.id, projectId: project.id, incidentId: incident.id };
+  const list = await listStoredSreEvidence({ ...scope, sourceMode: "native", limit: 8 });
+  expect(list.map((e) => e.title)).toEqual(["Deploy 1", "Deploy 2", "Deploy 3", "Monitor result", "Deploy 4", "Deploy 5"]);
+});

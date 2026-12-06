@@ -99,15 +99,19 @@ export async function listStoredSreEvidence(input: StoredSreEvidenceQuery) {
     // Lead with a few, one per deploy (a re-collection after the deploy finished stores a newer copy), then telemetry.
     const deployRows = await select(eq(sreEvidenceItems.evidenceType, "deployment"), MAX_EVIDENCE_ITEMS, [desc(sreEvidenceItems.createdAt)]);
     const seen = new Set<string>();
-    const deploys = deployRows
+    const unique = deployRows
       .filter((row) => {
         const key = row.citationQuery ?? row.id;
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
       })
-      .slice(0, Math.min(MAX_LEADING_DEPLOYS, Math.ceil(limit / 2)));
+      // Stored order follows insertion, not deploy time: lead with the deploys closest to the incident.
+      .sort((a, b) => (b.observedAt?.getTime() ?? 0) - (a.observedAt?.getTime() ?? 0));
+    const deploys = unique.slice(0, Math.min(MAX_LEADING_DEPLOYS, Math.ceil(limit / 2)));
     const rest = await select(ne(sreEvidenceItems.evidenceType, "deployment"), limit - deploys.length, newestFirst);
+    // Little telemetry: the remaining deploys fill the room.
+    rest.push(...unique.slice(deploys.length, deploys.length + limit - deploys.length - rest.length));
     rows = [...deploys, ...rest];
   } else {
     rows = await select(undefined, limit, newestFirst);
