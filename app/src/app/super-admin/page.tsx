@@ -65,7 +65,7 @@ export default function AdminDashboard() {
   );
 
   const { stats, isLoading: statsLoading } = useSuperAdminStats();
-  const { users, isLoading: usersLoading } = useSuperAdminUsers();
+  const { users, truncated: usersTruncated, isLoading: usersLoading } = useSuperAdminUsers();
   const { organizations, isLoading: orgsLoading, error: orgsError, refetch: refetchOrganizations } = useSuperAdminOrganizations();
   const { invalidateStats, invalidateUsers, invalidateOrganizations } = useSuperAdminDataInvalidation();
 
@@ -288,7 +288,7 @@ export default function AdminDashboard() {
         </TabsContent>
 
         <TabsContent value="users" className="mt-0 space-y-4">
-          {users.length >= MAX_LISTED_USERS && (
+          {usersTruncated && (
             <p className="text-sm text-muted-foreground">
               Showing the newest {MAX_LISTED_USERS.toLocaleString()} users; older accounts are not listed.
             </p>
