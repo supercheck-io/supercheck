@@ -43,7 +43,8 @@ export interface AdminOrganization {
 }
 
 export const SUPER_ADMIN_STATS_QUERY_KEY = ["super-admin", "stats"] as const;
-export const SUPER_ADMIN_USERS_QUERY_KEY = ["super-admin", "users"] as const;
+// "v2": the cached value changed from AdminUser[] to { users, truncated }; the key change drops old persisted copies.
+export const SUPER_ADMIN_USERS_QUERY_KEY = ["super-admin", "users", "v2"] as const;
 export const SUPER_ADMIN_ORGS_QUERY_KEY = ["super-admin", "organizations"] as const;
 
 export async function fetchSuperAdminStats(): Promise<SystemStats> {
@@ -54,12 +55,30 @@ export async function fetchSuperAdminStats(): Promise<SystemStats> {
   return data.data;
 }
 
-export async function fetchSuperAdminUsers(): Promise<AdminUser[]> {
-  const response = await fetch("/api/admin/users?limit=10000&offset=0");
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const data = await response.json();
-  if (!data.success) throw new Error(data.error || "Failed to fetch users");
-  return data.data;
+/** The users API returns at most 200 per page (newest first, by id), so read every page. */
+const USERS_PAGE_SIZE = 200;
+/** Stops a server that ignores offset from looping forever: 100 pages is 20,000 users. */
+const MAX_USER_PAGES = 100;
+/** The most users the list loads; past this it is incomplete. */
+export const MAX_LISTED_USERS = USERS_PAGE_SIZE * MAX_USER_PAGES;
+
+/** `truncated` is true when users exist past the page cap (the API reports hasMore on any full page, so a probe confirms). */
+export async function fetchSuperAdminUsers(): Promise<{ users: AdminUser[]; truncated: boolean }> {
+  const users = new Map<string, AdminUser>();
+  for (let page = 0; page < MAX_USER_PAGES; page++) {
+    const response = await fetch(`/api/admin/users?limit=${USERS_PAGE_SIZE}&offset=${page * USERS_PAGE_SIZE}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!data.success) throw new Error(data.error || "Failed to fetch users");
+    // A sign-up between pages shifts the window by one: keep each user once.
+    for (const user of data.data as AdminUser[]) users.set(user.id, user);
+    if (!data.pagination?.hasMore || data.data.length < USERS_PAGE_SIZE) return { users: [...users.values()], truncated: false };
+  }
+  const probe = await fetch(`/api/admin/users?limit=1&offset=${MAX_LISTED_USERS}`);
+  if (!probe.ok) throw new Error(`HTTP ${probe.status}`);
+  const probeData = await probe.json();
+  if (!probeData.success) throw new Error(probeData.error || "Failed to fetch users");
+  return { users: [...users.values()], truncated: probeData.data.length > 0 };
 }
 
 export async function fetchSuperAdminOrganizations(): Promise<AdminOrganization[]> {
@@ -108,7 +127,8 @@ export function useSuperAdminUsers() {
   const isInitialLoading = query.isPending && query.isFetching && !isRestoring;
 
   return {
-    users: query.data ?? [],
+    users: query.data?.users ?? [],
+    truncated: query.data?.truncated ?? false,
     isLoading: isInitialLoading,
     isFetching: query.isFetching,
     error: query.error as Error | null,
