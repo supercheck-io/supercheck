@@ -2,14 +2,13 @@
 import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
-import { Download, Loader2 } from "lucide-react";
+import { Copy, Download, Loader2 } from "lucide-react";
 import { authClient, signOut, useSession } from "@/utils/auth-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
-import { CopyButton } from "@/components/ui/copy-button";
 import { TableBadge } from "@/components/ui/table-badge";
 import { ACTION_ICON } from "@/lib/action-icons";
 import { hardNavigate } from "@/lib/auth/hard-navigate";
@@ -38,6 +37,25 @@ function describe(failure: Failure): string {
   return failure?.message || "Something went wrong. Try again.";
 }
 
+function CopyText({ value, label = "Copy" }: { value: string; label?: string }) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={() =>
+        navigator.clipboard.writeText(value).then(
+          () => toast.success("Copied"),
+          () => toast.error("Couldn't copy. Select the text and copy it instead."),
+        )
+      }
+    >
+      <Copy className={ACTION_ICON.copy} aria-hidden="true" />
+      {label}
+    </Button>
+  );
+}
+
 function BackupCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
   const [saved, setSaved] = useState(false);
   const text = codes.join("\n");
@@ -59,7 +77,7 @@ function BackupCodes({ codes, onDone }: { codes: string[]; onDone: () => void })
         ))}
       </ul>
       <div className="flex flex-wrap gap-2">
-        <CopyButton value={text} />
+        <CopyText value={text} />
         <Button type="button" variant="outline" size="sm" onClick={download}>
           <Download className={ACTION_ICON.download} aria-hidden="true" />
           Download
@@ -266,9 +284,9 @@ export function SecurityTab() {
               </div>
               <details className="text-xs text-muted-foreground">
                 <summary className="cursor-pointer select-none">Can&apos;t scan it? Enter a setup key instead</summary>
-                <div className="mt-2 flex items-center gap-2">
+                <div className="mt-2 flex flex-wrap items-center gap-2">
                   <code className="break-all rounded-md bg-muted px-2 py-1 font-mono text-foreground">{setupKey(step.totpURI)}</code>
-                  <CopyButton value={setupKey(step.totpURI).replace(/ /g, "")} />
+                  <CopyText value={setupKey(step.totpURI).replace(/ /g, "")} label="Copy key" />
                 </div>
               </details>
             </li>

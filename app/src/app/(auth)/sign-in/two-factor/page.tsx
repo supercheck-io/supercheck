@@ -117,7 +117,7 @@ function TwoFactorChallenge() {
               autoComplete={useBackup ? "off" : "one-time-code"}
               inputMode={useBackup ? "text" : "numeric"}
               spellCheck={false}
-              placeholder={useBackup ? "xxxxx-xxxxx" : "123456"}
+              placeholder={useBackup ? "xxxxx-xxxxx" : undefined}
               className={useBackup ? "font-mono" : "font-mono text-lg tracking-[0.4em]"}
               disabled={busy || !!error?.restart}
               required

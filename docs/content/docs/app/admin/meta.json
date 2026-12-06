@@ -4,6 +4,7 @@
     "icon": "UserCog",
     "pages": [
         "roles-and-permissions",
+        "two-factor",
         "organization",
         "subscription",
         "ai-sre-setup",

@@ -8,6 +8,10 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ## [Unreleased]
 
+### Added
+
+- **Two-factor authentication.** Users on every plan can require a code from an authenticator app, with 10 single-use backup codes, after password, GitHub or Google sign-in. Turn it on under **Account → Security**. Changes are audited and emailed, and super admins can reset it for a verified user who lost their device. Self-hosted: keep `BETTER_AUTH_SECRET` stable, since it encrypts the 2FA secrets.
+
 ## [1.7.0] - 2026-12-05
 
 This release adds heartbeat, MCP and AI endpoint monitors, agent tests, maintenance windows and incident handling.
