@@ -299,12 +299,23 @@ describe("Polar billing routes", () => {
 
   it("tells the owner to contact support when the portal's customer was deleted in Polar", async () => {
     mockFindOrganization.mockResolvedValueOnce({ polarCustomerId: "customer_1" }).mockResolvedValueOnce(null);
-    mockCustomerSessionCreate.mockRejectedValueOnce(Object.assign(new Error("ResourceNotFound"), { statusCode: 404 }));
+    mockGetCustomerState.mockRejectedValueOnce(Object.assign(new Error("ResourceNotFound"), { statusCode: 404 }));
 
     const response = await portalPost(request("/api/billing/portal"));
 
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({ code: "billing_customer_removed" });
+    expect(mockCustomerSessionCreate).not.toHaveBeenCalled();
+  });
+
+  it("keeps the generic portal error when the customer lookup fails for another reason", async () => {
+    mockFindOrganization.mockResolvedValueOnce({ polarCustomerId: "customer_1" }).mockResolvedValueOnce(null);
+    mockGetCustomerState.mockRejectedValueOnce(Object.assign(new Error("boom"), { statusCode: 422 }));
+
+    const response = await portalPost(request("/api/billing/portal"));
+
+    expect(response.status).not.toBe(409);
+    expect(mockCustomerSessionCreate).not.toHaveBeenCalled();
   });
 
   it("allows checkout when the shared customer's only active subscription belongs to another organization", async () => {

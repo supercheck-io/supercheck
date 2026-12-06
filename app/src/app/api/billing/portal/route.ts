@@ -107,16 +107,17 @@ export async function POST(request: NextRequest) {
       accessToken: config.accessToken,
       server: config.server,
     });
-    let session: Awaited<ReturnType<typeof polar.customerSessions.create>>;
+    // Session creation rejects a deleted customer as a validation error; the state lookup answers a clear 404.
     try {
-      session = await polar.customerSessions.create({
-        customer_id: org.polarCustomerId,
-        return_url: `${appUrl.origin}/org-admin?tab=subscription`,
-      });
+      await polar.customers.getState(org.polarCustomerId);
     } catch (error) {
       if (isCustomerGone(error)) return customerRemovedResponse();
       throw error;
     }
+    const session = await polar.customerSessions.create({
+      customer_id: org.polarCustomerId,
+      return_url: `${appUrl.origin}/org-admin?tab=subscription`,
+    });
 
     return NextResponse.json({ url: session.customer_portal_url });
   } catch (error) {
