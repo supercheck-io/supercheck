@@ -1425,7 +1425,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         template: {
           metadata: {
             // The worker redacts output itself; log collectors would store it raw.
-            annotations: { 'supercheck.io/scrape-logs': 'false' },
+            annotations: {
+              'supercheck.io/scrape-logs': 'false',
+              // The autoscaler must not evict a running execution; backoffLimit is 0.
+              'cluster-autoscaler.kubernetes.io/safe-to-evict': 'false',
+            },
             labels: {
               'app.kubernetes.io/managed-by': 'supercheck-worker',
               'app.kubernetes.io/component': 'execution',

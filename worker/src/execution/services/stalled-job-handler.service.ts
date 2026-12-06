@@ -11,6 +11,7 @@ import { DbService } from './db.service';
 import { JobNotificationService } from './job-notification.service';
 import {
   and,
+  asc,
   or,
   eq,
   ne,
@@ -220,6 +221,7 @@ export class StalledJobHandlerService implements OnModuleInit, OnModuleDestroy {
             eq(schema.runCallbacks.runId, schema.runs.id),
           )
           .where(where)
+          .orderBy(asc(schema.runs.createdAt)) // oldest first so a backlog over the limit is not skipped
           .limit(1000); // Limit to prevent large queries
       // Separate windows: orphaned queued runs the loop skips (waiting for capacity) must not crowd out running ones, nor the reverse.
       const [tracked, orphaned] = await Promise.all([
