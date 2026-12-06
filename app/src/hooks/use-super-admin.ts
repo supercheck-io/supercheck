@@ -42,7 +42,8 @@ export interface AdminOrganization {
 }
 
 export const SUPER_ADMIN_STATS_QUERY_KEY = ["super-admin", "stats"] as const;
-export const SUPER_ADMIN_USERS_QUERY_KEY = ["super-admin", "users"] as const;
+// "v2": the cached value changed from AdminUser[] to { users, truncated }; the key change drops old persisted copies.
+export const SUPER_ADMIN_USERS_QUERY_KEY = ["super-admin", "users", "v2"] as const;
 export const SUPER_ADMIN_ORGS_QUERY_KEY = ["super-admin", "organizations"] as const;
 
 export async function fetchSuperAdminStats(): Promise<SystemStats> {
@@ -60,7 +61,7 @@ const MAX_USER_PAGES = 100;
 /** The most users the list loads; past this it is incomplete. */
 export const MAX_LISTED_USERS = USERS_PAGE_SIZE * MAX_USER_PAGES;
 
-/** `truncated` is true when the page cap stopped the read while the server still had more users. */
+/** `truncated` is true when users exist past the page cap (the API reports hasMore on any full page, so a probe confirms). */
 export async function fetchSuperAdminUsers(): Promise<{ users: AdminUser[]; truncated: boolean }> {
   const users = new Map<string, AdminUser>();
   for (let page = 0; page < MAX_USER_PAGES; page++) {
@@ -72,7 +73,11 @@ export async function fetchSuperAdminUsers(): Promise<{ users: AdminUser[]; trun
     for (const user of data.data as AdminUser[]) users.set(user.id, user);
     if (!data.pagination?.hasMore || data.data.length < USERS_PAGE_SIZE) return { users: [...users.values()], truncated: false };
   }
-  return { users: [...users.values()], truncated: true };
+  const probe = await fetch(`/api/admin/users?limit=1&offset=${MAX_LISTED_USERS}`);
+  if (!probe.ok) throw new Error(`HTTP ${probe.status}`);
+  const probeData = await probe.json();
+  if (!probeData.success) throw new Error(probeData.error || "Failed to fetch users");
+  return { users: [...users.values()], truncated: probeData.data.length > 0 };
 }
 
 export async function fetchSuperAdminOrganizations(): Promise<AdminOrganization[]> {
