@@ -13,6 +13,20 @@ const stateBadge = (page: Page) =>
 // Pings are evaluated by the worker's heartbeat sweep (every 30 s), so state changes need a running worker.
 const SWEEP_TIMEOUT = 120_000;
 
+// The badge follows the latest ping at once; the ping history row is written by the worker sweep.
+async function expectLatestPingRow(page: Page, monitorId: string, kind: string) {
+  await expect
+    .poll(
+      async () => {
+        await page.goto(`/monitors/${monitorId}`, { waitUntil: "domcontentloaded" });
+        const row = page.getByTestId("heartbeat-ping-row").first();
+        return (await row.count()) ? row.getAttribute("data-kind") : null;
+      },
+      { timeout: SWEEP_TIMEOUT, intervals: [5_000] },
+    )
+    .toBe(kind);
+}
+
 async function expectHeartbeatState(page: Page, monitorId: string, state: string) {
   await expect
     .poll(
@@ -92,14 +106,14 @@ test.describe("Heartbeat monitor @monitors @heartbeat", () => {
     expect(ping.status()).toBe(200);
     expect(await ping.text()).toBe("OK");
     await expectHeartbeatState(page, body.id, "up");
-    await expect(page.getByTestId("heartbeat-ping-row").first()).toHaveAttribute("data-kind", "ping");
+    await expectLatestPingRow(page, body.id, "ping");
     await expect(byTestId(page, "heartbeat-stat-last-ping")).toHaveText(/^(just now|\d+[mhd] ago)$/);
 
     // /fail turns it Down at once (no grace) and opens an incident.
     const fail = await request.post(`${pingUrl}/fail`);
     expect(fail.status()).toBe(200);
     await expectHeartbeatState(page, body.id, "down");
-    await expect(page.getByTestId("heartbeat-ping-row").first()).toHaveAttribute("data-kind", "fail");
+    await expectLatestPingRow(page, body.id, "fail");
 
     let incidentId: string | undefined;
     await expect
