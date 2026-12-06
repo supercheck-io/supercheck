@@ -6,7 +6,7 @@ import { getQueues, MonitorJobData } from "./queue";
 import { SYNTHETIC_MIN_FREQUENCY_MINUTES } from "./monitor-write";
 import type { Redis } from "ioredis";
 import type { Queue, RepeatableJob } from "bullmq";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { checkedTick } from '@/lib/sentry-lazy';
 
 interface ScheduleMonitorOptions {
@@ -19,6 +19,11 @@ interface ScheduleMonitorOptions {
 /** The cadence scheduleMonitor actually registers (synthetic checks have a floor). */
 function effectiveFrequencyMinutes(type: string, frequencyMinutes: number): number {
   return type === "synthetic_test" ? Math.max(frequencyMinutes, SYNTHETIC_MIN_FREQUENCY_MINUTES) : frequencyMinutes;
+}
+
+/** Stable per-monitor start offset so monitors of one frequency do not all fire on the same second. */
+function monitorOffsetMs(monitorId: string, everyMs: number): number {
+  return createHash("sha1").update(monitorId).digest().readUInt32BE(0) % everyMs;
 }
 
 /**
@@ -73,6 +78,8 @@ export async function scheduleMonitor(
       {
         repeat: {
           every: frequencyMinutes * 60 * 1000, // Convert to milliseconds
+          // Not part of the repeat key, so re-adding over an old repeatable replaces it.
+          offset: monitorOffsetMs(options.monitorId, frequencyMinutes * 60 * 1000),
         },
         removeOnComplete: true,
         removeOnFail: 100,
@@ -168,7 +175,7 @@ const REPAIR_LOCK_KEY = 'monitor:scheduler:init:lock'; // shared with init so th
  * Periodic repair: schedules enabled, non-paused monitors with a frequency whose schedule is lost
  * (a failed reconcile nulled scheduledJobId, or the repeatable vanished). Init only runs at startup, so
  * without this a lost schedule stays lost until the next restart. Idempotent with init: it takes the same
- * lock, only adds what is missing, and handles at most REPAIR_BATCH monitors per sweep.
+ * lock, removes extra repeatables, adds what is missing, and handles at most REPAIR_BATCH monitors per sweep.
  */
 export async function repairMonitorSchedules(): Promise<{ repaired: number; failed: number; skipped?: boolean }> {
   const { monitorSchedulerQueue } = await getQueues();
@@ -176,7 +183,14 @@ export async function repairMonitorSchedules(): Promise<{ repaired: number; fail
   const lockToken = `${process.pid}:${randomUUID()}`;
   if (!(await redisClient.set(REPAIR_LOCK_KEY, lockToken, 'EX', 60, 'NX'))) return { repaired: 0, failed: 0, skipped: true };
   try {
-    const repeatables = await monitorSchedulerQueue.getRepeatableJobs();
+    // Also drops extras (a stale cadence left by a concurrent frequency edit), which only startup removed before.
+    let repeatables: RepeatableJob[];
+    try {
+      repeatables = await removeOrphanedMonitorRepeatables(monitorSchedulerQueue);
+    } catch (cleanupError) {
+      console.error('[MonitorScheduler] Failed to clean up orphaned monitor repeatables:', cleanupError);
+      repeatables = await monitorSchedulerQueue.getRepeatableJobs();
+    }
     const scheduled = new Set(repeatables.map((job) => job.name?.match(/^scheduled-monitor-([0-9a-f-]+)$/)?.[1]));
     const active = await db
       .select({ id: monitorSchemaDb.id, scheduledJobId: monitorSchemaDb.scheduledJobId })

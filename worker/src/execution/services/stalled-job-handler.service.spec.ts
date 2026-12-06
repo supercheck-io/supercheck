@@ -29,6 +29,9 @@ describe('StalledJobHandlerService', () => {
           from: () => ({
             leftJoin: () => ({
               where: () => ({
+                orderBy() {
+                  return this;
+                },
                 limit: async () => [
                   {
                     id: 'run-id',
@@ -138,6 +141,9 @@ describe('StalledJobHandlerService', () => {
           from: () => ({
             leftJoin: () => ({
               where: () => ({
+                orderBy() {
+                  return this;
+                },
                 limit: async () => [
                   {
                     id: 'queued-run',
@@ -181,7 +187,14 @@ describe('StalledJobHandlerService', () => {
   it('reads orphaned queued runs in their own query, so skipped rows cannot crowd them out', async () => {
     const select = jest.fn(() => ({
       from: () => ({
-        leftJoin: () => ({ where: () => ({ limit: async () => [] }) }),
+        leftJoin: () => ({
+          where: () => ({
+            orderBy() {
+              return this;
+            },
+            limit: async () => [],
+          }),
+        }),
       }),
     }));
     const service = new StalledJobHandlerService(
@@ -206,7 +219,14 @@ describe('StalledJobHandlerService', () => {
         db: {
           select: () => ({
             from: () => ({
-              leftJoin: () => ({ where: () => ({ limit: async () => [] }) }),
+              leftJoin: () => ({
+                where: () => ({
+                  orderBy() {
+                    return this;
+                  },
+                  limit: async () => [],
+                }),
+              }),
             }),
           }),
         },
@@ -228,7 +248,14 @@ describe('StalledJobHandlerService', () => {
   it('still sweeps stalled runs when settling jobs fails', async () => {
     const select = jest.fn(() => ({
       from: () => ({
-        leftJoin: () => ({ where: () => ({ limit: async () => [] }) }),
+        leftJoin: () => ({
+          where: () => ({
+            orderBy() {
+              return this;
+            },
+            limit: async () => [],
+          }),
+        }),
       }),
     }));
     const service = new StalledJobHandlerService(
@@ -259,6 +286,9 @@ describe('StalledJobHandlerService', () => {
           from: () => ({
             leftJoin: () => ({
               where: () => ({
+                orderBy() {
+                  return this;
+                },
                 limit: async () => [
                   {
                     id: 'run-id',
@@ -317,6 +347,9 @@ describe('StalledJobHandlerService', () => {
           from: () => ({
             leftJoin: () => ({
               where: () => ({
+                orderBy() {
+                  return this;
+                },
                 limit: async () => [
                   {
                     id: 'run-id',

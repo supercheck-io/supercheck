@@ -73,3 +73,19 @@ describe("heartbeat backstop (B9)", () => {
     expect(queue.add).not.toHaveBeenCalled();
   });
 });
+
+describe("scheduleMonitor spreads monitors with a stable offset", () => {
+  const offsetOf = async (monitorId: string) => {
+    queue.getRepeatableJobs.mockResolvedValue([]);
+    await scheduleMonitor({ ...opts, monitorId });
+    return queue.add.mock.calls.at(-1)[2].repeat.offset as number;
+  };
+  it("is stable per monitor, inside the interval, and differs between monitors", async () => {
+    const a = await offsetOf("11111111-1111-1111-1111-111111111111");
+    expect(await offsetOf("11111111-1111-1111-1111-111111111111")).toBe(a);
+    const offsets = new Set<number>();
+    for (let n = 0; n < 20; n++) offsets.add(await offsetOf(`00000000-0000-0000-0000-${String(n).padStart(12, "0")}`));
+    expect(offsets.size).toBeGreaterThan(15);
+    for (const o of offsets) expect(o).toBeGreaterThanOrEqual(0), expect(o).toBeLessThan(5 * 60_000);
+  });
+});
