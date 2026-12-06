@@ -830,7 +830,28 @@ describe("SubscriptionService", () => {
 
           await expect(
             service.requireValidPolarCustomer(testOrgId),
-          ).rejects.toThrow("Polar customer not found");
+          ).rejects.toThrow("billing account was removed");
+        });
+      });
+
+      describe("Soft-deleted customer", () => {
+        it("rejects a 200 customer with deleted_at set", async () => {
+          mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: "cus-1", deleted_at: "2026-12-01T00:00:00Z" }) });
+
+          await expect(
+            service.requireValidPolarCustomer(testOrgId),
+          ).rejects.toThrow("billing account was removed");
+        });
+
+        it.each([
+          ["deleted_at null", async () => ({ id: "cus-1", deleted_at: null })],
+          ["an unreadable body", async () => { throw new SyntaxError("bad json"); }],
+        ])("keeps access for a 200 customer with %s", async (_name, json) => {
+          mockFetch.mockResolvedValue({ ok: true, status: 200, json });
+
+          await expect(
+            service.requireValidPolarCustomer(testOrgId),
+          ).resolves.not.toThrow();
         });
       });
 
@@ -861,7 +882,7 @@ describe("SubscriptionService", () => {
             mockFetch.mockResolvedValueOnce({ ok: false, status: 404 });
             await expect(
               service.requireValidPolarCustomer(testOrgId),
-            ).rejects.toThrow("Polar customer not found");
+            ).rejects.toThrow("billing account was removed");
             expect(mockFetch).toHaveBeenCalledTimes(2);
             spy.mockRestore();
           },
@@ -949,7 +970,7 @@ describe("SubscriptionService", () => {
           // After the window Polar is asked again, and a recovered answer is cached normally.
           now += 31000;
           mockFetch.mockReset();
-          mockFetch.mockResolvedValue({ ok: true, status: 200 });
+          mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: "cus-1", deleted_at: null }) });
           await service.requireValidPolarCustomer(testOrgId);
           expect(mockFetch).toHaveBeenCalledTimes(1);
           now += 31000;
@@ -959,8 +980,8 @@ describe("SubscriptionService", () => {
 
         it("does not turn a cached 404 into a fail-open, or a fail-open into invalid", async () => {
           mockFetch.mockResolvedValue({ ok: false, status: 404 });
-          await expect(service.requireValidPolarCustomer(testOrgId)).rejects.toThrow("Polar customer not found");
-          await expect(service.requireValidPolarCustomer(testOrgId)).rejects.toThrow("Polar customer not found");
+          await expect(service.requireValidPolarCustomer(testOrgId)).rejects.toThrow("billing account was removed");
+          await expect(service.requireValidPolarCustomer(testOrgId)).rejects.toThrow("billing account was removed");
           expect(mockFetch).toHaveBeenCalledTimes(1);
         });
       });

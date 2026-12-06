@@ -17,7 +17,7 @@ jest.mock("@/lib/feature-flags", () => ({ isPolarEnabled: () => true, getPolarCo
 jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: async () => "org_owner", getImpersonationState: async () => "none" }));
 jest.mock("@/lib/rbac/permissions", () => ({ Role: { ORG_OWNER: "org_owner" } }));
 jest.mock("@/lib/security/same-origin", () => ({ requireSameOriginRequest: () => null }));
-jest.mock("@/lib/billing/polar-client", () => ({ createPolarClient: () => ({ customerSessions: { create: (...args: unknown[]) => mockCreateSession(...args) } }) }));
+jest.mock("@/lib/billing/polar-client", () => ({ createPolarClient: () => ({ customers: { getState: async () => ({ active_subscriptions: [] }) }, customerSessions: { create: (...args: unknown[]) => mockCreateSession(...args) } }) }));
 import { POST } from "./route";
 
 const request = () => new NextRequest("http://localhost/api/billing/portal", { method: "POST" });
