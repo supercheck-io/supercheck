@@ -208,11 +208,12 @@ export class MonitorService {
   }
 
   async executeMonitor(
-    jobData: MonitorJobDataDto,
+    queuedJobData: MonitorJobDataDto,
     location: MonitoringLocation = process.env.WORKER_LOCATION?.toLowerCase() ||
       'local',
   ): Promise<MonitorExecutionResult | null> {
     // Removed log - only log warnings, errors, and status changes
+    let jobData = queuedJobData;
 
     // Check if monitor is paused before execution
     try {
@@ -269,6 +270,15 @@ export class MonitorService {
         );
         return null;
       }
+      // The queued job is a snapshot from when it was enqueued. A type change since then would skip the capability
+      // and spending checks made for the old type, so skip this check (no result); the next cycle is routed for the
+      // new type. A target or config edit is run as saved now, not as queued.
+      if (monitor.type !== queuedJobData.type) return null;
+      jobData = {
+        ...queuedJobData,
+        target: monitor.target,
+        config: monitor.config ?? queuedJobData.config,
+      };
     } catch (dbError) {
       this.logger.error(
         `Failed to check monitor status for ${jobData.monitorId}: ${getErrorMessage(dbError)}`,

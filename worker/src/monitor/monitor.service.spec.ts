@@ -461,6 +461,26 @@ describe('MonitorService', () => {
     organizationId: 'org-789',
   };
 
+  // The worker runs what the monitor row holds, so a test that queues a job for another type/target/config
+  // stores the same values on the row it returns.
+  const runCheck = async (
+    job: Parameters<MonitorService['executeMonitor']>[0],
+    location?: Parameters<MonitorService['executeMonitor']>[1],
+  ) => {
+    const base = await mockDbService.db.query.monitors.findFirst
+      .getMockImplementation()?.()
+      .catch(() => null);
+    if (base) {
+      mockDbService.db.query.monitors.findFirst.mockResolvedValueOnce({
+        ...base,
+        type: job.type,
+        target: job.target,
+        config: job.config,
+      });
+    }
+    return service.executeMonitor(job, location);
+  };
+
   const mockJobData = {
     monitorId: 'monitor-123',
     type: 'http_request' as const,
@@ -802,7 +822,7 @@ describe('MonitorService', () => {
       );
 
       // Should still return a result, not throw
-      const result = await service.executeMonitor(mockJobData);
+      const result = await runCheck(mockJobData);
 
       expect(result).toBeDefined();
     });
@@ -839,7 +859,7 @@ describe('MonitorService', () => {
         status: 'paused',
       });
 
-      const result = await service.executeMonitor(mockJobData);
+      const result = await runCheck(mockJobData);
 
       expect(result).toBeNull();
     });
@@ -847,7 +867,7 @@ describe('MonitorService', () => {
     it('should return error result for missing monitor', async () => {
       mockDbService.db.query.monitors.findFirst.mockResolvedValue(null);
 
-      const result = await service.executeMonitor(mockJobData);
+      const result = await runCheck(mockJobData);
 
       expect(result).toBeDefined();
       expect(result?.status).toBe('error');
@@ -859,7 +879,7 @@ describe('MonitorService', () => {
         new Error('DB error'),
       );
 
-      const result = await service.executeMonitor(mockJobData);
+      const result = await runCheck(mockJobData);
 
       expect(result).toBeNull();
       expect(mockHttpService.request).not.toHaveBeenCalled();
@@ -869,7 +889,7 @@ describe('MonitorService', () => {
       mockUsageTrackerService.shouldBlockExecution.mockResolvedValueOnce({
         blocked: true,
       });
-      const result = await service.executeMonitor({
+      const result = await runCheck({
         ...mockJobData,
         type: 'synthetic_test',
       });
@@ -887,9 +907,54 @@ describe('MonitorService', () => {
     it('should execute http_request type monitors', async () => {
       const httpJobData = { ...mockJobData, type: 'http_request' as const };
 
-      const result = await service.executeMonitor(httpJobData);
+      const result = await runCheck(httpJobData);
 
       expect(result).toBeDefined();
+    });
+
+    it('checks the target saved now, not the one in a job queued before an edit', async () => {
+      const executeHttp = jest
+        .spyOn(
+          service as unknown as { executeHttpRequest: () => Promise<unknown> },
+          'executeHttpRequest',
+        )
+        .mockResolvedValue({
+          status: 'up',
+          details: {},
+          responseTimeMs: 1,
+          isUp: true,
+        });
+      mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+        ...mockMonitor,
+        target: 'https://example.com/v1/nope',
+      });
+
+      await service.executeMonitor({
+        ...mockJobData,
+        target: 'https://example.com/healthz',
+      });
+
+      expect(executeHttp.mock.calls[0]).toEqual(
+        expect.arrayContaining(['https://example.com/v1/nope']),
+      );
+      executeHttp.mockRestore();
+    });
+
+    it('skips a job queued for a type the monitor no longer has', async () => {
+      const executeHttp = jest.spyOn(
+        service as unknown as { executeHttpRequest: () => Promise<unknown> },
+        'executeHttpRequest',
+      );
+      mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+        ...mockMonitor,
+        type: 'synthetic_test',
+      });
+
+      const result = await service.executeMonitor(mockJobData);
+
+      expect(result).toBeNull();
+      expect(executeHttp).not.toHaveBeenCalled();
+      executeHttp.mockRestore();
     });
 
     it('should execute website type monitors', async () => {
@@ -899,19 +964,19 @@ describe('MonitorService', () => {
         config: { ...mockJobData.config, enableSslCheck: false },
       };
 
-      const result = await service.executeMonitor(websiteJobData);
+      const result = await runCheck(websiteJobData);
 
       expect(result).toBeDefined();
     });
 
     it('should include location in result', async () => {
-      const result = await service.executeMonitor(mockJobData);
+      const result = await runCheck(mockJobData);
 
       expect(result?.location).toBeDefined();
     });
 
     it('should include checkedAt timestamp', async () => {
-      const result = await service.executeMonitor(mockJobData);
+      const result = await runCheck(mockJobData);
 
       expect(result?.checkedAt).toBeInstanceOf(Date);
     });
@@ -1003,7 +1068,7 @@ describe('MonitorService', () => {
     it('reports a host as down when no TCP port accepts the connection', async () => {
       netState.behavior = 'error';
 
-      const result = await service.executeMonitor({
+      const result = await runCheck({
         ...mockJobData,
         type: 'ping_host' as const,
         target: 'google.com',
@@ -1016,7 +1081,7 @@ describe('MonitorService', () => {
     it('reports a host as up when a TCP port accepts the connection', async () => {
       netState.behavior = 'connect';
 
-      const result = await service.executeMonitor({
+      const result = await runCheck({
         ...mockJobData,
         type: 'ping_host' as const,
         target: 'google.com',
@@ -1029,7 +1094,7 @@ describe('MonitorService', () => {
     it('reports an open port as up when the port is expected to be open', async () => {
       netState.behavior = 'connect';
 
-      const result = await service.executeMonitor({
+      const result = await runCheck({
         ...mockJobData,
         type: 'port_check' as const,
         target: 'db.example.com',
@@ -1046,7 +1111,7 @@ describe('MonitorService', () => {
     it('fails a port check when the port should be closed but accepts connections', async () => {
       netState.behavior = 'connect';
 
-      const result = await service.executeMonitor({
+      const result = await runCheck({
         ...mockJobData,
         type: 'port_check' as const,
         target: 'db.example.com',
@@ -1062,7 +1127,7 @@ describe('MonitorService', () => {
     it('treats a multi-address refusal as closed when the port is expected to be closed', async () => {
       netState.behavior = 'aggregate';
 
-      const result = await service.executeMonitor({
+      const result = await runCheck({
         ...mockJobData,
         type: 'port_check' as const,
         target: 'db.example.com',
@@ -1075,7 +1140,7 @@ describe('MonitorService', () => {
     it('does not call a mixed refused and unreachable failure a closed port', async () => {
       netState.behavior = 'mixed';
 
-      const result = await service.executeMonitor({
+      const result = await runCheck({
         ...mockJobData,
         type: 'port_check' as const,
         target: 'db.example.com',
@@ -1088,7 +1153,7 @@ describe('MonitorService', () => {
     it('never reports an error result with an empty message', async () => {
       netState.behavior = 'empty';
 
-      const result = await service.executeMonitor({
+      const result = await runCheck({
         ...mockJobData,
         type: 'port_check' as const,
         target: 'db.example.com',
@@ -1101,7 +1166,7 @@ describe('MonitorService', () => {
 
     it('resolves port check hosts through the private-address guard', async () => {
       netState.behavior = 'connect';
-      const result = await service.executeMonitor({
+      const result = await runCheck({
         ...mockJobData,
         type: 'port_check' as const,
         target: 'db.example.com',
@@ -1122,7 +1187,7 @@ describe('MonitorService', () => {
             new Error('Access to private or reserved networks is not allowed'),
           );
 
-        const result = await service.executeMonitor({
+        const result = await runCheck({
           ...mockJobData,
           type,
           target: 'rebind.example.com',
@@ -1140,7 +1205,7 @@ describe('MonitorService', () => {
     it('reports a refused port as down', async () => {
       netState.behavior = 'error';
 
-      const result = await service.executeMonitor({
+      const result = await runCheck({
         ...mockJobData,
         type: 'port_check' as const,
         target: 'db.example.com',
@@ -1279,7 +1344,7 @@ describe('MonitorService', () => {
         config: { ...mockJobData.config, enableSslCheck: false },
       };
 
-      const result = await service.executeMonitor(websiteJobData);
+      const result = await runCheck(websiteJobData);
 
       expect(result).toBeDefined();
     });
@@ -1299,7 +1364,7 @@ describe('MonitorService', () => {
         },
       };
 
-      const result = await service.executeMonitor(websiteJobData);
+      const result = await runCheck(websiteJobData);
 
       expect(result?.status).toBe('up');
       expect(result?.details?.sslCertificate).toMatchObject({
@@ -1325,7 +1390,7 @@ describe('MonitorService', () => {
         },
       };
 
-      const result = await service.executeMonitor(websiteJobData);
+      const result = await runCheck(websiteJobData);
 
       expect(result?.status).toBe('up');
       expect(result?.details?.sslCertificate).toMatchObject({
@@ -1386,7 +1451,7 @@ describe('MonitorService', () => {
       tlsState.authorized = true;
       mockDbService.db.update.mockClear();
 
-      await service.executeMonitor(sslWebsiteJob());
+      await runCheck(sslWebsiteJob());
 
       expect(mockDbService.db.update).toHaveBeenCalledWith(schema.monitors);
       const set = mockDbService.db.update.mock.results[0].value
@@ -1416,7 +1481,7 @@ describe('MonitorService', () => {
         details: { errorMessage: 'SSL connection timeout after 10000ms' },
       });
 
-      const result = await service.executeMonitor(sslWebsiteJob());
+      const result = await runCheck(sslWebsiteJob());
 
       expect(result?.status).toBe('up');
       expect(result?.details?.sslWarning).toBe(
@@ -1440,7 +1505,7 @@ describe('MonitorService', () => {
         config: { ...mockJobData.config, enableSslCheck: true },
       };
 
-      const result = await service.executeMonitor(websiteJobData);
+      const result = await runCheck(websiteJobData);
 
       expect(result).toBeDefined();
     });
@@ -1456,14 +1521,14 @@ describe('MonitorService', () => {
     });
 
     it('should call alert service checkAndSendAlerts', async () => {
-      await service.executeMonitor(mockJobData);
+      await runCheck(mockJobData);
 
       // Alert service should be available
       expect(mockAlertService.checkAndSendAlerts).toBeDefined();
     });
 
     it('should call alert service processMonitorResult', async () => {
-      await service.executeMonitor(mockJobData);
+      await runCheck(mockJobData);
 
       expect(mockAlertService.processMonitorResult).toBeDefined();
     });
@@ -1763,7 +1828,7 @@ describe('MonitorService', () => {
     describe('ping', () => {
       it('treats a refused connection as proof the host is alive', async () => {
         netState.attempts.push({ outcome: 'refused' });
-        const result = await service.executeMonitor(pingJob);
+        const result = await runCheck(pingJob);
         expect(result).toMatchObject({ status: 'up', isUp: true });
         expect(result?.details).toMatchObject({ port: 443 });
         expect(result?.details?.message).toContain('refused');
@@ -1771,7 +1836,7 @@ describe('MonitorService', () => {
 
       it('counts a refusal on one address as alive even if another is unreachable', async () => {
         netState.attempts.push({ outcome: 'mixed' });
-        const result = await service.executeMonitor(pingJob);
+        const result = await runCheck(pingJob);
         expect(result).toMatchObject({ status: 'up', isUp: true });
       });
 
@@ -1780,7 +1845,7 @@ describe('MonitorService', () => {
           { outcome: 'enotfound' },
           { outcome: 'enotfound' },
         );
-        const result = await service.executeMonitor(pingJob);
+        const result = await runCheck(pingJob);
         expect(result).toMatchObject({ status: 'down', isUp: false });
       });
 
@@ -1789,7 +1854,7 @@ describe('MonitorService', () => {
           { outcome: 'timeout', delayMs: 300 },
           { outcome: 'connect' },
         );
-        const result = await service.executeMonitor(pingJob);
+        const result = await runCheck(pingJob);
         expect(result).toMatchObject({ status: 'up', isUp: true });
         expect(result?.details).toMatchObject({ port: 80 });
         expect(result?.responseTimeMs).toBeLessThan(250);
@@ -1801,7 +1866,7 @@ describe('MonitorService', () => {
         'reports %s as a timeout',
         async (behavior) => {
           netState.behavior = behavior;
-          const result = await service.executeMonitor(portJob());
+          const result = await runCheck(portJob());
           expect(result).toMatchObject({ status: 'timeout', isUp: false });
         },
       );
@@ -1810,7 +1875,7 @@ describe('MonitorService', () => {
         const net = jest.requireMock('net');
         net.createConnection.mockClear();
         netState.behavior = 'timeout';
-        await service.executeMonitor(portJob());
+        await runCheck(portJob());
         expect(net.createConnection).not.toHaveBeenCalled();
       });
 
@@ -1822,9 +1887,7 @@ describe('MonitorService', () => {
           { outcome: 'connect', delayMs: 60_000 },
           { outcome: 'connect', delayMs: 60_000 },
         );
-        const result = await service.executeMonitor(
-          portJob({ expectClosed: true }),
-        );
+        const result = await runCheck(portJob({ expectClosed: true }));
         expect(result).toMatchObject({ status: 'up', isUp: true });
         const sockets = net.createConnection.mock.results.map(
           (r: { value: { destroy: jest.Mock } }) => r.value,
@@ -1838,7 +1901,7 @@ describe('MonitorService', () => {
       it('passes expectClosed when the host answers late, within the shared timeout', async () => {
         netState.behavior = 'timeout';
         netState.attempts.push({ outcome: 'connect', delayMs: 200 });
-        const result = await service.executeMonitor(
+        const result = await runCheck(
           portJob({ expectClosed: true, timeoutSeconds: 10 }),
         );
         expect(result).toMatchObject({ status: 'up', isUp: true });
@@ -1848,9 +1911,7 @@ describe('MonitorService', () => {
       it('fails expectClosed on a timeout when the host itself is unreachable', async () => {
         netState.behavior = 'timeout';
         netState.attempts.push({ outcome: 'timeout' }, { outcome: 'timeout' });
-        const result = await service.executeMonitor(
-          portJob({ expectClosed: true }),
-        );
+        const result = await runCheck(portJob({ expectClosed: true }));
         expect(result).toMatchObject({ status: 'down', isUp: false });
         expect(result?.details?.errorMessage).toContain('Host unreachable');
       });
@@ -1860,9 +1921,7 @@ describe('MonitorService', () => {
         async (behavior) => {
           netState.behavior = behavior;
           netState.attempts.push({ outcome: 'connect' });
-          const result = await service.executeMonitor(
-            portJob({ expectClosed: true }),
-          );
+          const result = await runCheck(portJob({ expectClosed: true }));
           expect(result).toMatchObject({ status: 'up', isUp: true });
           expect(result?.details).toMatchObject({ filtered: true });
           // The liveness probe reuses the vetted lookup instead of resolving again.
@@ -1873,9 +1932,7 @@ describe('MonitorService', () => {
       it('reports a DNS failure as down, even with expectClosed', async () => {
         netState.behavior = 'enotfound';
         for (const expectClosed of [false, true]) {
-          const result = await service.executeMonitor(
-            portJob({ expectClosed }),
-          );
+          const result = await runCheck(portJob({ expectClosed }));
           expect(result).toMatchObject({ status: 'down', isUp: false });
           expect(result?.details?.errorMessage).toContain('DNS lookup failed');
         }
@@ -1884,7 +1941,7 @@ describe('MonitorService', () => {
 
     describe('UDP port check', () => {
       const udp = (config: Record<string, unknown> = {}) =>
-        service.executeMonitor(portJob({ protocol: 'udp', ...config }));
+        runCheck(portJob({ protocol: 'udp', ...config }));
 
       it('sends on a connected socket so ICMP refusal surfaces as closed', async () => {
         udpState.behavior = 'refused';
@@ -3102,9 +3159,7 @@ describe('MonitorService', () => {
 
   describe('Concurrent Monitoring', () => {
     it('should handle concurrent monitor executions', async () => {
-      const promises = Array.from({ length: 5 }, () =>
-        service.executeMonitor(mockJobData),
-      );
+      const promises = Array.from({ length: 5 }, () => runCheck(mockJobData));
 
       const results = await Promise.all(promises);
 
@@ -3122,8 +3177,8 @@ describe('MonitorService', () => {
       };
 
       const results = await Promise.all([
-        service.executeMonitor(httpJob),
-        service.executeMonitor(websiteJob),
+        runCheck(httpJob),
+        runCheck(websiteJob),
       ]);
 
       results.forEach((result) => {
@@ -3230,7 +3285,7 @@ describe('MonitorService', () => {
     it('refuses to run a heartbeat monitor as a queued check', async () => {
       const warn = jest.spyOn(Logger.prototype, 'warn');
       await expect(
-        service.executeMonitor({
+        runCheck({
           ...mockJobData,
           type: 'heartbeat',
           target: '',
@@ -3420,7 +3475,7 @@ describe('MonitorService', () => {
         organizationId: 'org-1',
       });
       await expect(
-        service.executeMonitor({
+        runCheck({
           monitorId: 'monitor-1',
           type: 'synthetic_test',
           target: '',
@@ -3446,7 +3501,7 @@ describe('MonitorService', () => {
         organizationId: 'org-1',
       });
       await expect(
-        service.executeMonitor({
+        runCheck({
           monitorId: 'monitor-1',
           type: 'synthetic_test',
           target: '',
@@ -4429,7 +4484,7 @@ describe('MonitorService', () => {
         value: 'v'.repeat(12),
       });
 
-      const result = await service.executeMonitor(mcpJob);
+      const result = await runCheck(mcpJob);
 
       expect(result).toMatchObject({
         status: 'up',
@@ -4456,7 +4511,7 @@ describe('MonitorService', () => {
         details: { mcp: {} },
         isUp: true,
       });
-      await service.executeMonitor({
+      await runCheck({
         ...mcpJob,
         target: 'https://MCP.example.com/Path/mcp',
       });
@@ -4466,7 +4521,7 @@ describe('MonitorService', () => {
 
     it('reports an invalid mcp_server target as a check error without running the check', async () => {
       (executeMcpCheck as jest.Mock).mockClear();
-      const result = await service.executeMonitor({
+      const result = await runCheck({
         ...mcpJob,
         target: 'ftp://mcp.example.com/mcp',
       });
@@ -4482,7 +4537,7 @@ describe('MonitorService', () => {
         responseTimeMs: 1,
         isUp: false,
       });
-      const result = await service.executeMonitor({
+      const result = await runCheck({
         ...mcpJob,
         config: undefined,
       });
