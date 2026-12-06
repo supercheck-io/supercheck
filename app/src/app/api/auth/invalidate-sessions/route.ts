@@ -23,7 +23,8 @@ const logger = createLogger({ module: "invalidate-sessions" });
 /**
  * POST /api/auth/invalidate-sessions
  * 
- * Invalidates all user sessions except the current one.
+ * Invalidates all user sessions except the current one. Trusted 2FA devices are always removed too, including the
+ * current device, so its next sign-in asks for a code again.
  * 
  * Request body (optional):
  * - invalidateAll: boolean - If true, also invalidates the current session (logout everywhere)

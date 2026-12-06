@@ -16,6 +16,7 @@ import { verification } from "@/db/schema";
 export const TWO_FACTOR_COOKIE = "two_factor";
 export const TRUST_DEVICE_COOKIE = "trust_device";
 const TRUST_DEVICE_MAX_AGE = 30 * 24 * 60 * 60;
+const DELETE_ATTEMPTS = 3;
 const CHALLENGE_MAX_AGE = 10 * 60;
 export const CHALLENGE_PAGE = "/sign-in/two-factor";
 
@@ -79,10 +80,21 @@ export async function gateSocialSignIn(ctx: GateContext): Promise<void> {
 
   // Fail closed: the session goes first, so nothing below can leave the user signed in without the second factor.
   deleteSessionCookie(ctx, true);
-  await ctx.context.internalAdapter.deleteSession(created.session.token);
   ctx.context.setNewSession(null);
-
   const origin = ctx.context.baseURL ? new URL(ctx.context.baseURL).origin : "http://localhost";
+  let deleted = false;
+  for (let attempt = 0; attempt < DELETE_ATTEMPTS && !deleted; attempt++) {
+    try {
+      await ctx.context.internalAdapter.deleteSession(created.session.token);
+      deleted = true;
+    } catch (error) {
+      ctx.context.logger.error("Two-factor gate could not delete the session", error instanceof Error ? error.name : "unknown error");
+    }
+  }
+  // The after-hook runner merges a thrown APIError's headers with the cookie expiry above, so the browser drops the
+  // session cookie and nobody holds the token of the session that could not be deleted.
+  if (!deleted) throw ctx.redirect(`${origin}/sign-in?error=two_factor`);
+
   try {
     await startChallenge(ctx, created.user.id);
   } catch (error) {

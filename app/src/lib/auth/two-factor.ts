@@ -277,7 +277,7 @@ const SESSION_PATHS_FOR_TWO_FACTOR_USERS = new Set([
 
 /**
  * `databaseHooks.session.create.before`: refuse a session for a 2FA user unless the path is known to handle the second
- * factor, or the request already holds a session of that same user (password change and email-change flows rotate it).
+ * factor, or the request already holds a session of that same user (password change rotates it). `/verify-email` is not allowed, so revisit change-email before enabling it.
  */
 export async function allowSessionForTwoFactorUser(
   session: { userId: string },
