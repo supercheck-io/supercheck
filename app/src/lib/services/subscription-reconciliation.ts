@@ -126,12 +126,16 @@ const isOwnReconciliationError = (message: string) => OWN_ERRORS.test(message);
 export const reconciliationErrorReason = (error: unknown) =>
   error instanceof Error && isOwnReconciliationError(error.message) ? error.message : error instanceof Error ? error.name : "unknown error";
 
-/** Rotate over bound customers, with a per-pass time/row bound and no network calls under a DB lock. */
+/**
+ * Rotate over bound customers, with a per-pass time bound and no network calls under a DB lock. The 15 s budget
+ * is the real limit (one sequential read per org, far below Polar's 500 requests/min); the page is only a cap,
+ * large enough that the budget, not the row count, decides how far a pass gets. A 429 ends the pass.
+ */
 export async function reconcilePolarSubscriptions(assertOwned: () => void): Promise<void> {
   if (!isPolarEnabled()) return;
   const organizations = await db.query.organization.findMany({
     where: and(isNotNull(organization.polarCustomerId), ...(cursor ? [gt(organization.id, cursor)] : [])),
-    orderBy: [asc(organization.id)], limit: 25,
+    orderBy: [asc(organization.id)], limit: 100,
   });
   if (!organizations.length) { cursor = undefined; return; }
   const deadline = Date.now() + 15_000;
@@ -145,6 +149,7 @@ export async function reconcilePolarSubscriptions(assertOwned: () => void): Prom
       // that could echo provider data (a JSON parse error quotes the body it failed on).
       const reason = reconciliationErrorReason(error);
       logger.error({ error, organizationId: org.id }, `Polar subscription reconciliation failed: ${reason}`);
+      if (reason === "Polar reconciliation lookup failed (429)") break;
     }
   }
 }
