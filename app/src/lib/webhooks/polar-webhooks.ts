@@ -16,6 +16,7 @@ import {
   runOrderedPolarEvent,
   UnrecoverableWebhookError,
   getPolarWebhookOrganizationId,
+  OUT_OF_ORDER_RETRY_WINDOW_MS,
 } from "./polar-event-transaction";
 
 export { UnrecoverableWebhookError };
@@ -178,7 +179,6 @@ async function updateWebhookResult(
  * cannot retry forever and get the endpoint disabled. A cancel/revoke for a subscription the
  * organization already replaced is stale and never reaches here (runOrderedPolarEvent acknowledges it).
  */
-const OUT_OF_ORDER_RETRY_WINDOW_MS = 15 * 60 * 1000;
 function withinOutOfOrderRetryWindow(payload: PolarWebhookPayload): boolean {
   const sentAt = new Date(payload.timestamp ?? NaN).getTime();
   return Number.isFinite(sentAt) && Date.now() - sentAt < OUT_OF_ORDER_RETRY_WINDOW_MS;
@@ -1014,23 +1014,7 @@ async function processSubscriptionActive(payload: PolarWebhookPayload) {
 
   console.log(`[Polar] ✅ Activated ${plan} for org ${truncateId(org.id)}`);
 
-  // Bring back the monitors and status pages the trial end paused or archived.
-  // This must never fail the webhook: the subscription itself is already saved.
-  try {
-    // Reuse the webhook's own transaction: a second connection per event can exhaust the pool when
-    // events arrive together, with every event waiting for a connection another one holds.
-    const restored = await restoreTrialSuspensions(org.id, getPolarWebhookDb(org.id));
-    if (restored.monitorsResumed || restored.statusPagesRestored) {
-      console.log(
-        `[Polar] Restored ${restored.monitorsResumed} monitors and ${restored.statusPagesRestored} status pages for org ${truncateId(org.id)}`,
-      );
-    }
-  } catch (restoreError) {
-    console.error(
-      `[Polar] Failed to restore trial resources for org ${truncateId(org.id)}:`,
-      restoreError,
-    );
-  }
+  await restoreSuspendedTrialResources(org.id);
 
   // Mark webhook as successfully processed
   await updateWebhookResult(
@@ -1204,6 +1188,10 @@ async function processSubscriptionUpdated(payload: PolarWebhookPayload) {
     "subscription.updated",
   );
 
+  // subscription.updated can land before subscription.active; the latter then finds the state already applied
+  // and skips its own restore, so a trial conversion restores here too.
+  if (status === "active") await restoreSuspendedTrialResources(org.id);
+
   console.log(
     `[Polar] ✅ Updated ${newPlan || "existing"}/${status} for org ${truncateId(org.id)}${shouldDeferPlanChange ? " (pending plan change deferred)" : ""}`,
   );
@@ -1215,6 +1203,28 @@ async function processSubscriptionUpdated(payload: PolarWebhookPayload) {
     "success",
     `Updated to ${newPlan || "existing"}/${status}`,
   );
+}
+
+/**
+ * Bring back the monitors and status pages the trial end paused or archived. Never fails the webhook:
+ * the subscription itself is already saved. Safe to repeat (nothing is left to restore the second time).
+ */
+async function restoreSuspendedTrialResources(organizationId: string): Promise<void> {
+  try {
+    // Reuse the webhook's own transaction: a second connection per event can exhaust the pool when
+    // events arrive together, with every event waiting for a connection another one holds.
+    const restored = await restoreTrialSuspensions(organizationId, getPolarWebhookDb(organizationId));
+    if (restored.monitorsResumed || restored.statusPagesRestored) {
+      console.log(
+        `[Polar] Restored ${restored.monitorsResumed} monitors and ${restored.statusPagesRestored} status pages for org ${truncateId(organizationId)}`,
+      );
+    }
+  } catch (restoreError) {
+    console.error(
+      `[Polar] Failed to restore trial resources for org ${truncateId(organizationId)}:`,
+      restoreError,
+    );
+  }
 }
 
 /**

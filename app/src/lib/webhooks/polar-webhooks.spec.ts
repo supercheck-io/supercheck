@@ -39,6 +39,7 @@ jest.mock("./polar-event-transaction", () => ({
   getPolarWebhookDb: () => jest.requireMock("@/utils/db").db,
   runOrderedPolarEvent: jest.fn((_input, apply) => apply()),
   getPolarWebhookOrganizationId: () => "org_123",
+  OUT_OF_ORDER_RETRY_WINDOW_MS: 15 * 60 * 1000,
   UnrecoverableWebhookError: jest.requireActual("./polar-event-transaction").UnrecoverableWebhookError,
 }));
 
@@ -438,6 +439,19 @@ describe("Polar webhook helpers", () => {
       await handleSubscriptionActive({ id: "evt_active_restore", type: "subscription.active",
         data: { id: "sub_new", status: "active", product_id: "prod_plus", customer_id: "cus_123",
           current_period_start: "2026-06-01T00:00:00Z", current_period_end: "2026-07-01T00:00:00Z" },
+      });
+      expect(restoreTrialSuspensions).toHaveBeenCalledWith("org_123", expect.anything());
+    });
+
+    it("restores what the trial end paused when subscription.updated arrives before subscription.active", async () => {
+      const { restoreTrialSuspensions } = jest.requireMock("@/lib/execution/trial-lifecycle");
+      restoreTrialSuspensions.mockClear();
+      mockWebhookClaim();
+      (db.query.organization.findFirst as jest.Mock).mockResolvedValue({
+        id: "org_123", subscriptionPlan: null, subscriptionStatus: "none", subscriptionId: "sub_new", polarCustomerId: "cus_123",
+      });
+      await handleSubscriptionUpdated({ id: "evt_updated_first", type: "subscription.updated",
+        data: { id: "sub_new", status: "active", product_id: "prod_plus", customer_id: "cus_123" },
       });
       expect(restoreTrialSuspensions).toHaveBeenCalledWith("org_123", expect.anything());
     });
