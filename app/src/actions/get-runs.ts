@@ -14,6 +14,7 @@ import {
 import { Role } from "@/lib/rbac/permissions";
 import { isAgentRun } from "@/lib/agent-test/run-is-agent";
 import { sanitizeAgentSummary, type AgentRunSummary } from "@/lib/agent-test/run-summary";
+import { runReportPath } from "@/lib/run-report-url";
 import { publicRunFailureReason } from "@/lib/run-failure-reason";
 
 // Type based on the actual API response from /api/runs/[runId]
@@ -171,6 +172,7 @@ export async function getRun(
 
     const response: RunResponse = {
       ...run,
+      reportUrl: runReportPath(run.id, run.reportUrl),
       errorDetails: publicRunFailureReason(run.status, run.errorDetails, runHasReport(run.reportUrl)),
       jobName: run.jobName || testTitle || (hasTest ? "Playground test" : undefined),
       projectName: run.projectName || undefined,

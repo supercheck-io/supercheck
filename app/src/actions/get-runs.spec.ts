@@ -72,4 +72,10 @@ describe("run history authorization", () => {
     expect(new PgDialect().sqlToQuery(reportJoin).params).toEqual(expect.arrayContaining(["job", "k6_job", "test", "k6_test"]));
     expect(response?.errorDetails).not.toContain("10.43.0.1");
   });
+  it("returns the app report route, never the stored storage URL", async () => {
+    jest.mocked(db.select).mockReturnValue({ from: jest.fn().mockReturnThis(), leftJoin: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), limit: jest.fn(async () => [{ ...run, status: "failed", errorDetails: "expect failed", reportUrl: "http://rustfs:9000/b/run/report/index.html" }]) } as never);
+    const response = await getRun("run");
+    expect(response?.reportUrl).toBe("/api/test-results/run/report/index.html");
+    expect(response?.errorDetails).toBe("expect failed"); // hasReport still follows the stored value
+  });
 });

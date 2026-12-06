@@ -106,6 +106,23 @@ describe("test-status event filtering", () => {
     expect(mockReportsFindFirst).toHaveBeenCalledTimes(1);
   });
 
+  it("reads a test event's report by its own run, not the test-id alias row", async () => {
+    mockReportsFindFirst.mockResolvedValue({ status: "failed", s3Url: null });
+    await fetchEventStatusReport("test-1", "project-1", { category: "test", queueJobId: "run-9" });
+    const where = mockReportsFindFirst.mock.calls[0][0].where;
+    const params = new (jest.requireActual("drizzle-orm/pg-core").PgDialect)().sqlToQuery(where).params;
+    expect(params).toEqual(expect.arrayContaining(["test", "run-9"]));
+    expect(params).not.toContain("test-1");
+  });
+
+  it("reads the initial snapshot from the latest run's report, not the alias row that keeps an old location", async () => {
+    mockRunsFindFirst.mockResolvedValue({ id: "run-9", status: "failed", errorDetails: "boom" });
+    mockReportsFindFirst.mockResolvedValue(undefined);
+    await expect(fetchInitialStatusReport("test-1", "project-1")).resolves.toEqual({ status: "failed", errorDetails: "boom" });
+    const dialect = new (jest.requireActual("drizzle-orm/pg-core").PgDialect)();
+    for (const [arg] of mockReportsFindFirst.mock.calls) expect(dialect.sqlToQuery(arg.where).params).not.toContain("test-1");
+  });
+
   it("falls back to the latest K6 report when no Playwright report exists", async () => {
     const k6Report = {
       reportPath: "run-2/report",

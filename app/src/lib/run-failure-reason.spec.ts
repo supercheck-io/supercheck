@@ -88,4 +88,10 @@ describe("publicRunFailureReason allow-list built from source", () => {
     expect(shown("Project variables could not be resolved: a, 10.0.0.1:443")).toBe(false);
     expect(shown("Execution queue capacity reached: 10.0.0.1")).toBe(false);
   });
+
+  it("keeps the worker's fixed messages", () => {
+    for (const m of ["No valid test scripts found to execute for this job.", "Interrupted by worker restart", "Execution capacity stayed full for 30 minutes; the run was not started", "Organization execution capacity stayed occupied; the run was not started"]) {
+      expect(shown(m)).toBe(true);
+    }
+  });
 });

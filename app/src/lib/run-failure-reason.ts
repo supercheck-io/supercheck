@@ -32,6 +32,11 @@ const APP_FAILURE_MESSAGES = new Set([
   "k6 jobs require performance tests",
   "k6 jobs support exactly one performance test",
   "Invalid k6 script",
+  // Written by the worker, which the app cannot import; copied from the named source files.
+  "No valid test scripts found to execute for this job.", // worker/src/execution/services/execution.service.ts
+  "Interrupted by worker restart", // WORKER_INTERRUPTED_ERROR, worker/src/common/security/container-executor.service.ts
+  "Execution capacity stayed full for 30 minutes; the run was not started", // worker/src/common/capacity-deferral.ts
+  "Organization execution capacity stayed occupied; the run was not started", // worker/src/common/capacity-deferral.ts
   "Invalid k6 script detected for job execution",
   QUEUE_FAILED_MESSAGE,
   QUEUED_RUN_LOST_MESSAGE,
