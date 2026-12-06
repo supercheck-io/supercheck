@@ -1,3 +1,4 @@
+/** @jest-environment node */
 import { CLOUD_RUN_FAILURE_REASON, publicRunFailureReason } from "./run-failure-reason";
 import { RUN_CANCELLATION_MARKER } from "./run-cancellation-marker";
 
@@ -46,5 +47,45 @@ describe("publicRunFailureReason", () => {
 
   it("words the Cloud fallback neutrally, without claiming the run never started", () => {
     expect(CLOUD_RUN_FAILURE_REASON).not.toMatch(/could not start/i);
+  });
+});
+
+describe("publicRunFailureReason allow-list built from source", () => {
+  beforeEach(() => delete process.env.SELF_HOSTED);
+  const { validateK6Script } = jest.requireActual("./k6-validator") as typeof import("./k6-validator");
+  const shown = (text: string) => publicRunFailureReason("failed", text, false) === text;
+
+  it("keeps the app's fixed queue, variable, location and discard messages", () => {
+    const { getExecutionQueueRunError, ExecutionQueueError, QUEUE_FAILED_MESSAGE, QUEUED_RUN_LOST_MESSAGE, QUEUED_RUN_UNREADABLE_MESSAGE } = jest.requireActual("./execution-errors");
+    const { workloadUnavailableMessage } = jest.requireActual("./location-workload-message");
+    for (const code of ["capacity_exceeded", "capacity_unavailable", "queue_unavailable", "agent_workers_pending"]) {
+      expect(shown(getExecutionQueueRunError(new ExecutionQueueError(code, "")))).toBe(true);
+    }
+    for (const w of ["monitor", "browser", "k6"]) expect(shown(workloadUnavailableMessage(w))).toBe(true);
+    for (const m of [QUEUE_FAILED_MESSAGE, QUEUED_RUN_LOST_MESSAGE, QUEUED_RUN_UNREADABLE_MESSAGE, "Invalid k6 script", "Project variables could not be resolved", "Project variables could not be resolved: API_KEY, BASE_URL"]) {
+      expect(shown(m)).toBe(true);
+    }
+  });
+
+  it("keeps every fixed message the real k6 validator writes, but not its transpiler output", () => {
+    const scripts = [
+      "export const options = { vus: 99999, duration: '10h' }; import http from 'k6/http'; export default function(){}",
+      "import fs from 'fs'; import http from 'k6/http'; import { test } from '@playwright/test'; export default function(){ readFile('x'); }",
+      "import { browser } from 'k6/browser'; import http from 'k6/http'; export const foo = 1;",
+      "console.log('no k6');",
+    ];
+    const errors = [
+      ...scripts.flatMap((s) => validateK6Script(s).errors),
+      ...validateK6Script("import http from 'k6/http'; export default function(){}", { selectedTestType: "browser" }).errors,
+    ];
+    expect(errors.length).toBeGreaterThanOrEqual(5);
+    for (const e of errors) expect({ e, shown: shown(e) }).toEqual({ e, shown: true });
+    expect(shown("Syntax error: Unexpected token at 10.0.0.1")).toBe(false);
+  });
+
+  it("replaces a known message with anything appended", () => {
+    expect(publicRunFailureReason("failed", "Test x is not a performance test and cannot be executed in a k6 job; 10.0.0.1", false)).toBe(CLOUD_RUN_FAILURE_REASON);
+    expect(shown("Project variables could not be resolved: a, 10.0.0.1:443")).toBe(false);
+    expect(shown("Execution queue capacity reached: 10.0.0.1")).toBe(false);
   });
 });

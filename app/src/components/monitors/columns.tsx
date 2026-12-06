@@ -172,8 +172,12 @@ export const columns: ColumnDef<Monitor>[] = [
       );
     },
     // "Maintenance" matches a monitor a window covers now; its status stays the real up/down.
-    filterFn: (row, id, value) =>
-      value.includes(row.getValue(id)) || (value.includes("maintenance") && row.original.inMaintenance === true),
+    // A heartbeat is filtered by the state its badge shows (a late one is still up).
+    filterFn: (row, id, value) => {
+      const heartbeat = row.original.type === "heartbeat" ? row.original.heartbeat : undefined;
+      const shown = heartbeat && row.getValue(id) !== "maintenance" ? [heartbeat.state, ...(heartbeat.state === "late" ? ["up"] : [])] : [row.getValue(id)];
+      return shown.some((s) => value.includes(s)) || (value.includes("maintenance") && row.original.inMaintenance === true);
+    },
   },
   {
     accessorKey: "tags",

@@ -1,5 +1,18 @@
 import { isSelfHosted } from "@/lib/feature-flags";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
+import {
+  ExecutionQueueError,
+  getExecutionQueueRunError,
+  QUEUED_RUN_LOST_MESSAGE,
+  QUEUED_RUN_UNREADABLE_MESSAGE,
+  QUEUE_FAILED_MESSAGE,
+  type ExecutionQueueErrorCode,
+} from "@/lib/execution-errors";
+import { workloadUnavailableMessage } from "@/lib/location-workload-message";
+import { VARIABLES_UNRESOLVED_MESSAGE } from "@/lib/variable-resolution-error";
+
+const QUEUE_ERROR_CODES: ExecutionQueueErrorCode[] = ["capacity_exceeded", "capacity_unavailable", "queue_unavailable", "agent_workers_pending"];
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export const CLOUD_RUN_FAILURE_REASON =
   "The run failed without producing a report. Try again; if it keeps failing, contact support.";
@@ -18,8 +31,27 @@ const APP_FAILURE_MESSAGES = new Set([
   "Failed to process scheduled job",
   "k6 jobs require performance tests",
   "k6 jobs support exactly one performance test",
+  "Invalid k6 script",
+  "Invalid k6 script detected for job execution",
+  QUEUE_FAILED_MESSAGE,
+  QUEUED_RUN_LOST_MESSAGE,
+  QUEUED_RUN_UNREADABLE_MESSAGE,
+  ...QUEUE_ERROR_CODES.map((code) => getExecutionQueueRunError(new ExecutionQueueError(code, ""))),
+  ...(["monitor", "browser", "k6"] as const).map(workloadUnavailableMessage),
+  // Fixed k6 validator sentences (lib/k6-validator.ts); its "Syntax error: ..." text carries transpiler output and is not listed.
+  "Script must export a default function or configure options.scenarios with named exec functions.",
+  "This script does not import any k6 modules. Switch to a Playwright-based test type to run browser or API scripts.",
+  "Playwright modules are not supported in k6 performance scripts. Split Playwright tests into a Browser test.",
+  "k6 does not support readFile(). Use open(getFile('KEY')) in init context, and wrap shared datasets in SharedArray when multiple VUs reuse them.",
+  "The k6/browser module is not supported. Use Playwright tests for browser automation.",
 ]);
 const APP_FAILURE_PATTERNS = [
+  // Variable keys only, never values (VariableResolutionError).
+  new RegExp(`^${escape(VARIABLES_UNRESOLVED_MESSAGE)}(: [\\w.-]+(, [\\w.-]+)*)?$`),
+  /^k6 option "[\w$.-]+" \(\d+(\.\d+)?\) exceeds the maximum of \d+ virtual users\.$/,
+  /^k6 duration exceeds the maximum of \d+(\.\d+)? minutes\.$/,
+  /^k6 scripts can only run when the test type is set to Performance\. Current type: "[\w-]*"\.$/,
+  /^k6 does not support Node\.js module "[a-z_]+"\. Use k6 built-in modules instead\.$/,
   /^Test \S+ is not a performance test and cannot be executed in a k6 job$/,
   /^Test \S+ is a performance \(k6\) test and cannot be executed in a Playwright job\. Create a k6 job to run performance tests\.$/,
 ];

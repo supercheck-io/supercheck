@@ -46,6 +46,7 @@ jest.mock("@/lib/server-actions/update-job", () => {
 });
 
 import { updateJob } from "@/lib/server-actions/update-job";
+import { CLOUD_RUN_FAILURE_REASON } from "@/lib/run-failure-reason";
 import { GET, POST, PUT } from "./route";
 
 const { db: mockDb } = jest.requireMock("@/utils/db") as {
@@ -206,6 +207,26 @@ describe("Jobs route regressions", () => {
       mockJobWithTest();
       await GET(new NextRequest("http://localhost/api/jobs"));
       expect(mockDb.selectDistinctOn).toHaveBeenCalledTimes(1);
+    });
+
+    it("never returns raw infrastructure text as the latest run's error on Cloud", async () => {
+      mockJobWithTest();
+      const run = { jobId: "job-1", id: "run-1", startedAt: null, completedAt: null, durationMs: 0, errorDetails: "connect ECONNREFUSED 10.43.0.1:443" };
+      mockDb.selectDistinctOn.mockReset();
+      mockDb.selectDistinctOn.mockReturnValueOnce(chain([{ ...run, status: "failed", hasReport: false }]));
+      const body = await (await GET(new NextRequest("http://localhost/api/jobs"))).json();
+      expect(JSON.stringify(body)).not.toContain("10.43.0.1");
+      expect(body.data[0].lastRun.errorDetails).toBe(CLOUD_RUN_FAILURE_REASON);
+
+      // A blocked run and a run with a report keep their own text.
+      mockJobWithTest();
+      mockDb.selectDistinctOn.mockReset();
+      mockDb.selectDistinctOn.mockReturnValueOnce(chain([{ ...run, status: "blocked", errorDetails: "Monthly limit reached", hasReport: false }]));
+      expect((await (await GET(new NextRequest("http://localhost/api/jobs"))).json()).data[0].lastRun.errorDetails).toBe("Monthly limit reached");
+      mockJobWithTest();
+      mockDb.selectDistinctOn.mockReset();
+      mockDb.selectDistinctOn.mockReturnValueOnce(chain([{ ...run, status: "failed", errorDetails: "expect failed", hasReport: true }]));
+      expect((await (await GET(new NextRequest("http://localhost/api/jobs"))).json()).data[0].lastRun.errorDetails).toBe("expect failed");
     });
 
     it("leaves scripts out by default", async () => {
