@@ -1,7 +1,7 @@
 /** @jest-environment node */
 jest.mock("@/utils/db", () => ({ db: { query: { organization: { findFirst: jest.fn(), findMany: jest.fn() } }, transaction: jest.fn() } }));
 jest.mock("@/lib/feature-flags", () => ({ isPolarEnabled: jest.fn(() => true), getPolarConfig: jest.fn(() => ({ accessToken: "test", server: "sandbox" })) }));
-jest.mock("./subscription-service", () => ({ subscriptionService: { updateSubscription: jest.fn(), resetUsageCountersWithDates: jest.fn().mockResolvedValue(false) } }));
+jest.mock("./subscription-service", () => ({ subscriptionService: { updateSubscription: jest.fn(), applyUsagePeriod: jest.fn().mockResolvedValue(false) } }));
 jest.mock("./billing-settings.service", () => ({ billingSettingsService: { resetNotificationsForPeriod: jest.fn() } }));
 jest.mock("@/lib/execution/trial-lifecycle", () => ({ restoreTrialSuspensions: jest.fn() }));
 
@@ -39,11 +39,13 @@ describe("authoritative Polar subscription reconciliation", () => {
         .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "cus-1", active_subscriptions: [] }) });
       await expect(reconcilePolarSubscription("org-1")).resolves.toBe(true);
       expect(subscriptionService.updateSubscription).toHaveBeenCalledWith("org-1", expect.objectContaining({ subscriptionStatus: localStatus, subscriptionPlan: plan }), expect.anything());
+      // Past due keeps the unpaid cycle's usage window instead of resetting it.
+      expect(subscriptionService.applyUsagePeriod).toHaveBeenCalledWith("org-1", expect.any(Date), expect.any(Date), status === "past_due", expect.anything());
       expect(global.fetch).toHaveBeenCalledWith("https://sandbox-api.polar.sh/v1/subscriptions/sub-1", expect.objectContaining({ headers: expect.objectContaining({ "Polar-Version": "2026-10" }), signal: expect.any(AbortSignal) }));
     });
   it("preserves scheduled cancellation access and resets notifications only for an actual rollover", async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ ...snapshot, cancel_at_period_end: true }) });
-    jest.mocked(subscriptionService.resetUsageCountersWithDates).mockResolvedValueOnce(true);
+    jest.mocked(subscriptionService.applyUsagePeriod).mockResolvedValueOnce(true);
     await reconcilePolarSubscription("org-1");
     expect(subscriptionService.updateSubscription).toHaveBeenCalledWith("org-1", expect.objectContaining({ subscriptionStatus: "canceled" }), expect.anything());
     expect(billingSettingsService.resetNotificationsForPeriod).toHaveBeenCalledTimes(1);
@@ -53,6 +55,18 @@ describe("authoritative Polar subscription reconciliation", () => {
     await expect(reconcilePolarSubscription("org-1")).rejects.toThrow("retry");
     expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
   });
+  it.each([["2026-09-01", "2026-11-01", true], ["2026-10-01", "2026-11-01", true], ["2026-09-01", "2026-10-01", false]])(
+    "accepts an older past-due snapshot only when the kept usage window (%s to %s) ends with Polar's period", async (start, end, accepted) => {
+      const usagePeriodStart = new Date(`${start}T00:00:00Z`);
+      global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ ...snapshot, status: "past_due" }) });
+      locked = { ...org, subscriptionStatus: "past_due", polarWebhookTimestamp: new Date("2026-10-26T00:00:00Z"),
+        subscriptionStartedAt: new Date(snapshot.current_period_start), subscriptionEndsAt: new Date(snapshot.current_period_end),
+        usagePeriodStart, usagePeriodEnd: new Date(`${end}T00:00:00Z`) } as unknown as typeof org;
+      jest.mocked(db.query.organization.findFirst).mockResolvedValue(locked as never);
+      if (accepted) await expect(reconcilePolarSubscription("org-1")).resolves.toBe(false);
+      else await expect(reconcilePolarSubscription("org-1")).rejects.toThrow("stale");
+      expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
+    });
   it("rejects a lagging active snapshot after a newer revocation", async () => {
     locked = { ...org, subscriptionPlan: null, subscriptionStatus: "none",
       polarWebhookTimestamp: new Date("2026-10-26T00:00:00Z") } as unknown as typeof org;

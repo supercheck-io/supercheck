@@ -445,6 +445,8 @@ async function resetUsageForNewBillingPeriod(
   org: typeof organization.$inferSelect,
   dates: { startsAt: Date | null; endsAt: Date | null },
   eventType: string,
+  // order.paid is not timestamp-ordered, so a retried old invoice may only reset to a newer period, never move the end.
+  mode: "apply" | "past_due" | "reset_only" = "apply",
 ): Promise<boolean> {
   // Renewal period resets must be tied to explicit Polar billing period dates.
   // Missing dates fall back elsewhere for first activation, but should not
@@ -453,12 +455,9 @@ async function resetUsageForNewBillingPeriod(
     return false;
   }
 
-  const reset = await subscriptionService.resetUsageCountersWithDates(
-    org.id,
-    dates.startsAt,
-    dates.endsAt,
-    getPolarWebhookDb(org.id),
-  );
+  const reset = mode === "reset_only"
+    ? await subscriptionService.resetUsageCountersWithDates(org.id, dates.startsAt, dates.endsAt, getPolarWebhookDb(org.id))
+    : await subscriptionService.applyUsagePeriod(org.id, dates.startsAt, dates.endsAt, mode === "past_due", getPolarWebhookDb(org.id));
   if (!reset) return false;
 
   await billingSettingsService.resetNotificationsForPeriod(
@@ -998,10 +997,11 @@ async function processSubscriptionActive(payload: PolarWebhookPayload) {
   );
 
   // Reset usage counters using Polar's subscription dates (not calendar months)
-  const reset = await subscriptionService.resetUsageCountersWithDates(
+  const reset = await subscriptionService.applyUsagePeriod(
     org.id,
     subscriptionDates.startsAt,
     subscriptionDates.endsAt,
+    status === "past_due",
     getPolarWebhookDb(org.id),
   );
 
@@ -1202,6 +1202,7 @@ async function processSubscriptionUpdated(payload: PolarWebhookPayload) {
     org,
     subscriptionDates,
     "subscription.updated",
+    status === "past_due" ? "past_due" : "apply",
   );
 
   console.log(
@@ -1394,6 +1395,7 @@ async function processSubscriptionPastDue(payload: PolarWebhookPayload) {
     org,
     subscriptionDates,
     "subscription.past_due",
+    "past_due",
   );
 
   console.log(
@@ -1618,6 +1620,7 @@ async function processOrderPaid(payload: PolarWebhookPayload) {
       org,
       subscriptionDates,
       "order.paid",
+      "reset_only",
     );
 
     console.log(

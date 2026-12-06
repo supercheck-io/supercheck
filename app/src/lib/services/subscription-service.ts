@@ -5,7 +5,7 @@
 
 import { db } from "@/utils/db";
 import { organization, planLimits, type SubscriptionPlan } from "@/db/schema";
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { isPolarEnabled, getPolarConfig } from "@/lib/feature-flags";
 import { POLAR_API_VERSION } from "@/lib/billing/polar-client";
 import { getActiveTrial, getTrialUsage, trialPlanLimits } from "@/lib/execution/trial-limits";
@@ -962,6 +962,40 @@ export class SubscriptionService {
       .returning({ id: organization.id });
 
     return reset.length > 0;
+  }
+
+  /**
+   * Apply Polar's billing period to the usage window. Returns true when the counters were reset.
+   * Past due: Polar pauses the meter cycle until the renewal is paid, so the counters and start are
+   * kept and only the end moves, keeping usage recorded meanwhile counted and syncable. Recovery
+   * then resets once, because the kept start is older than the paid period's start.
+   * A billing-date move (same start, new end) also moves only the end.
+   */
+  async applyUsagePeriod(
+    organizationId: string,
+    startsAt: Date | null,
+    endsAt: Date | null,
+    pastDue: boolean,
+    database: Pick<typeof db, "update"> = db,
+  ) {
+    if (!pastDue && (await this.resetUsageCountersWithDates(organizationId, startsAt, endsAt, database))) {
+      return true;
+    }
+    if (!startsAt || !endsAt || endsAt <= startsAt) return false;
+    await database
+      .update(organization)
+      .set({
+        usagePeriodStart: sql`COALESCE(${organization.usagePeriodStart}, ${startsAt.toISOString()}::timestamptz)`,
+        usagePeriodEnd: endsAt,
+      })
+      .where(
+        and(
+          eq(organization.id, organizationId),
+          // Never move the window of a newer period back to an older one.
+          or(isNull(organization.usagePeriodStart), lte(organization.usagePeriodStart, startsAt)),
+        ),
+      );
+    return false;
   }
 
   /**
