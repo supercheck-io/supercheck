@@ -8,6 +8,7 @@ import { UUIDField } from "@/components/ui/uuid-field";
 import { toast } from "sonner";
 
 import { MonitorStatusIndicator } from "./monitor-status-indicator";
+import { HeartbeatStateBadge } from "./heartbeat-state-badge";
 import { displayMonitorType, monitorTypes } from "./data";
 import { maskUrlPassword } from "@/lib/mask-url-password";
 import { heartbeatGraceMinutes, heartbeatSchedule } from "@/lib/heartbeat/state";
@@ -23,6 +24,13 @@ interface MonitorTableMeta {
   onDeleteMonitor?: (id: string) => void;
   globalFilterColumns?: string[];
   // Include other potential properties from the base TableMeta if needed
+}
+
+/** The statuses a monitor row shows: a heartbeat's derived state (late also counts as up), else its stored status. */
+function effectiveStatuses(monitor: Monitor, stored: unknown = monitor.status): unknown[] {
+  const heartbeat = monitor.type === "heartbeat" ? monitor.heartbeat : undefined;
+  if (!heartbeat || stored === "maintenance") return [stored];
+  return heartbeat.state === "late" ? ["late", "up"] : [heartbeat.state];
 }
 
 function safeHost(target: string | undefined): string | null {
@@ -145,7 +153,11 @@ export const columns: ColumnDef<Monitor>[] = [
         | "paused"
         | "pending"
         | "maintenance";
-      const indicator = <MonitorStatusIndicator status={statusValue} monitorId={row.original.id} />;
+      // A heartbeat shows the same derived state as its detail page (Pending settles on the first ping, Late is derived).
+      const heartbeat = row.original.type === "heartbeat" ? row.original.heartbeat : undefined;
+      const indicator = heartbeat && statusValue !== "maintenance"
+        ? <HeartbeatStateBadge state={heartbeat.state} />
+        : <MonitorStatusIndicator status={statusValue} monitorId={row.original.id} />;
       // Status stays the real up/down during a window; a wrench chip says alerts are muted. It is icon-only, so
       // the cell never wraps (a taller row would change the fitted page size).
       if (!row.original.inMaintenance || statusValue === "maintenance") return indicator;
@@ -167,8 +179,11 @@ export const columns: ColumnDef<Monitor>[] = [
       );
     },
     // "Maintenance" matches a monitor a window covers now; its status stays the real up/down.
-    filterFn: (row, id, value) =>
-      value.includes(row.getValue(id)) || (value.includes("maintenance") && row.original.inMaintenance === true),
+    // A heartbeat is filtered and counted by the state its badge shows (a late one is still up).
+    getUniqueValues: (row) => effectiveStatuses(row),
+    filterFn: (row, _id, value: string[]) =>
+      effectiveStatuses(row.original, row.getValue("status")).some((s) => value.includes(s as string)) ||
+      (value.includes("maintenance") && row.original.inMaintenance === true),
   },
   {
     accessorKey: "tags",

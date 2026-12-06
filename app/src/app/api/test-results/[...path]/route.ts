@@ -7,6 +7,7 @@ import {
   projects,
 } from "@/db/schema";
 import { and, eq, desc, or, sql } from "drizzle-orm";
+import { publicRunFailureReason } from "@/lib/run-failure-reason";
 import { fetchFromS3 } from "@/lib/s3-proxy";
 import { notFound } from "next/navigation";
 import { hasPermissionForUser } from "@/lib/rbac/middleware";
@@ -272,7 +273,7 @@ export async function GET(request: Request) {
             {
               error: "Execution cancelled",
               message: "This execution was cancelled by a user",
-              details: run.errorDetails || "Cancellation requested by user",
+              details: publicRunFailureReason(run.status, run.errorDetails, false) || "Cancellation requested by user",
               cancellationInfo: {
                 isCancelled: true,
               },
@@ -305,7 +306,7 @@ export async function GET(request: Request) {
             {
               error: "Execution failed",
               message: "The execution failed without generating a report",
-              details: run.errorDetails || "The execution completed but no report was generated",
+              details: publicRunFailureReason(status, run.errorDetails, false) || "The execution completed but no report was generated",
               entityType: run.jobId ? "job" : "test",
               status,
             },
@@ -369,7 +370,7 @@ export async function GET(request: Request) {
             {
               error: "Execution cancelled",
               message: "This execution was cancelled by a user",
-              details: errorDetails || "Cancellation requested by user",
+              details: publicRunFailureReason(reportResult.status, errorDetails, false) || "Cancellation requested by user",
               cancellationInfo: {
                 isCancelled: true,
               },
@@ -393,7 +394,7 @@ export async function GET(request: Request) {
           {
             error: "Execution failed",
             message: "The execution failed without generating a report",
-            details: errorDetails || "The execution completed but no report was generated",
+            details: publicRunFailureReason(reportResult.status, errorDetails, false) || "The execution completed but no report was generated",
             entityType: reportResult.entityType,
             status: reportResult.status,
           },

@@ -27,6 +27,7 @@ jest.mock("@/lib/auth-context", () => ({
 import { db } from "@/utils/db";
 import { getQueueEventHub } from "@/lib/queue-event-hub";
 import { requireAuthContext } from "@/lib/auth-context";
+import { CLOUD_RUN_FAILURE_REASON } from "@/lib/run-failure-reason";
 import { GET } from "./route";
 import { shouldStreamTestStatusEvent } from "./route.helpers";
 import {
@@ -103,6 +104,23 @@ describe("test-status event filtering", () => {
 
     expect(mockRunsFindFirst).toHaveBeenCalledTimes(1);
     expect(mockReportsFindFirst).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads a test event's report by its own run, not the test-id alias row", async () => {
+    mockReportsFindFirst.mockResolvedValue({ status: "failed", s3Url: null });
+    await fetchEventStatusReport("test-1", "project-1", { category: "test", queueJobId: "run-9" });
+    const where = mockReportsFindFirst.mock.calls[0][0].where;
+    const params = new (jest.requireActual("drizzle-orm/pg-core").PgDialect)().sqlToQuery(where).params;
+    expect(params).toEqual(expect.arrayContaining(["test", "run-9"]));
+    expect(params).not.toContain("test-1");
+  });
+
+  it("reads the initial snapshot from the latest run's report, not the alias row that keeps an old location", async () => {
+    mockRunsFindFirst.mockResolvedValue({ id: "run-9", status: "failed", errorDetails: "boom" });
+    mockReportsFindFirst.mockResolvedValue(undefined);
+    await expect(fetchInitialStatusReport("test-1", "project-1")).resolves.toEqual({ status: "failed", errorDetails: "boom" });
+    const dialect = new (jest.requireActual("drizzle-orm/pg-core").PgDialect)();
+    for (const [arg] of mockReportsFindFirst.mock.calls) expect(dialect.sqlToQuery(arg.where).params).not.toContain("test-1");
   });
 
   it("falls back to the latest K6 report when no Playwright report exists", async () => {
@@ -257,6 +275,17 @@ describe("test-status stream lifecycle", () => {
   };
   const decoder = new TextDecoder();
 
+  it("hides raw infrastructure text when the persisted report row has no stored location", async () => {
+    const { reader } = await (async () => {
+      mockReportsFindFirst.mockResolvedValueOnce({ status: "error", reportPath: null, s3Url: null, errorDetails: "connect ECONNREFUSED 10.43.0.1:443" });
+      return open();
+    })();
+    await reader.read(); // connected
+    const text = decoder.decode((await reader.read()).value);
+    expect(text).toContain(CLOUD_RUN_FAILURE_REASON);
+    expect(text).not.toContain("10.43.0.1");
+  });
+
   it("closes the stream and stops reconciling after a terminal status", async () => {
     jest.useFakeTimers();
     try {
@@ -308,7 +337,7 @@ describe("test-status stream lifecycle", () => {
         text += decoder.decode(chunk.value);
       }
       expect(text).toContain('"derivedStatus":"failed"');
-      expect(text).toContain("Timed out waiting for the test report");
+      expect(text).toContain("Timed out waiting for the test report"); // the app's own text stays visible on Cloud
     } finally {
       jest.useRealTimers();
     }
@@ -385,4 +414,14 @@ describe("text playground identifiers", () => {
     expect(mockTestsFindFirst).not.toHaveBeenCalled();
     expect(mockRunsFindFirst).toHaveBeenCalledTimes(1);
   });
+});
+
+// Cloud is the mode these specs assert; a developer's .env may set SELF_HOSTED=true.
+const originalSelfHosted = process.env.SELF_HOSTED;
+beforeAll(() => {
+  process.env.SELF_HOSTED = "false";
+});
+afterAll(() => {
+  if (originalSelfHosted === undefined) delete process.env.SELF_HOSTED;
+  else process.env.SELF_HOSTED = originalSelfHosted;
 });
