@@ -85,6 +85,22 @@ it("cites deploys of the primary and affected services from the day before the i
   expect(deploys[0].rawContentExcerpt).not.toContain("abc123");
 });
 
+it("starts the deploy window 24 hours before the incident", async () => {
+  const [org] = await mockDatabase.insert(schema.organization).values({ name: "OrgW", createdAt: new Date() }).returning();
+  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
+  const [svc] = await mockDatabase.insert(schema.sreServices).values({ organizationId: org.id, projectId: project.id, name: "api" }).returning();
+  const [incident] = await mockDatabase.insert(schema.sreIncidents).values({
+    organizationId: org.id, projectId: project.id, incidentNumber: 1, title: "Errors", severity: "sev2", status: "triggered",
+    primaryServiceId: svc.id, createdAt: hoursAgo(1),
+  }).returning();
+  await mockDatabase.insert(schema.sreServiceDeployments).values([
+    { serviceId: svc.id, projectId: project.id, deployedAt: hoursAgo(26), source: "ci" as const, version: "v-25h" }, // 25h before the incident
+    { serviceId: svc.id, projectId: project.id, deployedAt: hoursAgo(24), source: "ci" as const, version: "v-23h" }, // 23h before
+  ]);
+  const result = await collectNativeEvidence({ organizationId: org.id, projectId: project.id, incidentId: incident.id });
+  expect(result!.evidence.filter((e) => e.evidenceType === "deployment").map((e) => e.title)).toEqual(["Deploy of api: v-23h (succeeded)"]);
+});
+
 it("lists stored deploy evidence first, so a short newest-first cut for investigations keeps it", async () => {
   const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org2", createdAt: new Date() }).returning();
   const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();

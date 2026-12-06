@@ -1103,6 +1103,7 @@ paths:
           schema:
             type: string
             maxLength: 50
+            pattern: ^[A-Za-z0-9._-]+$
         - name: since
           in: query
           description: Only deploys at or after this time.

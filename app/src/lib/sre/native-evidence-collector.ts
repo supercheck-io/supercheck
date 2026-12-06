@@ -542,7 +542,7 @@ async function addDeployEvidence(
     ...new Set([incident.primaryServiceId, ...affected.filter((r) => r.type === "service").map((r) => r.id)].filter((id): id is string => !!id)),
   ];
   if (serviceIds.length === 0) return;
-  const start = new Date(Math.min(incident.createdAt.getTime(), window.since.getTime()) - DEPLOY_LOOKBACK_HOURS * 3_600_000);
+  const start = new Date(Math.min(incident.createdAt.getTime(), window.since.getTime() + DEFAULT_LOOKBACK_MINUTES * 60_000) - DEPLOY_LOOKBACK_HOURS * 3_600_000);
   const deploys = await db
     .select({
       id: sreServiceDeployments.id,

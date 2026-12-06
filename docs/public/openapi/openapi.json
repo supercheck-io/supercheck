@@ -1512,7 +1512,8 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "maxLength": 50
+              "maxLength": 50,
+              "pattern": "^[A-Za-z0-9._-]+$"
             }
           },
           {
