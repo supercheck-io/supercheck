@@ -951,7 +951,7 @@ describe("SubscriptionService", () => {
         ).resolves.not.toThrow();
 
         // Reset fetch to succeed
-        mockFetch.mockResolvedValue({ ok: true, status: 200 });
+        mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: "cus-1" }) });
 
         // Should retry API (error was not cached)
         await service.requireValidPolarCustomer(testOrgId);
