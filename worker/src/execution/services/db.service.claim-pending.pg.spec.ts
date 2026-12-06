@@ -73,6 +73,44 @@ suite('DbService.claimRunExecution and pending deletion (PostgreSQL)', () => {
     expect((await runRow(id)).status).toBe('running');
   });
 
+  it('counts a run as started only after the worker claims it, not when the app sets startedAt at insert', async () => {
+    const id = await queuedRun();
+    await testDb.db
+      .update(schema.runs)
+      .set({ startedAt: new Date(), metadata: { source: 'x' } })
+      .where(eq(schema.runs.id, id));
+    expect(await service.isRunStarted(id)).toBe(false);
+    expect(await service.claimRunExecution(id)).toBe(true);
+    expect(await service.isRunStarted(id)).toBe(true);
+    const first = (await runRow(id)).metadata as Record<string, string>;
+    expect(first.source).toBe('x');
+    await service.claimRunExecution(id);
+    const second = (await runRow(id)).metadata as Record<string, string>;
+    expect(second.executionClaimedAt).toBe(first.executionClaimedAt);
+  });
+
+  it('fast-fail write fails an unclaimed run but never a claimed one', async () => {
+    const unclaimed = await queuedRun();
+    expect(
+      await service.failRunUnlessCancelled(unclaimed, 'no cluster', {
+        onlyUnclaimed: true,
+      }),
+    ).toBe(true);
+    expect((await runRow(unclaimed)).status).toBe('failed');
+
+    const claimed = await queuedRun();
+    await service.claimRunExecution(claimed);
+    expect(
+      await service.failRunUnlessCancelled(claimed, 'no cluster', {
+        onlyUnclaimed: true,
+      }),
+    ).toBe(false);
+    expect((await runRow(claimed)).status).toBe('running');
+    // The full-tolerance failure (not guarded) still fails a claimed run.
+    expect(await service.failRunUnlessCancelled(claimed, 'outage')).toBe(true);
+    expect((await runRow(claimed)).status).toBe('failed');
+  });
+
   it('refuses a run of an organization pending deletion and marks it cancelled so it is finalized, not left queued', async () => {
     const id = await queuedRun();
     await testDb.db
