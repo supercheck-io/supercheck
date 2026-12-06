@@ -182,9 +182,16 @@ async function unboundNewSubscriptionOrgs(): Promise<string[]> {
     columns: { id: true, polarCustomerId: true, subscriptionId: true, polarRetiredSubscriptionIds: true },
   });
   // Only a subscription checkout tagged to this organization; untagged legacy ones are left to the rotation.
-  return orgs.filter((org) => items.some((item) => item.customer_id === org.polarCustomerId &&
-    item.metadata?.referenceId === org.id && item.id !== org.subscriptionId &&
-    !org.polarRetiredSubscriptionIds.includes(item.id))).map((org) => org.id).slice(0, 5);
+  // Walk items newest first so an org that stays unrepairable cannot hold a slot ahead of a newer checkout.
+  const picked = new Set<string>();
+  for (const item of items) {
+    const org = orgs.find((candidate) => item.customer_id === candidate.polarCustomerId &&
+      item.metadata?.referenceId === candidate.id && item.id !== candidate.subscriptionId &&
+      !candidate.polarRetiredSubscriptionIds.includes(item.id));
+    if (org) picked.add(org.id);
+    if (picked.size === 5) break;
+  }
+  return [...picked];
 }
 
 /** Rotate over bound customers, with a per-pass time/row bound and no network calls under a DB lock. */

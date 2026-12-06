@@ -276,6 +276,19 @@ describe("authoritative Polar subscription reconciliation", () => {
     expect(db.query.organization.findFirst).toHaveBeenCalledTimes(5);
     expect(findMany).toHaveBeenCalledTimes(2);
   });
+  it("fills the priority slots with the newest checkouts, not database order", async () => {
+    const findMany = jest.mocked(db.query.organization.findMany);
+    const orgs = Array.from({ length: 8 }, (_, i) => ({ id: `org-${i}`, polarCustomerId: `cus-${i}`, subscriptionId: null, polarRetiredSubscriptionIds: [] }));
+    findMany.mockResolvedValueOnce(orgs as never).mockResolvedValueOnce([] as never);
+    const repaired: unknown[] = [];
+    jest.mocked(db.query.organization.findFirst).mockImplementation((async (query: unknown) => {
+      repaired.push(...whereOf(query).params); return undefined; }) as never);
+    // Polar answers newest first (sorting=-started_at): org-7's checkout is the newest.
+    global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({
+      items: [...orgs].reverse().map((org) => ({ id: `sub-${org.id}`, customer_id: org.polarCustomerId, status: "active", metadata: { referenceId: org.id } })) }) });
+    await reconcilePolarSubscriptions(jest.fn());
+    expect(repaired).toEqual(["org-7", "org-6", "org-5", "org-4", "org-3"]);
+  });
   it("stops the priority repair after a few seconds so the rotation still runs", async () => {
     let now = Date.now();
     const nowSpy = jest.spyOn(Date, "now").mockImplementation(() => now);
