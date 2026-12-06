@@ -69,6 +69,16 @@ describe("buildCreateItems", () => {
     expect(build(draft({ alerts: { providerIds: [] } }))[0].payload).toMatchObject({ alertConfig: { enabled: false } });
   });
 
+  it("also turns incidents off for heartbeat and MCP monitors when there are no channels", () => {
+    const d = draft({
+      alerts: { providerIds: [] },
+      monitors: { pages: [], heartbeat: { name: "hb", frequencyMinutes: 5 }, mcpMonitor: { name: "MCP", url: "https://mcp.example.com/mcp" } },
+    });
+    const items = build(d);
+    expect(items.map((i) => i.kind)).toEqual(["heartbeat", "mcp_server"]);
+    for (const i of items) expect(i.payload).toMatchObject({ alertConfig: { enabled: false, incidentEnabled: false } });
+  });
+
   it("builds heartbeat, AI endpoint and MCP monitors with warnings only for their kinds", () => {
     const d = draft({
       alerts: { providerIds: [PROVIDER], warnings: true },

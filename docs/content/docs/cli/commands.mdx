@@ -383,7 +383,7 @@ supercheck monitor update <monitor-id> --interval-minutes 1 --active false
 <Accordions>
 <Accordion title="monitor create and update flags" id="supercheck-monitor-create">
 
-When incidents are enabled on the instance (`SRE_ENABLED`, on by default), a monitor created without `alertConfig` (this command, the API, or a config file that omits it) opens incidents on failure (severity `sev2`, auto-resolved on recovery) but the monitor itself sends no alerts, because no channels are set (incident notifications still follow your project's incident policy). To enable alerts and choose channels, edit the monitor or send `alertConfig` through the API or a config file. `monitor create` has no flag to turn incidents off: use `"incidentEnabled": false` in `alertConfig`, which is required for heartbeat and MCP server monitors (`{ "enabled": false }` alone still opens incidents there).
+When incidents are enabled on the instance (`SRE_ENABLED`, on by default), a monitor created without `alertConfig` (this command, the API, or a config file that omits it) opens incidents on failure (severity `sev2`, auto-resolved on recovery) but the monitor itself sends no alerts, because no channels are set (incident notifications still follow your project's incident policy). To enable alerts and choose channels, edit the monitor or send `alertConfig` through the API or a config file. `monitor create` has no flag to turn incidents off: send `alertConfig` through the API or a config file: `{ "enabled": false }` turns incidents off for ordinary monitors, while heartbeat and MCP server monitors re-apply the incident default and need `"incidentEnabled": false`.
 
 | Flag | Required | Default | Description |
 |---|---|---|---|
