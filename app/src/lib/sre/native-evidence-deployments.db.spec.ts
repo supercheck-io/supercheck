@@ -100,3 +100,31 @@ it("lists stored deploy evidence first, so a short newest-first cut for investig
   expect(listed[0].evidenceType).toBe("deployment");
   expect(listed[1].title).toBe("Monitor result 0");
 });
+
+it("leads with at most three deploys, one per deploy, and never lets deploys crowd out telemetry or connector evidence", async () => {
+  const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org3", createdAt: new Date() }).returning();
+  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
+  const [incident] = await mockDatabase.insert(schema.sreIncidents).values({
+    organizationId: org.id, projectId: project.id, incidentNumber: 1, title: "Errors", severity: "sev2", status: "triggered",
+  }).returning();
+  const base = { organizationId: org.id, projectId: project.id, incidentId: incident.id, sourceUri: "supercheck://x" };
+  const deploy = (n: number, status: string, createdAt: Date) => ({ ...base, sourceType: "native" as const, evidenceType: "deployment" as const,
+    title: `Deploy ${n} (${status})`, citationQuery: `sre_service_deployments.id = d${n}`, observedAt: hoursAgo(5), createdAt });
+  await mockDatabase.insert(schema.sreEvidenceItems).values([
+    // Deploy 1 stored twice: in progress, then re-collected after it finished.
+    deploy(1, "in progress", hoursAgo(2)), deploy(1, "succeeded", hoursAgo(1)),
+    ...Array.from({ length: 7 }, (_, i) => deploy(i + 2, "succeeded", hoursAgo(3))),
+    ...Array.from({ length: 6 }, (_, i) => ({ ...base, sourceType: "native" as const, title: `Monitor result ${i}`, evidenceType: "metric" as const, observedAt: hoursAgo(i / 10) })),
+    ...Array.from({ length: 9 }, (_, i) => ({ ...base, sourceType: "github" as const, title: `Commit ${i}`, evidenceType: "deployment" as const, observedAt: hoursAgo(10 + i) })),
+    { ...base, sourceType: "datadog" as const, title: "Error rate spike", evidenceType: "metric" as const, observedAt: hoursAgo(0.1) },
+  ]);
+  const scope = { organizationId: org.id, projectId: project.id, incidentId: incident.id };
+  const native = await listStoredSreEvidence({ ...scope, sourceMode: "native", limit: 8 });
+  const deploys = native.filter((e) => e.evidenceType === "deployment");
+  expect(deploys).toHaveLength(3);
+  expect(deploys[0].title).toBe("Deploy 1 (succeeded)"); // the newest copy, once
+  expect(native.filter((e) => e.title.startsWith("Monitor result"))).toHaveLength(5);
+  // Connector evidence keeps plain newest-first order: commits do not push out telemetry.
+  const connector = await listStoredSreEvidence({ ...scope, sourceMode: "connector", limit: 3 });
+  expect(connector[0].title).toBe("Error rate spike");
+});

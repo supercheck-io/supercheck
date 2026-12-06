@@ -801,7 +801,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     "sre_service",
     {
       service: searchArg("exact service name").describe("service name (case-insensitive exact match)"),
-      environment: z.string().trim().min(1).max(50).optional(),
+      environment: z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9._-]+$/).optional(),
       since,
       limit: z.number().int().min(1).max(MAX_LIMIT).default(20),
     },
