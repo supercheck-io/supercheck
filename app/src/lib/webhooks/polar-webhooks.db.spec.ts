@@ -178,12 +178,58 @@ describe("2026-10 webhook payloads through the real handlers", () => {
     }
   });
 
+  it.each([["after a renewal reset", true], ["in a past-due window that kept its start", false]])(
+    "flushes renewal-gap usage into the new window and counts it %s", async (_name, renewed) => {
+      const savedFetch = global.fetch;
+      const savedEnv = { SELF_HOSTED: process.env.SELF_HOSTED, POLAR_ACCESS_TOKEN: process.env.POLAR_ACCESS_TOKEN, POLAR_WEBHOOK_SECRET: process.env.POLAR_WEBHOOK_SECRET, POLAR_SERVER: process.env.POLAR_SERVER };
+      Object.assign(process.env, { SELF_HOSTED: "false", POLAR_ACCESS_TOKEN: "test", POLAR_WEBHOOK_SECRET: "test", POLAR_SERVER: "sandbox" });
+      const hour = 3_600_000;
+      const oldStart = new Date(Date.now() - 31 * 24 * hour);
+      const renewedAt = new Date(Date.now() - hour);
+      const newEnd = new Date(renewedAt.getTime() + 30 * 24 * hour);
+      await mockDatabase.update(schema.organization).set({ usagePeriodStart: renewed ? renewedAt : oldStart, usagePeriodEnd: newEnd,
+        playwrightMinutesUsed: renewed ? 0 : 7 }).where(eq(schema.organization.id, orgId));
+      const [gap] = await mockDatabase.insert(schema.usageEvents).values({ organizationId: orgId, eventType: "playwright_execution",
+        eventName: "playwright_minutes", units: "2.5", unitType: "minutes", billingPeriodStart: oldStart, billingPeriodEnd: renewedAt,
+        createdAt: new Date(renewedAt.getTime() + 60_000), syncAttempts: 2, syncError: "Billing renewal not received yet; retrying" }).returning();
+      // Recorded inside the closed period: stays parked and is not sent.
+      await mockDatabase.insert(schema.usageEvents).values({ organizationId: orgId, eventType: "playwright_execution",
+        eventName: "playwright_minutes", units: "1", unitType: "minutes", billingPeriodStart: oldStart, billingPeriodEnd: renewedAt,
+        createdAt: new Date(renewedAt.getTime() - 60_000), syncError: "Billing period closed; manual reconciliation required" });
+      global.fetch = jest.fn(async () => new Response(JSON.stringify({ inserted: 1 })));
+      try {
+        const { polarUsageService } = await import("@/lib/services/polar-usage.service");
+        await expect(polarUsageService.flushOrganizationUsage(orgId)).resolves.toEqual({ synced: 1, pending: 0 });
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        const [moved] = await mockDatabase.select().from(schema.usageEvents).where(eq(schema.usageEvents.id, gap.id));
+        expect(moved).toMatchObject({ syncedToPolar: true, billingPeriodEnd: newEnd, billingPeriodStart: renewed ? renewedAt : oldStart });
+        // Renewed: the reset zeroed the counter, so the gap usage is added. Past due: it was already counted.
+        expect(Number((await org()).playwrightMinutesUsed)).toBe(renewed ? 2.5 : 7);
+      } finally {
+        global.fetch = savedFetch;
+        for (const [key, value] of Object.entries(savedEnv)) {
+          if (value === undefined) delete process.env[key]; else process.env[key] = value;
+        }
+      }
+    });
+
   it("reports parked usage and receipts with real aggregate SQL", async () => {
     await mockDatabase.insert(schema.usageEvents).values({ organizationId: orgId, eventType: "playwright_execution", eventName: "playwright_minutes",
-      units: "1", unitType: "minutes", billingPeriodStart: new Date(0), billingPeriodEnd: new Date(1000), createdAt: new Date(0) });
+      units: "1", unitType: "minutes", billingPeriodStart: new Date(0), billingPeriodEnd: new Date(1000), createdAt: new Date(0),
+      syncError: "Billing period closed; manual reconciliation required" });
+    // Waiting for a renewal is pending, not parked: it needs no person yet.
+    const renewedAt = new Date(Date.now() - 60_000);
+    await mockDatabase.insert(schema.usageEvents).values({ organizationId: orgId, eventType: "playwright_execution", eventName: "playwright_minutes",
+      units: "1", unitType: "minutes", billingPeriodStart: new Date(0), billingPeriodEnd: renewedAt, createdAt: new Date(),
+      syncError: "Billing renewal not received yet; retrying" });
     await mockDatabase.insert(schema.executionUsageReceipts).values({ id: randomUUID(), organizationId: orgId, runId: "parked-run", eventType: "playwright_execution",
       units: "1", billingPeriodStart: new Date(0), billingPeriodEnd: new Date(1000), nextAttemptAt: null });
-    expect(await getBillingReconciliationStatus()).toMatchObject({ pendingEvents: 1, parkedEvents: 1, pendingReceipts: 1, parkedReceipts: 1, requiresAttention: true });
+    await mockDatabase.insert(schema.executionUsageReceipts).values({ id: randomUUID(), organizationId: orgId, runId: "renewal-run", eventType: "playwright_execution",
+      units: "1", billingPeriodStart: new Date(0), billingPeriodEnd: renewedAt, nextAttemptAt: new Date() });
+    const status = await getBillingReconciliationStatus();
+    expect(status).toMatchObject({ pendingEvents: 2, parkedEvents: 1, pendingReceipts: 2, parkedReceipts: 1, requiresAttention: true });
+    // The age check ignores parked usage and usage waiting for a renewal: neither is a stuck sync.
+    expect(status.oldestPendingAt).toBeNull();
   });
 
   it("activates the plan from a snake_case subscription.active and stores the billing period", async () => {
