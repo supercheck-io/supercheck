@@ -1,6 +1,6 @@
 "use client";
 
-import { buildOAuthResumePath, sanitizeNextPath } from "@/lib/auth/safe-next-path";
+import { buildOAuthResumePath, sanitizeChallengeNext } from "@/lib/auth/safe-next-path";
 import { continueAfterSignIn } from "@/lib/auth/after-sign-in";
 import { signIn } from "@/utils/auth-client";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -27,7 +27,10 @@ export default function SignInPage() {
 function SignInPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [error, setError] = useState<string | null>(null);
+  // The GitHub/Google two-factor gate sends people back here if the code prompt could not start.
+  const [error, setError] = useState<string | null>(() =>
+    searchParams.get("error") === "two_factor" ? "We couldn't start two-factor verification. Sign in again." : null,
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [inviteData, setInviteData] = useState<InviteData | null>(null);
   const [isFromNotification, setIsFromNotification] = useState(false);
@@ -40,7 +43,8 @@ function SignInPageContent() {
   const nextPath = useMemo(
     // An MCP client's authorization request resumes after sign-in; otherwise only
     // the allowlisted `next` continuations apply.
-    () => buildOAuthResumePath(searchParams) ?? sanitizeNextPath(searchParams.get("next")),
+    // `sanitizeChallengeNext` also keeps an OAuth resume carried in `next` by "Sign in again" on the 2FA challenge.
+    () => buildOAuthResumePath(searchParams) ?? sanitizeChallengeNext(searchParams.get("next")),
     [searchParams],
   );
 

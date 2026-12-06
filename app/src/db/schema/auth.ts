@@ -12,6 +12,7 @@ import {
   uuid,
   boolean,
   index,
+  uniqueIndex,
   integer,
   jsonb,
   check,
@@ -175,7 +176,7 @@ export const twoFactor = pgTable(
   },
   (table) => ({
     // The plugin flags `secret` as indexed, but nothing looks a row up by its encrypted secret.
-    userIdIdx: index("two_factor_user_id_idx").on(table.userId),
+    userIdIdx: uniqueIndex("two_factor_user_id_idx").on(table.userId), // One factor per user.
   })
 );
 

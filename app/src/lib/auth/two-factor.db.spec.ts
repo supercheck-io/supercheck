@@ -369,4 +369,49 @@ describe("changing the second factor", () => {
     expect(hasSession(signIn.jar)).toBe(true);
     expect(await resetTwoFactor(userId)).toBe(false);
   });
+
+  it("never reveals the secret after setup, and new backup codes need a current code", async () => {
+    const { userId, password, jar } = await enrolledUser();
+    expect((await call("/two-factor/get-totp-uri", { password }, jar)).status).toBe(403);
+    expect((await call("/two-factor/generate-backup-codes", { password }, jar)).status).toBe(400);
+    const fresh = await call("/two-factor/generate-backup-codes", { password, code: await currentCode(userId) }, jar);
+    expect(fresh.status).toBe(200);
+    expect(fresh.json.backupCodes).toHaveLength(10);
+  });
+
+  it("checks the password before the code, and locks after 10 wrong codes", async () => {
+    const { userId, password, jar } = await enrolledUser();
+    const wrongPassword = await call("/two-factor/disable", { password: "nope-nope-nope", code: await currentCode(userId) }, jar);
+    expect(wrongPassword.json.code).toBe("INVALID_PASSWORD"); // A right code is never confirmed without the password.
+    for (let i = 0; i < 10; i++) {
+      expect((await call("/two-factor/disable", { password, code: "abcde-fghij" }, jar)).json.code).toBe("INVALID_CODE");
+    }
+    const locked = await call("/two-factor/disable", { password, code: await currentCode(userId) }, jar);
+    expect(locked.status).toBe(429);
+    const [user] = await mockDatabase.select().from(schema.user).where(eq(schema.user.id, userId));
+    expect(user.twoFactorEnabled).toBe(true);
+  });
+
+  it("changing the password ends trusted devices", async () => {
+    const { userId, password, jar } = await enrolledUser();
+    await mockDatabase.insert(schema.verification).values({
+      identifier: `trust-device-${randomUUID()}`,
+      value: userId,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const changed = await call("/change-password", { currentPassword: password, newPassword: "another-long-password-1" }, jar);
+    expect(changed.status).toBe(200);
+    const left = await mockDatabase.select().from(schema.verification).where(eq(schema.verification.value, userId));
+    expect(left.filter((v) => v.identifier.startsWith("trust-device-"))).toHaveLength(0);
+  });
+
+  it("a reset of an unfinished setup reports nothing to reset and keeps the user signed in", async () => {
+    const password = "correct-horse-battery";
+    const signUp = await call("/sign-up/email", { email: `${randomUUID()}@example.com`, password, name: "Half" });
+    const userId = (signUp.json.user as { id: string }).id;
+    await call("/two-factor/enable", { password }, signUp.jar);
+    expect(await resetTwoFactor(userId)).toBe(false);
+    expect(await sessionsOf(userId)).toHaveLength(1);
+    expect(await mockDatabase.select().from(schema.twoFactor).where(eq(schema.twoFactor.userId, userId))).toHaveLength(0);
+  });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
@@ -32,6 +32,11 @@ function TwoFactorChallenge() {
   const [trustDevice, setTrustDevice] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; restart?: boolean } | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  // The field is disabled while a code is checked; give focus back so the next attempt can be typed straight away.
+  useEffect(() => {
+    if (!busy && !error?.restart) input.current?.focus();
+  }, [busy, error]);
 
   // Password sign-in forwards its own query; GitHub/Google sign-in arrives with `next` set by the server gate.
   const inviteToken = useMemo(() => parseInviteToken(searchParams.get("invite")), [searchParams]);
@@ -106,10 +111,17 @@ function TwoFactorChallenge() {
         }}
       >
         <FieldGroup>
+          <div className="flex items-center gap-2">
+            <Checkbox id="trust-device" checked={trustDevice} onCheckedChange={(v) => setTrustDevice(v === true)} disabled={busy} />
+            <Label htmlFor="trust-device" className="font-normal">
+              Don&apos;t ask again on this device for 30 days
+            </Label>
+          </div>
           <Field>
             <FieldLabel htmlFor="two-factor-code">{useBackup ? "Backup code" : "Authentication code"}</FieldLabel>
             <Input
               id="two-factor-code"
+              ref={input}
               key={useBackup ? "backup" : "totp"}
               value={code}
               onChange={(event) => onCodeChange(event.target.value)}
@@ -123,12 +135,6 @@ function TwoFactorChallenge() {
               required
             />
           </Field>
-          <div className="flex items-center gap-2">
-            <Checkbox id="trust-device" checked={trustDevice} onCheckedChange={(v) => setTrustDevice(v === true)} disabled={busy} />
-            <Label htmlFor="trust-device" className="font-normal">
-              Don&apos;t ask again on this device for 30 days
-            </Label>
-          </div>
           <Button type="submit" size="lg" className="w-full" disabled={busy || !!error?.restart || code.trim().length === 0}>
             {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
             Verify

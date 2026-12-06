@@ -221,7 +221,8 @@ export function AccountDialog({ open, onOpenChange }: { open: boolean; onOpenCha
             {isMcpEnabled && <TabsTrigger value="connected-apps">Connected apps</TabsTrigger>}
           </TabsList>
           <TabsContent value="profile" forceMount className="pt-4 data-[state=inactive]:hidden">{profile}</TabsContent>
-          <TabsContent value="security" className="pt-4 max-h-[60vh] overflow-y-auto"><SecurityTab /></TabsContent>
+          {/* Kept mounted so backup codes on screen survive a tab switch. */}
+          <TabsContent value="security" forceMount className="pt-4 max-h-[60vh] overflow-y-auto data-[state=inactive]:hidden"><SecurityTab /></TabsContent>
           {isMcpEnabled && <TabsContent value="connected-apps" className="pt-4 max-h-[60vh] overflow-y-auto"><ConnectedApps /></TabsContent>}
         </Tabs>
       </DialogContent>

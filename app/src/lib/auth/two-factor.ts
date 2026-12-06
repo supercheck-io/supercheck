@@ -28,24 +28,63 @@ async function hasPassword(ctx: AuthHookContext, userId: string): Promise<boolea
   return accounts.some((account) => account.providerId === "credential" && !!account.password);
 }
 
-/** The current authenticator code or an unused backup code. Read-only: disabling deletes the row anyway. */
+const MAX_CODE_FAILURES = 10;
+const CODE_LOCKOUT_MS = 15 * 60 * 1000;
+
+/**
+ * The current authenticator code or an unused backup code, sharing the plugin's sign-in lockout (10 failures locks
+ * for 15 minutes), so this check cannot be used to guess codes. Read-only on success.
+ */
 async function verifyCurrentFactor(ctx: AuthHookContext, userId: string, code: string): Promise<boolean> {
-  const row = await ctx.context.adapter.findOne<{ secret: string; backupCodes: string }>({
-    model: "twoFactor",
-    where: [{ field: "userId", value: userId }],
-  });
+  const row = await ctx.context.adapter.findOne<{
+    id: string;
+    secret: string;
+    backupCodes: string;
+    failedVerificationCount?: number | null;
+    lockedUntil?: Date | string | null;
+  }>({ model: "twoFactor", where: [{ field: "userId", value: userId }] });
   if (!row) return false;
+  if (row.lockedUntil && new Date(row.lockedUntil).getTime() > Date.now()) {
+    throw new APIError("TOO_MANY_REQUESTS", { message: "Too many wrong codes. Try again in 15 minutes.", code: "ACCOUNT_TEMPORARILY_LOCKED" });
+  }
   const key = ctx.context.secretConfig;
+  let ok = false;
   if (/^\d{6}$/.test(code)) {
     const secret = await symmetricDecrypt({ key, data: row.secret });
-    if (await createOTP(secret, { period: 30, digits: 6 }).verify(code)) return true;
+    ok = await createOTP(secret, { period: 30, digits: 6 }).verify(code);
   }
-  try {
-    const codes = JSON.parse(await symmetricDecrypt({ key, data: row.backupCodes })) as unknown;
-    return Array.isArray(codes) && codes.includes(code);
-  } catch {
-    return false;
+  if (!ok) {
+    try {
+      const codes = JSON.parse(await symmetricDecrypt({ key, data: row.backupCodes })) as unknown;
+      ok = Array.isArray(codes) && codes.includes(code);
+    } catch {
+      ok = false;
+    }
   }
+  const failures = ok ? 0 : (row.failedVerificationCount ?? 0) + 1;
+  if (failures !== (row.failedVerificationCount ?? 0)) {
+    await ctx.context.adapter.update({
+      model: "twoFactor",
+      where: [{ field: "id", value: row.id }],
+      update: {
+        failedVerificationCount: failures >= MAX_CODE_FAILURES ? 0 : failures,
+        ...(failures >= MAX_CODE_FAILURES ? { lockedUntil: new Date(Date.now() + CODE_LOCKOUT_MS) } : {}),
+      },
+    });
+  }
+  return ok;
+}
+
+/** The plugin's own password check, run first so a code is never judged for a caller without the password. */
+async function assertPassword(ctx: AuthHookContext, userId: string): Promise<void> {
+  const password = ((ctx.body ?? {}) as Record<string, unknown>).password;
+  const account = await ctx.context.internalAdapter.findCredentialAccount(userId);
+  const valid =
+    typeof password === "string" &&
+    password.length <= 256 &&
+    !!account?.password &&
+    (await ctx.context.password.verify({ hash: account.password, password }));
+  if (!valid) throw new APIError("BAD_REQUEST", { message: "Invalid password", code: "INVALID_PASSWORD" });
 }
 
 /**
@@ -53,7 +92,8 @@ async function verifyCurrentFactor(ctx: AuthHookContext, userId: string, code: s
  * - ID-token social sign-in is refused: the app never uses it, and it would create a session with no second factor.
  * - Changing or revealing the factor needs a password (the plugin checks it) or, for a user without one, a sign-in
  *   in the last 10 minutes.
- * - Turning 2FA off also needs a current code, so a stolen session plus password cannot remove the factor.
+ * - Turning 2FA off or replacing the backup codes also needs a current code, checked after the password and under
+ *   the plugin's lockout; the secret is never revealed again after setup.
  */
 export async function twoFactorBefore(ctx: AuthHookContext): Promise<void> {
   const body = (ctx.body ?? {}) as Record<string, unknown>;
@@ -71,13 +111,21 @@ export async function twoFactorBefore(ctx: AuthHookContext): Promise<void> {
     return;
   }
   if (!SENSITIVE_PATHS.has(ctx.path) || !session) return; // Without a session the endpoint answers 401 itself.
-  if (!(await hasPassword(ctx, session.user.id))) {
+  // The secret is shown once, at setup. Revealing it later would let anyone with the password copy the factor.
+  if (ctx.path === "/two-factor/get-totp-uri" && session.user.twoFactorEnabled) {
+    throw new APIError("FORBIDDEN", { message: "Set up two-factor authentication again to get a new QR code" });
+  }
+  const passwordUser = await hasPassword(ctx, session.user.id);
+  if (!passwordUser) {
     const signedInAt = new Date(session.session.createdAt).getTime();
     if (Date.now() - signedInAt > FRESH_SESSION_MS) {
       throw new APIError("FORBIDDEN", { message: "Sign in again to continue", code: "SESSION_NOT_FRESH" });
     }
   }
-  if (ctx.path === "/two-factor/disable") {
+  // Turning the factor off or replacing the backup codes also needs a current code, so a stolen session plus the
+  // password cannot remove or take over the factor.
+  if (session.user.twoFactorEnabled && (ctx.path === "/two-factor/disable" || ctx.path === "/two-factor/generate-backup-codes")) {
+    if (passwordUser) await assertPassword(ctx, session.user.id);
     const code = typeof body.code === "string" ? body.code.trim() : "";
     if (!code || !(await verifyCurrentFactor(ctx, session.user.id, code))) {
       throw new APIError("BAD_REQUEST", { message: "Enter a current authenticator or backup code", code: "INVALID_CODE" });
@@ -108,13 +156,14 @@ export async function revokeTrustedDevices(userId: string, executor: Pick<typeof
  */
 export async function resetTwoFactor(userId: string): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const removed = await tx.delete(twoFactorTable).where(eq(twoFactorTable.userId, userId)).returning({ id: twoFactorTable.id });
+    await tx.delete(twoFactorTable).where(eq(twoFactorTable.userId, userId));
     const [updated] = await tx
       .update(userTable)
       .set({ twoFactorEnabled: false, updatedAt: new Date() })
       .where(and(eq(userTable.id, userId), eq(userTable.twoFactorEnabled, true)))
       .returning({ id: userTable.id });
-    if (removed.length === 0 && !updated) return false;
+    // An unfinished setup leaves a row but no factor: remove it, and report that there was nothing to reset.
+    if (!updated) return false;
     await revokeTrustedDevices(userId, tx);
     await tx.delete(sessionTable).where(eq(sessionTable.userId, userId));
     return true;
@@ -143,26 +192,40 @@ async function sendTwoFactorChangeEmail(user: { email: string }, change: TwoFact
   }
 }
 
+/** The factor change already happened; a failed cleanup step is logged, never turned into an error response. */
+async function bestEffort(step: string, work: () => Promise<void>): Promise<void> {
+  try {
+    await work();
+  } catch (error) {
+    console.error(`Two-factor ${step} failed:`, error instanceof Error ? error.name : "unknown error");
+  }
+}
+
 export async function twoFactorAfter(ctx: AuthHookContext): Promise<void> {
   const failed = isAPIError(ctx.context.returned);
   const enrollingUser = enrolling.get(ctx.context);
   enrolling.delete(ctx.context);
   if (failed) return;
 
+  if (ctx.path === "/change-password") {
+    const user = ctx.context.newSession?.user ?? (await getSessionFromCtx(ctx).catch(() => null))?.user;
+    if (user) await bestEffort("trusted-device cleanup", () => revokeTrustedDevices(user.id));
+    return;
+  }
   if (ctx.path === "/two-factor/verify-totp" && enrollingUser) {
-    await revokeOtherSessions(ctx, enrollingUser.id);
-    await recordTwoFactorChange(enrollingUser, "enabled");
+    await bestEffort("session cleanup", () => revokeOtherSessions(ctx, enrollingUser.id));
+    await bestEffort("audit", () => recordTwoFactorChange(enrollingUser, "enabled"));
     return;
   }
   if (ctx.path !== "/two-factor/disable" && ctx.path !== "/two-factor/generate-backup-codes") return;
-  const user = (ctx.context.newSession?.user ?? (await getSessionFromCtx(ctx))?.user) as SessionUser | undefined;
+  const user = (ctx.context.newSession?.user ?? (await getSessionFromCtx(ctx).catch(() => null))?.user) as SessionUser | undefined;
   if (!user) return;
   if (ctx.path === "/two-factor/disable") {
-    await revokeOtherSessions(ctx, user.id);
-    await revokeTrustedDevices(user.id);
-    await recordTwoFactorChange(user, "disabled");
+    await bestEffort("session cleanup", () => revokeOtherSessions(ctx, user.id));
+    await bestEffort("trusted-device cleanup", () => revokeTrustedDevices(user.id));
+    await bestEffort("audit", () => recordTwoFactorChange(user, "disabled"));
   } else {
-    await recordTwoFactorChange(user, "backup_codes");
+    await bestEffort("audit", () => recordTwoFactorChange(user, "backup_codes"));
   }
 }
 
@@ -171,7 +234,6 @@ export async function twoFactorAfter(ctx: AuthHookContext): Promise<void> {
  * a future Better Auth version or plugin cannot skip the second factor.
  * - The verify endpoints are the second factor; enable and disable rotate an already verified session.
  * - /sign-in/email and /callback/:id create the session, then their gates delete it and start the challenge.
- * - /admin/impersonate-user is a super-admin action, and the auth route refuses /two-factor/* while impersonating.
  */
 const SESSION_PATHS_FOR_TWO_FACTOR_USERS = new Set([
   "/two-factor/verify-totp",
@@ -180,7 +242,6 @@ const SESSION_PATHS_FOR_TWO_FACTOR_USERS = new Set([
   "/two-factor/disable",
   "/sign-in/email",
   "/callback/:id",
-  "/admin/impersonate-user",
 ]);
 
 /**

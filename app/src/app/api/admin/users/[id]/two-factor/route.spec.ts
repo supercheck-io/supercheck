@@ -48,3 +48,8 @@ it("says so when the user has no second factor", async () => {
   expect((await reset()).status).toBe(409);
   expect(revokeCredentialsAfterPasswordResetSafely).not.toHaveBeenCalled();
 });
+
+it("answers 404 for an id that is not a user id", async () => {
+  expect((await reset("not-a-uuid")).status).toBe(404);
+  expect(resetTwoFactor).not.toHaveBeenCalled();
+});

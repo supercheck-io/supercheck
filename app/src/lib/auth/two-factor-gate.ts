@@ -7,7 +7,7 @@ import { createHMAC } from "@better-auth/utils/hmac";
 /**
  * Better Auth's twoFactor plugin challenges only password sign-in. This plugin gives GitHub/Google sign-in
  * (`/callback/:id`) the same challenge, using the plugin's own cookies and verification rows so its verify endpoints
- * finish the sign-in. `two-factor-gate.spec.ts` pins these names: a Better Auth upgrade that changes them fails a test
+ * finish the sign-in. `two-factor.db.spec.ts` pins these names: a Better Auth upgrade that changes them fails a test
  * instead of silently skipping the second factor.
  */
 export const TWO_FACTOR_COOKIE = "two_factor";

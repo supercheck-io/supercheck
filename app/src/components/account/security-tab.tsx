@@ -30,7 +30,8 @@ export function setupKey(totpURI: string): string {
   }
 }
 
-function describe(failure: Failure): string {
+function describe(failure: Failure, setup = false): string {
+  if (setup && failure?.code === "INVALID_CODE") return "That code didn't work. Enter the current code from your authenticator app.";
   if (failure?.code === "SESSION_NOT_FRESH") return "For your security, sign in again before changing two-factor settings.";
   if (failure?.code === "INVALID_PASSWORD") return "That password is incorrect.";
   if (failure?.code === "INVALID_CODE") return "That code didn't work. Enter the current code from your authenticator app or an unused backup code.";
@@ -152,10 +153,13 @@ export function SecurityTab() {
     }
     if (action === "codes") {
       return run(
-        () => authClient.twoFactor.generateBackupCodes(passwordBody as { password: string }),
+        // The server also requires a current code here (see lib/auth/two-factor.ts).
+        () => authClient.$fetch<{ backupCodes: string[] }>("/two-factor/generate-backup-codes", { method: "POST", body: { ...passwordBody, code: code.trim() } }) as Promise<{ data: { backupCodes: string[] } | null; error: Failure }>,
         (data) => {
           setPassword("");
+          setCode("");
           setStep({ kind: "codes", backupCodes: data.backupCodes });
+          authClient.$store.notify("$sessionSignal");
         },
       );
     }
@@ -164,6 +168,8 @@ export function SecurityTab() {
       () => authClient.$fetch<{ status: boolean }>("/two-factor/disable", { method: "POST", body: { ...passwordBody, code: code.trim() } }) as Promise<{ data: { status: boolean } | null; error: Failure }>,
       () => {
         reset();
+        // A raw $fetch skips the client's session refresh, so the badge would still say On.
+        authClient.$store.notify("$sessionSignal");
         toast.success("Two-factor authentication turned off");
       },
     );
@@ -184,7 +190,7 @@ export function SecurityTab() {
   const error = failure && (
     <Alert variant="error" role="alert">
       <AlertDescription>
-        {describe(failure)}
+        {describe(failure, step.kind === "scan")}
         {failure.code === "SESSION_NOT_FRESH" && (
           <Button
             type="button"
@@ -256,7 +262,7 @@ export function SecurityTab() {
               <Input id="two-factor-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
             </div>
           )}
-          {step.action === "disable" && (
+          {step.action !== "enable" && (
             <div className="space-y-2">
               <Label htmlFor="two-factor-disable-code">Authentication or backup code</Label>
               <Input id="two-factor-disable-code" autoComplete="one-time-code" spellCheck={false} className="font-mono" value={code} onChange={(e) => setCode(e.target.value)} required autoFocus={!hasPassword} />
