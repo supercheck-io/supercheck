@@ -1,5 +1,10 @@
 import { fetchSuperAdminUsers } from "./use-super-admin";
 
+const savedFetch = global.fetch;
+afterEach(() => {
+  global.fetch = savedFetch;
+});
+
 const page = (ids: number[], hasMore: boolean) =>
   ({ ok: true, json: async () => ({ success: true, data: ids.map((id) => ({ id: String(id) })), pagination: { hasMore } }) }) as Response;
 
@@ -21,4 +26,19 @@ it("fails the whole list when a later page fails", async () => {
     .mockResolvedValueOnce(page(Array.from({ length: 200 }, (_, i) => i), true))
     .mockResolvedValueOnce({ ok: false, status: 500 } as Response);
   await expect(fetchSuperAdminUsers()).rejects.toThrow("HTTP 500");
+});
+
+it("stops at a page cap when the server keeps answering with a full page", async () => {
+  const fetchMock = jest.fn(async () => page(Array.from({ length: 200 }, (_, i) => i), true));
+  global.fetch = fetchMock;
+  const users = await fetchSuperAdminUsers();
+  expect(fetchMock).toHaveBeenCalledTimes(100);
+  expect(users).toHaveLength(200); // the same page every time: each user once
+});
+
+it("keeps a user once when a sign-up shifts the next page", async () => {
+  global.fetch = jest.fn()
+    .mockResolvedValueOnce(page(Array.from({ length: 200 }, (_, i) => i), true))
+    .mockResolvedValueOnce(page([199, 200], false));
+  expect(await fetchSuperAdminUsers()).toHaveLength(201);
 });

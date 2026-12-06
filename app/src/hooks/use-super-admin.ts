@@ -55,17 +55,21 @@ export async function fetchSuperAdminStats(): Promise<SystemStats> {
 
 /** The users API returns at most 200 per page (newest first, by id), so read every page. */
 const USERS_PAGE_SIZE = 200;
+/** Stops a server that ignores offset from looping forever: 100 pages is 20,000 users. */
+const MAX_USER_PAGES = 100;
 
 export async function fetchSuperAdminUsers(): Promise<AdminUser[]> {
-  const users: AdminUser[] = [];
-  for (let offset = 0; ; offset += USERS_PAGE_SIZE) {
-    const response = await fetch(`/api/admin/users?limit=${USERS_PAGE_SIZE}&offset=${offset}`);
+  const users = new Map<string, AdminUser>();
+  for (let page = 0; page < MAX_USER_PAGES; page++) {
+    const response = await fetch(`/api/admin/users?limit=${USERS_PAGE_SIZE}&offset=${page * USERS_PAGE_SIZE}`);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     if (!data.success) throw new Error(data.error || "Failed to fetch users");
-    users.push(...data.data);
-    if (!data.pagination?.hasMore) return users;
+    // A sign-up between pages shifts the window by one: keep each user once.
+    for (const user of data.data as AdminUser[]) users.set(user.id, user);
+    if (!data.pagination?.hasMore || data.data.length < USERS_PAGE_SIZE) break;
   }
+  return [...users.values()];
 }
 
 export async function fetchSuperAdminOrganizations(): Promise<AdminOrganization[]> {
