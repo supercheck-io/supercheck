@@ -308,7 +308,7 @@ export const overagePricing = pgTable("overage_pricing", {
   k6VuMinutePriceCents: integer("k6_vu_minute_price_cents").notNull(), // e.g., 1 = $0.01 per VU minute
   // Nullable fractional-cent rate; legacy integer rate remains the fallback.
   k6VuMinutePriceCentsOverride: numeric("k6_vu_minute_price_cents_override", { precision: 14, scale: 4, mode: "number" }),
-  aiCreditPriceCents: integer("ai_credit_price_cents").notNull().default(5), // e.g., 5 = $0.05 per AI credit
+  aiCreditPriceCents: integer("ai_credit_price_cents").notNull().default(0), // AI credits have no paid overage; legacy column, nothing reads it
   sreInvestigationUnitPriceCents: integer(
     "sre_investigation_unit_price_cents"
   )

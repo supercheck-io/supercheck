@@ -95,3 +95,28 @@ it("0098 leaves a custom contract alone even when it shares an old stock value",
   expect(limits.maxOrganizations).toBe(2);
   expect(rates.aiCreditPriceCents).toBe(5);
 });
+
+it("0098 leaves a custom contract alone when only an unchecked plan column differs", async () => {
+  // Stock Plus in every respect (legacy organizations 2, AI rate 5) except its own data retention.
+  await client`UPDATE plan_limits SET max_organizations = 2, data_retention_days = 14 WHERE plan = 'plus'`;
+  await client`UPDATE overage_pricing SET ai_credit_price_cents = 5, playwright_minute_price_cents = 1,
+    k6_vu_minute_price_cents_override = 0.2, sre_investigation_unit_price_cents = 25 WHERE plan = 'plus'`;
+  const sql = readFileSync(path.join(__dirname, "../../db/migrations/0098_stale_plan_values.sql"), "utf8");
+  for (const statement of sql.split("--> statement-breakpoint")) await client.unsafe(statement);
+  const [limits] = await database.select().from(schema.planLimits).where(eq(schema.planLimits.plan, "plus"));
+  const [rates] = await database.select().from(schema.overagePricing).where(eq(schema.overagePricing.plan, "plus"));
+  expect(limits.maxOrganizations).toBe(2);
+  expect(rates.aiCreditPriceCents).toBe(5);
+});
+
+it("0098 zeroes the AI rate of a stock row whose organization limit is already 1", async () => {
+  await client`UPDATE plan_limits SET max_organizations = 1, data_retention_days = 7 WHERE plan = 'plus'`;
+  await client`UPDATE overage_pricing SET ai_credit_price_cents = 5, playwright_minute_price_cents = 1,
+    k6_vu_minute_price_cents_override = 0.2, sre_investigation_unit_price_cents = 25 WHERE plan = 'plus'`;
+  const sql = readFileSync(path.join(__dirname, "../../db/migrations/0098_stale_plan_values.sql"), "utf8");
+  for (const statement of sql.split("--> statement-breakpoint")) await client.unsafe(statement);
+  const [limits] = await database.select().from(schema.planLimits).where(eq(schema.planLimits.plan, "plus"));
+  const [rates] = await database.select().from(schema.overagePricing).where(eq(schema.overagePricing.plan, "plus"));
+  expect(limits.maxOrganizations).toBe(1);
+  expect(rates.aiCreditPriceCents).toBe(0);
+});

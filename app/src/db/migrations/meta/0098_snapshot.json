@@ -1302,7 +1302,7 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 5
+          "default": 0
         },
         "sre_investigation_unit_price_cents": {
           "name": "sre_investigation_unit_price_cents",
