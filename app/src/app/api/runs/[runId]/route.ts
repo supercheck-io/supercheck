@@ -10,6 +10,7 @@ import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-con
 import { runReportPath } from "@/lib/run-report-url";
 import { isAgentRun } from "@/lib/agent-test/run-is-agent";
 import { sanitizeAgentSummary } from "@/lib/agent-test/run-summary";
+import { publicRunFailureReason } from "@/lib/run-failure-reason";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
@@ -101,6 +102,7 @@ export async function GET(
     const { agentMetadata, testType, ...rest } = run;
     const response = {
       ...rest,
+      errorDetails: publicRunFailureReason(rest.status, rest.errorDetails, Boolean(rest.reportUrl)),
       agent: sanitizeAgentSummary({ agent: agentMetadata }),
       isAgentRun: await isAgentRun({ jobId: run.jobId, testId: run.testId, testType, projectId: authCtx.project.id }),
       reportUrl: runReportPath(run.id, run.reportUrl),

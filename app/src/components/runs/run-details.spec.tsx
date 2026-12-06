@@ -14,7 +14,9 @@ jest.mock("./run-status-listener", () => ({
   },
 }));
 jest.mock("./ai-job-analyze-button", () => ({ AIJobAnalyzeButton: () => null }));
-jest.mock("@/components/shared/report-viewer", () => ({ ReportViewer: () => null }));
+jest.mock("@/components/shared/report-viewer", () => ({
+  ReportViewer: ({ failureReason }: { failureReason?: string | null }) => <div data-testid="report-viewer">{failureReason}</div>,
+}));
 jest.mock("@/components/playground/performance-test-report", () => ({ PerformanceTestReport: () => null }));
 jest.mock("@/hooks/use-locations", () => ({ useLocationMetadata: () => ({ locations: [] }) }));
 jest.mock("@/components/nav-user", () => ({ NavUser: () => null }));
@@ -91,6 +93,20 @@ describe("RunDetails cancel run", () => {
     // The permissions load has finished once the Delete action shows.
     await screen.findByRole("button", { name: /delete/i });
     expect(cancelButton()).not.toBeInTheDocument();
+  });
+
+  it("passes the stored failure reason to the report viewer for a failed run", async () => {
+    mockFetch("project_admin", { ok: true, body: { success: true } });
+    renderRun("failed", "The run could not start because the execution environment was unavailable.");
+
+    expect(await screen.findByTestId("report-viewer")).toHaveTextContent("execution environment was unavailable");
+  });
+
+  it("gives the viewer no failure reason for a cancelled run", async () => {
+    mockFetch("project_admin", { ok: true, body: { success: true } });
+    renderRun("error", RUN_CANCELLATION_MARKER);
+
+    expect(await screen.findByTestId("report-viewer")).toBeEmptyDOMElement();
   });
 
   it("hides Cancel run without permission to cancel", async () => {

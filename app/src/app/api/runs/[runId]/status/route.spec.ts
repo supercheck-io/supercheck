@@ -140,6 +140,24 @@ describe("GET /api/runs/[runId]/status", () => {
     });
   });
 
+  it("replaces raw infrastructure text on Cloud when the failed run has no report", async () => {
+    selectRows([
+      {
+        id: runId,
+        jobId: "job-1",
+        status: "failed",
+        startedAt: null,
+        completedAt: null,
+        durationMs: 0,
+        errorDetails: "Unable to verify Kubernetes execution state: connect ECONNREFUSED 10.43.0.1:443",
+      },
+    ]);
+
+    const body = await (await request()).json();
+    expect(body.errorDetails).toContain("execution environment was unavailable");
+    expect(JSON.stringify(body)).not.toContain("10.43.0.1");
+  });
+
   it("returns a null report url when the run has no stored report", async () => {
     selectRows([
       {

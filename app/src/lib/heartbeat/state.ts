@@ -94,7 +94,11 @@ function deadlineShiftMs(monitor: HeartbeatMonitorLike): number {
 export function heartbeatDisplayState(monitor: HeartbeatMonitorLike, now: Date = new Date()): HeartbeatDisplayState {
   if (monitor.status === "paused" || monitor.enabled === false) return "paused";
   if (monitor.status === "down") return "down";
-  if (monitor.status !== "up") return "pending";
+  // The ping row is written at once, but the worker sweep moves the status a few seconds later: a ping
+  // since create/resume already decides the state, so "Pending" never sits beside "Last ping: just now".
+  const pinged = monitor.status === "pending" && heartbeatLastAt(monitor) === toMs(monitor.heartbeatState?.lastPingAt);
+  if (pinged && monitor.heartbeatState?.lastPingKind === "fail") return "down";
+  if (monitor.status !== "up" && !pinged) return "pending";
   const next = heartbeatNextExpectedAt(monitor);
   if (next && now.getTime() > next.getTime()) return "late";
   return "up";

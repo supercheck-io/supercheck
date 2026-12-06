@@ -1,4 +1,5 @@
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
+import { publicRunFailureReason } from "@/lib/run-failure-reason";
 import { isUuid } from "@/lib/uuid";
 import { NextResponse } from "next/server";
 import { db } from "@/utils/db";
@@ -81,7 +82,7 @@ export async function GET(
       startedAt: run.startedAt,
       completedAt: run.completedAt,
       durationMs: run.durationMs,
-      errorDetails: run.errorDetails,
+      errorDetails: publicRunFailureReason(run.status, run.errorDetails, Boolean(reportResult?.s3Url)),
       // Use s3Url from reportResult if found, otherwise null
       reportUrl: runReportPath(run.id, reportResult?.s3Url),
     });

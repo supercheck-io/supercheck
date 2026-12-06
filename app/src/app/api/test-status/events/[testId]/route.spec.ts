@@ -28,6 +28,7 @@ import { db } from "@/utils/db";
 import { getQueueEventHub } from "@/lib/queue-event-hub";
 import { requireAuthContext } from "@/lib/auth-context";
 import { GET } from "./route";
+import { CLOUD_RUN_FAILURE_REASON } from "@/lib/run-failure-reason";
 import { shouldStreamTestStatusEvent } from "./route.helpers";
 import {
   fetchEventStatusReport,
@@ -308,7 +309,7 @@ describe("test-status stream lifecycle", () => {
         text += decoder.decode(chunk.value);
       }
       expect(text).toContain('"derivedStatus":"failed"');
-      expect(text).toContain("Timed out waiting for the test report");
+      expect(text).toContain(CLOUD_RUN_FAILURE_REASON); // Cloud default: the stored text is not shown
     } finally {
       jest.useRealTimers();
     }

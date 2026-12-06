@@ -13,6 +13,7 @@ import {
 import { Role } from "@/lib/rbac/permissions";
 import { isAgentRun } from "@/lib/agent-test/run-is-agent";
 import { sanitizeAgentSummary, type AgentRunSummary } from "@/lib/agent-test/run-summary";
+import { publicRunFailureReason } from "@/lib/run-failure-reason";
 
 // Type based on the actual API response from /api/runs/[runId]
 type RunResponse = {
@@ -169,6 +170,7 @@ export async function getRun(
 
     const response: RunResponse = {
       ...run,
+      errorDetails: publicRunFailureReason(run.status, run.errorDetails, Boolean(run.reportUrl)),
       jobName: run.jobName || testTitle || (hasTest ? "Playground test" : undefined),
       projectName: run.projectName || undefined,
       // A single k6 test run has no job; its stored test type marks it as performance.

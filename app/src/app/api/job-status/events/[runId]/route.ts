@@ -1,5 +1,6 @@
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { isUuid } from "@/lib/uuid";
+import { publicRunFailureReason } from "@/lib/run-failure-reason";
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/utils/db";
@@ -27,7 +28,7 @@ async function fetchRunDetails(runId: string) {
     duration: run.durationMs,
     startedAt: run.startedAt,
     completedAt: run.completedAt,
-    errorDetails: run.errorDetails,
+    errorDetails: publicRunFailureReason(run.status, run.errorDetails, false),
     artifactPaths: run.artifactPaths,
   };
 }
