@@ -85,6 +85,8 @@ interface ReportViewerProps {
   fullscreenIframeDecorators?: Array<(iframe: HTMLIFrameElement) => void>;
   fullscreenHeader?: ReactNode;
   isK6Report?: boolean;
+  /** Why the run failed; shown in place of a report error when the failed run has no report. */
+  failureReason?: string | null;
 }
 
 const MAX_TRANSIENT_RETRIES = 3;
@@ -120,6 +122,7 @@ export function ReportViewer({
   fullscreenIframeDecorators,
   fullscreenHeader,
   isK6Report = false,
+  failureReason,
 }: ReportViewerProps) {
   const { resolvedTheme } = useTheme();
   const isDarkMode = resolvedTheme === "dark";
@@ -507,8 +510,9 @@ export function ReportViewer({
 
   // Safety timeout to prevent loading state from getting stuck.
   // Polling for a report that is still being generated has its own deadline.
+  // The run's own wait is not a load: the clock starts once the run has ended.
   useEffect(() => {
-    if (isReportLoading && !isGenerating) {
+    if (isReportLoading && !isGenerating && !isRunning) {
       const safetyTimeout = setTimeout(() => {
         // If the iframe failed silently, set error state
         if (currentReportUrl && !iframeError) {
@@ -528,7 +532,7 @@ export function ReportViewer({
         clearTimeout(safetyTimeout);
       };
     }
-  }, [isReportLoading, isGenerating, currentReportUrl, iframeError, scheduleTransientRetry]);
+  }, [isReportLoading, isGenerating, isRunning, currentReportUrl, iframeError, scheduleTransientRetry]);
 
   // Loading state when the test is running - prioritize this check
   if (isRunning) {
@@ -565,7 +569,8 @@ export function ReportViewer({
   }
 
   // Error state - only show if it's not a validation error
-  if (iframeError && !isValidationError) {
+  // A finished run that failed without a report has nothing to wait for: show why at once.
+  if ((iframeError && !isValidationError) || failureReason) {
     // Show cancellation-specific error page if cancellation detected
     if (cancellationInfo?.isCancelled) {
       return (
@@ -599,9 +604,11 @@ export function ReportViewer({
     return (
       <div className={containerClassName}>
         <StaticErrorPage
-          title="Report Not Found"
+          title={failureReason ? "Run Failed" : "Report Not Found"}
           message={
-            reportError || "Test results not found or have been removed."
+            failureReason ||
+            reportError ||
+            "Test results not found or have been removed."
           }
           backToUrl={backToUrl}
           backToLabel={backToLabel}

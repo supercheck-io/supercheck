@@ -13,6 +13,9 @@ import { db } from "@/utils/db";
 import { locations, projectLocations } from "@/db/schema/locations";
 import { eq, and, asc, inArray } from "drizzle-orm";
 import { isSelfHosted } from "@/lib/feature-flags";
+import { workloadUnavailableMessage } from "@/lib/location-workload-message";
+
+export { workloadUnavailableMessage };
 
 export type Location = typeof locations.$inferSelect;
 
@@ -43,17 +46,6 @@ export class LocationWorkloadUnavailableError extends Error {
   ) {
     super(message ?? workloadUnavailableMessage(workload));
     this.name = "LocationWorkloadUnavailableError";
-  }
-}
-
-export function workloadUnavailableMessage(workload: LocationWorkload): string {
-  switch (workload) {
-    case "browser":
-      return "Browser checks are not available in this region.";
-    case "k6":
-      return "Performance tests are not available in this region.";
-    default:
-      return "This workload is not available in this region.";
   }
 }
 

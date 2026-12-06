@@ -65,6 +65,45 @@ export const TRIAL_BROWSER_ALLOWANCE_EXHAUSTED =
 const TRIAL_MONITOR_ALLOWANCE_EXCEEDED =
   'Monitor exceeds the trial monitor allowance';
 
+const CLOSED_RECEIPT_ERROR =
+  'Execution usage billing period closed; manual reconciliation required';
+const RENEWAL_PENDING_RECEIPT_ERROR =
+  'Billing renewal not received yet; retrying';
+/** How long usage waits for a missed renewal before it is parked for a person. Same as the app's sender. */
+const RENEWAL_GRACE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A receipt recorded after its stamped period ended belongs to the next period: the renewal had not reached us
+ * when it was stamped. Use the organization's window once it has advanced; retry until then, then park.
+ * Usage recorded inside a period that has since closed is never moved.
+ */
+export function renewedPeriod(
+  receipt: { createdAt: Date; billingPeriodEnd: Date },
+  org: { usagePeriodStart: Date | null; usagePeriodEnd: Date | null },
+  now = Date.now(),
+): { start: Date; end: Date } {
+  const stampedEnd = receipt.billingPeriodEnd;
+  if (receipt.createdAt < stampedEnd) throw new Error(CLOSED_RECEIPT_ERROR);
+  const { usagePeriodStart: start, usagePeriodEnd: end } = org;
+  if (
+    start &&
+    end &&
+    end > stampedEnd &&
+    start <= receipt.createdAt &&
+    receipt.createdAt < end &&
+    // Polar bills by receipt time: a replacement window that has already ended is closed too.
+    end.getTime() > now
+  ) {
+    return { start, end };
+  }
+  throw new Error(
+    // The wait runs from when the receipt was recorded, as in the app's sender.
+    now - receipt.createdAt.getTime() < RENEWAL_GRACE_MS
+      ? RENEWAL_PENDING_RECEIPT_ERROR
+      : CLOSED_RECEIPT_ERROR,
+  );
+}
+
 @Injectable()
 export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {
   private lastMigrationWarningAt = Number.NEGATIVE_INFINITY;
@@ -202,8 +241,7 @@ export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {
         .set({
           lastError: message,
           nextAttemptAt:
-            message ===
-            'Execution usage billing period closed; manual reconciliation required'
+            message === CLOSED_RECEIPT_ERROR
               ? null
               : new Date(Date.now() + 60_000),
         })
@@ -444,6 +482,9 @@ export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {
       }
 
       // Never silently move a recovered charge into a new subscription period.
+      let period = receipt
+        ? { start: receipt.billingPeriodStart, end: receipt.billingPeriodEnd }
+        : undefined;
       if (
         receipt &&
         (receipt.billingPeriodEnd.getTime() <= Date.now() ||
@@ -454,9 +495,7 @@ export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {
             org.usagePeriodEnd.getTime() !==
               receipt.billingPeriodEnd.getTime()))
       ) {
-        throw new Error(
-          'Execution usage billing period closed; manual reconciliation required',
-        );
+        period = renewedPeriod(receipt, org);
       }
 
       await tx
@@ -484,10 +523,9 @@ export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {
           unitType,
           metadata,
           syncedToPolar: false,
-          billingPeriodStart:
-            receipt?.billingPeriodStart ?? org.usagePeriodStart ?? now,
+          billingPeriodStart: period?.start ?? org.usagePeriodStart ?? now,
           billingPeriodEnd:
-            receipt?.billingPeriodEnd ??
+            period?.end ??
             org.usagePeriodEnd ??
             new Date(now.getFullYear(), now.getMonth() + 1, 1),
           createdAt: now,
@@ -537,12 +575,9 @@ export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    // A closed or not-yet-renewed period is the app scheduler's call (re-stamp, retry or park), not this fast path's.
+    if (!billingPeriodEnd || billingPeriodEnd.getTime() <= Date.now()) return;
     try {
-      if (!billingPeriodEnd || billingPeriodEnd.getTime() <= Date.now()) {
-        throw new Error(
-          'Billing period closed; manual reconciliation required',
-        );
-      }
       // Get organization's Polar customer ID
       const org = await this.db.query.organization.findFirst({
         where: eq(schema.organization.id, organizationId),

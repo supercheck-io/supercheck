@@ -182,6 +182,10 @@ services:
 </Tab>
 </Tabs>
 
+## Record deploys
+
+`supercheck deploy` pushes your Supercheck configuration. To record a deploy of your own service, add `supercheck deployments record --service <name>` to the job that deploys it, so incidents and AI SRE investigations line up with releases. See [Deploy tracking](/docs/app/investigate/deployments) for GitHub Actions and GitLab examples.
+
 ## Exit codes
 
 | Code | Meaning | CI/CD action |

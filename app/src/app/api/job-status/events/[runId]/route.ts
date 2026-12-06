@@ -1,9 +1,11 @@
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { isUuid } from "@/lib/uuid";
+import { publicRunFailureReason } from "@/lib/run-failure-reason";
+import { RUN_REPORT_ENTITY_TYPES, runHasReport } from "@/lib/run-report";
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/utils/db";
-import { jobs, runs } from "@/db/schema";
+import { jobs, reports, runs } from "@/db/schema";
 import { getQueueEventHub, NormalizedQueueEvent } from "@/lib/queue-event-hub";
 import { authErrorStatus, isAuthError, requireAuthContext } from "@/lib/auth-context";
 
@@ -21,13 +23,21 @@ async function fetchRunDetails(runId: string) {
     return null;
   }
 
+  // A run with a report keeps its stored text (the user's own test failure); one without it is shown the public reason.
+  const report = run.errorDetails
+    ? await db.query.reports.findFirst({
+        where: and(eq(reports.entityId, runId), inArray(reports.entityType, RUN_REPORT_ENTITY_TYPES)),
+        columns: { s3Url: true },
+      })
+    : undefined;
+
   return {
     runId: run.id,
     status: run.status,
     duration: run.durationMs,
     startedAt: run.startedAt,
     completedAt: run.completedAt,
-    errorDetails: run.errorDetails,
+    errorDetails: publicRunFailureReason(run.status, run.errorDetails, runHasReport(report?.s3Url)),
     artifactPaths: run.artifactPaths,
   };
 }

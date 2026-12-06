@@ -11,6 +11,8 @@ import {
 } from "@/lib/dashboard/run-outcomes";
 import { subDays } from "date-fns";
 import { checkPermissionWithContext } from '@/lib/rbac/middleware';
+import { publicRunFailureReason } from '@/lib/run-failure-reason';
+import { runHasReportSql } from '@/lib/run-report';
 import { requireAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
 
 /**
@@ -96,6 +98,7 @@ export async function GET(request: NextRequest) {
           completedAt: runs.completedAt,
           durationMs: runs.durationMs,
           errorDetails: runs.errorDetails,
+          hasReport: runHasReportSql(),
           trigger: runs.trigger,
           jobName: jobs.name,
           jobType: jobs.jobType,
@@ -191,7 +194,7 @@ export async function GET(request: NextRequest) {
         durationMs: run.durationMs,
         durationFormatted: formatDuration(run.durationMs),
         trigger: run.trigger,
-        errorDetails: run.errorDetails ? run.errorDetails.substring(0, 200) : null, // Truncate for list view
+        errorDetails: publicRunFailureReason(run.status, run.errorDetails, run.hasReport)?.substring(0, 200) ?? null, // Truncate for list view
         delta: {
           durationMs: durationDelta,
           durationPercent: durationDeltaPercent,

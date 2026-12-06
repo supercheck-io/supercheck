@@ -13,6 +13,8 @@ jest.mock("@/db/schema", () => ({ session: { id: "id", userId: "userId", token: 
 jest.mock("drizzle-orm", () => ({ eq: jest.fn(), and: jest.fn(), ne: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/logger/pino-config", () => ({ createLogger: () => ({ info: jest.fn(), error: jest.fn() }) }));
+const mockRevokeTrusted = jest.fn();
+jest.mock("@/lib/auth/two-factor", () => ({ revokeTrustedDevices: (...a: unknown[]) => mockRevokeTrusted(...a) }));
 const mockImpersonated = jest.fn();
 jest.mock("@/lib/rbac/middleware", () => ({ isImpersonatedSession: () => mockImpersonated() }));
 
@@ -43,6 +45,19 @@ describe("/api/auth/invalidate-sessions", () => {
   it("refuses GET under impersonation", async () => {
     mockImpersonated.mockResolvedValue(true);
     expect((await GET()).status).toBe(403);
+  });
+
+  it("signing out everywhere also ends trusted devices and second-factor challenges", async () => {
+    mockUpdate.mockReturnValue({ set: () => ({ where: async () => undefined }) });
+    const res = await POST(request());
+    expect(res.status).toBe(200);
+    expect(mockRevokeTrusted).toHaveBeenCalledWith("u1");
+  });
+
+  it("refuses POST under impersonation without ending trusted devices", async () => {
+    mockImpersonated.mockResolvedValue(true);
+    await POST(request());
+    expect(mockRevokeTrusted).not.toHaveBeenCalled();
   });
 
   it("still answers 401 when signed out", async () => {

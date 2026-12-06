@@ -4,6 +4,8 @@ import { isUuid } from "@/lib/uuid";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { tests, runs } from "@/db/schema";
+import { publicRunFailureReason } from "@/lib/run-failure-reason";
+import { runHasReport } from "@/lib/run-report";
 import { getQueueEventHub, NormalizedQueueEvent } from "@/lib/queue-event-hub";
 import { AuthError, requireAuthContext } from "@/lib/auth-context";
 import {
@@ -173,6 +175,10 @@ export async function GET(request: Request) {
 
       // Sends a status payload and closes the stream once the outcome is final.
       const emit = (payload: Record<string, unknown>) => {
+        // Decided here so raw infrastructure text never reaches the browser on Cloud.
+        if (typeof payload.errorDetails === "string") {
+          payload.errorDetails = publicRunFailureReason(String(payload.status), payload.errorDetails, payload.hasReport === true);
+        }
         safeEnqueue(encoder.encode(serialize(payload)));
         if (finalDerivedStatuses.has(String(payload.derivedStatus))) cleanup();
       };
@@ -208,6 +214,7 @@ export async function GET(request: Request) {
           );
           if (report) {
             payload.reportStatus = report.status;
+            payload.hasReport = runHasReport(report.s3Url);
             reportStatus = report.status;
           }
         }
@@ -250,6 +257,7 @@ export async function GET(request: Request) {
               derivedStatus: deriveFinalStatus(status, status),
               testId,
               errorDetails: report.errorDetails,
+              hasReport: runHasReport(report.s3Url),
             });
           }
         } catch (error) {
@@ -280,6 +288,7 @@ export async function GET(request: Request) {
           derivedStatus: deriveFinalStatus(initStatus, initStatus),
           testId,
           errorDetails: initialReport.errorDetails,
+          hasReport: runHasReport(initialReport.s3Url),
         });
         if (isClosed) return;
       } else {

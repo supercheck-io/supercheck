@@ -19,7 +19,7 @@ The table applies to **paid Cloud subscriptions**. Trial allowances last for the
 | **Monitors, projects, status pages** | Number of resources in the organization | Upgrade required |
 | **Members** | Members plus pending invitations count toward the limit | Pro: 25 included as standard (a custom plan can include more); the owner buys a total seat count, and each purchased seat above the included members costs $8 per month even when unused, up to 100 members. Plus: upgrade required |
 
-Allowances reset on your monthly billing date and do not roll over. AI SRE work never uses AI credits, and triage, Copilot chat and evidence briefs do not consume full-investigation units. AI credits have no paid overage.
+Allowances reset on your monthly billing date and do not roll over. If a renewal payment fails, the current period runs on until the payment goes through: usage keeps counting against it, and the allowances reset when the payment succeeds. AI SRE work never uses AI credits, and triage, Copilot chat and evidence briefs do not consume full-investigation units. AI credits have no paid overage.
 
 ## Review and manage billing
 
@@ -73,6 +73,11 @@ The newest monitors and published status pages above the new limits are paused o
 <Accordion title="Without a paid plan or active trial" id="no-plan">
 
 The organization cannot declare incidents or schedule, change or extend maintenance windows, and an incident it opens does not start an automatic AI investigation. Viewing, acknowledging and resolving incidents and ending or cancelling windows still work.
+
+</Accordion>
+<Accordion title="Billing account removed" id="billing-account-removed">
+
+If checkout or **Manage subscription** says the organization's billing account was removed, the billing provider could not find the customer record linked to it. Contact hello@supercheck.io: we confirm what happened to that record before linking a new billing account.
 
 </Accordion>
 <Accordion title="Deleting an organization" id="deleting-an-organization">

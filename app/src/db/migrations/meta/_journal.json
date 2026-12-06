@@ -687,6 +687,27 @@
       "when": 1796412451089,
       "tag": "0097_maintenance_window_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796539675752,
+      "tag": "0098_stale_plan_values",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1796585849590,
+      "tag": "0099_two_factor",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796587592652,
+      "tag": "0100_deployment_tracking",
+      "breakpoints": true
     }
   ]
 }

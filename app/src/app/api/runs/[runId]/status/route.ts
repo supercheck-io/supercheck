@@ -1,12 +1,14 @@
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
+import { publicRunFailureReason } from "@/lib/run-failure-reason";
 import { isUuid } from "@/lib/uuid";
 import { NextResponse } from "next/server";
 import { db } from "@/utils/db";
-import { runs, reports, jobs, ReportType } from "@/db/schema";
+import { runs, reports, jobs } from "@/db/schema";
 import { eq, and, inArray } from "drizzle-orm";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { runReportPath } from "@/lib/run-report-url";
+import { RUN_REPORT_ENTITY_TYPES, runHasReport } from "@/lib/run-report";
 
 export async function GET(
   request: Request, 
@@ -66,7 +68,7 @@ export async function GET(
     const reportResult = await db.query.reports.findFirst({
       where: and(
         eq(reports.entityId, runId),
-        inArray(reports.entityType, ['job', 'k6_job'] as ReportType[])
+        inArray(reports.entityType, RUN_REPORT_ENTITY_TYPES)
       ),
       columns: {
         s3Url: true
@@ -81,7 +83,7 @@ export async function GET(
       startedAt: run.startedAt,
       completedAt: run.completedAt,
       durationMs: run.durationMs,
-      errorDetails: run.errorDetails,
+      errorDetails: publicRunFailureReason(run.status, run.errorDetails, runHasReport(reportResult?.s3Url)),
       // Use s3Url from reportResult if found, otherwise null
       reportUrl: runReportPath(run.id, reportResult?.s3Url),
     });

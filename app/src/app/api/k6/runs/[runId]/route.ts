@@ -1,5 +1,7 @@
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { isUuid } from "@/lib/uuid";
+import { publicRunFailureReason } from "@/lib/run-failure-reason";
+import { runHasReport } from "@/lib/run-report";
 import { NextResponse } from "next/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/utils/db";
@@ -104,6 +106,7 @@ export async function GET(
       stored ? `/api/test-results/${encodeURIComponent(row.runId)}/${file}` : null;
     return NextResponse.json({
       ...row,
+      errorDetails: publicRunFailureReason(row.runStatus ?? row.status, row.errorDetails, runHasReport(row.runReportUrl)),
       reportS3Url: artifact(row.reportS3Url, "report/report.html"),
       summaryS3Url: artifact(row.summaryS3Url, "summary.json"),
       consoleS3Url: artifact(row.consoleS3Url, "console.log"),
