@@ -1,7 +1,7 @@
 /** @jest-environment node */
 jest.mock("@/utils/db", () => ({ db: { query: { organization: { findFirst: jest.fn(), findMany: jest.fn() } }, transaction: jest.fn() } }));
 jest.mock("@/lib/feature-flags", () => ({ isPolarEnabled: jest.fn(() => true), getPolarConfig: jest.fn(() => ({ accessToken: "test", server: "sandbox" })) }));
-jest.mock("./subscription-service", () => ({ subscriptionService: { updateSubscription: jest.fn(), resetUsageCountersWithDates: jest.fn().mockResolvedValue(false) } }));
+jest.mock("./subscription-service", () => ({ subscriptionService: { updateSubscription: jest.fn(), applyUsagePeriod: jest.fn().mockResolvedValue(false) } }));
 jest.mock("./billing-settings.service", () => ({ billingSettingsService: { resetNotificationsForPeriod: jest.fn() } }));
 jest.mock("@/lib/execution/trial-lifecycle", () => ({ restoreTrialSuspensions: jest.fn() }));
 
@@ -43,11 +43,13 @@ describe("authoritative Polar subscription reconciliation", () => {
         .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "cus-1", active_subscriptions: [] }) });
       await expect(reconcilePolarSubscription("org-1")).resolves.toBe(true);
       expect(subscriptionService.updateSubscription).toHaveBeenCalledWith("org-1", expect.objectContaining({ subscriptionStatus: localStatus, subscriptionPlan: plan }), expect.anything());
+      // Past due keeps the unpaid cycle's usage window instead of resetting it.
+      expect(subscriptionService.applyUsagePeriod).toHaveBeenCalledWith("org-1", expect.any(Date), expect.any(Date), status === "past_due", expect.anything());
       expect(global.fetch).toHaveBeenCalledWith("https://sandbox-api.polar.sh/v1/subscriptions/sub-1", expect.objectContaining({ headers: expect.objectContaining({ "Polar-Version": "2026-10" }), signal: expect.any(AbortSignal) }));
     });
   it("preserves scheduled cancellation access and resets notifications only for an actual rollover", async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ ...snapshot, cancel_at_period_end: true }) });
-    jest.mocked(subscriptionService.resetUsageCountersWithDates).mockResolvedValueOnce(true);
+    jest.mocked(subscriptionService.applyUsagePeriod).mockResolvedValueOnce(true);
     await reconcilePolarSubscription("org-1");
     expect(subscriptionService.updateSubscription).toHaveBeenCalledWith("org-1", expect.objectContaining({ subscriptionStatus: "canceled" }), expect.anything());
     expect(billingSettingsService.resetNotificationsForPeriod).toHaveBeenCalledTimes(1);
@@ -57,6 +59,30 @@ describe("authoritative Polar subscription reconciliation", () => {
     await expect(reconcilePolarSubscription("org-1")).rejects.toThrow("retry");
     expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
   });
+  it.each([["2026-12-01", true], ["2026-10-15", false]])(
+    "treats an active snapshot as current only when the stored window end (%s) reaches Polar's period end", async (end, accepted) => {
+      global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => snapshot });
+      locked = { ...org, polarWebhookTimestamp: new Date("2026-10-26T00:00:00Z"),
+        subscriptionStartedAt: new Date(snapshot.current_period_start), subscriptionEndsAt: new Date(snapshot.current_period_end),
+        usagePeriodStart: new Date(snapshot.current_period_start), usagePeriodEnd: new Date(`${end}T00:00:00Z`) } as unknown as typeof org;
+      jest.mocked(db.query.organization.findFirst).mockResolvedValue(locked as never);
+      if (accepted) await expect(reconcilePolarSubscription("org-1")).resolves.toBe(false);
+      else await expect(reconcilePolarSubscription("org-1")).rejects.toThrow("stale");
+    });
+  it.each([["2026-09-01", "2026-11-01", true], ["2026-10-01", "2026-11-01", true], ["2026-09-01", "2026-10-01", false],
+    // A late paid invoice kept a later end; the older snapshot must not be reported as stale on every pass.
+    ["2026-10-01", "2026-12-01", true]])(
+    "accepts an older past-due snapshot only when the kept usage window (%s to %s) reaches Polar's period end", async (start, end, accepted) => {
+      const usagePeriodStart = new Date(`${start}T00:00:00Z`);
+      global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ ...snapshot, status: "past_due" }) });
+      locked = { ...org, subscriptionStatus: "past_due", polarWebhookTimestamp: new Date("2026-10-26T00:00:00Z"),
+        subscriptionStartedAt: new Date(snapshot.current_period_start), subscriptionEndsAt: new Date(snapshot.current_period_end),
+        usagePeriodStart, usagePeriodEnd: new Date(`${end}T00:00:00Z`) } as unknown as typeof org;
+      jest.mocked(db.query.organization.findFirst).mockResolvedValue(locked as never);
+      if (accepted) await expect(reconcilePolarSubscription("org-1")).resolves.toBe(false);
+      else await expect(reconcilePolarSubscription("org-1")).rejects.toThrow("stale");
+      expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
+    });
   it("rejects a lagging active snapshot after a newer revocation", async () => {
     locked = { ...org, subscriptionPlan: null, subscriptionStatus: "none",
       polarWebhookTimestamp: new Date("2026-10-26T00:00:00Z") } as unknown as typeof org;
@@ -337,5 +363,30 @@ describe("authoritative Polar subscription reconciliation", () => {
     await reconcilePolarSubscriptions(jest.fn());
     expect(errorSpy).toHaveBeenCalledWith(expect.anything(), "Polar subscription reconciliation failed: Polar reconciliation lookup failed (503)");
     expect(errorSpy).toHaveBeenCalledWith(expect.anything(), "Polar subscription reconciliation failed: SyntaxError");
+  });
+  it("asks for a page larger than 25 so the time budget decides how far a pass gets", async () => {
+    jest.mocked(db.query.organization.findMany).mockResolvedValueOnce([] as never);
+    await reconcilePolarSubscriptions(jest.fn());
+    expect(db.query.organization.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 100 }));
+  });
+  it("ends the pass when Polar rate-limits instead of failing every remaining org", async () => {
+    jest.mocked(db.query.organization.findMany).mockResolvedValueOnce([{ id: "org-a" }, { id: "org-b" }, { id: "org-c" }] as never);
+    jest.spyOn(logger, "error").mockImplementation(() => undefined as never);
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 429, json: async () => ({}) });
+    await reconcilePolarSubscriptions(jest.fn());
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+  it("retries the rate-limited rotation org first on the next pass", async () => {
+    const findMany = jest.mocked(db.query.organization.findMany);
+    findMany.mockResolvedValueOnce([{ id: "org-a" }, { id: "org-b" }] as never).mockResolvedValueOnce([] as never);
+    jest.mocked(db.query.organization.findFirst).mockResolvedValue({ ...org, id: "org-a", subscriptionId: "sub-1" } as never);
+    jest.spyOn(logger, "error").mockImplementation(() => undefined as never);
+    // The priority lookup answers with no items; the first rotation org then hits a 429.
+    global.fetch = jest.fn(async (url: string) => url.includes("/v1/subscriptions/?status=")
+      ? { ok: true, json: async () => ({ items: [] }) } : { ok: false, status: 429, json: async () => ({}) }) as never;
+    await reconcilePolarSubscriptions(jest.fn());
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    await reconcilePolarSubscriptions(jest.fn());
+    expect(whereOf(findMany.mock.calls[1][0]).params).not.toContain("org-a");
   });
 });

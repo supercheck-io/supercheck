@@ -20,7 +20,7 @@ import { RedisService } from './redis.service';
  *
  * Sends email notifications when executions are blocked due to
  * spending limit hard stops. Implements rate limiting to prevent
- * notification spam (max 1 email per hour per organization).
+ * notification spam (max 1 email per hour per organization and spending cap).
  */
 const escapeHtml = (value: string) =>
   value.replace(
@@ -68,7 +68,9 @@ export class HardStopNotificationService implements OnApplicationShutdown {
     blockReason: string,
   ): Promise<{ sent: boolean; reason?: string }> {
     const redis = this.redisService.getClient();
-    const rateLimitKey = `${this.RATE_LIMIT_KEY_PREFIX}${organizationId}`;
+    // Keyed to the cap in the reason, so an owner who raises it and hits the new cap is told again.
+    const cap = blockReason.match(/\$[\d.,]+ reached/)?.[0] ?? '';
+    const rateLimitKey = `${this.RATE_LIMIT_KEY_PREFIX}${organizationId}:${cap}`;
     let claimed = false;
     try {
       // Claim the send atomically, so runs blocked at the same moment send one email between them.

@@ -129,8 +129,12 @@ export async function reconcilePolarSubscription(organizationId: string, options
         org.subscriptionPlan === (status === "none" ? null : plan) &&
         org.subscriptionStartedAt?.getTime() === periodStart.getTime() &&
         org.subscriptionEndsAt?.getTime() === periodEnd.getTime() &&
-        org.usagePeriodStart?.getTime() === periodStart.getTime() &&
-        org.usagePeriodEnd?.getTime() === periodEnd.getTime()) return false;
+        // Past due keeps the unpaid cycle's start (applyUsagePeriod), so only the end must match.
+        (status === "past_due" && org.usagePeriodStart
+          ? org.usagePeriodStart <= periodStart
+          : org.usagePeriodStart?.getTime() === periodStart.getTime()) &&
+        // The end never moves back for the same start, so a later stored end is as current as this snapshot's.
+        (org.usagePeriodEnd && org.usagePeriodEnd >= periodEnd)) return false;
       throw new Error("Polar reconciliation snapshot may be stale; retry");
     }
     const replacing = org.subscriptionId && org.subscriptionId !== snapshot.id;
@@ -143,7 +147,7 @@ export async function reconcilePolarSubscription(organizationId: string, options
       subscriptionStartedAt: periodStart, subscriptionEndsAt: periodEnd, ...seats,
     }, tx);
     // The existing monotonic period predicate prevents duplicate or old snapshots erasing usage.
-    if (await subscriptionService.resetUsageCountersWithDates(organizationId, periodStart, periodEnd, tx)) {
+    if (await subscriptionService.applyUsagePeriod(organizationId, periodStart, periodEnd, status === "past_due", tx)) {
       await billingSettingsService.resetNotificationsForPeriod(organizationId, tx);
     }
     if (status !== "none" && (!org.subscriptionPlan || org.subscriptionStatus === "none")) {
@@ -194,41 +198,55 @@ async function unboundNewSubscriptionOrgs(): Promise<string[]> {
   return [...picked];
 }
 
-/** Rotate over bound customers, with a per-pass time/row bound and no network calls under a DB lock. */
+/**
+ * Rotate over bound customers, with a per-pass time bound and no network calls under a DB lock. The 15 s budget
+ * is the real limit (1-3 sequential reads per org, so at most a few hundred calls per pass against Polar's documented 500 requests/min for production); the page is only a cap,
+ * large enough that the budget, not the row count, decides how far a pass gets. A 429 ends the pass.
+ */
+const RATE_LIMITED = "Polar reconciliation lookup failed (429)";
+
 export async function reconcilePolarSubscriptions(assertOwned: () => void): Promise<void> {
   if (!isPolarEnabled()) return;
   const started = Date.now();
   const deadline = started + 15_000;
   // No new priority work starts after a few seconds, so unbindable organizations cannot starve the rotation.
   const priorityDeadline = started + 5_000;
+  /** Returns true on a provider 429, which ends the pass. */
   const reconcile = async (organizationId: string) => {
-    try { await reconcilePolarSubscription(organizationId); }
+    try { await reconcilePolarSubscription(organizationId); return false; }
     catch (error) {
       // Sentry receives only this log's message, so name the reason there: only our own messages, never an error text
       // that could echo provider data (a JSON parse error quotes the body it failed on).
       const reason = reconciliationErrorReason(error);
       logger.error({ error, organizationId }, `Polar subscription reconciliation failed: ${reason}`);
+      return reason === RATE_LIMITED;
     }
   };
   // A new checkout whose webhook was lost is repaired on the next pass, not after a full rotation.
   let priority: string[] = [];
   try { priority = await unboundNewSubscriptionOrgs(); }
-  catch (error) { logger.error({ error }, `Polar new subscription lookup failed: ${reconciliationErrorReason(error)}`); }
+  catch (error) {
+    const reason = reconciliationErrorReason(error);
+    logger.error({ error }, `Polar new subscription lookup failed: ${reason}`);
+    if (reason === RATE_LIMITED) return;
+  }
   for (const organizationId of priority) {
     if (Date.now() >= priorityDeadline) break;
     assertOwned();
-    await reconcile(organizationId);
+    if (await reconcile(organizationId)) return;
   }
   const organizations = await db.query.organization.findMany({
     where: and(isNotNull(organization.polarCustomerId), cursor.bound ? isNotNull(organization.subscriptionId) : isNull(organization.subscriptionId),
       ...(cursor.id ? [gt(organization.id, cursor.id)] : [])),
-    orderBy: [asc(organization.id)], limit: 25,
+    orderBy: [asc(organization.id)], limit: 100,
   });
   if (!organizations.length) { cursor = { bound: !cursor.bound }; return; }
   for (const org of organizations) {
     if (Date.now() >= deadline) break;
     assertOwned();
+    const previous = cursor;
     cursor = { bound: cursor.bound, id: org.id };
-    await reconcile(org.id);
+    // Retry this org first on the next pass.
+    if (await reconcile(org.id)) { cursor = previous; break; }
   }
 }
