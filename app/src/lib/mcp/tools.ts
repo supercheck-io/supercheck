@@ -313,7 +313,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     return { runs: items.map(runDto), nextCursor };
   });
 
-  tool("get_run", "Get one run with a redacted, truncated error excerpt. For agent tests, failure messages are clipped to 200 characters and may quote the agent's reply; prompts and replies are never returned." + UNTRUSTED, "run", { id: idArg }, async ({ id }) => {
+  tool("get_run", "Get one run with a redacted, truncated error excerpt. On Cloud, a run that failed without a report shows a generic reason instead of the raw error. For agent tests, failure messages are clipped to 200 characters and may quote the agent's reply; prompts and replies are never returned." + UNTRUSTED, "run", { id: idArg }, async ({ id }) => {
     const [r] = await db
       .select({ ...runColumns, errorDetails: runs.errorDetails, hasReport: runHasReportSql(), agentMetadata: sql<unknown>`${runs.metadata}->'agent'` })
       .from(runs)

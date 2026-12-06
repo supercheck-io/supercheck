@@ -35,6 +35,17 @@ describe("publicRunFailureReason", () => {
     expect(publicRunFailureReason("failed", "expect failed", true)).toBe("expect failed");
   });
 
+  it("keeps the worker's curated k6-deleted, stalled and unconfirmed-capacity messages on Cloud", () => {
+    delete process.env.SELF_HOSTED;
+    for (const message of [
+      "The job was deleted while this run was in progress.",
+      "Execution timed out - marked as stalled by automatic recovery",
+      "Execution capacity was full and the run could not be confirmed as not started, so it was not retried",
+    ]) {
+      expect(publicRunFailureReason("error", message, false)).toBe(message);
+    }
+  });
+
   it("keeps the app's own messages on Cloud and replaces anything else, even text that mentions cancel", () => {
     delete process.env.SELF_HOSTED;
     expect(publicRunFailureReason("error", "Timed out waiting for the test report", false)).toBe("Timed out waiting for the test report");

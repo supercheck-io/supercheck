@@ -34,6 +34,9 @@ const APP_FAILURE_MESSAGES = new Set([
   "Invalid k6 script",
   // Written by the worker, which the app cannot import; copied from the named source files.
   "No valid test scripts found to execute for this job.", // worker/src/execution/services/execution.service.ts
+  "The job was deleted while this run was in progress.", // K6_JOB_DELETED_RESULT, worker/src/k6/processors/k6-execution.processor.ts
+  "Execution timed out - marked as stalled by automatic recovery", // STALLED_ERROR_MESSAGE, worker/src/execution/services/stalled-job-handler.service.ts
+  "Execution capacity was full and the run could not be confirmed as not started, so it was not retried", // EXECUTION_QUOTA_UNCONFIRMED_ERROR, worker/src/common/security/container-executor.service.ts
   "Interrupted by worker restart", // WORKER_INTERRUPTED_ERROR, worker/src/common/security/container-executor.service.ts
   "Execution capacity stayed full for 30 minutes; the run was not started", // worker/src/common/capacity-deferral.ts
   "Organization execution capacity stayed occupied; the run was not started", // worker/src/common/capacity-deferral.ts
