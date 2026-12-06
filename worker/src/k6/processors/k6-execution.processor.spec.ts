@@ -512,7 +512,7 @@ describe('k6 container-start metering', () => {
     expect(dbService.failRunUnlessCancelled).toHaveBeenCalledWith(
       'run-id',
       expect.stringContaining('Unable to verify Kubernetes execution state'),
-      { onlyUnclaimed: true },
+      { onlyUnclaimed: false },
     );
     expect(set).not.toHaveBeenCalled();
     expect(runK6Test).not.toHaveBeenCalled();
@@ -768,14 +768,23 @@ describe('k6 container-start metering', () => {
       processor as unknown as {
         k6ExecutionService: { hasActiveExecution: jest.Mock };
       }
-    ).k6ExecutionService.hasActiveExecution = jest
-      .fn()
-      .mockRejectedValue(
-        new Error('Unable to verify Kubernetes execution state'),
-      );
+    ).k6ExecutionService.hasActiveExecution = jest.fn().mockRejectedValue(
+      Object.assign(new Error('Unable to verify Kubernetes execution state'), {
+        fastFail: true,
+      }),
+    );
     dbService.failRunUnlessCancelled.mockResolvedValueOnce(false);
-    const failure = processor.process(job());
-    await expect(failure).rejects.not.toBeInstanceOf(UnrecoverableError);
+    const delayed = jest.fn().mockResolvedValue(undefined);
+    const queued = Object.assign(job(), { moveToDelayed: delayed });
+    await expect(processor.process(queued)).rejects.toBeInstanceOf(
+      DelayedError,
+    );
+    expect(dbService.failRunUnlessCancelled).toHaveBeenCalledWith(
+      'run-id',
+      expect.any(String),
+      { onlyUnclaimed: true },
+    );
+    expect(delayed).toHaveBeenCalled();
     expect(runK6Test).not.toHaveBeenCalled();
   });
 

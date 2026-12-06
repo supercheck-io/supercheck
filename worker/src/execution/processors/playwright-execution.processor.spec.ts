@@ -346,7 +346,7 @@ describe('PlaywrightExecutionProcessor', () => {
       expect(mockDbService.failRunUnlessCancelled).toHaveBeenCalledWith(
         mockTestTask.runId,
         expect.stringContaining('Unable to verify Kubernetes execution state'),
-        { onlyUnclaimed: true },
+        { onlyUnclaimed: false },
       );
       expect(mockDbService.updateRunStatus).not.toHaveBeenCalled();
     });
@@ -365,7 +365,7 @@ describe('PlaywrightExecutionProcessor', () => {
       expect(mockDbService.failRunUnlessCancelled).toHaveBeenCalledWith(
         runId,
         expect.stringContaining('Unable to verify Kubernetes execution state'),
-        { onlyUnclaimed: true },
+        { onlyUnclaimed: false },
       );
       expect(mockExecutionService.runSingleTest).not.toHaveBeenCalled();
       expect(
@@ -375,14 +375,17 @@ describe('PlaywrightExecutionProcessor', () => {
 
     it('keeps delaying, not failing, when a worker claimed the run before the fast-fail write', async () => {
       mockExecutionService.hasActiveExecution.mockRejectedValueOnce(
-        new Error('Unable to verify Kubernetes execution state for run-456'),
+        Object.assign(
+          new Error('Unable to verify Kubernetes execution state'),
+          {
+            fastFail: true,
+          },
+        ),
       );
       mockDbService.failRunUnlessCancelled.mockResolvedValueOnce(false);
       const job = createMockJob(mockTestTask);
       job.moveToDelayed = jest.fn().mockResolvedValue(undefined);
-      await expect(processor.process(job)).rejects.not.toBeInstanceOf(
-        UnrecoverableError,
-      );
+      await expect(processor.process(job)).rejects.toBeInstanceOf(DelayedError);
       expect(mockDbService.failRunUnlessCancelled).toHaveBeenCalledWith(
         runId,
         expect.any(String),

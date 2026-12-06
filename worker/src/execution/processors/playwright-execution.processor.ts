@@ -198,7 +198,10 @@ export class PlaywrightExecutionProcessor
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const recorded = await this.dbService
-        .failRunUnlessCancelled(runId, message, { onlyUnclaimed: true })
+        .failRunUnlessCancelled(runId, message, {
+          // Guard only the fast-fail bound; after the full tolerance a claimed run is failed as before.
+          onlyUnclaimed: (error as { fastFail?: boolean }).fastFail === true,
+        })
         .then(
           (failed): 'failed' | 'claimed' =>
             failed === false ? 'claimed' : 'failed',

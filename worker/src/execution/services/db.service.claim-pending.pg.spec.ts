@@ -106,6 +106,9 @@ suite('DbService.claimRunExecution and pending deletion (PostgreSQL)', () => {
       }),
     ).toBe(false);
     expect((await runRow(claimed)).status).toBe('running');
+    // The full-tolerance failure (not guarded) still fails a claimed run.
+    expect(await service.failRunUnlessCancelled(claimed, 'outage')).toBe(true);
+    expect((await runRow(claimed)).status).toBe('failed');
   });
 
   it('refuses a run of an organization pending deletion and marks it cancelled so it is finalized, not left queued', async () => {

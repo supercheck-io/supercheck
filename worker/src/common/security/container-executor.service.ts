@@ -631,8 +631,12 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
               `Run ${runId} failed: execution cluster unreachable (${reason}). Run setup-k3s.sh on the host, then restart the worker.`,
             );
           }
-          throw new Error(
-            `Unable to verify Kubernetes execution state for ${runId} after ${max} attempts: ${reason}`,
+          // fastFail: only the never-claimed bound; the tolerant 30-check bound must fail a claimed run too.
+          throw Object.assign(
+            new Error(
+              `Unable to verify Kubernetes execution state for ${runId} after ${max} attempts: ${reason}`,
+            ),
+            { fastFail: refused },
           );
         }
         this.uncertainExecutionChecks.set(runId, uncertain);

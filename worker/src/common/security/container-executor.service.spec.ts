@@ -1276,6 +1276,30 @@ describe('ContainerExecutorService', () => {
       }
     });
 
+    it('flags only the never-claimed bound as a fast fail, so a claimed run still fails after the full tolerance', async () => {
+      service['ensureKubernetesClients'] = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      service['batchApi'] = {
+        listNamespacedJob: jest.fn().mockRejectedValue(refused()),
+      } as unknown as NonNullable<(typeof service)['batchApi']>;
+      jest
+        .spyOn(service['logger'], 'error')
+        .mockImplementation(() => undefined);
+      const run = async (id: string, started: boolean, n: number) => {
+        const opts = {
+          boundUncertainty: true,
+          runStarted: async () => started,
+        };
+        for (let i = 0; i < n; i++) await service.hasActiveExecution(id, opts);
+        return service.hasActiveExecution(id, opts).catch((e) => e);
+      };
+      expect(await run('r-new', false, 3)).toMatchObject({ fastFail: true });
+      expect(await run('r-claimed', true, 30)).toMatchObject({
+        fastFail: false,
+      });
+    });
+
     it('fails fast, loudly, when an unstarted run cannot reach the API', async () => {
       service['ensureKubernetesClients'] = jest
         .fn()
