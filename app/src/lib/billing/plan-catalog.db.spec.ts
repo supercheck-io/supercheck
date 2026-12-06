@@ -72,3 +72,14 @@ it("0098 corrects historical organization limits and AI credit rates", async () 
     expect(rates.aiCreditPriceCents).toBe(catalog[plan].overageCents.aiCredits);
   }
 });
+
+it("0098 leaves custom (non-stock) contract values alone", async () => {
+  await client`UPDATE plan_limits SET max_organizations = 25 WHERE plan = 'pro'`;
+  await client`UPDATE overage_pricing SET ai_credit_price_cents = 7 WHERE plan = 'plus'`;
+  const sql = readFileSync(path.join(__dirname, "../../db/migrations/0098_stale_plan_values.sql"), "utf8");
+  for (const statement of sql.split("--> statement-breakpoint")) await client.unsafe(statement);
+  const [limits] = await database.select().from(schema.planLimits).where(eq(schema.planLimits.plan, "pro"));
+  const [rates] = await database.select().from(schema.overagePricing).where(eq(schema.overagePricing.plan, "plus"));
+  expect(limits.maxOrganizations).toBe(25);
+  expect(rates.aiCreditPriceCents).toBe(7);
+});
