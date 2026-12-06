@@ -148,6 +148,14 @@ describe("authoritative Polar subscription reconciliation", () => {
     expect(subscriptionService.updateSubscription).toHaveBeenCalledWith("org-1", expect.objectContaining({ subscriptionId: "sub-1" }), expect.anything());
     expect(subscriptionService.updateSubscription).not.toHaveBeenCalledWith("org-1", expect.objectContaining({ subscriptionId: "sub-untagged" }), expect.anything());
   });
+  it("stops quietly for a customer deleted in Polar instead of failing every pass", async () => {
+    const initial = { ...org, subscriptionId: null, subscriptionPlan: null };
+    jest.mocked(db.query.organization.findFirst).mockResolvedValue(initial as never);
+    locked = initial as unknown as typeof org;
+    global.fetch = jest.fn().mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) });
+    await expect(reconcilePolarSubscription("org-1")).resolves.toBe(false);
+    expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
+  });
   it("does nothing in self-hosted mode", async () => {
     jest.mocked(isPolarEnabled).mockReturnValueOnce(false);
     await expect(reconcilePolarSubscription("org-1")).resolves.toBe(false);

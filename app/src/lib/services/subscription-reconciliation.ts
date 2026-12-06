@@ -41,9 +41,15 @@ export async function reconcilePolarSubscription(organizationId: string): Promis
     return response.json();
   };
   const currentSubscriptionId = async () => {
+    // A customer deleted in Polar has no subscription to bind; checkout and the portal tell the owner to contact support.
+    const stateResponse = await get(`/v1/customers/${encodeURIComponent(customerId)}/state`).catch((error: unknown) => {
+      if (error instanceof Error && error.message === "Polar reconciliation lookup failed (404)") return null;
+      throw error;
+    });
+    if (stateResponse === null) return null;
     const state = z.object({ id: z.string(), external_id: z.string().nullish(),
       active_subscriptions: z.array(z.object({ id: z.string(), product_id: z.string(), metadata: z.record(z.string(), z.unknown()).nullish() })) })
-      .parse(await get(`/v1/customers/${encodeURIComponent(customerId)}/state`));
+      .parse(stateResponse);
     if (state.id !== customerId) throw new Error("Polar customer state binding mismatch");
     // Checkout tags every subscription with its organization. An untagged one is ours only on a customer created
     // for this organization; a legacy user-level or reused customer may hold another organization's subscription.
