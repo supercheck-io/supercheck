@@ -1,4 +1,5 @@
 import { registerConsumer } from '../../common/consumer-watchdog.service';
+import { ExecutionService } from '../../execution/services/execution.service';
 import { ExecutionCapacityError } from '../../execution/services/execution-admission.service';
 import { deferForCapacity } from '../../common/capacity-deferral';
 import {
@@ -91,6 +92,7 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
     protected readonly usageTrackerService: UsageTrackerService,
     protected readonly hardStopNotificationService: HardStopNotificationService,
     protected readonly cancellationService: CancellationService,
+    protected readonly executionService: ExecutionService,
   ) {
     super();
     this.logger = new Logger(processorName);
@@ -558,6 +560,17 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
       }
 
       if (taskData.jobId) {
+        // Once the terminal status is committed, so coverage sees this run. Awaited so a shutdown
+        // cannot drop it; it never throws (errors are logged inside).
+        await this.executionService.updateRequirementCoverageAfterRun(
+          {
+            jobId: taskData.jobId,
+            organizationId: taskData.organizationId,
+            projectId: taskData.projectId,
+          },
+          runId,
+        );
+
         // Use the same execution error check for final job status
         const finalStatus =
           wasCancelled || isExecutionError
@@ -928,6 +941,7 @@ export class K6ExecutionProcessor
     usageTrackerService: UsageTrackerService,
     hardStopNotificationService: HardStopNotificationService,
     cancellationService: CancellationService,
+    executionService: ExecutionService,
   ) {
     super(
       'K6ExecutionProcessor',
@@ -938,6 +952,7 @@ export class K6ExecutionProcessor
       usageTrackerService,
       hardStopNotificationService,
       cancellationService,
+      executionService,
     );
   }
 
