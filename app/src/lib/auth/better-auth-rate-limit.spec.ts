@@ -107,7 +107,10 @@ describe("betterAuthRateLimitRules", () => {
     expect(betterAuthRateLimitRules["/polar/webhooks"]).toBe(false);
     expect((betterAuthRateLimitRules["/sign-in/*"] as { max: number }).max).toBeGreaterThanOrEqual(30);
     expect(betterAuthRateLimitRules["/sign-up/*"]).toEqual({ window: 60, max: 10 });
-    // Overrides the plugin's 3 per 10 s per IP; code guessing is bounded per account instead.
-    expect(betterAuthRateLimitRules["/two-factor/*"]).toEqual({ window: 10, max: 30 });
+    // Only the sign-in code checks get more room than the plugin's 3 per 10 s; password-checking 2FA endpoints keep it.
+    expect(betterAuthRateLimitRules["/two-factor/verify-totp"]).toEqual({ window: 10, max: 10 });
+    expect(betterAuthRateLimitRules["/two-factor/verify-backup-code"]).toEqual({ window: 10, max: 10 });
+    expect(betterAuthRateLimitRules["/two-factor/*"]).toBeUndefined();
+    expect(betterAuthRateLimitRules["/two-factor/disable"]).toBeUndefined();
   });
 });

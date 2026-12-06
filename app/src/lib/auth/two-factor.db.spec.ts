@@ -409,6 +409,15 @@ describe("changing the second factor", () => {
     expect(user.twoFactorEnabled).toBe(true);
   });
 
+  it("a lock that has run out starts a fresh count instead of locking again", async () => {
+    const { userId, password, jar } = await enrolledUser();
+    // The plugin's sign-in lock leaves the count at the limit.
+    await mockDatabase.update(schema.twoFactor).set({ failedVerificationCount: 10, lockedUntil: new Date(Date.now() - 1000) })
+      .where(eq(schema.twoFactor.userId, userId));
+    const fresh = await call("/two-factor/generate-backup-codes", { password, code: await currentCode(userId) }, jar);
+    expect(fresh.status).toBe(200);
+  });
+
   it("parallel wrong codes cannot guess past the limit", async () => {
     const { userId, password, jar } = await enrolledUser();
     const results = await Promise.all(

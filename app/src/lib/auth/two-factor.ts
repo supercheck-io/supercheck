@@ -45,7 +45,11 @@ async function verifyCurrentFactor(ctx: AuthHookContext, userId: string, code: s
   const now = new Date();
   const [slot] = await db
     .update(t)
-    .set({ failedVerificationCount: sql`COALESCE(${t.failedVerificationCount}, 0) + 1` })
+    // An expired lock starts a fresh count: the plugin leaves the count at the limit when it locks.
+    .set({
+      failedVerificationCount: sql`CASE WHEN ${t.lockedUntil} IS NOT NULL THEN 1 ELSE COALESCE(${t.failedVerificationCount}, 0) + 1 END`,
+      lockedUntil: null,
+    })
     .where(and(eq(t.userId, userId), or(isNull(t.lockedUntil), lte(t.lockedUntil, now))))
     .returning({ id: t.id, secret: t.secret, backupCodes: t.backupCodes, attempts: t.failedVerificationCount });
   if (!slot) {
