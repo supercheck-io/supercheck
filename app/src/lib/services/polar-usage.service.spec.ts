@@ -524,6 +524,12 @@ describe("PolarUsageService retry idempotency", () => {
       expect(global.fetch).not.toHaveBeenCalled();
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing renewal not received yet; retrying" }));
     });
+    it("still waits for usage recorded just now when the renewal is already more than a day late", async () => {
+      const late = { ...stale, createdAt: new Date(Date.now() - 60_000), billingPeriodEnd: new Date(Date.now() - 30 * hour) };
+      const { updateSet } = await run(late, { usagePeriodStart: late.billingPeriodStart, usagePeriodEnd: late.billingPeriodEnd });
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing renewal not received yet; retrying" }));
+    });
     it("parks it for a person when the renewal never arrives", async () => {
       const old = { ...stale, createdAt: new Date(Date.now() - 47 * hour), billingPeriodEnd: new Date(Date.now() - 48 * hour) };
       const { updateSet } = await run(old, { usagePeriodStart: old.billingPeriodStart, usagePeriodEnd: old.billingPeriodEnd });

@@ -97,7 +97,8 @@ export function renewedPeriod(
     return { start, end };
   }
   throw new Error(
-    now - stampedEnd.getTime() < RENEWAL_GRACE_MS
+    // The wait runs from when the receipt was recorded, as in the app's sender.
+    now - receipt.createdAt.getTime() < RENEWAL_GRACE_MS
       ? RENEWAL_PENDING_RECEIPT_ERROR
       : CLOSED_RECEIPT_ERROR,
   );

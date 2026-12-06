@@ -62,7 +62,7 @@ export async function assertNoUnsettledUsage(executor: Executor, organizationId:
     .where(and(eq(usageEvents.organizationId, organizationId), eq(usageEvents.syncedToPolar, false),
       or(eq(usageEvents.syncError, CLOSED_USAGE_PERIOD_ERROR), eq(usageEvents.syncError, REJECTED_USAGE_EVENT_ERROR), lte(usageEvents.billingPeriodEnd, new Date()))));
   if ((receipts?.count ?? 0) > 0 || (parked?.count ?? 0) > 0) {
-    throw new BillingCancellationError("The organization still has usage that was not billed (an unsettled execution or a closed or rejected billing event awaiting manual reconciliation). Settle it, then retry the purge.");
+    throw new BillingCancellationError("The organization still has usage that was not billed: an unsettled execution, a billing event waiting for a renewal from the billing provider (retried for up to a day), or a closed or rejected event awaiting manual reconciliation. Retry the purge after it is sent or settled.");
   }
 }
 

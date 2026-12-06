@@ -262,7 +262,8 @@ class PolarUsageService {
         const end = org?.usagePeriodEnd;
         // The new window must also still be open: Polar bills by receipt time.
         if (!start || !end || end <= stampedEnd || start > createdAt || createdAt >= end || end.getTime() <= Date.now()) {
-          throw new Error(Date.now() - stampedEnd.getTime() < RENEWAL_GRACE_MS ? RENEWAL_PENDING_USAGE_ERROR : CLOSED_USAGE_PERIOD_ERROR);
+          // The wait runs from when the usage was recorded: a renewal already a day late must not park new usage at once.
+          throw new Error(Date.now() - createdAt.getTime() < RENEWAL_GRACE_MS ? RENEWAL_PENDING_USAGE_ERROR : CLOSED_USAGE_PERIOD_ERROR);
         }
         // Move the event and, when the renewal reset the counters, count it in the new period too, so the
         // spending cap sees what Polar will bill. A past-due window keeps its start and counters: no second count.
