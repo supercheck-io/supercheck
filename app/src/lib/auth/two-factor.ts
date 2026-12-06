@@ -1,7 +1,7 @@
 import { APIError, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { symmetricDecrypt } from "better-auth/crypto";
 import { createOTP } from "@better-auth/utils/otp";
-import { and, eq, like, or } from "drizzle-orm";
+import { and, eq, isNull, like, lte, or, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { session as sessionTable, twoFactor as twoFactorTable, user as userTable, verification } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -31,47 +31,51 @@ async function hasPassword(ctx: AuthHookContext, userId: string): Promise<boolea
 const MAX_CODE_FAILURES = 10;
 const CODE_LOCKOUT_MS = 15 * 60 * 1000;
 
+function lockedError() {
+  return new APIError("TOO_MANY_REQUESTS", { message: "Too many wrong codes. Try again in 15 minutes.", code: "ACCOUNT_TEMPORARILY_LOCKED" });
+}
+
 /**
- * The current authenticator code or an unused backup code, sharing the plugin's sign-in lockout (10 failures locks
- * for 15 minutes), so this check cannot be used to guess codes. Read-only on success.
+ * The current authenticator code or an unused backup code, under the same columns and limit as the plugin's sign-in
+ * lockout: 10 failures lock for 15 minutes. Each check first reserves an attempt with one atomic update, so parallel
+ * requests cannot share a slot and guess past the limit.
  */
 async function verifyCurrentFactor(ctx: AuthHookContext, userId: string, code: string): Promise<boolean> {
-  const row = await ctx.context.adapter.findOne<{
-    id: string;
-    secret: string;
-    backupCodes: string;
-    failedVerificationCount?: number | null;
-    lockedUntil?: Date | string | null;
-  }>({ model: "twoFactor", where: [{ field: "userId", value: userId }] });
-  if (!row) return false;
-  if (row.lockedUntil && new Date(row.lockedUntil).getTime() > Date.now()) {
-    throw new APIError("TOO_MANY_REQUESTS", { message: "Too many wrong codes. Try again in 15 minutes.", code: "ACCOUNT_TEMPORARILY_LOCKED" });
+  const t = twoFactorTable;
+  const now = new Date();
+  const [slot] = await db
+    .update(t)
+    .set({ failedVerificationCount: sql`COALESCE(${t.failedVerificationCount}, 0) + 1` })
+    .where(and(eq(t.userId, userId), or(isNull(t.lockedUntil), lte(t.lockedUntil, now))))
+    .returning({ id: t.id, secret: t.secret, backupCodes: t.backupCodes, attempts: t.failedVerificationCount });
+  if (!slot) {
+    const [row] = await db.select({ id: t.id }).from(t).where(eq(t.userId, userId)).limit(1);
+    if (row) throw lockedError();
+    return false;
+  }
+  const lock = () =>
+    db.update(t).set({ failedVerificationCount: 0, lockedUntil: new Date(Date.now() + CODE_LOCKOUT_MS) }).where(eq(t.id, slot.id));
+  // Parallel requests past the limit are refused before their code is looked at.
+  if ((slot.attempts ?? 0) > MAX_CODE_FAILURES) {
+    await lock();
+    throw lockedError();
   }
   const key = ctx.context.secretConfig;
   let ok = false;
   if (/^\d{6}$/.test(code)) {
-    const secret = await symmetricDecrypt({ key, data: row.secret });
+    const secret = await symmetricDecrypt({ key, data: slot.secret });
     ok = await createOTP(secret, { period: 30, digits: 6 }).verify(code);
   }
   if (!ok) {
     try {
-      const codes = JSON.parse(await symmetricDecrypt({ key, data: row.backupCodes })) as unknown;
+      const codes = JSON.parse(await symmetricDecrypt({ key, data: slot.backupCodes })) as unknown;
       ok = Array.isArray(codes) && codes.includes(code);
     } catch {
       ok = false;
     }
   }
-  const failures = ok ? 0 : (row.failedVerificationCount ?? 0) + 1;
-  if (failures !== (row.failedVerificationCount ?? 0)) {
-    await ctx.context.adapter.update({
-      model: "twoFactor",
-      where: [{ field: "id", value: row.id }],
-      update: {
-        failedVerificationCount: failures >= MAX_CODE_FAILURES ? 0 : failures,
-        ...(failures >= MAX_CODE_FAILURES ? { lockedUntil: new Date(Date.now() + CODE_LOCKOUT_MS) } : {}),
-      },
-    });
-  }
+  if (ok) await db.update(t).set({ failedVerificationCount: 0 }).where(eq(t.id, slot.id));
+  else if ((slot.attempts ?? 0) >= MAX_CODE_FAILURES) await lock();
   return ok;
 }
 
@@ -81,7 +85,7 @@ async function assertPassword(ctx: AuthHookContext, userId: string): Promise<voi
   const account = await ctx.context.internalAdapter.findCredentialAccount(userId);
   const valid =
     typeof password === "string" &&
-    password.length <= 256 &&
+    password.length <= ctx.context.password.config.maxPasswordLength &&
     !!account?.password &&
     (await ctx.context.password.verify({ hash: account.password, password }));
   if (!valid) throw new APIError("BAD_REQUEST", { message: "Invalid password", code: "INVALID_PASSWORD" });
@@ -106,8 +110,13 @@ export async function twoFactorBefore(ctx: AuthHookContext): Promise<void> {
   if (session?.session.impersonatedBy) {
     throw new APIError("FORBIDDEN", { message: "Not allowed while impersonating" });
   }
-  if (ctx.path === "/two-factor/verify-totp") {
-    if (session && !session.user.twoFactorEnabled) enrolling.set(ctx.context, session.user as SessionUser);
+  if (ctx.path === "/two-factor/verify-totp" || ctx.path === "/two-factor/verify-backup-code") {
+    // The plugin applies its lockout only to sign-in challenges (no session). A signed-in user with 2FA on has no
+    // reason to check a code here, and allowing it would give a stolen session unlimited guesses.
+    if (session?.user.twoFactorEnabled) {
+      throw new APIError("FORBIDDEN", { message: "Two-factor authentication is already on", code: "TWO_FACTOR_ALREADY_ENABLED" });
+    }
+    if (session && ctx.path === "/two-factor/verify-totp") enrolling.set(ctx.context, session.user as SessionUser);
     return;
   }
   if (!SENSITIVE_PATHS.has(ctx.path) || !session) return; // Without a session the endpoint answers 401 itself.
@@ -214,6 +223,8 @@ export async function twoFactorAfter(ctx: AuthHookContext): Promise<void> {
   }
   if (ctx.path === "/two-factor/verify-totp" && enrollingUser) {
     await bestEffort("session cleanup", () => revokeOtherSessions(ctx, enrollingUser.id));
+    // A device trusted under an earlier factor must not skip the new one.
+    await bestEffort("trusted-device cleanup", () => revokeTrustedDevices(enrollingUser.id));
     await bestEffort("audit", () => recordTwoFactorChange(enrollingUser, "enabled"));
     return;
   }

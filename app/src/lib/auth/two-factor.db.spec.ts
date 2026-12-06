@@ -392,6 +392,43 @@ describe("changing the second factor", () => {
     expect(user.twoFactorEnabled).toBe(true);
   });
 
+  it("parallel wrong codes cannot guess past the limit", async () => {
+    const { userId, password, jar } = await enrolledUser();
+    const results = await Promise.all(
+      Array.from({ length: 16 }, () => call("/two-factor/disable", { password, code: "abcde-fghij" }, jar)),
+    );
+    const judged = results.filter((r) => r.json.code === "INVALID_CODE").length;
+    expect(judged).toBeLessThanOrEqual(10);
+    expect(results.filter((r) => r.status === 429).length).toBe(16 - judged);
+    const [row] = await mockDatabase.select().from(schema.twoFactor).where(eq(schema.twoFactor.userId, userId));
+    expect(row.lockedUntil).not.toBeNull();
+  });
+
+  it("a signed-in user with 2FA on cannot check codes on the sign-in endpoints", async () => {
+    const { userId, jar } = await enrolledUser();
+    expect((await call("/two-factor/verify-totp", { code: await currentCode(userId) }, jar)).status).toBe(403);
+    const [backup] = await backupCodes(userId);
+    expect((await call("/two-factor/verify-backup-code", { code: backup }, jar)).status).toBe(403);
+    // Neither call consumed anything: the backup code still works for a real sign-in challenge.
+    expect(await backupCodes(userId)).toContain(backup);
+  });
+
+  it("turning 2FA on ends devices trusted under an earlier factor", async () => {
+    const email = `${randomUUID()}@example.com`;
+    const password = "correct-horse-battery";
+    const signUp = await call("/sign-up/email", { email, password, name: "Ada" });
+    const userId = (signUp.json.user as { id: string }).id;
+    await mockDatabase.insert(schema.verification).values({
+      identifier: `trust-device-${randomUUID()}`,
+      value: userId,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    expect((await call("/two-factor/enable", { password }, signUp.jar)).status).toBe(200);
+    expect((await call("/two-factor/verify-totp", { code: await currentCode(userId) }, signUp.jar)).status).toBe(200);
+    const left = await mockDatabase.select().from(schema.verification).where(eq(schema.verification.value, userId));
+    expect(left.filter((v) => v.identifier.startsWith("trust-device-"))).toHaveLength(0);
+  });
+
   it("changing the password ends trusted devices", async () => {
     const { userId, password, jar } = await enrolledUser();
     await mockDatabase.insert(schema.verification).values({
