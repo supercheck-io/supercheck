@@ -49,10 +49,13 @@ jest.mock("better-auth/plugins", () => ({
   admin: jest.fn(() => ({})),
   lastLoginMethod: jest.fn(() => ({})),
   captcha: jest.fn(() => ({})),
+  twoFactor: jest.fn(() => ({})),
   jwt: jest.fn(() => ({})),
 }));
 jest.mock("@better-auth/api-key", () => ({ apiKey: jest.fn(() => ({})) }));
 jest.mock("@/utils/db", () => ({ db: {} }));
+jest.mock("@/lib/auth/two-factor", () => ({}));
+jest.mock("@/lib/auth/two-factor-gate", () => ({ twoFactorSocialGate: () => ({}) }));
 jest.mock("@/lib/security/login-lockout-hooks", () => ({
   loginLockoutHooks: {},
 }));
