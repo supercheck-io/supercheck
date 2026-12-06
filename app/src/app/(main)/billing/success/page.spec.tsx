@@ -122,4 +122,19 @@ describe("single organization checkout return", () => {
     await act(async () => { await jest.advanceTimersByTimeAsync(10000); });
     expect(mockFetch.mock.calls.length).toBe(calls);
   });
+  it("does not restart polling when the page closes while a 409 body is still loading", async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({ organizationId: "org-oldest", isActive: false, plan: null }) });
+    const { unmount } = render(<BillingSuccessPage />);
+    await act(async () => { await jest.advanceTimersByTimeAsync(90000); });
+    let releaseBody!: (value: unknown) => void;
+    mockFetch.mockImplementation(async (url: string) => url === "/api/subscription/reconcile"
+      ? { ok: false, status: 409, json: () => new Promise((resolve) => { releaseBody = resolve; }) }
+      : { ok: true, json: async () => ({ organizationId: "org-oldest", isActive: false, plan: null }) });
+    fireEvent.click(screen.getByRole("button", { name: /Retry Verification/ }));
+    await act(async () => {});
+    const calls = mockFetch.mock.calls.length;
+    unmount();
+    await act(async () => { releaseBody({ code: "organization_changed", error: "x" }); await jest.advanceTimersByTimeAsync(10000); });
+    expect(mockFetch.mock.calls.length).toBe(calls);
+  });
 });

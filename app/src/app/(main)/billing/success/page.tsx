@@ -144,6 +144,7 @@ function BillingSuccessContent() {
     // The customer was deleted at the provider: polling cannot help, so show where to go instead.
     if (response?.status === 409) {
       const body = await response.json().catch(() => null) as { code?: string; error?: string } | null;
+      if (generation !== pollingGeneration.current) return;
       if (body?.code === "billing_customer_removed" && body.error) {
         setIsVerifying(false);
         setNavigationError(body.error);
