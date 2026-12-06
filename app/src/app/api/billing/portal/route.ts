@@ -107,7 +107,7 @@ export async function POST(request: NextRequest) {
       accessToken: config.accessToken,
       server: config.server,
     });
-    // Session creation rejects a deleted customer as a validation error; the state lookup answers a clear 404.
+    // Session creation rejects a deleted customer as a validation error, so check the state first: it answers 404 or 200 with deleted_at set.
     try {
       if (isCustomerStateGone(await polar.customers.getState(org.polarCustomerId))) return customerRemovedResponse();
     } catch (error) {

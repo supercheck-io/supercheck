@@ -196,7 +196,14 @@ export class SubscriptionService {
 
         let isValid = false;
         if (response.ok) {
-          isValid = true; // Customer exists in Polar
+          // Polar soft-deletes customers: a 200 with deleted_at set is as gone as a 404. An unreadable body stays fail-open.
+          const body = (await response.json().catch(() => null)) as { deleted_at?: unknown } | null;
+          isValid = !(typeof body?.deleted_at === "string" && body.deleted_at);
+          if (!isValid) {
+            console.warn(
+              `[SubscriptionService] Polar customer deleted (org: ${organizationId.substring(0, 8)}...)`,
+            );
+          }
         } else if (response.status === 404) {
           console.warn(
             `[SubscriptionService] Polar customer not found (org: ${organizationId.substring(0, 8)}...)`,

@@ -834,6 +834,27 @@ describe("SubscriptionService", () => {
         });
       });
 
+      describe("Soft-deleted customer", () => {
+        it("rejects a 200 customer with deleted_at set", async () => {
+          mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: "cus-1", deleted_at: "2026-12-01T00:00:00Z" }) });
+
+          await expect(
+            service.requireValidPolarCustomer(testOrgId),
+          ).rejects.toThrow("billing account was removed");
+        });
+
+        it.each([
+          ["deleted_at null", async () => ({ id: "cus-1", deleted_at: null })],
+          ["an unreadable body", async () => { throw new SyntaxError("bad json"); }],
+        ])("keeps access for a 200 customer with %s", async (_name, json) => {
+          mockFetch.mockResolvedValue({ ok: true, status: 200, json });
+
+          await expect(
+            service.requireValidPolarCustomer(testOrgId),
+          ).resolves.not.toThrow();
+        });
+      });
+
       describe("Edge Cases", () => {
         it("should handle Polar API timeout by failing open", async () => {
           mockFetch.mockRejectedValue(
