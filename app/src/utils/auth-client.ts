@@ -3,6 +3,7 @@ import {
   organizationClient,
   adminClient,
   lastLoginMethodClient,
+  twoFactorClient,
 } from "better-auth/client/plugins";
 import { apiKeyClient } from "@better-auth/api-key/client";
 
@@ -34,6 +35,8 @@ export const authClient = createAuthClient({
     }),
     // Track last login method to show "Last used" badge on sign-in page
     lastLoginMethodClient(),
+    // No redirect option: the sign-in page reads `twoFactorRedirect` and keeps its invite and `next` context.
+    twoFactorClient(),
   ],
   // PERFORMANCE: Reduce session refetch triggers to prevent blocking
   fetchOptions: {

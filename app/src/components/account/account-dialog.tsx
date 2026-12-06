@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConnectedApps } from "@/components/connected-apps/connected-apps";
+import { SecurityTab } from "@/components/account/security-tab";
 import { LeaveOrganizationDialog } from "@/components/leave-organization-dialog";
 
 const AVATAR_SIZE = 256;
@@ -211,18 +212,18 @@ export function AccountDialog({ open, onOpenChange }: { open: boolean; onOpenCha
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Account</DialogTitle>
-          <DialogDescription>Manage your profile{isMcpEnabled ? " and connected apps" : ""}.</DialogDescription>
+          <DialogDescription>Manage your profile, sign-in security{isMcpEnabled ? " and connected apps" : ""}.</DialogDescription>
         </DialogHeader>
-        {isMcpEnabled ? (
-          <Tabs defaultValue="profile">
-            <TabsList>
-              <TabsTrigger value="profile">Profile</TabsTrigger>
-              <TabsTrigger value="connected-apps">Connected apps</TabsTrigger>
-            </TabsList>
-            <TabsContent value="profile" forceMount className="pt-4 data-[state=inactive]:hidden">{profile}</TabsContent>
-            <TabsContent value="connected-apps" className="pt-4 max-h-[60vh] overflow-y-auto"><ConnectedApps /></TabsContent>
-          </Tabs>
-        ) : profile}
+        <Tabs defaultValue="profile">
+          <TabsList>
+            <TabsTrigger value="profile">Profile</TabsTrigger>
+            <TabsTrigger value="security">Security</TabsTrigger>
+            {isMcpEnabled && <TabsTrigger value="connected-apps">Connected apps</TabsTrigger>}
+          </TabsList>
+          <TabsContent value="profile" forceMount className="pt-4 data-[state=inactive]:hidden">{profile}</TabsContent>
+          <TabsContent value="security" className="pt-4 max-h-[60vh] overflow-y-auto"><SecurityTab /></TabsContent>
+          {isMcpEnabled && <TabsContent value="connected-apps" className="pt-4 max-h-[60vh] overflow-y-auto"><ConnectedApps /></TabsContent>}
+        </Tabs>
       </DialogContent>
     </Dialog>
   );
