@@ -1334,8 +1334,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     const dnsSettings = this.buildExecutionPodDnsSettings();
     const deadlineSeconds =
       options.hardDeadlineMs === undefined
-        ? // Slack covers pod scheduling and image pull on a cold node; the deadline starts at Job creation.
-          Math.ceil((limits.timeoutMs + 600_000) / 1000)
+        ? Math.ceil((limits.timeoutMs + 120_000) / 1000)
         : Math.floor(
             Math.min(
               limits.timeoutMs,

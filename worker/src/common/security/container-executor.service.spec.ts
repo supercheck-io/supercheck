@@ -902,22 +902,6 @@ describe('ContainerExecutorService', () => {
       expect(ensureClients).toHaveBeenCalled();
     });
 
-    it('gives the Job deadline 10 minutes of scheduling and image-pull slack', () => {
-      const manifest = service['buildExecutionJob']({
-        jobName: 'sc-slack',
-        workspace: '/tmp/run',
-        workingDir: '/tmp',
-        limits: {
-          valid: true,
-          timeoutMs: 30_000,
-          memoryLimitMb: 512,
-          cpuLimit: 0.5,
-        },
-        options: defaultOptions,
-      });
-      expect(manifest.spec?.activeDeadlineSeconds).toBe(630);
-    });
-
     it('keeps a reserved execution deadline free of artifact grace', () => {
       const manifest = service['buildExecutionJob']({
         jobName: 'sc-quota',

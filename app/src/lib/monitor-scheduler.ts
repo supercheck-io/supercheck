@@ -21,9 +21,15 @@ function effectiveFrequencyMinutes(type: string, frequencyMinutes: number): numb
   return type === "synthetic_test" ? Math.max(frequencyMinutes, SYNTHETIC_MIN_FREQUENCY_MINUTES) : frequencyMinutes;
 }
 
-/** Stable per-monitor start offset so monitors of one frequency do not all fire on the same second. */
-function monitorOffsetMs(monitorId: string, everyMs: number): number {
-  return createHash("sha1").update(monitorId).digest().readUInt32BE(0) % everyMs;
+/**
+ * Stable per-monitor start offset so monitors of one frequency do not all fire on the same second.
+ * BullMQ schedules the first run at the next epoch boundary + offset, which skips this window's slot when
+ * offset > now % every. Shifting such an offset back one interval lands on the next element of the
+ * k*every+offset series; later repeats reuse the stored offset and stay on that series.
+ */
+export function monitorOffsetMs(monitorId: string, everyMs: number, now = Date.now()): number {
+  const offset = createHash("sha1").update(monitorId).digest().readUInt32BE(0) % everyMs;
+  return offset > now % everyMs ? offset - everyMs : offset;
 }
 
 /**
