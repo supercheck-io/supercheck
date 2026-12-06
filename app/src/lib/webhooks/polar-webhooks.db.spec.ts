@@ -581,6 +581,32 @@ describe("2026-10 webhook payloads through the real handlers", () => {
     }
   });
 
+  // A snapshot newer than the deletion would be provider truth; Polar revokes a deleted customer's subscriptions.
+  it("does not bring a deleted customer's subscription back from an older active snapshot",
+    async () => {
+      const modifiedAt = "2026-10-02T00:00:00Z";
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ units: 30 }), "2026-10-01T00:00:01Z");
+      await deliver(handleCustomerDeleted, "customer.deleted", { id: CUS }, "2026-10-03T00:00:00Z");
+      expect(await org()).toMatchObject({ subscriptionStatus: "none", subscriptionPlan: null, memberUnits: null, subscriptionId: SUB });
+      const savedFetch = global.fetch;
+      const savedEnv = { SELF_HOSTED: process.env.SELF_HOSTED, POLAR_ACCESS_TOKEN: process.env.POLAR_ACCESS_TOKEN, POLAR_WEBHOOK_SECRET: process.env.POLAR_WEBHOOK_SECRET, POLAR_SERVER: process.env.POLAR_SERVER };
+      Object.assign(process.env, { SELF_HOSTED: "false", POLAR_ACCESS_TOKEN: "test", POLAR_WEBHOOK_SECRET: "test", POLAR_SERVER: "sandbox" });
+      global.fetch = jest.fn(async (url) => String(url).endsWith("/state")
+        ? new Response(JSON.stringify({ id: CUS, active_subscriptions: [] }))
+        : new Response(JSON.stringify({ ...subscription({ units: 30 }), created_at: "2026-10-01T00:00:00Z", modified_at: modifiedAt })));
+      try {
+        await expect(reconcilePolarSubscription(orgId)).rejects.toThrow("Polar reconciliation snapshot may be stale; retry");
+        expect(await org()).toMatchObject({ subscriptionStatus: "none", subscriptionPlan: null, memberUnits: null });
+      } finally {
+        global.fetch = savedFetch;
+        for (const [key, value] of Object.entries(savedEnv)) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    },
+  );
+
   it("does not trust a spoofed camelCase alias inside metadata to choose the organization", async () => {
     await deliver(
       handleSubscriptionActive,
