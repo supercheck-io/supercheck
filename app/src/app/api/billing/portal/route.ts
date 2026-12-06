@@ -8,7 +8,7 @@ import { Role } from "@/lib/rbac/permissions";
 import { requireSameOriginRequest } from "@/lib/security/same-origin";
 import { db } from "@/utils/db";
 import { createPolarClient } from "@/lib/billing/polar-client";
-import { customerRemovedResponse, isCustomerGone } from "@/lib/billing/customer-removed";
+import { customerRemovedResponse, isCustomerGone, isCustomerStateGone } from "@/lib/billing/customer-removed";
 import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { billingRateLimitResponse } from "@/lib/billing/billing-rate-limit";
@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
     });
     // Session creation rejects a deleted customer as a validation error; the state lookup answers a clear 404.
     try {
-      await polar.customers.getState(org.polarCustomerId);
+      if (isCustomerStateGone(await polar.customers.getState(org.polarCustomerId))) return customerRemovedResponse();
     } catch (error) {
       if (isCustomerGone(error)) return customerRemovedResponse();
       throw error;

@@ -12,7 +12,7 @@ import { getUserOrgRole, getImpersonationState } from "@/lib/rbac/middleware";
 import { Role } from "@/lib/rbac/permissions";
 import { requireSameOriginRequest } from "@/lib/security/same-origin";
 import { BillingCustomerConflictError, ensurePolarCustomerAndLink } from "@/lib/services/organization-customer";
-import { customerRemovedResponse, isCustomerGone } from "@/lib/billing/customer-removed";
+import { customerRemovedResponse, isCustomerGone, isCustomerStateGone } from "@/lib/billing/customer-removed";
 import { createPolarClient } from "@/lib/billing/polar-client";
 import { countSeatsInUse, PRO_INCLUDED_MEMBERS } from "@/lib/billing/member-seats";
 import { getCurrentUser } from "@/lib/session";
@@ -178,6 +178,7 @@ export async function POST(request: NextRequest) {
       if (isCustomerGone(error)) return customerRemovedResponse();
       throw error;
     }
+    if (isCustomerStateGone(customerState)) return customerRemovedResponse();
     // Legacy orgs can share a customer: skip subscriptions tagged to another org, block untagged ones (fail closed).
     const ownsActiveSubscription = customerState.active_subscriptions.some((subscription) => {
       const referenceId = (subscription.metadata as Record<string, unknown> | undefined)?.referenceId;

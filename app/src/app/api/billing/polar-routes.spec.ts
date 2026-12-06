@@ -288,6 +288,16 @@ describe("Polar billing routes", () => {
     expect(mockCheckoutCreate).not.toHaveBeenCalled();
   });
 
+  it("treats a customer Polar soft-deleted (state served with deleted_at) as removed at checkout", async () => {
+    mockGetCustomerState.mockResolvedValue({ deleted_at: "2026-12-01T00:00:00Z", active_subscriptions: [] });
+
+    const response = await checkoutPost(request("/api/billing/checkout", { plan: "pro" }));
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ code: "billing_customer_removed" });
+    expect(mockCheckoutCreate).not.toHaveBeenCalled();
+  });
+
   it("still fails as a provider error when the customer lookup fails for another reason", async () => {
     mockGetCustomerState.mockRejectedValue(Object.assign(new Error("boom"), { statusCode: 500 }));
 
@@ -300,6 +310,17 @@ describe("Polar billing routes", () => {
   it("tells the owner to contact support when the portal's customer was deleted in Polar", async () => {
     mockFindOrganization.mockResolvedValueOnce({ polarCustomerId: "customer_1" }).mockResolvedValueOnce(null);
     mockGetCustomerState.mockRejectedValueOnce(Object.assign(new Error("ResourceNotFound"), { statusCode: 404 }));
+
+    const response = await portalPost(request("/api/billing/portal"));
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ code: "billing_customer_removed" });
+    expect(mockCustomerSessionCreate).not.toHaveBeenCalled();
+  });
+
+  it("treats a soft-deleted customer as removed at the portal", async () => {
+    mockFindOrganization.mockResolvedValueOnce({ polarCustomerId: "customer_1" }).mockResolvedValueOnce(null);
+    mockGetCustomerState.mockResolvedValueOnce({ deleted_at: "2026-12-01T00:00:00Z", active_subscriptions: [] });
 
     const response = await portalPost(request("/api/billing/portal"));
 
