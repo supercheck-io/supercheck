@@ -830,7 +830,7 @@ describe("SubscriptionService", () => {
 
           await expect(
             service.requireValidPolarCustomer(testOrgId),
-          ).rejects.toThrow("Polar customer not found");
+          ).rejects.toThrow("billing account was removed");
         });
       });
 
@@ -857,7 +857,7 @@ describe("SubscriptionService", () => {
             mockFetch.mockResolvedValueOnce({ ok: false, status: 404 });
             await expect(
               service.requireValidPolarCustomer(testOrgId),
-            ).rejects.toThrow("Polar customer not found");
+            ).rejects.toThrow("billing account was removed");
             expect(mockFetch).toHaveBeenCalledTimes(2);
           },
         );

@@ -286,7 +286,7 @@ export class SubscriptionService {
     );
     if (!customerExists) {
       throw new SubscriptionAccessDeniedError(
-        "Polar customer not found. Please contact support or subscribe to a new plan.",
+        "This organization's billing account was removed. Contact support at hello@supercheck.io to set up billing again.",
         "polar_customer_invalid",
       );
     }
