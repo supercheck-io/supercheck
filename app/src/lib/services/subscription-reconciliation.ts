@@ -85,7 +85,7 @@ export async function reconcilePolarSubscription(organizationId: string, options
   let snapshot = await readSubscription(subscriptionId).catch(async (error: unknown) => {
     // The bound subscription no longer exists in Polar: look for a tagged replacement instead of failing every pass.
     if (!(error instanceof Error && error.message === NOT_FOUND) || !before.subscriptionId) throw error;
-    const replacement = await currentSubscriptionId();
+    const replacement = await currentSubscriptionId(!!options.failIfCustomerRemoved);
     if (!replacement || replacement === subscriptionId) return null;
     subscriptionId = replacement;
     return readSubscription(replacement);

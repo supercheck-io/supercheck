@@ -141,6 +141,13 @@ describe("authoritative Polar subscription reconciliation", () => {
     await expect(reconcilePolarSubscription("org-1", { failIfCustomerRemoved: true })).resolves.toBe(true);
     expect(subscriptionService.updateSubscription).toHaveBeenCalledWith("org-1", expect.objectContaining({ subscriptionStatus: "none" }), expect.anything());
   });
+  it.each([["404", { ok: false, status: 404 }], ["deleted_at set", { ok: true, json: async () => ({ id: "cus-1", deleted_at: "2026-12-01T00:00:00Z", active_subscriptions: [] }) }]])(
+    "reports a removed customer for a bound organization whose subscription is also gone (%s) only when asked", async (_name, state) => {
+      global.fetch = jest.fn().mockImplementation(async (url: string) => (url.includes("/subscriptions/") ? { ok: false, status: 404 } : state));
+      await expect(reconcilePolarSubscription("org-1")).resolves.toBe(false);
+      await expect(reconcilePolarSubscription("org-1", { failIfCustomerRemoved: true })).rejects.toThrow(POLAR_CUSTOMER_REMOVED);
+      expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
+    });
   it("rejects ambiguous customer state instead of choosing a subscription", async () => {
     jest.mocked(db.query.organization.findFirst).mockResolvedValue({ ...org, subscriptionId: null } as never);
     global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ id: "cus-1", external_id: "organization:org-1", active_subscriptions: [
