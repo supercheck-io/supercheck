@@ -30,6 +30,7 @@
     "---Settings---",
     "admin/organization",
     "admin/roles-and-permissions",
+    "admin/two-factor",
     "admin/subscription",
     "admin/ai-sre-setup",
     "[ShieldCheck][Super Admin (self-hosted)](/docs/app/admin/super-admin)",

@@ -18,3 +18,17 @@ describe('nested command JSON failures', () => {
     expect(JSON.parse(result.stderr)).toMatchObject({ error: expect.any(String), exitCode: result.status, code: expect.any(String), retryable: expect.any(Boolean), nextActions: expect.any(Array) })
   })
 })
+
+describe('deployments list --limit', () => {
+  const run = (limit: string) =>
+    spawnSync(process.execPath, ['--import', 'tsx', entry, '--json', 'deployments', 'list', '--limit', limit], {
+      encoding: 'utf8',
+      env: { ...process.env, NO_COLOR: '1', SUPERCHECK_TOKEN: '', SUPERCHECK_CONFIG_DIR: '/nonexistent' },
+    })
+  it('accepts the documented maximum of 200 before any request', () => {
+    expect(run('150').stderr).not.toContain('--limit')
+  })
+  it('rejects more than 200', () => {
+    expect(JSON.parse(run('201').stderr).error).toContain('--limit')
+  })
+})

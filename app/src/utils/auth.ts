@@ -1,7 +1,9 @@
 import { betterAuth } from "better-auth";
-import { createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { loginLockoutBefore, loginLockoutHooks } from "@/lib/security/login-lockout-hooks";
 import { guardProfileUpdate } from "@/lib/security/profile-update-guard";
+import { allowSessionForTwoFactorUser, revokeTrustedDevices, twoFactorAfter, twoFactorBefore } from "@/lib/auth/two-factor";
+import { twoFactorSocialGate } from "@/lib/auth/two-factor-gate";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { v7 as uuidv7 } from "uuid";
 import { db } from "@/utils/db";
@@ -17,6 +19,7 @@ import {
   admin,
   lastLoginMethod,
   captcha,
+  twoFactor,
 } from "better-auth/plugins";
 import { apiKey } from "@better-auth/api-key";
 import { ac, roles, Role } from "@/lib/rbac/permissions";
@@ -154,8 +157,12 @@ export const auth = betterAuth({
     before: createAuthMiddleware(async (ctx) => {
       await guardProfileUpdate(ctx);
       await loginLockoutBefore(ctx);
+      await twoFactorBefore(ctx);
     }),
-    after: loginLockoutHooks.after,
+    after: createAuthMiddleware(async (ctx) => {
+      await loginLockoutHooks.after(ctx);
+      await twoFactorAfter(ctx);
+    }),
   },
   secret: process.env.BETTER_AUTH_SECRET!,
   baseURL: process.env.BETTER_AUTH_URL,
@@ -376,6 +383,15 @@ export const auth = betterAuth({
       // provides a more complete implementation with additional features.
     }),
     apiKey(),
+    // Authenticator-app second factor with backup codes, on every plan. No email/SMS codes: email is also the
+    // password-reset channel. Secrets and backup codes are encrypted with BETTER_AUTH_SECRET.
+    twoFactor({
+      issuer: "Supercheck",
+      allowPasswordless: true, // Users without a password re-authenticate with a fresh session (two-factor.ts).
+      backupCodeOptions: { amount: 10, storeBackupCodes: "encrypted" },
+    }),
+    // The plugin only challenges password sign-in; give GitHub/Google sign-in the same challenge.
+    twoFactorSocialGate(),
     // Track last login method for better UX (shows "Last used" badge)
     lastLoginMethod(),
     // Conditionally add Polar plugin if enabled
@@ -401,6 +417,16 @@ export const auth = betterAuth({
     ipAddress: { ipAddressHeaders: [AUTH_CLIENT_IP_HEADER] },
   },
   databaseHooks: {
+    session: {
+      create: {
+        // Fail closed: no path outside the two-factor flow may create a session for a user with 2FA on.
+        before: async (session, ctx) => {
+          if (!(await allowSessionForTwoFactorUser(session, ctx))) {
+            throw new APIError("FORBIDDEN", { message: "Two-factor verification required" });
+          }
+        },
+      },
+    },
     user: {
       delete: {
         // Covers Better Auth's own deletion paths (e.g. admin remove-user); the custom admin route prunes itself.
@@ -408,6 +434,8 @@ export const auth = betterAuth({
         after: async (deleted) => {
           const { pruneAvatars } = await import("@/lib/user-avatar");
           await pruneAvatars(deleted.id, null, 0);
+          // Verification rows are not user-scoped by a foreign key.
+          await revokeTrustedDevices(deleted.id);
         },
       },
     },

@@ -6,6 +6,10 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Added
+
+- **Deploy tracking.** `deployments record` records a deploy of a service, filling in the commit, author, run link and run reference in GitHub Actions and GitLab CI. `deployments list` lists recorded deploys. Needs a server with deploy tracking.
+
 ## [0.7.0] - 2026-12-05
 
 This release adds incident notes, status changes and post-mortem saves, and heartbeat cron schedules with exit-code pings.

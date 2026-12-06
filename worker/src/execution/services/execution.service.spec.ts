@@ -382,4 +382,41 @@ describe('single Playwright execution outcome', () => {
     expect(options!.hardDeadlineMs).toBe(options!.timeout);
     expect(options!.expiresAtMs).toBe(expiresAt.getTime());
   });
+
+  it.each([
+    ['2 failed\n', '2 failed. See the report for details.'],
+    ['no summary', 'Script execution failed. See the report for details.'],
+  ])(
+    'points a failed run at the report, not at logs that do not exist (%j)',
+    async (stdout, expected) => {
+      const service = Object.create(ExecutionService.prototype) as unknown as {
+        executePlaywrightDirectly: (
+          ...args: unknown[]
+        ) => Promise<{ error: string | null }>;
+      };
+      Object.assign(service, {
+        logger: {
+          log: jest.fn(),
+          debug: jest.fn(),
+          warn: jest.fn(),
+          error: jest.fn(),
+        },
+        containerExecutorService: {
+          resolveWorkerDir: async () => '/worker',
+          resolveBrowsersPath: async () => undefined,
+        },
+        executeCommandSafely: jest
+          .fn()
+          .mockResolvedValue({ success: false, stdout, stderr: '' }),
+      });
+      const result = await service.executePlaywrightDirectly(
+        { scriptContent: 'test()', fileName: 'a.spec.ts' },
+        '/tmp/reports',
+        false,
+        undefined,
+        'run-1',
+      );
+      expect(result.error).toBe(expected);
+    },
+  );
 });

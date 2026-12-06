@@ -161,8 +161,10 @@ export function normalizeTestTypeForApi(
   return undefined
 }
 
-function formatValidationError(responseBody: unknown): string {
-  if (typeof responseBody === 'string') return responseBody || 'Validation failed'
+function formatValidationError(responseBody: unknown, status: number): string {
+  const fallback = `${status}: Validation failed`
+  // An empty or HTML body (proxy error page) carries no usable message, so keep only the status.
+  if (typeof responseBody === 'string') return responseBody.trim() && !/^\s*</.test(responseBody) ? responseBody : fallback
   if (responseBody && typeof responseBody === 'object') {
     const body = responseBody as Record<string, unknown>
     if (typeof body.error === 'string') {
@@ -175,7 +177,7 @@ function formatValidationError(responseBody: unknown): string {
     }
   }
 
-  return responseBody === undefined ? 'Validation failed' : JSON.stringify(responseBody)
+  return responseBody === undefined ? fallback : JSON.stringify(responseBody)
 }
 
 export async function validateScripts(
@@ -216,7 +218,7 @@ export async function validateScripts(
         results.push({
           name: input.name,
           valid: false,
-          error: `${err.message}: ${formatValidationError(err.responseBody)}`,
+          error: formatValidationError(err.responseBody, status), // err.message names the request path, which users must not see
         })
         continue
       }

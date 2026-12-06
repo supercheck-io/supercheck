@@ -11,6 +11,9 @@ import {
   PasswordResetEmail,
   EmailVerificationEmail,
   ExistingAccountEmail,
+  TwoFactorChangeEmail,
+  twoFactorChangeSubject,
+  type TwoFactorChange,
   OrganizationInvitationEmail,
   StatusPageVerificationEmail,
   StatusPageWelcomeEmail,
@@ -70,6 +73,24 @@ export async function renderExistingAccountEmail(params: {
 
   return {
     subject: "[Supercheck] You already have an account",
+    html: await render(component, { pretty: false }),
+    text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
+  };
+}
+
+export type { TwoFactorChange };
+
+/**
+ * Sent whenever the account's second factor changes (OWASP: notify out of band).
+ */
+export async function renderTwoFactorChangeEmail(params: {
+  change: TwoFactorChange;
+  userEmail: string;
+  resetUrl: string;
+}): Promise<RenderedEmail> {
+  const component = TwoFactorChangeEmail(params);
+  return {
+    subject: twoFactorChangeSubject(params.change),
     html: await render(component, { pretty: false }),
     text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
   };

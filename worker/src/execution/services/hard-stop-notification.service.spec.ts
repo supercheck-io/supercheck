@@ -72,6 +72,29 @@ describe('HardStopNotificationService', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it('rate limits per spending cap, so a raised cap that is hit again sends a new email', async () => {
+    send.mockResolvedValue({ sentCount: 1, failedRecipients: [], errors: {} });
+    const { service, redis } = build();
+    await service.notify(
+      'org-1',
+      'run-1',
+      'Monthly spending limit of $50.00 reached. Current spending: $50.10.',
+    );
+    await service.notify(
+      'org-1',
+      'run-2',
+      'Monthly spending limit of $80.00 reached. Current spending: $80.20.',
+    );
+    await service.notify(
+      'org-1',
+      'run-3',
+      'Monthly spending limit of $80.00 reached. Current spending: $81.00.',
+    );
+    const keys = redis.set.mock.calls.map(([key]) => key);
+    expect(keys[0]).not.toBe(keys[1]);
+    expect(keys[1]).toBe(keys[2]);
+  });
+
   it('escapes the organization name and tells admins only the owner can raise the cap', async () => {
     send.mockResolvedValue({ sentCount: 1, failedRecipients: [], errors: {} });
     const { service } = build('<a href="https://evil.test">x</a>');
