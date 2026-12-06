@@ -95,3 +95,52 @@ describe('S3Service file variable handling', () => {
     expect(sdkClient.send).not.toHaveBeenCalled();
   });
 });
+
+describe('S3Service first-boot bucket creation', () => {
+  function create(send: jest.Mock) {
+    const service = new S3Service({
+      get: jest.fn((_key: string, defaultValue?: unknown) => defaultValue),
+    } as never);
+    (service as unknown as { s3Client: unknown }).s3Client = { send };
+    (service as unknown as { isSelfHosted: boolean }).isSelfHosted = true;
+    return service;
+  }
+
+  it('creates a missing bucket without retrying or logging errors', async () => {
+    const send = jest
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error('missing'), { name: 'NoSuchBucket' }),
+      )
+      .mockResolvedValueOnce({});
+    const service = create(send);
+    const logger = (
+      service as unknown as { logger: Record<string, jest.SpyInstance> }
+    ).logger;
+    const error = jest.spyOn(logger, 'error').mockImplementation();
+    const warn = jest.spyOn(logger, 'warn').mockImplementation();
+    jest.spyOn(logger, 'log').mockImplementation();
+
+    await service.ensureBucketExists('new-bucket');
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0].constructor.name).toBe('CreateBucketCommand');
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('still retries and logs real errors at error level', async () => {
+    const send = jest.fn().mockRejectedValue(new Error('connection reset'));
+    const service = create(send);
+    const logger = (
+      service as unknown as { logger: Record<string, jest.SpyInstance> }
+    ).logger;
+    const error = jest.spyOn(logger, 'error').mockImplementation();
+    jest.spyOn(logger, 'warn').mockImplementation();
+
+    await service.ensureBucketExists('b');
+
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(error).toHaveBeenCalled();
+  });
+});

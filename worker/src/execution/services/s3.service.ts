@@ -228,12 +228,15 @@ export class S3Service implements OnModuleInit {
   private async withRetry<T>(
     operation: () => Promise<T>,
     operationName: string = 'S3 operation',
+    isRetryable: (error: unknown) => boolean = () => true,
   ): Promise<T> {
     let lastError: Error | null = null;
     for (let attempt = 0; attempt < this.maxRetries; attempt++) {
       try {
         return await operation();
       } catch (error: unknown) {
+        // A definitive answer (e.g. the bucket is not there yet) is not a failure to retry or report.
+        if (!isRetryable(error)) throw error;
         lastError = error as Error;
         const errorMessage = lastError.message || 'Unknown error';
         this.logger.warn(
@@ -254,6 +257,13 @@ export class S3Service implements OnModuleInit {
     );
   }
 
+  private isNoSuchBucket(error: unknown): boolean {
+    const awsError = error as { name?: string; Code?: string };
+    return (
+      awsError?.name === 'NoSuchBucket' || awsError?.Code === 'NoSuchBucket'
+    );
+  }
+
   async ensureBucketExists(bucketName: string): Promise<void> {
     try {
       await this.withRetry(
@@ -262,13 +272,10 @@ export class S3Service implements OnModuleInit {
             new ListObjectsV2Command({ Bucket: bucketName, MaxKeys: 1 }),
           ),
         `Check bucket ${bucketName} existence`,
+        (error) => !this.isNoSuchBucket(error),
       );
     } catch (error: unknown) {
-      const awsError = error as { name?: string; Code?: string };
-      if (
-        awsError?.name === 'NoSuchBucket' ||
-        awsError?.Code === 'NoSuchBucket'
-      ) {
+      if (this.isNoSuchBucket(error)) {
         // Only attempt to create bucket in self-hosted mode
         // In cloud mode, buckets should be created via Terraform/Wrangler
         if (!this.isSelfHosted) {
@@ -277,6 +284,9 @@ export class S3Service implements OnModuleInit {
           throw new Error(message);
         }
 
+        this.logger.log(
+          `Bucket '${bucketName}' does not exist yet; creating it`,
+        );
         try {
           await this.withRetry(
             () =>

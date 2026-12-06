@@ -1,5 +1,6 @@
 jest.mock('fs/promises');
 
+import * as fsPromises from 'fs/promises';
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
@@ -1222,6 +1223,66 @@ describe('ContainerExecutorService', () => {
       await expect(
         service.hasActiveExecution('run-4', { boundUncertainty: true }),
       ).resolves.toBe(true);
+    });
+  });
+
+  describe('first run without a cluster', () => {
+    const refused = () =>
+      Object.assign(new Error('fetch failed'), {
+        cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:6443'), {
+          code: 'ECONNREFUSED',
+        }),
+      });
+
+    it('fails fast when the Kubernetes API refuses connections', async () => {
+      service['ensureKubernetesClients'] = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      service['batchApi'] = {
+        listNamespacedJob: jest.fn().mockRejectedValue(refused()),
+      } as unknown as NonNullable<(typeof service)['batchApi']>;
+      for (let i = 0; i < 3; i++) {
+        await expect(
+          service.hasActiveExecution('run-refused', { boundUncertainty: true }),
+        ).resolves.toBe(true);
+      }
+      await expect(
+        service.hasActiveExecution('run-refused', { boundUncertainty: true }),
+      ).rejects.toThrow(/after 3 attempts/);
+    });
+
+    describe('kubeconfig', () => {
+      const original = process.env.KUBECONFIG;
+      const target = '/run/secrets/supercheck-kubeconfig';
+      beforeEach(() => {
+        service['kubeConfig'] = null;
+        (
+          service['ensureKubernetesClients'] as unknown as jest.SpyInstance
+        ).mockRestore();
+      });
+      afterEach(() => {
+        if (original === undefined) delete process.env.KUBECONFIG;
+        else process.env.KUBECONFIG = original;
+      });
+
+      it.each([
+        ['a directory', () => Promise.resolve({ isFile: () => false })],
+        ['missing', () => Promise.reject(new Error('ENOENT'))],
+      ])(
+        'logs one clear line and keeps running when the kubeconfig is %s',
+        async (_kind, stat) => {
+          process.env.KUBECONFIG = target;
+          (fsPromises.stat as jest.Mock).mockImplementation(stat);
+          const error = jest
+            .spyOn(service['logger'], 'error')
+            .mockImplementation(() => undefined);
+          await expect(service.onModuleInit()).resolves.toBeUndefined();
+          expect(error).toHaveBeenCalledTimes(1);
+          expect(error).toHaveBeenCalledWith(
+            `kubeconfig missing at ${target}; run setup-k3s.sh on the host, then restart the worker`,
+          );
+        },
+      );
     });
   });
 

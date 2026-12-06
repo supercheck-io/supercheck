@@ -68,6 +68,18 @@ export function isClusterUnavailable(error: unknown): boolean {
   return typeof message === 'string' && CLUSTER_NETWORK_ERROR.test(message);
 }
 
+/** KUBECONFIG points at nothing usable (Docker bind-mounts a missing host file as a directory). */
+class KubeconfigMissingError extends Error {}
+
+/** Connection refused: nothing listens at the API address, so retrying a status check will not help. */
+function isConnectionRefused(error: unknown): boolean {
+  return (
+    error instanceof KubeconfigMissingError ||
+    networkErrorCodes(error).some((c) => /ECONNREFUSED/.test(c)) ||
+    /ECONNREFUSED/.test(String((error as { message?: unknown })?.message))
+  );
+}
+
 /** The pod never appeared because the namespace ResourceQuota stayed full. */
 class ExecutionQuotaError extends Error {}
 
@@ -271,6 +283,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   private static readonly QUOTA_POD_RECHECK_MS = 2_000;
   /** Consecutive unverifiable activity checks (10s apart) before failing loudly. */
   private static readonly MAX_UNCERTAIN_EXECUTION_CHECKS = 30;
+  // Refused connections fail fast (about 30s at the 10s redelivery delay) so a missing cluster is not a 5 minute hang.
+  private static readonly MAX_REFUSED_EXECUTION_CHECKS = 3;
   private static readonly OUTCOME_POLL_FAST_UNTIL_MS = 15_000;
   private static readonly OUTCOME_POLL_MEDIUM_UNTIL_MS = 120_000;
   private static readonly OUTCOME_POLL_FAST_MS = 1_000;
@@ -477,7 +491,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleInit(): Promise<void> {
-    await this.ensureKubernetesClients();
+    try {
+      await this.ensureKubernetesClients();
+    } catch (error) {
+      if (!(error instanceof KubeconfigMissingError)) throw error;
+      // Monitors and other non-execution features still work, so stay up; each run re-checks and fails with this message.
+      this.logger.error(error.message);
+    }
     this.logger.log('Container executor initialized');
     this.logger.log(`Execution namespace: ${this.executionNamespace}`);
     this.logger.log(`Default execution image: ${this.defaultImage}`);
@@ -590,12 +610,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       );
       if (options.boundUncertainty) {
         const uncertain = (this.uncertainExecutionChecks.get(runId) ?? 0) + 1;
-        if (
-          uncertain > ContainerExecutorService.MAX_UNCERTAIN_EXECUTION_CHECKS
-        ) {
+        const max = isConnectionRefused(error)
+          ? ContainerExecutorService.MAX_REFUSED_EXECUTION_CHECKS
+          : ContainerExecutorService.MAX_UNCERTAIN_EXECUTION_CHECKS;
+        if (uncertain > max) {
           this.uncertainExecutionChecks.delete(runId);
           throw new Error(
-            `Unable to verify Kubernetes execution state for ${runId} after ${ContainerExecutorService.MAX_UNCERTAIN_EXECUTION_CHECKS} attempts: ${reason}`,
+            `Unable to verify Kubernetes execution state for ${runId} after ${max} attempts: ${reason}`,
           );
         }
         this.uncertainExecutionChecks.set(runId, uncertain);
@@ -875,6 +896,18 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       this.execClient
     ) {
       return;
+    }
+
+    const files = (process.env.KUBECONFIG ?? '')
+      .split(path.delimiter)
+      .filter(Boolean);
+    const stats = await Promise.all(
+      files.map((file) => fs.stat(file).catch(() => null)),
+    );
+    if (files.length && !stats.some((stat) => stat?.isFile())) {
+      throw new KubeconfigMissingError(
+        `kubeconfig missing at ${files.join(path.delimiter)}; run setup-k3s.sh on the host, then restart the worker`,
+      );
     }
 
     const k8sModule =
