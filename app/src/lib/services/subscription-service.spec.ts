@@ -703,6 +703,20 @@ describe("SubscriptionService", () => {
       });
 
       describe("Seat shortfall", () => {
+        beforeEach(() => {
+          jest.spyOn(service, "getPlanLimits").mockResolvedValue({ plan: "pro", maxTeamMembers: PRO_INCLUDED_MEMBERS } as never);
+        });
+
+        it("uses the plan row's included members, not the catalog default", async () => {
+          (service.getPlanLimits as jest.Mock).mockResolvedValue({ plan: "pro", maxTeamMembers: 40 });
+          (countSeatsInUse as jest.Mock).mockResolvedValue(35);
+          const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+          await service.updateSubscription(testOrgId, { memberUnits: 30 });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(warn).not.toHaveBeenCalled();
+          warn.mockRestore();
+        });
+
         it.each([[26, true], [31, false], [null, false]])(
           "stores %s paid seats against 31 in use and warns only on a shortfall (%s)",
           async (memberUnits, warns) => {
@@ -714,6 +728,7 @@ describe("SubscriptionService", () => {
             if (warns) {
               expect(warn).toHaveBeenCalledWith(expect.stringContaining("uses 31 seats but pays for 26"));
               expect(warn.mock.calls[0][0]).not.toContain(testOrgId);
+              expect(warn.mock.calls[0][0]).toContain(testOrgId.slice(-8));
             } else expect(warn).not.toHaveBeenCalled();
             warn.mockRestore();
           },

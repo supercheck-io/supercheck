@@ -9,7 +9,7 @@ import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { isPolarEnabled, getPolarConfig } from "@/lib/feature-flags";
 import { POLAR_API_VERSION } from "@/lib/billing/polar-client";
 import { getActiveTrial, getTrialUsage, trialPlanLimits } from "@/lib/execution/trial-limits";
-import { countSeatsInUse, PRO_INCLUDED_MEMBERS } from "@/lib/billing/member-seats";
+import { countSeatsInUse, effectiveMemberLimit } from "@/lib/billing/member-seats";
 
 // Constants for configuration
 export { POLAR_API_VERSION };
@@ -686,15 +686,15 @@ export class SubscriptionService {
     // active Pro subscription means only the included members; ended subscriptions also clear seats to null, so skip those.
     const activePro = data.subscriptionPlan === "pro" && (data.subscriptionStatus === "active" || data.subscriptionStatus === "past_due");
     if (data.memberUnits || (data.memberUnits === null && activePro)) {
-      const paid = Math.max(PRO_INCLUDED_MEMBERS, data.memberUnits ?? 0);
       // Diagnostic only, so not awaited: it must neither hold the caller's transaction open waiting for a second
-      // pooled connection nor fail the update.
-      void countSeatsInUse(db, organizationId)
-        .then((inUse) => {
+      // pooled connection nor fail the update. The Pro plan row is authoritative for the included members.
+      const memberUnits = data.memberUnits;
+      void Promise.all([countSeatsInUse(db, organizationId), this.getPlanLimits("pro")])
+        .then(([inUse, plan]) => {
+          const paid = effectiveMemberLimit(plan, memberUnits);
           if (inUse > paid) {
-            console.warn(
-              `[SubscriptionService] Org ${organizationId.substring(0, 8)}... uses ${inUse} seats but pays for ${paid}`,
-            );
+            // UUIDv7 prefixes are timestamp bits; the suffix identifies the organization.
+            console.warn(`[SubscriptionService] Org ...${organizationId.slice(-8)} uses ${inUse} seats but pays for ${paid}`);
           }
         })
         .catch(() => undefined);
