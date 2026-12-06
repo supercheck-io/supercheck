@@ -109,7 +109,7 @@ describe("Artifact retention strategies", () => {
     const run = { id: "run-1", createdAt: oldCreatedAt, jobId: mode === "playground" ? null : "job-1", artifactPaths: null };
     if (mode === "global") selections = [[], [], [], [run], [report]]; // no organizations, plans, or organization at all
     else selections = [[{ organizationId: "org-1", subscriptionPlan: "plus" }], [{ plan: "plus", jobDataRetentionDays: 30 }],
-      mode === "playground" ? [] : [{ id: "job-1" }], [run], [report], []];
+      ...(mode === "playground" ? [[]] : []), [run], [report], []];
   }
 
   it.each(["tenant", "global", "playground"] as const)("retains %s run/report rows on S3 failure", async mode => {
@@ -142,7 +142,7 @@ describe("Artifact retention strategies", () => {
 
   it("retains the owning run when an alias-only storage cleanup fails", async () => {
     jobSelections("tenant");
-    selections[4] = [{ id: "alias", entityId: "saved-test", entityType: "test", reportPath: "run-1/report", s3Url: null }];
+    selections[3] = [{ id: "alias", entityId: "saved-test", entityType: "test", reportPath: "run-1/report", s3Url: null }];
     deleteReports.mockResolvedValue({ ...s3Success, success: false, failedObjects: [{ key: "run-1/report/index.html", error: "Denied" }] });
     getFailedReportEntityIds.mockReturnValue(new Set(["saved-test"]));
     const result = await new JobRunsCleanupStrategy(jobConfig).execute();
@@ -152,8 +152,8 @@ describe("Artifact retention strategies", () => {
 
   it.each([true, false])("cleans persisted k6 run URLs without report metadata (S3 success: %s)", async success => {
     jobSelections("tenant");
-    selections[3] = [{ id: "run-1", createdAt: oldCreatedAt, reportS3Url: "http://storage:9000/k6-job-artifacts/run-1/report/index.html", logsS3Url: "http://storage:9000/k6-job-artifacts/run-1/report/console.log" }];
-    selections[4] = [];
+    selections[2] = [{ id: "run-1", createdAt: oldCreatedAt, reportS3Url: "http://storage:9000/k6-job-artifacts/run-1/report/index.html", logsS3Url: "http://storage:9000/k6-job-artifacts/run-1/report/console.log" }];
+    selections[3] = [];
     deleteReports.mockResolvedValue({ ...s3Success, success, failedObjects: success ? [] : [{ key: "run-1/metrics.json", error: "Denied" }] });
     const result = await new JobRunsCleanupStrategy(jobConfig).execute();
     expect(deleteReports).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ entityId: "run-1", entityType: "k6_job", reportPath: "run-1" })]));
@@ -164,8 +164,8 @@ describe("Artifact retention strategies", () => {
 
   it("refuses missing-metadata URL cleanup for a different execution", async () => {
     jobSelections("tenant");
-    selections[3] = [{ id: "run-1", createdAt: oldCreatedAt, reportS3Url: "http://storage:9000/k6-job-artifacts/run-2/report/index.html" }];
-    selections[4] = [];
+    selections[2] = [{ id: "run-1", createdAt: oldCreatedAt, reportS3Url: "http://storage:9000/k6-job-artifacts/run-2/report/index.html" }];
+    selections[3] = [];
     const result = await new JobRunsCleanupStrategy(jobConfig).execute();
     expect(result.success).toBe(false);
     expect(deleteReports).not.toHaveBeenCalled();
@@ -174,11 +174,11 @@ describe("Artifact retention strategies", () => {
 
   it.each(["not-a-url", "http://storage:9000/k6-job-artifacts/run-other/report/index.html"])("retains a corrupt run URL %s and still cleans healthy runs", async reportS3Url => {
     jobSelections("tenant");
-    selections[3] = [
+    selections[2] = [
       { id: "run-bad", createdAt: oldCreatedAt, reportS3Url },
       { id: "run-good", createdAt: oldCreatedAt, reportS3Url: "http://storage:9000/k6-job-artifacts/run-good/report/index.html" },
     ];
-    selections[4] = [];
+    selections[3] = [];
     const result = await new JobRunsCleanupStrategy(jobConfig).execute();
     expect(result).toMatchObject({ success: false, recordsDeleted: 1, details: { recordsProcessed: 2 } });
     expect(deleteReports).toHaveBeenCalledWith([expect.objectContaining({ entityId: "run-good" })]);
@@ -189,8 +189,8 @@ describe("Artifact retention strategies", () => {
 
   it("does not queue any URL for a run whose second pointer is invalid", async () => {
     jobSelections("tenant");
-    selections[3] = [{ id: "run-1", createdAt: oldCreatedAt, reportS3Url: "http://storage:9000/k6-job-artifacts/run-1/report/index.html", logsS3Url: "broken" }];
-    selections[4] = [];
+    selections[2] = [{ id: "run-1", createdAt: oldCreatedAt, reportS3Url: "http://storage:9000/k6-job-artifacts/run-1/report/index.html", logsS3Url: "broken" }];
+    selections[3] = [];
     const result = await new JobRunsCleanupStrategy(jobConfig).execute();
     expect(result.success).toBe(false);
     expect(deleteReports).not.toHaveBeenCalled();
@@ -198,7 +198,7 @@ describe("Artifact retention strategies", () => {
   });
 
   it("advances past corrupt run IDs in subsequent bounded batches", async () => {
-    selections = [[{ organizationId: "org-1", subscriptionPlan: "plus" }], [{ plan: "plus", jobDataRetentionDays: 30 }], [{ id: "job-1" }],
+    selections = [[{ organizationId: "org-1", subscriptionPlan: "plus" }], [{ plan: "plus", jobDataRetentionDays: 30 }],
       [{ id: "run-bad", createdAt: oldCreatedAt, reportS3Url: "broken" }], [],
       [{ id: "run-good", createdAt: oldCreatedAt, reportS3Url: "http://storage:9000/k6-job-artifacts/run-good/report/index.html" }], []];
     const result = await new JobRunsCleanupStrategy({ ...jobConfig, batchSize: 1, maxRecordsPerRun: 2 }).execute();
@@ -215,8 +215,8 @@ describe("Artifact retention strategies", () => {
   it("continues later job tenants after an S3 failure without exceeding the work limit", async () => {
     const report = { id: "report-1", entityType: "k6_job", entityId: "run-1", reportPath: "run-1/report", s3Url: null };
     selections = [[{ organizationId: "org-1", subscriptionPlan: "plus" }, { organizationId: "org-2", subscriptionPlan: "plus" }],
-      [{ plan: "plus", jobDataRetentionDays: 30 }], [{ id: "job-1" }], [{ id: "run-1", createdAt: oldCreatedAt }], [report],
-      [{ id: "job-2" }], [{ id: "run-2", createdAt: oldCreatedAt }], [{ ...report, id: "report-2", entityId: "run-2", reportPath: "run-2/report" }]];
+      [{ plan: "plus", jobDataRetentionDays: 30 }], [{ id: "run-1", createdAt: oldCreatedAt }], [report],
+      [{ id: "run-2", createdAt: oldCreatedAt }], [{ ...report, id: "report-2", entityId: "run-2", reportPath: "run-2/report" }]];
     deleteReports.mockResolvedValueOnce({ ...s3Success, success: false, failedObjects: [{ key: "run-1/report", error: "Denied" }] })
       .mockResolvedValueOnce(s3Success);
     const result = await new JobRunsCleanupStrategy({ ...jobConfig, maxRecordsPerRun: 2 }).execute();
@@ -227,10 +227,43 @@ describe("Artifact retention strategies", () => {
     expect(limits).toEqual([2, 1]);
   });
 
+  it("rotates job-run cleanup across organizations so later ones are not starved by earlier backlogs", async () => {
+    const orgs = [{ organizationId: "org-1", subscriptionPlan: "plus" }, { organizationId: "org-2", subscriptionPlan: "plus" }];
+    const plans = [{ plan: "plus", jobDataRetentionDays: 30 }];
+    const stored = new Map<string, string | null>();
+    const cursor = { get: jest.fn(async (key: string) => stored.get(key) ?? null), set: jest.fn(async (key: string, value: string | null) => { stored.set(key, value); }) };
+    const orgOrder = () => predicates.map((p) => new PgDialect().sqlToQuery(p).params).flatMap((params) => params.filter((v) => v === "org-1" || v === "org-2"));
+    const strategy = new JobRunsCleanupStrategy({ ...jobConfig, maxRecordsPerRun: 1 });
+    // Run 1: org-1's backlog uses the whole budget of one row; org-2 is not reached.
+    selections = [orgs, plans, [{ id: "run-1", createdAt: oldCreatedAt }], []];
+    await strategy.execute(false, { cursor });
+    expect(orgOrder()).toEqual(["org-1"]);
+    expect(stored.get("cleanup:job_runs:org-cursor")).toBe("org-1");
+    // Run 2 starts after the cursor, so org-2 goes first.
+    predicates = [];
+    selections = [orgs, plans, [{ id: "run-2", createdAt: oldCreatedAt }], []];
+    await strategy.execute(false, { cursor });
+    expect(orgOrder()).toEqual(["org-2"]);
+    expect(stored.get("cleanup:job_runs:org-cursor")).toBe("org-2");
+  });
+
+  it("lets a single organization use the whole job-run budget, but caps one that has another waiting", async () => {
+    const plans = [{ plan: "plus", jobDataRetentionDays: 30 }];
+    const one = [{ organizationId: "org-1", subscriptionPlan: "plus" }];
+    selections = [one, plans, [], []];
+    await new JobRunsCleanupStrategy({ ...jobConfig, batchSize: 10000, maxRecordsPerRun: 10000 }).execute();
+    expect(limits[0]).toBe(10000);
+    limits.length = 0;
+    selections = [[...one, { organizationId: "org-2", subscriptionPlan: "plus" }], plans, [], [], [], []];
+    await new JobRunsCleanupStrategy({ ...jobConfig, batchSize: 10000, maxRecordsPerRun: 10000 }).execute();
+    expect(limits[0]).toBe(2000);
+    expect(limits[1]).toBe(10000);
+  });
+
   it("cleans healthy job rows and metadata in a partially failed S3 batch", async () => {
     jobSelections("tenant");
-    selections[3] = [{ id: "run-1", createdAt: oldCreatedAt }, { id: "run-2", createdAt: oldCreatedAt }];
-    selections[4] = [
+    selections[2] = [{ id: "run-1", createdAt: oldCreatedAt }, { id: "run-2", createdAt: oldCreatedAt }];
+    selections[3] = [
       { id: "report-1", entityId: "run-1", entityType: "k6_job", reportPath: "run-1/report" },
       { id: "report-2", entityId: "run-2", entityType: "k6_job", reportPath: "run-2/report" },
     ];
@@ -246,7 +279,7 @@ describe("Artifact retention strategies", () => {
   });
 
   it("processes additional job batches up to the exact safety limit", async () => {
-    selections = [[{ organizationId: "org-1", subscriptionPlan: "plus" }], [{ plan: "plus", jobDataRetentionDays: 30 }], [{ id: "job-1" }],
+    selections = [[{ organizationId: "org-1", subscriptionPlan: "plus" }], [{ plan: "plus", jobDataRetentionDays: 30 }],
       [{ id: "run-1", createdAt: oldCreatedAt }, { id: "run-2", createdAt: oldCreatedAt }], [], [{ id: "run-3", createdAt: oldCreatedAt }], []];
     const result = await new JobRunsCleanupStrategy({ ...jobConfig, batchSize: 2, maxRecordsPerRun: 3 }).execute();
     expect(result.recordsDeleted).toBe(3);

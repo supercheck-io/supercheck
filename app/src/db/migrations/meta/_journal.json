@@ -687,6 +687,13 @@
       "when": 1796412451089,
       "tag": "0097_maintenance_window_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796500000000,
+      "tag": "0098_subscriber_purge_at_idx",
+      "breakpoints": true
     }
   ]
 }

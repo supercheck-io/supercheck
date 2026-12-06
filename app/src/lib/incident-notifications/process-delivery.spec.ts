@@ -44,7 +44,7 @@ jest.mock("./send-slack-notifications", () => ({
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { db } from "@/utils/db";
-import { processDelivery } from "./delivery-worker";
+import { MAX_DELIVERY_ATTEMPTS, processDelivery } from "./delivery-worker";
 import { sendIncidentNotifications } from "./send-incident-notifications";
 import { sendWebhookNotifications } from "./send-webhook-notifications";
 import { sendSlackNotifications } from "./send-slack-notifications";
@@ -107,8 +107,8 @@ describe("processDelivery", () => {
     );
   });
 
-  it("keeps a delivery pending on the third failed attempt", async () => {
-    mockLeased = [lease({ attempts: 3 })];
+  it("keeps a delivery pending before the final attempt", async () => {
+    mockLeased = [lease({ attempts: MAX_DELIVERY_ATTEMPTS - 1 })];
     (sendIncidentNotifications as jest.Mock).mockRejectedValue(new Error("down"));
 
     await expect(processDelivery("delivery")).rejects.toThrow("down");
@@ -176,8 +176,8 @@ describe("processDelivery", () => {
     ]);
   });
 
-  it("marks a delivery failed once the fourth attempt fails", async () => {
-    mockLeased = [lease({ attempts: 4 })];
+  it("marks a delivery failed once the final attempt fails", async () => {
+    mockLeased = [lease({ attempts: MAX_DELIVERY_ATTEMPTS })];
     (sendIncidentNotifications as jest.Mock).mockRejectedValue(
       new Error("x".repeat(2000)),
     );
@@ -255,12 +255,12 @@ describe("processDelivery settle guard", () => {
   });
 
   it("lets the final attempt overwrite a sweep-failed row", async () => {
-    mockLeased = [lease({ attempts: 4 })];
+    mockLeased = [lease({ attempts: MAX_DELIVERY_ATTEMPTS })];
 
     await processDelivery("delivery");
 
     const { sql: text, params } = render(mockWhereCalls[1]);
     expect(text).toMatch(/"status" in \(\$2, \$3\) and \S+"attempts" = \$4/);
-    expect(params).toEqual(["delivery", "pending", "failed", 4]);
+    expect(params).toEqual(["delivery", "pending", "failed", MAX_DELIVERY_ATTEMPTS]);
   });
 });
