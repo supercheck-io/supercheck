@@ -60,7 +60,9 @@ deploy:
 </Tab>
 </Tabs>
 
-To show a deploy while it runs, record it twice in the same run: `--status in_progress` before, then `succeeded` or `failed` after. Both calls carry the same run reference, so they update one deploy. A repeated `in_progress` call never undoes a finished deploy.
+To show a deploy while it runs, record it twice in the same run: `--status in_progress` before, then `succeeded` or `failed` after. Both calls carry the same run reference, so they update one deploy. A repeated `in_progress` call never undoes a finished deploy, and the environment of the first call is kept. If the job is cancelled between the two calls, the deploy stays **In progress**: record the final status from an `always()` step as in the examples.
+
+A reference names one deploy. With your own `--ref`, use a new value for every deploy: reusing one updates the earlier deploy instead of adding a new one. When one run deploys the same service to the same environment from several jobs (a matrix), pass `--ref` with the job name so each job is its own deploy. References are not secrets.
 
 The token needs a role that can edit services (Project Editor or above). Viewers can list deploys.
 

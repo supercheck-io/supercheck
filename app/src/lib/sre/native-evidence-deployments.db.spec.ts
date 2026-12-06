@@ -69,6 +69,8 @@ it("cites deploys of the primary and affected services from the day before the i
   ]);
 
   const result = await collectNativeEvidence({ organizationId: org.id, projectId: project.id, incidentId: incident.id });
+  // Deploys lead the evidence list, so the brief (which keeps the first 20 items) always sees them.
+  expect(result!.evidence.slice(0, 2).every((e) => e.evidenceType === "deployment")).toBe(true);
   const deploys = result!.evidence.filter((e) => e.evidenceType === "deployment");
   expect(deploys.map((e) => e.title)).toEqual([
     "Deploy of checkout-api: v2.0.0 (succeeded)",

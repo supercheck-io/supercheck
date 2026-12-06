@@ -27,7 +27,7 @@ const DEFAULT_LOOKBACK_MINUTES = 120;
 const DEFAULT_FORWARD_BUFFER_MINUTES = 10;
 /** Deploys are a cause, not a symptom: look back a full day from the incident start, wider than the telemetry window. */
 const DEPLOY_LOOKBACK_HOURS = 24;
-const MAX_DEPLOY_EVIDENCE = 20;
+const MAX_DEPLOY_EVIDENCE = 5;
 const MAX_EXCERPT_LENGTH = 1800;
 
 type EvidenceType = "metric" | "log" | "artifact" | "event" | "deployment";
@@ -523,9 +523,11 @@ export async function collectNativeEvidence(input: {
     }
   }
 
-  await addDeployEvidence(evidence, input, incident, window);
+  // Deploys go first: the brief keeps only the first items, and a busy monitor would otherwise push the likely cause out.
+  const deploys: NativeEvidenceCandidate[] = [];
+  await addDeployEvidence(deploys, input, incident, window);
 
-  return { incident, window, evidence };
+  return { incident, window, evidence: [...deploys, ...evidence] };
 }
 
 /** Recorded deploys of the incident's primary and affected services, from a day before it started to the window end. */
@@ -574,7 +576,7 @@ async function addDeployEvidence(
   for (const deploy of deploys) {
     const minutesBefore = Math.round((incident.createdAt.getTime() - deploy.deployedAt.getTime()) / 60_000);
     const timing = minutesBefore >= 0 ? `${minutesBefore} minutes before the incident started` : `${-minutesBefore} minutes after the incident started`;
-    const label = deploy.version ?? deploy.commitSha?.slice(0, 12) ?? "a deploy";
+    const label = redact(deploy.version ?? deploy.commitSha?.slice(0, 12) ?? "a deploy");
     addEvidence(evidence, {
       sourceUri: `/services/${deploy.serviceId}`,
       title: `Deploy of ${deploy.serviceName}: ${label} (${deploy.status.replaceAll("_", " ")})`,

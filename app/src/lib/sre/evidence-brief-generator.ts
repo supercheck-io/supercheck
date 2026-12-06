@@ -96,7 +96,7 @@ export function fallbackBrief(
         .slice(0, 5)
         .map(
           (item) =>
-            `- **${item.title}** (${item.evidenceType}): ${item.summary ?? "No summary available."}`,
+            `- **${plainMarkdown(item.title)}** (${item.evidenceType}): ${plainMarkdown(item.summary ?? "No summary available.")}`,
         ),
       "",
       "## Evidence gaps",
@@ -111,6 +111,11 @@ export function fallbackBrief(
     provider: "fallback",
     modelId,
   };
+}
+
+/** Evidence text can come from CI or alerts: escape Markdown so it cannot add links or formatting to the brief. */
+function plainMarkdown(text: string) {
+  return text.replace(/[\\`*_[\]()<>#!|~]/g, "\\$&");
 }
 
 function extractJson(text: string) {

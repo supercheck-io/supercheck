@@ -136,6 +136,25 @@ describe("POST /api/sre/deployments", () => {
     expect((await rolledBack.json()).deployment.status).toBe("rolled_back");
   });
 
+  it("keeps the first call's environment when a later call omits it", async () => {
+    const sourceRef = `run-${randomUUID()}`;
+    await record({ service: "checkout-api", environment: "staging", status: "in_progress", sourceRef });
+    await record({ service: "checkout-api", status: "succeeded", sourceRef });
+    const [row] = await mockDatabase.select().from(schema.sreServiceDeployments).where(eq(schema.sreServiceDeployments.sourceRef, sourceRef));
+    expect(row.environment).toBe("staging");
+  });
+
+  it("keeps tabs and newlines in a commit message", async () => {
+    expect((await record({ service: "checkout-api", commitMessage: "Fix\n\n- item\tone" })).status).toBe(201);
+  });
+
+  it("prefers the exact-case service when names differ only in case", async () => {
+    const [upper] = await mockDatabase.insert(schema.sreServices).values({ organizationId: orgId, projectId, name: "Search" }).returning();
+    const [lower] = await mockDatabase.insert(schema.sreServices).values({ organizationId: orgId, projectId, name: "search" }).returning();
+    expect((await (await record({ service: "search" })).json()).deployment.serviceId).toBe(lower.id);
+    expect((await (await record({ service: "Search" })).json()).deployment.serviceId).toBe(upper.id);
+  });
+
   it.each([
     ["a service in another project", { service: "billing" }],
     ["an unknown service", { service: "nope" }],
@@ -157,6 +176,9 @@ describe("POST /api/sre/deployments", () => {
     ["a bad commit SHA", { commitSha: "not-a-sha" }],
     ["a non-http URL", { url: "javascript:alert(1)" }],
     ["an unknown field", { extra: 1 }],
+    ["credentials in the URL", { url: "https://user:glpat-secret@gitlab.example/p/-/pipelines/1" }],
+    ["a terminal escape in the version", { version: "v1\u001b]8;;https://evil.example\u0007x" }],
+    ["a bidi override in the author", { author: "dev\u202Eevil" }],
   ])("rejects %s", async (_name, extra) => {
     expect((await record({ service: "checkout-api", ...extra })).status).toBe(400);
   });
@@ -195,11 +217,14 @@ describe("GET /api/sre/deployments", () => {
     await record({ service: "checkout-api", environment: "staging", version: "s1" });
     const all = await (await list()).json();
     expect(all.deployments.length).toBeGreaterThan(0);
-    expect(all.deployments.every((d: { serviceId: string }) => d.serviceId === serviceId)).toBe(true);
+    // Nothing from the sibling project's "billing" service.
+    expect(all.deployments.some((d: { serviceId: string }) => d.serviceId === serviceId)).toBe(true);
+    expect(all.deployments.every((d: { serviceName: string }) => d.serviceName !== "billing")).toBe(true);
     const times = all.deployments.map((d: { deployedAt: string }) => new Date(d.deployedAt).getTime());
     expect([...times].sort((a, b) => b - a)).toEqual(times);
     const staging = await (await list("?environment=staging")).json();
-    expect(staging.deployments.map((d: { version: string }) => d.version)).toEqual(["s1"]);
+    expect(staging.deployments.every((d: { environment: string }) => d.environment === "staging")).toBe(true);
+    expect(staging.deployments[0].version).toBe("s1");
     expect((await (await list("?service=billing")).json()).deployments).toEqual([]);
   });
 

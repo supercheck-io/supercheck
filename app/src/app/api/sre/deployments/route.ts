@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireSreApiPermissions, requireSreSameOriginRequest } from "../_auth";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 import { createLogger } from "@/lib/logger/index";
+import { safeErrorFields } from "@/lib/log-safe-error";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { checkSreDeploymentRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { listDeployments, listDeploymentsSchema, recordDeployment, recordDeploymentSchema } from "@/lib/sre/deployments";
@@ -61,7 +62,8 @@ export async function POST(request: NextRequest) {
     });
     return NextResponse.json({ success: true, created: result.created, deployment: result.deployment }, { status: result.created ? 201 : 200 });
   } catch (error) {
-    logger.error({ error }, "Error recording deployment");
+    // Never the error object: a query error carries its parameters, which hold CI text.
+    logger.error({ error: safeErrorFields(error) }, "Error recording deployment");
     return NextResponse.json({ error: "Failed to record deployment" }, { status: 500 });
   }
 }

@@ -13,7 +13,16 @@ const httpUrl = z
   .trim()
   .max(500)
   .url()
-  .refine((value) => /^https?:\/\//i.test(value), "Use an http or https URL");
+  .refine((value) => /^https?:\/\//i.test(value), "Use an http or https URL")
+  .refine((value) => {
+    const url = new URL(value);
+    return !url.username && !url.password;
+  }, "Remove credentials from the URL");
+
+// CI text reaches terminals, the UI, MCP and AI prompts: no control or bidi characters (a message may keep tabs and newlines).
+const CONTROL = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/;
+const CONTROL_EXCEPT_WHITESPACE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/;
+const plainLine = (max: number) => z.string().trim().min(1).max(max).refine((v) => !CONTROL.test(v), "Remove control characters");
 
 const isoTime = z.string().datetime({ offset: true }).transform((value) => new Date(value));
 
@@ -21,14 +30,14 @@ export const recordDeploymentSchema = z
   .object({
     service: z.string().trim().min(1).max(100),
     environment: z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9._-]+$/, "Use letters, numbers, dots, dashes or underscores").default("production"),
-    version: z.string().trim().min(1).max(128).optional(),
+    version: plainLine(128).optional(),
     commitSha: z.string().trim().regex(/^[0-9a-fA-F]{7,40}$/, "Use a 7 to 40 character commit SHA").transform((v) => v.toLowerCase()).optional(),
-    commitMessage: z.string().max(2000).optional(),
-    author: z.string().trim().min(1).max(200).optional(),
+    commitMessage: z.string().max(2000).refine((v) => !CONTROL_EXCEPT_WHITESPACE.test(v), "Remove control characters").optional(),
+    author: plainLine(200).optional(),
     url: httpUrl.optional(),
     status: z.enum(SRE_DEPLOYMENT_STATUSES).default("succeeded"),
     source: z.enum(["github", "kubernetes", "ci", "api"]).default("api"),
-    sourceRef: z.string().trim().min(1).max(255).optional(),
+    sourceRef: plainLine(255).optional(),
     deployedAt: isoTime.optional(),
     finishedAt: isoTime.optional(),
   })
@@ -75,6 +84,7 @@ async function findService(scope: Scope, name: string) {
         sql`lower(${sreServices.name}) = lower(${name})`,
       ),
     )
+    .orderBy(sql`${sreServices.name} = ${name} DESC`, sreServices.id)
     .limit(1);
   return service ?? null;
 }
@@ -106,7 +116,8 @@ export type RecordDeploymentResult =
 
 /**
  * Records a deploy of a service in the caller's project. With a `sourceRef`, a repeat call updates the same deploy
- * (CI posts "started" then "finished"); status only moves from in progress to a final state.
+ * (CI posts "started" then "finished"); status only moves from in progress to a final state, and the environment of
+ * the first call is kept. A `sourceRef` names one deploy: reusing it for a later release updates the old row.
  */
 export async function recordDeployment(scope: Scope, raw: z.output<typeof recordDeploymentSchema>): Promise<RecordDeploymentResult> {
   const service = await findService(scope, raw.service);
@@ -151,7 +162,6 @@ export async function recordDeployment(scope: Scope, raw: z.output<typeof record
         // Keep the earliest start; the finish time is the latest one reported.
         deployedAt: sql`LEAST(${t.deployedAt}, excluded.deployed_at)`,
         finishedAt: sql`CASE WHEN excluded.finished_at IS NULL THEN ${t.finishedAt} ELSE GREATEST(LEAST(${t.deployedAt}, excluded.deployed_at), excluded.finished_at) END`,
-        environment: sql`excluded.environment`,
         version: sql`COALESCE(excluded.version, ${t.version})`,
         commitSha: sql`COALESCE(excluded.commit_sha, ${t.commitSha})`,
         commitMessage: sql`COALESCE(excluded.commit_message, ${t.commitMessage})`,
@@ -169,6 +179,8 @@ export async function recordDeployment(scope: Scope, raw: z.output<typeof record
     .from(t)
     .where(and(eq(t.serviceId, service.id), eq(t.sourceRef, values.sourceRef)))
     .limit(1);
+  // Retention can remove the row between the skipped update and this read; record it again rather than fail.
+  if (!existing) return recordDeployment(scope, raw);
   return { ok: true, created: false, deployment: { id: existing.id, serviceId: service.id, status: existing.status } };
 }
 
