@@ -258,9 +258,16 @@ export class S3Service implements OnModuleInit {
   }
 
   private isNoSuchBucket(error: unknown): boolean {
-    const awsError = error as { name?: string; Code?: string };
+    const awsError = error as {
+      name?: string;
+      Code?: string;
+      $metadata?: { httpStatusCode?: number };
+    };
     return (
-      awsError?.name === 'NoSuchBucket' || awsError?.Code === 'NoSuchBucket'
+      awsError?.name === 'NoSuchBucket' ||
+      awsError?.Code === 'NoSuchBucket' ||
+      awsError?.name === 'NotFound' ||
+      awsError?.$metadata?.httpStatusCode === 404
     );
   }
 

@@ -586,7 +586,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
    */
   async hasActiveExecution(
     runId: string,
-    options: { boundUncertainty?: boolean } = {},
+    options: {
+      boundUncertainty?: boolean;
+      /** Lazy: only asked after a refused connection. Absent means "assume started" (safe). */
+      runStarted?: () => Promise<boolean>;
+    } = {},
   ): Promise<boolean> {
     if (this.runningJobs.has(runId)) return true;
 
@@ -610,11 +614,21 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       );
       if (options.boundUncertainty) {
         const uncertain = (this.uncertainExecutionChecks.get(runId) ?? 0) + 1;
-        const max = isConnectionRefused(error)
+        // Fast fail only for a run that never started: a started run may own a live Pod
+        // that a brief API outage must not mark failed.
+        const refused =
+          isConnectionRefused(error) &&
+          !(await (options.runStarted?.() ?? Promise.resolve(true)));
+        const max = refused
           ? ContainerExecutorService.MAX_REFUSED_EXECUTION_CHECKS
           : ContainerExecutorService.MAX_UNCERTAIN_EXECUTION_CHECKS;
         if (uncertain > max) {
           this.uncertainExecutionChecks.delete(runId);
+          if (refused) {
+            this.logger.error(
+              `Run ${runId} failed: execution cluster unreachable (${reason}). Run setup-k3s.sh on the host, then restart the worker.`,
+            );
+          }
           throw new Error(
             `Unable to verify Kubernetes execution state for ${runId} after ${max} attempts: ${reason}`,
           );
@@ -898,9 +912,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    const files = (process.env.KUBECONFIG ?? '')
-      .split(path.delimiter)
-      .filter(Boolean);
+    // In-cluster credentials come from the service account, not a kubeconfig file.
+    const files = process.env.KUBERNETES_SERVICE_HOST
+      ? []
+      : (process.env.KUBECONFIG ?? '').split(path.delimiter).filter(Boolean);
     const stats = await Promise.all(
       files.map((file) => fs.stat(file).catch(() => null)),
     );

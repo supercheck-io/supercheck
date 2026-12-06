@@ -868,6 +868,15 @@ export class DbService implements OnModuleInit {
     });
   }
 
+  /** Whether a worker already claimed the run (startedAt is set on first claim). */
+  async isRunStarted(runId: string): Promise<boolean> {
+    const run = await this.db.query.runs.findFirst({
+      where: eq(runs.id, runId),
+      columns: { startedAt: true },
+    });
+    return !!run?.startedAt;
+  }
+
   // Still used by the k6 processor.
   async getRunStatusesForJob(
     jobId: string,

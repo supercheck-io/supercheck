@@ -116,6 +116,7 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
     try {
       return await this.k6ExecutionService.hasActiveExecution(runId, {
         boundUncertainty: true,
+        runStarted: () => this.dbService.isRunStarted(runId),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

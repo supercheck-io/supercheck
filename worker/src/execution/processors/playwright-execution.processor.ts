@@ -193,6 +193,7 @@ export class PlaywrightExecutionProcessor
     try {
       return await this.executionService.hasActiveExecution(runId, {
         boundUncertainty: true,
+        runStarted: () => this.dbService.isRunStarted(runId),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
