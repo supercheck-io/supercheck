@@ -595,7 +595,7 @@ describe("2026-10 webhook payloads through the real handlers", () => {
         ? new Response(JSON.stringify({ id: CUS, active_subscriptions: [] }))
         : new Response(JSON.stringify({ ...subscription({ units: 30 }), created_at: "2026-10-01T00:00:00Z", modified_at: modifiedAt })));
       try {
-        await reconcilePolarSubscription(orgId).catch(() => false);
+        await expect(reconcilePolarSubscription(orgId)).rejects.toThrow("Polar reconciliation snapshot may be stale; retry");
         expect(await org()).toMatchObject({ subscriptionStatus: "none", subscriptionPlan: null, memberUnits: null });
       } finally {
         global.fetch = savedFetch;

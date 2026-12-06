@@ -121,7 +121,7 @@ export function MemberSeats({
       )}
       {seats.current > seats.limit && (
         <p role="alert" className="w-full text-warning">
-          You use {seats.current} members but pay for {seats.limit} seats. Add seats or remove members; no new members can join until then.
+          You use {seats.current} members but pay for {seats.limit} seats. Add seats or remove members; new invitations are blocked until then.
         </p>
       )}
       <Dialog open={open} onOpenChange={setOpen}>

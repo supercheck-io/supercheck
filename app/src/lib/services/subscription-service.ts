@@ -682,20 +682,22 @@ export class SubscriptionService {
       })
       .where(eq(organization.id, organizationId));
 
-    // Paid seats can drop below members already in use; nothing is removed, but new seats stay blocked.
-    // Diagnostic only: count on the pool, never inside the caller's transaction, so a failed count cannot abort it.
-    if (data.memberUnits) {
-      try {
-        const inUse = await countSeatsInUse(db, organizationId);
-        const paid = Math.max(PRO_INCLUDED_MEMBERS, data.memberUnits);
-        if (inUse > paid) {
-          console.warn(
-            `[SubscriptionService] Org ${organizationId.substring(0, 8)}... uses ${inUse} seats but pays for ${paid}`,
-          );
-        }
-      } catch {
-        // Diagnostic only; a failed plain count is not worth failing the update.
-      }
+    // Paid seats can drop below members already in use; nothing is removed, but new seats stay blocked. A null on an
+    // active Pro subscription means only the included members; ended subscriptions also clear seats to null, so skip those.
+    const activePro = data.subscriptionPlan === "pro" && (data.subscriptionStatus === "active" || data.subscriptionStatus === "past_due");
+    if (data.memberUnits || (data.memberUnits === null && activePro)) {
+      const paid = Math.max(PRO_INCLUDED_MEMBERS, data.memberUnits ?? 0);
+      // Diagnostic only, so not awaited: it must neither hold the caller's transaction open waiting for a second
+      // pooled connection nor fail the update.
+      void countSeatsInUse(db, organizationId)
+        .then((inUse) => {
+          if (inUse > paid) {
+            console.warn(
+              `[SubscriptionService] Org ${organizationId.substring(0, 8)}... uses ${inUse} seats but pays for ${paid}`,
+            );
+          }
+        })
+        .catch(() => undefined);
     }
   }
 

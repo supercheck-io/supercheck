@@ -41,7 +41,7 @@ jest.mock("@/lib/billing/member-seats", () => ({
 }));
 
 // Import mocked modules
-import { countSeatsInUse } from "@/lib/billing/member-seats";
+import { countSeatsInUse, PRO_INCLUDED_MEMBERS } from "@/lib/billing/member-seats";
 import { db } from "@/utils/db";
 import { isPolarEnabled, getPolarConfig } from "@/lib/feature-flags";
 
@@ -709,6 +709,7 @@ describe("SubscriptionService", () => {
             (countSeatsInUse as jest.Mock).mockResolvedValue(31);
             const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
             await service.updateSubscription(testOrgId, { memberUnits });
+            await new Promise((resolve) => setTimeout(resolve, 0)); // the count is not awaited by the update
             expect(mockDbUpdate).toHaveBeenCalled();
             if (warns) {
               expect(warn).toHaveBeenCalledWith(expect.stringContaining("uses 31 seats but pays for 26"));
@@ -717,6 +718,24 @@ describe("SubscriptionService", () => {
             warn.mockRestore();
           },
         );
+
+        it("warns for an active Pro subscription with no paid seats, but not for an ended one", async () => {
+          (countSeatsInUse as jest.Mock).mockResolvedValue(31);
+          const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+          await service.updateSubscription(testOrgId, { subscriptionPlan: "pro", subscriptionStatus: "none", memberUnits: null });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(warn).not.toHaveBeenCalled();
+          await service.updateSubscription(testOrgId, { subscriptionPlan: "pro", subscriptionStatus: "active", memberUnits: null });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(warn).toHaveBeenCalledWith(expect.stringContaining(`pays for ${PRO_INCLUDED_MEMBERS}`));
+          warn.mockRestore();
+        });
+
+        it("never fails or waits on the update when the count fails", async () => {
+          (countSeatsInUse as jest.Mock).mockRejectedValue(new Error("pool exhausted"));
+          await expect(service.updateSubscription(testOrgId, { memberUnits: 26 })).resolves.toBeUndefined();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
       });
 
       describe("Security Cases", () => {
