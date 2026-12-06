@@ -329,6 +329,7 @@ export const overagePricing = pgTable('overage_pricing', {
     scale: 4,
     mode: 'number',
   }).notNull(),
+  // Fallback only: the integer column cannot hold fractional cents, so the real k6 rate lives in the override below.
   k6VuMinutePriceCents: integer('k6_vu_minute_price_cents').notNull(), // e.g., 1 = $0.01 per VU minute
   // Nullable fractional-cent rate; legacy integer rate remains the fallback.
   k6VuMinutePriceCentsOverride: numeric('k6_vu_minute_price_cents_override', {

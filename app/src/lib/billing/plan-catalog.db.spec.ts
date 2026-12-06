@@ -3,6 +3,7 @@
 // plan_limits / overage_pricing rows the migrations leave behind, so a fresh install and the catalog never disagree.
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import postgres from "postgres";
@@ -55,5 +56,19 @@ describe.each(["plus", "pro"] as const)("%s catalog matches the migrated rows", 
     expect(row.playwrightMinutePriceCents).toBe(overageCents.playwrightMinutes);
     expect(row.k6VuMinutePriceCentsOverride ?? row.k6VuMinutePriceCents).toBe(overageCents.k6VuMinutes);
     expect(row.sreInvestigationUnitPriceCents).toBe(overageCents.sreInvestigationUnits);
+    expect(row.aiCreditPriceCents).toBe(overageCents.aiCredits);
   });
+});
+
+it("0098 corrects historical organization limits and AI credit rates", async () => {
+  await client`UPDATE plan_limits SET max_organizations = CASE plan WHEN 'plus' THEN 2 ELSE 10 END WHERE plan IN ('plus', 'pro')`;
+  await client`UPDATE overage_pricing SET ai_credit_price_cents = CASE plan WHEN 'plus' THEN 5 ELSE 3 END WHERE plan IN ('plus', 'pro')`;
+  const sql = readFileSync(path.join(__dirname, "../../db/migrations/0098_stale_plan_values.sql"), "utf8");
+  for (const statement of sql.split("--> statement-breakpoint")) await client.unsafe(statement);
+  for (const plan of ["plus", "pro"] as const) {
+    const [limits] = await database.select().from(schema.planLimits).where(eq(schema.planLimits.plan, plan));
+    const [rates] = await database.select().from(schema.overagePricing).where(eq(schema.overagePricing.plan, plan));
+    expect(limits.maxOrganizations).toBe(catalog[plan].limits.maxOrganizations);
+    expect(rates.aiCreditPriceCents).toBe(catalog[plan].overageCents.aiCredits);
+  }
 });
