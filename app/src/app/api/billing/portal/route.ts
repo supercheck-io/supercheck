@@ -8,6 +8,7 @@ import { Role } from "@/lib/rbac/permissions";
 import { requireSameOriginRequest } from "@/lib/security/same-origin";
 import { db } from "@/utils/db";
 import { createPolarClient } from "@/lib/billing/polar-client";
+import { customerRemovedResponse, isCustomerGone } from "@/lib/billing/customer-removed";
 import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { billingRateLimitResponse } from "@/lib/billing/billing-rate-limit";
@@ -106,10 +107,16 @@ export async function POST(request: NextRequest) {
       accessToken: config.accessToken,
       server: config.server,
     });
-    const session = await polar.customerSessions.create({
-      customer_id: org.polarCustomerId,
-      return_url: `${appUrl.origin}/org-admin?tab=subscription`,
-    });
+    let session: Awaited<ReturnType<typeof polar.customerSessions.create>>;
+    try {
+      session = await polar.customerSessions.create({
+        customer_id: org.polarCustomerId,
+        return_url: `${appUrl.origin}/org-admin?tab=subscription`,
+      });
+    } catch (error) {
+      if (isCustomerGone(error)) return customerRemovedResponse();
+      throw error;
+    }
 
     return NextResponse.json({ url: session.customer_portal_url });
   } catch (error) {
