@@ -343,6 +343,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   private kubeConfig: k8s.KubeConfig | null = null;
   private batchApi: k8s.BatchV1Api | null = null;
   private coreApi: k8s.CoreV1Api | null = null;
+  /** Set once any Kubernetes API call succeeds; a later refusal is an API restart, not a missing cluster. */
+  private kubernetesReachable = false;
   private podEventsUnavailableLogged = false;
   private logClient: k8s.Log | null = null;
   private execClient: k8s.Exec | null = null;
@@ -600,6 +602,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         namespace: this.executionNamespace,
         labelSelector: `supercheck.io/run-id=${this.buildLabelValue(runId)}`,
       });
+      this.kubernetesReachable = true;
       this.uncertainExecutionChecks.delete(runId);
       return jobs.items.some(
         (job) =>
@@ -617,6 +620,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         // Fast fail only for a run that never started: a started run may own a live Pod
         // that a brief API outage must not mark failed.
         const refused =
+          !this.kubernetesReachable &&
           isConnectionRefused(error) &&
           !(await (options.runStarted
             ? options.runStarted().catch(() => true)
@@ -1062,6 +1066,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         body: job,
       });
       jobCreated = true;
+      this.kubernetesReachable = true;
       const jobUid = createdJob.metadata?.uid;
       if (!jobUid) {
         throw new Error(

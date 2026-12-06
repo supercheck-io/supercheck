@@ -1325,6 +1325,32 @@ describe('ContainerExecutorService', () => {
       );
     });
 
+    it('keeps the long tolerance when the API refuses after it has answered once', async () => {
+      service['ensureKubernetesClients'] = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      const listNamespacedJob = jest
+        .fn()
+        .mockResolvedValueOnce({ items: [] })
+        .mockRejectedValue(refused());
+      service['batchApi'] = {
+        listNamespacedJob,
+      } as unknown as NonNullable<(typeof service)['batchApi']>;
+      const opts = {
+        boundUncertainty: true,
+        runStarted: async () => false,
+      };
+      await service.hasActiveExecution('run-warm', opts);
+      for (let i = 0; i < 30; i++) {
+        await expect(
+          service.hasActiveExecution('run-warm', opts),
+        ).resolves.toBe(true);
+      }
+      await expect(
+        service.hasActiveExecution('run-warm', opts),
+      ).rejects.toThrow(/after 30 attempts/);
+    });
+
     it('fails fast when the Kubernetes API refuses connections', async () => {
       service['ensureKubernetesClients'] = jest
         .fn()
