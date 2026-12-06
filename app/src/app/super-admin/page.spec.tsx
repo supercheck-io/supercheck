@@ -29,6 +29,7 @@ import SuperAdminPage from "./page";
 describe("Super Admin users tab", () => {
   beforeEach(() => {
     jest.spyOn(require("next/navigation"), "useSearchParams").mockReturnValue(new URLSearchParams("tab=users"));
+    refetchUsers.mockClear();
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -36,6 +37,14 @@ describe("Super Admin users tab", () => {
     mockUsers.value = { users: [], isLoading: false, error: new Error("HTTP 500"), refetch: refetchUsers };
     render(<SuperAdminPage />);
     expect(screen.getByRole("alert")).toHaveTextContent("Could not load users.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetchUsers).toHaveBeenCalled();
+  });
+
+  it("keeps the table and shows a Retry line when a refetch fails with cached users", () => {
+    mockUsers.value = { users: [{ id: "1" }], isLoading: false, error: new Error("HTTP 500"), refetch: refetchUsers };
+    render(<SuperAdminPage />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not refresh users.");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(refetchUsers).toHaveBeenCalled();
   });

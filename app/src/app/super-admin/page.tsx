@@ -292,6 +292,12 @@ export default function AdminDashboard() {
               Showing the newest {users.length.toLocaleString()} users; older accounts are not listed.
             </p>
           )}
+          {usersError && users.length > 0 && (
+            <p role="alert" className="text-sm text-destructive">
+              Could not refresh users.{" "}
+              <Button type="button" variant="link" className="h-auto p-0 text-destructive underline" onClick={() => void refetchUsers()}>Retry</Button>
+            </p>
+          )}
           {usersLoading && users.length === 0 ? (
             <TabLoadingSpinner message="Loading users..." />
           ) : usersError && users.length === 0 ? (
