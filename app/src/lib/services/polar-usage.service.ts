@@ -269,8 +269,12 @@ class PolarUsageService {
         // The waiting retries do not count toward the rejection budget.
         const move = sql`UPDATE usage_events SET billing_period_start = ${start.toISOString()}::timestamptz,
           billing_period_end = ${end.toISOString()}::timestamptz, sync_attempts = 0
-          WHERE id = ${eventId}::uuid AND billing_period_end = ${stampedEnd.toISOString()}::timestamptz RETURNING id`;
-        const counter = RENEWAL_COUNTER[usageEvent.eventType];
+          WHERE id = ${eventId}::uuid AND billing_period_end = ${stampedEnd.toISOString()}::timestamptz
+            -- The window read above must still be current: a reset in between moves nothing.
+            AND EXISTS (SELECT 1 FROM organization WHERE id = ${usageEvent.organizationId}
+              AND usage_period_start = ${start.toISOString()}::timestamptz AND usage_period_end = ${end.toISOString()}::timestamptz)
+          RETURNING id`;
+        const counter = Object.hasOwn(RENEWAL_COUNTER, usageEvent.eventType) ? RENEWAL_COUNTER[usageEvent.eventType] : undefined;
         await database.execute(counter && start > usageEvent.billingPeriodStart
           ? sql`WITH moved AS (${move}) UPDATE organization SET ${sql.raw(counter)} = COALESCE(${sql.raw(counter)}, 0) + ${usageEvent.units}::numeric
               WHERE id = ${usageEvent.organizationId} AND EXISTS (SELECT 1 FROM moved)`

@@ -483,7 +483,8 @@ describe("PolarUsageService retry idempotency", () => {
       const [query] = executed();
       expect(query.sql).toContain("WITH moved AS (UPDATE usage_events SET billing_period_start");
       expect(query.sql).toContain("sync_attempts = 0");
-      expect(query.sql).toContain("WHERE id = $::uuid AND billing_period_end = $::timestamptz RETURNING id");
+      expect(query.sql).toContain("WHERE id = $::uuid AND billing_period_end = $::timestamptz");
+      expect(query.sql).toMatch(/AND usage_period_start = \$::timestamptz AND usage_period_end = \$::timestamptz\)\s+RETURNING id/);
       expect(query.sql).toContain("UPDATE organization SET playwright_minutes_used = COALESCE(playwright_minutes_used, 0) +");
       expect(query.params).toEqual(expect.arrayContaining([next.usagePeriodStart.toISOString(), next.usagePeriodEnd.toISOString(),
         "gap-event", renewedAt.toISOString(), "3", "org-1"]));
