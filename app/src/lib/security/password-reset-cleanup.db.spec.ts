@@ -226,4 +226,15 @@ describe("pending revocation markers", () => {
     expect(await retryPendingCredentialRevocations()).toEqual({ done: 1, failed: 0 });
     expect(await counts(user)).toMatchObject({ consents: 0, refresh: 0, access: 0, cli: 0, grants: 0 });
   });
+
+  it("ends trusted devices and pending second-factor challenges, keeping other verifications", async () => {
+    const user = await newUser("two-factor");
+    await client`INSERT INTO verification (id, identifier, value, expires_at, created_at) VALUES
+      (${randomUUID()}, ${`trust-device-${randomUUID()}`}, ${user}, now() + interval '1 day', now()),
+      (${randomUUID()}, ${`2fa-${randomUUID()}`}, ${user}, now() + interval '10 minutes', now()),
+      (${randomUUID()}, ${`email-verification:${randomUUID()}`}, ${user}, now() + interval '1 hour', now())`;
+    await revokeCredentialsAfterPasswordReset(user);
+    const left = await client<{ identifier: string }[]>`SELECT identifier FROM verification WHERE value = ${user}`;
+    expect(left.map((row) => row.identifier.split(":")[0])).toEqual(["email-verification"]);
+  });
 });

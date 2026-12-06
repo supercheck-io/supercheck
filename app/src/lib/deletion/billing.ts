@@ -42,7 +42,7 @@ export async function flushFinalUsage(organizationId: string, options: { strict:
   try {
     const { polarUsageService } = await import("@/lib/services/polar-usage.service");
     const { pending } = await polarUsageService.flushOrganizationUsage(organizationId);
-    if (pending > 0) throw new BillingCancellationError("Could not send the organization's final usage to the billing provider yet.");
+    if (pending > 0) throw new BillingCancellationError("The organization's final usage is not billed yet: it is waiting on a renewal from the billing provider, still being retried, or needs manual reconciliation.");
   } catch (error) {
     if (options.strict) throw error instanceof BillingCancellationError ? error : new BillingCancellationError("Could not send the organization's final usage to the billing provider.");
     console.warn("[ORG_DELETION] Final usage flush incomplete; the usage sync keeps retrying while the organization exists:", providerErrorSummary(error));
@@ -62,7 +62,7 @@ export async function assertNoUnsettledUsage(executor: Executor, organizationId:
     .where(and(eq(usageEvents.organizationId, organizationId), eq(usageEvents.syncedToPolar, false),
       or(eq(usageEvents.syncError, CLOSED_USAGE_PERIOD_ERROR), eq(usageEvents.syncError, REJECTED_USAGE_EVENT_ERROR), lte(usageEvents.billingPeriodEnd, new Date()))));
   if ((receipts?.count ?? 0) > 0 || (parked?.count ?? 0) > 0) {
-    throw new BillingCancellationError("The organization still has usage that was not billed (an unsettled execution or a closed or rejected billing event awaiting manual reconciliation). Settle it, then retry the purge.");
+    throw new BillingCancellationError("The organization still has usage that was not billed: an unsettled execution, a billing event waiting for a renewal from the billing provider (retried for up to a day), or a closed or rejected event awaiting manual reconciliation. Retry the purge after it is sent or settled.");
   }
 }
 

@@ -364,6 +364,8 @@ Re-running `sudo bash setup-k3s.sh` is safe. If the server's IP address changed,
 
 `Infrastructure error: Execution pod was rejected by the cluster: ...` means Kubernetes admission control denied the execution pod; the message names the policy. Fix or relax that policy for the `supercheck-execution` namespace.
 
+`Unable to verify Kubernetes execution state for <run> after N attempts: ...` means the worker could not reach the Kubernetes API. With `N` of 3 and `connect ECONNREFUSED`, the API has not answered since the worker started, so no cluster is listening: run `sudo bash setup-k3s.sh`, confirm the worker kubeconfig is mounted, then retry. Once the API has answered, the worker waits for 30 failed checks before giving up, so a k3s restart does not fail runs.
+
 </Accordion>
 <Accordion title="gVisor sandbox check fails" id="gvisor-check">
 
@@ -404,7 +406,7 @@ A Redis or database outage alone never fails these endpoints.
 </Accordion>
 <Accordion title="Compose says a secret is missing from .env" id="missing-secret">
 
-`docker-compose.yml` refuses to start without `DB_PASSWORD`, `REDIS_PASSWORD`, `BETTER_AUTH_SECRET` and the storage keys. On a new install, run `./init-secrets.sh`. On an existing install, restore the `.env` you installed with (the installer keeps `.env.bak-*` copies next to it, and each backup has one). Never generate new secrets for existing data: the database password and encryption key would no longer match.
+`docker-compose.yml` refuses to start without `DB_PASSWORD`, `REDIS_PASSWORD`, `BETTER_AUTH_SECRET` and the storage keys. On a new install, run `./init-secrets.sh`. On an existing install, restore the `.env` you installed with (the installer keeps `.env.bak-*` copies next to it, and each backup has one). Never generate new secrets for existing data: the database password and encryption key would no longer match, and a new `BETTER_AUTH_SECRET` signs everyone out and locks out every user with [two-factor authentication](/docs/app/admin/two-factor) until the super admin resets them (if the super admin uses 2FA too, restore the previous value).
 
 </Accordion>
 </Accordions>

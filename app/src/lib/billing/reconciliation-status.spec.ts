@@ -1,7 +1,9 @@
 /** @jest-environment node */
 jest.mock("@/utils/db", () => ({ db: { select: jest.fn() } }));
 import { db } from "@/utils/db";
-import { getBillingReconciliationStatus, REJECTED_USAGE_EVENT_ERROR } from "./reconciliation-status";
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
+import { getBillingReconciliationStatus, REJECTED_USAGE_EVENT_ERROR, RENEWAL_PENDING_USAGE_ERROR } from "./reconciliation-status";
 
 describe("billing reconciliation visibility", () => {
   it("reports stranded usage and receipts without replaying or exposing customer data", async () => {
@@ -20,5 +22,14 @@ describe("billing reconciliation visibility", () => {
       .mockReturnValueOnce({ from: () => ({ where: async () => [{ pendingReceipts: 0, parkedReceipts: 0 }] }) } as never);
     await expect(getBillingReconciliationStatus()).resolves.toMatchObject({ requiresAttention: true });
     expect(REJECTED_USAGE_EVENT_ERROR).toMatch(/manual reconciliation/);
+  });
+  it("leaves usage waiting for a renewal out of the age check, since it is parked after 24 hours", async () => {
+    jest.mocked(db.select).mockReturnValueOnce({ from: () => ({ where: async () => [{ pendingEvents: 1, parkedEvents: 0, oldestPendingAt: null }] }) } as never)
+      .mockReturnValueOnce({ from: () => ({ where: async () => [{ pendingReceipts: 0, parkedReceipts: 0 }] }) } as never);
+    await getBillingReconciliationStatus();
+    const fields = jest.mocked(db.select).mock.calls[0]?.[0] as unknown as { oldestPendingAt: SQL };
+    const query = new PgDialect().sqlToQuery(fields.oldestPendingAt);
+    expect(query.params).toContain(RENEWAL_PENDING_USAGE_ERROR);
+    expect(query.sql).toContain("NOT IN");
   });
 });

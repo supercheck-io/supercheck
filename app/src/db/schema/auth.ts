@@ -12,6 +12,8 @@ import {
   uuid,
   boolean,
   index,
+  uniqueIndex,
+  integer,
   jsonb,
   check,
 } from "drizzle-orm/pg-core";
@@ -42,6 +44,8 @@ export const user = pgTable(
     banned: boolean("banned"),
     banReason: text("ban_reason"),
     banExpires: timestamp("ban_expires", { withTimezone: true }),
+    // Better Auth twoFactor plugin: set only after the first code is verified.
+    twoFactorEnabled: boolean("two_factor_enabled").default(false),
   },
   (table) => ({
     roleCanonicalCheck: check(
@@ -152,6 +156,31 @@ export const verification = pgTable(
 );
 
 /**
+ * Authenticator-app second factor (Better Auth twoFactor plugin). The secret and backup codes are encrypted with
+ * BETTER_AUTH_SECRET by the plugin; property names must match the plugin's schema.
+ */
+export const twoFactor = pgTable(
+  "two_factor",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .$defaultFn(() => sql`uuidv7()`),
+    secret: text("secret").notNull(),
+    backupCodes: text("backup_codes").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    verified: boolean("verified").default(true),
+    failedVerificationCount: integer("failed_verification_count").default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  },
+  (table) => ({
+    // The plugin flags `secret` as indexed, but nothing looks a row up by its encrypted secret.
+    userIdIdx: uniqueIndex("two_factor_user_id_idx").on(table.userId), // One factor per user.
+  })
+);
+
+/**
  * Manages API keys for programmatic access.
  */
 export const apikey = pgTable(
@@ -214,6 +243,7 @@ export const authSchema = {
   session,
   account,
   verification,
+  twoFactor,
   apikey,
   apiKey: apikey,
 };
