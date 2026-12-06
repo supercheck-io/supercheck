@@ -995,7 +995,7 @@ export class SubscriptionService {
       .update(organization)
       .set({
         usagePeriodStart: sql`COALESCE(${organization.usagePeriodStart}, ${startsAt.toISOString()}::timestamptz)`,
-        // An unordered event or older snapshot for the same start must not pull the window end back and close it early.
+        // For the same start the end only moves forward: an older end (an unordered event, a stale snapshot) must not close the window early.
         usagePeriodEnd: sql`CASE WHEN ${organization.usagePeriodStart} = ${startsAt.toISOString()}::timestamptz AND ${organization.usagePeriodEnd} > ${endsAt.toISOString()}::timestamptz THEN ${organization.usagePeriodEnd} ELSE ${endsAt.toISOString()}::timestamptz END`,
       })
       .where(
