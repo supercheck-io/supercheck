@@ -85,3 +85,13 @@ describe("job-status events: hasJobId", () => {
     expect(payload).not.toHaveProperty("returnValue");
   });
 });
+
+// Cloud is the mode these specs assert; a developer's .env may set SELF_HOSTED=true.
+const originalSelfHosted = process.env.SELF_HOSTED;
+beforeAll(() => {
+  process.env.SELF_HOSTED = "false";
+});
+afterAll(() => {
+  if (originalSelfHosted === undefined) delete process.env.SELF_HOSTED;
+  else process.env.SELF_HOSTED = originalSelfHosted;
+});

@@ -95,3 +95,10 @@ it("the Status filter matches the state a heartbeat's badge shows", () => {
   expect(filter(row({ type: "heartbeat", status: "up", heartbeat: { state: "late" } as Monitor["heartbeat"] }), "status", ["up"])).toBe(true);
   expect(filter(row({ type: "website", status: "pending" }), "status", ["pending"])).toBe(true);
 });
+
+it("the Status facet counts a heartbeat under the state its badge shows", () => {
+  const column = columns.find((c) => "accessorKey" in c && c.accessorKey === "status")!;
+  const unique = (column as unknown as { getUniqueValues: (row: unknown) => unknown[] }).getUniqueValues;
+  expect(unique({ type: "heartbeat", status: "pending", heartbeat: { state: "down" } })).toEqual(["down"]);
+  expect(unique({ type: "website", status: "pending" })).toEqual(["pending"]);
+});

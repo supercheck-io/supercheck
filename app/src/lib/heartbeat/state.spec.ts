@@ -57,7 +57,8 @@ describe("heartbeatDisplayState (B20)", () => {
     ["paused status", { status: "paused" }, "2026-01-01T10:30:00Z", "paused"],
     ["disabled", { enabled: false }, "2026-01-01T10:30:00Z", "paused"],
     ["down", { status: "down" }, "2026-01-01T10:30:00Z", "down"],
-    ["never pinged", { status: "pending", heartbeatState: null }, "2026-01-05T00:00:00Z", "pending"],
+    ["pending with no ping, anchor or creation time", { status: "pending", heartbeatState: null, createdAt: null }, "2026-01-05T00:00:00Z", "pending"],
+  ["never pinged", { status: "pending", heartbeatState: null }, "2026-01-05T00:00:00Z", "pending"],
     // The sweep has not moved the status yet, but the ping row is already there
     ["pinged, status not yet swept", { status: "pending" }, "2026-01-01T10:01:00Z", "up"],
     ["failed ping, status not yet swept", { status: "pending", heartbeatState: { lastPingAt: "2026-01-01T10:00:00.000Z", lastPingKind: "fail" } }, "2026-01-01T10:01:00Z", "down"],

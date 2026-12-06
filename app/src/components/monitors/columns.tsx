@@ -26,6 +26,13 @@ interface MonitorTableMeta {
   // Include other potential properties from the base TableMeta if needed
 }
 
+/** The statuses a monitor row shows: a heartbeat's derived state (late also counts as up), else its stored status. */
+function effectiveStatuses(monitor: Monitor, stored: unknown = monitor.status): unknown[] {
+  const heartbeat = monitor.type === "heartbeat" ? monitor.heartbeat : undefined;
+  if (!heartbeat || stored === "maintenance") return [stored];
+  return heartbeat.state === "late" ? ["late", "up"] : [heartbeat.state];
+}
+
 function safeHost(target: string | undefined): string | null {
   try {
     return target ? new URL(target).host : null;
@@ -172,12 +179,11 @@ export const columns: ColumnDef<Monitor>[] = [
       );
     },
     // "Maintenance" matches a monitor a window covers now; its status stays the real up/down.
-    // A heartbeat is filtered by the state its badge shows (a late one is still up).
-    filterFn: (row, id, value) => {
-      const heartbeat = row.original.type === "heartbeat" ? row.original.heartbeat : undefined;
-      const shown = heartbeat && row.getValue(id) !== "maintenance" ? [heartbeat.state, ...(heartbeat.state === "late" ? ["up"] : [])] : [row.getValue(id)];
-      return shown.some((s) => value.includes(s)) || (value.includes("maintenance") && row.original.inMaintenance === true);
-    },
+    // A heartbeat is filtered and counted by the state its badge shows (a late one is still up).
+    getUniqueValues: (row) => effectiveStatuses(row),
+    filterFn: (row, _id, value: string[]) =>
+      effectiveStatuses(row.original, row.getValue("status")).some((s) => value.includes(s as string)) ||
+      (value.includes("maintenance") && row.original.inMaintenance === true),
   },
   {
     accessorKey: "tags",

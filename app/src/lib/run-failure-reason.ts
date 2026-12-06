@@ -53,7 +53,7 @@ const APP_FAILURE_MESSAGES = new Set([
 const APP_FAILURE_PATTERNS = [
   // Variable keys only, never values (VariableResolutionError).
   new RegExp(`^${escape(VARIABLES_UNRESOLVED_MESSAGE)}(: [\\w.-]+(, [\\w.-]+)*)?$`),
-  /^k6 option "[\w$.-]+" \(\d+(\.\d+)?\) exceeds the maximum of \d+ virtual users\.$/,
+  /^k6 option "[\w$.-]+" \(\d+(\.\d+)?(e[+-]?\d+)?\) exceeds the maximum of \d+ virtual users\.$/,
   /^k6 duration exceeds the maximum of \d+(\.\d+)? minutes\.$/,
   /^k6 scripts can only run when the test type is set to Performance\. Current type: "[\w-]*"\.$/,
   /^k6 does not support Node\.js module "[a-z_]+"\. Use k6 built-in modules instead\.$/,

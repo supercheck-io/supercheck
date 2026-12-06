@@ -96,7 +96,8 @@ export function heartbeatDisplayState(monitor: HeartbeatMonitorLike, now: Date =
   if (monitor.status === "down") return "down";
   // The ping row is written at once, but the worker sweep moves the status a few seconds later: a ping
   // since create/resume already decides the state, so "Pending" never sits beside "Last ping: just now".
-  const pinged = monitor.status === "pending" && heartbeatLastAt(monitor) === toMs(monitor.heartbeatState?.lastPingAt);
+  const lastPing = toMs(monitor.heartbeatState?.lastPingAt);
+  const pinged = monitor.status === "pending" && lastPing !== null && heartbeatLastAt(monitor) === lastPing;
   if (pinged && monitor.heartbeatState?.lastPingKind === "fail") return "down";
   if (monitor.status !== "up" && !pinged) return "pending";
   const next = heartbeatNextExpectedAt(monitor);

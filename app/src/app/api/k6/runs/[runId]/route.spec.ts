@@ -77,3 +77,13 @@ it("replaces raw infrastructure text on Cloud when the run has no report, and ke
   mockLimit.mockResolvedValue([{ ...row, errorDetails: "thresholds crossed", runReportUrl: "http://rustfs:9000/b/index.html" }]);
   expect((await (await get()).json()).errorDetails).toBe("thresholds crossed");
 });
+
+// Cloud is the mode these specs assert; a developer's .env may set SELF_HOSTED=true.
+const originalSelfHosted = process.env.SELF_HOSTED;
+beforeAll(() => {
+  process.env.SELF_HOSTED = "false";
+});
+afterAll(() => {
+  if (originalSelfHosted === undefined) delete process.env.SELF_HOSTED;
+  else process.env.SELF_HOSTED = originalSelfHosted;
+});

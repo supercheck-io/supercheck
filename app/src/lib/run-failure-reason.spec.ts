@@ -83,6 +83,13 @@ describe("publicRunFailureReason allow-list built from source", () => {
     expect(shown("Syntax error: Unexpected token at 10.0.0.1")).toBe(false);
   });
 
+  it("keeps the k6 limit message when the validator prints a number in scientific notation", () => {
+    const errors = validateK6Script("export const options = { vus: 1e21 }; import http from 'k6/http'; export default function(){}").errors;
+    expect(errors[0]).toContain("1e+21");
+    expect(shown(errors[0])).toBe(true);
+    expect(shown('k6 option "vus" (1e+21) exceeds the maximum of 1000 virtual users. 10.0.0.1')).toBe(false);
+  });
+
   it("replaces a known message with anything appended", () => {
     expect(publicRunFailureReason("failed", "Test x is not a performance test and cannot be executed in a k6 job; 10.0.0.1", false)).toBe(CLOUD_RUN_FAILURE_REASON);
     expect(shown("Project variables could not be resolved: a, 10.0.0.1:443")).toBe(false);

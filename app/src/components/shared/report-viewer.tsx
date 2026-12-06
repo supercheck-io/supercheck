@@ -569,7 +569,8 @@ export function ReportViewer({
   }
 
   // Error state - only show if it's not a validation error
-  if (iframeError && !isValidationError) {
+  // A finished run that failed without a report has nothing to wait for: show why at once.
+  if ((iframeError && !isValidationError) || (failureReason && !isRunning)) {
     // Show cancellation-specific error page if cancellation detected
     if (cancellationInfo?.isCancelled) {
       return (

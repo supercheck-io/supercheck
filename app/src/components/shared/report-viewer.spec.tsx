@@ -121,6 +121,13 @@ describe("ReportViewer", () => {
     expect(screen.queryByText(/report server might be unreachable/i)).not.toBeInTheDocument();
   });
 
+  it("shows the failure reason at once for a finished run, without waiting for report polling", async () => {
+    mockReportStatuses([202]);
+    render(<ReportViewer reportUrl={reportUrl} failureReason="The run failed without producing a report." />);
+
+    expect(screen.getByText("The run failed without producing a report.")).toBeInTheDocument();
+  });
+
   it("reports a report that is still generating after the wait and retries on Reload", async () => {
     mockReportStatuses([202]);
     render(<ReportViewer reportUrl={reportUrl} />);
