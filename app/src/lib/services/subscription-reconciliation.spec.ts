@@ -87,7 +87,7 @@ describe("authoritative Polar subscription reconciliation", () => {
     const initial = { ...org, subscriptionId: null, subscriptionPlan: null };
     jest.mocked(db.query.organization.findFirst).mockResolvedValue(initial as never);
     locked = initial as unknown as typeof org;
-    global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ id: "cus-1", active_subscriptions: [{ id: "sub-1", product_id: "product-plus" }] }) })
+    global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ id: "cus-1", external_id: "organization:org-1", active_subscriptions: [{ id: "sub-1", product_id: "product-plus" }] }) })
       .mockResolvedValueOnce({ ok: true, json: async () => snapshot });
     await expect(reconcilePolarSubscription("org-1")).resolves.toBe(true);
     expect(subscriptionService.updateSubscription).toHaveBeenCalledWith("org-1", expect.objectContaining({ subscriptionId: "sub-1" }), expect.anything());
@@ -99,7 +99,7 @@ describe("authoritative Polar subscription reconciliation", () => {
   });
   it.each(["unpaid", "trial_ended"])("recovers a missed replacement activation after a %s binding and retires it", async (status) => {
     global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ ...snapshot, status }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "cus-1", active_subscriptions: [{ id: "sub-2", product_id: "product-pro" }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "cus-1", external_id: "organization:org-1", active_subscriptions: [{ id: "sub-2", product_id: "product-pro" }] }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ ...snapshot, id: "sub-2", product_id: "product-pro" }) });
     await expect(reconcilePolarSubscription("org-1")).resolves.toBe(true);
     expect(subscriptionService.updateSubscription).toHaveBeenCalledWith("org-1", expect.objectContaining({ subscriptionId: "sub-2", subscriptionPlan: "pro" }), expect.anything());
@@ -112,7 +112,7 @@ describe("authoritative Polar subscription reconciliation", () => {
   });
   it("rejects ambiguous customer state instead of choosing a subscription", async () => {
     jest.mocked(db.query.organization.findFirst).mockResolvedValue({ ...org, subscriptionId: null } as never);
-    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ id: "cus-1", active_subscriptions: [
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ id: "cus-1", external_id: "organization:org-1", active_subscriptions: [
       { id: "sub-1", product_id: "product-plus" }, { id: "sub-2", product_id: "product-pro" },
     ] }) });
     await expect(reconcilePolarSubscription("org-1")).rejects.toThrow("Multiple");
@@ -128,6 +128,25 @@ describe("authoritative Polar subscription reconciliation", () => {
     ] }) }).mockResolvedValueOnce({ ok: true, json: async () => snapshot });
     await expect(reconcilePolarSubscription("org-1")).resolves.toBe(true);
     expect(subscriptionService.updateSubscription).toHaveBeenCalledWith("org-1", expect.objectContaining({ subscriptionId: "sub-1" }), expect.anything());
+  });
+  it.each([["a legacy user-level customer", "user-1"], ["a customer created for another organization", "organization:org-2"], ["a customer without an external id", null]])(
+    "never binds an untagged subscription on %s", async (_name, externalId) => {
+      const initial = { ...org, subscriptionId: null, subscriptionPlan: null };
+      jest.mocked(db.query.organization.findFirst).mockResolvedValue(initial as never);
+      locked = initial as unknown as typeof org;
+      global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ id: "cus-1", external_id: externalId,
+        active_subscriptions: [{ id: "sub-other", product_id: "product-pro" }] }) });
+      await expect(reconcilePolarSubscription("org-1")).resolves.toBe(false);
+      expect(subscriptionService.updateSubscription).not.toHaveBeenCalled();
+    });
+  it("replaces an ended binding only with a subscription tagged to this organization on a shared customer", async () => {
+    global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ ...snapshot, status: "canceled" }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "cus-1", external_id: "user-1", active_subscriptions: [
+        { id: "sub-untagged", product_id: "product-pro" }] }) });
+    await expect(reconcilePolarSubscription("org-1")).resolves.toBe(true);
+    // The untagged replacement is ignored: the org keeps its own (ended) subscription, never another org's plan.
+    expect(subscriptionService.updateSubscription).toHaveBeenCalledWith("org-1", expect.objectContaining({ subscriptionId: "sub-1" }), expect.anything());
+    expect(subscriptionService.updateSubscription).not.toHaveBeenCalledWith("org-1", expect.objectContaining({ subscriptionId: "sub-untagged" }), expect.anything());
   });
   it("does nothing in self-hosted mode", async () => {
     jest.mocked(isPolarEnabled).mockReturnValueOnce(false);
