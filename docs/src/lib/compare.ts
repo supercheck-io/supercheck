@@ -135,7 +135,7 @@ export const comparisons: Comparison[] = [
       "Open-source Supercheck and Better Stack compared: uptime and Playwright monitoring, status pages, k6 load testing, self-hosting and pricing.",
     title: "Supercheck vs Better Stack: uptime, browser checks and status pages",
     intro:
-      "Better Stack bundles uptime monitoring, on-call, logs and status pages as a hosted service. Supercheck is open source and centres on tests: Playwright and k6 suites that run as jobs, as monitors and from CI, with status pages and incident investigation built in.",
+      "Better Stack bundles uptime monitoring, on-call, logs and status pages as a hosted service. Supercheck is open source and centres on tests: Playwright tests that run as monitors, scheduled jobs and from CI, and k6 load tests that run as jobs and from CI, with status pages and incident investigation built in.",
     sourceUrl: "https://betterstack.com/pricing",
     rows: [
       { ...SELF_HOST, vendor: "No self-hosted edition listed" },
@@ -143,7 +143,7 @@ export const comparisons: Comparison[] = [
     ],
     chooseSupercheck: [
       "You want to self-host, or need the source code under an open-source license",
-      "You want Playwright and k6 tests that also run as scheduled jobs and from CI, not only as monitors",
+      "You want Playwright tests that also run as scheduled jobs and from CI, not only as monitors",
       "You track which requirements your tests cover",
       "You want load testing in the same tool",
     ],

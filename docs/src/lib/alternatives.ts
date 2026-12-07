@@ -3,7 +3,7 @@
 // from each project's own pricing page, docs, README or LICENSE in `asOf`; re-verify an
 // entry before editing it, and never state a price or limit that was not read there.
 import catalog from "../../../app/src/lib/billing/plan-catalog.json";
-import { MIN_SYNTHETIC_INTERVAL_MINUTES } from "./pricing-data";
+import { COMPETITOR_AS_OF, MIN_SYNTHETIC_INTERVAL_MINUTES } from "./pricing-data";
 
 export interface AlternativeOption {
   name: string;
@@ -36,7 +36,7 @@ const supercheck = (bestFor: string): AlternativeOption => ({
   name: "Supercheck",
   href: "/",
   summary:
-    "Open-source testing, monitoring and AI SRE. Playwright and k6 tests run as jobs, as monitors and from CI, with incidents and status pages in the same app.",
+    "Open-source testing, monitoring and AI SRE. Playwright tests run as monitors, scheduled jobs and from CI, and k6 load tests run as jobs and from CI, with incidents and status pages in the same app.",
   license: "AGPL-3.0 for the server; Apache-2.0 for the CLI and recorder",
   selfHost: "Yes, with an installer for Ubuntu 22.04+ and Debian 12+",
   hosted: `Supercheck Cloud is coming soon: ${catalog.plus.name} $${catalog.plus.monthlyPriceCents / 100} and ${catalog.pro.name} $${catalog.pro.monthlyPriceCents / 100} a month, after a ${catalog.trial.durationDays}-day trial`,
@@ -49,7 +49,7 @@ export const alternatives: AlternativesPage[] = [
   {
     slug: "checkly",
     name: "Checkly",
-    asOf: "December 2026",
+    asOf: COMPETITOR_AS_OF,
     metaTitle: "Checkly alternatives",
     metaDescription:
       "Five Checkly alternatives for Playwright and synthetic monitoring, including open-source and self-hosted options, with licenses, pricing models and trade-offs.",
@@ -130,7 +130,7 @@ export const alternatives: AlternativesPage[] = [
   {
     slug: "uptime-kuma",
     name: "Uptime Kuma",
-    asOf: "December 2026",
+    asOf: COMPETITOR_AS_OF,
     metaTitle: "Uptime Kuma alternatives",
     metaDescription:
       "Uptime Kuma alternatives compared: open-source and hosted uptime monitoring with status pages, including tools that add Playwright browser checks.",

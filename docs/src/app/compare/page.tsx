@@ -40,7 +40,7 @@ export default function CompareHub() {
         </p>
 
         <section aria-labelledby="vs-heading" className="mt-14">
-          <h2 id="vs-heading" className="text-xl font-semibold tracking-tight">Supercheck vs</h2>
+          <h2 id="vs-heading" className="text-xl font-semibold tracking-tight">Supercheck compared with other tools</h2>
           <ul className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {comparisons.map((c) => (
               <li key={c.slug}>

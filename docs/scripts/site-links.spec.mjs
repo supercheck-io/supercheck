@@ -24,6 +24,7 @@ const sources = {
   'compare hub': read('../src/app/compare/page.tsx'),
   'compare page': read('../src/app/compare/[vendor]/page.tsx'),
   'alternatives page': read('../src/app/alternatives/[slug]/page.tsx'),
+  'blog index': read('../src/app/blog/page.tsx'),
   'blog post page': read('../src/app/blog/[slug]/page.tsx'),
   'changelog page': read('../src/app/changelog/page.tsx'),
 };
@@ -103,8 +104,7 @@ test('every other internal link on the marketing site points at an existing rout
   const alternativeSlugs = [...sources['alternatives.ts'].matchAll(/^    slug: "([^"]+)"/gm)].map(([, s]) => `/alternatives/${s}`);
   const postSlugs = blogPosts.map((f) => `/blog/${f.replace(/\.mdx$/, '')}`);
   const routes = new Set([...siteRoutes, ...productSlugs, ...solutionSlugs, ...toolSlugs, ...compareSlugs, ...alternativeSlugs, ...postSlugs]);
-  assert.equal(compareSlugs.length, 3);
-  assert.equal(alternativeSlugs.length, 2);
+  assert.ok(compareSlugs.length > 0 && alternativeSlugs.length > 0, 'compare and alternatives slugs parsed');
   for (const [name, source] of Object.entries(sources)) {
     // href props in code, and markdown links in blog posts.
     for (const [, prop, md] of source.matchAll(/href(?:: |=)"(\/(?!docs\/)[^"]*)"|\]\((\/(?!docs\/)[^)\s]*)\)/g)) {

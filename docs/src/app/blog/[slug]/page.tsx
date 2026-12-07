@@ -44,6 +44,7 @@ export default async function BlogPost({ params }: { params: Promise<{ slug: str
           headline: post.data.title,
           description: post.data.description,
           datePublished: post.data.date.toISOString(),
+          image: [`${SITE_URL}/og.png`],
           author: { "@type": "Organization", name: post.data.author, url: SITE_URL },
           publisher: { "@type": "Organization", name: "Supercheck", url: SITE_URL, logo: `${SITE_URL}/supercheck-logo.png` },
           mainEntityOfPage: `${SITE_URL}${post.url}`,

@@ -1,6 +1,5 @@
 import { Markdown } from "fumadocs-core/content/md";
-import { remarkHeading } from "fumadocs-core/mdx-plugins";
-import remarkGfm from "remark-gfm";
+import { remarkGfm, remarkHeading } from "fumadocs-core/mdx-plugins";
 import { SiteHeader } from "../../components/site-header";
 import { SiteFooter } from "../../components/site-footer";
 import { changelogVersions, readReleasedChangelog } from "../../lib/changelog";
