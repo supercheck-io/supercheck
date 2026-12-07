@@ -213,7 +213,8 @@ export async function completeSreIncidentTriage(
           promptTokens: result.usage.inputTokens,
           completionTokens: result.usage.outputTokens,
           totalTokens: result.usage.totalTokens,
-          rootCauseHypothesis: result.text.slice(0, 2000),
+          // The full answer stays in agentStateSnapshot.summary; mark the clip so readers know there is more.
+          rootCauseHypothesis: result.text.length > 2000 ? `${result.text.slice(0, 1985)}… [truncated]` : result.text,
           agentStateSnapshot: {
             mode: "sre_triage_api",
             summary: result.text,
