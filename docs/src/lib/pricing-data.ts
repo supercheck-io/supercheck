@@ -2,7 +2,7 @@ import catalog from "../../../app/src/lib/billing/plan-catalog.json";
 
 // Competitor figures are reviewed separately from the shared Supercheck catalog.
 // Each vendor carries its own date: a vendor is stamped with the month its figures were last read from its pricing page.
-export const COMPETITOR_AS_OF = 'November 2026';
+export const COMPETITOR_AS_OF = 'December 2026';
 const PRICES_READ_DECEMBER = 'December 2026';
 
 export const MINUTES_PER_MONTH = 30 * 24 * 60;

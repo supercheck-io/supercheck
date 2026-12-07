@@ -128,7 +128,7 @@ Supercheck combines capabilities that are commonly split across test automation,
 | PagerDuty | Event intelligence & response | — | — | — | — | ✅ |
 | Resolve AI | AI production ops | — | — | — | — | ✅ |
 
-\* Comparison snapshot: October 2026. Product capabilities may change. "Partial" means available through a separate product or plan, or with limited scope. The [pricing page](https://supercheck.io/pricing) compares costs for Checkly, Datadog, Better Stack and BrowserStack.
+\* Comparison snapshot: October 2026. Product capabilities may change. "Partial" means available through a separate product or plan, or with limited scope. The [pricing page](https://supercheck.io/pricing) compares costs for Checkly, Datadog, Better Stack and BrowserStack. Side-by-side pages: [Supercheck vs Checkly](https://supercheck.io/compare/checkly), [vs Datadog](https://supercheck.io/compare/datadog), [vs Better Stack](https://supercheck.io/compare/better-stack), and [all comparisons](https://supercheck.io/compare).
 
 ## Get started
 
@@ -223,6 +223,7 @@ The application stores platform data in PostgreSQL, schedules work through Redis
 - [Administration](https://supercheck.io/docs/app/admin/organization)
 - [CLI](https://supercheck.io/docs/cli/commands)
 - [Recorder](https://supercheck.io/docs/recorder)
+- [Changelog](https://supercheck.io/changelog) and [blog](https://supercheck.io/blog)
 
 ## Contributing and security
 

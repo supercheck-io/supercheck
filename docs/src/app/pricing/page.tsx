@@ -320,6 +320,10 @@ export default function PricingPage() {
                     Prices in USD, before tax. Usage above the allowance is billed at the{' '}
                     <a href="#overage" className="underline underline-offset-4 hover:text-fd-foreground">overage rates</a>.
                 </p>
+                <p className="mt-2 text-center text-xs text-fd-muted-foreground">
+                    Prefer to run it yourself? Supercheck is open source (the server is AGPL-3.0) and free to{' '}
+                    <Link href="/docs/app/deployment/self-hosted" className="underline underline-offset-4 hover:text-fd-foreground">self-host</Link>.
+                </p>
 
                 <section aria-labelledby="trial-heading" className="mt-12 rounded-xl border border-fd-border p-6 sm:p-8">
                     <h2 id="trial-heading" className="text-lg font-semibold">{trial.durationDays}-day free trial, no card required</h2>

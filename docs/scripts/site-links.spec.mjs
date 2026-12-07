@@ -19,9 +19,19 @@ const sources = {
   'tools hub': read('../src/app/tools/page.tsx'),
   'tool page': read('../src/app/tools/[tool]/page.tsx'),
   'bot page': read('../src/app/tools/bot/page.tsx'),
+  'compare.ts': read('../src/lib/compare.ts'),
+  'alternatives.ts': read('../src/lib/alternatives.ts'),
+  'compare hub': read('../src/app/compare/page.tsx'),
+  'compare page': read('../src/app/compare/[vendor]/page.tsx'),
+  'alternatives page': read('../src/app/alternatives/[slug]/page.tsx'),
+  'blog post page': read('../src/app/blog/[slug]/page.tsx'),
+  'changelog page': read('../src/app/changelog/page.tsx'),
 };
+const blogDir = new URL('../content/blog/', import.meta.url);
+const blogPosts = readdirSync(blogDir).filter((f) => f.endsWith('.mdx'));
+for (const file of blogPosts) sources[`blog/${file}`] = readFileSync(new URL(file, blogDir), 'utf8');
 // Site routes outside the docs that marketing pages may link to.
-const siteRoutes = new Set(['/', '/pricing', '/privacy', '/security', '/terms', '/tools', '/tools/bot']);
+const siteRoutes = new Set(['/', '/pricing', '/privacy', '/security', '/terms', '/tools', '/tools/bot', '/blog', '/compare', '/changelog']);
 
 const slug = (heading) =>
   heading.toLowerCase().replace(/[`*]/g, '').replace(/[^a-z0-9 -]/g, '').trim().replace(/\s+/g, '-');
@@ -33,7 +43,8 @@ function docFile(path) {
 
 test('every docs link on the marketing site points at an existing page and heading', () => {
   for (const [name, source] of Object.entries(sources)) {
-    for (const [, href] of source.matchAll(/href(?:: |=)"(\/docs\/[^"]+)"/g)) {
+    for (const [, prop, md] of source.matchAll(/href(?:: |=)"(\/docs\/[^"]+)"|\]\((\/docs\/[^)\s]+)\)/g)) {
+      const href = prop ?? md;
       const [path, anchor] = href.split('#');
       // /docs/api and /docs/cli etc. are folder roots with an index page.
       const file = docFile(path);
@@ -88,9 +99,16 @@ test('every other internal link on the marketing site points at an existing rout
   const productSlugs = [...sources['products.ts'].matchAll(/slug: "([^"]+)"/g)].map(([, s]) => `/product/${s}`);
   const solutionSlugs = [...sources['solutions.ts'].matchAll(/slug: "([^"]+)"/g)].map(([, s]) => `/solutions/${s}`);
   const toolSlugs = [...sources['tools.ts'].matchAll(/slug: "([^"]+)"/g)].map(([, s]) => `/tools/${s}`);
-  const routes = new Set([...siteRoutes, ...productSlugs, ...solutionSlugs, ...toolSlugs]);
+  const compareSlugs = [...sources['compare.ts'].matchAll(/^    slug: "([^"]+)"/gm)].map(([, s]) => `/compare/${s}`);
+  const alternativeSlugs = [...sources['alternatives.ts'].matchAll(/^    slug: "([^"]+)"/gm)].map(([, s]) => `/alternatives/${s}`);
+  const postSlugs = blogPosts.map((f) => `/blog/${f.replace(/\.mdx$/, '')}`);
+  const routes = new Set([...siteRoutes, ...productSlugs, ...solutionSlugs, ...toolSlugs, ...compareSlugs, ...alternativeSlugs, ...postSlugs]);
+  assert.equal(compareSlugs.length, 3);
+  assert.equal(alternativeSlugs.length, 2);
   for (const [name, source] of Object.entries(sources)) {
-    for (const [, href] of source.matchAll(/href(?:: |=)"(\/(?!docs\/)[^"]*)"/g)) {
+    // href props in code, and markdown links in blog posts.
+    for (const [, prop, md] of source.matchAll(/href(?:: |=)"(\/(?!docs\/)[^"]*)"|\]\((\/(?!docs\/)[^)\s]*)\)/g)) {
+      const href = prop ?? md;
       assert.ok(routes.has(href.split('#')[0]), `${name}: ${href} is not a site route`);
     }
   }
