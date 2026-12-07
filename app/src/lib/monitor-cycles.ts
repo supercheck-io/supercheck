@@ -53,7 +53,7 @@ export function monitorCheckTimeoutConfig(
 ): { timeoutSeconds?: number; maxTimeoutSeconds?: number } | undefined {
   const c = config as { timeoutSeconds?: number; aiEndpoint?: unknown; enableSslCheck?: boolean } | null | undefined;
   const configured = typeof c?.timeoutSeconds === "number" && c.timeoutSeconds > 0 ? Math.min(c.timeoutSeconds, MAX_CHECK_TIMEOUT_SECONDS) : undefined;
-  if (c?.aiEndpoint) {
+  if (type === "http_request" && c?.aiEndpoint) {
     const timeoutSeconds = (configured ?? AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS) + AI_ENDPOINT_GRACE_SECONDS;
     return { timeoutSeconds, maxTimeoutSeconds: timeoutSeconds };
   }

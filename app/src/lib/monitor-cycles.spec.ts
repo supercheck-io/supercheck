@@ -41,6 +41,8 @@ describe("monitor cycle helpers", () => {
     const aiEndpoint = { model: "m" };
     expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("http_request", { aiEndpoint }, {}))).toBe((300 + 2 * 65) * 1000);
     expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("http_request", { aiEndpoint, timeoutSeconds: 120 }, {}))).toBe((300 + 2 * 125) * 1000);
+    // A synthetic monitor that kept an aiEndpoint field still runs its Playwright test.
+    expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("synthetic_test", { aiEndpoint }, {}))).toBe((300 + 600) * 1000);
   });
 
   it("gives MCP checks their timeout plus the 5 s grace", () => {
