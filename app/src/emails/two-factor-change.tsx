@@ -23,7 +23,7 @@ const COPY: Record<TwoFactorChange, { subject: string; title: string; body: stri
   locked: {
     subject: "[Supercheck] Too many wrong two-factor codes",
     title: "Two-factor code entry is paused",
-    body: "Wrong two-factor codes were entered for your account 10 times, so code entry is paused for 15 minutes. Whoever entered them already knew your password or had a signed-in session.",
+    body: "Wrong two-factor codes were entered for your account 10 times, so code entry is paused for 15 minutes. Whoever entered them had already signed in with your password or your GitHub or Google account.",
   },
   reset_by_admin: {
     subject: "[Supercheck] Two-factor authentication was reset",
@@ -46,7 +46,11 @@ export const TwoFactorChangeEmail = ({
   <BaseLayout
     preview={COPY[change].title}
     title={COPY[change].title}
-    reason={`You received this because the security settings of ${userEmail} changed.`}
+    reason={
+      change === "locked"
+        ? `You received this because wrong two-factor codes were entered for ${userEmail}.`
+        : `You received this because the security settings of ${userEmail} changed.`
+    }
   >
     <Section style={contentSection}>
       <Text style={paragraph}>{COPY[change].body}</Text>

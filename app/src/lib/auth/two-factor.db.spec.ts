@@ -24,6 +24,18 @@ jest.mock("@/utils/db", () => ({
   },
 }));
 const sentEmails: Array<{ to: string; subject: string }> = [];
+// SET NX stand-in for the lock-notice claim.
+const redisKeys = new Set<string>();
+jest.mock("@/lib/queue", () => ({
+  getRedisConnection: async () => ({
+    status: "ready",
+    set: async (key: string, _value: string, _px: string, _ms: number, nx: string) => {
+      if (nx === "NX" && redisKeys.has(key)) return null;
+      redisKeys.add(key);
+      return "OK";
+    },
+  }),
+}));
 jest.mock("@/lib/email-service", () => ({
   EmailService: {
     getInstance: () => ({
@@ -445,6 +457,25 @@ describe("changing the second factor", () => {
     await new Promise((r) => setImmediate(r));
     expect(sentEmails).toEqual([{ to: email, subject: "[Supercheck] Too many wrong two-factor codes" }]);
   });
+
+  it("parallel wrong sign-in codes that lock the factor send one notice", async () => {
+    const { userId, email, password } = await enrolledUser();
+    const challenge = async () => (await call("/sign-in/email", { email, password })).jar;
+    const first = await challenge();
+    for (let i = 0; i < 5; i++) await call("/two-factor/verify-totp", { code: "000000" }, first);
+    const second = await challenge();
+    for (let i = 0; i < 4; i++) await call("/two-factor/verify-totp", { code: "000000" }, second);
+    await new Promise((r) => setImmediate(r));
+    sentEmails.length = 0;
+    // The 10th wrong code arrives with parallel ones on fresh challenges: each sees the lock land, only one may notify.
+    const jars = [second, ...(await Promise.all([1, 2, 3, 4].map(challenge)))];
+    await Promise.all(jars.map((jar) => call("/two-factor/verify-totp", { code: "000000" }, jar)));
+    const [row] = await mockDatabase.select().from(schema.twoFactor).where(eq(schema.twoFactor.userId, userId));
+    expect(row.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
+    await new Promise((r) => setImmediate(r));
+    expect(sentEmails).toEqual([{ to: email, subject: "[Supercheck] Too many wrong two-factor codes" }]);
+  });
+
 
 
   it("a lock that has run out starts a fresh count instead of locking again", async () => {

@@ -8,6 +8,9 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { EmailService } from "@/lib/email-service";
 import { renderTwoFactorChangeEmail, type TwoFactorChange } from "@/lib/email-renderer";
 import type { AuthHookContext } from "@/lib/security/login-lockout-hooks";
+import { getRedisConnection } from "@/lib/queue";
+import { TWO_FACTOR_COOKIE } from "./two-factor-gate";
+import { withRedisDeadline } from "@/lib/security/redis-deadline";
 
 /** Endpoints that change or reveal the second factor. Each needs proof the account holder is present. */
 const SENSITIVE_PATHS = new Set([
@@ -24,16 +27,34 @@ type SessionUser = { id: string; email: string; name?: string | null; twoFactorE
 const enrolling = new WeakMap<object, SessionUser>();
 /** A sign-in challenge: whose factor it checks, and whether that factor was already locked before this request. */
 const challenges = new WeakMap<object, { userId: string; wasLocked: boolean }>();
-/** The plugin's sign-in challenge cookie (pinned in two-factor.db.spec.ts). */
-const CHALLENGE_COOKIE = "two_factor";
 
 async function isLocked(userId: string): Promise<boolean> {
   const [row] = await db.select({ lockedUntil: twoFactorTable.lockedUntil }).from(twoFactorTable).where(eq(twoFactorTable.userId, userId)).limit(1);
   return !!row?.lockedUntil && row.lockedUntil.getTime() > Date.now();
 }
 
-/** Wrong codes locked the factor: tell the account holder, since whoever guessed already had the password or a session. */
+/**
+ * One notice per lock: parallel requests, or both lock paths at once, race to claim the user's key, and only the
+ * winner sends. The key lives as long as the lock (parallel requests each push lockedUntil a little, so it is not the key). If Redis is down the notice still goes out, since a duplicate email beats a missing one.
+ */
+async function claimLockNotice(userId: string): Promise<boolean> {
+  const [row] = await db.select({ lockedUntil: twoFactorTable.lockedUntil }).from(twoFactorTable).where(eq(twoFactorTable.userId, userId)).limit(1);
+  const until = row?.lockedUntil?.getTime() ?? 0;
+  if (until <= Date.now()) return false;
+  try {
+    const redis = await getRedisConnection();
+    const claimed = await withRedisDeadline(redis, () =>
+      redis.set(`supercheck:2fa-lock-notice:${userId}`, "1", "PX", until - Date.now(), "NX"),
+    );
+    return claimed === "OK";
+  } catch {
+    return true;
+  }
+}
+
+/** Wrong codes locked the factor: tell the account holder, since whoever guessed already passed the first sign-in step. */
 async function notifyLocked(userId: string, source: "sign_in" | "settings"): Promise<void> {
+  if (!(await claimLockNotice(userId))) return;
   const [u] = await db.select({ id: userTable.id, email: userTable.email, name: userTable.name }).from(userTable).where(eq(userTable.id, userId)).limit(1);
   if (u) await recordTwoFactorChange(u, "locked", { source });
 }
@@ -145,10 +166,14 @@ export async function twoFactorBefore(ctx: AuthHookContext): Promise<void> {
     }
     if (session && ctx.path === "/two-factor/verify-totp") enrolling.set(ctx.context, session.user as SessionUser);
     if (!session) {
-      const cookie = ctx.context.createAuthCookie(CHALLENGE_COOKIE);
-      const identifier = await ctx.getSignedCookie(cookie.name, ctx.context.secret).catch(() => null);
-      const challenge = identifier ? await ctx.context.internalAdapter.findVerificationValue(identifier) : null;
-      if (challenge?.value) challenges.set(ctx.context, { userId: challenge.value, wasLocked: await isLocked(challenge.value) });
+      // Only for the lock notice: a failed lookup must never change the sign-in answer.
+      try {
+        const identifier = await ctx.getSignedCookie(ctx.context.createAuthCookie(TWO_FACTOR_COOKIE).name, ctx.context.secret);
+        const challenge = identifier ? await ctx.context.internalAdapter.findVerificationValue(identifier) : null;
+        if (challenge?.value) challenges.set(ctx.context, { userId: challenge.value, wasLocked: await isLocked(challenge.value) });
+      } catch {
+        // No notice for this request.
+      }
     }
     return;
   }
@@ -261,8 +286,8 @@ export async function twoFactorAfter(ctx: AuthHookContext): Promise<void> {
   const challenge = challenges.get(ctx.context);
   challenges.delete(ctx.context);
   if (failed) {
-    // The plugin locks after its 10th wrong sign-in code. Send one notice per lock, on the request that locked it.
-    if (challenge && !challenge.wasLocked && (await isLocked(challenge.userId).catch(() => false))) {
+    // The plugin locks after its 10th wrong sign-in code; notifyLocked sends only if this request finds a fresh lock.
+    if (challenge && !challenge.wasLocked) {
       await bestEffort("lock notice", () => notifyLocked(challenge.userId, "sign_in"));
     }
     return;
