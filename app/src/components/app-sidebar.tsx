@@ -3,12 +3,13 @@
 import * as React from "react";
 import { useContext, useSyncExternalStore } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
-import { BookOpenText, Search, type LucideIcon } from "lucide-react";
+import { Search, type LucideIcon } from "lucide-react";
 
 import { NavMain, type MenuItem } from "@/components/nav-main";
 import { ProjectSwitcher } from "@/components/project-switcher";
 import { ImpersonationCard } from "@/components/impersonation-card";
 import { SidebarCreateMenu } from "@/components/sidebar-create-menu";
+import { SidebarHelpMenu } from "@/components/sidebar-help-menu";
 import { openCommandMenu } from "@/components/ui/command-search";
 import {
   Sidebar,
@@ -31,12 +32,6 @@ import { useSidebarBadges, type SidebarBadges } from "@/hooks/use-sidebar-badges
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useProjectContextSafe } from "@/hooks/use-project-context";
 import { useProjectSetupSummary } from "@/hooks/use-project-setup";
-import { getReleaseVersionBadge } from "@/lib/release-metadata";
-
-// Internal: build-time value baked in by the release image build; not an operator setting.
-const releaseVersionBadge = getReleaseVersionBadge(
-  process.env.NEXT_PUBLIC_SUPERCHECK_VERSION,
-);
 
 // Sidebar navigation data. Check and More mix areas, so each item carries its own NAV tone.
 const data = {
@@ -76,14 +71,6 @@ const data = {
     },
   ],
 
-  navSecondary: [
-    {
-      title: "Docs",
-      url: "https://supercheck.io/docs/app/welcome",
-      icon: BookOpenText,
-      badge: releaseVersionBadge,
-    },
-  ],
 };
 
 type SidebarProps = React.ComponentProps<typeof Sidebar>;
@@ -235,7 +222,7 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
         {/* Keeps the pinned footer apart from the scrolling groups when they fill the height. */}
         <SidebarSeparator className="data-[orientation=horizontal]:w-auto" />
         {adminItems.length > 0 && <NavMain groupLabel="Settings" items={adminItems} />}
-        <NavMain groupLabel="" items={data.navSecondary} />
+        <SidebarHelpMenu />
         <SidebarFooter>
           <ImpersonationCard />
         </SidebarFooter>
