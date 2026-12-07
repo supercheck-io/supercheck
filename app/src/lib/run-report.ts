@@ -9,6 +9,6 @@ export const runHasReport = (s3Url: string | null | undefined): boolean => Boole
 
 /** `runHasReport` as a select expression, for queries that do not join the report. */
 // Qualified by hand: Drizzle drops table names in single-table selects, so `${runs.id}` would render as a bare "id"
-// and bind to reports.id inside the subquery, making every run look reportless. Callers must select from "runs" unaliased.
+// and bind to reports.id inside the subquery, making every run look reportless. Every caller selects the runs table under its own name, without an alias.
 export const runHasReportSql = () =>
   sql<boolean>`exists(select 1 from ${reports} "run_report" where "run_report"."entity_id" = "runs"."id"::text and "run_report"."entity_type" in (${sql.join(RUN_REPORT_ENTITY_TYPES.map((t) => sql`${t}`), sql`, `)}) and "run_report"."s3_url" is not null)`;
