@@ -7,6 +7,11 @@ jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("node:dns/promises", () => ({ resolve4: jest.fn(async () => ["8.8.8.8"]), resolve6: jest.fn(async () => []), resolveCname: jest.fn(async () => ["cname.example.com"]), resolveTxt: jest.fn() }));
 jest.mock("@/lib/status-page-domain", () => ({ getStatusPageCustomDomainConfigError: () => null, getEffectiveStatusPageCnameTarget: () => "cname.example.com", getEffectiveStatusPageDomain: () => "example.com", getStatusPageDomainVerificationTargets: () => ["cname.example.com"], isReservedStatusPageHostname: () => false }));
+const isCloudHosted = jest.fn(() => false);
+jest.mock("@/lib/feature-flags", () => ({ isCloudHosted: () => isCloudHosted() }));
+const ensureCustomHostname = jest.fn();
+const isCloudflareSaasEnabled = jest.fn(() => true);
+jest.mock("@/lib/cloudflare-custom-hostnames", () => ({ ensureCustomHostname: (...args: unknown[]) => ensureCustomHostname(...args), isCloudflareSaasEnabled: () => isCloudflareSaasEnabled() }));
 import { verifyStatusPageDomain } from "./verify-status-page-domain";
 import { db } from "@/utils/db";
 import { resolveTxt } from "node:dns/promises";
@@ -35,5 +40,43 @@ describe("custom domain ownership proof", () => {
     expect(result).toEqual({ success: false, message: "Custom domains are not available on your free trial." });
     expect(resolveTxt).not.toHaveBeenCalled();
     expect(db.update).not.toHaveBeenCalled();
+  });
+  describe("Supercheck Cloud", () => {
+    beforeEach(() => {
+      isCloudHosted.mockReturnValue(true);
+      isCloudflareSaasEnabled.mockReturnValue(true);
+      jest.mocked(resolveTxt).mockResolvedValue([[`supercheck-domain-verification=${pageId}`]]);
+    });
+    afterEach(() => isCloudHosted.mockReturnValue(false));
+    it("registers the hostname with Cloudflare before marking it verified", async () => {
+      ensureCustomHostname.mockResolvedValue({ status: "pending", sslStatus: "pending_validation" });
+      const result = await verifyStatusPageDomain(pageId);
+      expect(result.success).toBe(true);
+      expect(result.message).toMatch(/certificate is being issued/);
+      expect(ensureCustomHostname).toHaveBeenCalledWith("status.customer.test");
+      expect(db.update).toHaveBeenCalledTimes(1);
+    });
+    it("reports plain success once the certificate is active", async () => {
+      ensureCustomHostname.mockResolvedValue({ status: "active", sslStatus: "active" });
+      expect(await verifyStatusPageDomain(pageId)).toEqual({ success: true, message: "Domain verified successfully!" });
+    });
+    it("leaves the domain unverified when Cloudflare registration fails", async () => {
+      ensureCustomHostname.mockRejectedValue(new Error("Cloudflare API POST failed (500)"));
+      const result = await verifyStatusPageDomain(pageId);
+      expect(result.success).toBe(false);
+      expect(result.message).toMatch(/HTTPS setup could not start/);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+    it("refuses to verify when Cloudflare for SaaS is not configured", async () => {
+      isCloudflareSaasEnabled.mockReturnValue(false);
+      expect((await verifyStatusPageDomain(pageId)).success).toBe(false);
+      expect(ensureCustomHostname).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+    });
+  });
+  it("never calls Cloudflare on self-hosted installs", async () => {
+    jest.mocked(resolveTxt).mockResolvedValue([[`supercheck-domain-verification=${pageId}`]]);
+    expect((await verifyStatusPageDomain(pageId)).success).toBe(true);
+    expect(ensureCustomHostname).not.toHaveBeenCalled();
   });
 });

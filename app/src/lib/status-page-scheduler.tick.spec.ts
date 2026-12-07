@@ -2,6 +2,9 @@ const calls: string[] = [];
 let processor: (job: { name: string }) => Promise<void>;
 let publish: jest.Mock;
 let remind: jest.Mock;
+let dueRows: Array<{ id: string; domain: string | null }> = [];
+const ensureCustomHostname = jest.fn();
+const isCloudflareSaasEnabled = jest.fn(() => false);
 
 jest.mock("bullmq", () => ({
   Queue: jest.fn().mockImplementation(() => ({ on: jest.fn(), close: jest.fn(), upsertJobScheduler: jest.fn().mockResolvedValue(undefined) })),
@@ -13,11 +16,15 @@ jest.mock("bullmq", () => ({
 jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => ({ duplicate: jest.fn() })) }));
 jest.mock("@/utils/db", () => {
   const chain: Record<string, unknown> = {};
-  for (const m of ["select", "from", "where", "limit"]) chain[m] = () => chain;
-  chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve([]).then(resolve);
+  for (const m of ["select", "from", "where", "limit", "update", "set"]) chain[m] = () => chain;
+  chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve(dueRows).then(resolve);
   return { db: chain };
 });
 jest.mock("@/lib/status-page-domain-check", () => ({ checkStatusPageDomain: jest.fn() }));
+jest.mock("@/lib/cloudflare-custom-hostnames", () => ({
+  ensureCustomHostname: (...a: unknown[]) => ensureCustomHostname(...a),
+  isCloudflareSaasEnabled: () => isCloudflareSaasEnabled(),
+}));
 jest.mock("@/lib/status-page-reconciliation", () => ({ reconcileStatusPages: jest.fn() }));
 jest.mock("@/lib/consumer-watchdog", () => ({ watchConsumer: jest.fn() }));
 jest.mock("@/lib/sentry-lazy", () => ({ checkedTick: async (_n: string, _s: unknown, fn: () => Promise<unknown>) => { await fn(); } }));
@@ -32,6 +39,7 @@ jest.mock("@/lib/maintenance/status-page-posts", () => ({
 }));
 
 import { initializeStatusPageScheduler, shutdownStatusPageScheduler } from "./status-page-scheduler";
+import { checkStatusPageDomain } from "@/lib/status-page-domain-check";
 
 describe("status page tick for maintenance", () => {
   beforeEach(() => {
@@ -57,5 +65,43 @@ describe("status page tick for maintenance", () => {
     await initializeStatusPageScheduler();
     await expect(processor({ name: "tick" })).resolves.toBeUndefined();
     expect(calls).toEqual(["advance", "deliveries"]);
+  });
+});
+
+describe("daily custom domain recheck on Cloud", () => {
+  beforeEach(() => {
+    publish = jest.fn(async () => 0);
+    remind = jest.fn(async () => 0);
+    dueRows = [{ id: "page-1", domain: "status.customer.test" }];
+    ensureCustomHostname.mockReset().mockResolvedValue({ status: "active", sslStatus: "active" });
+    isCloudflareSaasEnabled.mockReturnValue(true);
+  });
+  afterEach(async () => {
+    dueRows = [];
+    isCloudflareSaasEnabled.mockReturnValue(false);
+    await shutdownStatusPageScheduler();
+  });
+
+  it("re-registers the hostname with Cloudflare while DNS still points at Supercheck", async () => {
+    jest.mocked(checkStatusPageDomain).mockResolvedValue("valid");
+    await initializeStatusPageScheduler();
+    await processor({ name: "tick" });
+    expect(ensureCustomHostname).toHaveBeenCalledWith("status.customer.test");
+  });
+
+  it("does not re-register when DNS no longer points at Supercheck", async () => {
+    jest.mocked(checkStatusPageDomain).mockResolvedValue("invalid");
+    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    await initializeStatusPageScheduler();
+    await processor({ name: "tick" });
+    expect(ensureCustomHostname).not.toHaveBeenCalled();
+  });
+
+  it("keeps the tick running when Cloudflare fails", async () => {
+    jest.mocked(checkStatusPageDomain).mockResolvedValue("valid");
+    ensureCustomHostname.mockRejectedValue(new Error("Cloudflare API failed (500)"));
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    await initializeStatusPageScheduler();
+    await expect(processor({ name: "tick" })).resolves.toBeUndefined();
   });
 });

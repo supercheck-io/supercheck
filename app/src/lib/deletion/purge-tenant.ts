@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { removeCustomHostnameQuietly } from "@/lib/cloudflare-custom-hostnames";
 import { db } from "@/utils/db";
 import { jobs, monitors, oauthConsent, organization, projects, reports, statusPages, tests, member, user } from "@/db/schema";
 import { createS3CleanupService } from "@/lib/s3-cleanup";
@@ -71,7 +72,9 @@ async function purgeProjectContent(row: DeletionRow, ctx: StepContext, projectId
   }
   if (sub === "storage") {
     // Files that only exist in S3 (no report row), keyed by project or status page.
-    const pages = await db.select({ id: statusPages.id }).from(statusPages).where(eq(statusPages.projectId, projectId));
+    const pages = await db.select({ id: statusPages.id, customDomain: statusPages.customDomain }).from(statusPages).where(eq(statusPages.projectId, projectId));
+    // Stop serving the project's custom domains on Cloud; best effort, a leftover hostname only 404s.
+    await Promise.all(pages.map((page) => removeCustomHostnameQuietly(page.customDomain)));
     const s3 = createS3CleanupService();
     try {
       const results = await Promise.all([

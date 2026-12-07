@@ -1,4 +1,5 @@
 import { and, eq, isNull, lte, or } from "drizzle-orm";
+import { ensureCustomHostname, isCloudflareSaasEnabled } from "@/lib/cloudflare-custom-hostnames";
 import { db } from "@/utils/db";
 import { statusPages } from "@/db/schema";
 import { checkStatusPageDomain } from "./status-page-domain-check";
@@ -62,6 +63,11 @@ export async function initializeStatusPageScheduler() {
           // published custom domain. The operator fixes the records.
           const result = await checkStatusPageDomain(page.domain, page.id);
           if (result !== "valid") console.warn("Status page custom domain DNS check failed", { statusPageId: page.id, result });
+          // Cloud: re-register a hostname missing from Cloudflare (self-heal), only while DNS still points at us.
+          if (result === "valid" && isCloudflareSaasEnabled()) {
+            await ensureCustomHostname(page.domain).catch((error: unknown) =>
+              console.error("Cloudflare custom hostname recheck failed", { statusPageId: page.id, error: error instanceof Error ? error.message : String(error) }));
+          }
           await db
             .update(statusPages)
             .set({ customDomainLastCheckedAt: new Date() })

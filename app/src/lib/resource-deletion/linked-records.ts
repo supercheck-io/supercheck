@@ -1,4 +1,5 @@
 import { and, eq, inArray, or } from "drizzle-orm";
+import { removeCustomHostnameQuietly } from "@/lib/cloudflare-custom-hostnames";
 import { db } from "@/utils/db";
 import { k6PerformanceRuns, runs, sreServiceResources, statusPageComponents, statusPages, trialSuspensions } from "@/db/schema";
 
@@ -66,9 +67,11 @@ export async function deleteStatusPageWithLinks(statusPageId: string, organizati
     eq(statusPages.organizationId, organizationId),
     eq(statusPages.projectId, projectId),
   );
-  return db.transaction(async (tx) => {
-    const [page] = await tx.select({ id: statusPages.id }).from(statusPages).where(owned).for("update");
+  let customDomain: string | null = null;
+  const deleted = await db.transaction(async (tx) => {
+    const [page] = await tx.select({ id: statusPages.id, customDomain: statusPages.customDomain }).from(statusPages).where(owned).for("update");
     if (!page) return [];
+    customDomain = page.customDomain;
     const components = await tx
       .select({ id: statusPageComponents.id })
       .from(statusPageComponents)
@@ -77,4 +80,7 @@ export async function deleteStatusPageWithLinks(statusPageId: string, organizati
     await removeTrialSuspensions(tx, "status_page", [page.id]);
     return tx.delete(statusPages).where(owned).returning({ id: statusPages.id });
   });
+  // After commit: the page is gone, so Cloud stops serving its custom domain.
+  if (deleted.length) await removeCustomHostnameQuietly(customDomain);
+  return deleted;
 }

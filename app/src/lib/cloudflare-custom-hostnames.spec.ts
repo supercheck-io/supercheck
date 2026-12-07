@@ -1,0 +1,92 @@
+const isCloudHosted = jest.fn(() => true);
+jest.mock("@/lib/feature-flags", () => ({ isCloudHosted: () => isCloudHosted() }));
+jest.mock("@/lib/status-page-domain", () => ({ getEffectiveStatusPageDomain: () => "supercheck.io" }));
+import {
+  ensureCustomHostname,
+  getCustomHostnameStatus,
+  isCloudflareSaasEnabled,
+  removeCustomHostname,
+  removeCustomHostnameQuietly,
+  resetCloudflareZoneCacheForTests,
+} from "./cloudflare-custom-hostnames";
+
+const ok = (result: unknown) => ({ ok: true, status: 200, json: async () => ({ success: true, result }) });
+const zone = ok([{ id: "zone-1" }]);
+const fetchMock = jest.fn();
+
+describe("cloudflare custom hostnames", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    global.fetch = fetchMock as unknown as typeof fetch;
+    process.env.CLOUDFLARE_SAAS_API_TOKEN = "test-token";
+    isCloudHosted.mockReturnValue(true);
+    resetCloudflareZoneCacheForTests();
+  });
+  afterAll(() => { delete process.env.CLOUDFLARE_SAAS_API_TOKEN; });
+
+  it("is enabled only on Cloud with a token", () => {
+    expect(isCloudflareSaasEnabled()).toBe(true);
+    process.env.CLOUDFLARE_SAAS_API_TOKEN = "  ";
+    expect(isCloudflareSaasEnabled()).toBe(false);
+    process.env.CLOUDFLARE_SAAS_API_TOKEN = "test-token";
+    isCloudHosted.mockReturnValue(false);
+    expect(isCloudflareSaasEnabled()).toBe(false);
+  });
+
+  it("creates a DV certificate over HTTP validation when the hostname is new", async () => {
+    fetchMock.mockResolvedValueOnce(zone).mockResolvedValueOnce(ok([])).mockResolvedValueOnce(
+      ok({ id: "h1", hostname: "status.acme.test", status: "pending", ssl: { status: "initializing" } })
+    );
+    await expect(ensureCustomHostname("status.acme.test")).resolves.toEqual({ status: "pending", sslStatus: "initializing" });
+    expect(fetchMock.mock.calls[0][0]).toBe("https://api.cloudflare.com/client/v4/zones?name=supercheck.io");
+    expect(fetchMock.mock.calls[1][0]).toBe("https://api.cloudflare.com/client/v4/zones/zone-1/custom_hostnames?hostname=status.acme.test");
+    const [url, init] = fetchMock.mock.calls[2];
+    expect(url).toBe("https://api.cloudflare.com/client/v4/zones/zone-1/custom_hostnames");
+    expect(init.method).toBe("POST");
+    expect(init.headers.Authorization).toBe("Bearer test-token");
+    expect(JSON.parse(init.body)).toEqual({ hostname: "status.acme.test", ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } } });
+  });
+
+  it("does not create a duplicate and caches the zone id", async () => {
+    const existing = ok([{ id: "h1", hostname: "status.acme.test", status: "active", ssl: { status: "active" } }]);
+    fetchMock.mockResolvedValueOnce(zone).mockResolvedValueOnce(existing).mockResolvedValueOnce(existing);
+    await ensureCustomHostname("status.acme.test");
+    await expect(getCustomHostnameStatus("status.acme.test")).resolves.toEqual({ status: "active", sslStatus: "active" });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("ignores a partial hostname match from the search", async () => {
+    fetchMock.mockResolvedValueOnce(zone).mockResolvedValueOnce(ok([{ id: "h2", hostname: "x.status.acme.test" }]));
+    await expect(getCustomHostnameStatus("status.acme.test")).resolves.toBeNull();
+  });
+
+  it("deletes by id and reports when nothing was registered", async () => {
+    fetchMock.mockResolvedValueOnce(zone).mockResolvedValueOnce(ok([{ id: "h1", hostname: "status.acme.test" }])).mockResolvedValueOnce(ok({ id: "h1" }));
+    await expect(removeCustomHostname("status.acme.test")).resolves.toBe(true);
+    expect(fetchMock.mock.calls[2][0]).toBe("https://api.cloudflare.com/client/v4/zones/zone-1/custom_hostnames/h1");
+    expect(fetchMock.mock.calls[2][1].method).toBe("DELETE");
+    fetchMock.mockResolvedValueOnce(ok([]));
+    await expect(removeCustomHostname("status.acme.test")).resolves.toBe(false);
+  });
+
+  it("raises Cloudflare errors without the token and retries the zone lookup after a failure", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ success: false, errors: [{ code: 10000, message: "Authentication error" }] }) });
+    const error = await ensureCustomHostname("status.acme.test").catch((e: Error) => e);
+    expect(String(error)).toMatch(/failed \(403\): 10000 Authentication error/);
+    expect(String(error)).not.toMatch(/test-token/);
+    fetchMock.mockResolvedValueOnce(zone).mockResolvedValueOnce(ok([{ id: "h1", hostname: "status.acme.test", status: "active" }]));
+    await expect(getCustomHostnameStatus("status.acme.test")).resolves.toEqual({ status: "active", sslStatus: null });
+  });
+
+  it("quiet removal never throws and skips self-hosted installs", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    fetchMock.mockRejectedValue(new Error("network down"));
+    await expect(removeCustomHostnameQuietly("status.acme.test")).resolves.toBeUndefined();
+    expect(console.error).toHaveBeenCalled();
+    fetchMock.mockReset();
+    isCloudHosted.mockReturnValue(false);
+    await removeCustomHostnameQuietly("status.acme.test");
+    await removeCustomHostnameQuietly(null);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

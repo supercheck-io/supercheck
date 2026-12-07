@@ -93,6 +93,8 @@ const retireOrphanedSubscribers = jest.fn();
 jest.mock("@/lib/incident-notifications/retire-orphaned-subscribers", () => ({
   retireOrphanedSubscribers: (...a: unknown[]) => retireOrphanedSubscribers(...a),
 }));
+const removeCustomHostnameQuietly = jest.fn();
+jest.mock("@/lib/cloudflare-custom-hostnames", () => ({ removeCustomHostnameQuietly: (...a: unknown[]) => removeCustomHostnameQuietly(...a) }));
 jest.mock("@/lib/asset-proxy", () => ({ generateProxyUrl: (v: string | null) => v }));
 
 import {
@@ -264,8 +266,9 @@ describe("status page service", () => {
       const result = await updateStatusPageSettings(ctx, pageId, { customDomain: "" });
       expect(result.ok).toBe(true);
       expect(chain.set).toHaveBeenCalledWith(
-        expect.objectContaining({ customDomain: null, customDomainVerified: false, customDomainFailureCount: 0 })
+        expect.objectContaining({ customDomain: null, customDomainVerified: false })
       );
+      expect(removeCustomHostnameQuietly).toHaveBeenCalledWith("old.acme.com");
       expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "status_page_settings_updated" }));
     });
   });

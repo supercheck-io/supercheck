@@ -29,6 +29,8 @@ declare namespace NodeJS {
     K6_TEST_EXECUTION_TIMEOUT_MS: string;
     K6_JOB_EXECUTION_TIMEOUT_MS: string;
     STATUS_PAGE_HIDE_BRANDING?: string;
+    // Supercheck Cloud only: Cloudflare API token (Zone Read + SSL and Certificates Edit) for custom status page domains.
+    CLOUDFLARE_SAAS_API_TOKEN?: string;
 
     // Playwright Config
     PLAYWRIGHT_RETRIES: string;
