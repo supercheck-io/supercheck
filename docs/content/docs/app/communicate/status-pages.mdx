@@ -315,7 +315,7 @@ flowchart LR
 </Steps>
 
 <Callout type="warn">
-On Cloudflare, set the CNAME to **DNS only** (grey cloud), because a proxied record hides the CNAME. On Supercheck Cloud, leave it DNS only: Supercheck serves HTTPS for the hostname. Self-hosted pages can turn the proxy on after verification (see below). Keep the TXT record: ownership is rechecked daily, and a failed recheck never unverifies the domain.
+On Cloudflare, set the CNAME to **DNS only** (grey cloud), because a proxied record hides the CNAME. On Supercheck Cloud, leave it DNS only: Supercheck serves HTTPS for the hostname. Self-hosted pages can turn the proxy on after verification (see below). Keep the TXT record: ownership is rechecked daily while the CNAME is visible (DNS only), and a failed recheck never unverifies the domain.
 </Callout>
 
 To remove the domain, clear the field and save. The default URL keeps working.
@@ -330,8 +330,8 @@ To remove the domain, clear the field and save. The default URL keeps working.
 | Custom status page | `status.example.net` | CNAME to `cname.example.com` |
 
 - Keep custom hostnames outside `STATUS_PAGE_DOMAIN`.
-- **HTTPS option (a):** add a certificate for the hostname to Traefik's dynamic TLS configuration, or to your own reverse proxy in front of the app on port 3000. The `status-custom` router in the HTTPS profile routes verified hostnames, but Traefik issues no certificate for them and serves its default self-signed one.
-- **HTTPS option (b):** on Cloudflare, verify first, then turn on the proxy for the hostname and set SSL/TLS to **Full** for it (a Configuration Rule `Hostname equals status.example.net` when the zone uses Full (strict)). **Full (strict)** fails against Traefik's default certificate.
+- **HTTPS option (a):** add a certificate for the hostname to Traefik's dynamic TLS configuration, or to your own reverse proxy in front of the app at `127.0.0.1:${APP_HOST_PORT}` (default `3000`). The `status-custom` router in the HTTPS profile routes verified hostnames, but Traefik issues no certificate for them and serves its default self-signed one.
+- **HTTPS option (b):** on Cloudflare, verify first, then turn on the proxy for the hostname and set SSL/TLS to **Full** for it (a Configuration Rule `Hostname equals status.example.net` when the zone uses Full (strict)). **Full (strict)** fails against Traefik's default certificate. **Full** encrypts the hop to your server but does not check its certificate; if that network path is not trusted, use option (a) with **Full (strict)**.
 
 Supercheck Cloud issues HTTPS automatically. Local development uses `http://localhost:3000/status/[subdomain]`; custom domains need a publicly reachable `STATUS_PAGE_DOMAIN`.
 
@@ -346,7 +346,7 @@ Supercheck Cloud issues HTTPS automatically. Local development uses `http://loca
 | 404 | Verify DNS and publish the page; keep the hostname outside `STATUS_PAGE_DOMAIN` |
 | Cloud: certificate still being issued after an hour | Keep the CNAME DNS only. If the domain has CAA records, allow `letsencrypt.org`, `pki.goog` and `ssl.com`, then choose **Verify DNS** again |
 | Redirect loop | Cloudflare SSL/TLS is **Flexible**; set it to **Full** for that hostname |
-| Cloudflare 526 or browser certificate warning | Use SSL **Full** for that hostname, or install a certificate for it at your origin |
+| Cloudflare 526 or browser certificate warning | Turn on the Cloudflare proxy for the hostname and use SSL **Full** for it, or install a certificate for it at your origin |
 
 </Accordion>
 </Accordions>
