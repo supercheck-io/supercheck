@@ -11,7 +11,9 @@ import {
   Gauge,
   Globe,
   History,
+  Newspaper,
   Layers,
+  Scale,
   MonitorPlay,
   MousePointerClick,
   Plug,
@@ -96,6 +98,15 @@ export const solutionsMenu: NavMenu = {
         { title: "Engineering leaders", description: "Coverage, access and audit trail in one view", href: "/solutions/engineering-leaders", icon: Users },
       ],
     },
+    {
+      title: "Compare",
+      items: [
+        { title: "Supercheck vs Checkly", description: "Playwright monitoring, pricing and self-hosting", href: "/compare/checkly", icon: Scale },
+        { title: "Supercheck vs Datadog", description: "Synthetic browser tests without the platform", href: "/compare/datadog", icon: Scale },
+        { title: "Supercheck vs Better Stack", description: "Uptime, status pages and browser checks", href: "/compare/better-stack", icon: Scale },
+        { title: "All comparisons", description: "Alternatives to Checkly, Uptime Kuma and more", href: "/compare", icon: ArrowLeftRight },
+      ],
+    },
   ],
 };
 
@@ -111,7 +122,8 @@ export const developersMenu: NavMenu = {
         { title: "MCP server", description: "Let AI tools read your project", href: "/docs/mcp", icon: Sparkles },
         { title: "Self-hosting", description: "Run Supercheck on your own servers", href: "/docs/app/deployment/self-hosted", icon: Server },
         { title: "Free tools", description: "Check uptime, headers, DNS and more", href: "/tools", icon: Wrench },
-        { title: "Releases", description: "Release notes on GitHub", href: `${GITHUB_URL}/releases`, icon: History },
+        { title: "Blog", description: "Guides with working examples", href: "/blog", icon: Newspaper },
+        { title: "Changelog", description: "What changed in each release", href: "/changelog", icon: History },
       ],
     },
   ],

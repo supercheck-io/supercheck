@@ -4,6 +4,7 @@
 !app/
 !app/public/
 !app/public/openapi.json
+!CHANGELOG.md
 docs/node_modules/
 docs/.next/
 docs/.source/

@@ -1,0 +1,84 @@
+---
+title: Monitor a login flow with Playwright synthetic monitoring
+description: Turn a Playwright login test into a synthetic monitor that runs every few minutes, keeps credentials out of the script, and alerts your team when sign-in breaks.
+date: 2026-12-07
+tags: [Synthetic monitoring, Playwright]
+---
+
+An uptime check tells you the login page returns `200`. It does not tell you that users can sign in. A synthetic monitor runs a real browser through the flow on a schedule, so a broken form, a failing auth call or a redirect loop shows up as a failed check instead of a support ticket.
+
+This guide builds one in Supercheck: a Playwright test that signs in, a secret for the password, and a monitor that runs the test and alerts on failure.
+
+## What you need
+
+- A Supercheck project. [Self-host](/docs/app/deployment/self-hosted) one, or look around the [live demo](https://demo.supercheck.dev) with sample data first.
+- A test account on the site you monitor. Use one that exists only for monitoring.
+- A [notification channel](/docs/app/communicate/alerts) such as Slack, email or a webhook.
+
+## Build the monitor
+
+<Steps>
+<Step>
+
+### Store the credentials as secrets
+
+Open the project's **Variables** page, select **Add variable**, and set the **Type** to **Secret** for the password. Add the username and base URL as plain variables. Secrets are encrypted at rest and masked in the UI. See [Variables](/docs/app/automate/variables).
+
+</Step>
+<Step>
+
+### Write the login test
+
+Create a browser test under **Create → Test → Browser Test**. Read values with `getVariable()` and `getSecret()` instead of hard-coding them:
+
+```typescript
+import { expect, test } from '@playwright/test';
+
+test('user can sign in', async ({ page }) => {
+  await page.goto(getVariable('APP_URL') + '/login');
+
+  await page.getByLabel('Email').fill(getVariable('MONITOR_USER'));
+  await page.getByLabel('Password').fill(getSecret('MONITOR_PASSWORD'));
+  await page.getByRole('button', { name: 'Sign in' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+});
+```
+
+Match the labels and heading to your own page. Select **Run** to check it passes, then **Save**. You can also record the flow with the [Supercheck Recorder](/docs/recorder) for Chrome or Edge and edit the result.
+
+</Step>
+<Step>
+
+### Create the synthetic monitor
+
+Create a **Synthetic Monitor** and select the saved test. Set the check interval. The minimum is 5 minutes. Make it longer than the test's run time so runs do not overlap. See [Synthetic monitor](/docs/app/monitor#synthetic-monitor).
+
+</Step>
+<Step>
+
+### Configure alerts
+
+In **Alert Settings**, turn on **Alert on failure** and pick your notification channels. A **Failure Threshold** of 2 or 3 avoids paging on a single slow run. Failing monitors also open an incident by default, which you can hand to the [AI SRE](/product/ai-sre) for an investigation. See [Alert configuration](/docs/app/monitor#alert-configuration).
+
+</Step>
+</Steps>
+
+## Keep the test stable
+
+- Prefer role and label locators (`getByRole`, `getByLabel`) over CSS selectors. They survive layout changes.
+- Assert on something only a signed-in user sees, not on the URL alone.
+- Keep the flow short. One journey per monitor makes the failing step obvious in the run's screenshots and trace.
+- Do not log secrets. Run artifacts such as Playwright traces can include values typed into the page, which is another reason to use an account that exists only for monitoring.
+
+## Manage it as code
+
+If you keep tests in a repository, the [Supercheck CLI](/docs/cli) syncs Playwright tests and monitors from `supercheck.config.ts`, so a change to the login flow and the test that covers it ship in the same pull request. See [CLI configuration](/docs/cli/configuration).
+
+## Related
+
+<Cards>
+<Card title="Synthetic monitoring" href="/product/synthetic-monitoring" description="What synthetic monitors check and how results are kept" />
+<Card title="Browser tests" href="/docs/app/automate/browser-test" description="Write and run Playwright tests in Supercheck" />
+<Card title="Website uptime checker" href="/tools/website-uptime-checker" description="Check any URL now, free and without signing up" />
+</Cards>

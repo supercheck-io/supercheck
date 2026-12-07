@@ -229,7 +229,7 @@ The app domain gets its certificate automatically (HTTP-01). Status pages are di
 | Status page URL | Certificate |
 |---|---|
 | `<id>.STATUS_PAGE_DOMAIN` (default) | Needs a wildcard certificate for `*.STATUS_PAGE_DOMAIN`. HTTP-01 cannot issue wildcards, so until you enable DNS-01 below, browsers warn on these pages |
-| Custom domain (`status.example.net`) | Not issued automatically. Add your own certificate to Traefik, or put the domain behind a proxy that terminates TLS, such as Cloudflare |
+| Custom domain (`status.example.net`) | Not issued automatically. Add your own certificate to Traefik, or put the hostname behind Cloudflare's proxy with SSL **Full** |
 
 To issue the wildcard certificate with DNS-01, work from `deploy/docker`:
 
