@@ -2,8 +2,9 @@ import { revalidatePath } from "next/cache";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { sreIncidentResources, sreIncidents, sreIncidentTimelineEvents, sreServices } from "@/db/schema";
+import { monitors, sreIncidentResources, sreIncidents, sreIncidentTimelineEvents, sreServices } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
+import { liveMonitor } from "@/lib/deletion/visibility";
 import { createLogger } from "@/lib/logger/index";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { getDefaultAssigneeId, isAssignableUser, lockOwnerMemberships } from "@/lib/sre/incident-lifecycle";
@@ -258,6 +259,9 @@ export const incidentResourcesPatchSchema = z
   })
   .refine((patch) => patch.add.serviceIds.length + patch.add.monitorIds.length + patch.remove.serviceIds.length + patch.remove.monitorIds.length > 0, {
     message: "Add or remove at least one service or monitor",
+  })
+  .refine((patch) => !patch.add.serviceIds.some((id) => patch.remove.serviceIds.includes(id)) && !patch.add.monitorIds.some((id) => patch.remove.monitorIds.includes(id)), {
+    message: "A service or monitor cannot be both added and removed",
   });
 
 /** Adds or removes affected services and monitors after creation; one timeline row names what changed. */
@@ -292,21 +296,25 @@ export async function updateIncidentResources(
       .where(eq(sreIncidentResources.incidentId, incident.id));
     const removing = current.filter((row) => removeKeys.has(`${row.type}:${row.resourceId}`));
     const existing = new Set(current.map((row) => `${row.type}:${row.resourceId}`));
-    const adding = toAdd.filter((ref) => !existing.has(`${ref.type}:${ref.id}`) || removeKeys.has(`${ref.type}:${ref.id}`));
+    const adding = toAdd.filter((ref) => !existing.has(`${ref.type}:${ref.id}`));
     // Deleted monitors and merged services no longer count toward the cap.
     const live = await liveResourceKeys(tx, scope, current.filter((row) => !removeKeys.has(`${row.type}:${row.resourceId}`)));
     if (live.size + adding.length > MAX_INCIDENT_RESOURCES) return "too_many" as const;
     if (removing.length > 0) await tx.delete(sreIncidentResources).where(inArray(sreIncidentResources.id, removing.map((row) => row.id)));
     const added = await addIncidentResources(tx, incident.id, toAdd);
-    // Names of removed services, scoped to the project; a monitor removal reads as "N monitors" by type alone.
-    const removedServiceIds = removing.filter((row) => row.type === "service").map((row) => row.resourceId);
-    const serviceNames = removedServiceIds.length
-      ? await tx
-          .select({ id: sreServices.id, name: sreServices.name })
-          .from(sreServices)
-          .where(and(inArray(sreServices.id, removedServiceIds), eq(sreServices.organizationId, scope.organizationId), eq(sreServices.projectId, scope.projectId)))
-      : [];
-    const removed = removing.map((row) => ({ type: row.type, id: row.resourceId, name: serviceNames.find((service) => service.id === row.resourceId)?.name ?? null }));
+    // Names of removed services and monitors, scoped to the project, so removals read like additions; null once deleted.
+    const removedIds = (type: "service" | "monitor") => removing.filter((row) => row.type === type).map((row) => row.resourceId);
+    const [serviceNames, monitorNames] = await Promise.all([
+      removedIds("service").length
+        ? tx.select({ id: sreServices.id, name: sreServices.name }).from(sreServices)
+            .where(and(inArray(sreServices.id, removedIds("service")), eq(sreServices.organizationId, scope.organizationId), eq(sreServices.projectId, scope.projectId)))
+        : [],
+      removedIds("monitor").length
+        ? tx.select({ id: monitors.id, name: monitors.name }).from(monitors)
+            .where(and(inArray(monitors.id, removedIds("monitor")), eq(monitors.organizationId, scope.organizationId), eq(monitors.projectId, scope.projectId), liveMonitor()))
+        : [],
+    ]);
+    const removed = removing.map((row) => ({ type: row.type, id: row.resourceId, name: (row.type === "service" ? serviceNames : monitorNames).find((item) => item.id === row.resourceId)?.name ?? null }));
     if (added.length > 0 || removed.length > 0) {
       await tx.insert(sreIncidentTimelineEvents).values({
         incidentId: incident.id,

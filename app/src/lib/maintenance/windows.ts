@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -147,11 +147,14 @@ function audit(actor: StatusPageIncidentActor, action: string, windowId: string,
 }
 
 /** Targets must be services or monitors of the window's project. */
+const NOTHING_PICKED = { ok: false, code: "invalid", error: "Pick at least one service or monitor in this project" } as const;
+const UNKNOWN_TARGET = { ok: false, code: "not_found", error: "A selected service or monitor was not found in this project" } as const;
+
 async function resolveTargets(actor: StatusPageIncidentActor, scope: string, targets: z.output<typeof targetsSchema>) {
   if (scope === "project") return [];
   const ids = scope === "services" ? { serviceIds: targets.serviceIds, monitorIds: [] } : { serviceIds: [], monitorIds: targets.monitorIds };
-  if (ids.serviceIds.length + ids.monitorIds.length === 0) return null;
-  return resolveIncidentResources(db, { organizationId: actor.organizationId, projectId: actor.project.id }, ids);
+  if (ids.serviceIds.length + ids.monitorIds.length === 0) return NOTHING_PICKED;
+  return await resolveIncidentResources(db, { organizationId: actor.organizationId, projectId: actor.project.id }, ids) ?? UNKNOWN_TARGET;
 }
 
 function scopedWindow(actor: StatusPageIncidentActor, id: string) {
@@ -278,6 +281,7 @@ export async function listMaintenanceWindows(
   const now = new Date();
   const where = [eq(maintenanceWindows.organizationId, actor.organizationId), eq(maintenanceWindows.projectId, actor.project.id)];
   if (filters.state) where.push(stateFilter(filters.state, now));
+  const past = stateFilter("past", now);
   if (filters.monitorId) {
     // Windows that cover the monitor: project scope, the monitor itself, a service it is mapped to, or a status-page component.
     where.push(sql`(${maintenanceWindows.scope} = 'project' OR EXISTS (
@@ -300,10 +304,9 @@ export async function listMaintenanceWindows(
       )))`);
   }
   const rows = await db.select().from(maintenanceWindows).where(and(...where))
-    // Unfiltered, live windows sort first so a long history never hides them behind the 200-row limit.
-    .orderBy(...(filters.state === "past"
-      ? [desc(maintenanceWindows.occurrenceEndsAt)]
-      : [sql`(${maintenanceWindows.cancelledAt} IS NULL AND ${maintenanceWindows.completedAt} IS NULL) DESC`, asc(maintenanceWindows.occurrenceStartsAt)]))
+    // One order for every filter: live windows first (so a long history never hides them behind the 200-row limit),
+    // soonest start first; then past windows, most recently ended first.
+    .orderBy(sql`coalesce((${past}), false) ASC`, sql`CASE WHEN ${past} THEN NULL ELSE ${maintenanceWindows.occurrenceStartsAt} END ASC`, sql`${maintenanceWindows.occurrenceEndsAt} DESC NULLS LAST`)
     .limit(200);
   return { ok: true, windows: await toViews(rows, now) };
 }
@@ -338,7 +341,7 @@ export async function createMaintenanceWindow(
   if (rateLimited) return rateLimited as WindowResult<never>;
 
   const targets = await resolveTargets(actor, data.scope, data.targets);
-  if (!targets) return { ok: false, code: data.scope === "project" ? "invalid" : "not_found", error: "Pick at least one service or monitor in this project" };
+  if (!Array.isArray(targets)) return targets;
   for (const page of data.statusPages) {
     const error = await findStatusPageTargetError({ organizationId: actor.organizationId, projectId: actor.project.id }, page.statusPageId, page.componentIds);
     if (error) return { ok: false, code: "not_found", error };
@@ -544,7 +547,7 @@ export async function updateMaintenanceWindow(
   if (merged.recurrence !== row.recurrence && loaded.onStatusPage) return { ok: false, code: "invalid", error: "A window on a status page keeps its repeat setting. Cancel it and schedule a new one." };
   const scope = data.scope ?? row.scope;
   const targets = data.targets || data.scope ? await resolveTargets(actor, scope, data.targets ?? { serviceIds: [], monitorIds: [] }) : undefined;
-  if (targets === null) return { ok: false, code: "not_found", error: "Pick at least one service or monitor in this project" };
+  if (targets && !Array.isArray(targets)) return targets;
   const windowTargets = targets ?? await db.select({ type: maintenanceWindowTargets.targetType, id: maintenanceWindowTargets.targetId })
     .from(maintenanceWindowTargets).where(eq(maintenanceWindowTargets.windowId, row.id));
 

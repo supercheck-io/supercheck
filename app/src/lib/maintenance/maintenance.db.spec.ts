@@ -243,6 +243,18 @@ describe("window lifecycle (M10, AC12)", () => {
     await client`DELETE FROM sre_service_resources WHERE resource_id = ${monB}`;
   });
 
+  it("lists in one order whatever the state filter: live soonest first, then past most recently ended first", async () => {
+    const made = await Promise.all([60, 120, 180, 240].map((offset) => createMaintenanceWindow(actor, oneOff(offset, 30), "api")));
+    const [soon, later, endedEarlier, endedRecently] = made.map((result) => { if (!result.ok) throw new Error("create failed"); return result.window.id; });
+    // A one-off whose occurrence is over counts as past even before the advance tick completes it.
+    await client`UPDATE maintenance_windows SET occurrence_starts_at = now() - interval '3 hours', occurrence_ends_at = now() - interval '2 hours' WHERE id = ${endedEarlier}`;
+    await client`UPDATE maintenance_windows SET cancelled_at = now(), occurrence_ends_at = now() - interval '1 hour' WHERE id = ${endedRecently}`;
+    const all = await listMaintenanceWindows(actor);
+    expect(all.ok && all.windows.map((w) => w.id)).toEqual([soon, later, endedRecently, endedEarlier]);
+    const past = await listMaintenanceWindows(actor, { state: "past" });
+    expect(past.ok && past.windows.map((w) => w.id)).toEqual([endedRecently, endedEarlier]);
+  });
+
   it("keeps 10 minutes before a series' next occurrence when extending", async () => {
     // Daily 60 minutes, started 5 minutes ago: tomorrow starts 1440 minutes after today's start.
     const series = await createMaintenanceWindow(actor, { ...oneOff(-5), recurrence: "daily" }, "api");
