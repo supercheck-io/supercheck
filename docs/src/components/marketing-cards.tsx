@@ -1,8 +1,10 @@
-import Image from "next/image";
 import Link from "next/link";
 import * as lucide from "lucide-react";
 import { ArrowRight, BellRing, ChevronDown, Code, Globe, ListFilter, Siren, Sparkles, type LucideIcon } from "lucide-react";
 import { K6Mark, PlaywrightMark } from "./landing/tool-logos";
+import { SupercheckTile, VendorTile } from "./vendor-tile";
+
+export { SupercheckTile, VendorTile };
 import type { Area } from "./landing/ui";
 import { comparisons } from "../lib/compare";
 import { alternatives } from "../lib/alternatives";
@@ -43,26 +45,6 @@ const cta = (label: string) => (
   </span>
 );
 
-/** The Supercheck logo in a tile, sized to sit beside a VendorTile. */
-export function SupercheckTile({ className = "size-10" }: { className?: string }) {
-  return (
-    <span className={`inline-flex shrink-0 items-center justify-center rounded-lg border border-fd-border bg-fd-background ${className}`}>
-      <Image src="/supercheck-logo.png" alt="" width={24} height={24} className="size-[55%] rounded-[4px]" />
-    </span>
-  );
-}
-
-/** A competitor shown by its initial, never its logo: we name other products, we do not use their marks. */
-export function VendorTile({ name, className = "size-10 text-base" }: { name: string; className?: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center rounded-lg border border-fd-border bg-fd-muted font-semibold text-fd-muted-foreground ${className}`}
-    >
-      {name.charAt(0)}
-    </span>
-  );
-}
 
 /** Tag pill in a post's area colour. */
 export function TagChip({ area, children }: { area: Area; children: React.ReactNode }) {

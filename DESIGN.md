@@ -95,7 +95,7 @@ Rules for chips:
 - Radius: `rounded-md` for controls and small (`sm`) chips, `rounded-lg` for page (`md`) chips and small panels, `rounded-xl` for cards and screenshots.
 - Marketing and pricing: content width `max-w-6xl`, sections separated by `py-24`, left-aligned headings, one idea per section.
 - Blog posts and the changelog: prose column `max-w-3xl` with a sticky side list ("On this page", or "Releases" on the changelog) beside it from `lg`. Compare and alternatives pages reuse the product-page sections; vendor figures always sit beside their source link and as-of month.
-- Marketing cards (`docs/src/components/marketing-cards.tsx`): comparison, alternatives and blog cards share one card style. Supercheck is tinted `automate`; a competitor is a neutral `VendorTile` with its initial, never its logo (we name other products, we do not use their marks). Blog posts set `area` and `icon` in front matter; icons follow the app (`nav-areas.ts`, `create-actions.ts`), with the Playwright and k6 marks in their brand colours.
+- Marketing cards (`docs/src/components/marketing-cards.tsx`): comparison and alternatives cards share one card style; the blog is a divided list with a logo tile per post. Supercheck is tinted `automate`. A competitor shows its logo on a white `VendorTile` (`docs/src/components/vendor-tile.tsx`, files in `docs/public/vendor-logos/`), or its initial when it has none. Blog posts set `area` and `icon` in front matter; icons follow the app (`nav-areas.ts`, `create-actions.ts`), with the Playwright and k6 marks in their brand colours.
 
 ## 6. Depth and elevation
 
