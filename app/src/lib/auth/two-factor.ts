@@ -34,17 +34,17 @@ async function isLocked(userId: string): Promise<boolean> {
 }
 
 /**
- * One notice per lock: parallel requests, or both lock paths at once, race to claim the user's key, and only the
- * winner sends. The key lives as long as the lock (parallel requests each push lockedUntil a little, so it is not the key). If Redis is down the notice still goes out, since a duplicate email beats a missing one.
+ * One notice per lock: parallel requests, or both lock paths at once, race to claim the factor's key, and only the
+ * winner sends. The key lives as long as the lock (parallel requests each push lockedUntil a little, so it is not the key; a factor re-enrolled after a reset has a new row, so a new key). If Redis is down the notice still goes out, since a duplicate email beats a missing one.
  */
 async function claimLockNotice(userId: string): Promise<boolean> {
-  const [row] = await db.select({ lockedUntil: twoFactorTable.lockedUntil }).from(twoFactorTable).where(eq(twoFactorTable.userId, userId)).limit(1);
+  const [row] = await db.select({ id: twoFactorTable.id, lockedUntil: twoFactorTable.lockedUntil }).from(twoFactorTable).where(eq(twoFactorTable.userId, userId)).limit(1);
   const until = row?.lockedUntil?.getTime() ?? 0;
   if (until <= Date.now()) return false;
   try {
     const redis = await getRedisConnection();
     const claimed = await withRedisDeadline(redis, () =>
-      redis.set(`supercheck:2fa-lock-notice:${userId}`, "1", "PX", until - Date.now(), "NX"),
+      redis.set(`supercheck:2fa-lock-notice:${userId}:${row.id}`, "1", "PX", until - Date.now(), "NX"),
     );
     return claimed === "OK";
   } catch {

@@ -458,6 +458,28 @@ describe("changing the second factor", () => {
     expect(sentEmails).toEqual([{ to: email, subject: "[Supercheck] Too many wrong two-factor codes" }]);
   });
 
+  it("a factor re-enrolled after a reset gets its own lock notice", async () => {
+    const { userId, email, password } = await enrolledUser();
+    const lockBySignIn = async () => {
+      for (let round = 0; round < 2; round++) {
+        const signIn = await call("/sign-in/email", { email, password });
+        for (let i = 0; i < 5; i++) await call("/two-factor/verify-totp", { code: "000000" }, signIn.jar);
+      }
+      await new Promise((r) => setImmediate(r));
+    };
+    sentEmails.length = 0;
+    await lockBySignIn();
+    expect(sentEmails).toHaveLength(1);
+    // Support resets the locked factor and the user enrolls again well within the old lock's 15 minutes.
+    expect(await resetTwoFactor(userId)).toBe(true);
+    const jar = await sessionJar(userId);
+    expect((await call("/two-factor/enable", { password }, jar)).status).toBe(200);
+    expect((await call("/two-factor/verify-totp", { code: await currentCode(userId) }, jar)).status).toBe(200);
+    sentEmails.length = 0;
+    await lockBySignIn();
+    expect(sentEmails).toEqual([{ to: email, subject: "[Supercheck] Too many wrong two-factor codes" }]);
+  });
+
   it("parallel wrong sign-in codes that lock the factor send one notice", async () => {
     const { userId, email, password } = await enrolledUser();
     const challenge = async () => (await call("/sign-in/email", { email, password })).jar;
