@@ -212,7 +212,7 @@ export const ROW_STYLE: Record<string, { icon: ComponentType<{ className?: strin
   "Requirements traceability": { icon: Target, area: "automate" },
   "Browser recorder": { icon: MousePointerClick, area: "automate" },
   "AI test creation and repair": { icon: Sparkles, area: "ai" },
-  "k6 load testing": { icon: K6Mark, area: "automate" },
+  "k6 load testing": { icon: K6Mark, area: "automate", chip: "bg-type-purple/10 text-type-purple" },
   "Status pages": { icon: Tally4, area: "communicate", chip: "bg-statuspage/10 text-statuspage" },
   "AI incident investigation": { icon: Sparkles, area: "ai" },
 };
