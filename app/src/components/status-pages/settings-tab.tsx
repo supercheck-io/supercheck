@@ -60,13 +60,14 @@ import {
   resetBrandingToDefaults,
 } from "@/actions/update-status-page-settings";
 import { verifyStatusPageDomain } from "@/actions/verify-status-page-domain";
+import { getStatusPageCertificateStatus } from "@/actions/get-status-page-certificate-status";
 import { useRouter } from "next/navigation";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { HEX_COLOR_REGEX, normalizeHexColor } from "@/lib/status-page-branding";
 import { SUPPORTED_LANGUAGES } from "@/lib/status-page-translations";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { StatusPageDetailResponse } from "@/hooks/use-status-pages";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useOpenedProjectId } from "@/hooks/use-project-context";
@@ -377,6 +378,9 @@ export function SettingsTab({
       const result = await verifyStatusPageDomain(statusPage.id);
       if (result.success) {
         toast.success(result.message);
+        // The detail query carries customDomainVerified; refetch it so the certificate status appears.
+        await queryClient.invalidateQueries({ queryKey: ["statusPage", statusPage.id, "detail"], refetchType: "active" });
+        void queryClient.invalidateQueries({ queryKey: ["status-page-certificate", statusPage.id] });
         router.refresh();
       } else {
         toast.error("Verification failed", {
@@ -579,6 +583,22 @@ export function SettingsTab({
     !!statusPage.customDomain &&
     !statusPage.customDomainVerified;
   const dnsHostname = customDomainValue || CUSTOM_DOMAIN_EXAMPLE_HOSTNAME;
+  // Cloud only: Cloudflare issues the certificate after verification; poll until it is active.
+  const certificateQuery = useQuery({
+    queryKey: ["status-page-certificate", statusPage.id, statusPage.customDomain],
+    queryFn: () => getStatusPageCertificateStatus(statusPage.id),
+    enabled: domainVerified && !isSelfHosted,
+    // Keep polling every non-final state (issuing, missing after a retry, lookup failures) until active.
+    refetchInterval: (query) => (query.state.data?.status === "active" || query.state.data?.status === null ? false : 30_000),
+  });
+  // Cloud never shows "active" until Cloudflare says so; a failed or empty lookup reads as unavailable.
+  const certificateStatus = !(domainVerified && !isSelfHosted)
+    ? null
+    : certificateQuery.isError
+      ? "unavailable"
+      : certificateQuery.isPending
+        ? "checking"
+        : certificateQuery.data?.status ?? "unavailable";
 
   return (
     <div className={cn("space-y-5", isDirty && "pb-24")}>
@@ -777,7 +797,10 @@ export function SettingsTab({
                     </li>
                   </>
                 ) : (
-                  <li>HTTPS is handled for you once the domain is verified.</li>
+                  <li>
+                    Supercheck issues the HTTPS certificate after
+                    verification, usually within a few minutes.
+                  </li>
                 )}
               </InfoHintList>
             </InfoHint>
@@ -859,11 +882,39 @@ export function SettingsTab({
             </div>
           )}
 
-          {domainVerified && (
+          {domainVerified && (certificateStatus === null || certificateStatus === "active") && (
             <div className="inline-flex items-center gap-2 rounded-md bg-success/10 px-2.5 py-1.5 text-sm text-success">
               <CheckCircle2 className="h-4 w-4" />
               Domain verified and active
             </div>
+          )}
+
+          {certificateStatus === "checking" && (
+            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Domain verified. Checking HTTPS…
+            </p>
+          )}
+
+          {certificateStatus === "pending" && (
+            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Domain verified. Issuing the HTTPS certificate, usually within a
+              few minutes.
+            </p>
+          )}
+
+          {certificateStatus === "unavailable" && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Domain verified. Could not check HTTPS status right now; retrying.
+            </p>
+          )}
+
+          {certificateStatus === "missing" && (
+            <p role="status" className="text-sm text-warning">
+              Domain verified, but HTTPS is not set up yet. Select Verify DNS to
+              retry.
+            </p>
           )}
 
           {domainPending && (

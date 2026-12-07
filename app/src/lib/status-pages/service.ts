@@ -7,6 +7,7 @@
  * custom-domain rules, cross-project checks, aggregation, audit logging)
  * lives here so both paths behave identically.
  */
+import { removeCustomHostnameQuietly } from "@/lib/cloudflare-custom-hostnames";
 import { notifyStatusPageClosed } from "@/lib/incident-notifications/notify-status-page-closed";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { randomUUID } from "crypto";
@@ -467,7 +468,6 @@ export async function updateStatusPageSettings(
     // If custom domain is being changed, reset verification status
     if (settings.customDomain !== undefined && settings.customDomain !== statusPage.customDomain) {
       updatePayload.customDomainVerified = false;
-      updatePayload.customDomainFailureCount = 0;
 
       if (settings.customDomain) {
         const availability = await checkFeatureAvailability(organizationId, "customDomains");
@@ -539,6 +539,11 @@ export async function updateStatusPageSettings(
           )
         );
     });
+
+    // The old hostname no longer belongs to this page; stop serving it on Cloud.
+    if (settings.customDomain !== undefined && statusPage.customDomain && settings.customDomain !== statusPage.customDomain) {
+      void removeCustomHostnameQuietly(statusPage.customDomain); // never throws; don't make the save wait on Cloudflare
+    }
 
     await logAuditEvent({
       userId,

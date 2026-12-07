@@ -93,8 +93,10 @@ export function getEffectiveStatusPageCnameTarget(): string {
 
   const baseDomain = getEffectiveStatusPageDomain();
 
+  // Cloud: customers CNAME to the Cloudflare for SaaS fallback origin, never to
+  // the base domain itself (which serves the marketing site).
   if (isCloudHosted()) {
-    return baseDomain;
+    return baseDomain.startsWith("cname.") ? baseDomain : `cname.${baseDomain}`;
   }
 
   if (!isPublicStatusPageHostname(baseDomain)) {
