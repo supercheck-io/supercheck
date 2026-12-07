@@ -260,7 +260,11 @@ class PolarUsageService {
         // Otherwise it was recorded after its stamped period ended: the renewal had not reached us yet.
         const inPeriod = createdAt < stampedEnd;
         const waitFrom = inPeriod ? stampedEnd : createdAt;
-        if (inPeriod && Date.now() - stampedEnd.getTime() >= RENEWAL_GRACE_MS) throw new Error(CLOSED_USAGE_PERIOD_ERROR);
+        // An attempt before the close may already have reached Polar (billed there), so only never-tried usage moves.
+        const triedInPeriod = usageEvent.lastSyncAttempt != null && usageEvent.lastSyncAttempt < stampedEnd;
+        if (inPeriod && (triedInPeriod || Date.now() - stampedEnd.getTime() >= RENEWAL_GRACE_MS)) {
+          throw new Error(CLOSED_USAGE_PERIOD_ERROR);
+        }
         const start = org?.usagePeriodStart;
         const end = org?.usagePeriodEnd;
         // The new window must also still be open: Polar bills by receipt time.

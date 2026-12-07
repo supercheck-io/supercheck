@@ -546,6 +546,13 @@ describe("PolarUsageService retry idempotency", () => {
       expect(global.fetch).toHaveBeenCalledTimes(1);
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncedToPolar: true }));
     });
+    it("parks in-period usage that was already tried before its period closed, as it may be billed there", async () => {
+      const { updateSet } = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000),
+        lastSyncAttempt: new Date(renewedAt.getTime() - 30_000) }, next);
+      expect(mockDb.execute).not.toHaveBeenCalled();
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing period closed; manual reconciliation required" }));
+    });
     it("waits for the renewal before charging late in-period usage", async () => {
       const { updateSet } = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) },
         { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: renewedAt });
