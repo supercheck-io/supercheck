@@ -1,4 +1,5 @@
 import {
+  defineCollections,
   defineConfig,
   defineDocs,
   frontmatterSchema,
@@ -28,6 +29,17 @@ export const docs = defineDocs({
       description: z.string().optional(),
     }),
   },
+});
+
+// Blog posts under /blog. `date` drives ordering, the sitemap and BlogPosting JSON-LD.
+export const blog = defineCollections({
+  type: "doc",
+  dir: "content/blog",
+  schema: frontmatterSchema.extend({
+    date: z.coerce.date(),
+    author: z.string().default("Supercheck team"),
+    tags: z.array(z.string()).default([]),
+  }),
 });
 
 export default defineConfig({

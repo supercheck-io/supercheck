@@ -29,7 +29,7 @@ export const products: Product[] = [
     slug: "uptime-monitoring",
     name: "Uptime monitoring",
     eyebrow: "Uptime monitoring",
-    metaTitle: "Uptime monitoring",
+    metaTitle: "Open-source uptime monitoring",
     metaDescription:
       "Check HTTP endpoints, websites, SSL certificates, hosts and ports on a schedule, and send alerts to Slack, Teams, email and more.",
     title: "Know when a site, API or port stops responding",
@@ -123,7 +123,7 @@ export const products: Product[] = [
     slug: "synthetic-monitoring",
     name: "Synthetic monitoring",
     eyebrow: "Synthetic monitoring",
-    metaTitle: "Synthetic monitoring with Playwright",
+    metaTitle: "Open-source synthetic monitoring with Playwright",
     metaDescription:
       "Run Playwright browser tests against production on a schedule, with reports, traces and alerts when a user journey fails.",
     title: "Run your Playwright tests against production on a schedule",
@@ -212,7 +212,7 @@ export const products: Product[] = [
     slug: "ai-sre",
     name: "AI SRE",
     eyebrow: "AI SRE",
-    metaTitle: "AI SRE for incident investigation",
+    metaTitle: "Open-source AI SRE for incident investigation",
     metaDescription:
       "Failing monitors and jobs open incidents automatically. Run a read-only AI investigation over your monitor, test and connector evidence, and review cited findings and evidence gaps.",
     title: "Investigations that cite their evidence",
@@ -318,7 +318,7 @@ export const products: Product[] = [
     slug: "status-pages",
     name: "Status pages",
     eyebrow: "Status pages",
-    metaTitle: "Status pages",
+    metaTitle: "Open-source status pages",
     metaDescription:
       "Publish a status page with components linked to monitors, incident updates, scheduled maintenance and subscriber notifications.",
     title: "Keep users informed while you fix the problem",

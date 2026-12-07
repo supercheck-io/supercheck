@@ -68,6 +68,10 @@ const sections = [
         ],
     },
     {
+        title: "Compare",
+        links: solutionsMenu.groups[1].items.map((item) => ({ name: item.title.replace("Supercheck vs ", "vs "), href: item.href })),
+    },
+    {
         title: "Community",
         links: [
             { name: "GitHub", href: GITHUB_URL },
@@ -126,7 +130,7 @@ export function SiteFooter({
 
                     </div>
 
-                    <div className="grid w-full grid-cols-2 gap-8 md:grid-cols-3 lg:grid-cols-5 lg:gap-8">
+                    <div className="grid w-full grid-cols-2 gap-8 md:grid-cols-3 lg:grid-cols-6 lg:gap-8">
                         {sections.map((section, sectionIdx) => (
                             <div key={sectionIdx}>
                                 <h3 className="mb-4 text-sm font-semibold text-fd-foreground">

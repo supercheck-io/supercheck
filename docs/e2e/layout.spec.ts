@@ -11,6 +11,12 @@ const PAGES = [
   "/tools/dns-lookup",
   "/tools/social-preview-checker",
   "/tools/domain-expiry-checker",
+  "/blog",
+  "/blog/monitor-a-login-flow-with-playwright",
+  "/compare",
+  "/compare/checkly",
+  "/alternatives/uptime-kuma",
+  "/changelog",
 ];
 
 for (const path of PAGES) {

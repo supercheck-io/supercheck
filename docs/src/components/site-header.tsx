@@ -101,11 +101,17 @@ function MenuItemBody({ item }: { item: NavItem }) {
 const menuItemClass = `${focusRing} group flex gap-3 rounded-lg px-2.5 py-2 transition-colors hover:bg-fd-accent`;
 
 function DesktopMenuPanel({ menu }: { menu: NavMenu }) {
-  // Product groups flow across two columns; single-group menus lay their items out in two columns.
+  // Groups flow into one column each (up to three); single-group menus lay their items out in two columns.
   const multiGroup = menu.groups.length > 1;
   return (
     <div
-      className={`p-4 ${multiGroup ? "w-[min(58rem,calc(100vw-2rem))] columns-3 gap-x-4" : "w-[min(36rem,calc(100vw-2rem))]"}`}
+      className={`p-4 ${
+        !multiGroup
+          ? "w-[min(36rem,calc(100vw-2rem))]"
+          : menu.groups.length === 2
+            ? "w-[min(40rem,calc(100vw-2rem))] columns-2 gap-x-4"
+            : "w-[min(58rem,calc(100vw-2rem))] columns-3 gap-x-4"
+      }`}
     >
       {menu.groups.map((group) => (
         <div key={group.title} className="mb-4 break-inside-avoid last:mb-0">
@@ -127,8 +133,13 @@ function DesktopMenuPanel({ menu }: { menu: NavMenu }) {
   );
 }
 
+// Top-level links beside the menus.
+const TOP_LINKS = [
+  { title: "Pricing", href: "/pricing" },
+  { title: "Blog", href: "/blog" },
+];
+
 function DesktopNav({ pathname }: { pathname: string | null }) {
-  const pricingActive = pathname?.startsWith("/pricing");
   return (
     <NavigationMenu aria-label="Primary" className="hidden md:block">
       <NavigationMenuList className="flex items-center gap-1">
@@ -146,19 +157,24 @@ function DesktopNav({ pathname }: { pathname: string | null }) {
             </NavigationMenuContent>
           </NavigationMenuItem>
         ))}
-        <NavigationMenuItem>
-          <NavigationMenuLink asChild>
-            <Link
-              href="/pricing"
-              aria-current={pricingActive ? "page" : undefined}
-              className={`${focusRing} inline-flex rounded-md px-2 py-1.5 text-sm transition-colors lg:px-3 hover:text-fd-foreground ${
-                pricingActive ? "text-fd-foreground" : "text-fd-muted-foreground"
-              }`}
-            >
-              Pricing
-            </Link>
-          </NavigationMenuLink>
-        </NavigationMenuItem>
+        {TOP_LINKS.map((link) => {
+          const active = pathname?.startsWith(link.href);
+          return (
+            <NavigationMenuItem key={link.href}>
+              <NavigationMenuLink asChild>
+                <Link
+                  href={link.href}
+                  aria-current={active ? "page" : undefined}
+                  className={`${focusRing} inline-flex rounded-md px-2 py-1.5 text-sm transition-colors lg:px-3 hover:text-fd-foreground ${
+                    active ? "text-fd-foreground" : "text-fd-muted-foreground"
+                  }`}
+                >
+                  {link.title}
+                </Link>
+              </NavigationMenuLink>
+            </NavigationMenuItem>
+          );
+        })}
       </NavigationMenuList>
       {/* Centred under the header; the header is the positioned ancestor. */}
       <div className="absolute inset-x-0 top-full flex justify-center px-4">
@@ -196,9 +212,11 @@ function MobileNav({ open, onClose }: { open: boolean; onClose: () => void }) {
           </section>
         ))}
         <div className="flex flex-col gap-3 border-t border-fd-border pt-5">
-          <Link href="/pricing" onClick={onClose} className={`${focusRing} rounded-md text-sm font-semibold`}>
-            Pricing
-          </Link>
+          {TOP_LINKS.map((link) => (
+            <Link key={link.href} href={link.href} onClick={onClose} className={`${focusRing} rounded-md text-sm font-semibold`}>
+              {link.title}
+            </Link>
+          ))}
           <a
             href={DEMO_URL}
             target="_blank"

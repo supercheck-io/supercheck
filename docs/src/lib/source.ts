@@ -1,4 +1,5 @@
-import { docs } from '../../.source';
+import { blog as blogPosts, docs } from '../../.source';
+import { createMDXSource } from 'fumadocs-mdx/runtime/next';
 import { type InferPageType, loader } from 'fumadocs-core/source';
 import { createElement, type ComponentType } from 'react';
 import { openapiPlugin } from 'fumadocs-openapi/server';
@@ -24,4 +25,14 @@ export async function getLLMText(page: InferPageType<typeof source>) {
   return `# ${page.data.title} (${page.url})
 
 ${processed}`;
+}
+
+export const blog = loader({
+  baseUrl: '/blog',
+  source: createMDXSource(blogPosts),
+});
+
+/** Posts newest first. */
+export function getBlogPosts() {
+  return blog.getPages().sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
 }
