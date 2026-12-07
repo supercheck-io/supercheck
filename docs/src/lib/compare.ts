@@ -98,7 +98,7 @@ export const comparisons: Comparison[] = [
       {
         question: "How does pricing differ?",
         answer:
-          "Checkly bills browser checks per run, and Playwright Check Suites one run per 30 seconds, with status pages and AI root cause analysis as paid add-ons. Supercheck Cloud plans include Playwright minutes, k6 VU minutes, status pages and AI investigations, then bill extra minutes per minute. The calculator on the pricing page estimates both for your workload.",
+          "Checkly bills browser checks per run, and Playwright Check Suites one run per 30 seconds, with status pages and AI root cause analysis priced as separate modules that each have a free tier. Supercheck Cloud plans include Playwright minutes, k6 VU minutes, status pages and AI investigations, then bill extra minutes per minute. The calculator on the pricing page estimates both for your workload.",
       },
     ],
   },

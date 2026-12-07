@@ -236,7 +236,7 @@ export const alternatives: AlternativesPage[] = [
         hosted: "Free Hobby plan with 1,000 browser runs a month; Starter and Team plans from $24 and $64 a month on annual billing",
         checks: "API and Playwright browser checks",
         bestFor: "Teams that want Playwright checks as code with many locations",
-        limits: "Status pages and AI root cause analysis are paid add-ons",
+        limits: "Status pages and AI root cause analysis are separate modules: a free Hobby tier, then paid Starter and Team tiers",
         source: "https://www.checklyhq.com/pricing/",
       },
       {
@@ -305,7 +305,7 @@ export const alternatives: AlternativesPage[] = [
         hosted: "Free Hobby plan with 1,000 browser runs a month; Starter and Team plans from $24 and $64 a month on annual billing",
         checks: "API and Playwright browser checks",
         bestFor: "Teams that want Playwright checks as code with many locations",
-        limits: "Status pages and AI root cause analysis are paid add-ons",
+        limits: "Status pages and AI root cause analysis are separate modules: a free Hobby tier, then paid Starter and Team tiers",
         source: "https://www.checklyhq.com/pricing/",
       },
       {
