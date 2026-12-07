@@ -19,7 +19,7 @@ import {
 } from "@/lib/status-page-domain";
 import { getStatusPageCustomDomainTargetResolutionError, getStatusPageDomainOwnershipRecord } from "@/lib/status-page-domain-guidance";
 import { isCloudHosted } from "@/lib/feature-flags";
-import { ensureCustomHostname, isCloudflareSaasEnabled } from "@/lib/cloudflare-custom-hostnames";
+import { certificateState, ensureCustomHostname, isCloudflareSaasEnabled, removeCustomHostnameQuietly } from "@/lib/cloudflare-custom-hostnames";
 
 // UUID validation schema
 const uuidSchema = z.string().uuid("Invalid status page ID");
@@ -155,7 +155,7 @@ export async function verifyStatusPageDomain(statusPageId: string) {
           }
           try {
             const edge = await ensureCustomHostname(statusPage.customDomain);
-            certificatePending = edge.sslStatus !== "active";
+            certificatePending = certificateState(edge) !== "active";
           } catch (edgeError) {
             console.error("Cloudflare custom hostname registration failed", {
               statusPageId,
@@ -181,7 +181,11 @@ export async function verifyStatusPageDomain(statusPageId: string) {
               eq(statusPages.customDomain, statusPage.customDomain)
             )
           ).returning({ id: statusPages.id });
-        if (!verified.length) return { success: false, message: "Domain configuration changed. Verify again." };
+        if (!verified.length) {
+          // The domain changed while we registered it; drop the registration unless a page still holds it.
+          await removeCustomHostnameQuietly(statusPage.customDomain);
+          return { success: false, message: "Domain configuration changed. Verify again." };
+        }
 
         // Log audit event
         await logAuditEvent({

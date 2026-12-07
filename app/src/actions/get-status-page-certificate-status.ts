@@ -6,7 +6,11 @@ import { db } from "@/utils/db";
 import { statusPages } from "@/db/schema";
 import { requireProjectContext } from "@/lib/project-context";
 import { requirePermissions } from "@/lib/rbac/middleware";
-import { getCustomHostnameStatus, isCloudflareSaasEnabled } from "@/lib/cloudflare-custom-hostnames";
+import { certificateState, getCustomHostnameStatus, isCloudflareSaasEnabled } from "@/lib/cloudflare-custom-hostnames";
+
+// Cloudflare's API budget is shared by every tenant: answer repeated polls from a short per-process cache.
+const CACHE_TTL_MS = 30_000;
+const cache = new Map<string, { at: number; status: StatusPageCertificateStatus }>();
 
 export type StatusPageCertificateStatus = "active" | "pending" | "missing" | "unavailable";
 
@@ -29,10 +33,14 @@ export async function getStatusPageCertificateStatus(
   // Self-hosted installs and unverified domains have no Cloudflare certificate to report.
   if (!page?.customDomain || !page.customDomainVerified || !isCloudflareSaasEnabled()) return { status: null };
 
+  const cached = cache.get(page.customDomain);
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) return { status: cached.status };
   try {
     const edge = await getCustomHostnameStatus(page.customDomain);
-    if (!edge) return { status: "missing" };
-    return { status: edge.status === "active" && edge.sslStatus === "active" ? "active" : "pending" };
+    const status: StatusPageCertificateStatus = certificateState(edge);
+    if (cache.size > 1000) cache.clear(); // shortcut: crude bound, fine for one zone's hostnames
+    cache.set(page.customDomain, { at: Date.now(), status });
+    return { status };
   } catch (error) {
     console.error("Cloudflare certificate status lookup failed", {
       statusPageId,

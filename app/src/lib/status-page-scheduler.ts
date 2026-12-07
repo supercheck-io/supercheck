@@ -1,4 +1,5 @@
 import { and, eq, isNull, lte, or } from "drizzle-orm";
+import { checkFeatureAvailability } from "@/lib/middleware/plan-enforcement";
 import { ensureCustomHostname, isCloudflareSaasEnabled } from "@/lib/cloudflare-custom-hostnames";
 import { db } from "@/utils/db";
 import { statusPages } from "@/db/schema";
@@ -41,6 +42,7 @@ export async function initializeStatusPageScheduler() {
         const due = await db
           .select({
             id: statusPages.id,
+            organizationId: statusPages.organizationId,
             domain: statusPages.customDomain,
           })
           .from(statusPages)
@@ -63,20 +65,23 @@ export async function initializeStatusPageScheduler() {
           // published custom domain. The operator fixes the records.
           const result = await checkStatusPageDomain(page.domain, page.id);
           if (result !== "valid") console.warn("Status page custom domain DNS check failed", { statusPageId: page.id, result });
-          // Cloud: re-register a hostname missing from Cloudflare (self-heal), only while DNS still points at us.
-          if (result === "valid" && isCloudflareSaasEnabled()) {
-            await ensureCustomHostname(page.domain).catch((error: unknown) =>
-              console.error("Cloudflare custom hostname recheck failed", { statusPageId: page.id, error: error instanceof Error ? error.message : String(error) }));
-          }
-          await db
+          const stillHeld = await db
             .update(statusPages)
             .set({ customDomainLastCheckedAt: new Date() })
             .where(
               and(
                 eq(statusPages.id, page.id),
                 eq(statusPages.customDomain, page.domain),
+                eq(statusPages.customDomainVerified, true),
               ),
-            );
+            )
+            .returning({ id: statusPages.id });
+          // Cloud: re-register a hostname missing from Cloudflare (self-heal), only while this page still
+          // holds the verified domain, its DNS points at us and the org still has custom domains.
+          if (stillHeld.length && result === "valid" && isCloudflareSaasEnabled() && (await checkFeatureAvailability(page.organizationId, "customDomains")).available) {
+            await ensureCustomHostname(page.domain).catch((error: unknown) =>
+              console.error("Cloudflare custom hostname recheck failed", { statusPageId: page.id, error: error instanceof Error ? error.message : String(error) }));
+          }
         }
       } else if (job.name === "deliver") {
         await processDelivery(job.data.deliveryId);

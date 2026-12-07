@@ -1,3 +1,6 @@
+import { eq } from "drizzle-orm";
+import { db } from "@/utils/db";
+import { statusPages } from "@/db/schema";
 import { isCloudHosted } from "@/lib/feature-flags";
 import { getEffectiveStatusPageDomain } from "@/lib/status-page-domain";
 
@@ -85,9 +88,15 @@ function getZoneId(): Promise<string> {
 
 async function findCustomHostname(zoneId: string, hostname: string): Promise<CloudflareCustomHostname | null> {
   const results = await request<CloudflareCustomHostname[]>(
-    `/zones/${zoneId}/custom_hostnames?hostname=${encodeURIComponent(hostname)}`
+    `/zones/${zoneId}/custom_hostnames?hostname=${encodeURIComponent(hostname)}&per_page=50`
   );
   return results.find((entry) => entry.hostname === hostname) ?? null;
+}
+
+/** One rule for every caller: serving needs both the hostname and its certificate active. */
+export function certificateState(edge: CustomHostnameStatus | null): "active" | "pending" | "missing" {
+  if (!edge || ["moved", "blocked", "deleted"].includes(edge.status)) return "missing";
+  return edge.status === "active" && edge.sslStatus === "active" ? "active" : "pending";
 }
 
 function toStatus(entry: CloudflareCustomHostname): CustomHostnameStatus {
@@ -99,14 +108,21 @@ export async function ensureCustomHostname(hostname: string): Promise<CustomHost
   const zoneId = await getZoneId();
   const existing = await findCustomHostname(zoneId, hostname);
   if (existing) return toStatus(existing);
-  const created = await request<CloudflareCustomHostname>(`/zones/${zoneId}/custom_hostnames`, {
-    method: "POST",
-    body: JSON.stringify({
-      hostname,
-      ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } },
-    }),
-  });
-  return toStatus(created);
+  try {
+    const created = await request<CloudflareCustomHostname>(`/zones/${zoneId}/custom_hostnames`, {
+      method: "POST",
+      body: JSON.stringify({
+        hostname,
+        ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } },
+      }),
+    });
+    return toStatus(created);
+  } catch (error) {
+    // A concurrent verify may have created it first; Cloudflare then rejects the duplicate.
+    const raced = await findCustomHostname(zoneId, hostname);
+    if (raced) return toStatus(raced);
+    throw error;
+  }
 }
 
 /** Current hostname and certificate status, or null when the hostname is not registered. */
@@ -127,11 +143,18 @@ export async function removeCustomHostname(hostname: string): Promise<boolean> {
 
 /**
  * Best-effort cleanup used when a domain is changed, cleared or its page deleted.
- * Never throws: a failure only leaves an unused hostname behind, which is logged.
+ * Call it after the change commits. Skips a hostname that a status page still holds, so a
+ * stale caller never removes another page's live domain. Never throws: a failure only
+ * leaves an unused hostname behind, which is logged.
  */
 export async function removeCustomHostnameQuietly(hostname: string | null | undefined): Promise<void> {
   if (!hostname || !isCloudflareSaasEnabled()) return;
   try {
+    const holder = await db.query.statusPages.findFirst({
+      where: eq(statusPages.customDomain, hostname),
+      columns: { id: true },
+    });
+    if (holder) return;
     await removeCustomHostname(hostname);
   } catch (error) {
     console.error("Failed to remove Cloudflare custom hostname", {

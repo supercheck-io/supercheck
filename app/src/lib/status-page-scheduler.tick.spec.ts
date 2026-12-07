@@ -2,9 +2,10 @@ const calls: string[] = [];
 let processor: (job: { name: string }) => Promise<void>;
 let publish: jest.Mock;
 let remind: jest.Mock;
-let dueRows: Array<{ id: string; domain: string | null }> = [];
+let dueRows: Array<{ id: string; organizationId: string; domain: string | null }> = [];
 const ensureCustomHostname = jest.fn();
 const isCloudflareSaasEnabled = jest.fn(() => false);
+const checkFeatureAvailability = jest.fn(async (..._args: unknown[]) => ({ available: true }));
 
 jest.mock("bullmq", () => ({
   Queue: jest.fn().mockImplementation(() => ({ on: jest.fn(), close: jest.fn(), upsertJobScheduler: jest.fn().mockResolvedValue(undefined) })),
@@ -16,11 +17,12 @@ jest.mock("bullmq", () => ({
 jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => ({ duplicate: jest.fn() })) }));
 jest.mock("@/utils/db", () => {
   const chain: Record<string, unknown> = {};
-  for (const m of ["select", "from", "where", "limit", "update", "set"]) chain[m] = () => chain;
+  for (const m of ["select", "from", "where", "limit", "update", "set", "returning"]) chain[m] = () => chain;
   chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve(dueRows).then(resolve);
   return { db: chain };
 });
 jest.mock("@/lib/status-page-domain-check", () => ({ checkStatusPageDomain: jest.fn() }));
+jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkFeatureAvailability: (...a: unknown[]) => checkFeatureAvailability(...a) }));
 jest.mock("@/lib/cloudflare-custom-hostnames", () => ({
   ensureCustomHostname: (...a: unknown[]) => ensureCustomHostname(...a),
   isCloudflareSaasEnabled: () => isCloudflareSaasEnabled(),
@@ -72,7 +74,8 @@ describe("daily custom domain recheck on Cloud", () => {
   beforeEach(() => {
     publish = jest.fn(async () => 0);
     remind = jest.fn(async () => 0);
-    dueRows = [{ id: "page-1", domain: "status.customer.test" }];
+    dueRows = [{ id: "page-1", organizationId: "org-1", domain: "status.customer.test" }];
+    checkFeatureAvailability.mockResolvedValue({ available: true });
     ensureCustomHostname.mockReset().mockResolvedValue({ status: "active", sslStatus: "active" });
     isCloudflareSaasEnabled.mockReturnValue(true);
   });
@@ -94,6 +97,15 @@ describe("daily custom domain recheck on Cloud", () => {
     jest.spyOn(console, "warn").mockImplementation(() => undefined);
     await initializeStatusPageScheduler();
     await processor({ name: "tick" });
+    expect(ensureCustomHostname).not.toHaveBeenCalled();
+  });
+
+  it("does not re-register for an organization that lost custom domains", async () => {
+    jest.mocked(checkStatusPageDomain).mockResolvedValue("valid");
+    checkFeatureAvailability.mockResolvedValue({ available: false });
+    await initializeStatusPageScheduler();
+    await processor({ name: "tick" });
+    expect(checkFeatureAvailability).toHaveBeenCalledWith("org-1", "customDomains");
     expect(ensureCustomHostname).not.toHaveBeenCalled();
   });
 

@@ -542,7 +542,7 @@ export async function updateStatusPageSettings(
 
     // The old hostname no longer belongs to this page; stop serving it on Cloud.
     if (settings.customDomain !== undefined && statusPage.customDomain && settings.customDomain !== statusPage.customDomain) {
-      await removeCustomHostnameQuietly(statusPage.customDomain);
+      void removeCustomHostnameQuietly(statusPage.customDomain); // never throws; don't make the save wait on Cloudflare
     }
 
     await logAuditEvent({

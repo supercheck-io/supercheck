@@ -11,7 +11,8 @@ const isCloudHosted = jest.fn(() => false);
 jest.mock("@/lib/feature-flags", () => ({ isCloudHosted: () => isCloudHosted() }));
 const ensureCustomHostname = jest.fn();
 const isCloudflareSaasEnabled = jest.fn(() => true);
-jest.mock("@/lib/cloudflare-custom-hostnames", () => ({ ensureCustomHostname: (...args: unknown[]) => ensureCustomHostname(...args), isCloudflareSaasEnabled: () => isCloudflareSaasEnabled() }));
+const removeCustomHostnameQuietly = jest.fn();
+jest.mock("@/lib/cloudflare-custom-hostnames", () => ({ certificateState: jest.requireActual("@/lib/cloudflare-custom-hostnames").certificateState, ensureCustomHostname: (...args: unknown[]) => ensureCustomHostname(...args), isCloudflareSaasEnabled: () => isCloudflareSaasEnabled(), removeCustomHostnameQuietly: (...args: unknown[]) => removeCustomHostnameQuietly(...args) }));
 import { verifyStatusPageDomain } from "./verify-status-page-domain";
 import { db } from "@/utils/db";
 import { resolveTxt } from "node:dns/promises";
@@ -66,6 +67,13 @@ describe("custom domain ownership proof", () => {
       expect(result.success).toBe(false);
       expect(result.message).toMatch(/HTTPS setup could not start/);
       expect(db.update).not.toHaveBeenCalled();
+    });
+    it("drops the new registration when the domain changed during verification", async () => {
+      ensureCustomHostname.mockResolvedValue({ status: "pending", sslStatus: "initializing" });
+      jest.mocked(db.update).mockReturnValue({ set: () => ({ where: () => ({ returning: async () => [] }) }) } as never);
+      const result = await verifyStatusPageDomain(pageId);
+      expect(result).toEqual({ success: false, message: "Domain configuration changed. Verify again." });
+      expect(removeCustomHostnameQuietly).toHaveBeenCalledWith("status.customer.test");
     });
     it("refuses to verify when Cloudflare for SaaS is not configured", async () => {
       isCloudflareSaasEnabled.mockReturnValue(false);

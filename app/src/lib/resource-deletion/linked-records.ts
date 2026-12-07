@@ -81,6 +81,6 @@ export async function deleteStatusPageWithLinks(statusPageId: string, organizati
     return tx.delete(statusPages).where(owned).returning({ id: statusPages.id });
   });
   // After commit: the page is gone, so Cloud stops serving its custom domain.
-  if (deleted.length) await removeCustomHostnameQuietly(customDomain);
+  if (deleted.length) void removeCustomHostnameQuietly(customDomain); // never throws; don't make the delete wait on Cloudflare
   return deleted;
 }

@@ -1,5 +1,7 @@
 const isCloudHosted = jest.fn(() => true);
 jest.mock("@/lib/feature-flags", () => ({ isCloudHosted: () => isCloudHosted() }));
+const holderLookup = jest.fn();
+jest.mock("@/utils/db", () => ({ db: { query: { statusPages: { findFirst: (...a: unknown[]) => holderLookup(...a) } } } }));
 jest.mock("@/lib/status-page-domain", () => ({ getEffectiveStatusPageDomain: () => "supercheck.io" }));
 import {
   ensureCustomHostname,
@@ -39,12 +41,21 @@ describe("cloudflare custom hostnames", () => {
     );
     await expect(ensureCustomHostname("status.acme.test")).resolves.toEqual({ status: "pending", sslStatus: "initializing" });
     expect(fetchMock.mock.calls[0][0]).toBe("https://api.cloudflare.com/client/v4/zones?name=supercheck.io");
-    expect(fetchMock.mock.calls[1][0]).toBe("https://api.cloudflare.com/client/v4/zones/zone-1/custom_hostnames?hostname=status.acme.test");
+    expect(fetchMock.mock.calls[1][0]).toBe("https://api.cloudflare.com/client/v4/zones/zone-1/custom_hostnames?hostname=status.acme.test&per_page=50");
     const [url, init] = fetchMock.mock.calls[2];
     expect(url).toBe("https://api.cloudflare.com/client/v4/zones/zone-1/custom_hostnames");
     expect(init.method).toBe("POST");
     expect(init.headers.Authorization).toBe("Bearer test-token");
     expect(JSON.parse(init.body)).toEqual({ hostname: "status.acme.test", ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } } });
+  });
+
+  it("returns the hostname a concurrent verify created when the create is rejected", async () => {
+    fetchMock
+      .mockResolvedValueOnce(zone)
+      .mockResolvedValueOnce(ok([]))
+      .mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ success: false, errors: [{ code: 1406, message: "Duplicate custom hostname found." }] }) })
+      .mockResolvedValueOnce(ok([{ id: "h1", hostname: "status.acme.test", status: "pending", ssl: { status: "pending_validation" } }]));
+    await expect(ensureCustomHostname("status.acme.test")).resolves.toEqual({ status: "pending", sslStatus: "pending_validation" });
   });
 
   it("does not create a duplicate and caches the zone id", async () => {
@@ -78,7 +89,14 @@ describe("cloudflare custom hostnames", () => {
     await expect(getCustomHostnameStatus("status.acme.test")).resolves.toEqual({ status: "active", sslStatus: null });
   });
 
+  it("quiet removal leaves a hostname that a status page still holds", async () => {
+    holderLookup.mockResolvedValueOnce({ id: "other-page" });
+    await removeCustomHostnameQuietly("status.acme.test");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("quiet removal never throws and skips self-hosted installs", async () => {
+    holderLookup.mockResolvedValue(undefined);
     jest.spyOn(console, "error").mockImplementation(() => undefined);
     fetchMock.mockRejectedValue(new Error("network down"));
     await expect(removeCustomHostnameQuietly("status.acme.test")).resolves.toBeUndefined();

@@ -4,6 +4,7 @@ jest.mock("@/lib/rbac/middleware", () => ({ requirePermissions: jest.fn() }));
 const getCustomHostnameStatus = jest.fn();
 const isCloudflareSaasEnabled = jest.fn(() => true);
 jest.mock("@/lib/cloudflare-custom-hostnames", () => ({
+  certificateState: jest.requireActual("@/lib/cloudflare-custom-hostnames").certificateState,
   getCustomHostnameStatus: (...a: unknown[]) => getCustomHostnameStatus(...a),
   isCloudflareSaasEnabled: () => isCloudflareSaasEnabled(),
 }));
@@ -14,10 +15,19 @@ import { requirePermissions } from "@/lib/rbac/middleware";
 const pageId = "00000000-0000-4000-8000-000000000001";
 
 describe("getStatusPageCertificateStatus", () => {
+  let n = 0;
   beforeEach(() => {
     jest.clearAllMocks();
+    n += 1;
     isCloudflareSaasEnabled.mockReturnValue(true);
-    jest.mocked(db.query.statusPages.findFirst).mockResolvedValue({ customDomain: "status.customer.test", customDomainVerified: true } as never);
+    jest.mocked(db.query.statusPages.findFirst).mockResolvedValue({ customDomain: `status${n}.customer.test`, customDomainVerified: true } as never);
+  });
+
+  it("answers repeated polls from the cache", async () => {
+    getCustomHostnameStatus.mockResolvedValue({ status: "active", sslStatus: "active" });
+    await getStatusPageCertificateStatus(pageId);
+    expect(await getStatusPageCertificateStatus(pageId)).toEqual({ status: "active" });
+    expect(getCustomHostnameStatus).toHaveBeenCalledTimes(1);
   });
 
   it("checks view permission on the caller's project", async () => {
@@ -31,6 +41,8 @@ describe("getStatusPageCertificateStatus", () => {
     [{ status: "active", sslStatus: "pending_validation" }, "pending"],
     [{ status: "pending", sslStatus: null }, "pending"],
     [null, "missing"],
+    [{ status: "moved", sslStatus: "active" }, "missing"],
+    [{ status: "blocked", sslStatus: null }, "missing"],
   ])("maps Cloudflare %j to %s", async (edge, expected) => {
     getCustomHostnameStatus.mockResolvedValue(edge);
     expect(await getStatusPageCertificateStatus(pageId)).toEqual({ status: expected });

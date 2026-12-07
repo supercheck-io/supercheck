@@ -378,6 +378,8 @@ export function SettingsTab({
       const result = await verifyStatusPageDomain(statusPage.id);
       if (result.success) {
         toast.success(result.message);
+        // The detail query carries customDomainVerified; refetch it so the certificate status appears.
+        await queryClient.invalidateQueries({ queryKey: ["statusPage", statusPage.id, "detail"], refetchType: "active" });
         void queryClient.invalidateQueries({ queryKey: ["status-page-certificate", statusPage.id] });
         router.refresh();
       } else {
@@ -588,7 +590,14 @@ export function SettingsTab({
     enabled: domainVerified && !isSelfHosted,
     refetchInterval: (query) => (query.state.data?.status === "pending" ? 30_000 : false),
   });
-  const certificateStatus = domainVerified && !isSelfHosted ? certificateQuery.data?.status ?? null : null;
+  // Cloud never shows "active" until Cloudflare says so; a failed or empty lookup reads as unavailable.
+  const certificateStatus = !(domainVerified && !isSelfHosted)
+    ? null
+    : certificateQuery.isError
+      ? "unavailable"
+      : certificateQuery.isPending
+        ? "checking"
+        : certificateQuery.data?.status ?? "unavailable";
 
   return (
     <div className={cn("space-y-5", isDirty && "pb-24")}>
@@ -877,6 +886,13 @@ export function SettingsTab({
               <CheckCircle2 className="h-4 w-4" />
               Domain verified and active
             </div>
+          )}
+
+          {certificateStatus === "checking" && (
+            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Domain verified. Checking HTTPS…
+            </p>
           )}
 
           {certificateStatus === "pending" && (
