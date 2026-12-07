@@ -429,7 +429,7 @@ class PolarUsageService {
   /**
    * Sends an organization's unsynced usage now. Called before its subscription is cancelled
    * immediately, because Polar invoices only the usage ingested up to the cancellation.
-   * Events recorded inside a closed billing period stay parked, as in the scheduled sync.
+   * Usage whose stamped period has ended goes through the same sender, which carries it over, waits or parks it.
    * Returns how many syncable events are still unsent (0 means everything was delivered).
    */
   async flushOrganizationUsage(organizationId: string): Promise<{ synced: number; pending: number }> {

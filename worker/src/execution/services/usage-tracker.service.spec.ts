@@ -1015,6 +1015,38 @@ describe('renewal gap', () => {
     );
   });
 
+  it('parks at once, not retries, when no window fits before the stamped period ends', () => {
+    const receipt = {
+      createdAt: new Date(renewedAt.getTime() - 2 * hour),
+      billingPeriodEnd: renewedAt,
+    };
+    // A new subscription started between the receipt and its stamped end.
+    const restarted = {
+      usagePeriodStart: new Date(renewedAt.getTime() - hour),
+      usagePeriodEnd: new Date('2027-01-09T23:00:00Z'),
+    };
+    expect(() =>
+      renewedPeriod(receipt, restarted, renewedAt.getTime() - 30 * 60_000),
+    ).toThrow(
+      'Execution usage billing period closed; manual reconciliation required',
+    );
+  });
+
+  it('moves an in-period receipt into a past-due window that kept its start', () => {
+    const receipt = {
+      createdAt: new Date(renewedAt.getTime() - 60_000),
+      billingPeriodEnd: renewedAt,
+    };
+    const pastDue = {
+      usagePeriodStart: new Date('2026-11-10T00:00:00Z'),
+      usagePeriodEnd: next.usagePeriodEnd,
+    };
+    expect(renewedPeriod(receipt, pastDue, now)).toEqual({
+      start: pastDue.usagePeriodStart,
+      end: pastDue.usagePeriodEnd,
+    });
+  });
+
   it('waits for the renewal, then parks in-period usage a day after its period closed', () => {
     const receipt = {
       createdAt: new Date(renewedAt.getTime() - 60_000),
