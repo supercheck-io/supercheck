@@ -191,7 +191,7 @@ export const CAPABILITY_ROWS: readonly CapabilityRow[] = [
   {
     name: 'Status pages',
     supercheck: `Included, ${catalog.plus.limits.maxStatusPages}–${catalog.pro.limits.maxStatusPages} pages`,
-    checkly: '$9–$30/mo',
+    checkly: 'Free tier; $9–$30/mo paid',
     datadog: 'With Incident Management',
     betterstack: '1 included, extra $15/mo',
     browserstack: 'Not listed',
@@ -199,7 +199,7 @@ export const CAPABILITY_ROWS: readonly CapabilityRow[] = [
   {
     name: 'AI incident investigation',
     supercheck: `${Number(catalog.plus.limits.sreInvestigationUnitsIncluded).toLocaleString("en-US")}–${Number(catalog.pro.limits.sreInvestigationUnitsIncluded).toLocaleString("en-US")} per month`,
-    checkly: '$12–$39/mo',
+    checkly: 'Free tier; $12–$39/mo paid',
     datadog: 'Bits AI credits',
     betterstack: 'Billed per token',
     browserstack: 'Not listed',
