@@ -285,22 +285,40 @@ Use a subdomain such as `status.example.net`. Apex domains are not supported.
 ```mermaid
 %%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
-    Domain[Save hostname in Settings] --> DNS[Add the displayed CNAME and TXT]
-    DNS --> Verify[Verify DNS and publish]
-    Verify --> HTTPS[Confirm HTTPS]
-    HTTPS --> Share[Share the URL]
+    Domain[Save hostname in Settings] --> DNS[Add CNAME and TXT]
+    DNS --> Verify[Verify DNS]
+    Verify --> Publish[Publish]
+    Publish --> Share[Share the URL]
 
     classDef action fill:#1d4ed8,stroke:#60a5fa,color:#fff
     classDef complete fill:#047857,stroke:#34d399,color:#fff
-    class Domain,DNS,Verify,HTTPS action
+    class Domain,DNS,Verify,Publish action
     class Share complete
 ```
 
-Add the **CNAME** target and **TXT** proof (at `_supercheck-challenge.<custom-hostname>`) shown in Settings. Publish the page before **Verify DNS**. Keep the TXT record: the records are rechecked daily, and a failed recheck does not unverify or detach the domain. To remove the domain, clear the field and save; the default URL keeps working.
+<Steps>
+<Step>
+**Save the hostname.** In **Settings → Custom domain**, enter the hostname and choose **Save changes**.
+</Step>
+<Step>
+**Add the records.** In **Settings → DNS records**, copy both records exactly: a **CNAME** from the hostname to the target shown, and a **TXT** record named `_supercheck-challenge.<hostname>` with the value `supercheck-domain-verification=<status page id>`. Use a CNAME on that hostname only, with no A or AAAA record on it.
+</Step>
+<Step>
+**Verify DNS.** Choose it in **Settings**. The page does not need to be published first.
+</Step>
+<Step>
+**Publish.** The custom domain serves the page only when the domain is verified and the page is published.
+</Step>
+<Step>
+**Share the URL.** Open the custom hostname to confirm it loads, then share it.
+</Step>
+</Steps>
 
 <Callout type="warn">
-On Cloudflare, use **DNS only** while verifying. Turn on the proxy only after the origin serves HTTPS for the hostname, with **Full** or **Full (Strict)** TLS.
+On Cloudflare, set the CNAME to **DNS only** (grey cloud) while you verify, because a proxied record hides the CNAME. After verification you can turn the proxy on. Keep the TXT record forever: ownership is rechecked daily, and a failed recheck never unverifies the domain.
 </Callout>
+
+To remove the domain, clear the field and save. The default URL keeps working.
 
 <Accordions>
 <Accordion title="Self-hosted DNS and HTTPS" id="self-hosted-dns">
@@ -311,7 +329,11 @@ On Cloudflare, use **DNS only** while verifying. Turn on the proxy only after th
 | Target shown in Settings | `cname.example.com` | A/AAAA to your app; omit if the wildcard covers it |
 | Custom status page | `status.example.net` | CNAME to `cname.example.com` |
 
-Keep custom hostnames outside `STATUS_PAGE_DOMAIN`. Self-hosted verification issues no certificate: the HTTPS profile of `docker-compose.yml` routes verified hostnames through the `status-custom` Traefik router, and you supply a matching certificate in Traefik's dynamic TLS configuration or your own reverse proxy (to the app on port 3000). Supercheck Cloud issues HTTPS automatically. Local development uses `http://localhost:3000/status/[subdomain]`; custom domains need a publicly reachable `STATUS_PAGE_DOMAIN`.
+- Keep custom hostnames outside `STATUS_PAGE_DOMAIN`.
+- **HTTPS option (a):** add a certificate for the hostname to Traefik's dynamic TLS configuration, or to your own reverse proxy in front of the app on port 3000. The `status-custom` router in the HTTPS profile routes verified hostnames, but Traefik issues no certificate for them and serves its default self-signed one.
+- **HTTPS option (b):** on Cloudflare, verify first, then turn on the proxy for the hostname and set SSL/TLS to **Full** for it (a Configuration Rule `Hostname equals status.example.net` when the zone uses Full (strict)). **Full (strict)** fails against Traefik's default certificate.
+
+Supercheck Cloud issues HTTPS automatically. Local development uses `http://localhost:3000/status/[subdomain]`; custom domains need a publicly reachable `STATUS_PAGE_DOMAIN`.
 
 </Accordion>
 <Accordion title="Custom domain troubleshooting" id="custom-domain-troubleshooting">
@@ -321,8 +343,8 @@ Keep custom hostnames outside `STATUS_PAGE_DOMAIN`. Self-hosted verification iss
 | CNAME or TXT missing or wrong | Copy the target and TXT value from Settings exactly and wait for propagation ([DNS Checker](https://dnschecker.org)) |
 | Target not publicly resolvable | Point the target to your app with A/AAAA or wildcard DNS |
 | Domain already in use | Remove it from the other status page first |
-| 404 | Publish the page, verify DNS, and keep the hostname outside `STATUS_PAGE_DOMAIN` |
-| Redirect loop or self-hosted HTTPS fails | Use Cloudflare **Full** or **Full (Strict)** and a certificate matching the hostname at your origin |
+| 404 | Verify DNS and publish the page; keep the hostname outside `STATUS_PAGE_DOMAIN` |
+| Cloudflare 526 or browser certificate warning | Use SSL **Full** for that hostname, or install a certificate for it at your origin |
 
 </Accordion>
 </Accordions>
