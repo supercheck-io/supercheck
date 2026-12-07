@@ -590,6 +590,9 @@ monitorCommand
     } else if (options.intervalMinutes !== undefined) {
       body.frequencyMinutes = parseIntStrict(options.intervalMinutes, '--interval-minutes', { min: 1, max: 1440 })
     }
+    if (existing && existing.type !== 'heartbeat' && (options.every !== undefined || options.grace !== undefined || options.cron !== undefined || options.timezone !== undefined)) {
+      throw new CLIError('--every, --grace, --cron and --timezone apply only to heartbeat monitors.', ExitCode.ConfigError)
+    }
     if (options.every !== undefined) body.frequencyMinutes = parseDurationMinutes(options.every, '--every', HEARTBEAT_MAX_INTERVAL_MINUTES)
     if (options.active !== undefined) body.enabled = parseBooleanStrict(options.active, '--active')
 
@@ -603,14 +606,11 @@ monitorCommand
     if (options.cron === '' && options.timezone) throw new CLIError('--timezone needs a --cron expression.', ExitCode.ConfigError)
     const clearsCron = existing?.type === 'heartbeat' && (options.cron === '' || intervalFlag)
     if (options.grace !== undefined || options.cron || options.timezone !== undefined || clearsCron) {
-      // The server replaces config.heartbeat, so a partial edit carries the stored values over.
+      // PATCH merges config.heartbeat and deletes only keys sent as null, so clearing the cron sends nulls.
       const stored = { ...(((existing?.config as Record<string, unknown> | undefined)?.heartbeat ?? {}) as Record<string, unknown>) }
-      if (clearsCron) {
-        delete stored.cron
-        delete stored.timezone
-      }
       config.heartbeat = {
         ...stored,
+        ...(clearsCron ? { cron: null, timezone: null } : {}),
         ...(options.grace !== undefined ? { graceMinutes: parseDurationMinutes(options.grace, '--grace', HEARTBEAT_MAX_GRACE_MINUTES) } : {}),
         ...(options.cron ? { cron: options.cron } : {}),
         ...(options.timezone !== undefined ? { timezone: options.timezone } : {}),

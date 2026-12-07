@@ -159,7 +159,7 @@ describe('monitor update heartbeat fields', () => {
     mockGet.mockResolvedValue({ data: { id: MONITOR_ID, type: 'heartbeat', config: {} } })
     mockPatch.mockResolvedValue({ data: { id: MONITOR_ID } })
     await run('update', MONITOR_ID, '--every', '2d', '--grace', '2h')
-    expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, { frequencyMinutes: 2880, config: { heartbeat: { graceMinutes: 120 } } })
+    expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, { frequencyMinutes: 2880, config: { heartbeat: { graceMinutes: 120, cron: null, timezone: null } } })
   })
 
   it('sets a cron schedule and keeps the stored grace and time zone it does not touch', async () => {
@@ -183,12 +183,13 @@ describe('monitor update switches a cron heartbeat back to an interval', () => {
     [['--interval', '600'], { frequencyMinutes: 10 }],
   ])('%j drops the cron and time zone and keeps the grace', async (flags, frequency) => {
     await run('update', MONITOR_ID, ...flags)
-    expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, { ...frequency, config: { heartbeat: { graceMinutes: 15 } } })
+    // PATCH merges config.heartbeat, so the cron and time zone are deleted by sending them as null.
+    expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, { ...frequency, config: { heartbeat: { graceMinutes: 15, cron: null, timezone: null } } })
   })
 
   it('--cron "" does the same without touching the interval', async () => {
     await run('update', MONITOR_ID, '--cron', '')
-    expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, { config: { heartbeat: { graceMinutes: 15 } } })
+    expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, { config: { heartbeat: { graceMinutes: 15, cron: null, timezone: null } } })
   })
 
   it('rejects --cron with an interval, and a time zone with an empty cron, before any request', async () => {
@@ -201,6 +202,12 @@ describe('monitor update switches a cron heartbeat back to an interval', () => {
     mockGet.mockResolvedValue({ data: { id: MONITOR_ID, type: 'http_request', config: {} } })
     await run('update', MONITOR_ID, '--interval-minutes', '5')
     expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, { frequencyMinutes: 5 })
+  })
+
+  it.each([[['--every', '1h']], [['--grace', '10m']], [['--cron', '0 2 * * *']], [['--timezone', 'UTC']]])('rejects heartbeat-only %j on another monitor type', async (flags) => {
+    mockGet.mockResolvedValue({ data: { id: MONITOR_ID, type: 'http_request', config: {} } })
+    await expect(run('update', MONITOR_ID, ...flags)).rejects.toThrow(expect.objectContaining({ exitCode: ExitCode.ConfigError }))
+    expect(mockPatch).not.toHaveBeenCalled()
   })
 })
 
