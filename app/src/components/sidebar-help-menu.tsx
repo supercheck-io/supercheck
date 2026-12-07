@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpenText, CircleHelp, Copy, ExternalLink, Newspaper } from "lucide-react";
+import { BookOpenText, Copy, LifeBuoy, ExternalLink, Newspaper } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -41,7 +41,7 @@ export function SidebarHelpMenu({ version = releaseVersion }: { version?: string
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <SidebarMenuButton tooltip="Help" aria-label="Help">
-                <CircleHelp />
+                <LifeBuoy />
                 <span>Help</span>
               </SidebarMenuButton>
             </DropdownMenuTrigger>
