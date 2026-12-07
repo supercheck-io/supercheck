@@ -98,9 +98,11 @@ export function heartbeatDisplayState(monitor: HeartbeatMonitorLike, now: Date =
   const state = monitor.heartbeatState;
   const lastPing = toMs(state?.lastPingAt);
   // Down: a success ping the sweep has not judged yet (pingSeq ahead of evaluatedSeq) is what the sweep turns up.
-  const recovered =
-    monitor.status === "down" && lastPing !== null && (state?.pingSeq ?? 0) > (state?.evaluatedSeq ?? 0);
-  if (monitor.status === "down" && (!recovered || state?.lastPingKind === "fail")) return "down";
+  const unjudged = lastPing !== null && (state?.pingSeq ?? 0) > (state?.evaluatedSeq ?? 0);
+  // The sweep turns an unjudged /fail into down at once, whatever the stored status (docs: "moves it to Down right away").
+  if (unjudged && state?.lastPingKind === "fail" && monitor.status !== "pending") return "down";
+  const recovered = monitor.status === "down" && unjudged;
+  if (monitor.status === "down" && !recovered) return "down";
   const pinged =
     recovered || (monitor.status === "pending" && lastPing !== null && heartbeatLastAt(monitor) === lastPing);
   if (pinged && state?.lastPingKind === "fail") return "down";
