@@ -5,7 +5,8 @@ import { SiteHeader } from "../../../components/site-header";
 import { SiteFooter } from "../../../components/site-footer";
 import { JsonLd } from "../../../components/json-ld";
 import { primaryButton, secondaryButton } from "../../../components/landing/buttons";
-import { blog } from "../../../lib/source";
+import { blog, getBlogPosts, postSummary } from "../../../lib/source";
+import { AREA_SOFT, PostCard, PostIcon, TagChip } from "../../../components/marketing-cards";
 import { getMDXComponents } from "../../../mdx-components";
 import { SITE_URL, breadcrumbJsonLd, pageMetadata } from "../../../lib/page-metadata";
 import { formatDate } from "../../../lib/format";
@@ -34,6 +35,11 @@ export default async function BlogPost({ params }: { params: Promise<{ slug: str
   if (!post) notFound();
   const MDX = post.data.body;
   const toc = post.data.toc.filter((item) => item.depth === 2);
+  const summary = postSummary(post);
+  const more = getBlogPosts()
+    .filter((p) => p.url !== post.url)
+    .slice(0, 2)
+    .map(postSummary);
 
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
@@ -45,13 +51,27 @@ export default async function BlogPost({ params }: { params: Promise<{ slug: str
           description: post.data.description,
           datePublished: post.data.date.toISOString(),
           image: [`${SITE_URL}/og.png`],
-          author: { "@type": "Organization", name: post.data.author, url: SITE_URL },
-          publisher: { "@type": "Organization", name: "Supercheck", url: SITE_URL, logo: `${SITE_URL}/supercheck-logo.png` },
+          author: {
+            "@type": "Organization",
+            name: post.data.author,
+            url: SITE_URL,
+          },
+          publisher: {
+            "@type": "Organization",
+            name: "Supercheck",
+            url: SITE_URL,
+            logo: `${SITE_URL}/supercheck-logo.png`,
+          },
           mainEntityOfPage: `${SITE_URL}${post.url}`,
           keywords: post.data.tags.join(", "),
         }}
       />
-      <JsonLd data={breadcrumbJsonLd([{ name: "Blog", path: "/blog" }, { name: post.data.title, path: post.url }])} />
+      <JsonLd
+        data={breadcrumbJsonLd([
+          { name: "Blog", path: "/blog" },
+          { name: post.data.title, path: post.url },
+        ])}
+      />
       <SiteHeader />
       <main className="mx-auto max-w-6xl px-4 pt-12 pb-24 sm:px-6 md:pt-16">
         <Link
@@ -62,10 +82,21 @@ export default async function BlogPost({ params }: { params: Promise<{ slug: str
           Blog
         </Link>
         <header className="mt-6 max-w-3xl">
-          <h1 className="text-balance text-3xl font-semibold tracking-tight sm:text-4xl md:leading-[1.12]">{post.data.title}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <span aria-hidden="true" className={`inline-flex size-8 items-center justify-center rounded-lg ${AREA_SOFT[summary.area]}`}>
+              <PostIcon name={summary.icon} area={summary.area} className="size-4" />
+            </span>
+            {summary.tags.map((tag) => (
+              <TagChip key={tag} area={summary.area}>
+                {tag}
+              </TagChip>
+            ))}
+          </div>
+          <h1 className="mt-5 text-balance text-3xl font-semibold tracking-tight sm:text-4xl md:leading-[1.12]">{post.data.title}</h1>
           <p className="mt-4 text-pretty text-lg leading-relaxed text-fd-muted-foreground">{post.data.description}</p>
           <p className="mt-4 text-sm text-fd-muted-foreground">
-            <time dateTime={post.data.date.toISOString()}>{formatDate(post.data.date)}</time>, by {post.data.author}
+            <time dateTime={post.data.date.toISOString()}>{formatDate(post.data.date)}</time>, {summary.minutes} min read, by{" "}
+            {post.data.author}
           </p>
         </header>
 
@@ -76,11 +107,16 @@ export default async function BlogPost({ params }: { params: Promise<{ slug: str
           {toc.length > 0 && (
             <nav aria-labelledby="toc-heading" className="hidden lg:block">
               <div className="sticky top-24">
-                <h2 id="toc-heading" className="text-sm font-semibold">On this page</h2>
+                <h2 id="toc-heading" className="text-sm font-semibold">
+                  On this page
+                </h2>
                 <ul className="mt-3 space-y-2 border-l border-fd-border text-sm">
                   {toc.map((item) => (
                     <li key={item.url}>
-                      <a href={item.url} className="-ml-px block border-l border-transparent pl-3 text-fd-muted-foreground hover:border-fd-foreground hover:text-fd-foreground">
+                      <a
+                        href={item.url}
+                        className="-ml-px block border-l border-transparent pl-3 text-fd-muted-foreground hover:border-fd-foreground hover:text-fd-foreground"
+                      >
                         {item.title}
                       </a>
                     </li>
@@ -91,8 +127,10 @@ export default async function BlogPost({ params }: { params: Promise<{ slug: str
           )}
         </div>
 
-        <section aria-labelledby="cta-heading" className="mt-20 max-w-3xl rounded-xl border border-fd-border bg-fd-card p-6 sm:p-8">
-          <h2 id="cta-heading" className="text-xl font-semibold tracking-tight">Try it in Supercheck</h2>
+        <section aria-labelledby="cta-heading" className="mt-20 max-w-3xl rounded-xl border border-monitor/25 bg-monitor/5 p-6 sm:p-8">
+          <h2 id="cta-heading" className="text-xl font-semibold tracking-tight">
+            Try it in Supercheck
+          </h2>
           <p className="mt-2 text-fd-muted-foreground">
             Explore a populated project in the live demo, or install the open-source edition on your own server.
           </p>
@@ -106,6 +144,21 @@ export default async function BlogPost({ params }: { params: Promise<{ slug: str
             </Link>
           </div>
         </section>
+
+        {more.length > 0 && (
+          <section aria-labelledby="more-heading" className="mt-20">
+            <h2 id="more-heading" className="text-xl font-semibold tracking-tight">
+              Keep reading
+            </h2>
+            <ul className="mt-5 grid gap-5 sm:grid-cols-2 lg:max-w-4xl">
+              {more.map((p) => (
+                <li key={p.url}>
+                  <PostCard post={p} headingLevel={3} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </main>
       <SiteFooter />
     </div>

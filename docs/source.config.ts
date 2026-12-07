@@ -39,6 +39,10 @@ export const blog = defineCollections({
     date: z.coerce.date(),
     author: z.string().default("Supercheck team"),
     tags: z.array(z.string()).default([]),
+    // Product area colour for the post card and tag chips (see DESIGN.md area colours).
+    area: z.enum(["automate", "monitor", "respond", "communicate", "ai"]).default("monitor"),
+    // Card icon: "playwright", "k6", or a lucide icon name the app uses for the concept; defaults to the area icon.
+    icon: z.string().optional(),
   }),
 });
 
