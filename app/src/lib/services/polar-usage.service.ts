@@ -250,19 +250,25 @@ class PolarUsageService {
         where: eq(organization.id, usageEvent.organizationId),
       });
 
-      // Polar bills by receipt time. Replaying a closed period into a new
-      // cycle can charge the wrong allowance, so retain it for reconciliation.
+      // Polar bills by receipt time, so usage sent after its stamped period ended is charged in the window open now.
       const stampedEnd = usageEvent.billingPeriodEnd;
       if (!stampedEnd || stampedEnd.getTime() <= Date.now()) {
         const createdAt = usageEvent.createdAt;
-        // Recorded after its stamped period ended: the renewal had not reached us, so it belongs to the next period.
-        if (!stampedEnd || !createdAt || createdAt < stampedEnd) throw new Error(CLOSED_USAGE_PERIOD_ERROR);
+        if (!stampedEnd || !createdAt) throw new Error(CLOSED_USAGE_PERIOD_ERROR);
+        // Recorded inside its period but not sent before it closed (a busy period end). It carries over into the
+        // next period for a day; older stragglers are parked for a person rather than added to a later invoice.
+        // Otherwise it was recorded after its stamped period ended: the renewal had not reached us yet.
+        const inPeriod = createdAt < stampedEnd;
+        const waitFrom = inPeriod ? stampedEnd : createdAt;
+        if (inPeriod && Date.now() - stampedEnd.getTime() >= RENEWAL_GRACE_MS) throw new Error(CLOSED_USAGE_PERIOD_ERROR);
         const start = org?.usagePeriodStart;
         const end = org?.usagePeriodEnd;
         // The new window must also still be open: Polar bills by receipt time.
-        if (!start || !end || end <= stampedEnd || start > createdAt || createdAt >= end || end.getTime() <= Date.now()) {
-          // The wait runs from when the usage was recorded: a renewal already a day late must not park new usage at once.
-          throw new Error(Date.now() - createdAt.getTime() < RENEWAL_GRACE_MS ? RENEWAL_PENDING_USAGE_ERROR : CLOSED_USAGE_PERIOD_ERROR);
+        // The window must hold the usage (a past-due window kept its start) or, for in-period usage, follow its period.
+        const fits = start && (start <= createdAt || (inPeriod && start >= stampedEnd));
+        if (!start || !end || !fits || end <= stampedEnd || createdAt >= end || end.getTime() <= Date.now()) {
+          // The wait runs from when the usage was recorded (or its period closed): a renewal already a day late must not park new usage at once.
+          throw new Error(Date.now() - waitFrom.getTime() < RENEWAL_GRACE_MS ? RENEWAL_PENDING_USAGE_ERROR : CLOSED_USAGE_PERIOD_ERROR);
         }
         // Move the event and, when the renewal reset the counters, count it in the new period too, so the
         // spending cap sees what Polar will bill. A past-due window keeps its start and counters: no second count.

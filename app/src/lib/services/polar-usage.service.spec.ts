@@ -538,8 +538,30 @@ describe("PolarUsageService retry idempotency", () => {
       expect(global.fetch).not.toHaveBeenCalled();
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing period closed; manual reconciliation required" }));
     });
-    it("never moves usage recorded inside a period that has since closed", async () => {
+    it("charges usage recorded inside a period that closed before it was sent in the next period", async () => {
       const { updateSet } = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) }, next);
+      const [query] = executed();
+      expect(query.sql).toContain("UPDATE organization SET playwright_minutes_used");
+      expect(query.params).toEqual(expect.arrayContaining([next.usagePeriodStart.toISOString(), next.usagePeriodEnd.toISOString()]));
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncedToPolar: true }));
+    });
+    it("waits for the renewal before charging late in-period usage", async () => {
+      const { updateSet } = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) },
+        { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: renewedAt });
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing renewal not received yet; retrying" }));
+    });
+    it("sends late in-period usage in a past-due window that kept its start, without counting it twice", async () => {
+      await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) },
+        { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: next.usagePeriodEnd });
+      expect(executed()[0].sql).not.toContain("UPDATE organization");
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+    it("parks in-period usage for a person when its period closed more than a day ago", async () => {
+      const closedAt = new Date(Date.now() - 30 * hour);
+      const old = { ...stale, createdAt: new Date(closedAt.getTime() - 60_000), billingPeriodEnd: closedAt };
+      const { updateSet } = await run(old, { usagePeriodStart: closedAt, usagePeriodEnd: next.usagePeriodEnd });
       expect(global.fetch).not.toHaveBeenCalled();
       expect(mockDb.execute).not.toHaveBeenCalled();
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing period closed; manual reconciliation required" }));
