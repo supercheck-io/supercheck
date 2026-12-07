@@ -18,6 +18,11 @@ This release adds deploy tracking.
 
 - **Deploy tracking.** `deployments record` records a deploy of a service, filling in the commit, author, run link and run reference in GitHub Actions and GitLab CI. `deployments list` lists recorded deploys. Needs a server with deploy tracking.
 
+### Fixed
+
+- **Script validation messages.** `validate`, `test validate`, `deploy` and `job` commands show the server's explanation of a script error instead of a generic request failure.
+- **Monitor create help.** `monitor create --help` states the default incident and alert settings.
+
 ## [0.7.0] - 2026-12-05
 
 This release adds incident notes, status changes and post-mortem saves, and heartbeat cron schedules with exit-code pings.

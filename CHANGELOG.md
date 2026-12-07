@@ -26,14 +26,15 @@ This release adds two-factor authentication and deploy tracking, and makes runs,
 ### Fixed
 
 - **Run failure reasons.** Failed runs show a readable reason, and a finished run no longer reports a false report timeout.
-- **Heartbeat state.** A heartbeat monitor moves from pending to up as soon as its first ping arrives.
-- **Monitor checks.** A check uses the monitor's current target, and monitors created through the API or CLI without alert settings get the default incident settings instead of never alerting.
+- **Heartbeat state.** A heartbeat monitor shows up or down as soon as its first ping arrives, instead of waiting for the next check.
+- **Monitor checks.** A check uses the monitor's current target, and monitors created through the API or CLI without alert settings get the default incident settings, so failures open incidents. Alerts stay off until you turn them on and add channels.
 - **Connector errors.** A failed connector check shows a short TLS message instead of raw OpenSSL text.
-- **Requirement coverage.** Coverage refreshes after a k6 job runs, and `supercheck validate` explains script errors more clearly.
+- **Requirement coverage.** Coverage refreshes after a k6 job runs.
 - **Execution and scheduling.** Run pods are no longer evicted mid-run by the cluster autoscaler, runs get more time to start, monitors with the same interval no longer all fire on the same second, and duplicate schedules are removed.
 - **Self-hosted first run.** The first run on a Docker install without k3s no longer fails.
 - **Super Admin.** The users list shows every user, not only the newest 200.
-- **Data retention.** Cleanup shares its work fairly across organizations, and expired status page subscribers are purged faster.
+- **Data retention.** Cleanup shares its work fairly across organizations, and purging expired status page subscribers no longer scans the whole table.
+- **Status page notifications.** Subscriber notifications retry for about 30 minutes instead of about a minute, so a short outage of the receiving endpoint no longer drops them.
 - **Supercheck Cloud.** Plan limits, usage reporting and account recovery are more reliable.
 - **Logs and errors.** Signed-out dashboard loads are no longer logged as failures, and server errors carry the running version.
 
