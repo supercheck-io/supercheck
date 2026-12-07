@@ -31,6 +31,12 @@
 - [QA engineers](https://supercheck.io/solutions/qa): Playwright and k6 tests, the Recorder, synthetic monitors and requirements.
 - [Engineering leaders](https://supercheck.io/solutions/engineering-leaders): Requirement coverage, roles and audit log.
 
+## Comparisons and guides
+
+- [Compare Supercheck](https://supercheck.io/compare): Supercheck vs Checkly, Datadog Synthetics and Better Stack, and alternatives to Checkly and Uptime Kuma, with dated vendor sources.
+- [Blog](https://supercheck.io/blog): Guides to Playwright synthetic monitoring, self-hosted uptime monitoring and scheduled k6 load tests.
+- [Changelog](https://supercheck.io/changelog): Released versions with upgrade notes for self-hosted installations.
+
 ## Free tools
 
 No-signup checks that run once from Cloudflare's edge.
