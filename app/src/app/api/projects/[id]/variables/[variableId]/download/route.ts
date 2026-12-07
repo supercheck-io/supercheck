@@ -5,7 +5,7 @@ import { projectVariables } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { resolveProjectPermissionContext, checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { requireUserAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
-import { getS3Client } from "@/lib/s3-proxy";
+import { getS3StreamingClient, guardS3Stream } from "@/lib/s3-proxy";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { ALLOWED_FILE_MIME_TYPES } from "@/lib/validations/variable";
 import { buildContentDisposition } from "@/lib/content-disposition";
@@ -66,7 +66,7 @@ export async function GET(
     }
 
     // Fetch file from S3
-    const s3 = getS3Client();
+    const s3 = getS3StreamingClient();
     const s3Response = await s3.send(
       new GetObjectCommand({
         Bucket: FILE_VARIABLES_BUCKET,
@@ -94,7 +94,7 @@ export async function GET(
     }
 
     // Stream the S3 response directly instead of buffering in memory
-    const stream = s3Response.Body.transformToWebStream();
+    const stream = guardS3Stream(s3Response.Body.transformToWebStream(), `variable ${variableId}`);
 
     const headers: Record<string, string> = {
       "Content-Type": contentType,
