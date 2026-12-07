@@ -9,7 +9,7 @@ import type { LocalResource, RemoteResource } from './reconcile.js'
 import { CLIError, ExitCode } from './errors.js'
 import { extractUuidFromFilename } from './slug.js'
 
-const stateSchema = z.object({ version: z.literal(1), targets: z.record(z.string(), z.record(z.string(), z.string().uuid())) }).strict()
+const stateSchema = z.object({ version: z.literal(1), targets: z.record(z.string(), z.record(z.string(), z.string().guid())) }).strict()
 export type ProjectContext = {
   apiUrl?: string
   organization: { id: string; name?: string | null; slug?: string | null }
@@ -102,7 +102,7 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
   const normalizeRef = (type: string, name: string) => type === 'test' ? posix.normalize(name.replace(/\\/g, '/')).replace(/^_supercheck_\//, '') : name
   const key = (type: string, name: string) => `${type}:${normalizeRef(type, name)}`
   const lookup = (type: string, ref: string): string | undefined => {
-    const id = z.string().uuid().safeParse(ref).success ? ref : extractUuidFromFilename(ref)
+    const id = z.string().guid().safeParse(ref).success ? ref : extractUuidFromFilename(ref)
     if (!id) return aliases[key(type, ref)] ?? (retiredAliases.has(key(type, ref)) ? undefined : ids[key(type, ref)])
     let current = id
     const visited = new Set<string>()
@@ -128,7 +128,7 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
       return resolved
     },
     record(type: string, name: string, id: string, previousId?: string): void {
-      if (!z.string().uuid().safeParse(id).success) throw new CLIError('Create response did not contain a valid resource UUID. Inspect remote state before retrying.', ExitCode.ApiError)
+      if (!z.string().guid().safeParse(id).success) throw new CLIError('Create response did not contain a valid resource UUID. Inspect remote state before retrying.', ExitCode.ApiError)
       const before = JSON.stringify(state)
       for (const [alias, ownedId] of Object.entries(ids)) {
         if (alias.startsWith(`${type}:`) && alias !== key(type, name) && (lookup(type, ownedId) === id || (previousId && lookup(type, ownedId) === lookup(type, previousId)))) {

@@ -343,6 +343,7 @@ const parseRequestBody = async (
     const read = await readCappedJson(request, DEFAULT_MAX_JSON_BODY_BYTES);
     if (read.tooLarge) throw new HttpError(413, "Request body too large");
     if (read.data === undefined) return {};
+    if (read.invalid) throw new HttpError(400, "Invalid JSON payload");
     if (!isJsonObject(read.data)) throw new HttpError(400, "Invalid JSON payload: the body must be a JSON object");
     return read.data;
   }

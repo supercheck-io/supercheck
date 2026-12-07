@@ -104,7 +104,7 @@ policyCommand.command('set')
     const max = options.max === undefined ? undefined : Number(options.max)
     if (max !== undefined && (!Number.isInteger(max) || max < 1 || max > 10)) throw new CLIError('--max must be a whole number from 1 to 10', ExitCode.ConfigError)
     const ids = [options.escalateChannel, options.escalateMember].filter((id): id is string => id !== undefined)
-    if (ids.some((id) => !z.string().uuid().safeParse(id).success)) throw new CLIError('Escalation targets must be UUIDs', ExitCode.ConfigError)
+    if (ids.some((id) => !z.string().guid().safeParse(id).success)) throw new CLIError('Escalation targets must be UUIDs', ExitCode.ConfigError)
 
     const client = createAuthenticatedClient()
     const { data: current } = await withSpinner('Fetching incident policy', () => withRouteCheck(() => client.get<{ policy: IncidentPolicy }>('/api/notification-policy')))
@@ -148,7 +148,7 @@ function serviceResolver() {
   let services: Promise<{ services: Array<{ id: string; name: string }>; truncated?: boolean }> | undefined
   return async (value: string): Promise<string> => {
     // A service may be named like a UUID; only a valid RFC 4122 id skips the name lookup.
-    if (z.string().uuid().safeParse(value).success) return value
+    if (z.string().guid().safeParse(value).success) return value
     services ??= createAuthenticatedClient().get<{ services: Array<{ id: string; name: string }>; truncated?: boolean }>('/api/sre/services').then((r) => r.data)
     const data = await services
     // A cut list could hide a second service with the same name, so a name only resolves against the full list.
@@ -251,7 +251,7 @@ incidentCommand.command('assign <id>')
       const { data } = await createAuthenticatedClient().get<{ user?: { id?: string } }>('/api/context')
       if (!data.user?.id) throw new CLIError('Could not resolve the current user. Pass a user UUID instead.', ExitCode.ApiError)
       userId = data.user.id
-    } else if (!z.string().uuid().safeParse(userId).success) {
+    } else if (!z.string().guid().safeParse(userId).success) {
       throw new CLIError('--user must be "me" or a user UUID.', ExitCode.ConfigError)
     }
     await setAssignee(id, userId, options.commander)

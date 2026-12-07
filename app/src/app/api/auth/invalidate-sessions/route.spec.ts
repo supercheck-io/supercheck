@@ -65,4 +65,12 @@ describe("/api/auth/invalidate-sessions", () => {
     expect((await POST(request())).status).toBe(401);
     expect(mockImpersonated).not.toHaveBeenCalled();
   });
+
+  it("signs out other sessions for an empty body, and answers 400 for malformed or non-object JSON", async () => {
+    mockUpdate.mockReturnValue({ set: () => ({ where: async () => undefined }) });
+    expect((await POST(new NextRequest("http://localhost/api/auth/invalidate-sessions", { method: "POST" }))).status).toBe(200);
+    for (const body of ["{bad", "[]", "5"]) {
+      expect((await POST(new NextRequest("http://localhost/api/auth/invalidate-sessions", { method: "POST", body }))).status).toBe(400);
+    }
+  });
 });

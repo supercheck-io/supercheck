@@ -384,7 +384,7 @@ monitorCommand
       throw new CLIError('--url is required for this monitor type.', ExitCode.ConfigError)
     }
     if (options.url) validateMonitorTarget(options.url, monitorType)
-    if (monitorType === 'synthetic_test' && !z.string().uuid().safeParse(options.testId).success) {
+    if (monitorType === 'synthetic_test' && !z.string().guid().safeParse(options.testId).success) {
       throw new CLIError('--test-id must be a valid test UUID for synthetic_test.', ExitCode.ConfigError)
     }
     if (monitorType === 'port_check' && !options.port) {

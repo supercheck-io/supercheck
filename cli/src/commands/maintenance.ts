@@ -9,7 +9,7 @@ import { CLIError, ExitCode, withRouteCheck } from '../utils/errors.js'
 
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 const collect = (value: string, previous: string[] = []) => [...previous, value]
-const isUuid = (value: string) => z.string().uuid().safeParse(value).success
+const isUuid = (value: string) => z.string().guid().safeParse(value).success
 const path = (id: string) => `/api/maintenance-windows/${encodeURIComponent(id)}`
 const api = () => createAuthenticatedClient()
 
