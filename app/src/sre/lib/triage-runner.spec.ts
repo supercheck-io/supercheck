@@ -112,6 +112,20 @@ describe("incident triage admission", () => {
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ promptTokens: 10, completionTokens: 5, totalTokens: 15 }));
   });
 
+  it("marks a clipped hypothesis and keeps the full answer in the summary", async () => {
+    const values = jest.fn(() => ({ returning: async () => [{ id: "run-1" }] }));
+    (db.insert as jest.Mock).mockReturnValue({ values });
+    const text = "x".repeat(2500);
+    (runSreAgent as jest.Mock).mockResolvedValue({ text, modelId: "m", finishReason: "stop", usage: {} });
+    const set = jest.fn(() => ({ where: () => ({ returning: async () => [] }) }));
+    (db as unknown as { transaction: unknown }).transaction = async (cb: (tx: unknown) => unknown) => cb({ update: () => ({ set }), insert: jest.fn() });
+    await runSreIncidentTriage(input);
+    const stored = (set.mock.calls[0] as unknown as [{ rootCauseHypothesis: string; agentStateSnapshot: { summary: string } }])[0];
+    expect(stored.rootCauseHypothesis.length).toBeLessThanOrEqual(2000);
+    expect(stored.rootCauseHypothesis.endsWith("… [truncated]")).toBe(true);
+    expect(stored.agentStateSnapshot.summary).toBe(text);
+  });
+
   it("stores the token usage of a triage run that hit its output limit", async () => {
     const values = jest.fn((row: unknown) => Object.assign(Promise.resolve(row), { returning: async () => [{ id: "run-1" }] }));
     (db.insert as jest.Mock).mockReturnValue({ values });

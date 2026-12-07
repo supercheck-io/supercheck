@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { reports, runs } from "@/db/schema";
+import { reports } from "@/db/schema";
 
 /** Every report entity type a run's report can be stored under (a single-test run's report is keyed by the run id). */
 export const RUN_REPORT_ENTITY_TYPES: ("job" | "k6_job" | "test" | "k6_test")[] = ["job", "k6_job", "test", "k6_test"];
@@ -8,5 +8,7 @@ export const RUN_REPORT_ENTITY_TYPES: ("job" | "k6_job" | "test" | "k6_test")[] 
 export const runHasReport = (s3Url: string | null | undefined): boolean => Boolean(s3Url);
 
 /** `runHasReport` as a select expression, for queries that do not join the report. */
+// Qualified by hand: Drizzle drops table names in single-table selects, so `${runs.id}` would render as a bare "id"
+// and bind to reports.id inside the subquery, making every run look reportless. Every caller selects the runs table under its own name, without an alias.
 export const runHasReportSql = () =>
-  sql<boolean>`exists(select 1 from ${reports} where ${reports.entityId} = ${runs.id}::text and ${reports.entityType} in (${sql.join(RUN_REPORT_ENTITY_TYPES.map((t) => sql`${t}`), sql`, `)}) and ${reports.s3Url} is not null)`;
+  sql<boolean>`exists(select 1 from ${reports} "run_report" where "run_report"."entity_id" = "runs"."id"::text and "run_report"."entity_type" in (${sql.join(RUN_REPORT_ENTITY_TYPES.map((t) => sql`${t}`), sql`, `)}) and "run_report"."s3_url" is not null)`;
