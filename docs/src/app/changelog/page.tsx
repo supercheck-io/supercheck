@@ -1,6 +1,6 @@
 import { Markdown } from "fumadocs-core/content/md";
 import { remarkGfm, remarkHeading } from "fumadocs-core/mdx-plugins";
-import { Check, ChevronDown, Minus, Plus, RefreshCw, ShieldCheck, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, Minus, Plus, RefreshCw, ShieldCheck, type LucideIcon } from "lucide-react";
 import { SiteHeader } from "../../components/site-header";
 import { SiteFooter } from "../../components/site-footer";
 import { changelogReleases, readReleasedChangelog, type ChangelogSection } from "../../lib/changelog";
@@ -11,12 +11,11 @@ import { getMDXComponents } from "../../mdx-components";
 
 const title = "Changelog | Supercheck";
 const description =
-  "What changed in each Supercheck release, with upgrade notes for self-hosted installations.";
+  "What changed in each Supercheck release.";
 
 export const metadata = pageMetadata({ title, description, path: "/changelog" });
 
-const UPGRADE_NOTES = "Upgrade notes";
-/** Releases after this many start with their changes folded; upgrade notes always show. */
+/** Releases after this many start with their changes folded. */
 const OPEN_RELEASES = 2;
 const SECTION_ICON: Record<string, LucideIcon> = {
   Added: Plus,
@@ -67,7 +66,7 @@ export default function ChangelogPage() {
         <header className="max-w-3xl">
           <h1 className="text-balance text-4xl font-semibold tracking-tight sm:text-5xl">Changelog</h1>
           <p className="mt-5 text-pretty text-lg leading-relaxed text-fd-muted-foreground">
-            Notable changes to the Supercheck app and worker, with upgrade notes for self-hosted installations. The CLI
+            New features, improvements and fixes in each Supercheck release. The CLI
             has its own{" "}
             <a href={`${GITHUB_URL}/blob/main/cli/CHANGELOG.md`} className="text-fd-primary hover:underline">
               changelog
@@ -83,8 +82,7 @@ export default function ChangelogPage() {
         <div className="mt-12 grid gap-12 lg:grid-cols-[minmax(0,1fr)_14rem]">
           <div className="min-w-0 max-w-3xl space-y-6">
             {releases.map((release, i) => {
-              const upgrade = release.sections.find((s) => s.title === UPGRADE_NOTES);
-              const changes = release.sections.filter((s) => s !== upgrade);
+              const changes = release.sections;
               const total = changes.reduce((sum, s) => sum + s.count, 0);
               return (
                 <section
@@ -125,17 +123,6 @@ export default function ChangelogPage() {
                     </ul>
                   )}
 
-                  {upgrade && (
-                    <div role="note" className="mt-6 rounded-lg border border-warning/40 bg-warning/10 p-4 sm:p-5">
-                      <h3 id={upgrade.anchor} className="flex scroll-mt-24 items-center gap-2 text-base font-semibold">
-                        <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
-                        Upgrade notes (self-hosted)
-                      </h3>
-                      <div className="prose prose-sm mt-2 max-w-none">
-                        <Md>{upgrade.markdown}</Md>
-                      </div>
-                    </div>
-                  )}
 
                   {changes.length > 0 &&
                     (i < OPEN_RELEASES ? (
