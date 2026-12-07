@@ -263,9 +263,9 @@ export default async function ComparePage({ params }: { params: Promise<{ vendor
 }
 
 function RowIcon({ name }: { name: string }) {
-  const { icon: Icon, area } = rowStyle(name);
+  const { icon: Icon, area, chip } = rowStyle(name);
   return (
-    <span aria-hidden="true" className={`inline-flex size-7 shrink-0 items-center justify-center rounded-md ${AREA_SOFT[area]}`}>
+    <span aria-hidden="true" className={`inline-flex size-7 shrink-0 items-center justify-center rounded-md ${chip ?? AREA_SOFT[area]}`}>
       <Icon className="size-3.5" />
     </span>
   );
