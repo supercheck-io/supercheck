@@ -2361,8 +2361,8 @@ paths:
         URL, and execution metadata. Runs of agent tests also return `agent`
         (pass rate, attempts, tokens, tool names and failure messages per test).
         The detail response does not include `jobType`, `location`,
-        `triggerKeyName`, `triggeredByName`, `triggeredByImage`, `duration` or
-        `cancelled`; those come from `GET /api/runs`.
+        `triggerKeyName`, `triggeredByName`, `triggeredByImage` or `duration`;
+        those come from `GET /api/runs`.
       tags:
         - Runs
       responses:
@@ -10621,6 +10621,10 @@ components:
             - string
             - "null"
           description: URL to the detailed run report
+        cancelled:
+          type: boolean
+          description: "True when a user cancelled the run. A cancelled run keeps `status:
+            error`."
     MonitorLocationConfig:
       type: object
       properties:
@@ -12770,6 +12774,10 @@ components:
           type: boolean
           description: True when the run's test, or a test in its job, is an agent test.
             Returned by GET /api/runs/{runId} only.
+        cancelled:
+          type: boolean
+          description: "True when a user cancelled the run. A cancelled run keeps `status:
+            error`."
       description: A single run. List rows add trigger attribution, duration and location.
     TestDetail:
       type: object

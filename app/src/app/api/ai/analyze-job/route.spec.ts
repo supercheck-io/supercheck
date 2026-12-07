@@ -262,4 +262,37 @@ describe("job AI analysis k6 summary", () => {
     expect(db.select).toHaveBeenCalledTimes(selects);
     expect(AIPromptBuilder.buildJobAnalyzePrompt.mock.calls[0][0].k6SummaryJson).toBeUndefined();
   });
+
+  it.each([
+    [undefined, "The run failed without producing a report. Try again; if it keeps failing, contact support."],
+    ["true", "connect ECONNREFUSED 10.43.0.1:443"],
+  ])("with SELF_HOSTED=%s sends a failed run's error without a report to the AI as %s", async (selfHosted, sent) => {
+    const previous = process.env.SELF_HOSTED;
+    if (selfHosted === undefined) delete process.env.SELF_HOSTED;
+    else process.env.SELF_HOSTED = selfHosted;
+    try {
+      AuthService.validateUserAccess.mockResolvedValue({ user: { id: "user-1" }, tier: "free" });
+      AuthService.checkRateLimit.mockResolvedValue(undefined);
+      requireAuthContext.mockResolvedValue({ organizationId: "org-1", project: { id: "project-1" }, userId: "user-1" });
+      getActiveOrganization.mockResolvedValue({ id: "org-1" });
+      reserveAICredit.mockResolvedValue({ allowed: true, refund: jest.fn() });
+      AIStreamingService.generateStreamingResponse.mockResolvedValue({ stream: new ReadableStream(), model: "m" });
+      AIPromptBuilder.buildJobAnalyzePrompt.mockClear();
+      db.select.mockReset();
+      db.select
+        .mockReturnValueOnce(queryOf([{ id: "run-1", projectId: "project-1", jobId: "job-1", status: "failed", logs: "", reportUrl: null, errorDetails: "connect ECONNREFUSED 10.43.0.1:443" }]))
+        .mockReturnValueOnce(queryOf([{ id: "job-1", organizationId: "org-1", jobType: "k6", name: "n" }]))
+        .mockReturnValueOnce(queryOf([]));
+      await POST(new NextRequest("http://localhost/api/ai/analyze-job", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ runId: "00000000-0000-4000-8000-000000000001" }),
+      }));
+      expect(AIPromptBuilder.buildJobAnalyzePrompt).toHaveBeenCalledWith(expect.objectContaining({
+        run: expect.objectContaining({ errorDetails: sent }),
+      }));
+    } finally {
+      if (previous === undefined) delete process.env.SELF_HOSTED;
+      else process.env.SELF_HOSTED = previous;
+    }
+  });
 });

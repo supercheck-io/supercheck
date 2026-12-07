@@ -19,6 +19,9 @@ const CONSOLE_TAIL = 1024
 export const runCommand = new Command('run')
   .description('Manage runs')
 
+// The API stores a user cancellation as status 'error' and flags it with `cancelled`; show it as cancelled.
+const cancelledStatus = (run: Record<string, unknown>) => (run.cancelled === true ? { ...run, status: 'cancelled' } : run)
+
 runCommand
   .command('list')
   .description('List job runs (runs of a test executed directly are not listed; use `test execute --wait` or `run get <runId>`)')
@@ -44,7 +47,7 @@ runCommand
       ),
     )
 
-    output(data.data.map((run) => publicReportUrl(client, run)), {
+    output(data.data.map((run) => publicReportUrl(client, cancelledStatus(run))), {
       columns: [
         { key: 'id', header: 'ID' },
         { key: 'jobName', header: 'Job' },
@@ -66,7 +69,7 @@ runCommand
       'Fetching run details',
       () => client.get<Record<string, unknown>>(`/api/runs/${encodeURIComponent(id)}`),
     )
-    outputDetail(publicReportUrl(client, data))
+    outputDetail(publicReportUrl(client, cancelledStatus(data)))
   })
 
 runCommand
@@ -78,7 +81,7 @@ runCommand
       'Fetching run status',
       () => client.get<Record<string, unknown>>(`/api/runs/${encodeURIComponent(id)}/status`),
     )
-    outputDetail(publicReportUrl(client, data))
+    outputDetail(publicReportUrl(client, cancelledStatus(data)))
   })
 
 runCommand

@@ -5,6 +5,7 @@ import {
   maxFailureAlertStreak,
 } from './job-notification.service';
 import { RUN_CANCELLATION_MARKER } from '../../common/services/cancellation.service';
+import { CLOUD_JOB_FAILURE_REASON } from '../../common/run-failure-reason';
 
 describe('JobNotificationService', () => {
   function createService() {
@@ -342,6 +343,52 @@ describe('JobNotificationService', () => {
         }),
       );
       expect(dbService.finishJobAlert).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      // [SELF_HOSTED, raw error, error sent]
+      [
+        undefined,
+        'connect ECONNREFUSED 10.43.0.1:443',
+        CLOUD_JOB_FAILURE_REASON,
+      ],
+      [
+        undefined,
+        'Interrupted by worker restart',
+        'Interrupted by worker restart',
+      ],
+      [
+        undefined,
+        'Execution timed out after 300000ms',
+        'Execution timed out after 300000ms',
+      ],
+      [
+        'true',
+        'connect ECONNREFUSED 10.43.0.1:443',
+        'connect ECONNREFUSED 10.43.0.1:443',
+      ],
+    ])('with SELF_HOSTED=%s sends %s as %s', async (selfHosted, raw, sent) => {
+      const previous = process.env.SELF_HOSTED;
+      if (selfHosted === undefined) delete process.env.SELF_HOSTED;
+      else process.env.SELF_HOSTED = selfHosted;
+      try {
+        const { service, notificationService } = createService();
+        await service.handleJobNotifications({
+          ...(params as object),
+          errorMessage: raw,
+        } as never);
+        expect(
+          notificationService.sendNotificationToMultipleProviders,
+        ).toHaveBeenCalledWith(
+          expect.any(Array),
+          expect.objectContaining({
+            metadata: expect.objectContaining({ errorMessage: sent }),
+          }),
+        );
+      } finally {
+        if (previous === undefined) delete process.env.SELF_HOSTED;
+        else process.env.SELF_HOSTED = previous;
+      }
     });
 
     // [prior failed runs, alerts sent, failure after which the last one went out, notifies]

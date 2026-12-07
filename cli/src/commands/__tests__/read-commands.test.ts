@@ -426,6 +426,19 @@ describe('read-only and operational commands', () => {
       expect(mockOutputPagination).toHaveBeenCalledWith(pagination)
     })
 
+    it('shows a user-cancelled run as cancelled in list, get and status', async () => {
+      const pagination = { currentPage: 1, totalPages: 1, totalCount: 2, limit: 50, hasNext: false, hasPrev: false }
+      mockGet.mockResolvedValueOnce({ data: { data: [{ id: 'run-1', status: 'error', cancelled: true }, { id: 'run-2', status: 'error', cancelled: false }], pagination } })
+      await runCommand.parseAsync(['node', 'run', 'list'])
+      expect((mockOutput.mock.calls[0][0] as Array<{ status: string }>).map((r) => r.status)).toEqual(['cancelled', 'error'])
+
+      for (const sub of ['get', 'status']) {
+        mockGet.mockResolvedValueOnce({ data: { id: 'run-1', status: 'error', cancelled: true } })
+        await runCommand.parseAsync(['node', 'run', sub, 'run-1'])
+        expect(mockOutputDetail).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'cancelled', cancelled: true }))
+      }
+    })
+
     it('unwraps the permissions payload when the API nests it in data', async () => {
       mockGet.mockResolvedValueOnce({ data: { data: { canView: true, canCancel: false } } })
 
