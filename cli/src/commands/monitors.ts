@@ -603,7 +603,7 @@ monitorCommand
     // Back to an interval: `--cron ""` or any interval flag on a heartbeat drops the cron and time zone.
     const intervalFlag = options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined
     if (options.cron && intervalFlag) throw new CLIError('Use either --cron or an interval (--every), not both.', ExitCode.ConfigError)
-    if (options.cron === '' && options.timezone) throw new CLIError('--timezone needs a --cron expression.', ExitCode.ConfigError)
+    if ((options.cron === '' || intervalFlag) && options.timezone) throw new CLIError('--timezone needs a --cron expression.', ExitCode.ConfigError)
     const clearsCron = existing?.type === 'heartbeat' && (options.cron === '' || intervalFlag)
     if (options.grace !== undefined || options.cron || options.timezone !== undefined || clearsCron) {
       // PATCH merges config.heartbeat and deletes only keys sent as null, so clearing the cron sends nulls.

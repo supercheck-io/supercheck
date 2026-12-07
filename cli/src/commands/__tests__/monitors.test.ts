@@ -195,6 +195,7 @@ describe('monitor update switches a cron heartbeat back to an interval', () => {
   it('rejects --cron with an interval, and a time zone with an empty cron, before any request', async () => {
     await expect(run('update', MONITOR_ID, '--cron', '0 3 * * *', '--every', '1h')).rejects.toThrow('either --cron or an interval')
     await expect(run('update', MONITOR_ID, '--cron', '', '--timezone', 'UTC')).rejects.toThrow('--timezone needs a --cron')
+    await expect(run('update', MONITOR_ID, '--every', '1h', '--timezone', 'UTC')).rejects.toThrow('--timezone needs a --cron')
     expect(mockPatch).not.toHaveBeenCalled()
   })
 
