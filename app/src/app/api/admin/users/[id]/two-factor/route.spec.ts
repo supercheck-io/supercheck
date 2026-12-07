@@ -6,8 +6,10 @@ jest.mock("@/lib/session-security", () => ({ checkAdminRateLimit: jest.fn(async 
 jest.mock("@/lib/rbac/middleware", () => ({ isImpersonatedSession: jest.fn(async () => false) }));
 jest.mock("@/lib/security/password-reset-cleanup", () => ({ revokeCredentialsAfterPasswordResetSafely: jest.fn() }));
 jest.mock("@/lib/auth/two-factor", () => ({ resetTwoFactor: jest.fn(async () => true), recordTwoFactorChange: jest.fn() }));
+// Each select answers with the next queued row set: the target first, then the acting admin when asked.
+const rows: unknown[][] = [];
 jest.mock("@/utils/db", () => ({
-  db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ id: TARGET, email: "t@example.test", name: "T" }] }) }) }) },
+  db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => rows.shift() ?? [{ id: TARGET, email: "t@example.test", name: "T", role: "user" }] }) }) }) },
 }));
 const TARGET = "0c11ab1e-7460-5139-b3b8-920f69f95082";
 import { NextRequest } from "next/server";
@@ -23,7 +25,10 @@ const reset = (id = TARGET) =>
     params: Promise.resolve({ id }),
   });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  rows.length = 0;
+});
 
 it("resets the factor, revokes credentials and notifies the user", async () => {
   const response = await reset();
@@ -61,4 +66,14 @@ it("treats an uppercase id as the same user: refuses self-reset and cleans up wi
   expect((await reset(TARGET.toUpperCase())).status).toBe(200);
   expect(resetTwoFactor).toHaveBeenCalledWith(TARGET);
   expect(revokeCredentialsAfterPasswordResetSafely).toHaveBeenCalledWith(TARGET);
+});
+
+it("resets another super admin only for an admin who has two-factor on", async () => {
+  const superAdmin = { id: TARGET, email: "t@example.test", name: "T", role: "super_admin" };
+  rows.push([superAdmin], [{ twoFactorEnabled: false }]);
+  expect((await reset()).status).toBe(403);
+  expect(resetTwoFactor).not.toHaveBeenCalled();
+  rows.push([superAdmin], [{ twoFactorEnabled: true }]);
+  expect((await reset()).status).toBe(200);
+  expect(resetTwoFactor).toHaveBeenCalledWith(TARGET);
 });

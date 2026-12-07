@@ -22,6 +22,21 @@ export const FRESH_SESSION_MS = 10 * 60 * 1000;
 type SessionUser = { id: string; email: string; name?: string | null; twoFactorEnabled?: boolean | null };
 /** Enrolment is the first successful verify-totp of a signed-in user who has no second factor yet. */
 const enrolling = new WeakMap<object, SessionUser>();
+/** A sign-in challenge: whose factor it checks, and whether that factor was already locked before this request. */
+const challenges = new WeakMap<object, { userId: string; wasLocked: boolean }>();
+/** The plugin's sign-in challenge cookie (pinned in two-factor.db.spec.ts). */
+const CHALLENGE_COOKIE = "two_factor";
+
+async function isLocked(userId: string): Promise<boolean> {
+  const [row] = await db.select({ lockedUntil: twoFactorTable.lockedUntil }).from(twoFactorTable).where(eq(twoFactorTable.userId, userId)).limit(1);
+  return !!row?.lockedUntil && row.lockedUntil.getTime() > Date.now();
+}
+
+/** Wrong codes locked the factor: tell the account holder, since whoever guessed already had the password or a session. */
+async function notifyLocked(userId: string, source: "sign_in" | "settings"): Promise<void> {
+  const [u] = await db.select({ id: userTable.id, email: userTable.email, name: userTable.name }).from(userTable).where(eq(userTable.id, userId)).limit(1);
+  if (u) await recordTwoFactorChange(u, "locked", { source });
+}
 
 async function hasPassword(ctx: AuthHookContext, userId: string): Promise<boolean> {
   const accounts = await ctx.context.internalAdapter.findAccounts(userId);
@@ -84,7 +99,10 @@ async function verifyCurrentFactor(ctx: AuthHookContext, userId: string, code: s
     }
   }
   if (ok) await db.update(t).set({ failedVerificationCount: 0 }).where(eq(t.id, slot.id));
-  else if ((slot.attempts ?? 0) >= MAX_CODE_FAILURES) await lock();
+  else if ((slot.attempts ?? 0) >= MAX_CODE_FAILURES) {
+    await lock();
+    await bestEffort("lock notice", () => notifyLocked(userId, "settings"));
+  }
   return ok;
 }
 
@@ -126,6 +144,12 @@ export async function twoFactorBefore(ctx: AuthHookContext): Promise<void> {
       throw new APIError("FORBIDDEN", { message: "Two-factor authentication is already on", code: "TWO_FACTOR_ALREADY_ENABLED" });
     }
     if (session && ctx.path === "/two-factor/verify-totp") enrolling.set(ctx.context, session.user as SessionUser);
+    if (!session) {
+      const cookie = ctx.context.createAuthCookie(CHALLENGE_COOKIE);
+      const identifier = await ctx.getSignedCookie(cookie.name, ctx.context.secret).catch(() => null);
+      const challenge = identifier ? await ctx.context.internalAdapter.findVerificationValue(identifier) : null;
+      if (challenge?.value) challenges.set(ctx.context, { userId: challenge.value, wasLocked: await isLocked(challenge.value) });
+    }
     return;
   }
   if (!SENSITIVE_PATHS.has(ctx.path) || !session) return; // Without a session the endpoint answers 401 itself.
@@ -234,7 +258,15 @@ export async function twoFactorAfter(ctx: AuthHookContext): Promise<void> {
   const failed = isAPIError(ctx.context.returned);
   const enrollingUser = enrolling.get(ctx.context);
   enrolling.delete(ctx.context);
-  if (failed) return;
+  const challenge = challenges.get(ctx.context);
+  challenges.delete(ctx.context);
+  if (failed) {
+    // The plugin locks after its 10th wrong sign-in code. Send one notice per lock, on the request that locked it.
+    if (challenge && !challenge.wasLocked && (await isLocked(challenge.userId).catch(() => false))) {
+      await bestEffort("lock notice", () => notifyLocked(challenge.userId, "sign_in"));
+    }
+    return;
+  }
 
   if (ctx.path === "/change-password") {
     const user = ctx.context.newSession?.user ?? (await getSessionFromCtx(ctx).catch(() => null))?.user;
