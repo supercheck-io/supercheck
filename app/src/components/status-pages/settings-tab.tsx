@@ -588,7 +588,8 @@ export function SettingsTab({
     queryKey: ["status-page-certificate", statusPage.id, statusPage.customDomain],
     queryFn: () => getStatusPageCertificateStatus(statusPage.id),
     enabled: domainVerified && !isSelfHosted,
-    refetchInterval: (query) => (query.state.data?.status === "pending" ? 30_000 : false),
+    // Keep polling every non-final state (issuing, missing after a retry, lookup failures) until active.
+    refetchInterval: (query) => (query.state.data?.status === "active" || query.state.data?.status === null ? false : 30_000),
   });
   // Cloud never shows "active" until Cloudflare says so; a failed or empty lookup reads as unavailable.
   const certificateStatus = !(domainVerified && !isSelfHosted)
@@ -903,7 +904,13 @@ export function SettingsTab({
             </p>
           )}
 
-          {(certificateStatus === "missing" || certificateStatus === "unavailable") && (
+          {certificateStatus === "unavailable" && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Domain verified. Could not check HTTPS status right now; retrying.
+            </p>
+          )}
+
+          {certificateStatus === "missing" && (
             <p role="status" className="text-sm text-warning">
               Domain verified, but HTTPS is not set up yet. Select Verify DNS to
               retry.

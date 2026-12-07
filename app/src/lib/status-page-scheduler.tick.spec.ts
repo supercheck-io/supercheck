@@ -5,6 +5,7 @@ let remind: jest.Mock;
 let dueRows: Array<{ id: string; organizationId: string; domain: string | null }> = [];
 const ensureCustomHostname = jest.fn();
 const isCloudflareSaasEnabled = jest.fn(() => false);
+const sweepOrphanCustomHostnames = jest.fn(async () => 0);
 const checkFeatureAvailability = jest.fn(async (..._args: unknown[]) => ({ available: true }));
 
 jest.mock("bullmq", () => ({
@@ -26,6 +27,7 @@ jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkFeatureAvailability
 jest.mock("@/lib/cloudflare-custom-hostnames", () => ({
   ensureCustomHostname: (...a: unknown[]) => ensureCustomHostname(...a),
   isCloudflareSaasEnabled: () => isCloudflareSaasEnabled(),
+  sweepOrphanCustomHostnames: () => sweepOrphanCustomHostnames(),
 }));
 jest.mock("@/lib/status-page-reconciliation", () => ({ reconcileStatusPages: jest.fn() }));
 jest.mock("@/lib/consumer-watchdog", () => ({ watchConsumer: jest.fn() }));
@@ -107,6 +109,14 @@ describe("daily custom domain recheck on Cloud", () => {
     await processor({ name: "tick" });
     expect(checkFeatureAvailability).toHaveBeenCalledWith("org-1", "customDomains");
     expect(ensureCustomHostname).not.toHaveBeenCalled();
+  });
+
+  it("sweeps orphaned hostnames at most once a day", async () => {
+    jest.mocked(checkStatusPageDomain).mockResolvedValue("valid");
+    await initializeStatusPageScheduler();
+    await processor({ name: "tick" });
+    await processor({ name: "tick" });
+    expect(sweepOrphanCustomHostnames).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the tick running when Cloudflare fails", async () => {

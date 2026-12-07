@@ -13,6 +13,9 @@ import { getEffectiveStatusPageDomain } from "@/lib/status-page-domain";
 
 const API_BASE = "https://api.cloudflare.com/client/v4";
 const REQUEST_TIMEOUT_MS = 10_000;
+const SSL_SETTINGS = { method: "http", type: "dv", settings: { min_tls_version: "1.2" } };
+const PAGE_SIZE = 50;
+const SWEEP_GRACE_MS = 60 * 60 * 1000;
 
 export type CustomHostnameStatus = {
   /** Cloudflare hostname status: pending, active, moved, blocked, deleted... */
@@ -31,6 +34,7 @@ export class CloudflareCustomHostnameError extends Error {
 type CloudflareCustomHostname = {
   id: string;
   hostname: string;
+  created_at?: string;
   status?: string;
   ssl?: { status?: string } | null;
 };
@@ -73,11 +77,16 @@ let zoneIdPromise: Promise<string> | null = null;
 function getZoneId(): Promise<string> {
   if (!zoneIdPromise) {
     const name = getEffectiveStatusPageDomain();
-    zoneIdPromise = request<Array<{ id: string }>>(`/zones?name=${encodeURIComponent(name)}`)
-      .then((zones) => {
-        if (!zones?.[0]?.id) throw new CloudflareCustomHostnameError(`Cloudflare zone ${name} not found`);
-        return zones[0].id;
-      })
+    zoneIdPromise = (async () => {
+      // STATUS_PAGE_DOMAIN may be a subdomain (status.example.com); its zone is the closest enclosing one.
+      const labels = name.split(".");
+      for (let i = 0; i < labels.length - 1; i++) {
+        const candidate = labels.slice(i).join(".");
+        const zones = await request<Array<{ id: string }>>(`/zones?name=${encodeURIComponent(candidate)}`);
+        if (zones?.[0]?.id) return zones[0].id;
+      }
+      throw new CloudflareCustomHostnameError(`Cloudflare zone for ${name} not found`);
+    })()
       .catch((error) => {
         zoneIdPromise = null; // retry the lookup next time
         throw error;
@@ -88,7 +97,7 @@ function getZoneId(): Promise<string> {
 
 async function findCustomHostname(zoneId: string, hostname: string): Promise<CloudflareCustomHostname | null> {
   const results = await request<CloudflareCustomHostname[]>(
-    `/zones/${zoneId}/custom_hostnames?hostname=${encodeURIComponent(hostname)}&per_page=50`
+    `/zones/${zoneId}/custom_hostnames?hostname=${encodeURIComponent(hostname)}&per_page=${PAGE_SIZE}`
   );
   return results.find((entry) => entry.hostname === hostname) ?? null;
 }
@@ -107,14 +116,19 @@ function toStatus(entry: CloudflareCustomHostname): CustomHostnameStatus {
 export async function ensureCustomHostname(hostname: string): Promise<CustomHostnameStatus> {
   const zoneId = await getZoneId();
   const existing = await findCustomHostname(zoneId, hostname);
+  if (existing?.status === "moved") {
+    // Cloudflare parks a hostname as "moved" when its CNAME pointed away; a PATCH restarts validation.
+    const restarted = await request<CloudflareCustomHostname>(`/zones/${zoneId}/custom_hostnames/${existing.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ ssl: SSL_SETTINGS }),
+    });
+    return toStatus(restarted);
+  }
   if (existing) return toStatus(existing);
   try {
     const created = await request<CloudflareCustomHostname>(`/zones/${zoneId}/custom_hostnames`, {
       method: "POST",
-      body: JSON.stringify({
-        hostname,
-        ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } },
-      }),
+      body: JSON.stringify({ hostname, ssl: SSL_SETTINGS }),
     });
     return toStatus(created);
   } catch (error) {
@@ -162,6 +176,35 @@ export async function removeCustomHostnameQuietly(hostname: string | null | unde
       error: error instanceof Error ? error.message : String(error),
     });
   }
+}
+
+/**
+ * Daily backstop for every best-effort removal and race: deletes custom hostnames that no
+ * status page holds, created over an hour ago (a verify in flight registers before it saves).
+ * The app owns every custom hostname in the status-page zone; never add one by hand there.
+ */
+export async function sweepOrphanCustomHostnames(): Promise<number> {
+  const zoneId = await getZoneId();
+  const orphans: CloudflareCustomHostname[] = [];
+  for (let page = 1; page <= 200; page++) {
+    const batch = await request<CloudflareCustomHostname[]>(
+      `/zones/${zoneId}/custom_hostnames?per_page=${PAGE_SIZE}&page=${page}`
+    );
+    for (const entry of batch) {
+      const age = entry.created_at ? Date.now() - Date.parse(entry.created_at) : Infinity;
+      if (age < SWEEP_GRACE_MS) continue;
+      const holder = await db.query.statusPages.findFirst({
+        where: eq(statusPages.customDomain, entry.hostname),
+        columns: { id: true },
+      });
+      if (!holder) orphans.push(entry);
+    }
+    if (batch.length < PAGE_SIZE) break;
+  }
+  for (const entry of orphans) {
+    await request<unknown>(`/zones/${zoneId}/custom_hostnames/${entry.id}`, { method: "DELETE" });
+  }
+  return orphans.length;
 }
 
 /** Test-only: forget the cached zone id. */

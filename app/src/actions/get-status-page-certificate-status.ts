@@ -8,7 +8,7 @@ import { requireProjectContext } from "@/lib/project-context";
 import { requirePermissions } from "@/lib/rbac/middleware";
 import { certificateState, getCustomHostnameStatus, isCloudflareSaasEnabled } from "@/lib/cloudflare-custom-hostnames";
 
-// Cloudflare's API budget is shared by every tenant: answer repeated polls from a short per-process cache.
+// Cloudflare's API budget is shared by every tenant: answer repeated polls for an active certificate from a short per-process cache.
 const CACHE_TTL_MS = 30_000;
 const cache = new Map<string, { at: number; status: StatusPageCertificateStatus }>();
 
@@ -39,7 +39,7 @@ export async function getStatusPageCertificateStatus(
     const edge = await getCustomHostnameStatus(page.customDomain);
     const status: StatusPageCertificateStatus = certificateState(edge);
     if (cache.size > 1000) cache.clear(); // shortcut: crude bound, fine for one zone's hostnames
-    cache.set(page.customDomain, { at: Date.now(), status });
+    if (status === "active") cache.set(page.customDomain, { at: Date.now(), status }); // other states change soon
     return { status };
   } catch (error) {
     console.error("Cloudflare certificate status lookup failed", {

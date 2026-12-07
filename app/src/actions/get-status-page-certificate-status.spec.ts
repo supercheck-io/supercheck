@@ -48,6 +48,12 @@ describe("getStatusPageCertificateStatus", () => {
     expect(await getStatusPageCertificateStatus(pageId)).toEqual({ status: expected });
   });
 
+  it("does not cache a pending certificate, so the next poll sees it become active", async () => {
+    getCustomHostnameStatus.mockResolvedValueOnce({ status: "pending", sslStatus: "pending_validation" }).mockResolvedValueOnce({ status: "active", sslStatus: "active" });
+    await getStatusPageCertificateStatus(pageId);
+    expect(await getStatusPageCertificateStatus(pageId)).toEqual({ status: "active" });
+  });
+
   it("reports unavailable when Cloudflare cannot be reached", async () => {
     getCustomHostnameStatus.mockRejectedValue(new Error("timeout"));
     jest.spyOn(console, "error").mockImplementation(() => undefined);
