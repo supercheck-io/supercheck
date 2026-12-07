@@ -23,13 +23,6 @@ export const AREA_SOFT: Record<Area, string> = {
   communicate: "bg-communicate/10 text-communicate",
   ai: "bg-ai/10 text-ai",
 };
-const AREA_BAND: Record<Area, string> = {
-  automate: "bg-automate/10 border-automate/20",
-  monitor: "bg-monitor/10 border-monitor/20",
-  respond: "bg-respond/10 border-respond/20",
-  communicate: "bg-communicate/10 border-communicate/20",
-  ai: "bg-ai/10 border-ai/20",
-};
 // The app has no per-area icon, so each area uses its main destination's icon from app/src/lib/nav-areas.ts:
 // Tests, Monitors, Incidents, Notifications and Copilot.
 export const AREA_ICON: Record<Area, LucideIcon> = {
@@ -145,53 +138,29 @@ export function PostIcon({ name, area, className }: { name?: string; area: Area;
   return <Icon className={className} />;
 }
 
-const AREA_LABEL: Record<Area, string> = {
-  automate: "Automate",
-  monitor: "Monitor",
-  respond: "Respond",
-  communicate: "Communicate",
-  ai: "AI SRE",
-};
-
-/** Blog post card: an area band (icon and area name), tags, title, description, date and reading time.
- *  `featured` lays the band beside the text from `md`. */
-export function PostCard({ post, featured = false, headingLevel = 2 }: { post: PostSummary; featured?: boolean; headingLevel?: 2 | 3 }) {
+/** Blog list row: the post's logo tile, then date and tags, title and summary. */
+export function PostRow({ post, headingLevel = 2 }: { post: PostSummary; headingLevel?: 2 | 3 }) {
   const Heading = headingLevel === 2 ? "h2" : "h3";
   return (
-    <article className="h-full">
-      <Link href={post.url} className={`${cardClass} ${featured ? "md:flex-row" : ""}`}>
-        <span
-          className={`flex shrink-0 items-center gap-3 border-b px-6 py-5 ${AREA_BAND[post.area]} ${
-            featured ? "md:w-2/5 md:flex-col md:justify-center md:border-r md:border-b-0 md:py-10" : ""
-          }`}
-        >
-          <span
-            aria-hidden="true"
-            className={`inline-flex items-center justify-center rounded-xl border border-fd-border/60 bg-fd-background shadow-sm ${AREA_TEXT[post.area]} ${
-              featured ? "size-12 md:size-20" : "size-12"
-            }`}
+    <article className="flex gap-5 py-8">
+      <span aria-hidden="true" className={`mt-1 inline-flex size-11 shrink-0 items-center justify-center rounded-lg ${AREA_SOFT[post.area]}`}>
+        <PostIcon name={post.icon} area={post.area} className="size-5" />
+      </span>
+      <div className="min-w-0">
+        <p className="text-sm text-fd-muted-foreground">
+          <time dateTime={post.date.toISOString()}>{formatDate(post.date)}</time>
+          {post.tags.length > 0 && <span> in {post.tags.join(", ")}</span>}
+        </p>
+        <Heading className={`mt-2 font-semibold tracking-tight ${headingLevel === 2 ? "text-xl" : "text-lg"}`}>
+          <Link
+            href={post.url}
+            className="rounded-sm hover:text-fd-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary"
           >
-            <PostIcon name={post.icon} area={post.area} className={featured ? "size-6 md:size-10" : "size-6"} />
-          </span>
-          <span className={`text-sm font-semibold ${AREA_TEXT[post.area]}`}>{AREA_LABEL[post.area]}</span>
-        </span>
-        <div className={`flex flex-1 flex-col p-6 ${featured ? "md:p-8" : ""}`}>
-          <div className="flex flex-wrap gap-1.5">
-            {post.tags.map((tag) => (
-              <TagChip key={tag} area={post.area}>
-                {tag}
-              </TagChip>
-            ))}
-          </div>
-          <Heading className={`mt-4 text-balance font-semibold tracking-tight ${featured ? "text-2xl md:text-3xl" : "text-lg"}`}>{post.title}</Heading>
-          <span className="mt-2 flex-1 text-pretty text-sm leading-relaxed text-fd-muted-foreground">{post.description}</span>
-          <span className="mt-5 text-xs text-fd-muted-foreground">
-            <time dateTime={post.date.toISOString()}>{formatDate(post.date)}</time>
-            {", "}
-            {post.minutes} min read
-          </span>
-        </div>
-      </Link>
+            {post.title}
+          </Link>
+        </Heading>
+        <p className="mt-2 text-pretty leading-relaxed text-fd-muted-foreground">{post.description}</p>
+      </div>
     </article>
   );
 }

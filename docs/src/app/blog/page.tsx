@@ -1,6 +1,6 @@
 import { SiteHeader } from "../../components/site-header";
 import { SiteFooter } from "../../components/site-footer";
-import { PostCard } from "../../components/marketing-cards";
+import { PostRow } from "../../components/marketing-cards";
 import { getBlogPosts, postSummary } from "../../lib/source";
 import { pageMetadata } from "../../lib/page-metadata";
 
@@ -11,27 +11,22 @@ const description =
 export const metadata = pageMetadata({ title, description, path: "/blog" });
 
 export default function BlogIndex() {
-  const [featured, ...rest] = getBlogPosts().map(postSummary);
+  const posts = getBlogPosts().map(postSummary);
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
       <SiteHeader />
-      <main className="mx-auto max-w-6xl px-4 pt-16 pb-24 sm:px-6 md:pt-24">
+      <main className="mx-auto max-w-3xl px-4 pt-16 pb-24 sm:px-6 md:pt-24">
         <h1 className="text-balance text-4xl font-semibold tracking-tight sm:text-5xl">Blog</h1>
         <p className="mt-5 max-w-2xl text-pretty text-lg leading-relaxed text-fd-muted-foreground">
           Step-by-step guides to testing, monitoring and incident response in Supercheck.
         </p>
-        {featured && (
-          <ul className="mt-12 grid gap-5 md:grid-cols-2">
-            <li className="md:col-span-2">
-              <PostCard post={featured} featured />
+        <ol className="mt-12 divide-y divide-fd-border border-y border-fd-border">
+          {posts.map((post) => (
+            <li key={post.url}>
+              <PostRow post={post} />
             </li>
-            {rest.map((post) => (
-              <li key={post.url}>
-                <PostCard post={post} />
-              </li>
-            ))}
-          </ul>
-        )}
+          ))}
+        </ol>
       </main>
       <SiteFooter />
     </div>

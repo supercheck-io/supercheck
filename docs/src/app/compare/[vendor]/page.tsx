@@ -47,59 +47,20 @@ export default async function ComparePage({ params }: { params: Promise<{ vendor
       <SiteHeader />
 
       <main>
-        <section className="mx-auto grid max-w-6xl items-center gap-12 px-4 pt-16 pb-14 sm:px-6 md:pt-24 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-          <div>
-            <Link href="/compare" className="text-sm font-medium text-fd-primary hover:underline">
-              Compare
+        <section className="mx-auto max-w-6xl px-4 pt-16 pb-14 sm:px-6 md:pt-24">
+          <Link href="/compare" className="text-sm font-medium text-fd-primary hover:underline">
+            Compare
+          </Link>
+          <h1 className="mt-3 max-w-4xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:leading-[1.08]">{c.title}</h1>
+          <p className="mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-fd-muted-foreground">{c.intro}</p>
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={primaryButton}>
+              Try the live demo
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </a>
+            <Link href="/pricing" className={secondaryButton}>
+              See Supercheck pricing
             </Link>
-            <h1 className="mt-3 max-w-4xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:leading-[1.08]">{c.title}</h1>
-            <p className="mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-fd-muted-foreground">{c.intro}</p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={primaryButton}>
-                Try the live demo
-                <ArrowRight className="size-4" aria-hidden="true" />
-              </a>
-              <Link href="/pricing" className={secondaryButton}>
-                See Supercheck pricing
-              </Link>
-            </div>
-          </div>
-          <div className="rounded-2xl border border-fd-border bg-fd-card p-5 shadow-[0_24px_48px_-24px_rgb(0_0_0/0.25)] sm:p-6">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <SupercheckTile className="size-10 max-sm:hidden" />
-                <span className="text-sm leading-tight font-semibold sm:text-base">Supercheck</span>
-              </div>
-              <span className="text-xs font-medium text-fd-muted-foreground">vs</span>
-              <div className="flex min-w-0 items-center justify-end gap-2.5">
-                <span className="text-right text-sm leading-tight font-semibold sm:text-base">{c.name}</span>
-                <VendorTile name={c.name} className="size-10 text-base max-sm:hidden" />
-              </div>
-            </div>
-            <dl className="mt-5 divide-y divide-fd-border border-t border-fd-border">
-              {c.glance.map((g) => (
-                <div key={g.label} className="py-3.5">
-                  <dt className="text-center text-xs font-medium text-fd-muted-foreground">{g.label}</dt>
-                  <dd className="mt-1.5 grid grid-cols-2 gap-3 text-sm">
-                    <span className="font-semibold text-automate">
-                      <span className="sr-only">Supercheck: </span>
-                      {g.supercheck}
-                    </span>
-                    <span className="text-right text-fd-muted-foreground">
-                      <span className="sr-only">{c.name}: </span>
-                      {g.vendor}
-                    </span>
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            <p className="mt-2 text-xs leading-relaxed text-fd-muted-foreground">
-              {c.name} figures from its{" "}
-              <a href={c.sourceUrl} target="_blank" rel="noopener noreferrer" className="underline hover:text-fd-foreground">
-                pricing and product pages
-              </a>
-              , read in {vendor.asOf}. &ldquo;Not listed&rdquo; means the page names no such product.
-            </p>
           </div>
         </section>
 

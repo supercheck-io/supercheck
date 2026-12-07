@@ -6,7 +6,7 @@ import { SiteFooter } from "../../../components/site-footer";
 import { JsonLd } from "../../../components/json-ld";
 import { primaryButton, secondaryButton } from "../../../components/landing/buttons";
 import { blog, getBlogPosts, postSummary } from "../../../lib/source";
-import { AREA_SOFT, PostCard, PostIcon, TagChip } from "../../../components/marketing-cards";
+import { AREA_SOFT, PostIcon, PostRow, TagChip } from "../../../components/marketing-cards";
 import { getMDXComponents } from "../../../mdx-components";
 import { SITE_URL, breadcrumbJsonLd, pageMetadata } from "../../../lib/page-metadata";
 import { formatDate } from "../../../lib/format";
@@ -150,13 +150,13 @@ export default async function BlogPost({ params }: { params: Promise<{ slug: str
             <h2 id="more-heading" className="text-xl font-semibold tracking-tight">
               Keep reading
             </h2>
-            <ul className="mt-5 grid gap-5 sm:grid-cols-2 lg:max-w-4xl">
+            <ol className="mt-5 divide-y divide-fd-border border-y border-fd-border">
               {more.map((p) => (
                 <li key={p.url}>
-                  <PostCard post={p} headingLevel={3} />
+                  <PostRow post={p} headingLevel={3} />
                 </li>
               ))}
-            </ul>
+            </ol>
           </section>
         )}
       </main>
