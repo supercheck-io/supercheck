@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { source } from '../../../lib/source';
 import { OG_IMAGE } from '../../../lib/assets';
+import { fitDescription, fitTitle } from '../../../lib/page-metadata';
 import { getMDXComponents } from '../../../mdx-components';
 import { notFound } from 'next/navigation';
 import { DocsRedirect } from '../../../components/docs-redirect';
@@ -112,12 +113,33 @@ export async function generateMetadata(
   const page = source.getPage(params.slug);
   if (!page) notFound();
 
-  const title = `${page.data.title} | Supercheck Docs`;
+  const { name, description } = searchSnippet(page);
+  const title = fitTitle(name, ['Supercheck Docs', 'Supercheck']);
   return {
     title: { absolute: title },
-    description: page.data.description,
+    description,
     alternates: { canonical: page.url },
-    openGraph: { title, description: page.data.description, url: page.url, siteName: 'Supercheck', type: 'article', images: [OG_IMAGE] },
-    twitter: { card: 'summary_large_image', title, description: page.data.description, images: [OG_IMAGE] },
+    openGraph: { title, description, url: page.url, siteName: 'Supercheck', type: 'article', images: [OG_IMAGE] },
+    twitter: { card: 'summary_large_image', title, description, images: [OG_IMAGE] },
   };
+}
+
+type DocsPageEntry = NonNullable<ReturnType<typeof source.getPage>>;
+type OpenApiFrontmatter = { method?: string; structuredData?: { contents?: { content?: string }[] } };
+
+let titleCounts: Map<string, number> | undefined;
+
+/**
+ * Search title and description for a page. Generated API reference pages have no
+ * description, so one is built from the operation's own text, and operations that
+ * share a summary (one endpoint, several methods) get the method in the title.
+ */
+function searchSnippet(page: DocsPageEntry): { name: string; description: string | undefined } {
+  const api = page.data._openapi as OpenApiFrontmatter | undefined;
+  if (!api) return { name: page.data.title, description: page.data.description };
+  titleCounts ??= source.getPages().reduce((m, p) => m.set(p.data.title, (m.get(p.data.title) ?? 0) + 1), new Map<string, number>());
+  const method = api.method?.toUpperCase();
+  const name = method && (titleCounts.get(page.data.title) ?? 0) > 1 ? `${page.data.title} (${method})` : page.data.title;
+  const detail = api.structuredData?.contents?.[0]?.content ?? 'Parameters, request body, responses and errors.';
+  return { name, description: page.data.description ?? fitDescription(`Supercheck REST API: ${page.data.title}. ${detail.replace(/[`*]/g, '')}`) };
 }

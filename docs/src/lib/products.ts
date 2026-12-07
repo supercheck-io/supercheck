@@ -214,7 +214,7 @@ export const products: Product[] = [
     eyebrow: "AI SRE",
     metaTitle: "Open-source AI SRE for incident investigation",
     metaDescription:
-      "Failing monitors and jobs open incidents automatically. Run a read-only AI investigation over your monitor, test and connector evidence, and review cited findings and evidence gaps.",
+      "Failing monitors and jobs open incidents automatically. Run a read-only AI investigation over monitor, test and connector evidence, with cited findings.",
     title: "Investigations that cite their evidence",
     intro:
       "When a monitor or job fails, Supercheck opens an incident and resolves it when the check recovers. Run a read-only AI investigation over stored results, test artifacts and the connectors you enable. Findings link to evidence, and missing data is reported as a gap.",

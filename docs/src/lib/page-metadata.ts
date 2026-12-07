@@ -3,6 +3,23 @@ import { OG_IMAGE } from "./assets";
 
 export const SITE_URL = "https://supercheck.io";
 
+// Search results cut titles at about 60 characters and descriptions at about 160.
+const MAX_TITLE = 60;
+const MAX_DESCRIPTION = 160;
+
+/** Appends the first suffix that keeps the title within search-result length, or none. */
+export function fitTitle(title: string, suffixes: string[]): string {
+  for (const suffix of suffixes) if (title.length + suffix.length + 3 <= MAX_TITLE) return `${title} | ${suffix}`;
+  return title;
+}
+
+/** Cuts text at a word boundary so it fits a meta description. */
+export function fitDescription(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= MAX_DESCRIPTION) return clean;
+  return `${clean.slice(0, clean.lastIndexOf(" ", MAX_DESCRIPTION - 1))}…`;
+}
+
 /** Title, description, canonical and social tags for a marketing page, in the shape the product pages use. */
 export function pageMetadata({
   title,
@@ -17,6 +34,8 @@ export function pageMetadata({
   type?: "website" | "article";
   publishedTime?: string;
 }): Metadata {
+  // Pages pass "Name | Supercheck"; drop the suffix when it would push the title past search-result length.
+  if (title.length > MAX_TITLE) title = title.replace(/ \| Supercheck$/, "");
   return {
     title: { absolute: title },
     description,
