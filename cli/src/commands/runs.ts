@@ -20,7 +20,9 @@ export const runCommand = new Command('run')
   .description('Manage runs')
 
 // The API stores a user cancellation as status 'error' and flags it with `cancelled`; show it as cancelled.
-const cancelledStatus = (run: Record<string, unknown>) => (run.cancelled === true ? { ...run, status: 'cancelled' } : run)
+// Older servers flag a run that is still stopping too, so only a finished ('error') run is relabelled.
+const cancelledStatus = (run: Record<string, unknown>) =>
+  run.cancelled === true && run.status === 'error' ? { ...run, status: 'cancelled' } : run
 
 runCommand
   .command('list')

@@ -105,8 +105,8 @@ export async function GET(
     const response = {
       ...rest,
       errorDetails: publicRunFailureReason(rest.status, rest.errorDetails, runHasReport(rest.reportUrl)),
-      // A user cancellation is stored as status 'error'; flag it as the runs list does.
-      cancelled: rest.errorDetails === RUN_CANCELLATION_MARKER,
+      // A user cancellation ends as status 'error' with the marker; a run still stopping already has the marker.
+      cancelled: rest.status === "error" && rest.errorDetails === RUN_CANCELLATION_MARKER,
       agent: sanitizeAgentSummary({ agent: agentMetadata }),
       isAgentRun: await isAgentRun({ jobId: run.jobId, testId: run.testId, testType, projectId: authCtx.project.id }),
       reportUrl: runReportPath(run.id, run.reportUrl),

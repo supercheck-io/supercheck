@@ -439,6 +439,12 @@ describe('read-only and operational commands', () => {
       }
     })
 
+    it('keeps the status of a run that is still stopping, even if an older server flags it cancelled', async () => {
+      mockGet.mockResolvedValueOnce({ data: { id: 'run-1', status: 'running', cancelled: true } })
+      await runCommand.parseAsync(['node', 'run', 'get', 'run-1'])
+      expect(mockOutputDetail).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'running' }))
+    })
+
     it('unwraps the permissions payload when the API nests it in data', async () => {
       mockGet.mockResolvedValueOnce({ data: { data: { canView: true, canCancel: false } } })
 

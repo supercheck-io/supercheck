@@ -363,6 +363,16 @@ describe('JobNotificationService', () => {
         'Execution timed out after 300000ms',
       ],
       [
+        undefined,
+        "Failed to securely resolve project variables: variable 'API_KEY' could not be resolved",
+        "Failed to securely resolve project variables: variable 'API_KEY' could not be resolved",
+      ],
+      [
+        undefined,
+        'Failed to securely resolve project variables: connect ECONNREFUSED 10.43.0.1:5432',
+        CLOUD_JOB_FAILURE_REASON,
+      ],
+      [
         'true',
         'connect ECONNREFUSED 10.43.0.1:443',
         'connect ECONNREFUSED 10.43.0.1:443',

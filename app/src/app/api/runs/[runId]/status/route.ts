@@ -85,7 +85,7 @@ export async function GET(
       completedAt: run.completedAt,
       durationMs: run.durationMs,
       errorDetails: publicRunFailureReason(run.status, run.errorDetails, runHasReport(reportResult?.s3Url)),
-      cancelled: run.errorDetails === RUN_CANCELLATION_MARKER,
+      cancelled: run.status === "error" && run.errorDetails === RUN_CANCELLATION_MARKER,
       // Use s3Url from reportResult if found, otherwise null
       reportUrl: runReportPath(run.id, reportResult?.s3Url),
     });

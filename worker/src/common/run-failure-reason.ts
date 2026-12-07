@@ -17,7 +17,11 @@ const WORKER_FAILURE_MESSAGES = new Set([
   'Execution capacity stayed full for 30 minutes; the run was not started', // common/capacity-deferral.ts
   'Organization execution capacity stayed occupied; the run was not started', // common/capacity-deferral.ts
 ]);
-const WORKER_FAILURE_PATTERNS = [/^Execution timed out after \d+ms$/];
+const WORKER_FAILURE_PATTERNS = [
+  /^Execution timed out after \d+ms$/,
+  // Keys only, never values (common/services/variable-resolver.service.ts).
+  /^Failed to securely resolve project variables(: (variable|secret) '[\w.-]+' could not be (resolved|decrypted)(; (variable|secret) '[\w.-]+' could not be (resolved|decrypted))*)?$/,
+];
 
 /**
  * The run error as a job-failure alert may carry it. Raw execution errors can name internal infrastructure

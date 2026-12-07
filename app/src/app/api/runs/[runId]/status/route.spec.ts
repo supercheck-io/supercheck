@@ -177,6 +177,12 @@ describe("GET /api/runs/[runId]/status", () => {
     expect(body).toMatchObject({ status: "error", cancelled: true });
   });
 
+  it("does not flag a run that is still stopping after a cancel request", async () => {
+    selectRows([{ id: runId, jobId: "job-1", status: "running", startedAt: null, completedAt: null, durationMs: 0, errorDetails: "Cancellation requested by user" }]);
+    (db.query.reports.findFirst as jest.Mock).mockResolvedValue(undefined);
+    expect(await (await request()).json()).toMatchObject({ status: "running", cancelled: false });
+  });
+
   it("returns a null report url when the run has no stored report", async () => {
     selectRows([
       {
