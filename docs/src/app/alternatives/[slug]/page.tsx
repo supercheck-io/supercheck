@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Box, Cloud, ListChecks, Scale, ServerCog, Target, TriangleAlert } from "lucide-react";
 import { SiteHeader } from "../../../components/site-header";
 import { SiteFooter } from "../../../components/site-footer";
 import { JsonLd } from "../../../components/json-ld";
-import { CheckList, primaryButton, secondaryButton, textLink } from "../../../components/landing/ui";
+import { CheckList, primaryButton, secondaryButton } from "../../../components/landing/ui";
 import { alternatives, getAlternative } from "../../../lib/alternatives";
-import { comparisons } from "../../../lib/compare";
+import { AREA_SOFT, ComparisonCards, FaqAccordion, SupercheckTile, VendorTile } from "../../../components/marketing-cards";
 import { breadcrumbJsonLd, faqJsonLd, pageMetadata } from "../../../lib/page-metadata";
 import { DEMO_URL } from "../../../lib/site-nav";
 
@@ -19,7 +19,11 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const a = getAlternative((await params).slug);
   if (!a) return {};
-  return pageMetadata({ title: `${a.metaTitle} | Supercheck`, description: a.metaDescription, path: `/alternatives/${a.slug}` });
+  return pageMetadata({
+    title: `${a.metaTitle} | Supercheck`,
+    description: a.metaDescription,
+    path: `/alternatives/${a.slug}`,
+  });
 }
 
 export default async function AlternativesPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -29,26 +33,31 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
       <JsonLd data={faqJsonLd(a.faq)} />
-      <JsonLd data={breadcrumbJsonLd([{ name: "Compare", path: "/compare" }, { name: a.metaTitle, path: `/alternatives/${a.slug}` }])} />
+      <JsonLd
+        data={breadcrumbJsonLd([
+          { name: "Compare", path: "/compare" },
+          { name: a.metaTitle, path: `/alternatives/${a.slug}` },
+        ])}
+      />
       <SiteHeader />
 
       <main>
-        <section className="mx-auto max-w-6xl px-4 pt-16 pb-14 sm:px-6 md:pt-24">
-          <Link href="/compare" className="text-sm font-medium text-fd-primary hover:underline">
-            Compare
-          </Link>
-          <h1 className="mt-3 max-w-4xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:leading-[1.08]">
-            {a.title}
-          </h1>
-          <p className="mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-fd-muted-foreground">{a.intro}</p>
-        </section>
-
-        <section aria-labelledby="criteria-heading" className="border-t border-fd-border bg-fd-card/40">
-          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-20">
-            <h2 id="criteria-heading" className="text-2xl font-semibold tracking-tight sm:text-3xl">
+        <section className="mx-auto grid max-w-6xl items-start gap-12 px-4 pt-16 pb-14 sm:px-6 md:pt-24 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+          <div>
+            <Link href="/compare" className="text-sm font-medium text-fd-primary hover:underline">
+              Compare
+            </Link>
+            <h1 className="mt-3 max-w-4xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:leading-[1.08]">{a.title}</h1>
+            <p className="mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-fd-muted-foreground">{a.intro}</p>
+          </div>
+          <div aria-labelledby="criteria-heading" role="region" className="rounded-2xl border border-monitor/25 bg-monitor/5 p-6">
+            <h2 id="criteria-heading" className="flex items-center gap-2.5 font-semibold">
+              <span aria-hidden="true" className={`inline-flex size-8 items-center justify-center rounded-lg ${AREA_SOFT.monitor}`}>
+                <ListChecks className="size-4" />
+              </span>
               What to look for
             </h2>
-            <CheckList items={a.criteria} className="mt-8 max-w-2xl text-base" />
+            <CheckList items={a.criteria} area="monitor" className="mt-5" />
           </div>
         </section>
 
@@ -57,48 +66,67 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
             <h2 id="options-heading" className="text-2xl font-semibold tracking-tight sm:text-3xl">
               The options
             </h2>
-            <ol className="mt-10 divide-y divide-fd-border border-y border-fd-border">
-              {a.options.map((option) => (
-                <li key={option.name} className="grid gap-6 py-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-10">
-                  <div>
-                    <h3 className="text-xl font-semibold tracking-tight">
-                      {option.href.startsWith("/") ? (
-                        <Link href={option.href} className="hover:text-fd-primary">
-                          {option.name}
-                        </Link>
-                      ) : (
-                        <a href={option.href} target="_blank" rel="noopener noreferrer" className="hover:text-fd-primary">
-                          {option.name}
-                        </a>
-                      )}
-                    </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-fd-muted-foreground">{option.summary}</p>
-                    {option.source && (
-                      <p className="mt-2 text-xs text-fd-muted-foreground">
-                        <a href={option.source} target="_blank" rel="noopener noreferrer" className="underline hover:text-fd-foreground">
-                          Source
-                        </a>
-                        , read in {a.asOf}
-                      </p>
-                    )}
-                  </div>
-                  <dl className="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
-                    {[
-                      ["License", option.license],
-                      ["Self-hosting", option.selfHost],
-                      ["Hosted option", option.hosted],
-                      ["Checks", option.checks],
-                      ["Best for", option.bestFor],
-                      ["Keep in mind", option.limits],
-                    ].map(([term, value]) => (
-                      <div key={term}>
-                        <dt className="font-medium">{term}</dt>
-                        <dd className="mt-1 leading-relaxed text-fd-muted-foreground">{value}</dd>
+            <ol className="mt-10 grid gap-5 lg:grid-cols-2">
+              {a.options.map((option) => {
+                const ours = option.name === "Supercheck";
+                return (
+                  <li
+                    key={option.name}
+                    className={`flex flex-col rounded-xl border p-6 ${ours ? "border-automate/30 bg-automate/5" : "border-fd-border bg-fd-background"}`}
+                  >
+                    <div className="flex items-start gap-3">
+                      {ours ? <SupercheckTile /> : <VendorTile name={option.name} />}
+                      <div className="min-w-0">
+                        <h3 className="text-lg font-semibold tracking-tight">
+                          {option.href.startsWith("/") ? (
+                            <Link href={option.href} className="hover:text-fd-primary">
+                              {option.name}
+                            </Link>
+                          ) : (
+                            <a href={option.href} target="_blank" rel="noopener noreferrer" className="hover:text-fd-primary">
+                              {option.name}
+                            </a>
+                          )}
+                        </h3>
+                        {option.source && (
+                          <p className="mt-0.5 text-xs text-fd-muted-foreground">
+                            <a
+                              href={option.source}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="underline hover:text-fd-foreground"
+                            >
+                              Source
+                            </a>
+                            , read in {a.asOf}
+                          </p>
+                        )}
                       </div>
-                    ))}
-                  </dl>
-                </li>
-              ))}
+                    </div>
+                    <p className="mt-4 text-sm leading-relaxed text-fd-muted-foreground">{option.summary}</p>
+                    <dl className="mt-5 grid flex-1 gap-x-6 gap-y-4 border-t border-fd-border pt-5 text-sm sm:grid-cols-2">
+                      {(
+                        [
+                          [Scale, "License", option.license],
+                          [ServerCog, "Self-hosting", option.selfHost],
+                          [Cloud, "Hosted option", option.hosted],
+                          [Box, "Checks", option.checks],
+                          [Target, "Best for", option.bestFor],
+                          [TriangleAlert, "Keep in mind", option.limits],
+                        ] as const
+                      ).map(([Icon, term, value]) => (
+                        <div key={term}>
+                          <dt className="flex items-center gap-1.5 font-medium">
+                            <Icon className="size-3.5 text-fd-muted-foreground" aria-hidden="true" />
+                            {term}
+                          </dt>
+                          <dd className="mt-1 leading-relaxed text-fd-muted-foreground">{value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </li>
+                );
+              })}
             </ol>
             <p className="mt-4 text-xs leading-relaxed text-fd-muted-foreground">
               Third-party details come from each project&rsquo;s own site, documentation or repository, read in {a.asOf}.
@@ -111,14 +139,7 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
             <h2 id="faq-heading" className="text-2xl font-semibold tracking-tight sm:text-3xl">
               Frequently asked questions
             </h2>
-            <dl className="mt-10 grid gap-x-8 gap-y-8 md:grid-cols-2">
-              {a.faq.map((item) => (
-                <div key={item.question} className="border-t border-fd-border pt-6">
-                  <dt className="font-semibold">{item.question}</dt>
-                  <dd className="mt-2 text-sm leading-relaxed text-fd-muted-foreground">{item.answer}</dd>
-                </div>
-              ))}
-            </dl>
+            <FaqAccordion items={a.faq} className="mt-10" />
           </div>
         </section>
 
@@ -129,17 +150,6 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
               <p className="mt-3 text-fd-muted-foreground">
                 The live demo is a populated project with monitors, tests, incidents and a status page.
               </p>
-              {comparisons.length > 0 && (
-                <ul className="mt-5 flex flex-wrap gap-x-6 gap-y-2">
-                  {comparisons.map((c) => (
-                    <li key={c.slug}>
-                      <Link href={`/compare/${c.slug}`} className={textLink}>
-                        Supercheck vs {c.name}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
             </div>
             <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
               <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={primaryButton}>
@@ -152,6 +162,14 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
             </div>
           </div>
         </section>
+        <nav aria-labelledby="more-heading" className="border-t border-fd-border bg-fd-card/40">
+          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+            <h2 id="more-heading" className="text-2xl font-semibold tracking-tight">
+              More comparisons
+            </h2>
+            <ComparisonCards exclude={`/alternatives/${a.slug}`} className="mt-6" />
+          </div>
+        </nav>
       </main>
 
       <SiteFooter />

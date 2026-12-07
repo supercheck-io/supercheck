@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { blog as blogPosts, docs } from '../../.source';
 import { createMDXSource } from 'fumadocs-mdx/runtime/next';
 import { type InferPageType, loader } from 'fumadocs-core/source';
@@ -35,4 +37,19 @@ export const blog = loader({
 /** Posts newest first. */
 export function getBlogPosts() {
   return blog.getPages().sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
+}
+
+/** Card data for a post, with reading time from the MDX source at about 220 words a minute. */
+export function postSummary(post: ReturnType<typeof blog.getPages>[number]) {
+  const text = readFileSync(join(process.cwd(), 'content/blog', `${post.slugs[0]}.mdx`), 'utf8');
+  return {
+    url: post.url,
+    title: post.data.title,
+    description: post.data.description,
+    date: post.data.date,
+    tags: post.data.tags,
+    area: post.data.area,
+    icon: post.data.icon,
+    minutes: Math.max(1, Math.round(text.split(/\s+/).length / 220)),
+  };
 }
