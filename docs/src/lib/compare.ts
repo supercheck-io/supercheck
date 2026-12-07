@@ -41,7 +41,7 @@ const SELF_HOST = {
 const INTERVALS = `${catalog.plus.limits.minCheckIntervalMinutes} minute for HTTP, website, ping and port monitors on paid plans; ${MIN_SYNTHETIC_INTERVAL_MINUTES} minutes for browser monitors`;
 
 // Glance-card form of INTERVALS.
-const SHORTEST = `${catalog.plus.limits.minCheckIntervalMinutes} min; ${MIN_SYNTHETIC_INTERVAL_MINUTES} min for browser`;
+const SHORTEST = `${catalog.plus.limits.minCheckIntervalMinutes} min on paid plans; ${MIN_SYNTHETIC_INTERVAL_MINUTES} min for browser`;
 
 const CLOUD_REGION = {
   name: "Where browser checks run",
