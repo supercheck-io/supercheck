@@ -86,7 +86,12 @@ export function renewedPeriod(
   const stampedEnd = receipt.billingPeriodEnd;
   const inPeriod = receipt.createdAt < stampedEnd;
   const waitFrom = inPeriod ? stampedEnd : receipt.createdAt;
-  if (inPeriod && now - stampedEnd.getTime() >= RENEWAL_GRACE_MS) {
+  // In-period usage moves only once its own period has ended; a window changed mid-period is held for review.
+  if (
+    inPeriod &&
+    (stampedEnd.getTime() > now ||
+      now - stampedEnd.getTime() >= RENEWAL_GRACE_MS)
+  ) {
     throw new Error(CLOSED_RECEIPT_ERROR);
   }
   const { usagePeriodStart: start, usagePeriodEnd: end } = org;

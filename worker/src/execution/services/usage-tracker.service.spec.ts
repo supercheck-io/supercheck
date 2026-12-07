@@ -1003,6 +1003,18 @@ describe('renewal gap', () => {
     });
   });
 
+  it('holds in-period usage for review when the window changes before its period ends', () => {
+    const receipt = {
+      createdAt: new Date(renewedAt.getTime() - 60_000),
+      billingPeriodEnd: renewedAt,
+    };
+    expect(() =>
+      renewedPeriod(receipt, next, renewedAt.getTime() - 30_000),
+    ).toThrow(
+      'Execution usage billing period closed; manual reconciliation required',
+    );
+  });
+
   it('waits for the renewal, then parks in-period usage a day after its period closed', () => {
     const receipt = {
       createdAt: new Date(renewedAt.getTime() - 60_000),
