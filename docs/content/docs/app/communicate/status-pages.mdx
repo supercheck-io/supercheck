@@ -315,7 +315,7 @@ flowchart LR
 </Steps>
 
 <Callout type="warn">
-On Cloudflare, set the CNAME to **DNS only** (grey cloud) while you verify, because a proxied record hides the CNAME. After verification you can turn the proxy on. Keep the TXT record forever: ownership is rechecked daily, and a failed recheck never unverifies the domain.
+On Cloudflare, set the CNAME to **DNS only** (grey cloud) while you verify, because a proxied record hides the CNAME. After verification you can turn the proxy on, with SSL/TLS **Full** or **Full (strict)** for that hostname (self-hosted: see below). Keep the TXT record forever: ownership is rechecked daily, and a failed recheck never unverifies the domain.
 </Callout>
 
 To remove the domain, clear the field and save. The default URL keeps working.
@@ -344,6 +344,7 @@ Supercheck Cloud issues HTTPS automatically. Local development uses `http://loca
 | Target not publicly resolvable | Point the target to your app with A/AAAA or wildcard DNS |
 | Domain already in use | Remove it from the other status page first |
 | 404 | Verify DNS and publish the page; keep the hostname outside `STATUS_PAGE_DOMAIN` |
+| Redirect loop | Cloudflare SSL/TLS is **Flexible**; set it to **Full** for that hostname |
 | Cloudflare 526 or browser certificate warning | Use SSL **Full** for that hostname, or install a certificate for it at your origin |
 
 </Accordion>
