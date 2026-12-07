@@ -5,6 +5,8 @@ import { S3Client, HeadBucketCommand } from '@aws-sdk/client-s3';
 
 type S3Check = { status: 'ok' | 'error'; latencyMs?: number; error?: string };
 
+const REDIS_PROBE_TIMEOUT_MS = 5000;
+
 // The route is public and the probe is signed with real credentials, so share one
 // in-flight probe and reuse the result briefly instead of hitting storage per request.
 const S3_CHECK_TTL_MS = 8000;
@@ -114,14 +116,19 @@ export async function GET() {
       const redisStart = Date.now();
       // Reuse existing Redis connection from queue module to avoid connection leak
       // Previously created new connection every 30s which caused overhead
-      const { getRedisConnection } = await import('@/lib/queue');
-      const redis = await getRedisConnection();
-      
-      if (!redis) {
-        throw new Error('Redis connection is not initialized');
-      }
-
-      await redis.ping();
+      // The queue client never times out a command (maxRetriesPerRequest: null, no commandTimeout), so bound the probe like S3's.
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        (async () => {
+          const { getRedisConnection } = await import('@/lib/queue');
+          const redis = await getRedisConnection();
+          if (!redis) throw new Error('Redis connection is not initialized');
+          await redis.ping();
+        })(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Redis ping timed out')), REDIS_PROBE_TIMEOUT_MS);
+        }),
+      ]).finally(() => clearTimeout(timer));
       // Don't quit - reuse the connection pool
       checks.redis = { status: 'ok', latencyMs: Date.now() - redisStart };
     } catch (error) {

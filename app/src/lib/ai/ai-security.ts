@@ -426,17 +426,10 @@ export class AISecurityService {
       const key = pathParts.slice(1).join("/"); // e.g., 'testId/report/data/file.md'
 
       // Use AWS SDK to fetch the markdown content
-      const { S3Client, GetObjectCommand } = await import("@aws-sdk/client-s3");
+      const { GetObjectCommand } = await import("@aws-sdk/client-s3");
+      const { createS3Client } = await import("@/lib/s3-client");
 
-      const s3Client = new S3Client({
-        region: process.env.AWS_REGION || "us-east-1",
-        endpoint: process.env.S3_ENDPOINT || "http://localhost:9000",
-        credentials: {
-          accessKeyId: process.env.AWS_ACCESS_KEY_ID || "minioadmin",
-          secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || "minioadmin",
-        },
-        forcePathStyle: true, // Required for RustFS/MinIO path-style addressing
-      });
+      const s3Client = createS3Client();
 
       const command = new GetObjectCommand({
         Bucket: bucket,

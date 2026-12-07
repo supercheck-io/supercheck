@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { safeErrorFields } from "@/lib/log-safe-error";
 import { loginLockoutBefore, loginLockoutHooks } from "@/lib/security/login-lockout-hooks";
 import { guardProfileUpdate } from "@/lib/security/profile-update-guard";
 import { allowSessionForTwoFactorUser, revokeTrustedDevices, twoFactorAfter, twoFactorBefore } from "@/lib/auth/two-factor";
@@ -290,11 +291,11 @@ export const auth = betterAuth({
             });
 
             if (!result.success) {
-              console.error("Failed to send verification email:", result.error);
+              console.error("Failed to send verification email:", safeErrorFields(result.error));
               throw new Error("Failed to send verification email");
             }
 
-            console.log("Verification email sent successfully to:", user.email);
+            console.log("Verification email sent for user", user.id);
           } catch (error) {
             console.error("Error sending verification email:", error);
             throw error;

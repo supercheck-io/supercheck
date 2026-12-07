@@ -2,6 +2,7 @@ import * as nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
 import type SMTPPool from 'nodemailer/lib/smtp-pool';
 import { isUndeliverableRecipient } from './email-recipient-policy';
+import { scrubString } from '../sentry-scrub';
 
 /**
  * One pooled SMTP transporter shared by every worker email sender. It is rebuilt
@@ -157,7 +158,8 @@ export async function sendMailToRecipients(
       sentCount++;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      onWarn?.(`SMTP delivery failed for ${to}: ${msg}`);
+      // Scrubbed: the server's reply often quotes the rejected address.
+      onWarn?.(`SMTP delivery failed for a recipient: ${scrubString(msg)}`);
       failedRecipients.push(to);
       errors[to] = msg;
       const code = (error as { code?: unknown })?.code;

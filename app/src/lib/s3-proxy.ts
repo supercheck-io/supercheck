@@ -1,26 +1,12 @@
-import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
-
-// Get S3 credentials from environment variables
-const AWS_ACCESS_KEY_ID = process.env.AWS_ACCESS_KEY_ID || "minioadmin";
-const AWS_SECRET_ACCESS_KEY = process.env.AWS_SECRET_ACCESS_KEY || "minioadmin";
-const AWS_REGION = process.env.AWS_REGION || "us-east-1";
-const S3_ENDPOINT = process.env.S3_ENDPOINT || "http://localhost:9000";
+import { GetObjectCommand, type S3Client } from "@aws-sdk/client-s3";
+import { createS3Client } from "./s3-client";
 
 // Interface for S3 error objects
 interface S3Error extends Error {
   Code?: string;
 }
 
-// Initialize S3 client
-const s3Client = new S3Client({
-  region: AWS_REGION,
-  endpoint: S3_ENDPOINT,
-  credentials: {
-    accessKeyId: AWS_ACCESS_KEY_ID,
-    secretAccessKey: AWS_SECRET_ACCESS_KEY,
-  },
-  forcePathStyle: true, // Required for MinIO
-});
+const s3Client = createS3Client();
 
 // Helper function to handle various stream types from S3
 async function streamToUint8Array(
