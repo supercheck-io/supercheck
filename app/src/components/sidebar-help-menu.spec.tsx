@@ -35,8 +35,15 @@ describe("SidebarHelpMenu", () => {
     expect(writeText).toHaveBeenCalledWith("Supercheck v1.8.0");
   });
 
+  it("says so when the clipboard is unavailable", async () => {
+    Object.assign(navigator, { clipboard: undefined });
+    open("v1.8.0");
+    fireEvent.click(screen.getByRole("menuitem", { name: /copy version/ }));
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith("Could not copy the version"));
+  });
+
   it("hides the version row when the build has no release version", () => {
-    open(undefined);
+    open("");
     expect(screen.getAllByRole("menuitem")).toHaveLength(2);
     expect(screen.queryByText(/Supercheck v/)).toBeNull();
   });
