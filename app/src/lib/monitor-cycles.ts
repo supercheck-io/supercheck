@@ -57,6 +57,11 @@ export function monitorCheckTimeoutConfig(
     const timeoutSeconds = (configured ?? AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS) + AI_ENDPOINT_GRACE_SECONDS;
     return { timeoutSeconds, maxTimeoutSeconds: timeoutSeconds };
   }
+  // The worker gives MCP checks the same 5 s grace over their timeout (default 30 s).
+  if (type === "mcp_server") {
+    const timeoutSeconds = (configured ?? DEFAULT_CHECK_TIMEOUT_SECONDS) + AI_ENDPOINT_GRACE_SECONDS;
+    return { timeoutSeconds, maxTimeoutSeconds: timeoutSeconds };
+  }
   // A website check runs the HTTP check, then the SSL check, each with the configured timeout.
   if (type === "website" && c?.enableSslCheck) {
     const timeoutSeconds = (configured ?? DEFAULT_CHECK_TIMEOUT_SECONDS) + (configured ?? SSL_CHECK_DEFAULT_TIMEOUT_SECONDS);

@@ -43,6 +43,11 @@ describe("monitor cycle helpers", () => {
     expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("http_request", { aiEndpoint, timeoutSeconds: 120 }, {}))).toBe((300 + 2 * 125) * 1000);
   });
 
+  it("gives MCP checks their timeout plus the 5 s grace", () => {
+    expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("mcp_server", {}, {}))).toBe((300 + 2 * 35) * 1000);
+    expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("mcp_server", { timeoutSeconds: 60 }, {}))).toBe((300 + 2 * 65) * 1000);
+  });
+
   it("gives website checks with SSL the HTTP and SSL timeouts back to back", () => {
     expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("website", { enableSslCheck: true }, {}))).toBe((300 + 2 * 40) * 1000);
     expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("website", { enableSslCheck: true, timeoutSeconds: 300 }, {}))).toBe((300 + 2 * 600) * 1000);
