@@ -73,6 +73,14 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
                       )}
                     </h3>
                     <p className="mt-2 text-sm leading-relaxed text-fd-muted-foreground">{option.summary}</p>
+                    {option.source && (
+                      <p className="mt-2 text-xs text-fd-muted-foreground">
+                        <a href={option.source} target="_blank" rel="noopener noreferrer" className="underline hover:text-fd-foreground">
+                          Source
+                        </a>
+                        , read in {a.asOf}
+                      </p>
+                    )}
                   </div>
                   <dl className="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
                     {[
@@ -94,17 +102,6 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
             </ol>
             <p className="mt-4 text-xs leading-relaxed text-fd-muted-foreground">
               Third-party details come from each project&rsquo;s own site, documentation or repository, read in {a.asOf}.
-              Sources:{" "}
-              {a.options
-                .filter((o) => o.source)
-                .map((o, i, list) => (
-                  <span key={o.name}>
-                    <a href={o.source} target="_blank" rel="noopener noreferrer" className="underline hover:text-fd-foreground">
-                      {o.name}
-                    </a>
-                    {i < list.length - 1 ? ", " : "."}
-                  </span>
-                ))}
             </p>
           </div>
         </section>

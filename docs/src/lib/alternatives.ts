@@ -155,7 +155,7 @@ export const alternatives: AlternativesPage[] = [
         hosted: "None listed in the project README",
         checks: "HTTP(s), keyword, JSON query, TCP, ping, DNS, WebSocket, push, Docker containers and more",
         bestFor: "Simple self-hosted uptime checks with a large choice of notification services",
-        limits: "No browser or Playwright monitors listed",
+        limits: "Its beta Browser Engine monitor loads a page in Chromium; it does not run Playwright test scripts",
         source: "https://github.com/louislam/uptime-kuma",
       },
       {
@@ -199,7 +199,7 @@ export const alternatives: AlternativesPage[] = [
       {
         question: "Can Uptime Kuma run Playwright browser checks?",
         answer:
-          "Its README lists no browser or Playwright monitor type. Supercheck runs Playwright tests as synthetic monitors, so you can check a login or checkout flow, and it is self-hosted and open source as well.",
+          "Its beta Browser Engine monitor loads a page in Chromium, but it does not run Playwright test scripts. Supercheck runs Playwright tests as synthetic monitors, so you can check a login or checkout flow, and it is self-hosted and open source as well.",
       },
       {
         question: "Which alternative keeps monitors in a config file?",
