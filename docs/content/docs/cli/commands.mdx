@@ -26,7 +26,7 @@ Every command is `supercheck <group> <command>`. Run `supercheck <command> --hel
 | [Monitoring-as-Code](#monitoring-as-code) | `pull`, `diff`, `deploy`, `destroy` |
 | [Utilities](#utilities) | `health`, `locations`, `upgrade`, `doctor` |
 
-Heartbeat and MCP monitors (`--type heartbeat`, `--type mcp_server`, `monitor heartbeat-url`, `heartbeat ping`), `--preset ai-endpoint`, agent tests, `notification test`, and the `incident` and `maintenance` groups need CLI 0.6.0 or later. `incident note`, `incident status`, `incident postmortem-save`, `heartbeat ping --exit-code` and the heartbeat `--cron` and `--timezone` flags need CLI 0.7.0 or later and a Supercheck 1.7.0 server. Run `supercheck --version` to check yours.
+Heartbeat and MCP monitors (`--type heartbeat`, `--type mcp_server`, `monitor heartbeat-url`, `heartbeat ping`), `--preset ai-endpoint`, agent tests, `notification test`, and the `incident` and `maintenance` groups need CLI 0.6.0 or later. `incident note`, `incident status`, `incident postmortem-save`, `heartbeat ping --exit-code` and the heartbeat `--cron` and `--timezone` flags need CLI 0.7.0 or later and a Supercheck 1.8.0 server. Run `supercheck --version` to check yours.
 
 ## Common tasks
 
@@ -656,7 +656,7 @@ Copilot is read-only. Use an incident your token can access, and add `--live-con
 | `deployments record` | Record a deploy of a service. In GitHub Actions and GitLab CI the commit, author, run link and run reference are filled in | `--service` (required), `--env`, `--release`, `--commit`, `--message`, `--author`, `--url`, `--status`, `--ref`, `--started-at`, `--finished-at` |
 | `deployments list` | List recorded deploys, newest first | `--service`, `--env`, `--since`, `--limit` |
 
-`record` needs `sre_service:update`; `list` needs `sre_service:view`. Both need a CLI and a Supercheck server released after CLI 0.7.0 and Supercheck 1.7.0; an older server reports that it is too old. See [Deploy tracking](/docs/app/investigate/deployments).
+`record` needs `sre_service:update`; `list` needs `sre_service:view`. Both need CLI 0.8.0 or later and Supercheck 1.8.0 or later; an older server reports that it is too old. See [Deploy tracking](/docs/app/investigate/deployments).
 
 ## Monitoring-as-Code
 

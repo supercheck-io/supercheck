@@ -364,10 +364,10 @@ claude mcp add --transport http supercheck \\
           filename: "terminal",
           lang: "bash",
           code: `# Download the installer for a release
-curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.7.0/deploy/docker/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.0/deploy/docker/install.sh -o install.sh
 
 # Install on a Linux server with your domain and HTTPS
-sudo bash install.sh --version 1.7.0 --domain app.example.com --email you@example.com --yes`,
+sudo bash install.sh --version 1.8.0 --domain app.example.com --email you@example.com --yes`,
         },
       },
     ],

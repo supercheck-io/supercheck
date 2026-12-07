@@ -8,10 +8,38 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-07
+
+This release adds two-factor authentication and deploy tracking, and makes runs, monitors and data retention more reliable.
+
+### Upgrade notes
+
+- **Migrations.** The app applies four migrations on start. One builds an index without locking its table, so the first start after the upgrade can take a little longer on a large database.
+- **Remote workers.** Upgrade the main server first, then every remote worker. Workers now check a monitor against its current saved target, not the one queued with the check.
+- **CLI.** `supercheck deployments` needs CLI 0.8.0 or later.
+
 ### Added
 
 - **Two-factor authentication.** Users on every plan can require a code from an authenticator app, with 10 single-use backup codes, after password, GitHub or Google sign-in. Turn it on under **Account → Security**. Changes are audited and emailed, and super admins can reset it for a verified user who lost their device. Self-hosted: keep `BETTER_AUTH_SECRET` stable, since it encrypts the 2FA secrets.
 - **Deploy tracking.** Record deploys from CI with `supercheck deployments record` or `POST /api/sre/deployments`. Service pages show recent deploys with version, status and environment; AI SRE briefs and investigations cite deploys of the incident's services from the day before it started; the MCP server adds `list_deployments`. Deploys are kept for 13 months.
+
+### Fixed
+
+- **Run failure reasons.** Failed runs show a readable reason, and a finished run no longer reports a false report timeout.
+- **Heartbeat state.** A heartbeat monitor moves from pending to up as soon as its first ping arrives.
+- **Monitor checks.** A check uses the monitor's current target, and monitors created through the API or CLI without alert settings get the default incident settings instead of never alerting.
+- **Connector errors.** A failed connector check shows a short TLS message instead of raw OpenSSL text.
+- **Requirement coverage.** Coverage refreshes after a k6 job runs, and `supercheck validate` explains script errors more clearly.
+- **Execution and scheduling.** Run pods are no longer evicted mid-run by the cluster autoscaler, runs get more time to start, monitors with the same interval no longer all fire on the same second, and duplicate schedules are removed.
+- **Self-hosted first run.** The first run on a Docker install without k3s no longer fails.
+- **Super Admin.** The users list shows every user, not only the newest 200.
+- **Data retention.** Cleanup shares its work fairly across organizations, and expired status page subscribers are purged faster.
+- **Supercheck Cloud.** Plan limits, usage reporting and account recovery are more reliable.
+- **Logs and errors.** Signed-out dashboard loads are no longer logged as failures, and server errors carry the running version.
+
+### Security
+
+- **Docs dependencies.** DOMPurify in the docs site is updated to 3.5.1.
 
 ## [1.7.0] - 2026-12-05
 
@@ -388,7 +416,8 @@ This release replaces MinIO with RustFS, adds a read-only MCP server, and opens 
 - **Runs and reports.** Test execution, reports and results visualization.
 - **Teams.** Project and team management, authentication and authorization.
 
-[Unreleased]: https://github.com/supercheck-io/supercheck/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/supercheck-io/supercheck/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/supercheck-io/supercheck/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/supercheck-io/supercheck/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/supercheck-io/supercheck/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/supercheck-io/supercheck/compare/v1.4.0...v1.5.0

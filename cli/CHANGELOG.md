@@ -6,6 +6,14 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07
+
+This release adds deploy tracking.
+
+### Upgrade notes
+
+- **Server version.** `deployments` needs Supercheck 1.8.0 or later.
+
 ### Added
 
 - **Deploy tracking.** `deployments record` records a deploy of a service, filling in the commit, author, run link and run reference in GitHub Actions and GitLab CI. `deployments list` lists recorded deploys. Needs a server with deploy tracking.
@@ -188,7 +196,8 @@ Requirements, status pages, test priority and tags work from the terminal and as
 
 - **First release.** First tracked release of `@supercheck/cli`.
 
-[Unreleased]: https://github.com/supercheck-io/supercheck/compare/cli-v0.7.0...HEAD
+[Unreleased]: https://github.com/supercheck-io/supercheck/compare/cli-v0.8.0...HEAD
+[0.8.0]: https://github.com/supercheck-io/supercheck/compare/cli-v0.7.0...cli-v0.8.0
 
 [0.7.0]: https://github.com/supercheck-io/supercheck/compare/cli-v0.6.0...cli-v0.7.0
 [0.6.0]: https://github.com/supercheck-io/supercheck/compare/cli-v0.5.0...cli-v0.6.0
