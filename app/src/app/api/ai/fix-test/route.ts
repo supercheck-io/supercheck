@@ -24,6 +24,7 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { subscriptionService } from "@/lib/services/subscription-service";
 import { resolveRunArtifact } from "@/lib/ai/run-artifact";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 // S3 Client configuration
 const s3Client = new S3Client({
@@ -40,9 +41,11 @@ export async function POST(request: NextRequest) {
   let refundCredit: (() => Promise<void>) | undefined;
   try {
     // Step 1: Input validation and sanitization
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
     let validatedInput: ReturnType<typeof AISecurityService.validateInputs>;
     try {
-      validatedInput = AISecurityService.validateInputs(await request.json());
+      validatedInput = AISecurityService.validateInputs(read.body);
     } catch {
       return NextResponse.json(
         { success: false, reason: "invalid_request", message: "Invalid request body" },

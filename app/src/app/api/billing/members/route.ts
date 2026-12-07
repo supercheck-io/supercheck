@@ -20,6 +20,7 @@ import {
 import { createAuditLog } from "@/lib/audit-log";
 import { PlanLimitBusyError, withPlanLimitLock } from "@/lib/middleware/plan-limit-lock";
 import { isOrgPendingDeletion, pendingDeletionResponse } from "@/lib/deletion/org-state";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const bodySchema = z.object({
   organizationId: z.string().uuid(),
@@ -81,7 +82,9 @@ export async function POST(request: NextRequest) {
 
     const limited = await billingRateLimitResponse(userId, "seats");
     if (limited) return limited;
-    const parsed = bodySchema.safeParse(await request.json().catch(() => null));
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const parsed = bodySchema.safeParse(read.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: `Choose a whole number of members from ${PRO_INCLUDED_MEMBERS} to ${MAX_MEMBER_SEATS}.` },

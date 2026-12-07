@@ -8,6 +8,7 @@ import { getUserOrgRole } from "@/lib/rbac/middleware";
 import { Role } from "@/lib/rbac/permissions";
 import { requireSameOriginRequest } from "@/lib/security/same-origin";
 import { POLAR_CUSTOMER_REMOVED, reconcilePolarSubscription, reconciliationErrorReason } from "@/lib/services/subscription-reconciliation";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 /**
  * POST /api/subscription/reconcile
@@ -21,7 +22,12 @@ export async function POST(request: NextRequest) {
     const { userId, organizationId, isCliAuth } = await requireUserAuthContext();
     if (isCliAuth) return NextResponse.json({ error: "Requires an interactive browser session" }, { status: 403 });
     if (!organizationId) return NextResponse.json({ error: "No active organization found" }, { status: 400 });
-    const body = request.headers.get("content-type")?.includes("application/json") ? await request.json().catch(() => null) : {};
+    let body: unknown = {};
+    if (request.headers.get("content-type")?.includes("application/json")) {
+      const read = await readJsonBody(request);
+      if (read instanceof NextResponse) return read;
+      body = read.body;
+    }
     const parsed = z.object({ organizationId: z.string().uuid().optional() }).strict().safeParse(body);
     if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
     if (parsed.data.organizationId && parsed.data.organizationId !== organizationId) {

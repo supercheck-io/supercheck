@@ -9,6 +9,7 @@ import { tagNameError, tagColorError, isTagNameConflict } from '@/lib/tag-valida
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { acquireXactLock, PlanLimitBusyError, projectTagsLockKey } from "@/lib/middleware/plan-limit-lock";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 export async function GET() {
   try {
@@ -53,12 +54,9 @@ export async function POST(request: NextRequest) {
     const originError = requireSessionSameOrigin(request, context.isCliAuth);
     if (originError) return originError;
 
-    let rawBody: unknown;
-    try {
-      rawBody = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const rawBody: unknown = read.body;
     const { name, color } = rawBody as Record<string, any>;
     
     // PERFORMANCE: Use checkPermissionWithContext to avoid 5-8 duplicate DB queries

@@ -12,6 +12,7 @@ import { eq, and, ne, count, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { logAuditEvent } from '@/lib/audit-logger';
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 // Status transitions are not editable here: DELETE owns soft-delete (project:delete, non-default).
 const updateProjectSchema = z
@@ -162,7 +163,9 @@ export async function PUT(
       return await forbiddenOrNotFound(userId, organizationId, 'Insufficient permissions to update project', 'Project not found');
     }
     
-    const parsed = updateProjectSchema.safeParse(await request.json().catch(() => null));
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const parsed = updateProjectSchema.safeParse(read.body);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Invalid project data' }, { status: 400 });
     }

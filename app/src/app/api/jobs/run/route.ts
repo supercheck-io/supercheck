@@ -35,6 +35,7 @@ import { requireSameOriginRequest } from "@/lib/security/same-origin";
 import { isDeletingError } from "@/lib/deletion/errors";
 
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 export async function POST(request: NextRequest) {
   let jobId: string | null = null;
   let runId: string | null = null;
@@ -51,12 +52,9 @@ export async function POST(request: NextRequest) {
       if (originError) return originError;
     }
     
-    let data;
-    try {
-      data = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const data = read.body;
     jobId = data.jobId as string;
     const testData = data.tests;
     const trigger = data.trigger as JobTrigger; // Requested trigger from request body

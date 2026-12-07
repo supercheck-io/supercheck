@@ -24,6 +24,7 @@ import { readOrgPendingOn } from '@/lib/deletion/org-state';
 import { OrganizationMembershipChangedError, requestOrganizationDeletion, soleMemberOrganizations } from '@/lib/deletion/organization';
 import { isImpersonatedSession } from '@/lib/rbac/middleware';
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = await params;
@@ -78,7 +79,9 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const currentAdmin = await getCurrentUser();
     if (!currentAdmin) throw new Error('Authentication required');
 
-    const parsed = updateUserSchema.safeParse(await request.json().catch(() => null));
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const parsed = updateUserSchema.safeParse(read.body);
     if (!parsed.success) {
       return NextResponse.json(
         { success: false, error: 'Invalid user update' },
@@ -234,7 +237,9 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     // Organizations where this user is the only member are deleted with the user. The admin must
     // confirm that exact set (the dialog lists them), so a stale or blind request cannot delete one.
     const soleMemberOrgs = await soleMemberOrganizations(userId);
-    const body = (await request.json().catch(() => ({}))) as { confirmDeleteOrganizationIds?: unknown };
+    const read = await readJsonBody(request, undefined, { optional: true });
+    if (read instanceof NextResponse) return read;
+    const body = read.body as { confirmDeleteOrganizationIds?: unknown };
     const confirmed = new Set(Array.isArray(body.confirmDeleteOrganizationIds) ? body.confirmDeleteOrganizationIds : []);
     if (soleMemberOrgs.length !== confirmed.size || soleMemberOrgs.some((org) => !confirmed.has(org.id))) {
       return NextResponse.json(
@@ -355,12 +360,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const originError = requireSessionSameOrigin(request);
     if (originError) return originError;
     
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
     const { action, organizationId } = body;
     
     if (action === 'impersonate') {

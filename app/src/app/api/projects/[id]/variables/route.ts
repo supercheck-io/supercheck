@@ -14,6 +14,7 @@ import { PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { z } from "zod";
 import { loadCreators } from "@/lib/creators";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const FILE_VARIABLES_BUCKET = process.env.S3_PROJECT_DATA_FILES_BUCKET_NAME || "project-data-files";
 
@@ -142,16 +143,9 @@ export async function POST(
       }
 
       // Standard variable/secret creation via JSON
-      let body;
-      try {
-        body = await request.json();
-      } catch (parseError) {
-        console.error("Invalid JSON in request body:", parseError);
-        return NextResponse.json(
-          { error: "Invalid request body" },
-          { status: 400 }
-        );
-      }
+      const read = await readJsonBody(request);
+      if (read instanceof NextResponse) return read;
+      const body = read.body;
 
       // Reject file-type variables sent as JSON — they must use multipart/form-data
       if (body && body.type === "file") {

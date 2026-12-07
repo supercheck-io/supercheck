@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { switchProject } from '@/lib/project-context';
 import { requireSameOriginRequest } from '@/lib/security/same-origin';
 import { z } from 'zod';
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const schema = z.object({ projectId: z.string().uuid() }).strict();
 
@@ -9,7 +10,9 @@ export async function POST(request: NextRequest) {
   const originError = requireSameOriginRequest(request);
   if (originError) return originError;
   try {
-    const parsed = schema.safeParse(await request.json().catch(() => null));
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const parsed = schema.safeParse(read.body);
 
     if (!parsed.success) {
       return NextResponse.json(

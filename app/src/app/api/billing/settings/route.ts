@@ -10,6 +10,7 @@ import { requireSameOriginRequest } from "@/lib/security/same-origin";
 import { BillingSettingsValidationError } from "@/lib/billing-errors";
 
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 /**
  * GET /api/billing/settings
  * Get billing settings for the active organization
@@ -132,7 +133,9 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const body = await request.json().catch(() => null);
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
     const validation = updateSettingsSchema.safeParse(body);
 
     if (!validation.success) {

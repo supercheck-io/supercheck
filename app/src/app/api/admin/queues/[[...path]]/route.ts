@@ -28,6 +28,7 @@ import { getStatusPageQueue } from "@/lib/status-page-scheduler";
 import { getIncidentRenotifyQueue } from "@/lib/sre/incident-renotify";
 
 import type { NextBullBoardAdapterState } from "@/lib/bull-board/next-adapter";
+import { DEFAULT_MAX_JSON_BODY_BYTES, isJsonObject, readCappedJson } from "@/lib/http/read-capped-json";
 
 // Configuration constants
 const BULL_BOARD_BASE_PATH = "/api/admin/queues";
@@ -339,11 +340,11 @@ const parseRequestBody = async (
   const contentType = request.headers.get("content-type") || "";
 
   if (contentType.includes("application/json")) {
-    try {
-      return await request.json();
-    } catch {
-      throw new HttpError(400, "Invalid JSON payload");
-    }
+    const read = await readCappedJson(request, DEFAULT_MAX_JSON_BODY_BYTES);
+    if (read.tooLarge) throw new HttpError(413, "Request body too large");
+    if (read.data === undefined) return {};
+    if (!isJsonObject(read.data)) throw new HttpError(400, "Invalid JSON payload: the body must be a JSON object");
+    return read.data;
   }
 
   if (contentType.includes("application/x-www-form-urlencoded")) {

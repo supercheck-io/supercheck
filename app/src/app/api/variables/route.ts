@@ -22,6 +22,7 @@ import { createVariableSchema } from "@/lib/validations/variable";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 export async function GET() {
   try {
     const context = await requireAuthContext();
@@ -71,15 +72,9 @@ export async function POST(request: NextRequest) {
       return await permissionDeniedResponse(context.organizationId, "Insufficient permissions");
     }
 
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json(
-        { error: "Invalid request body" },
-        { status: 400 }
-      );
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
 
     const validation = createVariableSchema.safeParse(body);
     if (!validation.success) {

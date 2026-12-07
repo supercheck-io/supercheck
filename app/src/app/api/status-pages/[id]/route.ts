@@ -32,6 +32,7 @@ import { deleteStatusPageWithLinks } from "@/lib/resource-deletion/linked-record
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 // UUID validation schema
 const uuidSchema = z.string().uuid("Invalid status page ID format");
 
@@ -345,12 +346,9 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       return await permissionDeniedResponse(authCtx.organizationId, "Insufficient permissions to update status pages");
     }
 
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body: unknown = read.body;
 
     const managedKeyError = findServerManagedKeyError(body);
     if (managedKeyError) {

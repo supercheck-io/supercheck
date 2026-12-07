@@ -31,6 +31,7 @@ import { createSreEvidenceTools, createSreIncidentTool } from "@/sre/tools/evide
 import { requireSreSameOriginRequest, requireSreSubscription } from "../_auth";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 const chatRequestSchema = z.object({
   conversationId: z.string().uuid().optional().nullable(),
   incidentId: z.string().uuid().optional().nullable(),
@@ -345,15 +346,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let parsedBody: unknown;
-  try {
-    parsedBody = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "Invalid SRE chat request" },
-      { status: 400 },
-    );
-  }
+  const read = await readJsonBody(request);
+  if (read instanceof NextResponse) return read;
+  const parsedBody: unknown = read.body;
 
   const parsed = chatRequestSchema.safeParse(parsedBody);
   if (!parsed.success) {

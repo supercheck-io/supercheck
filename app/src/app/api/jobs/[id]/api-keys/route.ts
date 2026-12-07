@@ -14,6 +14,7 @@ import crypto from "crypto";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 const logger = createLogger({ module: 'api-keys' });
 
 // Validation schemas
@@ -150,15 +151,9 @@ export async function POST(
     }
 
     // Parse and validate request body
-    let requestBody;
-    try {
-      requestBody = await request.json();
-    } catch {
-      return NextResponse.json(
-        { error: "Invalid JSON in request body" },
-        { status: 400 }
-      );
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const requestBody = read.body;
 
     // Validate input data
     const validation = createApiKeySchema.safeParse(requestBody);

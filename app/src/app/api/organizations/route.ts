@@ -4,6 +4,7 @@ import { requireUserAuthContext, isAuthError, authErrorStatus } from '@/lib/auth
 import { getSelectableOrganizations } from '@/lib/session';
 import { requireSameOriginRequest } from '@/lib/security/same-origin';
 import { createOrganization, OrganizationManagementError } from '@/lib/services/organization-management';
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 /**
  * GET /api/organizations
@@ -43,8 +44,10 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   const originError = requireSameOriginRequest(request);
   if (originError) return originError;
+  const read = await readJsonBody(request);
+  if (read instanceof NextResponse) return read;
   const parsed = updateOrganizationNameSchema.strict()
-    .safeParse(await request.json().catch(() => null));
+    .safeParse(read.body);
   if (!parsed.success) return NextResponse.json({ error: 'Enter an organization name between 2 and 50 characters' }, { status: 400 });
   try {
     const data = await createOrganization(parsed.data.name);

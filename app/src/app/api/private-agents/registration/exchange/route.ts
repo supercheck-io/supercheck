@@ -17,6 +17,7 @@ import { isOrgPendingDeletion, pendingDeletionResponse } from "@/lib/deletion/or
 import { PRIVATE_AGENT_LIMITS } from "@/lib/private-agents/request-limits";
 import { getBearerToken, unauthorized } from "../../jobs/auth";
 import { knownConnectorTypes, withReportedConnectorTypes } from "@/lib/private-agents/agent-registry";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const exchangeSchema = z.object({
   agentId: z.string().uuid(),
@@ -63,7 +64,9 @@ export async function POST(request: NextRequest) {
       return unauthorized();
     }
 
-    const body = exchangeSchema.safeParse(await request.json().catch(() => null));
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = exchangeSchema.safeParse(read.body);
     if (!body.success) {
       return NextResponse.json({ error: "Invalid registration exchange payload" }, { status: 400 });
     }

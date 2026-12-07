@@ -128,3 +128,12 @@ describe("tag rename", () => {
     expect((await put({ name: "staging" })).status).toBe(500);
   });
 });
+
+describe("tag rename body", () => {
+  it.each(["null", "[]", "5", '"str"'])("answers 400, not 500, for the non-object body %s", async (body) => {
+    const res = await PUT(new NextRequest(`http://localhost/api/tags/${TAG}`, { method: "PUT", body }), { params: Promise.resolve({ id: TAG }) });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("Request body must be a JSON object");
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+});

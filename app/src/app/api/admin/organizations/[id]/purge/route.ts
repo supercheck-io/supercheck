@@ -8,6 +8,7 @@ import { isImpersonatedSession } from "@/lib/rbac/middleware";
 import { checkAdminRateLimit } from "@/lib/session-security";
 import { purgeOrganizationNow } from "@/lib/deletion/organization";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const bodySchema = z.object({ reason: z.string().trim().min(10).max(500), confirmOrganizationId: z.string().uuid() });
 
@@ -28,7 +29,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!isUuid(id)) return NextResponse.json({ success: false, error: "Organization not found" }, { status: 404 });
     const limit = await checkAdminRateLimit(admin.id, "purge_organization", 10, 10 * 60 * 1000);
     if (!limit.allowed) return NextResponse.json({ success: false, error: "Too many purges. Try again later." }, { status: 429 });
-    const parsed = bodySchema.safeParse(await request.json().catch(() => null));
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const parsed = bodySchema.safeParse(read.body);
     if (!parsed.success || parsed.data.confirmOrganizationId !== id) {
       return NextResponse.json({ success: false, error: "A reason (at least 10 characters) and confirmOrganizationId are required" }, { status: 400 });
     }

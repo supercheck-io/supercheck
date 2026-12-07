@@ -17,6 +17,7 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { isImpersonatedSession } from "@/lib/rbac/middleware";
 import { createLogger } from "@/lib/logger/pino-config";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const logger = createLogger({ module: "invalidate-sessions" });
 
@@ -60,13 +61,9 @@ export async function POST(request: NextRequest) {
     const currentSessionToken = authSession.session.token;
 
     // Parse request body for options
-    let invalidateAll = false;
-    try {
-      const body = await request.json();
-      invalidateAll = body?.invalidateAll === true;
-    } catch {
-      // No body or invalid JSON - use defaults
-    }
+    const read = await readJsonBody(request, undefined, { optional: true });
+    if (read instanceof NextResponse) return read;
+    const invalidateAll = read.body.invalidateAll === true;
 
     // Count sessions before invalidation
     const sessionCountBefore = await db

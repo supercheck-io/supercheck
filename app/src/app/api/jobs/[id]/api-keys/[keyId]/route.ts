@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 const updateKeySchema = z.object({
   enabled: z.boolean().optional(),
   name: z.string().trim().min(1).max(100).optional(),
@@ -31,7 +32,9 @@ export async function PATCH(
       return await permissionDeniedResponse(authCtx.organizationId, "Insufficient permissions");
     }
 
-    const parsed = updateKeySchema.safeParse(await request.json().catch(() => null));
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const parsed = updateKeySchema.safeParse(read.body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }

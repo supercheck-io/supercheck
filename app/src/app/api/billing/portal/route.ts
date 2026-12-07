@@ -13,6 +13,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { billingRateLimitResponse } from "@/lib/billing/billing-rate-limit";
 import { isOrgPendingDeletion, pendingDeletionResponse } from "@/lib/deletion/org-state";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 export async function POST(request: NextRequest) {
   const originError = requireSameOriginRequest(request);
@@ -32,8 +33,12 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    const body = request.headers.get("content-type")?.includes("application/json")
-      ? await request.json().catch(() => null) : {};
+    let body: unknown = {};
+    if (request.headers.get("content-type")?.includes("application/json")) {
+      const read = await readJsonBody(request);
+      if (read instanceof NextResponse) return read;
+      body = read.body;
+    }
     const parsed = z.object({ organizationId: z.string().uuid().optional() }).strict().safeParse(body);
     if (!parsed.success) return NextResponse.json({ error: "Invalid portal request" }, { status: 400 });
     if (parsed.data.organizationId && parsed.data.organizationId !== organizationId) {

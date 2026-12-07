@@ -9,6 +9,7 @@ import { requireAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-con
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -86,7 +87,9 @@ export async function POST(
     }
 
     const { id: requirementId } = await params;
-    const body = await request.json().catch(() => null);
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
     const parsed = z.array(z.string().uuid()).max(10).safeParse(body?.tagIds);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Tag IDs must be an array of up to 10 valid IDs' }, { status: 400 });

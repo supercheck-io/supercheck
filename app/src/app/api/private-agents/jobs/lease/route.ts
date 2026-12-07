@@ -13,6 +13,7 @@ import { db } from "@/utils/db";
 import { authenticatePrivateAgent, unauthorized } from "../auth";
 import { isOrgPendingDeletion, pendingDeletionResponse } from "@/lib/deletion/org-state";
 import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const LEASE_TTL_MS = 5 * 60_000;
 const MAX_QUEUED_AGE_MS = 10 * 60_000;
@@ -47,16 +48,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Agent does not support SRE connector jobs" }, { status: 403 });
     }
 
-    let parsedBody: z.infer<typeof leaseRequestSchema> = { waitMs: 0 };
-    try {
-      const body = leaseRequestSchema.safeParse(await request.json());
-      if (!body.success) {
-        return NextResponse.json({ error: "Invalid lease request payload" }, { status: 400 });
-      }
-      parsedBody = body.data;
-    } catch {
-      parsedBody = { waitMs: 0 };
+    // An empty body leases without waiting.
+    const read = await readJsonBody(request, undefined, { optional: true });
+    if (read instanceof NextResponse) return read;
+    const body = leaseRequestSchema.safeParse(read.body);
+    if (!body.success) {
+      return NextResponse.json({ error: "Invalid lease request payload" }, { status: 400 });
     }
+    const parsedBody: z.infer<typeof leaseRequestSchema> = body.data;
 
     const touchAgent = async (now: Date) => {
       await db.transaction(async (tx) => {

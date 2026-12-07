@@ -14,7 +14,8 @@ import { hashApiKey } from "@/lib/security/api-key-hash";
 import { createLogger } from "@/lib/logger/pino-config";
 import { validateTestScript } from "@/lib/script-type-validator";
 import { decodeStoredTestScript, encodeStoredTestScript } from "@/lib/test-script";
-import { MAX_SCRIPT_LENGTH } from "@/lib/validations/common";
+import { MAX_SCRIPT_BODY_BYTES, MAX_SCRIPT_LENGTH } from "@/lib/validations/common";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const logger = createLogger({ module: "recordings" });
 
@@ -174,15 +175,9 @@ export async function POST(request: NextRequest) {
     // ========================================
     // REQUEST VALIDATION
     // ========================================
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json(
-        { success: false, error: "Invalid JSON in request body" },
-        { status: 400 }
-      );
-    }
+    const read = await readJsonBody(request, MAX_SCRIPT_BODY_BYTES);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
 
     const validation = recordingSchema.safeParse(body);
     if (!validation.success) {

@@ -10,6 +10,7 @@ import { runSreIncidentTriage } from "@/sre/lib/triage-runner";
 import { requireSreSameOriginRequest, requireSreSubscription } from "../_auth";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 const triageRequestSchema = z.object({
   incidentId: z.string().uuid(),
 });
@@ -30,14 +31,6 @@ function featureDisabledResponse() {
     },
     { status: 503 },
   );
-}
-
-async function parseRequestJson(request: NextRequest) {
-  try {
-    return await request.json();
-  } catch {
-    return null;
-  }
 }
 
 export async function POST(request: NextRequest) {
@@ -73,7 +66,9 @@ export async function POST(request: NextRequest) {
   const subscriptionError = await requireSreSubscription(context.organizationId);
   if (subscriptionError) return subscriptionError;
 
-  const parsed = triageRequestSchema.safeParse(await parseRequestJson(request));
+  const read = await readJsonBody(request);
+  if (read instanceof NextResponse) return read;
+  const parsed = triageRequestSchema.safeParse(read.body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid SRE triage request" }, { status: 400 });
   }

@@ -37,6 +37,7 @@ import { runHasReportSql } from "@/lib/run-report";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 /** A non-numeric or absurdly large value (?limit=abc, ?page=1e20) would otherwise reach Postgres and fail the request with a 500. */
 function integerParam(value: string | null, fallback: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
@@ -347,12 +348,9 @@ export async function POST(request: NextRequest) {
     const originError = requireSessionSameOrigin(request, context.isCliAuth);
     if (originError) return originError;
     const { userId, project, organizationId } = context;
-    let jobData: JobData;
-    try {
-      jobData = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const jobData: JobData = read.body;
 
     // Validate required fields
     const parsedFields = z.object({ name: jobNameSchema, description: jobDescriptionSchema.nullish() }).safeParse(jobData);
@@ -709,12 +707,9 @@ export async function POST(request: NextRequest) {
 // PUT to update an existing job
 export async function PUT(request: Request) {
   try {
-    let jobData: JobData;
-    try {
-      jobData = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const jobData: JobData = read.body;
 
     if (!jobData.id) {
       return NextResponse.json(

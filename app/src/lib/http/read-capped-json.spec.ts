@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { NextResponse } from "next/server";
-import { readJsonBody } from "./read-capped-json";
+import { DEFAULT_MAX_JSON_BODY_BYTES, readJsonBody } from "./read-capped-json";
 import { declaredOversizeRequest, jsonRequest, streamedOversizeRequest } from "@/lib/security/request-hardening.spec-helpers";
 
 describe("readJsonBody", () => {
@@ -37,5 +37,32 @@ describe("readJsonBody", () => {
       expect(await readJsonBody(new Request("http://localhost/x", { method: "POST", body }), 1024)).toHaveProperty("body");
     }
     expect(await readJsonBody(new Request("http://localhost/x", { method: "POST", body: '{"title":"plain"}' }), 1024, { rejectNul: true })).toEqual({ body: { title: "plain" } });
+  });
+
+  it("answers 400 with a clear message for a body that is valid JSON but not an object", async () => {
+    for (const body of ["null", "[]", "[{\"a\":1}]", "5", "\"str\"", "true"]) {
+      const res = (await readJsonBody(new Request("http://localhost/x", { method: "POST", body }), 1024)) as NextResponse;
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe("Request body must be a JSON object");
+    }
+    const bad = (await readJsonBody(new Request("http://localhost/x", { method: "POST", body: "{not json" }), 1024)) as NextResponse;
+    expect((await bad.json()).error).toBe("Invalid JSON body");
+  });
+
+  it("turns an empty body into {} only when the body is optional", async () => {
+    expect(await readJsonBody(new Request("http://localhost/x", { method: "POST" }), 1024, { optional: true })).toEqual({ body: {} });
+    const empty = (await readJsonBody(new Request("http://localhost/x", { method: "POST" }), 1024)) as NextResponse;
+    expect((await empty.json()).error).toBe("Request body must be a JSON object");
+    expect(((await readJsonBody(new Request("http://localhost/x", { method: "POST", body: "null" }), 1024, { optional: true })) as NextResponse).status).toBe(400);
+  });
+
+  it("names the limit in the 413 message and defaults to 1 MiB", async () => {
+    const small = (await readJsonBody(declaredOversizeRequest("/x", "POST", 20 * 1024), 16 * 1024)) as NextResponse;
+    expect((await small.json()).error).toBe("Request body too large: the limit is 16 KiB");
+    expect(DEFAULT_MAX_JSON_BODY_BYTES).toBe(1024 * 1024);
+    const big = (await readJsonBody(declaredOversizeRequest("/x", "POST", DEFAULT_MAX_JSON_BODY_BYTES + 1))) as NextResponse;
+    expect(big.status).toBe(413);
+    expect((await big.json()).error).toBe("Request body too large: the limit is 1 MiB");
+    expect(await readJsonBody(jsonRequest("/x", "POST", { a: "x".repeat(64 * 1024) }))).toHaveProperty("body");
   });
 });

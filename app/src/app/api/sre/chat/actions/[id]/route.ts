@@ -6,6 +6,7 @@ import { requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext, getImpersonationState } from "@/lib/rbac/middleware";
 import { CopilotActionError, decideCopilotAction, getCopilotAction } from "@/lib/sre/copilot-actions";
 import { isSreEnabled } from "@/sre/lib/feature-gates";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const idSchema = z.string().uuid();
 const bodySchema = z.object({ decision: z.enum(["confirm", "cancel"]) }).strict();
@@ -49,7 +50,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
     return NextResponse.json({ error: "Send JSON" }, { status: 415 });
   }
-  const body = bodySchema.safeParse(await request.json().catch(() => null));
+  const read = await readJsonBody(request);
+  if (read instanceof NextResponse) return read;
+  const body = bodySchema.safeParse(read.body);
   if (!body.success) return NextResponse.json({ error: "Send decision confirm or cancel" }, { status: 400 });
   if (body.data.decision === "confirm") {
     // An impersonating admin must not act as the user; refuse when the state cannot be read too.

@@ -13,6 +13,7 @@ import {
 } from "@/lib/security/login-lockout";
 import { getClientIP } from "@/lib/session-security";
 import { getRedisConnection } from "@/lib/queue";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 // Rate limit for the check endpoint itself to prevent abuse
 const CHECK_RATE_LIMIT_KEY_PREFIX = "supercheck:signin-check:ratelimit";
@@ -62,12 +63,9 @@ async function checkEndpointRateLimit(ip: string, email: string): Promise<boolea
 
 export async function POST(request: NextRequest) {
   try {
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
     const { action, email } = body;
 
     if (!action) {
