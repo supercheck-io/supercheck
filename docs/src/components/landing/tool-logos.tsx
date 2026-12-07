@@ -15,7 +15,7 @@ const K6_PATH =
 /** k6 mark in its brand colour, as the app shows it for performance tests and k6 jobs. */
 export function K6Mark({ className = "size-5" }: { className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" className={`text-[#7D64FF] ${className}`} fill="currentColor" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className={className} fill="#7D64FF" aria-hidden="true">
       <path d={K6_PATH} />
     </svg>
   );

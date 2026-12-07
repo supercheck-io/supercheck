@@ -161,12 +161,12 @@ export function PostCard({ post, featured = false, headingLevel = 2 }: { post: P
     <article className="h-full">
       <Link href={post.url} className={`${cardClass} ${featured ? "md:flex-row" : ""}`}>
         <span
-          aria-hidden="true"
           className={`flex shrink-0 items-center gap-3 border-b px-6 py-5 ${AREA_BAND[post.area]} ${
             featured ? "md:w-2/5 md:flex-col md:justify-center md:border-r md:border-b-0 md:py-10" : ""
           }`}
         >
           <span
+            aria-hidden="true"
             className={`inline-flex items-center justify-center rounded-xl border border-fd-border/60 bg-fd-background shadow-sm ${AREA_TEXT[post.area]} ${
               featured ? "size-12 md:size-20" : "size-12"
             }`}

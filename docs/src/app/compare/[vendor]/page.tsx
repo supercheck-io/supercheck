@@ -67,13 +67,13 @@ export default async function ComparePage({ params }: { params: Promise<{ vendor
           <div className="rounded-2xl border border-fd-border bg-fd-card p-5 shadow-[0_24px_48px_-24px_rgb(0_0_0/0.25)] sm:p-6">
             <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
               <div className="flex min-w-0 items-center gap-2.5">
-                <SupercheckTile />
+                <SupercheckTile className="size-10 max-sm:hidden" />
                 <span className="text-sm leading-tight font-semibold sm:text-base">Supercheck</span>
               </div>
               <span className="text-xs font-medium text-fd-muted-foreground">vs</span>
               <div className="flex min-w-0 items-center justify-end gap-2.5">
                 <span className="text-right text-sm leading-tight font-semibold sm:text-base">{c.name}</span>
-                <VendorTile name={c.name} />
+                <VendorTile name={c.name} className="size-10 text-base max-sm:hidden" />
               </div>
             </div>
             <dl className="mt-5 divide-y divide-fd-border border-t border-fd-border">
