@@ -10,7 +10,7 @@ const app = readFileSync(new URL("../../app/src/app/globals.css", import.meta.ur
 const values = (css, name) => [...css.matchAll(new RegExp(`--${name}:\\s*([^;]+);`, "g"))].map((m) => m[1].trim());
 
 test("site tokens equal the app's (light and dark)", () => {
-  const names = [...new Set([...site.matchAll(/--((?:automate|monitor|respond|communicate|ai|type-[a-z]+)):/g)].map((m) => m[1]))];
+  const names = [...new Set([...site.matchAll(/--((?:automate|monitor|respond|communicate|ai|organization|superadmin|type-[a-z]+)):/g)].map((m) => m[1]))];
   assert.ok(names.includes("communicate") && names.includes("type-cyan"));
   for (const name of names) assert.deepEqual(values(site, name), values(app, name), `--${name}`);
 });

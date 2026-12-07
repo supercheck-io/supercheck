@@ -20,7 +20,7 @@ export function releasedChangelog(markdown: string): string {
     .replace(/\]\((?!https?:|#|mailto:|\/)([^)]+)\)/g, `](${GITHUB_URL}/blob/main/$1)`);
 }
 
-export type ChangelogSection = { title: string; markdown: string; count: number };
+export type ChangelogSection = { title: string; anchor: string; markdown: string; count: number };
 export type ChangelogRelease = {
   version: string;
   date?: string;
@@ -34,6 +34,14 @@ const anchorFor = (heading: string) => heading.toLowerCase().replace(/[^a-z0-9 -
 
 /** Released changelog split into releases and their `###` sections, newest first. */
 export function changelogReleases(released: string): ChangelogRelease[] {
+  // Section ids repeat per release; number them in page order (added, added-1, ...) as remark's slugger did, so old links still land.
+  const seen = new Map<string, number>();
+  const sectionAnchor = (title: string) => {
+    const base = anchorFor(title);
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return n ? `${base}-${n}` : base;
+  };
   return released
     .split(/^(?=## )/m)
     .flatMap((chunk) => {
@@ -50,7 +58,7 @@ export function changelogReleases(released: string): ChangelogRelease[] {
         sections: parts.map((part) => {
           const [title, ...body] = part.split("\n");
           const markdown = body.join("\n").trim();
-          return { title: title.trim(), markdown, count: (markdown.match(/^- /gm) ?? []).length };
+          return { title: title.trim(), anchor: sectionAnchor(title.trim()), markdown, count: (markdown.match(/^- /gm) ?? []).length };
         }),
       }];
     });

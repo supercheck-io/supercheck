@@ -62,13 +62,13 @@ test('splits releases into intro and counted sections with stable anchors', () =
   assert.equal(latest.anchor, '170---2026-12-05');
   assert.ok(latest.intro.startsWith('See [the guide]'));
   assert.deepEqual(
-    latest.sections.map(({ title, count }) => [title, count]),
-    [['Upgrade notes', 1], ['Added', 2]],
+    latest.sections.map(({ title, anchor, count }) => [title, anchor, count]),
+    [['Upgrade notes', 'upgrade-notes', 1], ['Added', 'added', 2]],
   );
   assert.equal(latest.sections[1].markdown, '- **One.** First.\n- **Two.** Second.');
   assert.equal(older.version, '1.6.0');
   assert.equal(older.intro, '- Older.');
-  assert.deepEqual(older.sections, [{ title: 'Fixed', markdown: '- Bug.', count: 1 }], 'reference definitions are dropped');
+  assert.deepEqual(older.sections, [{ title: 'Fixed', anchor: 'fixed', markdown: '- Bug.', count: 1 }], 'reference definitions are dropped');
 });
 
 test('the real changelog has released versions and no Unreleased entries', () => {
@@ -80,4 +80,11 @@ test('the real changelog has released versions and no Unreleased entries', () =>
     assert.ok(release.sections.length > 0, `${release.version} has sections`);
   }
   assert.ok(!/^## \[Unreleased\]/m.test(out));
+});
+
+test('repeated section titles get numbered ids in page order, like the old heading slugs', () => {
+  const ids = changelogReleases(releasedChangelog(readFileSync(new URL('../../CHANGELOG.md', import.meta.url), 'utf8')))
+    .flatMap((r) => r.sections.map((s) => s.anchor));
+  assert.equal(new Set(ids).size, ids.length, 'ids are unique');
+  assert.ok(ids.includes('added') && ids.includes('added-1'));
 });

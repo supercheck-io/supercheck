@@ -202,7 +202,7 @@ export function comparisonRows(c: Comparison) {
   ];
 }
 
-export const ROW_STYLE: Record<string, { icon: ComponentType<{ className?: string }>; area: Area }> = {
+export const ROW_STYLE: Record<string, { icon: ComponentType<{ className?: string }>; area: Area; chip?: string }> = {
   "Open source and self-hosting": { icon: Server, area: "automate" },
   "Where browser checks run": { icon: Globe, area: "monitor" },
   "Shortest check interval": { icon: Timer, area: "monitor" },
@@ -212,10 +212,12 @@ export const ROW_STYLE: Record<string, { icon: ComponentType<{ className?: strin
   "Requirements traceability": { icon: Target, area: "automate" },
   "Browser recorder": { icon: MousePointerClick, area: "automate" },
   "AI test creation and repair": { icon: Sparkles, area: "ai" },
-  "k6 load testing": { icon: K6Mark, area: "automate" },
-  "Status pages": { icon: Tally4, area: "communicate" },
+  "k6 load testing": { icon: K6Mark, area: "automate", chip: "bg-type-purple/10 text-type-purple" },
+  "Status pages": { icon: Tally4, area: "communicate", chip: "bg-statuspage/10 text-statuspage" },
   "AI incident investigation": { icon: Sparkles, area: "ai" },
 };
 
 /** Icon and area colour for a comparison row, by name. */
-export const rowStyle = (name: string) => ROW_STYLE[name] ?? { icon: ListChecks, area: "automate" as Area };
+// `chip` overrides the area colour where the app does too (status pages are green, DESIGN.md).
+export const rowStyle = (name: string): { icon: ComponentType<{ className?: string }>; area: Area; chip?: string } =>
+  ROW_STYLE[name] ?? { icon: ListChecks, area: "automate" };

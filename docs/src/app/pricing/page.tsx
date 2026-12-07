@@ -3,7 +3,7 @@ import { trialFaqs, trialHighlights } from '../../../../app/src/lib/billing/tria
 import { ENTERPRISE_PLAN, PLAN_BASICS, SHARED_PRICING_FAQS, planFeatureList, type PlanFeature } from '../../../../app/src/lib/billing/pricing-copy';
 import React from 'react';
 import Link from 'next/link';
-import { Bot, Check, ChevronDown, Database, Gauge, LifeBuoy, Users, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, Database, Gauge, LifeBuoy, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { SiteHeader } from '../../lib/layout.shared';
 import { SiteFooter } from '../../components/site-footer';
 import { primaryButton, secondaryButton } from '../../components/landing/ui';
@@ -112,7 +112,7 @@ const comparisonFeatures: { category: string; description: string; icon: LucideI
         ]
     },
     {
-        category: 'AI SRE', description: 'Copilot and evidence-backed incident investigations.', icon: Bot, items: [
+        category: 'AI SRE', description: 'Copilot and evidence-backed incident investigations.', icon: Sparkles, items: [
             { name: 'Standalone AI SRE Copilot', plus: CHECK, pro: CHECK, enterprise: CHECK },
             { name: 'Incident-scoped Copilot', plus: CHECK, pro: CHECK, enterprise: CHECK },
             { name: 'Evidence graph and reports', plus: CHECK, pro: CHECK, enterprise: CHECK },

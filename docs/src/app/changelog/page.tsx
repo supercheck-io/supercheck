@@ -43,7 +43,7 @@ function Sections({ sections }: { sections: ChangelogSection[] }) {
         const Icon = SECTION_ICON[section.title];
         return (
           <div key={section.title}>
-            <h3 className="flex items-center gap-2 text-base font-semibold">
+            <h3 id={section.anchor} className="flex scroll-mt-24 items-center gap-2 text-base font-semibold">
               {Icon && <Icon className="size-4 text-fd-muted-foreground" aria-hidden="true" />}
               {section.title}
             </h3>
@@ -127,7 +127,7 @@ export default function ChangelogPage() {
 
                   {upgrade && (
                     <div role="note" className="mt-6 rounded-lg border border-warning/40 bg-warning/10 p-4 sm:p-5">
-                      <h3 className="flex items-center gap-2 text-base font-semibold">
+                      <h3 id={upgrade.anchor} className="flex scroll-mt-24 items-center gap-2 text-base font-semibold">
                         <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
                         Upgrade notes (self-hosted)
                       </h3>
