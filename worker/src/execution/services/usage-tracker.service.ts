@@ -74,8 +74,9 @@ const RENEWAL_GRACE_MS = 24 * 60 * 60 * 1000;
 
 /**
  * A receipt recorded after its stamped period ended belongs to the next period: the renewal had not reached us
- * when it was stamped. Use the organization's window once it has advanced; retry until then, then park.
- * Usage recorded inside a period that has since closed is never moved.
+ * when it was stamped. One recorded inside a period that closed before it settled (a run across the period end)
+ * is charged in the next period too, for a day after the close; Polar bills by receipt time. Use the organization's
+ * window once it has advanced; retry until then, then park.
  */
 export function renewedPeriod(
   receipt: { createdAt: Date; billingPeriodEnd: Date },
@@ -83,13 +84,18 @@ export function renewedPeriod(
   now = Date.now(),
 ): { start: Date; end: Date } {
   const stampedEnd = receipt.billingPeriodEnd;
-  if (receipt.createdAt < stampedEnd) throw new Error(CLOSED_RECEIPT_ERROR);
+  const inPeriod = receipt.createdAt < stampedEnd;
+  const waitFrom = inPeriod ? stampedEnd : receipt.createdAt;
+  if (inPeriod && now - stampedEnd.getTime() >= RENEWAL_GRACE_MS) {
+    throw new Error(CLOSED_RECEIPT_ERROR);
+  }
   const { usagePeriodStart: start, usagePeriodEnd: end } = org;
   if (
     start &&
     end &&
     end > stampedEnd &&
-    start <= receipt.createdAt &&
+    // The window holds the usage (a past-due window kept its start) or, for in-period usage, follows its period.
+    (start <= receipt.createdAt || (inPeriod && start >= stampedEnd)) &&
     receipt.createdAt < end &&
     // Polar bills by receipt time: a replacement window that has already ended is closed too.
     end.getTime() > now
@@ -97,8 +103,8 @@ export function renewedPeriod(
     return { start, end };
   }
   throw new Error(
-    // The wait runs from when the receipt was recorded, as in the app's sender.
-    now - receipt.createdAt.getTime() < RENEWAL_GRACE_MS
+    // The wait runs from when the receipt was recorded (or its period closed), as in the app's sender.
+    now - waitFrom.getTime() < RENEWAL_GRACE_MS
       ? RENEWAL_PENDING_RECEIPT_ERROR
       : CLOSED_RECEIPT_ERROR,
   );
