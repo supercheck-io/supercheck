@@ -1,11 +1,15 @@
 import Image from "next/image";
 import { PlaywrightMark } from "./landing/tool-logos";
 
+// One tile for every product, ours included: white so dark marks stay visible in dark mode.
+const TILE = "inline-flex shrink-0 items-center justify-center rounded-lg border border-fd-border bg-white";
+const LOGO = "size-[62%] object-contain";
+
 /** The Supercheck logo in a tile, sized to sit beside a VendorTile. */
 export function SupercheckTile({ className = "size-10" }: { className?: string }) {
   return (
-    <span className={`inline-flex shrink-0 items-center justify-center rounded-lg border border-fd-border bg-fd-background ${className}`}>
-      <Image src="/supercheck-logo.png" alt="" width={24} height={24} className="size-[55%] rounded-[4px]" />
+    <span className={`${TILE} ${className}`}>
+      <Image src="/supercheck-logo.png" alt="" width={24} height={24} className={LOGO} />
     </span>
   );
 }
@@ -30,19 +34,17 @@ export function VendorTile({ name, className = "size-10 text-base" }: { name: st
   const logo = VENDOR_LOGO[name];
   if (name.startsWith("Playwright")) {
     return (
-      <span aria-hidden="true" className={`inline-flex shrink-0 items-center justify-center rounded-lg border border-fd-border bg-white ${className}`}>
-        <PlaywrightMark className="size-[62%]" />
+      <span aria-hidden="true" className={`${TILE} ${className}`}>
+        <PlaywrightMark className={LOGO} />
       </span>
     );
   }
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center rounded-lg border border-fd-border ${
-        logo ? "bg-white" : "bg-fd-muted font-semibold text-fd-muted-foreground"
-      } ${className}`}
+      className={`${TILE} ${logo ? "" : "font-semibold text-black/60"} ${className}`}
     >
-      {logo ? <Image src={logo} alt="" width={24} height={24} className="size-[62%] object-contain" /> : name.charAt(0)}
+      {logo ? <Image src={logo} alt="" width={24} height={24} className={LOGO} /> : name.charAt(0)}
     </span>
   );
 }

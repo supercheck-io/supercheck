@@ -1,6 +1,6 @@
 import Link from "next/link";
 import * as lucide from "lucide-react";
-import { ArrowRight, BellRing, ChevronDown, Code, Globe, ListFilter, Siren, Sparkles, type LucideIcon } from "lucide-react";
+import { ArrowRight, BellRing, ChevronDown, Code, Globe, Siren, Sparkles, type LucideIcon } from "lucide-react";
 import { K6Mark, PlaywrightMark } from "./landing/tool-logos";
 import { SupercheckTile, VendorTile } from "./vendor-tile";
 
@@ -59,13 +59,15 @@ export function ComparisonCards({ exclude, className = "" }: { exclude?: string;
       title: `Supercheck vs ${c.name}`,
       body: c.tagline,
       vendor: c.name,
+      versus: true,
       label: "Compare",
     })),
     ...alternatives.map((a) => ({
       href: `/alternatives/${a.slug}`,
       title: `${a.name} alternatives`,
       body: `${a.options.length} options, with licenses, hosting and trade-offs`,
-      vendor: undefined,
+      vendor: a.name,
+      versus: false,
       label: "See the options",
     })),
   ].filter((item) => item.href !== exclude);
@@ -76,17 +78,13 @@ export function ComparisonCards({ exclude, className = "" }: { exclude?: string;
         <li key={item.href}>
           <Link href={item.href} className={`${cardClass} p-6`}>
             <span className="flex items-center gap-2">
-              {item.vendor ? (
+              {item.versus && (
                 <>
                   <SupercheckTile className="size-9" />
                   <span className="text-xs font-medium text-fd-muted-foreground">vs</span>
-                  <VendorTile name={item.vendor} className="size-9 text-sm" />
                 </>
-              ) : (
-                <span aria-hidden="true" className={`inline-flex size-9 items-center justify-center rounded-lg ${AREA_SOFT.monitor}`}>
-                  <ListFilter className="size-[18px]" />
-                </span>
               )}
+              <VendorTile name={item.vendor} className="size-9 text-sm" />
             </span>
             <span className="mt-4 font-semibold">{item.title}</span>
             <span className="mt-1.5 flex-1 text-sm leading-relaxed text-fd-muted-foreground">{item.body}</span>
