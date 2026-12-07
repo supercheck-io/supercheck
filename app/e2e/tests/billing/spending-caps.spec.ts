@@ -56,11 +56,11 @@ test.describe('Spending caps are owner-only @admin @billing @security', () => {
     }
     // Unlimited (self-hosted) plans have no billing controls at all, so there is no cap to disable.
     if (current.subscription.plan === 'unlimited') {
-      await expect(orgAdminPage.getByLabel('Enable overage spending limit')).toHaveCount(0);
-      await expect(orgOwnerPage.getByLabel('Enable overage spending limit')).toHaveCount(0);
+      await expect(orgAdminPage.getByLabel('Monthly overage cap', { exact: true })).toHaveCount(0);
+      await expect(orgOwnerPage.getByLabel('Monthly overage cap', { exact: true })).toHaveCount(0);
       return;
     }
-    await expect(orgOwnerPage.getByLabel('Enable overage spending limit')).toBeEnabled({ timeout: 30_000 });
-    await expect(orgAdminPage.getByLabel('Enable overage spending limit')).toBeDisabled({ timeout: 30_000 });
+    await expect(orgOwnerPage.getByLabel('Monthly overage cap', { exact: true })).toBeEnabled({ timeout: 30_000 });
+    await expect(orgAdminPage.getByLabel('Monthly overage cap', { exact: true })).toBeDisabled({ timeout: 30_000 });
   });
 });
