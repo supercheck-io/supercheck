@@ -1,6 +1,6 @@
 {
   "title": "Organizations API",
-  "icon": "Building2",
+  "icon": "UserCog",
   "pages": [
     "listOrganizations",
     "listProjects",

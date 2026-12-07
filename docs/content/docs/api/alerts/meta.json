@@ -1,6 +1,6 @@
 {
   "title": "Alerts API",
-  "icon": "AlertTriangle",
+  "icon": "BellRing",
   "pages": [
     "getAlertHistory",
     "createAlertHistory"

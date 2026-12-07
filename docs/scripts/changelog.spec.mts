@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { changelogVersions, releasedChangelog } from '../src/lib/changelog.ts';
+import { changelogReleases, releasedChangelog } from '../src/lib/changelog.ts';
 
 const sample = `# Changelog
 
@@ -17,11 +17,25 @@ Intro with [CLI notes](cli/CHANGELOG.md).
 
 See [the guide](docs/content/docs/app.mdx), [site](https://supercheck.io) and [anchor](#x).
 
+### Upgrade notes
+
+- **Order.** Upgrade the app first.
+
+### Added
+
+- **One.** First.
+- **Two.** Second.
+
 ## [1.6.0] - 2026-11-05
 
 - Older.
 
+### Fixed
+
+- Bug.
+
 [Unreleased]: https://github.com/supercheck-io/supercheck/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/supercheck-io/supercheck/compare/v1.6.0...v1.7.0
 `;
 
 test('drops the title, intro and Unreleased section', () => {
@@ -40,15 +54,37 @@ test('rewrites repository-relative links and keeps absolute and anchor links', (
   assert.ok(out.includes('](#x)'));
 });
 
-test('lists versions with their dates', () => {
-  assert.deepEqual(changelogVersions(releasedChangelog(sample)), [
-    { version: '1.7.0', date: '2026-12-05' },
-    { version: '1.6.0', date: '2026-11-05' },
-  ]);
+test('splits releases into intro and counted sections with stable anchors', () => {
+  const [latest, older, ...rest] = changelogReleases(releasedChangelog(sample));
+  assert.equal(rest.length, 0);
+  assert.equal(latest.version, '1.7.0');
+  assert.equal(latest.date, '2026-12-05');
+  assert.equal(latest.anchor, '170---2026-12-05');
+  assert.ok(latest.intro.startsWith('See [the guide]'));
+  assert.deepEqual(
+    latest.sections.map(({ title, anchor, count }) => [title, anchor, count]),
+    [['Upgrade notes', 'upgrade-notes', 1], ['Added', 'added', 2]],
+  );
+  assert.equal(latest.sections[1].markdown, '- **One.** First.\n- **Two.** Second.');
+  assert.equal(older.version, '1.6.0');
+  assert.equal(older.intro, '- Older.');
+  assert.deepEqual(older.sections, [{ title: 'Fixed', anchor: 'fixed', markdown: '- Bug.', count: 1 }], 'reference definitions are dropped');
 });
 
 test('the real changelog has released versions and no Unreleased entries', () => {
   const out = releasedChangelog(readFileSync(new URL('../../CHANGELOG.md', import.meta.url), 'utf8'));
-  assert.ok(changelogVersions(out).length > 0);
+  const releases = changelogReleases(out);
+  assert.ok(releases.length > 0);
+  for (const release of releases) {
+    assert.ok(release.date, `${release.version} has a date`);
+    assert.ok(release.sections.length > 0, `${release.version} has sections`);
+  }
   assert.ok(!/^## \[Unreleased\]/m.test(out));
+});
+
+test('repeated section titles get numbered ids in page order, like the old heading slugs', () => {
+  const ids = changelogReleases(releasedChangelog(readFileSync(new URL('../../CHANGELOG.md', import.meta.url), 'utf8')))
+    .flatMap((r) => r.sections.map((s) => s.anchor));
+  assert.equal(new Set(ids).size, ids.length, 'ids are unique');
+  assert.ok(ids.includes('added') && ids.includes('added-1'));
 });

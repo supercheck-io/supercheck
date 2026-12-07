@@ -9,6 +9,7 @@ import {
   MIN_SYNTHETIC_INTERVAL_MINUTES,
   VENDORS,
 } from '../../lib/pricing-data';
+import { SupercheckTile, VendorTile } from '../vendor-tile';
 import {
   estimateCosts,
   formatCount,
@@ -295,7 +296,10 @@ export function VendorComparison() {
                   scope="col"
                   className={`px-3 py-3 text-left text-sm font-medium ${vendor.key === 'supercheck' ? 'bg-fd-muted text-fd-foreground' : ''}`}
                 >
-                  {vendor.name}
+                  <span className="flex items-center gap-2">
+                    {vendor.key === 'supercheck' ? <SupercheckTile className="size-6" /> : <VendorTile name={vendor.name} className="size-6 text-xs" />}
+                    {vendor.name}
+                  </span>
                 </th>
               ))}
             </tr>

@@ -94,7 +94,8 @@ Rules for chips:
 - Spacing comes from the 4px scale (`gap-2`, `gap-3`, `p-4`, `p-6`). Card padding is `p-6` on pages and `p-4` inside panels.
 - Radius: `rounded-md` for controls and small (`sm`) chips, `rounded-lg` for page (`md`) chips and small panels, `rounded-xl` for cards and screenshots.
 - Marketing and pricing: content width `max-w-6xl`, sections separated by `py-24`, left-aligned headings, one idea per section.
-- Blog posts and the changelog: prose column `max-w-3xl` with a sticky side list ("On this page", or "Releases" on the changelog) beside it from `lg`. Compare and alternatives pages reuse the product-page sections; vendor figures always sit beside their source link and as-of month.
+- Blog posts and the changelog: prose column `max-w-3xl` with a sticky side list ("On this page", or "Releases" on the changelog) beside it from `lg`. On the changelog each release is a bordered card: version `h2`, a neutral **Latest** chip on the newest, the date, neutral count chips per section, and upgrade notes in a warning callout that always shows; changes of releases older than the newest two fold into a `<details>`. Compare and alternatives pages reuse the product-page sections; vendor figures always sit beside their source link and as-of month.
+- Marketing cards (`docs/src/components/marketing-cards.tsx`): comparison and alternatives cards share one card style; the blog is a divided list with a logo tile per post. Supercheck is tinted `automate`. A competitor shows its logo on a white `VendorTile` (`docs/src/components/vendor-tile.tsx`, files in `docs/public/vendor-logos/`), or its initial when it has none. Blog posts set `area` and `icon` in front matter; icons follow the app (`nav-areas.ts`, `create-actions.ts`), with the Playwright and k6 marks in their brand colours.
 
 ## 6. Depth and elevation
 

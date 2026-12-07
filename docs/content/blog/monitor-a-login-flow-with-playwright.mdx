@@ -3,6 +3,8 @@ title: Monitor a login flow with Playwright synthetic monitoring
 description: Turn a Playwright login test into a synthetic monitor that runs every few minutes, keeps credentials out of the script, and alerts your team when sign-in breaks.
 date: 2026-12-07
 tags: [Synthetic monitoring, Playwright]
+icon: playwright
+area: monitor
 ---
 
 An uptime check tells you the login page returns `200`. It does not tell you that users can sign in. A synthetic monitor runs a real browser through the flow on a schedule, so a broken form, a failing auth call or a redirect loop shows up as a failed check instead of a support ticket.

@@ -1,6 +1,6 @@
 {
   "title": "Notifications API",
-  "icon": "Bell",
+  "icon": "BellRing",
   "pages": [
     "listNotificationProviders",
     "getNotificationProvider",
