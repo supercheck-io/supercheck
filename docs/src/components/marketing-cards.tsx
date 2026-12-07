@@ -175,14 +175,14 @@ export function PostCard({ post, featured = false, headingLevel = 2 }: { post: P
           </span>
           <span className={`text-sm font-semibold ${AREA_TEXT[post.area]}`}>{AREA_LABEL[post.area]}</span>
         </span>
-        <span className={`flex flex-1 flex-col p-6 ${featured ? "md:p-8" : ""}`}>
-          <span className="flex flex-wrap gap-1.5">
+        <div className={`flex flex-1 flex-col p-6 ${featured ? "md:p-8" : ""}`}>
+          <div className="flex flex-wrap gap-1.5">
             {post.tags.map((tag) => (
               <TagChip key={tag} area={post.area}>
                 {tag}
               </TagChip>
             ))}
-          </span>
+          </div>
           <Heading className={`mt-4 text-balance font-semibold tracking-tight ${featured ? "text-2xl md:text-3xl" : "text-lg"}`}>{post.title}</Heading>
           <span className="mt-2 flex-1 text-pretty text-sm leading-relaxed text-fd-muted-foreground">{post.description}</span>
           <span className="mt-5 text-xs text-fd-muted-foreground">
@@ -190,7 +190,7 @@ export function PostCard({ post, featured = false, headingLevel = 2 }: { post: P
             {", "}
             {post.minutes} min read
           </span>
-        </span>
+        </div>
       </Link>
     </article>
   );

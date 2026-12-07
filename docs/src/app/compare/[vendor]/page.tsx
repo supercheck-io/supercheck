@@ -81,13 +81,25 @@ export default async function ComparePage({ params }: { params: Promise<{ vendor
                 <div key={g.label} className="py-3.5">
                   <dt className="text-center text-xs font-medium text-fd-muted-foreground">{g.label}</dt>
                   <dd className="mt-1.5 grid grid-cols-2 gap-3 text-sm">
-                    <span className="font-semibold text-automate">{g.supercheck}</span>
-                    <span className="text-right text-fd-muted-foreground">{g.vendor}</span>
+                    <span className="font-semibold text-automate">
+                      <span className="sr-only">Supercheck: </span>
+                      {g.supercheck}
+                    </span>
+                    <span className="text-right text-fd-muted-foreground">
+                      <span className="sr-only">{c.name}: </span>
+                      {g.vendor}
+                    </span>
                   </dd>
                 </div>
               ))}
             </dl>
-            <p className="mt-2 text-xs text-fd-muted-foreground">Details and sources below.</p>
+            <p className="mt-2 text-xs leading-relaxed text-fd-muted-foreground">
+              {c.name} figures from its{" "}
+              <a href={c.sourceUrl} target="_blank" rel="noopener noreferrer" className="underline hover:text-fd-foreground">
+                pricing and product pages
+              </a>
+              , read in {vendor.asOf}. &ldquo;Not listed&rdquo; means the page names no such product.
+            </p>
           </div>
         </section>
 
