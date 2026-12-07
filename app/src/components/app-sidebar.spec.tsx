@@ -6,6 +6,7 @@ jest.mock("@/hooks/use-admin-status", () => ({ useAdminStatus: () => mockStatus 
 jest.mock("@/components/project-switcher", () => ({ ProjectSwitcher: () => null }));
 jest.mock("@/components/impersonation-card", () => ({ ImpersonationCard: () => null }));
 jest.mock("@/components/ui/command-search", () => ({ openCommandMenu: () => mockOpenCommandMenu() }));
+jest.mock("@/components/sidebar-help-menu", () => ({ SidebarHelpMenu: () => <button data-testid="help-menu">Help</button> }));
 jest.mock("@/components/sidebar-create-menu", () => ({
   SidebarCreateMenu: ({ capabilities }: { capabilities?: object }) => (
     <button data-testid="create-menu" data-capabilities={JSON.stringify(capabilities ?? null)}>Create</button>
@@ -44,15 +45,15 @@ describe("AppSidebar", () => {
     mockOpenCommandMenu.mockClear();
   });
 
-  it("puts Dashboard on top, then Check, Respond, Communicate, a More group, Settings and Docs", () => {
+  it("puts Dashboard on top, then Check, Respond, Communicate, a More group, Settings and the Help menu", () => {
     render(<AppSidebar />);
-    expect(groups()).toEqual(["ungrouped", "Check", "Respond", "Communicate", "More", "Settings", "ungrouped"]);
+    expect(groups()).toEqual(["ungrouped", "Check", "Respond", "Communicate", "More", "Settings"]);
     expect(screen.getAllByTestId("group-ungrouped")[0].textContent).toBe("Dashboard");
     expect(screen.getByTestId("group-Check").textContent).toBe("MonitorsTestsJobsRuns");
     expect(screen.getByTestId("group-Respond").textContent).toBe("IncidentsCopilot");
     expect(screen.getByTestId("group-Communicate").textContent).toBe("Status PagesNotifications");
     expect(screen.getByTestId("group-More").textContent).toBe("ServicesRequirementsVariables");
-    expect(screen.getAllByTestId("group-ungrouped")[1].textContent).toBe("Docs");
+    expect(screen.getAllByTestId("help-menu")).toHaveLength(1);
   });
 
   it("has one Create menu (gated by the given capabilities) and no per-group Create entries", () => {
