@@ -19,6 +19,10 @@ const MIN_DEADLINE_SECONDS = 60;
 const MAX_DEADLINE_SECONDS = 1800;
 const DEFAULT_CHECK_TIMEOUT_SECONDS = 30;
 const MAX_CHECK_TIMEOUT_SECONDS = 300;
+// Mirror the worker: AI endpoint checks default to 60 s plus a 5 s grace; SSL checks default to 10 s.
+const AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS = 60;
+const AI_ENDPOINT_GRACE_SECONDS = 5;
+const SSL_CHECK_DEFAULT_TIMEOUT_SECONDS = 10;
 
 export type MonitorCyclePolicy = {
   strategy: "all" | "any" | "majority";
@@ -41,14 +45,25 @@ export function missingCycleClosureEnabled(
   return env.MISSING_CYCLE_CLOSURE_ENABLED === "true";
 }
 
-/** Check timeout used for the cycle deadline: synthetic checks run a whole Playwright test. */
+/** Worst-case time of one check attempt, used for the cycle deadline: synthetic checks run a whole Playwright test. */
 export function monitorCheckTimeoutConfig(
   type: string,
   config: unknown,
   env: Record<string, string | undefined> = process.env,
 ): { timeoutSeconds?: number; maxTimeoutSeconds?: number } | undefined {
+  const c = config as { timeoutSeconds?: number; aiEndpoint?: unknown; enableSslCheck?: boolean } | null | undefined;
+  const configured = typeof c?.timeoutSeconds === "number" && c.timeoutSeconds > 0 ? Math.min(c.timeoutSeconds, MAX_CHECK_TIMEOUT_SECONDS) : undefined;
+  if (c?.aiEndpoint) {
+    const timeoutSeconds = (configured ?? AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS) + AI_ENDPOINT_GRACE_SECONDS;
+    return { timeoutSeconds, maxTimeoutSeconds: timeoutSeconds };
+  }
+  // A website check runs the HTTP check, then the SSL check, each with the configured timeout.
+  if (type === "website" && c?.enableSslCheck) {
+    const timeoutSeconds = (configured ?? DEFAULT_CHECK_TIMEOUT_SECONDS) + (configured ?? SSL_CHECK_DEFAULT_TIMEOUT_SECONDS);
+    return { timeoutSeconds, maxTimeoutSeconds: timeoutSeconds };
+  }
   // Pass only the check timeout through: the cap override is reserved for synthetic checks.
-  if (type !== "synthetic_test") return { timeoutSeconds: (config as { timeoutSeconds?: number } | null | undefined)?.timeoutSeconds };
+  if (type !== "synthetic_test") return { timeoutSeconds: c?.timeoutSeconds };
   const testTimeoutMs = Number(env.TEST_EXECUTION_TIMEOUT_MS ?? 300000);
   const timeoutSeconds = Number.isFinite(testTimeoutMs) && testTimeoutMs > 0 ? testTimeoutMs / 1000 : 300;
   // The worker enforces this timeout itself, so the HTTP check cap must not shorten it.
