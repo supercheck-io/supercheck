@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { z } from "zod";
 import { requireSreApiPermissions, requireSreSameOriginRequest } from "../_auth";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 import { createLogger } from "@/lib/logger/index";
@@ -8,6 +9,12 @@ import { checkSreDeploymentRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { listDeployments, listDeploymentsSchema, recordDeployment, recordDeploymentSchema } from "@/lib/sre/deployments";
 
 const MAX_BODY_BYTES = 16 * 1024;
+/** 400 body naming unknown keys and other whole-object errors (formErrors) as well as per-field ones. */
+function invalid(label: string, error: z.ZodError) {
+  const { formErrors, fieldErrors } = error.flatten();
+  return NextResponse.json({ error: formErrors.length ? `${label}: ${formErrors.join("; ")}` : label, formErrors, fieldErrors }, { status: 400 });
+}
+
 const logger = createLogger({ module: "sre-deployments-api" }) as { error: (data: unknown, message?: string) => void };
 
 /** GET /api/sre/deployments: deploys in the caller's project, newest first. */
@@ -16,7 +23,7 @@ export async function GET(request: NextRequest) {
   if (!auth.success) return auth.response;
   const parsed = listDeploymentsSchema.safeParse(Object.fromEntries(request.nextUrl.searchParams));
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid deployment filters", fieldErrors: parsed.error.flatten().fieldErrors }, { status: 400 });
+    return invalid("Invalid deployment filters", parsed.error);
   }
   try {
     const result = await listDeployments({ organizationId: auth.context.organizationId, projectId: auth.context.project.id }, parsed.data);
@@ -44,7 +51,7 @@ export async function POST(request: NextRequest) {
   if (read instanceof NextResponse) return read;
   const parsed = recordDeploymentSchema.safeParse(read.body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid deployment", fieldErrors: parsed.error.flatten().fieldErrors }, { status: 400 });
+    return invalid("Invalid deployment", parsed.error);
   }
 
   try {
