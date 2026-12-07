@@ -433,9 +433,8 @@ class PolarUsageService {
       where: and(
         eq(usageEvents.organizationId, organizationId),
         eq(usageEvents.syncedToPolar, false),
-        // Open periods, plus usage recorded after its stamped period ended (the renewal gap), which the
-        // sender moves into the new period or reports as pending, so a cancellation never drops it.
-        or(gt(usageEvents.billingPeriodEnd, new Date()), gte(usageEvents.createdAt, usageEvents.billingPeriodEnd)),
+        // Every unparked event, including usage whose stamped period has ended: the sender moves it into the
+        // new period, reports it as pending or parks it, so a cancellation never drops it.
         or(isNull(usageEvents.syncError), notInArray(usageEvents.syncError, [CLOSED_USAGE_PERIOD_ERROR, REJECTED_USAGE_EVENT_ERROR])),
       ),
       columns: { id: true },

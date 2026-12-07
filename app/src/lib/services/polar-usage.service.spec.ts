@@ -566,11 +566,11 @@ describe("PolarUsageService retry idempotency", () => {
       expect(mockDb.execute).not.toHaveBeenCalled();
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing period closed; manual reconciliation required" }));
     });
-    it("flushes renewal-gap usage before a cancellation instead of skipping it", async () => {
+    it("flushes late usage from an ended period before a cancellation instead of skipping it", async () => {
       mockDb.query.usageEvents.findMany.mockResolvedValue([]);
       await polarUsageService.flushOrganizationUsage("org-1");
       const where = JSON.stringify(mockDb.query.usageEvents.findMany.mock.calls[0][0].where);
-      expect(where).toContain('{"op":"gte","left":"usageEvents.createdAt"');
+      expect(where).not.toContain("usageEvents.billingPeriodEnd");
       expect(where).toContain("Billing period closed; manual reconciliation required");
     });
   });
