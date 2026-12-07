@@ -59,6 +59,8 @@ describe("readJsonBody", () => {
   it("names the limit in the 413 message and defaults to 1 MiB", async () => {
     const small = (await readJsonBody(declaredOversizeRequest("/x", "POST", 20 * 1024), 16 * 1024)) as NextResponse;
     expect((await small.json()).error).toBe("Request body too large: the limit is 16 KiB");
+    const tiny = (await readJsonBody(declaredOversizeRequest("/x", "POST", 200), 100)) as NextResponse;
+    expect((await tiny.json()).error).toBe("Request body too large: the limit is 100 bytes");
     expect(DEFAULT_MAX_JSON_BODY_BYTES).toBe(1024 * 1024);
     const big = (await readJsonBody(declaredOversizeRequest("/x", "POST", DEFAULT_MAX_JSON_BODY_BYTES + 1))) as NextResponse;
     expect(big.status).toBe(413);
