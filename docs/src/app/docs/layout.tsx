@@ -6,23 +6,23 @@ import type { ReactNode } from 'react';
 const tabConfig: Record<string, { description: string; color: string }> = {
   'Supercheck App': {
     description: 'Platform documentation',
-    color: 'text-emerald-500',
+    color: 'text-automate',
   },
   'Supercheck CLI': {
     description: 'CLI for CI/CD automation',
-    color: 'text-amber-500',
+    color: 'text-type-slate',
   },
   'Supercheck MCP': {
     description: 'Let AI tools read your project',
-    color: 'text-violet-500',
+    color: 'text-type-orchid',
   },
   'Supercheck Recorder': {
     description: 'Browser test recorder',
-    color: 'text-rose-500',
+    color: 'text-type-sky',
   },
   'Supercheck API': {
     description: 'REST API reference',
-    color: 'text-sky-500',
+    color: 'text-type-teal',
   },
 };
 

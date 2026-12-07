@@ -24,6 +24,21 @@
   --type-cobalt: oklch(0.48 0.17 255);
   --type-orchid: oklch(0.57 0.25 320);
   --type-fuchsia: oklch(0.59 0.24 338);
+  /* The rest of the app's type tones and nav tones, so docs icons use the same colour as the app. */
+  --type-blue: oklch(0.546 0.245 262.881);
+  --type-purple: oklch(0.558 0.288 302.321);
+  --type-violet: oklch(0.541 0.281 293.009);
+  --type-slate: oklch(0.446 0.043 257.281);
+  --type-zinc: oklch(0.442 0.017 285.786);
+  --type-stone: oklch(0.444 0.011 73.639);
+  --type-lime: oklch(0.648 0.2 131.684);
+  --type-clay: oklch(0.55 0.1 50);
+  --type-olive: oklch(0.5 0.1 115);
+  --type-aqua: oklch(0.6 0.11 205);
+  --type-rose: oklch(0.6 0.21 357);
+  --organization: oklch(0.52 0.1 80);
+  --superadmin: oklch(0.59 0.235 350);
+  --statuspage: var(--success);
 }
 
 .dark {
@@ -43,6 +58,19 @@
   --type-cobalt: oklch(0.74 0.11 250);
   --type-orchid: oklch(0.73 0.2 320);
   --type-fuchsia: oklch(0.74 0.18 340);
+  --type-blue: oklch(0.707 0.165 254.624);
+  --type-purple: oklch(0.714 0.203 305.504);
+  --type-violet: oklch(0.702 0.183 293.541);
+  --type-slate: oklch(0.704 0.04 256.788);
+  --type-zinc: oklch(0.705 0.015 286.067);
+  --type-stone: oklch(0.709 0.01 56.259);
+  --type-lime: oklch(0.841 0.238 128.85);
+  --type-clay: oklch(0.74 0.09 55);
+  --type-olive: oklch(0.76 0.1 118);
+  --type-aqua: oklch(0.79 0.13 205);
+  --type-rose: oklch(0.74 0.16 358);
+  --organization: oklch(0.78 0.11 85);
+  --superadmin: oklch(0.72 0.2 350);
 }
 
 @theme inline {
@@ -60,6 +88,20 @@
   --color-type-cobalt: var(--type-cobalt);
   --color-type-orchid: var(--type-orchid);
   --color-type-fuchsia: var(--type-fuchsia);
+  --color-type-blue: var(--type-blue);
+  --color-type-purple: var(--type-purple);
+  --color-type-violet: var(--type-violet);
+  --color-type-slate: var(--type-slate);
+  --color-type-zinc: var(--type-zinc);
+  --color-type-stone: var(--type-stone);
+  --color-type-lime: var(--type-lime);
+  --color-type-clay: var(--type-clay);
+  --color-type-olive: var(--type-olive);
+  --color-type-aqua: var(--type-aqua);
+  --color-type-rose: var(--type-rose);
+  --color-organization: var(--organization);
+  --color-superadmin: var(--superadmin);
+  --color-statuspage: var(--statuspage);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-failure: var(--failure);

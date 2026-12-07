@@ -1,6 +1,6 @@
 {
   "title": "Tests API",
-  "icon": "FlaskConical",
+  "icon": "Code",
   "pages": [
     "listTests",
     "getTest",
