@@ -10,6 +10,7 @@ import { Mermaid } from "./components/mdx/mermaid";
 import { DiagramEmbed } from "./components/mdx/diagram-embed";
 import { APIPage } from "./components/api-page";
 import { Brand, BrandMark, Brands } from "./components/mdx/brands";
+import { K6Mark, PlaywrightMark } from "./components/landing/tool-logos";
 import * as icons from "lucide-react";
 
 // use this function to get MDX components, you will need it for rendering MDX
@@ -34,6 +35,9 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     Brand,
     BrandMark,
     Brands,
+    // Brand marks the app uses as type icons: Playwright (synthetic monitors, Playwright jobs) and k6 (performance tests, k6 jobs).
+    PlaywrightMark,
+    K6Mark,
     ...components,
   };
 }

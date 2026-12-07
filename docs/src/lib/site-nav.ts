@@ -1,22 +1,21 @@
 import type { ComponentType } from "react";
+import { K6Mark, PlaywrightMark } from "../components/landing/tool-logos";
 import {
   ArrowLeftRight,
   BellRing,
+  Blocks,
   BookOpen,
-  Bot,
   Braces,
+  Cable,
   Chrome,
   ClipboardCheck,
   Code,
-  Gauge,
   Globe,
   History,
   Newspaper,
   Layers,
   Scale,
-  MonitorPlay,
   MousePointerClick,
-  Plug,
   Server,
   Siren,
   Sparkles,
@@ -56,7 +55,7 @@ export const productMenu: NavMenu = {
       items: [
         { title: "Browser tests", description: "Playwright end-to-end tests", href: "/docs/app/automate/browser-test", icon: Chrome },
         { title: "API and database tests", description: "Endpoints, payloads and queries", href: "/docs/app/automate/api-test", icon: ArrowLeftRight },
-        { title: "Load testing", description: "k6 with live logs and comparison", href: "/docs/app/automate/performance-test", icon: Gauge },
+        { title: "Load testing", description: "k6 with live logs and comparison", href: "/docs/app/automate/performance-test", icon: K6Mark },
         { title: "Recorder", description: "Record flows in Chrome or Edge", href: "/docs/recorder", icon: MousePointerClick },
         { title: "Requirements", description: "Coverage for each requirement", href: "/docs/app/automate/requirements", icon: Target },
       ],
@@ -65,15 +64,15 @@ export const productMenu: NavMenu = {
       title: "Monitor",
       items: [
         { title: "Uptime monitoring", description: "HTTP, website, SSL, ping and port", href: "/product/uptime-monitoring", icon: Globe },
-        { title: "Synthetic monitoring", description: "Playwright tests on a schedule", href: "/product/synthetic-monitoring", icon: MonitorPlay },
+        { title: "Synthetic monitoring", description: "Playwright tests on a schedule", href: "/product/synthetic-monitoring", icon: PlaywrightMark },
       ],
     },
     {
       title: "Respond",
       items: [
         { title: "Incidents", description: "Opened by failing monitors and jobs", href: "/docs/app/investigate/incidents", icon: Siren },
-        { title: "AI SRE", description: "Investigations that cite evidence", href: "/product/ai-sre", icon: Bot },
-        { title: "Connectors", description: "Prometheus, Grafana, Kubernetes", href: "/docs/app/investigate/connectors", icon: Plug },
+        { title: "AI SRE", description: "Investigations that cite evidence", href: "/product/ai-sre", icon: Sparkles },
+        { title: "Connectors", description: "Prometheus, Grafana, Kubernetes", href: "/docs/app/investigate/connectors", icon: Cable },
       ],
     },
     {
@@ -119,7 +118,7 @@ export const developersMenu: NavMenu = {
         { title: "Documentation", description: "Concepts, guides and setup", href: "/docs/app/welcome", icon: BookOpen },
         { title: "CLI", description: "Monitoring as code from your terminal", href: "/docs/cli", icon: Terminal },
         { title: "API reference", description: "REST endpoints for every resource", href: "/docs/api", icon: Braces },
-        { title: "MCP server", description: "Let AI tools read your project", href: "/docs/mcp", icon: Sparkles },
+        { title: "MCP server", description: "Let AI tools read your project", href: "/docs/mcp", icon: Blocks },
         { title: "Self-hosting", description: "Run Supercheck on your own servers", href: "/docs/app/deployment/self-hosted", icon: Server },
         { title: "Free tools", description: "Check uptime, headers, DNS and more", href: "/tools", icon: Wrench },
         { title: "Blog", description: "Guides with working examples", href: "/blog", icon: Newspaper },

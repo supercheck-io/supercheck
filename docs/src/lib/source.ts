@@ -6,6 +6,7 @@ import { type InferPageType, loader } from 'fumadocs-core/source';
 import { createElement, type ComponentType } from 'react';
 import { openapiPlugin } from 'fumadocs-openapi/server';
 import * as icons from 'lucide-react';
+import { K6Mark, PlaywrightMark } from '../components/landing/tool-logos';
 
 // See https://fumadocs.dev/docs/headless/source-api for more info
 export const source = loader({
@@ -14,6 +15,9 @@ export const source = loader({
   plugins: [openapiPlugin()],
   icon(icon) {
     if (!icon) return;
+    // Brand marks the app shows for these types, so sidebar icons match it.
+    if (icon === 'PlaywrightMark') return createElement(PlaywrightMark, { className: 'size-4' });
+    if (icon === 'K6Mark') return createElement(K6Mark, { className: 'size-4' });
     if (icon in icons) {
       const IconComponent = icons[icon as keyof typeof icons] as ComponentType;
       return createElement(IconComponent);
