@@ -483,7 +483,7 @@ Monitors that page only a paging service and open no incidents have no fallback.
 
 - Supercheck sends trigger and resolve events only. Acknowledging or closing the page in the paging service does not change the Supercheck incident, so acknowledge or resolve it in Supercheck too.
 - Incident reminders and escalation are never sent to paging services; the service repeats and escalates its own page.
-- A job's page resolves once, on the first passing run after the failure (past its recovery threshold), whether or not **Alert on success** is on. Later passing runs send nothing.
+- A job's page resolves once, on the first passing run after the failure (past its recovery threshold), whether or not **Job success** is on. Later passing runs send nothing.
 
 ## Delivery history
 
