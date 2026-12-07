@@ -7,8 +7,8 @@ import { clientSource, readJson, windowResponse } from "./respond";
 
 const querySchema = z.object({
   state: z.enum(["active", "scheduled", "past"]).optional(),
-  monitorId: z.string().uuid().optional(),
-  serviceId: z.string().uuid().optional(),
+  monitorId: z.string().guid().optional(),
+  serviceId: z.string().guid().optional(),
 });
 
 export async function GET(request: NextRequest) {

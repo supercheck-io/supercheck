@@ -16,7 +16,7 @@ import { requireSreSameOriginRequest } from "../_auth";
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 const investigateRequestSchema = z.object({
-  incidentId: z.string().uuid(),
+  incidentId: z.string().guid(),
   useLiveConnectors: z.boolean().optional().default(false),
   /** Optional one-line note for "Re-run with my note"; treated as untrusted user input. */
   guidance: investigationGuidanceSchema.nullish(),

@@ -16,7 +16,7 @@ import type { SreInvestigationReportExport } from "@/lib/sre/investigation-repor
 import { db } from "@/utils/db";
 
 const createSnapshotSchema = z.object({
-  investigationRunId: z.string().uuid(),
+  investigationRunId: z.string().guid(),
 });
 
 function hashReportContent(report: unknown) {

@@ -8,7 +8,7 @@ import { z } from "zod";
 import { PUBLIC_INCIDENT_COLUMNS, PUBLIC_UPDATE_COLUMNS, pickPublicIncident, toPublicUpdate } from "@/lib/status-pages/public-incident-dto";
 
 // UUID validation schema
-const uuidSchema = z.string().uuid("Invalid status page ID format");
+const uuidSchema = z.string().guid("Invalid status page ID format");
 
 /**
  * Public action to get incidents for a status page without authentication

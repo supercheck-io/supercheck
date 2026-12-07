@@ -13,7 +13,7 @@ import { monitorTargetForRead } from "@/lib/monitor-read-config";
 import { z } from "zod";
 
 // UUID validation schema
-const uuidSchema = z.string().uuid("Invalid status page ID format");
+const uuidSchema = z.string().guid("Invalid status page ID format");
 
 /**
  * Get components for a status page (authenticated, for internal management)

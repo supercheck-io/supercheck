@@ -75,7 +75,7 @@ export const listDeploymentsSchema = z
     since: isoTime.optional(),
     before: isoTime.optional(),
     /** With `before`: the last row's id, so deploys at the same time are not skipped between pages. */
-    beforeId: z.string().uuid().optional(),
+    beforeId: z.string().guid().optional(),
     limit: z.coerce.number().int().min(1).max(DEPLOYMENT_LIST_LIMIT).default(50),
   })
   .strict()

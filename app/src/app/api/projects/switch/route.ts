@@ -4,7 +4,7 @@ import { requireSameOriginRequest } from '@/lib/security/same-origin';
 import { z } from 'zod';
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
-const schema = z.object({ projectId: z.string().uuid() }).strict();
+const schema = z.object({ projectId: z.string().guid() }).strict();
 
 export async function POST(request: NextRequest) {
   const originError = requireSameOriginRequest(request);

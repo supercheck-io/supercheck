@@ -234,7 +234,11 @@ describe('AI SRE CLI Commands', () => {
       Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true })
       try {
         await expect(incidentCommand.parseAsync(['node', 'incident', 'resolve', id, '--comment', 'x']))
-          .rejects.toMatchObject({ exitCode: 3 })
+          .rejects.toMatchObject({
+            exitCode: 3,
+            message: expect.stringContaining('CONFIRMATION_REQUIRED'),
+            details: expect.objectContaining({ status: 'confirmation_required', confirmArgs: expect.arrayContaining(['--force']) }),
+          })
         expect(mockPost).not.toHaveBeenCalled()
       } finally {
         if (original) Object.defineProperty(process.stdin, 'isTTY', original)

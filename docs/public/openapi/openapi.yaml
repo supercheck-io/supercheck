@@ -277,6 +277,8 @@ paths:
           description: Insufficient permission, or the organization is pending deletion
         "404":
           description: A service or monitor is not in the active project
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Too many incidents declared; see Retry-After
   /api/sre/incidents/{id}:
@@ -381,6 +383,8 @@ paths:
           description: Incident not found in the active project
         "409":
           description: The incident was changed by someone else; try again
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Too many incident updates
   /api/sre/incidents/{id}/timeline:
@@ -563,6 +567,8 @@ paths:
         "409":
           description: The incident is not resolved yet, or expectedUpdatedAt no longer
             matches because the post-mortem changed
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Too many incident updates
   /api/sre/incidents/{id}/resolve:
@@ -624,6 +630,8 @@ paths:
           description: Insufficient permission
         "404":
           description: Incident not found in the active project
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
   /api/sre/incidents/{id}/resources:
     get:
       operationId: listSreIncidentResources
@@ -741,6 +749,8 @@ paths:
         "409":
           description: The incident is resolved. Reopen it before changing its affected
             resources.
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Too many incident updates
   /api/sre/triage:
@@ -773,6 +783,8 @@ paths:
             required on Supercheck Cloud.
         "403":
           description: Insufficient permission, or organization pending deletion
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: "Rate limited (10 starts per 5 minutes per person and incident) or
             the organization's daily AI token limit reached (`code:
@@ -888,6 +900,8 @@ paths:
                     type: string
         "409":
           description: An investigation is already running for this incident
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Rate limited
         "503":
@@ -1027,9 +1041,13 @@ paths:
             reply is stored; `message` for the reply `{ id, role, content,
             modelId }`. The stream always ends with `done` `{ ok: true }` or
             `error` `{ message }`.'
+        "400":
+          description: The body is not a JSON object, or fails validation
         "402":
           description: An active organization subscription and valid billing customer are
             required on Supercheck Cloud.
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: "Rate limited (30 messages per minute per person) or the
             organization's daily AI token limit reached (`code:
@@ -1063,9 +1081,13 @@ paths:
             connectorEvidenceCount, investigationRunId, brief: {
             suspectedFailureDomain, summary, confidenceScore, citedEvidenceIds,
             provider } }` or `error` `{ error }`."
+        "400":
+          description: The body is not a JSON object, or fails validation
         "402":
           description: An active organization subscription and valid billing customer are
             required on Supercheck Cloud.
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Rate limited (3 per minute per person and incident); see Retry-After
         "503":
@@ -1205,7 +1227,8 @@ paths:
                   truncated:
                     type: boolean
         "400":
-          description: Invalid filters
+          description: Invalid filters. Unknown query parameters are named in `error` and
+            `formErrors`; per-parameter problems are in `fieldErrors`.
         "401":
           description: Authentication required
         "403":
@@ -1587,10 +1610,14 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
+        "400":
+          description: The body is not a JSON object, or fails validation
         "401":
           $ref: "#/components/responses/Unauthorized"
         "409":
           description: Duplicate token name within this project
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
   /api/cli-tokens/{id}:
     parameters:
       - name: id
@@ -1637,10 +1664,14 @@ paths:
                         type: string
                       enabled:
                         type: boolean
+        "400":
+          description: The body is not a JSON object, or fails validation
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
     delete:
       operationId: deleteCliToken
       summary: Revoke a CLI token
@@ -1722,6 +1753,8 @@ paths:
           description: Access denied by deployment policy
         "403":
           $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
     put:
       operationId: updateJobByBodyId
       summary: Update a job (collection PUT)
@@ -1796,6 +1829,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: The job changed since it was read; reload and retry
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           description: Server error
   /api/jobs/{id}:
@@ -1853,6 +1888,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
     delete:
       operationId: deleteJob
       summary: Delete a job
@@ -1911,6 +1948,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
   /api/jobs/{id}/trigger:
     parameters:
       - name: id
@@ -2108,6 +2147,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "503":
           description: "Execution is temporarily unavailable: the queue or admission store
             (Redis) cannot be reached, or no worker can run this test type. No
@@ -2221,10 +2262,14 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
+        "400":
+          description: The body is not a JSON object, or fails validation
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
   /api/jobs/{id}/api-keys/{keyId}:
     parameters:
       - name: id
@@ -2270,10 +2315,14 @@ paths:
                     type: boolean
                   apiKey:
                     $ref: "#/components/schemas/TriggerKey"
+        "400":
+          description: The body is not a JSON object, or fails validation
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
     delete:
       operationId: deleteJobApiKey
       summary: Delete a trigger key
@@ -2928,6 +2977,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
     patch:
       operationId: patchTestTags
       summary: Add or remove test tags
@@ -2975,6 +3026,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
     delete:
       operationId: deleteTestTag
       summary: Remove a tag from a test
@@ -3011,6 +3064,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
   /api/tests/{id}/execute:
     parameters:
       - name: id
@@ -3075,6 +3130,8 @@ paths:
                     type: string
                     description: Resolved execution location for performance tests; omitted for
                       other test types.
+        "400":
+          description: The body is not a JSON object, or fails validation
         "401":
           $ref: "#/components/responses/Unauthorized"
         "402":
@@ -3083,6 +3140,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Execution rate limit exceeded
         "503":
@@ -3188,6 +3247,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           description: Project or test not found
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Rate limited; retry after the `Retry-After` interval
         "500":
@@ -3231,6 +3292,8 @@ paths:
         "409":
           description: The monitor was changed by someone else while this update ran;
             reload it and retry
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "503":
           description: The monitor was saved but the check schedule could not be updated
             (repeat the request to reconcile it).
@@ -3304,6 +3367,8 @@ paths:
         "409":
           description: The monitor was changed by someone else while this update ran;
             reload it and retry
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "503":
           description: Too many concurrent resume requests (retry after the `Retry-After`
             interval), or the check schedule could not be updated.
@@ -3382,6 +3447,8 @@ paths:
         "409":
           description: The monitor was changed by someone else while this update ran;
             reload it and retry
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "503":
           description: Too many concurrent resume requests (retry after the `Retry-After`
             interval), or the check schedule could not be updated.
@@ -3587,6 +3654,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           description: A variable with this key already exists
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
   /api/variables/{id}:
     parameters:
       - name: id
@@ -3650,6 +3719,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Variable"
+        "400":
+          description: The body is not a JSON object, or fails validation
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -3657,6 +3728,8 @@ paths:
         "409":
           description: "Rename or secret-to-plain change refused: a live monitor
             references the secret. The error names up to five monitors."
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
     delete:
       operationId: deleteVariable
       summary: Delete a variable
@@ -3733,6 +3806,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           description: A tag with this name (ignoring case) already exists in this project
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "503":
           description: Another request is updating tags in this project; retry after the
             `Retry-After` interval
@@ -3834,6 +3909,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: Another tag in this project already has this name (ignoring case)
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           description: Internal server error
   /api/notification-providers:
@@ -3916,6 +3993,8 @@ paths:
             invalid provider configuration
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
   /api/notification-providers/{id}:
     parameters:
       - name: id
@@ -3997,6 +4076,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
     delete:
       operationId: deleteNotificationProvider
       summary: Delete a notification provider
@@ -4053,8 +4134,12 @@ paths:
                     type: string
                   error:
                     type: string
+        "400":
+          description: The body is not a JSON object, or fails validation
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
   /api/alerts/history:
     get:
       operationId: getAlertHistory
@@ -4173,6 +4258,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Per-user write rate limit reached. No `Retry-After` header is sent
         "500":
@@ -4327,6 +4414,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Too many concurrent requests
           content:
@@ -4407,6 +4496,8 @@ paths:
           description: Invalid request
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           description: Internal server error
   /api/status-pages/{id}:
@@ -4530,6 +4621,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           description: Failed to update status page
           content:
@@ -4745,6 +4838,8 @@ paths:
             `upgrade`)."
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           description: Internal server error
         "503":
@@ -4824,6 +4919,8 @@ paths:
           description: Monitor or provider not found
         "409":
           description: Monitor already linked to this provider
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           description: Internal server error
     delete:
@@ -5203,6 +5300,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           description: Internal server error
       security:
@@ -5273,6 +5372,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: The organization is busy. Retry shortly.
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Too many deletion attempts. Try again later.
         "500":
@@ -5526,6 +5627,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: A project with this slug already exists
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           description: Internal server error
         "503":
@@ -5630,6 +5733,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: A project with this slug already exists
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           description: Internal server error
       security:
@@ -5765,6 +5870,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           description: Internal server error
       security:
@@ -5810,6 +5917,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           description: Internal server error
       security:
@@ -6042,6 +6151,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           description: Internal server error
       security:
@@ -6138,6 +6249,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Rate limit exceeded; see the `Retry-After` header
         "500":
@@ -6634,6 +6747,8 @@ paths:
           description: Code already handled.
         "410":
           description: Code expired.
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Too many requests.
         "500":
@@ -6676,6 +6791,8 @@ paths:
           description: Code already handled.
         "410":
           description: Code expired.
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Too many requests.
         "500":
@@ -6727,6 +6844,8 @@ paths:
           description: Membership no longer exists
         "409":
           description: The active organization changed; reload before confirming.
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           description: Failed to leave organization
       requestBody:
@@ -6870,6 +6989,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           description: Failed to create requirement
           content:
@@ -6944,6 +7065,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           description: Failed to update requirement
           content:
@@ -7047,6 +7170,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
     delete:
       operationId: unlinkRequirementTests
       summary: Unlink tests from a requirement
@@ -7088,6 +7213,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
   /api/requirements/export:
     get:
       operationId: exportRequirementsCsv
@@ -7198,6 +7325,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
   /api/status-pages/{id}/components/{componentId}:
     parameters:
       - name: id
@@ -7253,6 +7382,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
     delete:
       operationId: deleteStatusPageComponent
       summary: Delete a status page component
@@ -7363,6 +7494,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
     patch:
       operationId: patchMonitorTags
       summary: Add or remove monitor tags
@@ -7413,6 +7546,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
     delete:
       operationId: deleteMonitorTag
       summary: Remove a tag from a monitor
@@ -7453,6 +7588,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
   /api/sre/incidents/{id}/acknowledge:
     post:
       operationId: acknowledgeSreIncident
@@ -7525,6 +7662,8 @@ paths:
           description: Insufficient permission
         "404":
           description: Incident not found in the active project
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
   /api/notification-providers/{id}/test:
     parameters:
       - name: id
@@ -7676,8 +7815,8 @@ paths:
       operationId: getHeartbeatUrl
       summary: Reveal a heartbeat ping URL
       description: Returns the ping URL of a heartbeat monitor. Requires monitor
-        update permission; audited as `monitor_heartbeat_url_revealed`. 404 for
-        other monitor types. See /docs/app/heartbeat.
+        update permission; audited as `monitor_heartbeat_url_revealed`. 400 for
+        a monitor of another type in your project. See /docs/app/heartbeat.
       tags:
         - Monitors
       responses:
@@ -7694,6 +7833,8 @@ paths:
                     type: string
                     format: uri
                     example: https://app.example.com/api/heartbeat/hb_3f9c0d2a7b1e4c6f8a9d0b1c2e3f4a5b
+        "400":
+          description: The monitor is not a heartbeat monitor.
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -7745,6 +7886,8 @@ paths:
                     type: string
                     format: uri
                     example: https://app.example.com/api/heartbeat/hb_3f9c0d2a7b1e4c6f8a9d0b1c2e3f4a5b
+        "400":
+          description: The monitor is not a heartbeat monitor.
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -8353,6 +8496,8 @@ paths:
         "409":
           description: Not allowed in the window's current state, or 100 live windows
             already
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Too many maintenance changes; see Retry-After
   /api/maintenance-windows/{id}:
@@ -8674,6 +8819,8 @@ paths:
         "409":
           description: Not allowed in the window's current state, or 100 live windows
             already
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Too many maintenance changes; see Retry-After
     delete:
@@ -8964,6 +9111,8 @@ paths:
         "409":
           description: Not allowed in the window's current state, or 100 live windows
             already
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Too many maintenance changes; see Retry-After
       requestBody:
@@ -9154,6 +9303,8 @@ paths:
           description: Insufficient permission
         "404":
           description: Incident not found in the active project
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: Too many incident updates
 components:
@@ -9254,6 +9405,17 @@ components:
             properties:
               error:
                 type: string
+    PayloadTooLarge:
+      description: Request body over the operation's limit (1 MiB unless the operation
+        says otherwise). The error names the limit.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: "Request body too large: the limit is 1 MiB"
   schemas:
     PaginatedResponse:
       type: object

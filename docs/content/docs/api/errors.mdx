@@ -30,11 +30,12 @@ Some add context:
 |---|---|---|
 | `200` | Success | — |
 | `201` | Created | — |
-| `400` | Bad request | Fix the request body or parameters |
+| `400` | Bad request | Fix the request body or parameters. A JSON body must be an object: `null`, arrays and other values return `Request body must be a JSON object` |
 | `401` | Unauthorized | Credentials are missing, invalid, expired or revoked |
 | `402` | Subscription required | Cloud only: the organization needs an active subscription for this action (for example resuming a monitor after a trial ended, declaring an incident, or scheduling, changing or extending a maintenance window). The body is `{ error, code }`. `code: "subscription_required"` means subscribing fixes it. `INVITE_MEMBER_LIMIT` (accepting an invitation) means an owner must upgrade or free a seat. For other codes, follow the returned `error` message; contact support if it reports a problem with the organization's billing record |
 | `403` | Forbidden | Not permitted: role, project scope or browser-only operation. `/api/admin/*` returns `401` when signed out and `403` for non-admins |
-| `404` | Not found | Check the resource ID. A resource in another organization also returns `404` |
+| `404` | Not found | Check the resource ID. Any well-formed UUID is looked up, and one that does not exist or is in another organization returns `404` |
+| `413` | Payload too large | The request body is over the operation's limit, 1 MiB unless the API reference says otherwise; the `error` names the limit |
 | `409` | Conflict | Duplicate resource, such as a token name, or a test or job name another item in the project already uses |
 | `429` | Rate limited | Wait and retry (see `Retry-After`) |
 | `500` | Server error | Check whether a mutation succeeded before retrying; report persistent errors |

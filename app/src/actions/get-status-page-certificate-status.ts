@@ -18,7 +18,7 @@ export type StatusPageCertificateStatus = "active" | "pending" | "missing" | "un
 export async function getStatusPageCertificateStatus(
   statusPageId: string
 ): Promise<{ status: StatusPageCertificateStatus | null }> {
-  if (!z.string().uuid().safeParse(statusPageId).success) return { status: null };
+  if (!z.string().guid().safeParse(statusPageId).success) return { status: null };
   const { organizationId, project } = await requireProjectContext();
   await requirePermissions({ status_page: ["view"] }, { organizationId, projectId: project.id });
 

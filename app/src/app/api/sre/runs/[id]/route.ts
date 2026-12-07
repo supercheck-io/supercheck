@@ -8,7 +8,7 @@ import { requireSreApiPermissions } from "../../_auth";
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireSreApiPermissions([{ resource: "sre_investigation", action: "view" }]);
   if (!auth.success) return auth.response;
-  const id = z.string().uuid().safeParse((await params).id);
+  const id = z.string().guid().safeParse((await params).id);
   if (!id.success) return NextResponse.json({ error: "Invalid investigation run ID" }, { status: 400 });
   const [run] = await db.select({
     id: sreInvestigationRuns.id,

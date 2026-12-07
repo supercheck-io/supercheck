@@ -4,7 +4,7 @@ import { z } from "zod";
 export const monitorSchema = z.object({
   createdByName: z.string().nullable().optional(),
   createdByImage: z.string().nullable().optional(),
-  id: z.string().uuid(),
+  id: z.string().guid(),
   organizationId: z.string().nullable().optional(),
   createdByUserId: z.string().nullable().optional(),
   name: z.string(),

@@ -21,7 +21,7 @@ const querySchema = z.object({
   incidentNumber: z.coerce.number().int().positive().max(2147483647).optional(),
   status: z.enum(["open", "triggered", "investigating", "identified", "recommendations_ready", "user_applying_fix", "verifying", "resolved"]).optional(),
   severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).optional(),
-  assignee: z.union([z.literal("me"), z.literal("unassigned"), z.string().uuid()]).optional(),
+  assignee: z.union([z.literal("me"), z.literal("unassigned"), z.string().guid()]).optional(),
 });
 
 export async function GET(request: NextRequest) {

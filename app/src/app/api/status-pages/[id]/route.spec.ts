@@ -91,6 +91,12 @@ describe("PUT /api/status-pages/[id]", () => {
     expect(updateSettings).not.toHaveBeenCalled();
   });
 
+  it("404, not 400, for a missing page whose id is a canonical UUID outside RFC 4122", async () => {
+    updateSettings.mockResolvedValue({ ok: false, code: "not_found", message: "Status page not found or access denied" });
+    expect((await put({ name: "B" }, "11111111-1111-1111-1111-111111111111")).status).toBe(404);
+    expect(updateSettings).toHaveBeenCalled();
+  });
+
   it("404 for a page in another project", async () => {
     updateSettings.mockResolvedValue({ ok: false, code: "not_found", message: "Status page not found or access denied" });
     expect((await put({ name: "B" })).status).toBe(404);

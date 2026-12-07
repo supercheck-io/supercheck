@@ -90,7 +90,7 @@ export async function POST(
     const read = await readJsonBody(request);
     if (read instanceof NextResponse) return read;
     const body = read.body;
-    const parsed = z.array(z.string().uuid()).max(10).safeParse(body?.tagIds);
+    const parsed = z.array(z.string().guid()).max(10).safeParse(body?.tagIds);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Tag IDs must be an array of up to 10 valid IDs' }, { status: 400 });
     }

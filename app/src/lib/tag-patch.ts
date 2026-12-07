@@ -5,8 +5,8 @@ export const MAX_TAGS_PER_ENTITY = 10;
 /** Body of PATCH .../tags: per-tag add/remove applied atomically (ids deduplicated). */
 export const tagPatchSchema = z
   .object({
-    add: z.array(z.string().uuid()).max(MAX_TAGS_PER_ENTITY).default([]),
-    remove: z.array(z.string().uuid()).max(MAX_TAGS_PER_ENTITY).default([]),
+    add: z.array(z.string().guid()).max(MAX_TAGS_PER_ENTITY).default([]),
+    remove: z.array(z.string().guid()).max(MAX_TAGS_PER_ENTITY).default([]),
   })
   .transform((v) => ({ add: [...new Set(v.add)], remove: [...new Set(v.remove)] }))
   .refine((v) => !v.add.some((id) => v.remove.includes(id)), {

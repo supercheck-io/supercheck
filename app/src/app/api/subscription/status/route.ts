@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     let organizationId = context.organizationId;
     const requestedId = request.nextUrl.searchParams.get("organizationId");
     if (requestedId !== null) {
-      if (!z.string().uuid().safeParse(requestedId).success) {
+      if (!z.string().guid().safeParse(requestedId).success) {
         return NextResponse.json({ error: "Invalid organization ID" }, { status: 400 });
       }
       if (context.isCliAuth || !await getUserOrgRole(context.userId, requestedId)) {

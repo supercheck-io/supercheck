@@ -6,7 +6,7 @@ import { leaveOrganization, LeaveOrganizationError } from "@/lib/services/leave-
 import { isOrgPendingDeletion, pendingDeletionResponse } from "@/lib/deletion/org-state";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
-const schema = z.object({ organizationId: z.string().uuid() }).strict();
+const schema = z.object({ organizationId: z.string().guid() }).strict();
 
 export async function POST(request: NextRequest) {
   const originError = requireSameOriginRequest(request);

@@ -20,7 +20,7 @@ import { knownConnectorTypes, withReportedConnectorTypes } from "@/lib/private-a
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const exchangeSchema = z.object({
-  agentId: z.string().uuid(),
+  agentId: z.string().guid(),
   protocolVersion: z.string().trim().min(1).max(30),
   agentVersion: z.string().trim().min(1).max(50),
   capabilities: z

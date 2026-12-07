@@ -12,7 +12,7 @@ import { requireSreSameOriginRequest, requireSreSubscription } from "../_auth";
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 const triageRequestSchema = z.object({
-  incidentId: z.string().uuid(),
+  incidentId: z.string().guid(),
 });
 
 function authErrorResponse(error: unknown) {

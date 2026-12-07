@@ -21,10 +21,10 @@ import { hasPendingMaintenanceNotices, writeStatusPageIncidentUpdate } from "@/l
 import { updateIncidentStatusSchema, type UpdateIncidentStatusData } from "@/lib/validations/incident-status";
 
 export const createIncidentSchema = z.object({
-  sreIncidentId: z.string().uuid().optional(),
+  sreIncidentId: z.string().guid().optional(),
   scheduledFor: z.coerce.date().optional(),
   scheduledUntil: z.coerce.date().optional(),
-  statusPageId: z.string().uuid(),
+  statusPageId: z.string().guid(),
   name: z
     .string()
     .min(1, "Title is required")
@@ -42,7 +42,7 @@ export const createIncidentSchema = z.object({
   impact: z.enum(["none", "minor", "major", "critical"]).default("minor"),
   body: z.string().max(10000, "Body is too long").optional(),
   affectedComponentIds: z
-    .array(z.string().uuid())
+    .array(z.string().guid())
     .min(1, "Select at least one affected component")
     .max(100, "Select at most 100 affected components")
     // One row per component: a repeated id would store the new status as the "old" one and break restore.

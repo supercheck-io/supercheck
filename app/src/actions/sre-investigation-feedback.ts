@@ -18,7 +18,7 @@ const logger = createLogger({ module: "sre-investigation-feedback" }) as {
 };
 
 const feedbackSchema = z.object({
-  investigationRunId: z.string().uuid(),
+  investigationRunId: z.string().guid(),
   hypothesisKey: z.string().regex(/^h[1-9]\d?$/).nullable().optional(),
   verdict: z.enum(["right", "wrong"]),
   note: z.string().max(MAX_FEEDBACK_NOTE_LENGTH * 2).nullable().optional(),

@@ -83,7 +83,7 @@ export const webhookSubscriptionSchema = z.object({
     .min(1, "Must subscribe to at least one event type")
     .default(["incident.created", "incident.updated", "incident.resolved"]),
   // Component-specific filtering
-  componentIds: z.array(z.string().uuid()).optional(),
+  componentIds: z.array(z.string().guid()).optional(),
   // Delivery settings
   retryStrategy: z
     .enum(["exponential", "linear", "none"])

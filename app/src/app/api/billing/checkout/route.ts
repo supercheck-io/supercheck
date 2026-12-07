@@ -37,7 +37,7 @@ function successUrl(appUrl: string, organizationId: string, next: string | undef
 
 const checkoutSchema = z.object({
   plan: z.enum(["plus", "pro"]),
-  organizationId: z.string().uuid().optional(),
+  organizationId: z.string().guid().optional(),
   // Continuation after checkout (e.g. a pre-filled monitor form). Sanitized again below; never logged.
   next: z.string().max(7000).optional(),
 }).strict();

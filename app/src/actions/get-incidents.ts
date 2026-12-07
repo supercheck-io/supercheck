@@ -9,7 +9,7 @@ import { requirePermissions } from "@/lib/rbac/middleware";
 import { z } from "zod";
 
 // UUID validation schema
-const uuidSchema = z.string().uuid("Invalid status page ID format");
+const uuidSchema = z.string().guid("Invalid status page ID format");
 
 /**
  * Get incidents for a status page (authenticated, for internal management)

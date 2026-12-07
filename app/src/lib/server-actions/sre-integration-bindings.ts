@@ -38,15 +38,15 @@ const jsonMetadataSchema: z.ZodType<Record<string, unknown>> = z.record(
 );
 
 const createIntegrationBindingSchema = z.object({
-  notificationProviderId: z.string().uuid(),
-  externalConnectorId: z.string().uuid(),
-  serviceIds: z.array(z.string().uuid()).max(50).default([]),
+  notificationProviderId: z.string().guid(),
+  externalConnectorId: z.string().guid(),
+  serviceIds: z.array(z.string().guid()).max(50).default([]),
   correlationStrategy: z.enum(SRE_INTEGRATION_CORRELATION_STRATEGIES).optional(),
   metadata: jsonMetadataSchema.default({}),
 });
 
 const disableIntegrationBindingSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
 });
 
 export type SreIntegrationBindingListItem = {

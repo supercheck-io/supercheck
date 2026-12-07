@@ -10,7 +10,7 @@ import { purgeOrganizationNow } from "@/lib/deletion/organization";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
-const bodySchema = z.object({ reason: z.string().trim().min(10).max(500), confirmOrganizationId: z.string().uuid() });
+const bodySchema = z.object({ reason: z.string().trim().min(10).max(500), confirmOrganizationId: z.string().guid() });
 
 /**
  * POST /api/admin/organizations/[id]/purge

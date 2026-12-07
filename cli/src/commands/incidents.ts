@@ -224,12 +224,7 @@ incidentCommand.command('resolve <id>')
     if (!summary) throw new CLIError('A resolution summary is required: pass --summary "<text>".', ExitCode.ConfigError)
     const label = /^\d+$/.test(id) ? `#${id}` : id
     id = await resolveIncidentId(id)
-    if (!options.force) {
-      if (!process.stdin.isTTY || getOutputFormat() === 'json') {
-        throw new CLIError('Refusing to resolve without confirmation in a non-interactive session. Pass --force to proceed.', ExitCode.ConfigError)
-      }
-      await confirmPrompt(`Resolve incident ${label}?`, { default: false })
-    }
+    if (!options.force) await confirmPrompt(`Resolve incident ${label}?`, { default: false })
     const { data } = await withSpinner('Resolving incident', () => createAuthenticatedClient().post<Record<string, unknown>>(`/api/sre/incidents/${encodeURIComponent(id)}/resolve`, { resolutionSummary: summary, comment: summary }, { retries: 0 }))
     if (data.alreadyResolved === true) logger.info(typeof data.message === 'string' ? data.message : 'Incident was already resolved')
     else logger.success('Incident resolved')

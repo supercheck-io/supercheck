@@ -13,7 +13,7 @@ import { knownConnectorTypes } from "@/lib/private-agents/agent-registry";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const heartbeatSchema = z.object({
-  agentId: z.string().uuid(),
+  agentId: z.string().guid(),
   status: z.enum(["connected", "unhealthy"]).default("connected"),
   protocolVersion: z.string().trim().min(1).max(30),
   agentVersion: z.string().trim().min(1).max(50),

@@ -176,11 +176,11 @@ const componentStatusEnum = z.enum([
 const aggregationMethodEnum = z.enum(["worst_case", "best_case", "weighted_average", "majority_vote"]);
 /** Same monitor can be listed twice by a client; collapse before the ownership check so it is not "not found". */
 const monitorIdList = z
-  .array(z.string().uuid())
+  .array(z.string().guid())
   .max(100, "A component can link at most 100 monitors")
   .transform((ids) => Array.from(new Set(ids)));
 const monitorWeightMap = z
-  .record(z.string().uuid(), z.number().int().min(1).max(100))
+  .record(z.string().guid(), z.number().int().min(1).max(100))
   .refine((weights) => Object.keys(weights).length <= 100, "At most 100 monitor weights");
 const componentName = z.string().trim().min(1, "Title is required").max(255, "Title is too long");
 
@@ -194,7 +194,7 @@ export const createComponentFieldsSchema = z.object({
   position: z.number().int().min(0).max(1000).default(0),
   aggregationMethod: aggregationMethodEnum.default("worst_case"),
   autoCreateIncidents: z.boolean().optional(),
-  serviceId: z.string().uuid().nullable().optional(),
+  serviceId: z.string().guid().nullable().optional(),
   monitorWeights: monitorWeightMap.optional(),
   failureThreshold: z.number().int().min(1).max(100).default(1),
 });
@@ -209,7 +209,7 @@ export const updateComponentFieldsSchema = z.object({
   position: z.number().int().min(0).max(1000).optional(),
   aggregationMethod: aggregationMethodEnum.optional(),
   autoCreateIncidents: z.boolean().optional(),
-  serviceId: z.string().uuid().nullable().optional(),
+  serviceId: z.string().guid().nullable().optional(),
   monitorWeights: monitorWeightMap.optional(),
   failureThreshold: z.number().int().min(1).max(100).optional(),
 });
@@ -441,7 +441,7 @@ export async function updateStatusPageSettings(
 ): Promise<ServiceResult<null>> {
   const { userId, organizationId, projectId } = ctx;
   try {
-    if (!z.string().uuid("Invalid status page ID").safeParse(statusPageId).success) {
+    if (!z.string().guid("Invalid status page ID").safeParse(statusPageId).success) {
       return fail("validation", "Invalid status page ID");
     }
     const parsed = statusPageSettingsFieldsSchema.safeParse(input);
@@ -588,7 +588,7 @@ export async function checkPublishPreconditions(
 ): Promise<ServiceResult<{ statusPage: StatusPageRow }>> {
   const { userId, organizationId } = ctx;
   try {
-    if (!z.string().uuid().safeParse(statusPageId).success) {
+    if (!z.string().guid().safeParse(statusPageId).success) {
       return fail("validation", "Invalid status page ID");
     }
 
@@ -648,7 +648,7 @@ export async function setStatusPagePublished(
   let wentOffline = false;
 
   try {
-    if (!z.string().uuid().safeParse(statusPageId).success) {
+    if (!z.string().guid().safeParse(statusPageId).success) {
       return fail("validation", "Invalid status page ID");
     }
 
@@ -765,7 +765,7 @@ export async function createComponent(
 ): Promise<ServiceResult<{ component: ComponentRow; monitorIds: string[] }>> {
   const { userId, organizationId, projectId } = ctx;
   try {
-    if (!z.string().uuid().safeParse(statusPageId).success) {
+    if (!z.string().guid().safeParse(statusPageId).success) {
       return fail("validation", "Invalid status page ID");
     }
     const parsed = createComponentFieldsSchema.safeParse(input);
@@ -864,7 +864,7 @@ export async function updateComponent(
 ): Promise<ServiceResult<{ component: ComponentRow; monitorIds: string[] }>> {
   const { userId, organizationId, projectId } = ctx;
   try {
-    const ids = z.object({ a: z.string().uuid(), b: z.string().uuid() }).safeParse({
+    const ids = z.object({ a: z.string().guid(), b: z.string().guid() }).safeParse({
       a: statusPageId,
       b: componentId,
     });
@@ -999,7 +999,7 @@ export async function deleteComponent(
 ): Promise<ServiceResult<null>> {
   const { userId, organizationId, projectId } = ctx;
   try {
-    const uuid = z.string().uuid();
+    const uuid = z.string().guid();
     if (!uuid.safeParse(componentId).success || !uuid.safeParse(statusPageId).success) {
       return fail("validation", "Invalid ID format");
     }

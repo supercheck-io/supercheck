@@ -8,7 +8,7 @@ import { z } from "zod";
 import { withDailyMetrics } from "@/lib/status-page-daily-metrics";
 
 // UUID validation schema
-const uuidSchema = z.string().uuid("Invalid status page ID format");
+const uuidSchema = z.string().guid("Invalid status page ID format");
 
 /**
  * Public action to get components for a status page without authentication

@@ -23,7 +23,7 @@ const privateAgentInputSchema = z.object({
 });
 
 const privateAgentIdSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
 });
 
 export type PrivateAgentListItem = {

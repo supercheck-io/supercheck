@@ -8,7 +8,7 @@ import { CopilotActionError, decideCopilotAction, getCopilotAction } from "@/lib
 import { isSreEnabled } from "@/sre/lib/feature-gates";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
-const idSchema = z.string().uuid();
+const idSchema = z.string().guid();
 const bodySchema = z.object({ decision: z.enum(["confirm", "cancel"]) }).strict();
 const STATUS: Record<CopilotActionError["code"], number> = { forbidden: 403, not_found: 404, invalid: 400, too_many: 429, conflict: 409 };
 

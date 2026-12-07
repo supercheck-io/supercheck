@@ -13,6 +13,10 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Two-factor authentication.** Protect your account with an authenticator app and backup codes. Turn it on under **Account → Security**.
 - **Deploy tracking.** Record deploys from CI or the API. Service pages list recent deploys, and AI SRE investigations take them into account.
 
+### Fixed
+
+- **API input errors.** Request bodies that are not a JSON object get a 400 instead of an error or a silent no-op, oversized bodies get a 413 that names the limit, and any well-formed ID is looked up and answers 404 when missing.
+
 ## [1.7.0] - 2026-12-05
 
 This release adds heartbeat, MCP and AI endpoint monitors, agent tests, maintenance windows and incident handling.

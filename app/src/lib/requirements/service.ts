@@ -75,17 +75,17 @@ export const createRequirementSchema = requirementsInsertSchema
   })
   // Optional client-chosen id: retrying a create whose response was lost then finds the row instead of duplicating it.
   .extend({
-    id: z.string().uuid().optional(),
+    id: z.string().guid().optional(),
     externalUrl: httpUrlSchema.nullable().optional().or(z.literal("")),
   });
 
 export const updateRequirementSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   // Only provided fields are written; the UI always sends a title.
   title: z.string().min(1).max(500).optional(),
   description: z.string().optional().nullable(),
   priority: z.enum(["low", "medium", "high"]).optional().nullable(),
-  tagIds: z.array(z.string().uuid()).optional(), // Array of tag IDs
+  tagIds: z.array(z.string().guid()).optional(), // Array of tag IDs
   externalId: z.string().optional().nullable().or(z.literal("")),
   externalUrl: httpUrlSchema.optional().nullable().or(z.literal("")),
   externalProvider: z.string().optional().nullable().or(z.literal("")),
@@ -98,8 +98,8 @@ export type UpdateRequirementInput = z.infer<typeof updateRequirementSchema>;
 export const MAX_LINKED_TESTS_PER_REQUEST = 200;
 
 const linkTestsSchema = z.object({
-  requirementId: z.string().uuid(),
-  testIds: z.array(z.string().uuid()).max(MAX_LINKED_TESTS_PER_REQUEST),
+  requirementId: z.string().guid(),
+  testIds: z.array(z.string().guid()).max(MAX_LINKED_TESTS_PER_REQUEST),
 });
 
 export type RequirementDto = {
@@ -687,7 +687,7 @@ export async function unlinkTestsRecord(
   testIds: string[]
 ): Promise<ServiceResult> {
   const { userId, organizationId, projectId, projectName } = ctx;
-  const uuid = z.string().uuid();
+  const uuid = z.string().guid();
 
   if (
     !uuid.safeParse(requirementId).success ||
@@ -979,7 +979,7 @@ export const restCreateRequirementSchema = z
   .object({
     title: z.string().trim().min(1).max(500),
     ...requirementBodyFields,
-    testIds: z.array(z.string().uuid()).max(100).optional(),
+    testIds: z.array(z.string().guid()).max(100).optional(),
   })
   .strict();
 
@@ -987,13 +987,13 @@ export const restUpdateRequirementSchema = z
   .object({
     title: z.string().trim().min(1).max(500).optional(),
     ...requirementBodyFields,
-    testIds: z.array(z.string().uuid()).max(100).optional(),
+    testIds: z.array(z.string().guid()).max(100).optional(),
   })
   .strict();
 
 export const restTestIdsSchema = z
   .object({
-    testIds: z.array(z.string().uuid()).min(1).max(100),
+    testIds: z.array(z.string().guid()).min(1).max(100),
   })
   .strict();
 

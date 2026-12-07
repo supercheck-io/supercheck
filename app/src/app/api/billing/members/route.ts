@@ -23,7 +23,7 @@ import { isOrgPendingDeletion, pendingDeletionResponse } from "@/lib/deletion/or
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const bodySchema = z.object({
-  organizationId: z.string().uuid(),
+  organizationId: z.string().guid(),
   totalMembers: z.number().int().min(PRO_INCLUDED_MEMBERS).max(MAX_MEMBER_SEATS),
   // The seat total the owner saw when previewing the change; the charge direction depends on it.
   expectedCurrentMembers: z.number().int().min(1).max(10_000),

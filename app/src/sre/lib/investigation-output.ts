@@ -8,7 +8,7 @@ export const MIN_IDENTIFIED_CONFIDENCE = 0.3;
 const MAX_TOP_EVIDENCE = 3;
 
 const clip = (max: number) => z.string().trim().min(1).transform((value) => value.slice(0, max));
-const UUID = z.string().uuid();
+const UUID = z.string().guid();
 
 const hypothesisSchema = z.object({
   title: clip(160),

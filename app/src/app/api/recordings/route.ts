@@ -56,7 +56,7 @@ function normalizeApiKeyPermissions(rawPermissions: unknown): string[] {
 }
 
 const recordingSchema = z.object({
-  projectId: z.string().uuid("Invalid project ID format"),
+  projectId: z.string().guid("Invalid project ID format"),
   name: z
     .string()
     .min(1, "Name is required")

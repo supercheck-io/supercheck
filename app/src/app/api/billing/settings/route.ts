@@ -65,7 +65,7 @@ const MAX_NOTIFICATION_EMAILS = 10;
 
 // Validation schema for billing settings update
 const updateSettingsSchema = z.object({
-  organizationId: z.string().uuid().optional(),
+  organizationId: z.string().guid().optional(),
   monthlySpendingLimitDollars: z
     .number()
     .finite()

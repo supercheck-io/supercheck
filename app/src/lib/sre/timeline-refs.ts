@@ -5,7 +5,7 @@ import type { SreIncidentTimelineRefs } from "@/actions/sre-incident-lifecycle";
 import { member, notificationProviders, sreAlertEvents, user } from "@/db/schema";
 import { db } from "@/utils/db";
 
-const uuid = z.string().uuid();
+const uuid = z.string().guid();
 const USER_KEYS = ["previousAssigneeUserId", "assigneeUserId", "createdByUserId"] as const;
 
 /**

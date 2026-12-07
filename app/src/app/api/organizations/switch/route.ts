@@ -4,7 +4,7 @@ import { requireSameOriginRequest } from "@/lib/security/same-origin";
 import { OrganizationManagementError, switchOrganization } from "@/lib/services/organization-management";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
-const schema = z.object({ organizationId: z.string().uuid() }).strict();
+const schema = z.object({ organizationId: z.string().guid() }).strict();
 
 export async function POST(request: NextRequest) {
   const originError = requireSameOriginRequest(request);

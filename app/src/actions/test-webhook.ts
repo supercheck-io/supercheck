@@ -16,8 +16,8 @@ import { logAuditEvent } from "@/lib/audit-logger";
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
 const testWebhookSchema = z.object({
-  subscriberId: z.string().uuid(),
-  statusPageId: z.string().uuid(),
+  subscriberId: z.string().guid(),
+  statusPageId: z.string().guid(),
 });
 
 /**

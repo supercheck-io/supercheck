@@ -64,7 +64,7 @@ export function schemaError(schema: z.ZodTypeAny, value: unknown): string | null
 /** Secret NAMES only, same rule as project variables; a pasted key cannot match it. "" = not set. */
 export const secretNameSchema = keySchema;
 const secretName = keySchema.or(z.literal(""));
-const uuid = z.string().uuid();
+const uuid = z.string().guid();
 export const setupNameSchema = z.string().trim().min(1, "Required").max(SETUP_LIMITS.maxNameChars);
 export const setupModelSchema = z.string().trim().min(1, "Required").max(SETUP_LIMITS.maxModelChars);
 const name = setupNameSchema;

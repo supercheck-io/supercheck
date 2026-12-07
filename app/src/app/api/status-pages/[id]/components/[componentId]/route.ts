@@ -14,8 +14,8 @@ import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 const idsSchema = z.object({
-  id: z.string().uuid("Invalid status page ID format"),
-  componentId: z.string().uuid("Invalid component ID format"),
+  id: z.string().guid("Invalid status page ID format"),
+  componentId: z.string().guid("Invalid component ID format"),
 });
 
 type RouteContext = { params: Promise<{ id: string; componentId: string }> };
