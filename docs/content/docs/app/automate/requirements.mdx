@@ -7,13 +7,13 @@ icon: Target
 Requirements keep testable expectations next to the tests that verify them, so you can see what is covered, failing or untested.
 
 <Cards className="grid-cols-1 sm:grid-cols-3">
-<Card icon={<CheckCircle className="text-green-500" />} title="Covered">
+<Card icon={<CheckCircle className="text-success" />} title="Covered">
 Every linked test that has run passed
 </Card>
-<Card icon={<XCircle className="text-red-500" />} title="Failing">
+<Card icon={<XCircle className="text-failure" />} title="Failing">
 At least one linked test's latest result failed
 </Card>
-<Card icon={<CircleDashed className="text-gray-400" />} title="Missing">
+<Card icon={<CircleDashed className="text-fd-muted-foreground" />} title="Missing">
 No linked tests, or none have run yet
 </Card>
 </Cards>
