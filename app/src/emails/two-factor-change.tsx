@@ -2,7 +2,7 @@ import { Link, Section, Text } from "@react-email/components";
 import * as React from "react";
 import { BaseLayout, Callout } from "./base-layout";
 
-export type TwoFactorChange = "enabled" | "disabled" | "backup_codes" | "reset_by_admin";
+export type TwoFactorChange = "enabled" | "disabled" | "backup_codes" | "reset_by_admin" | "locked";
 
 const COPY: Record<TwoFactorChange, { subject: string; title: string; body: string }> = {
   enabled: {
@@ -19,6 +19,11 @@ const COPY: Record<TwoFactorChange, { subject: string; title: string; body: stri
     subject: "[Supercheck] New backup codes created",
     title: "New backup codes were created",
     body: "New two-factor backup codes were created for your account. The previous codes no longer work.",
+  },
+  locked: {
+    subject: "[Supercheck] Too many wrong two-factor codes",
+    title: "Two-factor code entry is paused",
+    body: "Wrong two-factor codes were entered for your account 10 times, so code entry is paused for 15 minutes. Whoever entered them had already signed in with your password or your GitHub or Google account.",
   },
   reset_by_admin: {
     subject: "[Supercheck] Two-factor authentication was reset",
@@ -41,7 +46,11 @@ export const TwoFactorChangeEmail = ({
   <BaseLayout
     preview={COPY[change].title}
     title={COPY[change].title}
-    reason={`You received this because the security settings of ${userEmail} changed.`}
+    reason={
+      change === "locked"
+        ? `You received this because wrong two-factor codes were entered for ${userEmail}.`
+        : `You received this because the security settings of ${userEmail} changed.`
+    }
   >
     <Section style={contentSection}>
       <Text style={paragraph}>{COPY[change].body}</Text>
