@@ -40,6 +40,9 @@ const SELF_HOST = {
 
 const INTERVALS = `${catalog.plus.limits.minCheckIntervalMinutes} minute for HTTP, website, ping and port monitors on paid plans; ${MIN_SYNTHETIC_INTERVAL_MINUTES} minutes for browser monitors`;
 
+// Glance-card form of INTERVALS.
+const SHORTEST = `${catalog.plus.limits.minCheckIntervalMinutes} min; ${MIN_SYNTHETIC_INTERVAL_MINUTES} min for browser`;
+
 const CLOUD_REGION = {
   name: "Where browser checks run",
   supercheck: "Cloud: Europe. Self-hosted: on the workers you run, in any location",
@@ -77,7 +80,7 @@ export const comparisons: Comparison[] = [
     tagline: "Playwright monitoring, check locations and pricing",
     glance: [
       { label: "Self-hosting", supercheck: "Free, open source", vendor: "Not listed" },
-      { label: "Shortest check", supercheck: "1 minute", vendor: "30 seconds on Team" },
+      { label: "Shortest check", supercheck: SHORTEST, vendor: "30 seconds on Team" },
       { label: "k6 load testing", supercheck: "In every plan", vendor: "Not listed" },
     ],
     rows: [
@@ -160,7 +163,7 @@ export const comparisons: Comparison[] = [
     tagline: "Uptime, browser checks, status pages and on-call",
     glance: [
       { label: "Self-hosting", supercheck: "Free, open source", vendor: "Not listed" },
-      { label: "Shortest check", supercheck: "1 minute", vendor: "30 seconds" },
+      { label: "Shortest check", supercheck: SHORTEST, vendor: "30 seconds" },
       { label: "k6 load testing", supercheck: "In every plan", vendor: "Not listed" },
     ],
     rows: [
@@ -199,7 +202,7 @@ export function comparisonRows(c: Comparison) {
   ];
 }
 
-const ROW_STYLE: Record<string, { icon: ComponentType<{ className?: string }>; area: Area }> = {
+export const ROW_STYLE: Record<string, { icon: ComponentType<{ className?: string }>; area: Area }> = {
   "Open source and self-hosting": { icon: Server, area: "automate" },
   "Where browser checks run": { icon: Globe, area: "monitor" },
   "Shortest check interval": { icon: Timer, area: "monitor" },

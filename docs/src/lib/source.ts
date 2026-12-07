@@ -41,7 +41,8 @@ export function getBlogPosts() {
 
 /** Card data for a post, with reading time from the MDX source at about 220 words a minute. */
 export function postSummary(post: ReturnType<typeof blog.getPages>[number]) {
-  const text = readFileSync(join(process.cwd(), 'content/blog', `${post.slugs[0]}.mdx`), 'utf8');
+  // Body only: front matter is not read.
+  const text = readFileSync(join(process.cwd(), 'content/blog', `${post.slugs[0]}.mdx`), 'utf8').replace(/^---[\s\S]*?---/, '');
   return {
     url: post.url,
     title: post.data.title,
