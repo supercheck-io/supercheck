@@ -405,6 +405,7 @@ export async function POST(req: NextRequest) {
       target: rawData.target,
       config: rawData.config,
       incomingConfig: rawData.config,
+      incomingTarget: rawData.target,
     });
     if (!configurationValidation.success) {
       return NextResponse.json(configurationValidation, { status: 400 });
@@ -806,6 +807,7 @@ export async function PUT(req: NextRequest) {
       target: updateData.target ?? monitorData[0].target,
       config: updateData.config ?? monitorData[0].config,
       incomingConfig: updateData.config,
+      incomingTarget: updateData.target,
     });
     if (!configurationValidation.success) {
       return NextResponse.json(configurationValidation, { status: 400 });

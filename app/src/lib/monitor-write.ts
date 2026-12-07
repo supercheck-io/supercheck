@@ -410,7 +410,7 @@ export function monitorNameError(name: unknown): string | null {
   if (name === undefined) return null;
   if (typeof name !== "string" || !name.trim() || [...name].length > 255) return "name must be 1-255 characters";
   // Names reach alert emails, webhooks and chat messages, where a line break could forge extra lines or headers.
-  return /[\x00-\x1f\x7f]/.test(name) ? "name must not contain control characters or line breaks" : null;
+  return /[\x00-\x1f\x7f\u0085\u2028\u2029]/.test(name) ? "name must not contain control characters or line breaks" : null;
 }
 
 /** Synthetic checks run a full browser test, so plans and the form advertise a 5-minute floor. */

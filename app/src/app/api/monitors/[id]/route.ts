@@ -292,6 +292,7 @@ export async function PUT(
       target: updateData.target ?? currentMonitor.target,
       config: updateData.config ?? currentMonitor.config,
       incomingConfig: updateData.config,
+      incomingTarget: updateData.target,
     });
     if (!configurationValidation.success) {
       return NextResponse.json(configurationValidation, { status: 400 });
@@ -762,6 +763,7 @@ export async function PATCH(
       target: updatePayload.target ?? currentMonitor.target,
       config: updatePayload.config ?? currentMonitor.config,
       incomingConfig: rawData.config,
+      incomingTarget: updatePayload.target,
     });
     if (!configurationValidation.success) {
       return NextResponse.json(configurationValidation, { status: 400 });

@@ -21,6 +21,8 @@ type MonitorValidationInput = {
   config: unknown;
   /** The config the client sent, if any. Unsupported keys are rejected there only, so a stored legacy key never blocks an unrelated edit. */
   incomingConfig?: unknown;
+  /** target client sent, if any. Credentials are checked only here, so a stored legacy target never blocks a pause. */
+  incomingTarget?: unknown;
 };
 
 export type MonitorValidationResult =
@@ -273,8 +275,9 @@ function validateHeaders(headers: unknown): MonitorValidationResult {
       return invalid("Invalid monitor configuration", `config.headers has an invalid header name: ${JSON.stringify(key.slice(0, 64))}`);
     }
     if (typeof value === "number" && Number.isFinite(value)) continue;
-    if (typeof value !== "string" || /[\x00-\x08\x0a-\x1f\x7f]/.test(value)) {
-      return invalid("Invalid monitor configuration", `config.headers.${key} must be a string without control characters or line breaks`);
+    // HTTP header values are bytes: no line breaks or control characters, nothing above U+00FF.
+    if (typeof value !== "string" || /[^\t\x20-\x7e\x80-\xff]/.test(value)) {
+      return invalid("Invalid monitor configuration", `config.headers.${key} must be a string without control characters, line breaks or characters above U+00FF`);
     }
   }
   return { success: true };
@@ -288,6 +291,7 @@ export function validateMonitorConfiguration({
   target,
   config,
   incomingConfig,
+  incomingTarget,
 }: MonitorValidationInput): MonitorValidationResult {
   const parsedType = monitorTypeSchema.safeParse(type);
   if (!parsedType.success) {
@@ -310,17 +314,21 @@ export function validateMonitorConfiguration({
     if (/[\x00-\x1f\x7f]/.test(target)) {
       return invalid("Invalid monitor target", "target must not contain control characters");
     }
-    // The worker refuses URLs with credentials at check time; refuse them here so the monitor never saves broken.
-    if (/^https?:\/\//i.test(target) && URL.canParse(target)) {
-      const url = new URL(target);
-      if (url.username || url.password) {
-        return invalid("Invalid monitor target", "target must not include a username or password; use config.auth instead");
-      }
+  }
+  // The worker refuses URLs with credentials at check time; refuse them here so the monitor never saves broken.
+  // The URL parser also reads "https:user@host" and "https:\\user@host" as credentials, so parse rather than match.
+  if (typeof incomingTarget === "string" && URL.canParse(incomingTarget)) {
+    const url = new URL(incomingTarget);
+    if ((url.protocol === "http:" || url.protocol === "https:") && (url.username || url.password)) {
+      return invalid("Invalid monitor target", "target must not include a username or password; use config.auth instead");
     }
   }
 
-  const headersResult = validateHeaders(monitorConfig.headers);
-  if (!headersResult.success) return headersResult;
+  // Only headers the client sent: stored legacy headers must not block a pause or rename.
+  if (isRecord(incomingConfig) && incomingConfig.headers !== undefined) {
+    const headersResult = validateHeaders(incomingConfig.headers);
+    if (!headersResult.success) return headersResult;
+  }
 
   const timeoutResult = validateTimeout(monitorConfig);
   if (!timeoutResult.success) return timeoutResult;
