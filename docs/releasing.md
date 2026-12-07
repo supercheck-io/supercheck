@@ -50,6 +50,11 @@ tags are prereleases built from `main`.
    `deploy/docker/install.sh`, the install and upgrade examples in
    `deploy/docker/*.md` and `docs/content/docs/app/deployment/`, and date the
    `CHANGELOG.md` section. Run `./deploy/docker/validate.sh`.
+   `CHANGELOG.md` is the single source of release notes, and supercheck.io/changelog
+   renders it. Write it for Cloud users: features, behaviour changes and notable
+   fixes they will notice, one short line each. Leave out internal and self-hosted
+   detail (settings, queues, Compose, upgrade steps); breaking self-hosted upgrade
+   steps go in the Upgrade section of `docs/content/docs/app/deployment/self-hosted.mdx`.
 2. Merge the PR (squash; the tag must point at the commit on `main`). The merge
    starts `docs-deploy.yml`, and until the images are published the documented
    version cannot be pulled. Cancel that docs run and start it again with
@@ -58,6 +63,8 @@ tags are prereleases built from `main`.
    tag"). `build-multiarch.yml` certifies the release, builds the images, runs
    the Compose E2E gate (`compose-e2e.yml`) against them, and only then tags and
    signs them (`latest` only for stable tags).
-4. After the images are published, create the GitHub Release for the tag with
-   the changelog section as its notes. No workflow creates releases for `v*`
+4. After the images are published, create the GitHub Release for the tag. Its
+   notes are one line linking to the release on the website, for example
+   `Release notes: https://supercheck.io/changelog#170---2026-12-05`, so the
+   notes live in one place. No workflow creates releases for `v*`
    tags.
