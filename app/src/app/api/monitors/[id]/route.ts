@@ -723,9 +723,8 @@ export async function PATCH(
     if (rawData.enabled !== undefined && typeof rawData.enabled !== "boolean") {
       return NextResponse.json({ error: "enabled must be boolean" }, { status: 400 });
     }
-    if (rawData.name !== undefined && (typeof rawData.name !== "string" || !rawData.name.trim() || [...rawData.name].length > 255)) {
-      return NextResponse.json({ error: "name must be 1-255 characters" }, { status: 400 });
-    }
+    const patchNameError = monitorNameError(rawData.name);
+    if (patchNameError) return NextResponse.json({ error: patchNameError }, { status: 400 });
     const typeChangeError = monitorTypeChangeError(currentMonitor.type, rawData.type);
     if (typeChangeError) return NextResponse.json({ error: typeChangeError }, { status: 400 });
     const frequencyError = rawData.frequencyMinutes !== undefined ? frequencyMinutesError(rawData.frequencyMinutes, currentMonitor.type) : null;

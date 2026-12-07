@@ -28,6 +28,10 @@ import {
 } from "./monitor-write";
 
 describe("monitorNameError", () => {
+  it("rejects line breaks and control characters", () => {
+    expect(monitorNameError("API\r\nX-Injected: 1")).toBe("name must not contain control characters or line breaks");
+    expect(monitorNameError("API\u0000")).toBe("name must not contain control characters or line breaks");
+  });
   it("allows an omitted name and rejects a blank, non-string or over-long one", () => {
     expect(monitorNameError(undefined)).toBeNull();
     expect(monitorNameError("API")).toBeNull();
