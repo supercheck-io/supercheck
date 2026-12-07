@@ -35,7 +35,7 @@
 
 - [Compare Supercheck](https://supercheck.io/compare): Supercheck vs Checkly, Datadog Synthetics and Better Stack, and alternatives to Checkly and Uptime Kuma, with dated vendor sources.
 - [Blog](https://supercheck.io/blog): Guides to Playwright synthetic monitoring, self-hosted uptime monitoring and scheduled k6 load tests.
-- [Changelog](https://supercheck.io/changelog): Released versions with upgrade notes for self-hosted installations.
+- [Changelog](https://supercheck.io/changelog): New features, improvements and fixes in each release.
 
 ## Free tools
 
