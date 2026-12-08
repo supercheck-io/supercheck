@@ -26,15 +26,11 @@ This release adds two-factor authentication, deploy tracking and a Help menu, an
 - **Monitor checks.** A check always uses the monitor's current target, a slow AI endpoint or website check is no longer marked missing in a region, and monitors created through the API or CLI get the default incident settings.
 - **Monitor input.** Monitor names, request headers and URLs with embedded credentials are checked when you save, not when the check runs.
 - **Incidents and maintenance.** Incident numbers, maintenance targets and removed monitors are handled consistently in the app, API and MCP, and past maintenance windows list in the order they ended.
-- **API requests.** A request body must be a JSON object, and any well-formed ID that does not exist answers `404`.
+- **API requests.** A request body must be a JSON object, an oversized body answers `413` with the limit, and any well-formed ID that does not exist answers `404`.
 - **Status page notifications.** Subscriber notifications retry for about 30 minutes, so a short outage of the receiving endpoint no longer drops them.
 - **Connector errors.** A failed connector check shows a short TLS message instead of raw OpenSSL text.
 - **Requirement coverage.** Coverage refreshes after a k6 job runs.
 - **Supercheck Cloud.** Plan limits, usage reporting, seat changes and account recovery are more reliable.
-
-### Fixed
-
-- **API input errors.** Request bodies that are not a JSON object get a 400 instead of an error or a silent no-op, oversized bodies get a 413 that names the limit, and any well-formed ID is looked up and answers 404 when missing.
 
 ## [1.7.0] - 2026-12-05
 
