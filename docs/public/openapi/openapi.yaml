@@ -11120,7 +11120,7 @@ components:
             above the interval, or shortens the interval below the timeout,
             returns 400; a monitor already in that state still saves other
             changes.
-          maximum: 3600
+          maximum: 300
         regions:
           type: array
           items:

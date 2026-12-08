@@ -63,7 +63,7 @@ function validateTimeout(
   ) {
     return invalid(
       "Invalid monitor configuration",
-      "config.timeoutSeconds must be a number between 1 and 3600",
+      "config.timeoutSeconds must be a number between 1 and 300",
     );
   }
 
