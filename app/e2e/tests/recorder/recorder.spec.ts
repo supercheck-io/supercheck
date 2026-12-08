@@ -21,8 +21,8 @@ test.describe('Recorder web integration @recorder', () => {
     );
     await expect(installLink).toHaveAttribute('target', '_blank');
     await expect(installLink).toHaveAttribute('rel', 'noopener noreferrer');
-    // Installed-but-unconfigured users need the self-hosted path, not a second install.
-    await expect(dialog.getByText(/or self-hosting\?/i)).toBeVisible();
+    // Off app.supercheck.io, an installed extension still needs this origin saved in its Options.
+    await expect(dialog.getByText(/Already installed\?/i)).toBeVisible();
     await expect(dialog.getByText(new URL(page.url()).origin)).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Copy' })).toBeVisible();
   });
