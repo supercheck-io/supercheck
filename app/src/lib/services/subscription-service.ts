@@ -1000,8 +1000,8 @@ export class SubscriptionService {
       // Polar bills usage in the window open when it receives it. Usage recorded at or after the new start but stamped
       // with an older window (a plan change restarts the meter mid-cycle, or a renewal's webhook came late) is billed in
       // the new window, sent or not, so it moves there and is counted below; a sender then finds it already in the
-      // current window and sends it without counting it again. A past-due window was extended to the new end and
-      // keeps its usage with the unpaid cycle.
+      // current window and sends it without counting it again. That includes usage recorded while past due after the old
+      // period ended: Polar bills it in the recovered period, so that period's counters show it (SC-570).
       await database
         .update(usageEvents)
         .set({
@@ -1015,7 +1015,6 @@ export class SubscriptionService {
           lt(usageEvents.billingPeriodStart, periodStart),
           gte(usageEvents.createdAt, periodStart),
           notParked,
-          sql`${usageEvents.billingPeriodEnd} IS DISTINCT FROM ${periodEnd.toISOString()}::timestamptz`,
           sql`EXISTS (SELECT 1 FROM ${organization} WHERE ${organization.id} = ${organizationId} AND ${newerPeriod})`,
         ));
     }

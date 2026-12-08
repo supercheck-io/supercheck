@@ -312,7 +312,7 @@ describe("2026-10 webhook payloads through the real handlers", () => {
     };
     const ms = (value: string) => new Date(value).toISOString();
 
-    it("keeps the unpaid cycle's usage on past due, keeps it syncable, and resets once on recovery", async () => {
+    it("keeps the unpaid cycle's usage on past due, keeps it syncable, and on recovery counts usage since the period ended once", async () => {
       await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-29 * day));
       await mockDatabase.update(schema.organization).set({ playwrightMinutesUsed: 7 }).where(eq(schema.organization.id, orgId));
 
@@ -342,15 +342,16 @@ describe("2026-10 webhook payloads through the real handlers", () => {
         }
       }
 
-      // Recovery starts the paid period once; a later order.paid for the same period keeps new usage.
+      // Recovery starts the paid period once. The 3 minutes recorded after p1 while past due are billed by Polar in
+      // p1-p2, so they move there and count (SC-570); a later order.paid for the same period counts nothing twice.
       await deliver(handleSubscriptionUpdated, "subscription.updated",
         subscription({ status: "active", current_period_start: p1, current_period_end: p2 }), iso(-20 * 60 * 1000));
-      expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 0 });
+      expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 3 });
       await recordUsage(2);
       await deliver(handleOrderPaid, "order.paid", { id: "ord_renewal", customer_id: CUS, product_id: "prod_pro", subscription_id: SUB,
         current_period_start: p1, current_period_end: p2, metadata: { referenceId: orgId },
         customer: { id: CUS, external_id: `organization:${orgId}`, metadata: {} } }, iso(-10 * 60 * 1000));
-      expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 2 });
+      expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 5 });
     });
 
     it("never lets a retried order.paid of the unpaid cycle pull the past-due window end back", async () => {
@@ -364,13 +365,16 @@ describe("2026-10 webhook payloads through the real handlers", () => {
       expect(await window()).toEqual({ start: ms(p0), end: ms(p2), used: 0 });
     });
 
-    it("resets once when recovery arrives as subscription.active", async () => {
+    it("counts usage recorded after the old period end once when recovery arrives as subscription.active", async () => {
       await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-29 * day));
       await deliver(handleSubscriptionPastDue, "subscription.past_due",
         subscription({ status: "past_due", current_period_start: p1, current_period_end: p2 }), iso(-50 * 60 * 1000));
       await recordUsage(3);
       await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p1, current_period_end: p2 }), iso(-20 * 60 * 1000));
-      expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 0 });
+      expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 3 });
+      // A repeat of the same recovery event moves and counts nothing again.
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p1, current_period_end: p2 }), iso(-15 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 3 });
     });
 
     it("opens a usage window when the first event an organization sees is past due", async () => {
