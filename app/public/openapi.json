@@ -18061,11 +18061,12 @@
             ],
             "format": "date-time"
           },
-          "logs": {
+          "logsUrl": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Path of the run's console log (k6 runs with a report), served to project members; null otherwise"
           },
           "errorDetails": {
             "type": [

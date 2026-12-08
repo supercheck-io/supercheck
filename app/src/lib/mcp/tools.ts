@@ -319,15 +319,17 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
 
   tool("get_run", "Get one run with a redacted, truncated error excerpt. On Cloud, a run that failed without a report shows a safe reason (the generic message, or a curated app or worker message such as a timeout) instead of the raw error. For agent tests, failure messages are clipped to 200 characters and may quote the agent's reply; prompts and replies are never returned." + UNTRUSTED, "run", { id: idArg }, async ({ id }) => {
     const [r] = await db
-      .select({ ...runColumns, errorDetails: runs.errorDetails, hasReport: runHasReportSql(), agentMetadata: sql<unknown>`${runs.metadata}->'agent'` })
+      .select({ ...runColumns, errorDetails: runs.errorDetails, hasReport: runHasReportSql(), hasLogs: sql<boolean>`${runs.logsS3Url} IS NOT NULL`, agentMetadata: sql<unknown>`${runs.metadata}->'agent'` })
       .from(runs)
       .where(runScope([eq(runs.id, id)]))
       .limit(1);
     if (!r) throw new NotFoundError("Run not found");
-    const { errorDetails, hasReport, agentMetadata, ...rest } = r;
+    const { errorDetails, hasReport, hasLogs, agentMetadata, ...rest } = r;
     // Numbers, tool names and clipped failures only; never prompts or replies.
     const agent = sanitizeAgentSummary({ agent: agentMetadata }, (value, max) => safeText(value, max) ?? "");
-    return { run: { ...runDto(rest), error: safeText(publicRunFailureReason(rest.status, errorDetails, hasReport)), ...(agent ? { agent } : {}) } };
+    return { run: { ...runDto(rest), error: safeText(publicRunFailureReason(rest.status, errorDetails, hasReport)),
+      // A path on this app (project members only), not the storage URL.
+      logsUrl: hasLogs && hasReport ? `/api/test-results/${encodeURIComponent(rest.id)}/console.log` : null, ...(agent ? { agent } : {}) } };
   });
 
   // Heartbeat state for heartbeat monitors (never the ping URL or token); undefined, so omitted, for other types.
