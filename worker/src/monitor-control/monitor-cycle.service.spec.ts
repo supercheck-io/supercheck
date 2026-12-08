@@ -116,6 +116,18 @@ describe('MonitorCycleService.notifyCycle runs the MCP and AI warning evaluation
     expect(args[6].upResults).toHaveLength(2);
   });
 
+  it("alerts from this cycle's newest result row", async () => {
+    const { service } = build([
+      [cycle],
+      [monitor],
+      [row('eu', { id: 'r-eu' })],
+    ]);
+    await service.notifyCycle('cycle-1');
+    expect(mockEvaluator.evaluateAndSendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ resultId: 'r-eu' }),
+    );
+  });
+
   it('still evaluates when alert delivery failed, so a redelivery cannot skip it', async () => {
     mockEvaluator.evaluateAndSendAlert.mockResolvedValue({
       deliveryFailed: true,
