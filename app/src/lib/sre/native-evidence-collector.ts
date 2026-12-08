@@ -220,7 +220,8 @@ export async function collectNativeEvidence(input: {
         .where(and(inArray(alertHistory.id, alertHistoryIds), eq(alertHistory.projectId, input.projectId), or(isNull(alertHistory.monitorId), liveMonitor()), or(isNull(alertHistory.jobId), liveJob())));
 
       linkedAlerts = fallbackAlerts.map((alert) => {
-        const sourceType = alert.monitorId ? ("monitor" as const) : ("job" as const);
+        // targetType, not the id: a deleted monitor or job leaves both ids NULL.
+        const sourceType = alert.targetType === "job" ? ("job" as const) : ("monitor" as const);
         const sourceId = alert.monitorId ?? alert.jobId;
         const title = `${alert.monitorName ?? alert.jobName ?? alert.target}: ${alert.type.replace(/_/g, " ")}`;
         const firedAt = alert.sentAt ?? incident.createdAt;
