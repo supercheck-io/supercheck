@@ -49,15 +49,14 @@ describe("PRICING_FAQS", () => {
     expect(answer).toContain("deleted automatically");
   });
 
-  it("states three monitoring regions and Europe-only browser and k6 execution", () => {
+  it("states that every Cloud check runs in Europe today", () => {
     const faq = PRICING_FAQS.find(
       (item) => item.question === "Where do Cloud checks run?",
     );
+    expect(faq?.answer).toContain("In Europe today");
+    expect(faq?.answer).not.toMatch(/North America|Asia Pacific/);
     expect(faq?.answer).toContain(
-      "HTTP, SSL, ping, port, and MCP monitors can run from Europe, North America, and Asia Pacific",
-    );
-    expect(faq?.answer).toContain(
-      "Browser synthetic monitors, Playwright tests, and k6 load tests run in Europe",
+      "browser synthetic monitors, Playwright tests, and k6 load tests all run there",
     );
     expect(faq?.answer).not.toContain("planned");
   });

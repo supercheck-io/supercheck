@@ -1,6 +1,6 @@
 ---
 title: Incidents
-description: Open incidents, run read-only AI investigations, and write post-mortems
+description: Open incidents, run read-only AI investigations and write post-mortems.
 icon: Siren
 ---
 
@@ -42,7 +42,7 @@ Tell customers: **Post to status page** in **Properties**, then updates from **A
 | **An alert** | Opens automatically when a monitor or job alert fires. Repeated alerts for the same target join the same incident. You can also select **Open incident** next to a failure in **Communicate → Notifications → Delivery history**. Neither path starts a full AI investigation unless the project turned on **Investigate new incidents automatically** (see [Default policy](#default-policy)) |
 | **By hand** | For a problem no alert caught, such as a customer report: **Declare incident** on **Respond → Incidents**, in the **Create** menu or the command menu (Cmd+K), or **Declare incident** on a service or monitor page (prefilled). Also `supercheck incident create`, `POST /api/sre/incidents` and the MCP tool `create_incident` |
 
-Both paths open the incident workspace. If AI triage fails, the **Activity** feed records a *triage failed* event with the error code. If triage is not attempted (daily AI limit reached, no paid plan or active trial on Cloud, no AI provider, or too many runs in progress), it records one *AI triage skipped* event per open period.
+Both paths open the incident workspace. If AI triage fails, the **Activity** feed records a *triage failed* event with the error code. If triage is not attempted (daily AI limit reached, no paid plan or active trial, or too many runs in progress), it records one *AI triage skipped* event per open period.
 
 ![Declare an incident](/screenshots/create-incident-dialog.webp)
 
@@ -177,7 +177,7 @@ Read it outside the app with `supercheck incident postmortem <id>`, `GET /api/sr
 
 <Accordion title="How alerts become incidents" id="how-alerts-become-incidents">
 
-When a monitor or job alert fires (alerts enabled, a channel attached, outside a maintenance window), Supercheck opens an incident. This needs no AI provider and happens even if alert delivery fails.
+When a monitor or job alert fires (alerts enabled, a channel attached, outside a maintenance window), Supercheck opens an incident. This needs no AI work and happens even if alert delivery fails.
 
 **Monitors need no channel for incidents.** With **Open an incident when this alerts** on, a monitor opens, updates and resolves incidents without a notification channel. A monitor with alerts off can still open incidents if you switch that option on (off by default when alerts are off). Monitors created through the API, CLI or config-as-code without an `alertConfig` start with alerts off and this option on at SEV2. Sending an `alertConfig` with alerts off (`{ "enabled": false }`) turns incidents off for ordinary monitors, but heartbeat and MCP server monitors re-apply the incident default, and `{ "enabled": true }` keeps incidents on for every type. Set `incidentEnabled` to `false` to turn them off for any monitor. A monitor with alerts off sends no alert, but the assignee or service owner may receive incident emails. Jobs open incidents from their delivered alerts.
 
@@ -196,7 +196,7 @@ When a monitor or job alert fires (alerts enabled, a channel attached, outside a
 Control this per check under **Alert Settings → Incidents**: **Open an incident when this alerts**, **Severity**, and **Resolve automatically on recovery if nobody acknowledged it** (both toggles on by default).
 
 <Callout type="info">
-AI work is separate from opening incidents, which needs only `SRE_ENABLED`. A project's **Investigate new incidents automatically** starts AI work on new incidents. Manual triage needs a paid plan or active trial.
+AI work is separate from opening incidents. A project's **Investigate new incidents automatically** starts AI work on new incidents. Manual triage needs a paid plan or active trial.
 </Callout>
 
 </Accordion>
@@ -317,7 +317,7 @@ The `sre_incident:update` permission covers assign, acknowledge, resolve and upd
 | `409` | A run of the same type is already in progress on this incident, the organization has too many AI runs in progress, or the incident is resolved (assign, acknowledge) | Wait for the run to finish, or reopen the incident first |
 | `429` | A [rate limit](#trial-allowance) or the organization's daily AI token limit (`daily_ai_limit`) was reached | Retry after the `Retry-After` seconds |
 | `503` | The rate limiter or subscription check is briefly unavailable | Retry shortly |
-| `503` (`feature_disabled`) | An operator turned AI SRE off (`SRE_ENABLED=false`) | Ask your administrator |
+| `503` (`feature_disabled`) | AI SRE is unavailable for this organization | Contact hello@supercheck.io |
 
 </Accordion>
 

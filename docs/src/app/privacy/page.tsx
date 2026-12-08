@@ -1,14 +1,13 @@
+import { pageMetadata } from "../../lib/page-metadata";
 import type { Metadata } from 'next';
-import { OG_IMAGE } from '../../lib/assets';
 import Link from 'next/link';
 import { SiteHeader } from '../../lib/layout.shared';
 
-export const metadata: Metadata = {
-    title: { absolute: 'Privacy Policy | Supercheck' },
-    alternates: { canonical: '/privacy' },
-    description: 'The Supercheck privacy policy: what data we collect, how we use, store and protect it, who processes it, and your rights.',
-    openGraph: { title: 'Privacy Policy | Supercheck', description: 'The Supercheck privacy policy: what data we collect, how we use, store and protect it, who processes it, and your rights.', url: '/privacy', siteName: 'Supercheck', type: 'website', images: [OG_IMAGE] },
-};
+export const metadata: Metadata = pageMetadata({
+  title: "Privacy Policy | Supercheck",
+  description: "The Supercheck privacy policy: what data we collect, how we use, store and protect it, who processes it, and your rights.",
+  path: "/privacy",
+});
 
 export default function PrivacyPage() {
     return (
@@ -79,8 +78,7 @@ export default function PrivacyPage() {
                     <section className="mb-10">
                         <h2 className="text-2xl font-semibold mb-4">4. Data Retention</h2>
                         <p className="mb-4">
-                            Standard Cloud plan retention periods depend on the type of data. Cloud plans are
-                            coming soon; these are the planned retention periods:
+                            Standard Cloud plan retention periods depend on the type of data:
                         </p>
                         <ul className="mb-4 list-disc space-y-2 pl-6">
                             <li><strong>Playground artifacts:</strong> 24 hours</li>

@@ -272,7 +272,12 @@ export default function PricingPage() {
                             key={plan.name}
                             className={`flex flex-col border-fd-border p-6 sm:p-8 [&:not(:first-child)]:border-t lg:[&:not(:first-child)]:border-t-0 lg:[&:not(:first-child)]:border-l bg-fd-background`}
                         >
-                            <h2 className="flex h-6 items-center text-sm font-medium">{plan.name}</h2>
+                            <h2 className="flex h-6 items-center gap-2 text-sm font-medium">
+                                {plan.name}
+                                {plan.highlighted && (
+                                    <span className="rounded-full border border-fd-border px-2 py-0.5 text-xs font-medium text-fd-muted-foreground">Recommended</span>
+                                )}
+                            </h2>
                             {/* Fixed height so the smaller "Custom" keeps the taglines in line with the priced plans. */}
                             <div className="mt-4 flex h-12 items-baseline gap-1.5">
                                 <span className={`font-semibold tracking-tight ${plan.price ? 'text-5xl' : 'text-3xl'}`}>{plan.price ?? 'Custom'}</span>
@@ -301,7 +306,7 @@ export default function PricingPage() {
                     ))}
                 </div>
 
-                <ul aria-label="Plan basics" className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-fd-muted-foreground">
+                <ul aria-label="Plan basics" className="mt-6 flex flex-col items-start gap-x-6 gap-y-2 text-sm text-fd-muted-foreground sm:flex-row sm:flex-wrap sm:justify-center">
                     {PLAN_BASICS.map((item) => (
                         <li key={item} className="flex items-center gap-2">
                             <Check aria-hidden="true" className="size-4 text-fd-muted-foreground" />

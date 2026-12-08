@@ -140,7 +140,7 @@ claude mcp add --transport http supercheck \\
     problems: [
       {
         title: "Alerts that nobody trusts",
-        body: "One failed probe should not page anyone. Set how many consecutive failures raise an alert, and how results from several regions combine before a monitor goes down.",
+        body: "One failed probe should not page anyone. Set how many consecutive failures raise an alert before a monitor goes down.",
       },
       {
         title: "Users hear about outages first",
@@ -158,7 +158,7 @@ claude mcp add --transport http supercheck \\
         bullets: [
           "Website monitors track SSL certificate expiry",
           "Failure and recovery thresholds from 1 to 5 consecutive checks",
-          "Regional results combined with a strategy and threshold",
+          "Recovery alerts when a monitor is back up",
         ],
         href: "/docs/app/monitor",
         linkLabel: "Monitor types",

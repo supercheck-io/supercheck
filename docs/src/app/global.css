@@ -5,7 +5,9 @@
 
 :root {
   /* Blue stays the link and focus colour; primary buttons are black (see DESIGN.md). */
-  --color-fd-primary: hsl(220, 90%, 56%);
+  /* 48% lightness and a 40% grey keep links and muted text at WCAG AA (4.5:1) on the light page background. */
+  --color-fd-primary: hsl(220, 90%, 48%);
+  --color-fd-muted-foreground: hsl(0, 0%, 40%);
   /* Product areas, same values as app/src/app/globals.css (700 shades, WCAG AA on cards). Chips, eyebrows and icons only. */
   --automate: oklch(0.5 0.134 242.749);
   --monitor: oklch(0.52 0.2 262);
@@ -43,6 +45,7 @@
 
 .dark {
   --color-fd-primary: hsl(220, 90%, 66%);
+  --color-fd-muted-foreground: hsl(0, 0%, 72%);
   --automate: oklch(0.746 0.16 232.661);
   --monitor: oklch(0.72 0.17 258);
   --respond: oklch(0.75 0.183 55.934);

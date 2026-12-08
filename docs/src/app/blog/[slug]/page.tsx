@@ -10,7 +10,7 @@ import { AREA_SOFT, PostIcon, PostRow, TagChip } from "../../../components/marke
 import { getMDXComponents } from "../../../mdx-components";
 import { SITE_URL, breadcrumbJsonLd, pageMetadata } from "../../../lib/page-metadata";
 import { formatDate } from "../../../lib/format";
-import { DEMO_URL } from "../../../lib/site-nav";
+import { DEMO_URL, SIGN_UP_URL } from "../../../lib/site-nav";
 
 export const dynamicParams = false;
 
@@ -132,16 +132,16 @@ export default async function BlogPost({ params }: { params: Promise<{ slug: str
             Try it in Supercheck
           </h2>
           <p className="mt-2 text-fd-muted-foreground">
-            Explore a populated project in the live demo, or install the open-source edition on your own server.
+            Start a 30-day free trial on Supercheck Cloud, no card required, or explore a populated project in the live demo.
           </p>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-            <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={primaryButton}>
-              Open the live demo
+            <a href={SIGN_UP_URL} className={primaryButton}>
+              Start free
               <ArrowRight className="size-4" aria-hidden="true" />
             </a>
-            <Link href="/docs/app/deployment/self-hosted" className={secondaryButton}>
-              Self-host Supercheck
-            </Link>
+            <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
+              Open the live demo
+            </a>
           </div>
         </section>
 

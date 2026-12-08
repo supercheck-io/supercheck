@@ -196,7 +196,7 @@ export const comparisons: Comparison[] = [
     name: "Uptime Kuma",
     metaTitle: "Supercheck vs Uptime Kuma",
     metaDescription:
-      "Supercheck and Uptime Kuma compared: Uptime Kuma's uptime checks and status pages, and Supercheck's hosted Playwright tests, k6 load tests, incidents and status pages.",
+      "Uptime Kuma's uptime checks and status pages compared with Supercheck Cloud's Playwright tests, k6 load tests, incidents and status pages.",
     title: "Supercheck vs Uptime Kuma: open-source uptime checks or full test monitoring",
     intro:
       "Both are open source. Uptime Kuma is a lightweight uptime monitor with many check types and status pages that you run on your own server. Supercheck runs on Supercheck Cloud with no server to maintain: Playwright tests run as monitors, scheduled jobs and from CI, with k6 load tests, incidents and AI investigation.",

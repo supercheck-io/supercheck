@@ -1,14 +1,13 @@
+import { pageMetadata } from "../../lib/page-metadata";
 import type { Metadata } from 'next';
-import { OG_IMAGE } from '../../lib/assets';
 import Link from 'next/link';
 import { SiteHeader } from '../../lib/layout.shared';
 
-export const metadata: Metadata = {
-    title: { absolute: 'Terms of Service | Supercheck' },
-    alternates: { canonical: '/terms' },
-    description: 'Terms of Service for Supercheck - Open-source testing, monitoring, and AI SRE — as code.',
-    openGraph: { title: 'Terms of Service | Supercheck', description: 'Terms of Service for Supercheck - Open-source testing, monitoring, and AI SRE — as code.', url: '/terms', siteName: 'Supercheck', type: 'website', images: [OG_IMAGE] },
-};
+export const metadata: Metadata = pageMetadata({
+  title: "Terms of Service | Supercheck",
+  description: "The terms that govern your use of Supercheck Cloud and the Supercheck website: accounts, plans, acceptable use and liability.",
+  path: "/terms",
+});
 
 export default function TermsPage() {
     return (
@@ -43,8 +42,8 @@ export default function TermsPage() {
                             <li>Alert notifications via email, Slack, Discord, Telegram, and webhooks</li>
                         </ul>
                         <p className="mb-4">
-                            Supercheck is available to self-host on your own infrastructure. Supercheck Cloud is
-                            coming soon; Cloud signups and paid subscriptions are not open yet.
+                            Supercheck Cloud is available at app.supercheck.io with a 30-day free trial and no card
+                            required. Supercheck is also available to self-host on your own infrastructure.
                         </p>
                     </section>
 

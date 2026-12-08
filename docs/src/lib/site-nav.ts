@@ -27,6 +27,7 @@ import {
 
 export const GITHUB_URL = "https://github.com/supercheck-io/supercheck";
 export const SIGN_UP_URL = "https://app.supercheck.io/sign-up";
+export const SIGN_IN_URL = "https://app.supercheck.io/sign-in";
 export const DEMO_URL = process.env.NEXT_PUBLIC_DEMO_URL || "https://demo.supercheck.dev";
 
 export interface NavItem {

@@ -312,7 +312,7 @@ supercheck test create --title "Homepage Check" --file ./_supercheck_/playwright
 supercheck test run --all --type browser
 supercheck test run --offline --file ./_supercheck_/playwright/homepage.pw.ts
 supercheck test run --all --offline --playwright-config ./playwright.config.ts
-supercheck test execute <test-id> --location us-east --wait
+supercheck test execute <test-id> --wait
 ```
 
 <Accordions>
@@ -349,9 +349,7 @@ supercheck requirement export --output requirements.csv
 - The server creates requirement tags that do not exist yet.
 - `export` refuses to overwrite a file unless you pass `--force`, never writes through a symbolic link and leaves the file readable only by you. With `--json` and no `--output`, it prints `{ "format": "csv", "content": "..." }`.
 
-<Callout type="info">
 Extracting requirements from an uploaded document (PDF, DOCX, Markdown or TXT) with AI is available in the dashboard only. The CLI and MCP server do not upload documents.
-</Callout>
 
 ## Monitors
 
@@ -573,7 +571,7 @@ AI SRE commands use the active project from the CLI token and follow your role's
 | `sre status <runId>` | Show one triage or investigation run's status; it does not wait | — |
 | `service list/get/health/dependencies` | Read-only service catalog; needs `sre_service:view` | — |
 
-`<ref>` is the number shown by `incident list` or a UUID. Numbers resolve within the CLI token's project and are not row positions. Use `incident list --json` to see UUIDs. Manual triage and investigations need a configured AI provider. On Supercheck Cloud they also need a paid plan and a valid billing customer; the free trial covers them. `503 feature_disabled` means an operator turned the feature off.
+`<ref>` is the number shown by `incident list` or a UUID. Numbers resolve within the CLI token's project and are not row positions. Use `incident list --json` to see UUIDs. Manual triage and investigations need an active trial or paid plan. `503 feature_disabled` means AI SRE is unavailable for the organization.
 
 ### Incidents
 

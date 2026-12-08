@@ -50,12 +50,16 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
           </h1>
           <p className="mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-fd-muted-foreground">{product.intro}</p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={primaryButton}>
-              Try the live demo
+            <a href={SIGN_UP_URL} className={primaryButton}>
+              Start free
               <ArrowRight className="size-4" aria-hidden="true" />
             </a>
-            <Link href={product.guide.href} className={secondaryButton}>
+            <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
+              Try the live demo
+            </a>
+            <Link href={product.guide.href} className={`${textLink} sm:ml-3 sm:self-center`}>
               {product.guide.label}
+              <ArrowRight className="size-3.5" aria-hidden="true" />
             </Link>
           </div>
         </section>
@@ -81,9 +85,9 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
             {product.steps.map((step, index) => (
               <div
                 key={step.title}
-                className={`grid items-center gap-8 lg:gap-14 ${index % 2 === 1 ? "lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]" : "lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]"}`}
+                className={`grid grid-cols-1 items-center gap-8 lg:gap-14 ${index % 2 === 1 ? "lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]" : "lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]"}`}
               >
-                <div className={index % 2 === 1 ? "lg:order-2" : undefined}>
+                <div className={index % 2 === 1 ? "min-w-0 lg:order-2" : "min-w-0"}>
                   <h2 className="text-balance text-2xl font-semibold tracking-tight">{step.title}</h2>
                   <p className="mt-3 text-pretty leading-relaxed text-fd-muted-foreground">{step.body}</p>
                   {step.visual && <CheckList items={step.bullets} className="mt-6" />}
@@ -92,7 +96,7 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
                     <ArrowRight className="size-3.5" aria-hidden="true" />
                   </Link>
                 </div>
-                <div className={index % 2 === 1 ? "lg:order-1" : undefined}>
+                <div className={index % 2 === 1 ? "min-w-0 lg:order-1" : "min-w-0"}>
                   <StepVisual step={step} />
                 </div>
               </div>

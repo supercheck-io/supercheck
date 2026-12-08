@@ -51,7 +51,7 @@ const jsonLd = {
       applicationCategory: "DeveloperApplication",
       operatingSystem: "Linux",
       license: "https://www.gnu.org/licenses/agpl-3.0.html",
-      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD", availability: "https://schema.org/InStock", description: "30-day free trial of Supercheck Cloud, no card required. Free to self-host under AGPL-3.0." },
       publisher: { "@id": "https://supercheck.io/#organization" },
     },
   ],
@@ -228,7 +228,7 @@ export default async function HomePage() {
               <HeroVideo>
                 <Image
                   src={versioned("/supercheck-screenshot.webp")}
-                  alt=""
+                  alt="Supercheck dashboard with monitors, test runs and incidents"
                   fill
                   sizes="(min-width: 1152px) 1152px, 100vw"
                   className="object-cover object-top"
@@ -372,7 +372,7 @@ export default async function HomePage() {
         {/* Where it runs */}
         <section className="border-t border-fd-border">
           <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 md:py-24">
-            <SectionHeading eyebrow="Deployment" title="Run it on your servers or ours" />
+            <SectionHeading eyebrow="Supercheck Cloud" title="Hosted for you, open source underneath" />
             <div className="mt-12 grid gap-px overflow-hidden rounded-xl border border-fd-border bg-fd-border md:grid-cols-3">
               {runOptions.map((option) => (
                 <div key={option.title} className="flex flex-col bg-fd-background p-6 sm:p-8">

@@ -22,7 +22,7 @@ export const SHARED_PRICING_FAQS = [
   {
     question: "Where do Cloud checks run?",
     answer:
-      "HTTP, SSL, ping, port, and MCP monitors can run from Europe, North America, and Asia Pacific. Browser synthetic monitors, Playwright tests, and k6 load tests run in Europe. Enterprise can use custom locations.",
+      "In Europe today. HTTP, SSL, ping, port, and MCP monitors, browser synthetic monitors, Playwright tests, and k6 load tests all run there, and can check any public URL worldwide. Enterprise can use custom locations.",
   },
   {
     question: "Why do browser checks and k6 tests run only in Europe?",

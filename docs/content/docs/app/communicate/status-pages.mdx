@@ -1,6 +1,6 @@
 ---
 title: Status Pages
-description: Publish a public status page that shows system health, incidents and maintenance. Add components, post updates, manage subscribers and use a custom domain.
+description: Publish a public status page showing system health, incidents and maintenance, with components, updates, subscribers and a custom domain.
 icon: Tally4
 ---
 
@@ -85,7 +85,7 @@ Prefix each path with your Supercheck URL. `[id]` is the status page UUID from t
 | `label` | Left-side text, up to 64 characters | `status` |
 
 ```markdown
-![Status](https://yourdomain.com/api/status-pages/YOUR_PAGE_ID/badge?label=API&style=flat-square)
+![Status](https://app.supercheck.io/api/status-pages/YOUR_PAGE_ID/badge?label=API&style=flat-square)
 ```
 
 Badge colors follow **Status colors**. With no recent data on any showcased component and no open incident, it shows `no recent data` in grey. Feeds use the page language and active public domain. Add the iCal URL to any `.ics` calendar app and the RSS URL to any feed reader.
@@ -198,7 +198,7 @@ A linked SRE incident stays private: investigation notes and evidence are never 
 
 ## Subscribers
 
-Visitors can follow the whole page or choose **Only specific components** (shown when the page has more than one). To follow a single incident, they open it and choose **Subscribe**; this needs incident subscriptions in **Settings → Subscriptions**. Turn channels on or off in **Settings → Subscriptions**. Subscribers are notified of created, updated and resolved updates and maintenance updates, only when **Notify subscribers** was selected.
+Visitors can follow the whole page or choose **Only specific components** (shown when the page has more than one). To follow a single incident, they open it and choose **Subscribe**; this needs incident subscriptions turned on in **Settings → Subscriptions**, where you also turn channels on or off. Subscribers are notified of created, updated and resolved updates and maintenance updates, only when **Notify subscribers** was selected.
 
 ```mermaid
 sequenceDiagram
@@ -326,9 +326,8 @@ To remove the domain, clear the field and save. The default URL keeps working.
 | Problem | Check |
 |---|---|
 | CNAME or TXT missing or wrong | Copy the target and TXT value from Settings exactly and wait for propagation ([DNS Checker](https://dnschecker.org)) |
-| Target not publicly resolvable | Point the target to your app with A/AAAA or wildcard DNS |
 | Domain already in use | Remove it from the other status page first |
-| 404 | Verify DNS and publish the page; keep the hostname outside `STATUS_PAGE_DOMAIN` |
+| 404 | Verify DNS and publish the page |
 | Cloud: certificate still being issued after an hour | Keep the CNAME DNS only. If the domain has CAA records, allow `letsencrypt.org`, `pki.goog` and `ssl.com`, then choose **Verify DNS** again |
 | Redirect loop | Cloudflare SSL/TLS is **Flexible**; set it to **Full** for that hostname |
 | Cloudflare 526 or browser certificate warning | Turn on the Cloudflare proxy for the hostname and use SSL **Full** for it, or install a certificate for it at your origin |
