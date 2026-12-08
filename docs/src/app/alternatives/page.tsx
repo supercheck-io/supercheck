@@ -6,7 +6,7 @@ import { JsonLd } from "../../components/json-ld";
 
 const title = "Alternatives to Checkly, Better Stack and more | Supercheck";
 const description =
-  "Alternatives to Checkly, Better Stack, Datadog Synthetics, UptimeRobot and Uptime Kuma, with licenses, hosting and pricing models, including open source.";
+  "Alternatives to Checkly, Better Stack, Datadog Synthetics, UptimeRobot, Uptime Kuma, Pingdom and Atlassian Statuspage, with licenses, hosting and pricing models, including open source.";
 
 export const metadata = pageMetadata({ title, description, path: "/alternatives" });
 
