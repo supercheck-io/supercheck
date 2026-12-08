@@ -442,7 +442,8 @@ class PolarUsageService {
    * Sends an organization's unsynced usage now. Called before its subscription is cancelled
    * immediately, because Polar invoices only the usage ingested up to the cancellation.
    * Usage whose stamped period has ended goes through the same sender, which carries it over, waits or parks it.
-   * Returns how many syncable events are still unsent (0 means everything was delivered).
+   * Returns how many events are still unsent and retrying. Events parked for manual reconciliation are not counted:
+   * `pending: 0` does not mean every event was billed, so the purge checks parked rows separately (assertNoUnsettledUsage).
    */
   async flushOrganizationUsage(organizationId: string): Promise<{ synced: number; pending: number }> {
     const pendingEvents = await db.query.usageEvents.findMany({
