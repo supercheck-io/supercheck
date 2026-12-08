@@ -19,8 +19,11 @@
 /*.ico
   Cache-Control: public, max-age=604800
 
-# Screenshots
+# Screenshots (URLs carry a ?v= content hash)
 /screenshots/*
+  Cache-Control: public, max-age=604800
+
+/supercheck-screenshot*.webp
   Cache-Control: public, max-age=604800
 
 # Security headers for all pages
