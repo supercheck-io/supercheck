@@ -63,6 +63,8 @@ const ANNOTATIONS = {
 } as const;
 // Write and SRE tools change state or start paid work: not read-only, not idempotent, and not destructive.
 const WRITE_ANNOTATIONS = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
+// Clients and connector directories show this label: list_tests -> "List tests".
+const toolTitle = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, " ");
 
 const page = {
   limit: z.number().int().min(1).max(MAX_LIMIT).default(20),
@@ -137,7 +139,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   ) {
     server.registerTool(
       name,
-      { description, inputSchema: shape, annotations: ANNOTATIONS },
+      { title: toolTitle(name), description, inputSchema: shape, annotations: ANNOTATIONS },
       (async (args: z.output<z.ZodObject<S>>) => {
         const started = Date.now();
         let success = true;
@@ -172,7 +174,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     server.registerTool(
       name,
       // Removing incident resources only unlinks them, so only a real delete is marked destructive.
-      { description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: gate.destructive ? { ...WRITE_ANNOTATIONS, destructiveHint: true } : WRITE_ANNOTATIONS },
+      { title: toolTitle(name), description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: gate.destructive ? { ...WRITE_ANNOTATIONS, destructiveHint: true } : WRITE_ANNOTATIONS },
       (async (args: never) => {
         const started = Date.now();
         let success = true;
@@ -367,7 +369,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   // statusLabel is the status the app shows (six values); `status` stays the stored value used by the filter.
   const lifecycleDto = (i: LifecycleRow) => ({ statusLabel: getDisplayStatus(i.status, i.acknowledgedAt).label, acknowledgedAt: iso(i.acknowledgedAt), mitigatedAt: iso(i.mitigatedAt) });
 
-  tool("list_incidents", "List incidents, newest first. `assignee` is `me`, `unassigned` or a user id." + UNTRUSTED, "sre_incident", { ...page, status: z.enum(INCIDENT_STATUSES).optional(), severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).optional(), assignee: z.union([z.literal("me"), z.literal("unassigned"), z.string().uuid()]).optional(), number: z.number().int().positive().optional().describe("incident number, only when the user wrote #12, INC-12 or \"incident 12\"; digits inside a title are not a number"), search: searchArg("title"), since }, async ({ limit, cursor, status, severity, assignee, number, search, since: from }) => {
+  tool("list_incidents", "List incidents, newest first. `assignee` is `me`, `unassigned` or a user id." + UNTRUSTED, "sre_incident", { ...page, status: z.enum(INCIDENT_STATUSES).optional(), severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).optional(), assignee: z.union([z.literal("me"), z.literal("unassigned"), z.string().uuid()]).optional(), number: z.number().int().positive().max(2147483647).optional().describe("incident number, only when the user wrote #12, INC-12 or \"incident 12\"; digits inside a title are not a number"), search: searchArg("title"), since }, async ({ limit, cursor, status, severity, assignee, number, search, since: from }) => {
     const assigneeFilter = assignee === "unassigned" ? isNull(sreIncidents.assigneeUserId) : assignee ? eq(sreIncidents.assigneeUserId, assignee === "me" ? ctx.userId : assignee) : undefined;
     const rows = await db
       .select({ id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, primaryServiceId: sreIncidents.primaryServiceId, primaryServiceName: sreServices.name, createdAt: sreIncidents.createdAt, resolvedAt: sreIncidents.resolvedAt, ...incidentLifecycle })

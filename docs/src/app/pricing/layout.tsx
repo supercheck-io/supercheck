@@ -3,7 +3,7 @@ import { OG_IMAGE } from "../../lib/assets";
 
 export const metadata: Metadata = {
     title: { absolute: 'Pricing | Supercheck' },
-    description: 'Supercheck Cloud is coming soon. Preview plans, included usage, and overage rates. Monitoring from Europe, North America and Asia Pacific. Signups are not open yet.',
+    description: 'Supercheck Cloud plans, included usage and overage rates. Monitoring from Europe, North America and Asia Pacific. Signups are not open yet.',
     alternates: { canonical: '/pricing' },
     openGraph: {
         title: 'Pricing | Supercheck',

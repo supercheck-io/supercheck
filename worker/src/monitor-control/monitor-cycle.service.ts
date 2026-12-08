@@ -410,6 +410,8 @@ export class MonitorCycleService {
       observedAt: evaluation.observedAt
         ? new Date(evaluation.observedAt)
         : rows[0]?.checkedAt,
+      // This cycle's newest row, so a single-location evaluation never reads a later cycle's counters.
+      resultId: rows[0]?.id,
       metadata: {
         responseTime: evaluation.avgResponseTimeMs,
         // One entry per expected region, like the legacy path: the evaluator derives its

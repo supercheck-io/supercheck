@@ -538,17 +538,46 @@ describe("PolarUsageService retry idempotency", () => {
       expect(global.fetch).not.toHaveBeenCalled();
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing period closed; manual reconciliation required" }));
     });
-    it("never moves usage recorded inside a period that has since closed", async () => {
+    it("charges usage recorded inside a period that closed before it was sent in the next period", async () => {
       const { updateSet } = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) }, next);
+      const [query] = executed();
+      expect(query.sql).toContain("UPDATE organization SET playwright_minutes_used");
+      expect(query.params).toEqual(expect.arrayContaining([next.usagePeriodStart.toISOString(), next.usagePeriodEnd.toISOString()]));
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncedToPolar: true }));
+    });
+    it("parks in-period usage that was already tried before its period closed, as it may be billed there", async () => {
+      const { updateSet } = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000),
+        lastSyncAttempt: new Date(renewedAt.getTime() - 30_000) }, next);
+      expect(mockDb.execute).not.toHaveBeenCalled();
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing period closed; manual reconciliation required" }));
+    });
+    it("waits for the renewal before charging late in-period usage", async () => {
+      const { updateSet } = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) },
+        { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: renewedAt });
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing renewal not received yet; retrying" }));
+    });
+    it("sends late in-period usage in a past-due window that kept its start, without counting it twice", async () => {
+      await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) },
+        { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: next.usagePeriodEnd });
+      expect(executed()[0].sql).not.toContain("UPDATE organization");
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+    it("parks in-period usage for a person when its period closed more than a day ago", async () => {
+      const closedAt = new Date(Date.now() - 30 * hour);
+      const old = { ...stale, createdAt: new Date(closedAt.getTime() - 60_000), billingPeriodEnd: closedAt };
+      const { updateSet } = await run(old, { usagePeriodStart: closedAt, usagePeriodEnd: next.usagePeriodEnd });
       expect(global.fetch).not.toHaveBeenCalled();
       expect(mockDb.execute).not.toHaveBeenCalled();
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing period closed; manual reconciliation required" }));
     });
-    it("flushes renewal-gap usage before a cancellation instead of skipping it", async () => {
+    it("flushes late usage from an ended period before a cancellation instead of skipping it", async () => {
       mockDb.query.usageEvents.findMany.mockResolvedValue([]);
       await polarUsageService.flushOrganizationUsage("org-1");
       const where = JSON.stringify(mockDb.query.usageEvents.findMany.mock.calls[0][0].where);
-      expect(where).toContain('{"op":"gte","left":"usageEvents.createdAt"');
+      expect(where).not.toContain("usageEvents.billingPeriodEnd");
       expect(where).toContain("Billing period closed; manual reconciliation required");
     });
   });

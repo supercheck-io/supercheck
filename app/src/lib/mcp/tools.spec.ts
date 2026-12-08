@@ -608,6 +608,9 @@ describe("MCP tools", () => {
     expect(schemas.get("list_runs")!.status.safeParse("bogus").success).toBe(false);
     expect(schemas.get("list_runs")!.jobId.safeParse("nope").success).toBe(false);
     expect(schemas.get("list_incidents")!.status.safeParse("bogus").success).toBe(false);
+    // Incident numbers are int4: past 2^31 - 1 is a validation error, not a Postgres overflow.
+    expect(schemas.get("list_incidents")!.number.safeParse(2147483647).success).toBe(true);
+    expect(schemas.get("list_incidents")!.number.safeParse(2147483648).success).toBe(false);
     expect(schemas.get("list_incidents")!.assignee.safeParse("someone").success).toBe(false);
   });
 

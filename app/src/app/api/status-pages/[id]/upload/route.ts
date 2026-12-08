@@ -1,6 +1,7 @@
 import { isUuid } from "@/lib/uuid";
 import { NextResponse } from "next/server";
-import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { createS3Client } from "@/lib/s3-client";
 import { generateProxyUrl } from "@/lib/asset-proxy";
 import { db } from "@/utils/db";
 import { statusPages } from "@/db/schema";
@@ -13,16 +14,7 @@ import { sniffImageType } from "@/lib/image-sniff";
 import { apiKeyRateLimiter, createRateLimitHeaders } from "@/lib/api-key-rate-limiter";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 
-// S3 Configuration
-const s3Client = new S3Client({
-  region: process.env.AWS_REGION || "us-east-1",
-  endpoint: process.env.S3_ENDPOINT || "http://localhost:9000",
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID || "minioadmin",
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || "minioadmin",
-  },
-  forcePathStyle: true, // Required for MinIO
-});
+const s3Client = createS3Client();
 
 // Use dedicated status page bucket
 const BUCKET_NAME =

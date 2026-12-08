@@ -11,6 +11,8 @@ jest.mock('@aws-sdk/client-s3', () => ({
 const mockExecute = jest.fn();
 jest.mock('@/utils/db', () => ({ db: { execute: (...args: unknown[]) => mockExecute(...args) } }));
 jest.mock('drizzle-orm', () => ({ sql: jest.fn() }));
+const mockPing = jest.fn();
+jest.mock('@/lib/queue', () => ({ getRedisConnection: async () => ({ ping: mockPing }) }));
 
 
 const { S3Client: S3ClientMock, HeadBucketCommand: HeadBucketMock } = jest.requireMock('@aws-sdk/client-s3');
@@ -177,5 +179,48 @@ describe('GET /api/health S3 check', () => {
     process.env.AWS_REGION = 'eu-west-1';
     await get();
     expect(mockSend).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe('GET /api/health Redis check', () => {
+  const env = process.env;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockExecute.mockResolvedValue([]);
+    process.env = { ...env, REDIS_HOST: 'redis' };
+    unsetEnv('S3_ENDPOINT');
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  afterAll(() => {
+    process.env = env;
+  });
+
+  it('is ok when ping answers', async () => {
+    mockPing.mockResolvedValue('PONG');
+    const body = await call();
+    expect(body.status).toBe('ok');
+    expect(body.checks.redis.status).toBe('ok');
+  });
+
+  it('degrades after 5 s when ping never answers', async () => {
+    jest.useFakeTimers();
+    mockPing.mockReturnValue(new Promise(() => undefined));
+    const get = await loadGet();
+    const pending = get();
+    await jest.advanceTimersByTimeAsync(4999);
+    let settled = false;
+    void pending.then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    const body = await (await pending).json();
+    expect(body.status).toBe('degraded');
+    expect(body.checks.redis).toEqual({ status: 'error', error: 'Redis connection failed' });
+    expect(jest.getTimerCount()).toBe(0);
   });
 });

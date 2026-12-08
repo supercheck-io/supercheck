@@ -418,6 +418,8 @@ export class MonitorEvaluator {
     preparedAlertState?: AggregatedAlertState;
     /** When the failing cycle was observed. A delayed send keeps it, so a later recovery still reads as newer. */
     observedAt?: Date;
+    /** Single-location: the evaluated check's result row. Without it the newest row is used. */
+    resultId?: string;
   }): Promise<{
     alertSent: boolean;
     alertType?: string;
@@ -475,11 +477,21 @@ export class MonitorEvaluator {
             )),
         );
     } else {
-      // Keep existing row-based logic for single-location evaluations
-      latestResult = await this.dbService.db.query.monitorResults.findFirst({
-        where: eq(schema.monitorResults.monitorId, monitorId),
-        orderBy: [desc(schema.monitorResults.checkedAt)],
-      });
+      // Single-location: the counters live on the evaluated check's row. A newer check stored meanwhile must
+      // not lend its counters (or take this alert's bookkeeping).
+      latestResult =
+        (options.resultId
+          ? await this.dbService.db.query.monitorResults.findFirst({
+              where: and(
+                eq(schema.monitorResults.id, options.resultId),
+                eq(schema.monitorResults.monitorId, monitorId),
+              ),
+            })
+          : undefined) ??
+        (await this.dbService.db.query.monitorResults.findFirst({
+          where: eq(schema.monitorResults.monitorId, monitorId),
+          orderBy: [desc(schema.monitorResults.checkedAt)],
+        }));
     }
 
     const consecutiveFailureCount = isMultiLocationEvaluation

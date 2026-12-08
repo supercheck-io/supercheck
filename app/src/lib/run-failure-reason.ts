@@ -57,6 +57,8 @@ const APP_FAILURE_MESSAGES = new Set([
 const APP_FAILURE_PATTERNS = [
   // Run timeout with its number only (worker/src/common/security/container-executor.service.ts).
   /^Execution timed out after \d+ms$/,
+  // Worker variable resolution: keys only, never values (worker/src/common/services/variable-resolver.service.ts).
+  /^Failed to securely resolve project variables(: (variable|secret) '[\w.-]+' could not be (resolved|decrypted)(; (variable|secret) '[\w.-]+' could not be (resolved|decrypted))*)?$/,
   // Variable keys only, never values (VariableResolutionError).
   new RegExp(`^${escape(VARIABLES_UNRESOLVED_MESSAGE)}(: [\\w.-]+(, [\\w.-]+)*)?$`),
   /^k6 option "[\w$.-]+" \(\d+(\.\d+)?(e[+-]?\d+)?\) exceeds the maximum of \d+ virtual users\.$/,

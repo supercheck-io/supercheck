@@ -14,7 +14,7 @@ import { OG_IMAGE, versioned } from "../../lib/assets";
 
 const TITLE = "Supercheck: open-source testing, monitoring and AI SRE";
 const DESCRIPTION =
-  "Open-source platform for Playwright and k6 testing, uptime and synthetic monitoring, AI incident investigation and status pages. Self-host free or use Supercheck Cloud.";
+  "Open-source Playwright and k6 testing, uptime and synthetic monitoring, AI incident investigation and status pages. Self-host free or use Supercheck Cloud.";
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },

@@ -1,6 +1,6 @@
 ---
 title: Tools
-description: Reference for the tools the Supercheck MCP server exposes
+description: Browse the tools the Supercheck MCP server exposes, grouped by scope. See which read tools work for all and which need permission on the approval screen.
 icon: Wrench
 ---
 
@@ -78,7 +78,7 @@ Write tools behave like the dashboard, with the same notifications, timelines an
 <Accordions>
 <Accordion title="Paging" id="paging">
 
-List tools accept `limit` (1 to 50, default 20) and `cursor`. When more results exist the response has a `nextCursor`; pass it back as `cursor` for the next page. `list_maintenance_windows` is the exception: it takes neither and returns at most 200 matching windows (live windows first), with no next-page cursor. `id` and `cursor` values are UUIDs.
+List tools accept `limit` (1 to 50, default 20) and `cursor`. When more results exist the response has a `nextCursor`; pass it back as `cursor` for the next page. `list_maintenance_windows` is the exception: it takes neither and returns at most 200 matching windows (live windows first, soonest start first, then past windows, most recently ended or cancelled first, whatever the `state` filter), with no next-page cursor. `id` and `cursor` values are UUIDs.
 
 </Accordion>
 <Accordion title="Errors" id="errors">

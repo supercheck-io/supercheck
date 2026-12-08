@@ -240,6 +240,14 @@ describe('agent fixture', () => {
     await new Promise((r) => server.close(r));
     await rm(dir, { recursive: true, force: true });
   });
+  // The fixture's run deadline counts from performance.timeOrigin, which a reused Jest worker started long ago.
+  let timeOrigin: jest.SpyInstance;
+  beforeEach(() => {
+    timeOrigin = jest
+      .spyOn(performance, 'timeOrigin', 'get')
+      .mockReturnValue(Date.now());
+  });
+  afterEach(() => timeOrigin.mockRestore());
 
   const info = (
     status: string,
