@@ -163,6 +163,14 @@ describe('monitor update heartbeat fields', () => {
     expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, { frequencyMinutes: 2880, config: { heartbeat: { graceMinutes: 120, cron: null, timezone: null } } })
   })
 
+  it('lets update lower a legacy timeout above 300 and leaves the 300 rule to the server', async () => {
+    mockGet.mockResolvedValue({ data: { id: MONITOR_ID, type: 'http_request', config: { timeoutSeconds: 900 } } })
+    mockPatch.mockResolvedValue({ data: { id: MONITOR_ID } })
+    await run('update', MONITOR_ID, '--timeout', '600')
+    expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, expect.objectContaining({ config: expect.objectContaining({ timeoutSeconds: 600 }) }))
+    await expect(run('update', MONITOR_ID, '--timeout', '3601')).rejects.toMatchObject({ exitCode: 3, message: 'Invalid value for --timeout: 3601 exceeds the maximum of 3600.' })
+  })
+
   it('sets a cron schedule and keeps the stored grace and time zone it does not touch', async () => {
     mockGet.mockResolvedValue({ data: { id: MONITOR_ID, type: 'heartbeat', config: { heartbeat: { graceMinutes: 15, timezone: 'Europe/Berlin' } } } })
     mockPatch.mockResolvedValue({ data: { id: MONITOR_ID } })

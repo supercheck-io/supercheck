@@ -598,7 +598,8 @@ monitorCommand
 
     // timeout and method go in config object
     const config: Record<string, unknown> = {}
-    if (options.timeout !== undefined) config.timeoutSeconds = parseIntStrict(options.timeout, '--timeout', { min: 1, max: 300 })
+    // Up to 3600 here: the server refuses only a value above 300 that raises the stored one, so a legacy monitor can still lower it.
+    if (options.timeout !== undefined) config.timeoutSeconds = parseIntStrict(options.timeout, '--timeout', { min: 1, max: 3600 })
     if (options.method !== undefined) config.method = normalizeHttpMethod(options.method)
     // Back to an interval: `--cron ""` or any interval flag on a heartbeat drops the cron and time zone.
     const intervalFlag = options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined
