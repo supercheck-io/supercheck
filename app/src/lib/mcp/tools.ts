@@ -139,7 +139,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   ) {
     server.registerTool(
       name,
-      { title: toolTitle(name), description, inputSchema: shape, annotations: ANNOTATIONS },
+      { title: toolTitle(name), description, inputSchema: shape, annotations: { ...ANNOTATIONS, title: toolTitle(name) } },
       (async (args: z.output<z.ZodObject<S>>) => {
         const started = Date.now();
         let success = true;
@@ -174,7 +174,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     server.registerTool(
       name,
       // Removing incident resources only unlinks them, so only a real delete is marked destructive.
-      { title: toolTitle(name), description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: gate.destructive ? { ...WRITE_ANNOTATIONS, destructiveHint: true } : WRITE_ANNOTATIONS },
+      { title: toolTitle(name), description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: { ...WRITE_ANNOTATIONS, ...(gate.destructive && { destructiveHint: true }), title: toolTitle(name) } },
       (async (args: never) => {
         const started = Date.now();
         let success = true;
