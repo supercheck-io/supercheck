@@ -436,6 +436,19 @@ describe('read-only and operational commands', () => {
       expect(mockOutputPagination).toHaveBeenCalledWith(pagination)
     })
 
+    it('passes --status cancelled through and refuses an unknown status before any request', async () => {
+      const pagination = { currentPage: 1, totalPages: 1, totalCount: 0, limit: 50, hasNext: false, hasPrev: false }
+      mockGet.mockResolvedValueOnce({ data: { data: [], pagination } })
+      await runCommand.parseAsync(['node', 'run', 'list', '--status', 'cancelled'])
+      expect(mockGet).toHaveBeenLastCalledWith('/api/runs', expect.objectContaining({ status: 'cancelled' }))
+
+      mockGet.mockClear()
+      const list = runCommand.commands.find((c) => c.name() === 'list')!
+      list.exitOverride().configureOutput({ writeErr: () => {} })
+      await expect(runCommand.parseAsync(['node', 'run', 'list', '--status', 'nope'])).rejects.toMatchObject({ code: 'commander.invalidArgument' })
+      expect(mockGet).not.toHaveBeenCalled()
+    })
+
     it('shows a user-cancelled run as cancelled in list, get and status', async () => {
       const pagination = { currentPage: 1, totalPages: 1, totalCount: 2, limit: 50, hasNext: false, hasPrev: false }
       mockGet.mockResolvedValueOnce({ data: { data: [{ id: 'run-1', status: 'error', cancelled: true }, { id: 'run-2', status: 'error', cancelled: false }], pagination } })
