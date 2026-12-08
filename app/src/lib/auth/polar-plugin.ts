@@ -25,6 +25,12 @@ export function acknowledgeUnrecoverable(handlers: WebhookHandlers): WebhookHand
         // The handler's transaction rolled back; keep a durable record outside it.
         const { recordUnrecoverableWebhook } = await import("@/lib/webhooks/polar-unrecoverable");
         await recordUnrecoverableWebhook(unrecoverable);
+        // An unapplied billing event can leave a paying customer without a plan: raise an error event so it alerts.
+        const { reportProblem } = await import("@/lib/sentry-lazy");
+        reportProblem("Polar webhook acknowledged without being applied", ["polar-webhook-unrecoverable", error.message], {
+          handler: name,
+          eventType: unrecoverable.context?.eventType ?? "unknown",
+        });
       }
     };
   }
