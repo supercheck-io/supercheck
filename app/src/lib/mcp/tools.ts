@@ -61,7 +61,7 @@ const ANNOTATIONS = {
   idempotentHint: true,
   openWorldHint: false,
 } as const;
-// Write and SRE tools change state or start paid work: not read-only, not idempotent, and not destructive.
+// Write and SRE tools change state or start paid work: not read-only and not idempotent. A gate marks the destructive and open-world ones.
 const WRITE_ANNOTATIONS = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
 // Clients and connector directories show this label: list_tests -> "List tests".
 const toolTitle = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, " ");
@@ -173,8 +173,8 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   const gatedTool: ToolRegistrar = (name, description, gate, shape, run) => {
     server.registerTool(
       name,
-      // Removing incident resources only unlinks them, so only a real delete is marked destructive.
-      { title: toolTitle(name), description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: { ...WRITE_ANNOTATIONS, ...(gate.destructive && { destructiveHint: true }), title: toolTitle(name) } },
+      // Removing incident resources only unlinks them, so only a delete or a full overwrite is marked destructive.
+      { title: toolTitle(name), description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: { ...WRITE_ANNOTATIONS, ...(gate.destructive && { destructiveHint: true }), ...(gate.openWorld && { openWorldHint: true }), title: toolTitle(name) } },
       (async (args: never) => {
         const started = Date.now();
         let success = true;
