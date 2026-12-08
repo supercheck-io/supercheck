@@ -17,16 +17,14 @@ ALTER TABLE "alert_history" ADD CONSTRAINT "alert_history_project_id_projects_id
 ALTER TABLE "alert_history" ADD CONSTRAINT "alert_history_monitor_id_monitors_id_fk" FOREIGN KEY ("monitor_id") REFERENCES "public"."monitors"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "alert_history" ADD CONSTRAINT "alert_history_job_id_jobs_id_fk" FOREIGN KEY ("job_id") REFERENCES "public"."jobs"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "alert_history_project_sent_idx" ON "alert_history" USING btree ("project_id","sent_at" DESC NULLS FIRST);--> statement-breakpoint
--- The app and the worker deploy independently: a worker from before this migration inserts without project_id. Fill it
--- from the monitor or job so those inserts keep working (the claim insert would otherwise fail and drop alerts).
+-- The owner always comes from the monitor or job, overriding any supplied value, so a writer bug cannot file an alert in
+-- another project. This also keeps inserts from a worker built before this migration (no project_id) working.
 CREATE OR REPLACE FUNCTION alert_history_fill_project() RETURNS trigger AS $$
 BEGIN
-  IF NEW.project_id IS NULL THEN
-    IF NEW.monitor_id IS NOT NULL THEN
-      SELECT project_id INTO NEW.project_id FROM public.monitors WHERE id = NEW.monitor_id;
-    ELSIF NEW.job_id IS NOT NULL THEN
-      SELECT project_id INTO NEW.project_id FROM public.jobs WHERE id = NEW.job_id;
-    END IF;
+  IF NEW.monitor_id IS NOT NULL THEN
+    NEW.project_id := (SELECT project_id FROM public.monitors WHERE id = NEW.monitor_id);
+  ELSIF NEW.job_id IS NOT NULL THEN
+    NEW.project_id := (SELECT project_id FROM public.jobs WHERE id = NEW.job_id);
   END IF;
   RETURN NEW;
 END;

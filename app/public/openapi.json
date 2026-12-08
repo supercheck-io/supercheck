@@ -2655,7 +2655,7 @@
       "delete": {
         "operationId": "deleteJob",
         "summary": "Delete a job",
-        "description": "Permanently delete a job and all its associated runs. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
+        "description": "Permanently delete a job and all its associated runs. Alerts already sent stay in alert history. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
         "tags": [
           "Jobs"
         ],
@@ -4766,7 +4766,7 @@
       "delete": {
         "operationId": "deleteMonitor",
         "summary": "Delete a monitor",
-        "description": "Permanently delete a monitor and its check history. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
+        "description": "Permanently delete a monitor and its check history. Alerts already sent stay in alert history. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
         "tags": [
           "Monitors"
         ],

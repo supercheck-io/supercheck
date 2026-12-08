@@ -217,7 +217,7 @@ export async function collectNativeEvidence(input: {
         .from(alertHistory)
         .leftJoin(monitors, eq(alertHistory.monitorId, monitors.id))
         .leftJoin(jobs, eq(alertHistory.jobId, jobs.id))
-        .where(and(inArray(alertHistory.id, alertHistoryIds), or(isNull(alertHistory.monitorId), liveMonitor()), or(isNull(alertHistory.jobId), liveJob())));
+        .where(and(inArray(alertHistory.id, alertHistoryIds), eq(alertHistory.projectId, input.projectId), or(isNull(alertHistory.monitorId), liveMonitor()), or(isNull(alertHistory.jobId), liveJob())));
 
       linkedAlerts = fallbackAlerts.map((alert) => {
         const sourceType = alert.monitorId ? ("monitor" as const) : ("job" as const);

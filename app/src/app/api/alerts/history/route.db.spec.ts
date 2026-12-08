@@ -128,6 +128,10 @@ describe("alert history of a deleted target", () => {
     const t = await seed();
     const [row] = await client`INSERT INTO alert_history (id, monitor_id, type, message, target, target_type, provider, status) VALUES (uuidv7(), ${t.monitorId}, 'monitor_failure', 'm', 'API', 'monitor', 'email', 'sent') RETURNING project_id`;
     expect(row.project_id).toBe(t.projectId);
+    // A supplied project that is not the monitor's is overridden, so an alert never lands in another project.
+    const other = await seed();
+    const [forced] = await client`INSERT INTO alert_history (id, monitor_id, project_id, type, message, target, target_type, provider, status) VALUES (uuidv7(), ${t.monitorId}, ${other.projectId}, 'monitor_failure', 'm', 'API', 'monitor', 'email', 'sent') RETURNING project_id`;
+    expect(forced.project_id).toBe(t.projectId);
     await expect(client`INSERT INTO alert_history (id, type, message, target, target_type, provider, status) VALUES (uuidv7(), 'monitor_failure', 'm', 'API', 'monitor', 'email', 'sent')`).rejects.toMatchObject({ code: "23502" });
   });
 });
