@@ -15,6 +15,8 @@ type VendorKey = Exclude<Competitor["id"], "browserstack">;
 
 export interface Comparison {
   slug: string;
+  /** An in-depth guide linked under the intro. */
+  guide?: { href: string; label: string };
   /** A vendor in the pricing table: its billing note and the shared capability rows come from pricing-data.ts. */
   vendorKey?: VendorKey;
   /** For a vendor not in the pricing table: how it charges and when it was read. Its rows must then cover every capability. */
@@ -74,6 +76,7 @@ const sharedFaq = (name: string, { playwright = true } = {}) => [
 export const comparisons: Comparison[] = [
   {
     slug: "checkly",
+    guide: { href: "/blog/migrate-from-checkly", label: "Read the Checkly migration guide" },
     vendorKey: "checkly",
     name: "Checkly",
     metaTitle: "Supercheck vs Checkly",
