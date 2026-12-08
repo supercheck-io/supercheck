@@ -115,18 +115,17 @@ export async function POST(request: NextRequest) {
     const polar = createPolarClient({ accessToken: config.accessToken, server: config.server });
 
     // One seat change at a time per organization, serialized with invitations and acceptances (same lock),
-    // so the floor below and the seats written stay consistent. The org row lock also holds off webhooks
-    // for this organization until the change is stored.
+    // so the floor below and the seats written stay consistent. The organization row is locked only for the
+    // final write: holding it across the provider calls would stall usage writes and webhooks for up to 30 s.
     let applied: { before: number; units: number } | null = null;
     let outcome: NextResponse;
     try {
       outcome = await withPlanLimitLock(organizationId, "members", async (tx) => {
         const [org] = await tx.select({
           subscriptionId: organization.subscriptionId,
-          memberUnits: organization.memberUnits,
           polarWebhookTimestamp: organization.polarWebhookTimestamp,
         })
-          .from(organization).where(eq(organization.id, organizationId)).for("update");
+          .from(organization).where(eq(organization.id, organizationId));
         if (!org?.subscriptionId) {
           return NextResponse.json({ error: "Subscription not found. Refresh the page and try again." }, { status: 409 });
         }
@@ -158,9 +157,19 @@ export async function POST(request: NextRequest) {
         // the previous seats.
         const subscriptionId = org.subscriptionId;
         const store = async (units: number, at: Date | null) => {
-          if (units === org.memberUnits) return;
-          const ordering = at && Number.isFinite(at.getTime()) &&
-            (!org.polarWebhookTimestamp || at > org.polarWebhookTimestamp)
+          const [current] = await tx.select({
+            subscriptionId: organization.subscriptionId,
+            memberUnits: organization.memberUnits,
+            polarWebhookTimestamp: organization.polarWebhookTimestamp,
+          })
+            .from(organization).where(eq(organization.id, organizationId)).for("update");
+          if (!current || current.subscriptionId !== subscriptionId || units === current.memberUnits) return;
+          const valid = at !== null && Number.isFinite(at.getTime());
+          // The row is not locked during the provider calls: a webhook or reconciliation stored since then wins
+          // unless this version is newer.
+          const advanced = (current.polarWebhookTimestamp?.getTime() ?? 0) !== (org.polarWebhookTimestamp?.getTime() ?? 0);
+          if (advanced && !(valid && current.polarWebhookTimestamp && at > current.polarWebhookTimestamp)) return;
+          const ordering = valid && (!current.polarWebhookTimestamp || at > current.polarWebhookTimestamp)
             ? { polarWebhookTimestamp: at, polarWebhookEventKey: `seats:${subscriptionId}:${at.toISOString()}` }
             : {};
           await tx.update(organization).set({ memberUnits: units, ...ordering })

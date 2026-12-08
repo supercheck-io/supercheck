@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { publicJobFailureReason } from '../../common/run-failure-reason';
 import { Injectable, Logger } from '@nestjs/common';
 import { RUN_CANCELLATION_MARKER } from '../../common/services/cancellation.service';
 import { AlertStatus, AlertType, TestRunStatus } from '../../db/schema';
@@ -411,7 +412,7 @@ export class JobNotificationService {
           consecutiveSuccesses,
           type: effectiveJobType,
           location: location ?? undefined,
-          errorMessage: errorMessage ?? undefined,
+          errorMessage: publicJobFailureReason(errorMessage),
         },
       };
 

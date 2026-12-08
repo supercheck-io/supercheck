@@ -137,6 +137,7 @@ describe("GET /api/runs/[runId]/status", () => {
       completedAt: "2026-01-01T00:00:05.000Z",
       durationMs: 5000,
       errorDetails: "expect failed",
+      cancelled: false,
       reportUrl: `/api/test-results/${runId}/report/index.html`,
     });
   });
@@ -167,6 +168,19 @@ describe("GET /api/runs/[runId]/status", () => {
     expect(body.errorDetails).toBe(CLOUD_RUN_FAILURE_REASON);
     const where = (db.query.reports.findFirst as jest.Mock).mock.calls[0][0].where;
     expect(new PgDialect().sqlToQuery(where).params).toEqual(expect.arrayContaining(["job", "k6_job", "test", "k6_test"]));
+  });
+
+  it("flags a user-cancelled run, which is stored as status error", async () => {
+    selectRows([{ id: runId, jobId: "job-1", status: "error", startedAt: null, completedAt: null, durationMs: 0, errorDetails: "Cancellation requested by user" }]);
+    (db.query.reports.findFirst as jest.Mock).mockResolvedValue(undefined);
+    const body = await (await request()).json();
+    expect(body).toMatchObject({ status: "error", cancelled: true });
+  });
+
+  it("does not flag a run that is still stopping after a cancel request", async () => {
+    selectRows([{ id: runId, jobId: "job-1", status: "running", startedAt: null, completedAt: null, durationMs: 0, errorDetails: "Cancellation requested by user" }]);
+    (db.query.reports.findFirst as jest.Mock).mockResolvedValue(undefined);
+    expect(await (await request()).json()).toMatchObject({ status: "running", cancelled: false });
   });
 
   it("returns a null report url when the run has no stored report", async () => {

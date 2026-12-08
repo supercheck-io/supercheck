@@ -49,3 +49,15 @@ it("adds the server-computed isAgentRun, scoped to the caller's project", async 
   expect(body).not.toHaveProperty("testType");
   expect(isAgentRun).toHaveBeenCalledWith({ jobId: "j", testId: null, testType: "agent", projectId: "p" });
 });
+
+it("flags a user-cancelled run, which is stored as status error", async () => {
+  rows.push({ id: "r", jobId: null, testId: "t1", reportUrl: null, status: "error", errorDetails: "Cancellation requested by user" });
+  expect((await (await get()).json()).cancelled).toBe(true);
+  rows.length = 0;
+  rows.push({ id: "r", jobId: null, testId: "t1", reportUrl: null, status: "error", errorDetails: "boom" });
+  expect((await (await get()).json()).cancelled).toBe(false);
+  // Still stopping: the marker is written before the run ends
+  rows.length = 0;
+  rows.push({ id: "r", jobId: null, testId: "t1", reportUrl: null, status: "running", errorDetails: "Cancellation requested by user" });
+  expect((await (await get()).json())).toMatchObject({ status: "running", cancelled: false });
+});

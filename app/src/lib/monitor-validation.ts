@@ -21,6 +21,8 @@ type MonitorValidationInput = {
   config: unknown;
   /** The config the client sent, if any. Unsupported keys are rejected there only, so a stored legacy key never blocks an unrelated edit. */
   incomingConfig?: unknown;
+  /** target client sent, if any. Credentials are checked only here, so a stored legacy target never blocks a pause. */
+  incomingTarget?: unknown;
 };
 
 export type MonitorValidationResult =
@@ -264,6 +266,23 @@ function validateAuthSecret(config: Record<string, unknown>): MonitorValidationR
   return { success: true };
 }
 
+/** HTTP clients refuse header names or values with line breaks, so such a monitor could never run. */
+function validateHeaders(headers: unknown): MonitorValidationResult {
+  if (headers === undefined || headers === null) return { success: true };
+  if (!isRecord(headers)) return invalid("Invalid monitor configuration", "config.headers must be an object");
+  for (const [key, value] of Object.entries(headers)) {
+    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key)) {
+      return invalid("Invalid monitor configuration", `config.headers has an invalid header name: ${JSON.stringify(key.slice(0, 64))}`);
+    }
+    if (typeof value === "number" && Number.isFinite(value)) continue;
+    // HTTP header values are bytes: no line breaks or control characters, nothing above U+00FF.
+    if (typeof value !== "string" || /[^\t\x20-\x7e\x80-\xff]/.test(value)) {
+      return invalid("Invalid monitor configuration", `config.headers.${key} must be a string without control characters, line breaks or characters above U+00FF`);
+    }
+  }
+  return { success: true };
+}
+
 /** Matches the monitors.target varchar(2048) column. */
 export const MAX_TARGET_LENGTH = 2048;
 
@@ -272,6 +291,7 @@ export function validateMonitorConfiguration({
   target,
   config,
   incomingConfig,
+  incomingTarget,
 }: MonitorValidationInput): MonitorValidationResult {
   const parsedType = monitorTypeSchema.safeParse(type);
   if (!parsedType.success) {
@@ -294,6 +314,20 @@ export function validateMonitorConfiguration({
     if (/[\x00-\x1f\x7f]/.test(target)) {
       return invalid("Invalid monitor target", "target must not contain control characters");
     }
+  }
+  // The worker refuses URLs with credentials at check time; refuse them here so the monitor never saves broken.
+  // The URL parser also reads "https:user@host" and "https:\\user@host" as credentials, so parse rather than match.
+  if (typeof incomingTarget === "string" && URL.canParse(incomingTarget)) {
+    const url = new URL(incomingTarget);
+    if ((url.protocol === "http:" || url.protocol === "https:") && (url.username || url.password)) {
+      return invalid("Invalid monitor target", "target must not include a username or password; use config.auth instead");
+    }
+  }
+
+  // Only headers the client sent: stored legacy headers must not block a pause or rename.
+  if (isRecord(incomingConfig) && incomingConfig.headers !== undefined) {
+    const headersResult = validateHeaders(incomingConfig.headers);
+    if (!headersResult.success) return headersResult;
   }
 
   const timeoutResult = validateTimeout(monitorConfig);

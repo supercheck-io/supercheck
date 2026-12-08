@@ -3304,6 +3304,49 @@ describe('MonitorService', () => {
       expect(heartbeatJob.type).toBe('heartbeat');
     });
 
+    it('recordExternalResult evaluates alerts from the row it stored', async () => {
+      const evaluator = (
+        service as unknown as {
+          evaluator: {
+            getMonitorById: jest.Mock;
+            updateMonitorStatus: (...args: unknown[]) => Promise<void>;
+            evaluateAndSendAlert: (...args: unknown[]) => Promise<unknown>;
+          };
+        }
+      ).evaluator;
+      jest.spyOn(evaluator, 'getMonitorById').mockResolvedValue({
+        ...mockMonitor,
+        type: 'heartbeat',
+        status: 'down',
+        enabled: true,
+      });
+      jest
+        .spyOn(
+          service as unknown as {
+            insertResultWithRetry: () => Promise<string | null>;
+          },
+          'insertResultWithRetry',
+        )
+        .mockResolvedValue('row-7');
+      jest.spyOn(evaluator, 'updateMonitorStatus').mockResolvedValue();
+      const alert = jest
+        .spyOn(evaluator, 'evaluateAndSendAlert')
+        .mockResolvedValue({ alertSent: false });
+      await service.recordExternalResult(
+        { id: mockMonitor.id },
+        {
+          monitorId: mockMonitor.id,
+          location: 'local',
+          status: 'down',
+          isUp: false,
+          checkedAt: new Date(),
+        },
+      );
+      expect(alert).toHaveBeenCalledWith(
+        expect.objectContaining({ resultId: 'row-7' }),
+      );
+    });
+
     it('recordExternalResult fails when the status write fails, before any alert', async () => {
       const evaluator = (
         service as unknown as {
