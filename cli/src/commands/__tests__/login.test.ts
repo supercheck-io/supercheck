@@ -88,6 +88,13 @@ describe('CLI authentication', () => {
     expect(stdout).toContain('Project: Demo (p1)')
     expect(info.mock.calls.flat().join('\n')).not.toContain('Project:')
   })
+  it('whoami prints nothing to stdout in quiet mode', async () => {
+    outputFormat = 'quiet'
+    const context = { user: { id: 'u1', role: 'project_viewer' }, organization: { id: 'o1' }, project: { id: 'p1', name: 'Demo' } }
+    get.mockResolvedValueOnce({ data: context }).mockRejectedValueOnce(new ApiRequestError('Forbidden', 403))
+    await whoamiCommand.parseAsync(['node', 'whoami'])
+    expect(output).not.toHaveBeenCalled()
+  })
   it('whoami adds a re-login hint when the token is rejected with 401', async () => {
     get.mockRejectedValue(new ApiRequestError('Unauthorized', 401))
     await expect(whoamiCommand.parseAsync(['node', 'whoami'])).rejects.toThrow('supercheck login --reauth')

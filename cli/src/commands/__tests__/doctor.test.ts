@@ -150,7 +150,9 @@ describe('doctor with a config that declares its own API URL', () => {
     selfHosted()
     apiGet.mockResolvedValueOnce({ data: {} })
     await doctorCommand.parseAsync(['node', 'doctor'])
-    const report = JSON.parse(String(output.mock.calls.at(-1)![0]))
+    // The JSON document is the only thing on stdout, so it parses when piped.
+    expect(output).toHaveBeenCalledTimes(1)
+    const report = JSON.parse(String(output.mock.calls[0][0]))
     expect(report).toMatchObject({ authenticated: true, configFound: true, ready: false })
 
     // The same token with a matching config is ready.
