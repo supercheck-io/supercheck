@@ -170,7 +170,7 @@ async function main(): Promise<void> {
   const withoutResource = new URLSearchParams(query);
   withoutResource.delete("resource");
   const noResource = await send(`/api/auth/oauth2/authorize?${withoutResource}`, { cookie });
-  check("an authorization request must name the MCP resource", noResource.status === 400, `${noResource.status}`);
+  check("an authorization request without a resource defaults to the MCP server and reaches consent", (noResource.headers.get("location") ?? "").includes("/oauth/consent"), `${noResource.status}`);
   const wrongResource = new URLSearchParams(query);
   wrongResource.set("resource", "https://other.example/api/mcp");
   const otherResource = await send(`/api/auth/oauth2/authorize?${wrongResource}`, { cookie });
@@ -181,7 +181,7 @@ async function main(): Promise<void> {
     send("/api/auth/oauth2/authorize", { method: "POST", cookie, headers: form, body: params.toString() });
   const postOk = await postForm(new URLSearchParams(query));
   check("a form-encoded POST authorize reaches consent", (postOk.headers.get("location") ?? "").includes("/oauth/consent"), `${postOk.status}`);
-  check("a POST authorize without the resource is refused", (await postForm(withoutResource)).status === 400);
+  check("a POST authorize without a resource reaches consent", ((await postForm(withoutResource)).headers.get("location") ?? "").includes("/oauth/consent"));
   check("a POST authorize for a different resource is refused", (await postForm(wrongResource)).status === 400);
 
   const noPkce = await send(`/api/auth/oauth2/authorize?${new URLSearchParams({ response_type: "code", client_id: client.client_id as string, redirect_uri: REDIRECT, scope: "mcp:read", state: "s", resource: RESOURCE })}`, { cookie });
@@ -201,7 +201,7 @@ async function main(): Promise<void> {
   const cimdVerifier = base64url(randomBytes(32));
   const cimdQuery = new URLSearchParams({
     response_type: "code", client_id: CIMD_URL, redirect_uri: CIMD_REDIRECT, scope: "mcp:read offline_access",
-    state: "c", code_challenge: base64url(createHash("sha256").update(cimdVerifier).digest()), code_challenge_method: "S256", resource: RESOURCE,
+    state: "c", code_challenge: base64url(createHash("sha256").update(cimdVerifier).digest()), code_challenge_method: "S256",
   });
 
   documents.set(CIMD_URL, { ...cimdDocument, client_id: "https://evil.example/other.json" });
@@ -233,10 +233,12 @@ async function main(): Promise<void> {
   check("approving a metadata-document client returns a code to its own redirect", !!cimdCode);
   const cimdToken = await send("/api/auth/oauth2/token", {
     method: "POST", headers: form,
-    body: new URLSearchParams({ grant_type: "authorization_code", code: cimdCode ?? "", redirect_uri: CIMD_REDIRECT, client_id: CIMD_URL, code_verifier: cimdVerifier, resource: RESOURCE }),
+    body: new URLSearchParams({ grant_type: "authorization_code", code: cimdCode ?? "", redirect_uri: CIMD_REDIRECT, client_id: CIMD_URL, code_verifier: cimdVerifier }),
   });
   const cimdTokens = (await cimdToken.json()) as { access_token?: string };
   const cimdClaims = cimdTokens.access_token ? (decodeJwt(cimdTokens.access_token) as Record<string, unknown>) : {};
+  // The metadata-document flow sends no resource anywhere, as ChatGPT does; the token must still name the MCP URL.
+  check("a metadata-document client that never sends a resource gets a token for the MCP URL", cimdClaims.aud === RESOURCE || (Array.isArray(cimdClaims.aud) && cimdClaims.aud.includes(RESOURCE)), String(cimdClaims.aud));
   check("the token for a metadata-document client names the chosen project and the client URL", cimdClaims[MCP_PROJECT_CLAIM] === PROJECT && (cimdClaims.azp === CIMD_URL || cimdClaims.client_id === CIMD_URL), `${cimdToken.status}`);
 
   // --- consent for the chosen project
