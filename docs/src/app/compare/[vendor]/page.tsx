@@ -157,7 +157,7 @@ export default async function ComparePage({ params }: { params: Promise<{ vendor
                     (plan) =>
                       `${plan.name} is $${plan.monthlyFee} a month with ${plan.includedPlaywrightMinutes.toLocaleString("en-US")} Playwright minutes, then $${plan.overagePerMinute} a minute`,
                   ).join("; ")}
-                  . Plans also include k6, status pages and AI SRE investigations. Self-hosting is free under AGPL-3.0.
+                  . Plans also include k6, status pages and AI SRE investigations.
                 </p>
                 <Link href="/pricing" className={`${textLink} mt-4`}>
                   Pricing details

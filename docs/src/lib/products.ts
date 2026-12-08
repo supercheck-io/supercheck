@@ -301,7 +301,7 @@ export const products: Product[] = [
       {
         question: "Which AI provider does it use?",
         answer:
-          "Supercheck Cloud provides the model; each request uses AI credits from your plan.",
+          "Supercheck Cloud provides the model. Full investigations use investigation units from your plan; triage and chat are included.",
       },
       {
         question: "Who can run investigations?",

@@ -317,7 +317,7 @@ The `sre_incident:update` permission covers assign, acknowledge, resolve and upd
 | `409` | A run of the same type is already in progress on this incident, the organization has too many AI runs in progress, or the incident is resolved (assign, acknowledge) | Wait for the run to finish, or reopen the incident first |
 | `429` | A [rate limit](#trial-allowance) or the organization's daily AI token limit (`daily_ai_limit`) was reached | Retry after the `Retry-After` seconds |
 | `503` | The rate limiter or subscription check is briefly unavailable | Retry shortly |
-| `503` (`feature_disabled`) | AI SRE is unavailable for this organization | Contact hello@supercheck.io |
+| `503` (`feature_disabled`) | AI SRE is temporarily unavailable | Try again later, or contact hello@supercheck.io |
 
 </Accordion>
 

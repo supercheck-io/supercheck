@@ -153,7 +153,7 @@ claude mcp add --transport http supercheck \\
     ],
     steps: [
       {
-        title: "Monitor every minute",
+        title: "Monitor as often as every minute",
         body: "Run HTTP, website, ping and port monitors with check intervals down to one minute. Supercheck Cloud checks from Europe.",
         bullets: [
           "Website monitors track SSL certificate expiry",

@@ -84,7 +84,7 @@ const products = [
     items: [
       "HTTP, website, ping and port checks",
       "MCP server, AI endpoint and heartbeat monitors",
-      "Checks every minute on Supercheck Cloud",
+      "Checks as often as every minute on paid plans",
       "Synthetic monitors that replay Playwright journeys",
       "Thresholds that cut noisy alerts",
     ],

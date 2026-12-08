@@ -45,7 +45,7 @@
 
 .dark {
   --color-fd-primary: hsl(220, 90%, 66%);
-  --color-fd-muted-foreground: hsl(0, 0%, 72%);
+  --color-fd-muted-foreground: hsla(0, 0%, 70%, 0.8);
   --automate: oklch(0.746 0.16 232.661);
   --monitor: oklch(0.72 0.17 258);
   --respond: oklch(0.75 0.183 55.934);

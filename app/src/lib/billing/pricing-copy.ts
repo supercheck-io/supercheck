@@ -25,9 +25,9 @@ export const SHARED_PRICING_FAQS = [
       "In Europe today. HTTP, SSL, ping, port, and MCP monitors, browser synthetic monitors, Playwright tests, and k6 load tests all run there, and can check any public URL worldwide. Enterprise can use custom locations.",
   },
   {
-    question: "Why do browser checks and k6 tests run only in Europe?",
+    question: "Do browser checks and k6 tests count once per location?",
     answer:
-      "At launch, browser and k6 execution is available in Europe only. They can still test any public URL worldwide, and each run currently uses your browser minutes or VU-minutes once. If browser execution is enabled in more locations later, each location counts separately. Enterprise can use other locations.",
+      "Browser and k6 execution is available in Europe only, so each run uses your browser minutes or VU-minutes once. If browser execution is enabled in more locations later, each location counts separately. Enterprise can use other locations.",
   },
   {
     question: "How are browser execution minutes measured?",

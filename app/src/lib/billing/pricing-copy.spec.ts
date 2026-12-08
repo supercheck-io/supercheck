@@ -63,7 +63,7 @@ describe("PRICING_FAQS", () => {
 
   it("explains why browser checks and k6 tests are Europe-only", () => {
     const faq = PRICING_FAQS.find(
-      (item) => item.question === "Why do browser checks and k6 tests run only in Europe?",
+      (item) => item.question === "Do browser checks and k6 tests count once per location?",
     );
     expect(faq?.answer).toContain("available in Europe only");
     expect(faq?.answer).toContain("each location counts separately");

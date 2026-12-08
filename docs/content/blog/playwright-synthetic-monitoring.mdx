@@ -13,7 +13,7 @@ This guide writes one test, keeps it stable, turns it into a monitor and reads t
 
 ## What you need
 
-- A Supercheck project. [Start a free trial](https://app.supercheck.io/sign-up) on Supercheck Cloud, or look around the [live demo](https://demo.supercheck.dev) with sample data first.
+- A Supercheck project. [Start a free trial](https://app.supercheck.io/sign-in) on Supercheck Cloud, or look around the [live demo](https://demo.supercheck.dev) with sample data first.
 - A test account on the site you monitor, used only for monitoring.
 - A [notification channel](/docs/app/communicate/alerts) such as Slack, email or a webhook.
 
@@ -104,7 +104,7 @@ Create a **Synthetic Monitor** and select the saved test. Set the check interval
 
 ### Add locations
 
-Turn on **Multi-Location Monitoring** and pick two or more locations. The **Aggregation Strategy** decides when the monitor counts as up: **All Locations Up**, **Majority Up** (the default) or **Any Location Up**. Synthetic monitors can only use locations that allow browser execution; the others are shown but disabled. See [Locations](/docs/app/monitor#locations).
+Supercheck Cloud runs browser checks from Europe, so there is nothing to set. Where a project has several locations, turn on **Multi-Location Monitoring**; the **Aggregation Strategy** decides when the monitor counts as up. See [Locations](/docs/app/monitor#locations).
 
 </Step>
 <Step>
