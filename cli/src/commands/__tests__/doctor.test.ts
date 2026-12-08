@@ -45,7 +45,7 @@ describe('doctor requirements are read from the config text', () => {
     config('tests: { playwright: pw, k6 }')
     await doctorCommand.parseAsync(['node', 'doctor'])
     expect(lastArgs()).toMatchObject({ requirePlaywright: true, requireK6: true })
-    expect(info.mock.calls.flat().join(' ')).toMatch(/computed/)
+    expect(output.mock.calls.flat().join(' ')).toMatch(/computed/)
   })
   it('does not execute the config', async () => {
     writeFileSync(join(dir, 'supercheck.config.ts'), "import { writeFileSync } from 'node:fs'\nwriteFileSync('PWNED', 'x')\nexport default {}\n")
@@ -166,15 +166,17 @@ describe('doctor with a config that declares its own API URL', () => {
     selfHosted()
     apiGet.mockResolvedValueOnce({ data: {} })
     await doctorCommand.parseAsync(['node', 'doctor'])
+    // The issues summary is on stdout with the rest of the report, like the success line.
     expect(output.mock.calls.flat().join(' ')).not.toMatch(/Everything looks good/)
-    expect(warn.mock.calls.flat().join(' ')).toMatch(/Issues found: .*targets a different API/)
-    expect(warn.mock.calls.flat().join(' ')).not.toMatch(/not authenticated/)
+    expect(output.mock.calls.flat().join(' ')).toMatch(/Issues found: .*targets a different API/)
+    expect(output.mock.calls.flat().join(' ')).not.toMatch(/not authenticated/)
+    expect(warn.mock.calls.flat().join(' ')).not.toMatch(/Issues found/)
 
-    warn.mockClear()
+    output.mockClear()
     storedUrl = null
     await doctorCommand.parseAsync(['node', 'doctor'])
-    expect(warn.mock.calls.flat().join(' ')).toMatch(/Issues found: .*targets a different API/)
-    expect(warn.mock.calls.flat().join(' ')).not.toMatch(/not authenticated/)
+    expect(output.mock.calls.flat().join(' ')).toMatch(/Issues found: .*targets a different API/)
+    expect(output.mock.calls.flat().join(' ')).not.toMatch(/not authenticated/)
   })
   it('verifies against the active API and flags the mismatch when one is set', async () => {
     selfHosted()

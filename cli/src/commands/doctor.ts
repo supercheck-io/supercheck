@@ -37,7 +37,7 @@ export const doctorCommand = new Command('doctor')
     const requirePlaywright = required?.playwright ?? false
     const requireK6 = required?.k6 ?? false
     const browser = required?.browser ?? 'chromium'
-    if (required?.dynamic) logger.info(`  Note: some values in supercheck.config.ts are computed, so doctor reads only the literal ones (browser: ${browser}).`)
+    if (required?.dynamic) report(`  Note: some values in supercheck.config.ts are computed, so doctor reads only the literal ones (browser: ${browser}).`)
 
     // 1. Check dependencies
     report(pc.bold('Dependencies:'))
@@ -167,7 +167,9 @@ export const doctorCommand = new Command('doctor')
       if (!configResult) {
         issues.push('no config file')
       }
-      logger.warn(`Issues found: ${issues.join(', ')}`)
+      // On the report stream with the rest of the summary, so `doctor > file` keeps it.
+      if (format === 'table') report(pc.yellow(`Issues found: ${issues.join(', ')}`))
+      else logger.warn(`Issues found: ${issues.join(', ')}`)
 
       if (!options.fix && missingRequired.length > 0) {
         report(`Run ${pc.bold('supercheck doctor --fix')} to attempt automatic fixes.`)
