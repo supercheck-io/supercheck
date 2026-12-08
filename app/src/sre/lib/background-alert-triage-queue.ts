@@ -12,7 +12,7 @@ import { db } from "@/utils/db";
 export const SRE_ALERT_TRIAGE_QUEUE_NAME = "sre-alert-triage";
 
 const enqueueSchema = z.object({
-  alertHistoryId: z.string().uuid(),
+  alertHistoryId: z.string().guid(),
 });
 
 export type SreAlertTriageQueueJob = z.infer<typeof enqueueSchema>;

@@ -106,7 +106,7 @@ export async function findRequirementsForSetup(query: {
   const canView = checkPermissionWithContext("requirement", "view", { userId, organizationId, orgPendingDeletion, project });
   if (!canView) throw new Error("Insufficient permissions to view requirements");
 
-  const ids = [...new Set(query.ids)].filter((id) => z.string().uuid().safeParse(id).success).slice(0, 50);
+  const ids = [...new Set(query.ids)].filter((id) => z.string().guid().safeParse(id).success).slice(0, 50);
   const titles = [...new Set(query.titles)].slice(0, 50);
   if (ids.length === 0 && titles.length === 0) return { success: true, requirements: [] };
 
@@ -495,7 +495,7 @@ export async function deleteRequirements(
       return { deletedCount: 0, ...(await permissionDeniedResult(organizationId, "Insufficient permissions to delete requirements")) };
     }
 
-    const parsed = z.array(z.string().uuid()).max(100).safeParse(ids);
+    const parsed = z.array(z.string().guid()).max(100).safeParse(ids);
     if (!parsed.success) {
       return { success: false, error: "Invalid requirement IDs (max 100)", deletedCount: 0 };
     }

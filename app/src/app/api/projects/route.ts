@@ -16,6 +16,7 @@ import {
   SubscriptionAccessDeniedError,
 } from "@/lib/services/subscription-service";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 /**
  * GET /api/projects
@@ -114,12 +115,9 @@ export async function POST(request: NextRequest) {
     if (originError) return originError;
     if (isCliAuth) return NextResponse.json({ error: "Organization administration requires an interactive browser session; CLI tokens are project-scoped" }, { status: 403 });
 
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
     const { name, slug, description, organizationId } = body;
 
     if (!name) {

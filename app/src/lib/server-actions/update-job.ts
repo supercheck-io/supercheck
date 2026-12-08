@@ -38,7 +38,7 @@ export const JOB_CONFLICT_ERROR = "Job changed since you opened it — reload";
 class JobConflictError extends Error {}
 
 const updateJobSchema = z.object({
-  jobId: z.string().uuid(),
+  jobId: z.string().guid(),
   name: jobNameSchema,
   description: jobDescriptionSchema.optional().default(""),
   // The updatedAt the editor loaded; when set, the save only applies if the job is unchanged since.
@@ -47,7 +47,7 @@ const updateJobSchema = z.object({
   tests: z
     .array(
       z.object({
-        id: z.string().uuid(),
+        id: z.string().guid(),
       })
     )
     .min(1, { message: "At least one test is required." })

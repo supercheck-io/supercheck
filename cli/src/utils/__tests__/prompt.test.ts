@@ -27,3 +27,15 @@ describe('confirmation EOF', () => {
     input = 'no'; await expect(confirmPrompt('Delete?')).rejects.toThrow('ABORTED')
   })
 })
+
+describe('non-interactive confirmation', () => {
+  it('names the flag the calling command takes', async () => {
+    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true })
+    const argv = process.argv
+    process.argv = ['node', 'supercheck', 'incident', 'resolve', '12', '--comment', 'upgrade']
+    try {
+      await expect(confirmPrompt('Resolve?')).rejects.toMatchObject({ details: { confirmArgs: ['incident', 'resolve', '12', '--comment', 'upgrade', '--force'] } })
+      await expect(confirmPrompt('Upgrade?', { confirmFlag: '--yes' })).rejects.toThrow('Re-run with --yes')
+    } finally { process.argv = argv }
+  })
+})

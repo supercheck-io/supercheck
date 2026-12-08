@@ -8,6 +8,7 @@ import { eq, and, or } from "drizzle-orm";
 import { getRedisConnection } from "@/lib/queue";
 import { withRedisDeadline } from "@/lib/security/redis-deadline";
 import { createLogger } from "@/lib/logger/index";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 // hashApiKey imported dynamically in handler for indexed lookup
 
 const logger = createLogger({ module: "verify-key" }) as {
@@ -138,12 +139,9 @@ export async function POST(request: NextRequest) {
   }
   
   try {
-    let rawBody: unknown;
-    try {
-      rawBody = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const rawBody: unknown = read.body;
     const { apiKey, jobId } = rawBody as Record<string, any>;
 
     if (!apiKey) {

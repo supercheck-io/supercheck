@@ -130,16 +130,7 @@ export const upgradeCommand = new Command('upgrade')
       return
     }
 
-    if (!options.yes) {
-      if (!process.stdin.isTTY || !process.stdout.isTTY) {
-        throw new CLIError(
-          'Upgrade requires confirmation. Re-run with --yes to skip the prompt.',
-          ExitCode.ConfigError,
-        )
-      }
-
-      await confirmPrompt(`Upgrade Supercheck CLI using ${pm}?`, { default: false })
-    }
+    if (!options.yes) await confirmPrompt(`Upgrade Supercheck CLI using ${pm}?`, { default: false, confirmFlag: '--yes' })
 
     let code: number
     try {

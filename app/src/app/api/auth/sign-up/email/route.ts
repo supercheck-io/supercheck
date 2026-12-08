@@ -7,6 +7,7 @@ import { db } from "@/utils/db";
 import { invitation } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { isSelfHosted, isSignupEnabled, isEmailDomainAllowed } from "@/lib/feature-flags";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const betterAuthHandler = toNextJsHandler((request: Request) => auth.handler(withAuthClientIp(request)));
 
@@ -72,16 +73,9 @@ async function validatePendingInvitation(
  */
 export async function POST(request: NextRequest) {
   // Clone the request so we can read the body without consuming it
-  const clonedRequest = request.clone();
-  let body: Record<string, unknown>;
-  try {
-    body = await clonedRequest.json();
-  } catch {
-    return NextResponse.json(
-      { error: "Invalid request body" },
-      { status: 400 }
-    );
-  }
+  const read = await readJsonBody(request.clone());
+  if (read instanceof NextResponse) return read;
+  const body: Record<string, unknown> = read.body;
 
   const email = (body?.email as string)?.toLowerCase()?.trim();
   const inviteTokenRaw =

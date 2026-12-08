@@ -10,6 +10,7 @@ import { updateLocationSchema } from "@/lib/validations/location";
 import { getRedisConnection, invalidateQueueMaps, queueLogger } from "@/lib/queue";
 import { invalidateQueueEventHub } from "@/lib/queue-event-hub";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 type RouteParams = { params: Promise<{ id: string }> };
 
@@ -70,12 +71,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (originError) return originError;
     const { id } = await params;
 
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
     const parsed = updateLocationSchema.safeParse(body);
 
     if (!parsed.success) {

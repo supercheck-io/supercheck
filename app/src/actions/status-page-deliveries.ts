@@ -16,7 +16,7 @@ import { getRedisConnection } from "@/lib/queue";
 import { logAuditEvent } from "@/lib/audit-logger";
 
 async function authorize(pageId: string, action: "view" | "update") {
-  z.string().uuid().parse(pageId);
+  z.string().guid().parse(pageId);
   const context = await requireProjectContext();
   await requirePermissions(
     { status_page: [action] },
@@ -68,7 +68,7 @@ export async function retryStatusPageDelivery(
   deliveryId: string,
 ) {
   try {
-    z.string().uuid().parse(deliveryId);
+    z.string().guid().parse(deliveryId);
     const context = await authorize(pageId, "update");
     const [delivery] = await db
       .select({ id: deliveries.id, status: deliveries.status })

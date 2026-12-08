@@ -14,7 +14,7 @@ import {
 } from "@/lib/status-pages/service";
 
 const updateSettingsSchema = statusPageSettingsFieldsSchema.extend({
-  statusPageId: z.string().uuid("Invalid status page ID"),
+  statusPageId: z.string().guid("Invalid status page ID"),
 });
 
 type UpdateSettingsInput = z.input<typeof updateSettingsSchema>;
@@ -74,7 +74,7 @@ export async function resetBrandingToDefaults(statusPageId: string) {
     );
 
     // Validate UUID format
-    if (!z.string().uuid().safeParse(statusPageId).success) {
+    if (!z.string().guid().safeParse(statusPageId).success) {
       return {
         success: false,
         message: "Invalid status page ID",

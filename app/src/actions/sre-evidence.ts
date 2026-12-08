@@ -12,7 +12,7 @@ import { subscriptionService, SubscriptionAccessDeniedError } from "@/lib/servic
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
 const generateBriefSchema = z.object({
-  incidentId: z.string().uuid(),
+  incidentId: z.string().guid(),
 });
 
 export type GenerateSreEvidenceBriefResult =

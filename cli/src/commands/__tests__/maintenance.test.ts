@@ -102,7 +102,12 @@ describe('maintenance CLI', () => {
   })
 
   it('refuses to delete in JSON mode without --force, deletes with it', async () => {
-    await expect(run('delete', id(9))).rejects.toThrow('--force')
+    await expect(run('delete', id(9))).rejects.toMatchObject({
+      exitCode: 3,
+      message: expect.stringContaining('CONFIRMATION_REQUIRED'),
+      details: expect.objectContaining({ status: 'confirmation_required', confirmArgs: expect.arrayContaining(['--force']) }),
+    })
+    expect(mockDelete).not.toHaveBeenCalled()
     mockDelete.mockResolvedValueOnce({ data: {} })
     await run('delete', id(9), '--force')
     expect(mockDelete).toHaveBeenCalledWith(`/api/maintenance-windows/${id(9)}`)

@@ -7,7 +7,7 @@ import { generateProxyUrl } from "@/lib/asset-proxy";
 import { z } from "zod";
 
 // UUID validation schema
-const uuidSchema = z.string().uuid("Invalid status page ID format");
+const uuidSchema = z.string().guid("Invalid status page ID format");
 
 /**
  * Public action to get a status page by ID without authentication

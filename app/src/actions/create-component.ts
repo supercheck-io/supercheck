@@ -11,7 +11,7 @@ import {
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
 const createComponentSchema = createComponentFieldsSchema.extend({
-  statusPageId: z.string().uuid(),
+  statusPageId: z.string().guid(),
 });
 
 export type CreateComponentData = z.infer<typeof createComponentSchema>;
@@ -40,7 +40,7 @@ export async function createComponent(data: CreateComponentData) {
     }
 
     // Validate the page id; the remaining fields are validated by the service
-    const idResult = z.string().uuid().safeParse(data?.statusPageId);
+    const idResult = z.string().guid().safeParse(data?.statusPageId);
     if (!idResult.success) {
       return { success: false, message: "Invalid data provided" };
     }

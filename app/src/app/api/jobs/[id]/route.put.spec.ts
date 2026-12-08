@@ -59,3 +59,14 @@ it("PUT returns the schedule warning, and no next run, in the HTTP response", as
   expect(res.status).toBe(200);
   expect(await res.json()).toMatchObject({ warning: "Schedule could not be registered", nextRunAt: null });
 });
+
+it.each(["null", "[]", "5", '"str"'])("PUT and PATCH answer 400 for the non-object body %s instead of a 500 or a no-op", async (body) => {
+  mockUpdateJob.mockClear();
+  const urlId = "018f0000-0000-7000-8000-000000000001";
+  for (const handler of [PUT, PATCH]) {
+    const res = await handler(new NextRequest(`http://localhost/api/jobs/${urlId}`, { method: handler === PUT ? "PUT" : "PATCH", body }), { params: Promise.resolve({ id: urlId }) });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("Request body must be a JSON object");
+  }
+  expect(mockUpdateJob).not.toHaveBeenCalled();
+});

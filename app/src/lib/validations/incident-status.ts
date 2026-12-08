@@ -2,8 +2,8 @@ import { z } from "zod";
 
 export const updateIncidentStatusSchema = z
   .object({
-    incidentId: z.string().uuid(),
-    statusPageId: z.string().uuid(),
+    incidentId: z.string().guid(),
+    statusPageId: z.string().guid(),
     status: z.enum([
       "investigating",
       "identified",

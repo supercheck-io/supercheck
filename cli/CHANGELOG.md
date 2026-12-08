@@ -10,6 +10,10 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 - **Deploy tracking.** `deployments record` records a deploy of a service, filling in the commit, author, run link and run reference in GitHub Actions and GitLab CI. `deployments list` lists recorded deploys. Needs a server with deploy tracking.
 
+### Fixed
+
+- **Confirmation errors.** `maintenance delete`, `incident resolve` and `upgrade` without `--force` (or `--yes`) in a non-interactive session now fail with `CONFIRMATION_REQUIRED` and the command to re-run, like other commands.
+
 ## [0.7.0] - 2026-12-05
 
 This release adds incident notes, status changes and post-mortem saves, and heartbeat cron schedules with exit-code pings.

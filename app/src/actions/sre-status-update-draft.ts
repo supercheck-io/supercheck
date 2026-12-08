@@ -22,7 +22,7 @@ export type SreStatusDraftResult = { success: true; text: string } | { success: 
 /** Drafts a customer-safe status update. It is only text: a person edits it and posts it from the composer. */
 export async function draftSreStatusUpdate(input: { incidentId: string }): Promise<SreStatusDraftResult> {
   try {
-    const parsed = z.object({ incidentId: z.string().uuid() }).safeParse(input);
+    const parsed = z.object({ incidentId: z.string().guid() }).safeParse(input);
     if (!parsed.success) return { success: false, error: "Invalid incident" };
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
     if (!checkPermissionWithContext("sre_incident", "update", { userId, organizationId, orgPendingDeletion, project })) {

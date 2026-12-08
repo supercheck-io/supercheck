@@ -12,7 +12,8 @@ import {
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
-const uuidSchema = z.string().uuid("Invalid status page ID format");
+import { readJsonBody } from "@/lib/http/read-capped-json";
+const uuidSchema = z.string().guid("Invalid status page ID format");
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -76,12 +77,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
       return await permissionDeniedResponse(authCtx.organizationId, "Insufficient permissions to create components");
     }
 
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body: unknown = read.body;
 
     const parsed = createBodySchema.safeParse(body);
     if (!parsed.success) {

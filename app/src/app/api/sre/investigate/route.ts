@@ -14,8 +14,9 @@ import { completeSreIncidentInvestigation, startSreIncidentInvestigation } from 
 import { requireSreSameOriginRequest } from "../_auth";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 const investigateRequestSchema = z.object({
-  incidentId: z.string().uuid(),
+  incidentId: z.string().guid(),
   useLiveConnectors: z.boolean().optional().default(false),
   /** Optional one-line note for "Re-run with my note"; treated as untrusted user input. */
   guidance: investigationGuidanceSchema.nullish(),
@@ -41,14 +42,6 @@ function featureDisabledResponse() {
     },
     { status: 503 },
   );
-}
-
-async function parseRequestJson(request: NextRequest) {
-  try {
-    return await request.json();
-  } catch {
-    return null;
-  }
 }
 
 export async function POST(request: NextRequest) {
@@ -81,7 +74,9 @@ export async function POST(request: NextRequest) {
     return await permissionDeniedResponse(context.organizationId, "Insufficient permissions to run SRE investigation");
   }
 
-  const parsed = investigateRequestSchema.safeParse(await parseRequestJson(request));
+  const read = await readJsonBody(request);
+  if (read instanceof NextResponse) return read;
+  const parsed = investigateRequestSchema.safeParse(read.body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid SRE investigation request" }, { status: 400 });
   }

@@ -25,7 +25,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const auth = await requireSreApiPermissions([{ resource: "sre_incident", action: "update" }]);
   if (!auth.success) return auth.response;
   try {
-    const parsedId = z.string().uuid().transform((id) => id.toLowerCase()).safeParse((await params).id);
+    const parsedId = z.string().guid().transform((id) => id.toLowerCase()).safeParse((await params).id);
     const read = await readJsonBody(request, 64 * 1024, { rejectNul: true });
     // Too large, unparseable or carrying NUL: the reader's answer already says which.
     if (read instanceof NextResponse) return read;

@@ -83,8 +83,8 @@ const assistantUiPartSchema = z
 
 const assistantUiMessageMetadataSchema = z
   .object({
-    conversationId: z.string().uuid().optional(),
-    assistantMessageId: z.string().uuid().optional(),
+    conversationId: z.string().guid().optional(),
+    assistantMessageId: z.string().guid().optional(),
     modelId: z.string().trim().max(120).optional(),
   })
   .passthrough();
@@ -117,8 +117,8 @@ type ParsedAssistantUiMessage = z.infer<typeof assistantUiMessageSchema>;
 
 const assistantUiChatRequestSchema = z.object({
   id: z.string().trim().max(200).optional().nullable(),
-  conversationId: z.string().uuid().optional().nullable(),
-  incidentId: z.string().uuid().optional().nullable(),
+  conversationId: z.string().guid().optional().nullable(),
+  incidentId: z.string().guid().optional().nullable(),
   useLiveConnectorTools: z.boolean().optional().default(true),
   trigger: z
     .enum(["submit-message", "regenerate-message"])
@@ -485,11 +485,11 @@ export async function POST(request: NextRequest) {
       const assistantIds = [
         ...new Set(
           claimed
-            .filter((message) => message.role === "assistant" && z.string().uuid().safeParse(message.id).success)
+            .filter((message) => message.role === "assistant" && z.string().guid().safeParse(message.id).success)
             .map((message) => message.id),
         ),
       ].slice(-MAX_VERIFIED_ASSISTANT_IDS);
-      const lookupIds = regenerating && regenerateTargetId && z.string().uuid().safeParse(regenerateTargetId).success
+      const lookupIds = regenerating && regenerateTargetId && z.string().guid().safeParse(regenerateTargetId).success
         ? [...assistantIds, regenerateTargetId]
         : assistantIds;
       const stored = new Map(

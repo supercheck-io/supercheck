@@ -23,7 +23,7 @@ const evidenceSummarySchema = z.object({
 });
 
 const resultSchema = z.object({
-  jobId: z.string().uuid(),
+  jobId: z.string().guid(),
   leaseToken: z.string().min(20).max(200),
   status: z.enum(["completed", "failed", "cancelled", "timed_out"]),
   resultHash: z.string().regex(/^[a-f0-9]{64}$/i).optional().nullable(),

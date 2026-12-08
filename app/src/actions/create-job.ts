@@ -28,7 +28,7 @@ const createJobSchema = z.object({
   cronSchedule: z.string().optional(),
   tests: z.array(
     z.object({
-      id: z.string().uuid(),
+      id: z.string().guid(),
     })
   ),
   jobType: z.enum(["playwright", "k6"]).optional().default("playwright"),

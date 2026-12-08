@@ -60,19 +60,21 @@ export async function handleHeartbeatUrl(id: string, request: NextRequest, mode:
       return NextResponse.json({ error: "Too many requests", retryAfter: Number(retryAfter) }, { status: 429, headers: { "Retry-After": retryAfter } });
     }
 
-    const scope = and(
+    const inProject = and(
       eq(monitors.id, id),
       eq(monitors.projectId, ctx.project.id),
       eq(monitors.organizationId, ctx.organizationId),
-      eq(monitors.type, "heartbeat"),
       liveMonitor(),
     );
+    const scope = and(inProject, eq(monitors.type, "heartbeat"));
     const [monitor] = await db
-      .select({ name: monitors.name, encrypted: monitors.heartbeatTokenEncrypted })
+      .select({ name: monitors.name, type: monitors.type, encrypted: monitors.heartbeatTokenEncrypted })
       .from(monitors)
-      .where(scope)
+      .where(inProject)
       .limit(1);
     if (!monitor) return NOT_FOUND();
+    // Only a monitor in the caller's own project gets here, so this reveals nothing across projects.
+    if (monitor.type !== "heartbeat") return NextResponse.json({ error: "Monitor is not a heartbeat monitor" }, { status: 400 });
 
     let token: string;
     if (mode === "rotate") {

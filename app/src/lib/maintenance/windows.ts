@@ -28,7 +28,7 @@ export const MAX_WINDOW_TARGETS = 500;
 const MINUTE = 60_000;
 
 // Lowercase, as Postgres returns them.
-const uuid = z.string().uuid().transform((value) => value.toLowerCase());
+const uuid = z.string().guid().transform((value) => value.toLowerCase());
 const targetsSchema = z.object({
   serviceIds: z.array(uuid).max(MAX_WINDOW_TARGETS).default([]),
   monitorIds: z.array(uuid).max(MAX_WINDOW_TARGETS).default([]),
@@ -426,7 +426,7 @@ export async function createMaintenanceWindow(
 }
 
 async function loadForWrite(actor: StatusPageIncidentActor, id: string, permission: "update" | "delete", source: WindowSource) {
-  if (!z.string().uuid().safeParse(id).success) return { error: { ok: false as const, code: "invalid" as const, error: "Invalid maintenance window" } };
+  if (!z.string().guid().safeParse(id).success) return { error: { ok: false as const, code: "invalid" as const, error: "Invalid maintenance window" } };
   if (!can(actor, "monitor", permission)) return { error: { ok: false as const, code: "forbidden" as const, error: "Insufficient permissions to change maintenance windows" } };
   const rateLimited = await limited(actor);
   if (rateLimited) return { error: rateLimited as WindowResult<never> };

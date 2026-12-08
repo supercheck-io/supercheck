@@ -17,7 +17,7 @@ export default async function SreAiPage({
   searchParams: Promise<{ incident?: string | string[] }>;
 }) {
   const { incident } = await searchParams;
-  const parsed = z.string().uuid().optional().safeParse(incident);
+  const parsed = z.string().guid().optional().safeParse(incident);
   if (!parsed.success) notFound();
   if (parsed.data) {
     // A missing or foreign incident 404s here instead of rendering an incident-scoped chat that fails on send.

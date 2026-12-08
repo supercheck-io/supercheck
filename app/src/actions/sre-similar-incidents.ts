@@ -31,7 +31,7 @@ export async function getSreSimilarIncidents(
   | { success: false; error: string; incidents: [] }
 > {
   try {
-    const parsed = z.string().uuid().safeParse(incidentId);
+    const parsed = z.string().guid().safeParse(incidentId);
     if (!parsed.success) return { success: false, error: "Invalid incident", incidents: [] };
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
     if (!checkPermissionWithContext("sre_incident", "view", { userId, organizationId, orgPendingDeletion, project })) {

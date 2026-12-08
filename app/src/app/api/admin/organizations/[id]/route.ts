@@ -11,6 +11,7 @@ import { isImpersonatedSession } from '@/lib/rbac/middleware';
 import { checkAdminRateLimit } from '@/lib/session-security';
 import { eq, count } from 'drizzle-orm';
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 export async function GET(
   request: NextRequest,
@@ -96,12 +97,9 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const originError = requireSessionSameOrigin(request);
     if (originError) return originError;
     
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
     const { name, slug, logo, metadata } = body;
     
     if (!isUuid((await params).id)) return NextResponse.json({ error: "Organization not found" }, { status: 404 });
@@ -182,7 +180,9 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     }
     
     // The caller must name the organization it confirmed (no blind or replayed teardown).
-    const body = (await request.json().catch(() => ({}))) as { confirmOrganizationId?: unknown };
+    const read = await readJsonBody(request, undefined, { optional: true });
+    if (read instanceof NextResponse) return read;
+    const body = read.body as { confirmOrganizationId?: unknown };
     if (body.confirmOrganizationId !== resolvedParams.id) {
       return NextResponse.json(
         { success: false, error: 'Confirm the organization to delete (confirmOrganizationId)' },

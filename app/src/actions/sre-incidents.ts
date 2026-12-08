@@ -99,12 +99,12 @@ const logger = createLogger({ module: "sre-incidents" }) as {
 };
 
 const createIncidentFromAlertSchema = z.object({
-  alertHistoryId: z.string().uuid(),
+  alertHistoryId: z.string().guid(),
 });
 
 
 const updateIncidentSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   title: z
     .string()
     .trim()
@@ -120,13 +120,13 @@ const updateIncidentSchema = z.object({
     "verifying",
     "resolved",
   ]).optional(),
-  primaryServiceId: z.string().uuid().nullable(),
+  primaryServiceId: z.string().guid().nullable(),
   // What the editor loaded; a save from a stale tab is refused instead of overwriting another edit.
   expected: z
     .object({
       title: z.string(),
       severity: z.enum(["sev1", "sev2", "sev3", "sev4"]),
-      primaryServiceId: z.string().uuid().nullable(),
+      primaryServiceId: z.string().guid().nullable(),
     })
     .optional(),
 });

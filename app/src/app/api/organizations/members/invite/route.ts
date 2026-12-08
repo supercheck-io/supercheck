@@ -21,6 +21,7 @@ import { withRedisDeadline } from "@/lib/security/redis-deadline";
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { emailAppUrl } from "@/emails/base-layout";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 // Redis-based rate limiting for distributed/serverless environments
 const INVITE_RATE_LIMIT_KEY_PREFIX = "supercheck:invite:ratelimit";
 const configuredInviteRateLimitMax = Number.parseInt(
@@ -147,7 +148,9 @@ export async function POST(request: NextRequest) {
       return await permissionDeniedResponse(organizationId, "Insufficient permissions");
     }
 
-    const body = await request.json().catch(() => null);
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid JSON in request body" }, { status: 400 });
     }

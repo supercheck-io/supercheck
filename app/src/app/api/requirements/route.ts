@@ -24,6 +24,7 @@ import { loadCreators } from "@/lib/creators";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 // The dashboard calls this endpoint without paging and paginates client-side, so the default stays 500.
 const DEFAULT_PAGE = 1;
 const DEFAULT_PAGE_SIZE = 500;
@@ -259,12 +260,9 @@ export async function POST(request: NextRequest) {
       return await permissionDeniedResponse(context.organizationId, 'Insufficient permissions to create requirements');
     }
 
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body: unknown = read.body;
 
     const parsed = restCreateRequirementSchema.safeParse(body);
     if (!parsed.success) {

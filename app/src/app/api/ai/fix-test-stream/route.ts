@@ -21,6 +21,7 @@ import { headers } from "next/headers";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { resolveRunArtifact } from "@/lib/ai/run-artifact";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 // Minimum stack trace length to consider as useful for error analysis
 const MINIMUM_USEFUL_STACKTRACE_LENGTH = 50;
@@ -31,9 +32,11 @@ export async function POST(request: NextRequest) {
   let refundCredit: (() => Promise<void>) | undefined;
   try {
     // Step 1: Input validation and sanitization
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
     let validatedInput: ReturnType<typeof AISecurityService.validateInputs>;
     try {
-      validatedInput = AISecurityService.validateInputs(await request.json());
+      validatedInput = AISecurityService.validateInputs(read.body);
     } catch {
       return NextResponse.json(
         { success: false, reason: "invalid_request", message: "Invalid request body" },

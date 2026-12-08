@@ -1,3 +1,4 @@
+/** @jest-environment node */
 jest.mock("@/lib/deletion/org-state");
 jest.mock("@/lib/auth-context", () => ({
   requireUserAuthContext: jest.fn(),
@@ -42,8 +43,6 @@ function settingsRequest(body: string, origin = "http://localhost:3000") {
     headers: { origin, "content-type": "application/json" },
     body,
   });
-  // JSDOM's Request body reader differs from the Node route runtime.
-  request.json = async () => JSON.parse(body);
   return request;
 }
 

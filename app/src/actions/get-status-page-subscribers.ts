@@ -16,7 +16,7 @@ import { sendWebhookChallenge } from "@/lib/incident-notifications/webhook-verif
 import { emailAppUrl } from "@/emails/base-layout";
 
 // UUID validation schema
-const uuidSchema = z.string().uuid("Invalid ID format");
+const uuidSchema = z.string().guid("Invalid ID format");
 
 export async function rotateSubscriberWebhookSecret(subscriberId: string) {
   try {

@@ -45,15 +45,15 @@ const minutes = z.number().int().min(5).max(1440).nullable();
 
 export const notificationPolicyInputSchema = z
   .object({
-    channelIds: z.array(z.string().uuid()).max(10),
+    channelIds: z.array(z.string().guid()).max(10),
     emailServiceOwnersOnSev12: z.boolean(),
     renotifyUnackedMinutes: minutes,
     // Optional so clients that predate repeat and escalation keep saving (defaults below).
     renotifyRepeatMinutes: minutes.optional().default(null),
     renotifyMax: z.number().int().min(1).max(10).optional().default(3),
     escalateAfterMinutes: minutes.optional().default(null),
-    escalateChannelId: z.string().uuid().nullable().optional().default(null),
-    escalateUserId: z.string().uuid().nullable().optional().default(null),
+    escalateChannelId: z.string().guid().nullable().optional().default(null),
+    escalateUserId: z.string().guid().nullable().optional().default(null),
     autoInvestigateOnOpen: z.boolean(),
   })
   .strict();

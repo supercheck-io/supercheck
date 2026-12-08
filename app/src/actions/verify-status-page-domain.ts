@@ -22,7 +22,7 @@ import { isCloudHosted } from "@/lib/feature-flags";
 import { certificateState, ensureCustomHostname, isCloudflareSaasEnabled, removeCustomHostnameQuietly } from "@/lib/cloudflare-custom-hostnames";
 
 // UUID validation schema
-const uuidSchema = z.string().uuid("Invalid status page ID");
+const uuidSchema = z.string().guid("Invalid status page ID");
 
 export async function verifyStatusPageDomain(statusPageId: string) {
   try {

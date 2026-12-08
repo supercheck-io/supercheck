@@ -68,9 +68,9 @@ const toolTitle = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
 
 const page = {
   limit: z.number().int().min(1).max(MAX_LIMIT).default(20),
-  cursor: z.string().uuid().optional().describe("id of the last item of the previous page"),
+  cursor: z.string().guid().optional().describe("id of the last item of the previous page"),
 };
-const idArg = z.string().uuid();
+const idArg = z.string().guid();
 const since = z.string().datetime({ offset: true }).optional().describe("ISO 8601 time; only items created at or after it");
 const until = z.string().datetime({ offset: true }).optional().describe("ISO 8601 time; only items created before it");
 const searchArg = (what: string) => z.string().trim().min(1).max(100).optional().describe(`case-insensitive ${what} match`);
@@ -296,7 +296,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     {
       ...page,
       status: z.enum(RUN_STATUSES).optional(),
-      jobId: z.string().uuid().optional(),
+      jobId: z.string().guid().optional(),
       since,
       until,
     },
@@ -369,7 +369,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   // statusLabel is the status the app shows (six values); `status` stays the stored value used by the filter.
   const lifecycleDto = (i: LifecycleRow) => ({ statusLabel: getDisplayStatus(i.status, i.acknowledgedAt).label, acknowledgedAt: iso(i.acknowledgedAt), mitigatedAt: iso(i.mitigatedAt) });
 
-  tool("list_incidents", "List incidents, newest first. `assignee` is `me`, `unassigned` or a user id." + UNTRUSTED, "sre_incident", { ...page, status: z.enum(INCIDENT_STATUSES).optional(), severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).optional(), assignee: z.union([z.literal("me"), z.literal("unassigned"), z.string().uuid()]).optional(), number: z.number().int().positive().max(2147483647).optional().describe("incident number, only when the user wrote #12, INC-12 or \"incident 12\"; digits inside a title are not a number"), search: searchArg("title"), since }, async ({ limit, cursor, status, severity, assignee, number, search, since: from }) => {
+  tool("list_incidents", "List incidents, newest first. `assignee` is `me`, `unassigned` or a user id." + UNTRUSTED, "sre_incident", { ...page, status: z.enum(INCIDENT_STATUSES).optional(), severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).optional(), assignee: z.union([z.literal("me"), z.literal("unassigned"), z.string().guid()]).optional(), number: z.number().int().positive().max(2147483647).optional().describe("incident number, only when the user wrote #12, INC-12 or \"incident 12\"; digits inside a title are not a number"), search: searchArg("title"), since }, async ({ limit, cursor, status, severity, assignee, number, search, since: from }) => {
     const assigneeFilter = assignee === "unassigned" ? isNull(sreIncidents.assigneeUserId) : assignee ? eq(sreIncidents.assigneeUserId, assignee === "me" ? ctx.userId : assignee) : undefined;
     const rows = await db
       .select({ id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, primaryServiceId: sreIncidents.primaryServiceId, primaryServiceName: sreServices.name, createdAt: sreIncidents.createdAt, resolvedAt: sreIncidents.resolvedAt, ...incidentLifecycle })
@@ -436,7 +436,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   });
 
   tool("list_maintenance_windows", "List maintenance windows: during one, covered monitors keep running but send no alerts, open no incidents and are left out of uptime. Omit state for every window; filter by state (active, scheduled, past) only when asked, or by a monitor or a service it covers." + UNTRUSTED, "monitor",
-    { state: z.enum(["active", "scheduled", "past"]).optional(), monitorId: z.string().uuid().optional(), serviceId: z.string().uuid().optional() },
+    { state: z.enum(["active", "scheduled", "past"]).optional(), monitorId: z.string().guid().optional(), serviceId: z.string().guid().optional() },
     async ({ state, monitorId, serviceId }) => {
       const result = await listMaintenanceWindows(
         { userId: ctx.userId, organizationId: ctx.organizationId, orgPendingDeletion: ctx.orgPendingDeletion, project: { id: ctx.projectId, userRole: ctx.role } },
@@ -883,7 +883,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     confidenceScore: num(r.confidenceScore),
   });
 
-  tool("list_investigations", "List AI SRE investigation runs, newest first (summary fields only)." + UNTRUSTED, "sre_investigation", { ...page, incidentId: z.string().uuid().optional() }, async ({ limit, cursor, incidentId }) => {
+  tool("list_investigations", "List AI SRE investigation runs, newest first (summary fields only)." + UNTRUSTED, "sre_investigation", { ...page, incidentId: z.string().guid().optional() }, async ({ limit, cursor, incidentId }) => {
     const rows = await db
       .select(investigationColumns)
       .from(sreInvestigationRuns)

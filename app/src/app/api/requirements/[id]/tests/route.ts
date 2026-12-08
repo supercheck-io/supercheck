@@ -14,18 +14,11 @@ import {
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 type RouteParams = { params: Promise<{ id: string }> };
 
 const notFound = () =>
   NextResponse.json({ error: "Requirement not found" }, { status: 404 });
-
-async function readJson(request: NextRequest): Promise<unknown | undefined> {
-  try {
-    return await request.json();
-  } catch {
-    return undefined;
-  }
-}
 
 async function respondWithRequirement(
   ctx: RequirementServiceContext,
@@ -76,7 +69,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const { id } = await params;
     if (!isUuid(id)) return notFound();
 
-    const parsed = restTestIdsSchema.safeParse(await readJson(request));
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const parsed = restTestIdsSchema.safeParse(read.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid request body", details: parsed.error.flatten() },
@@ -106,7 +101,12 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     if (!isUuid(id)) return notFound();
 
     const queryTestId = new URL(request.url).searchParams.get("testId");
-    const candidate = queryTestId ? { testIds: [queryTestId] } : await readJson(request);
+    let candidate: unknown = { testIds: [queryTestId] };
+    if (!queryTestId) {
+      const read = await readJsonBody(request);
+      if (read instanceof NextResponse) return read;
+      candidate = read.body;
+    }
     const parsed = restTestIdsSchema.safeParse(candidate);
     if (!parsed.success) {
       return NextResponse.json(

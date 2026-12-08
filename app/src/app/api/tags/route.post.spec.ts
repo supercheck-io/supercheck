@@ -150,3 +150,18 @@ describe("tag create", () => {
     expect(mockInsert).not.toHaveBeenCalled();
   });
 });
+
+describe("tag create body", () => {
+  it.each(["null", "[]", "5", '"str"'])("answers 400, not 500, for the non-object body %s", async (body) => {
+    const res = await POST(new NextRequest("http://localhost/api/tags", { method: "POST", body }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("Request body must be a JSON object");
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
+
+  it("answers 413 for a body over the 1 MiB default cap", async () => {
+    const res = await POST(new NextRequest("http://localhost/api/tags", { method: "POST", body: JSON.stringify({ name: "x".repeat(1024 * 1024) }) }));
+    expect(res.status).toBe(413);
+    expect((await res.json()).error).toBe("Request body too large: the limit is 1 MiB");
+  });
+});

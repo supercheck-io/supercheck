@@ -370,7 +370,7 @@ export function validateMonitorConfiguration({
   }
 
   if (monitorType === "synthetic_test") {
-    const testId = z.string().uuid().safeParse(monitorConfig.testId);
+    const testId = z.string().guid().safeParse(monitorConfig.testId);
     if (!testId.success) {
       return invalid(
         "Invalid monitor configuration",

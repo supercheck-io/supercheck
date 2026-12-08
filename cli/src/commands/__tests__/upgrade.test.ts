@@ -1,5 +1,5 @@
 import { describe, it, expect } from '@jest/globals'
-import { detectPackageManager, spawnArgs } from '../upgrade.js'
+import { detectPackageManager, spawnArgs, upgradeCommand } from '../upgrade.js'
 
 describe('upgrade package manager detection', () => {
   it('prefers the user agent', () => {
@@ -33,5 +33,25 @@ describe('upgrade package manager detection', () => {
   it('spawns one shell command string on win32 and an args array without a shell elsewhere', () => {
     expect(spawnArgs('pnpm', ['add', '-g', '@supercheck/cli@latest'], 'win32')).toEqual(['pnpm add -g @supercheck/cli@latest', [], { stdio: 'inherit', shell: true }])
     expect(spawnArgs('pnpm', ['add', '-g', '@supercheck/cli@latest'], 'linux')).toEqual(['pnpm', ['add', '-g', '@supercheck/cli@latest'], { stdio: 'inherit', shell: false }])
+  })
+})
+
+describe('upgrade confirmation', () => {
+  it('refuses non-interactively without --yes with the shared CONFIRMATION_REQUIRED error', async () => {
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY')
+    const argv = process.argv
+    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true })
+    process.argv = ['node', 'supercheck', 'upgrade', '--package-manager', 'npm']
+    try {
+      await expect(upgradeCommand.parseAsync(['node', 'upgrade', '--package-manager', 'npm'])).rejects.toMatchObject({
+        exitCode: 3,
+        message: expect.stringContaining('CONFIRMATION_REQUIRED'),
+        details: expect.objectContaining({ confirmArgs: ['upgrade', '--package-manager', 'npm', '--yes'] }),
+      })
+    } finally {
+      process.argv = argv
+      if (tty) Object.defineProperty(process.stdin, 'isTTY', tty)
+      else delete (process.stdin as { isTTY?: boolean }).isTTY
+    }
   })
 })

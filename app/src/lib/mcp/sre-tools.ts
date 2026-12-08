@@ -57,7 +57,7 @@ export type ToolRegistrar = <S extends z.ZodRawShape>(
 
 // Lowercase every id argument (incident, window, service, monitor and user ids), so a differently cased id
 // shares the same rate-limit bucket and matches the same row, as the REST routes do.
-const idArg = z.string().uuid().transform((value) => value.toLowerCase());
+const idArg = z.string().guid().transform((value) => value.toLowerCase());
 
 function retryMessage(limit: { unavailable?: boolean }, what: string) {
   return limit.unavailable ? `${what} rate limiter is temporarily unavailable. Try again shortly.` : `${what} rate limit reached. Wait before starting another run.`;

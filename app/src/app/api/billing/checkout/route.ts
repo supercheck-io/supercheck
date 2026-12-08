@@ -21,6 +21,7 @@ import { eq } from "drizzle-orm";
 import { isOrgPendingDeletion, pendingDeletionResponse } from "@/lib/deletion/org-state";
 import { withNextPath } from "@/lib/auth/safe-next-path";
 import { billingRateLimitResponse } from "@/lib/billing/billing-rate-limit";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 // Fail soft: a continuation too long for a provider URL is dropped rather than failing checkout.
 const MAX_SUCCESS_URL = 2000;
@@ -36,7 +37,7 @@ function successUrl(appUrl: string, organizationId: string, next: string | undef
 
 const checkoutSchema = z.object({
   plan: z.enum(["plus", "pro"]),
-  organizationId: z.string().uuid().optional(),
+  organizationId: z.string().guid().optional(),
   // Continuation after checkout (e.g. a pre-filled monitor form). Sanitized again below; never logged.
   next: z.string().max(7000).optional(),
 }).strict();
@@ -98,7 +99,9 @@ export async function POST(request: NextRequest) {
 
     const limited = await billingRateLimitResponse(userId, "checkout");
     if (limited) return limited;
-    const parsed = checkoutSchema.safeParse(await request.json().catch(() => null));
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const parsed = checkoutSchema.safeParse(read.body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid checkout request" }, { status: 400 });
     }

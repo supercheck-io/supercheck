@@ -51,7 +51,7 @@ export type CopilotActionView = {
 type Gate = { resource: "sre_incident" | "monitor"; action: "update" };
 const incidentGate: Gate = { resource: "sre_incident", action: "update" };
 const windowGate: Gate = { resource: "monitor", action: "update" };
-const id = z.string().uuid();
+const id = z.string().guid();
 
 /** The MCP write tools Copilot may propose, with the arguments the model supplies. Anything else is never offered. */
 export const COPILOT_ACTIONS = {

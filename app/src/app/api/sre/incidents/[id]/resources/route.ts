@@ -23,7 +23,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const auth = await requireSreApiPermissions([{ resource: "sre_incident", action: "update" }]);
   if (!auth.success) return auth.response;
   // Lowercase, so a differently cased id shares the same rate-limit bucket and row.
-  const parsedId = z.string().uuid().transform((id) => id.toLowerCase()).safeParse((await params).id);
+  const parsedId = z.string().guid().transform((id) => id.toLowerCase()).safeParse((await params).id);
   if (!parsedId.success) return NextResponse.json({ error: "Invalid incident ID" }, { status: 400 });
   let body: unknown;
   const read = await readJsonBody(request, MAX_BODY_BYTES, { rejectNul: true });
@@ -49,7 +49,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   const auth = await requireSreApiPermissions([{ resource: "sre_incident", action: "view" }]);
   if (!auth.success) return auth.response;
   // Lowercase, so a differently cased id shares the same rate-limit bucket and row.
-  const parsedId = z.string().uuid().transform((id) => id.toLowerCase()).safeParse((await params).id);
+  const parsedId = z.string().guid().transform((id) => id.toLowerCase()).safeParse((await params).id);
   if (!parsedId.success) return NextResponse.json({ error: "Invalid incident ID" }, { status: 400 });
   const scope = { organizationId: auth.context.organizationId, projectId: auth.context.project.id };
   const [incident] = await db

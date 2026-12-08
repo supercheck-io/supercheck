@@ -4,13 +4,16 @@ import { authErrorStatus, isAuthError, requireUserAuthContext } from "@/lib/auth
 import { requireSameOriginRequest } from "@/lib/security/same-origin";
 import { leaveOrganization, LeaveOrganizationError } from "@/lib/services/leave-organization";
 import { isOrgPendingDeletion, pendingDeletionResponse } from "@/lib/deletion/org-state";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
-const schema = z.object({ organizationId: z.string().uuid() }).strict();
+const schema = z.object({ organizationId: z.string().guid() }).strict();
 
 export async function POST(request: NextRequest) {
   const originError = requireSameOriginRequest(request);
   if (originError) return originError;
-  const parsed = schema.safeParse(await request.json().catch(() => null));
+  const read = await readJsonBody(request);
+  if (read instanceof NextResponse) return read;
+  const parsed = schema.safeParse(read.body);
   if (!parsed.success) return NextResponse.json({ error: "A valid organization ID is required" }, { status: 400 });
   try {
     // Only the caller's own active organization is revealed as pending: authenticate and match it first.

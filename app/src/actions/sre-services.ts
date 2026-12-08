@@ -61,7 +61,7 @@ const serviceInputSchema = z.object({
   environment: z.string().trim().max(50).optional().nullable(),
   ownerTeam: z.string().trim().max(100).optional().nullable(),
   // One person who gets "email service owners" mail; omitted on update leaves the owner unchanged.
-  ownerUserId: z.string().uuid().nullable().optional(),
+  ownerUserId: z.string().guid().nullable().optional(),
   repoUrl: optionalHttpUrlSchema.optional(),
   otelServiceName: z.string().trim().max(100).optional().nullable(),
   slackChannel: z.string().trim().max(100).optional().nullable(),
@@ -70,39 +70,39 @@ const serviceInputSchema = z.object({
 });
 
 const updateServiceInputSchema = serviceInputSchema.extend({
-  id: z.string().uuid(),
+  id: z.string().guid(),
 });
 
 const archiveServiceInputSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
 });
 
 const dependencyInputSchema = z
   .object({
-    id: z.string().uuid().optional(),
-    sourceServiceId: z.string().uuid(),
-    targetServiceId: z.string().uuid(),
+    id: z.string().guid().optional(),
+    sourceServiceId: z.string().guid(),
+    targetServiceId: z.string().guid(),
   })
   .refine((value) => value.sourceServiceId !== value.targetServiceId, {
     message: "A service cannot depend on itself",
     path: ["targetServiceId"],
   });
 
-const dependencyIdSchema = z.object({ id: z.string().uuid() });
+const dependencyIdSchema = z.object({ id: z.string().guid() });
 const resourceTypeSchema = z.enum(["monitor", "job", "test", "status_page_component", "k6_run"]);
 const resourceRelationshipSchema = z.enum(["monitors", "owned", "depends_on"]);
 const resourceInputSchema = z.object({
-  serviceId: z.string().uuid(),
+  serviceId: z.string().guid(),
   resourceType: resourceTypeSchema,
-  resourceId: z.string().uuid(),
+  resourceId: z.string().guid(),
   relationship: resourceRelationshipSchema,
 });
-const resourceIdSchema = z.object({ id: z.string().uuid(), serviceId: z.string().uuid() });
-const suggestionDecisionSchema = z.object({ id: z.string().uuid() });
+const resourceIdSchema = z.object({ id: z.string().guid(), serviceId: z.string().guid() });
+const suggestionDecisionSchema = z.object({ id: z.string().guid() });
 const dependencySuggestionDataSchema = z
   .object({
-    sourceServiceId: z.string().uuid(),
-    targetServiceId: z.string().uuid(),
+    sourceServiceId: z.string().guid(),
+    targetServiceId: z.string().guid(),
     sourceRef: z.string().trim().max(255).optional(),
   })
   .refine((value) => value.sourceServiceId !== value.targetServiceId, {

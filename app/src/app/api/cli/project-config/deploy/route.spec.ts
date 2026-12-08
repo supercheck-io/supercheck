@@ -163,17 +163,13 @@ describe("POST /api/cli/project-config/deploy", () => {
   it("returns 400 for malformed JSON", async () => {
     const response = await post("{not json");
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: "Invalid request body" });
+    expect(await response.json()).toEqual({ error: "Invalid JSON body" });
   });
 
-  it("returns 400 with validation errors for a non-object body", async () => {
+  it("returns 400 for a non-object body", async () => {
     const response = await post([]);
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({
-      success: false,
-      mode: "dry_run",
-      errors: [{ path: "$", message: "Request body must be a JSON object." }],
-    });
+    expect(await response.json()).toEqual({ error: "Request body must be a JSON object" });
     expect(db.select).not.toHaveBeenCalled();
   });
 

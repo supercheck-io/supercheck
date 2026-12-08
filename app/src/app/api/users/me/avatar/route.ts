@@ -12,6 +12,7 @@ import {
 } from "@/lib/user-avatar";
 import { isAvatarPreset } from "@/lib/avatar-presets";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const err = (error: string, status: number, extra?: HeadersInit) =>
   NextResponse.json({ error }, { status, headers: extra });
@@ -115,7 +116,9 @@ export async function PUT(request: NextRequest) {
   const length = request.headers.get("content-length");
   if (!length) return err("Content-Length required", 411);
   if (!(Number(length) <= 1024)) return err("Request too large", 413);
-  const preset = ((await request.json().catch(() => null)) as { preset?: unknown } | null)?.preset;
+  const read = await readJsonBody(request, 1024);
+  if (read instanceof NextResponse) return read;
+  const preset: unknown = read.body.preset;
   if (!isAvatarPreset(preset)) return err("Unknown avatar", 400);
   return replaceUpload(s.userId, preset);
 }

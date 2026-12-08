@@ -26,41 +26,41 @@ const attachmentsSchema = z
   .optional()
   .nullable();
 const evidenceIdsSchema = z
-  .array(z.string().uuid())
+  .array(z.string().guid())
   .max(MAX_EVIDENCE_IDS)
   .optional()
   .nullable();
 
 const sessionScopeSchema = z.object({
-  organizationId: z.string().uuid(),
-  projectId: z.string().uuid(),
-  userId: z.string().uuid(),
+  organizationId: z.string().guid(),
+  projectId: z.string().guid(),
+  userId: z.string().guid(),
 });
 
 const createConversationSchema = sessionScopeSchema.extend({
-  incidentId: z.string().uuid().optional().nullable(),
+  incidentId: z.string().guid().optional().nullable(),
   title: z.string().trim().max(MAX_TITLE_LENGTH).optional().nullable(),
   scope: scopeSchema,
 });
 
 const conversationLookupSchema = sessionScopeSchema.extend({
-  conversationId: z.string().uuid(),
+  conversationId: z.string().guid(),
 });
 
 const listConversationsSchema = sessionScopeSchema.extend({
-  incidentId: z.string().uuid().optional().nullable(),
+  incidentId: z.string().guid().optional().nullable(),
   includeArchived: z.boolean().optional().default(false),
   limit: z.number().int().min(1).max(100).optional().default(50),
 });
 
 const appendMessageSchema = conversationLookupSchema.extend({
-  id: z.string().uuid().optional(),
+  id: z.string().guid().optional(),
   role: z.enum(["user", "assistant", "system", "tool"]),
   content: z.string().max(MAX_MESSAGE_CONTENT_LENGTH).optional().nullable(),
   attachments: attachmentsSchema,
-  toolCallId: z.string().uuid().optional().nullable(),
+  toolCallId: z.string().guid().optional().nullable(),
   evidenceItemIds: evidenceIdsSchema,
-  investigationRunId: z.string().uuid().optional().nullable(),
+  investigationRunId: z.string().guid().optional().nullable(),
   modelId: z.string().trim().max(100).optional().nullable(),
   tokenCount: z.number().int().min(0).max(1_000_000).optional().nullable(),
 });

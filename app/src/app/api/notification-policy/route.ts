@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { authErrorStatus, isAuthError, requireAuthContext } from "@/lib/auth-context";
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
-import { readCappedJson } from "@/lib/http/read-capped-json";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { getNotificationPolicy, saveNotificationPolicy } from "@/lib/sre/notification-policy";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
@@ -33,11 +33,10 @@ export async function PUT(req: NextRequest) {
     if (!checkPermissionWithContext("project", "update", context)) {
       return await permissionDeniedResponse(context.organizationId, "Insufficient permissions to update the notification policy");
     }
-    const read = await readCappedJson(req, MAX_BODY_BYTES);
-    if (read.tooLarge) return NextResponse.json({ error: "Request body too large" }, { status: 413 });
-    if (read.data === null || typeof read.data !== "object") return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    const read = await readJsonBody(req, MAX_BODY_BYTES);
+    if (read instanceof NextResponse) return read;
     // A read-modify-write sends back what GET returned; the stamp is server-owned, so drop it rather than reject.
-    const { autoInvestigateEnabledAt: _ignored, ...body } = read.data as Record<string, unknown>;
+    const { autoInvestigateEnabledAt: _ignored, ...body } = read.body as Record<string, unknown>;
     const result = await saveNotificationPolicy(
       { organizationId: context.organizationId, projectId: context.project.id, userId: context.userId },
       body,

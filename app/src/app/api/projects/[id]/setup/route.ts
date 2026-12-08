@@ -25,7 +25,7 @@ const stepKey = z.enum(SETUP_STEP_KEYS);
 const updateSchema = z
   .object({
     expectedUpdatedAt: z.string().datetime().nullable().optional(),
-    lockToken: z.string().uuid().optional(),
+    lockToken: z.string().guid().optional(),
     status: z.enum(PROJECT_SETUP_STATUSES).optional(),
     currentStep: stepKey.nullable().optional(),
     draft: z.unknown().optional(), // strict allowlist applied by parseSetupDraft in the state layer

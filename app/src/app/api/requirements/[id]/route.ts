@@ -12,6 +12,7 @@ import {
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 type RouteParams = { params: Promise<{ id: string }> };
 
 const notFound = () =>
@@ -49,12 +50,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const { id } = await params;
     if (!isUuid(id)) return notFound();
 
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body: unknown = read.body;
     const parsed = restUpdateRequirementSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
