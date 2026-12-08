@@ -391,25 +391,25 @@ Without `alertConfig`, a monitor opens incidents on failure (`sev2`, auto-resolv
 | `--interval` | No | — | Deprecated: seconds (60–86400, a multiple of 60). Use `--interval-minutes` |
 | `--every` | Heartbeat | — | Expected ping interval: `5m`, `1h`, `1d` (1 minute to 31 days) |
 | `--grace` | No | 20% of interval (5 min to 1 day) | Heartbeat only: how late a ping may be before down (1 minute to 1 day) |
-| `--cron` | Heartbeat, instead of `--every` | — | 5-field cron for expected pings, such as `0 2 * * *` |
-| `--timezone` | No | `UTC` | IANA zone for `--cron`, such as `Europe/Berlin`. On update, `--cron ""` or any interval flag switches a cron heartbeat back to an interval |
+| `--cron` | Heartbeat, instead of `--every` | — | 5-field cron for expected pings, such as `0 2 * * *`. The interval is derived from the schedule |
+| `--timezone` | No | `UTC` | IANA zone for `--cron`, such as `Europe/Berlin`. Needs `--cron`. On update, `--cron ""` or any interval flag switches a cron heartbeat back to an interval |
 | `--timeout` | No | `30` (`60` with preset) | Seconds (1-300; 5-120 preset; 5-60 MCP). At most `--interval-minutes` × 60. On update, only widening an existing excess is refused |
 | `--method` | No | `GET` | `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`. With `--preset`, only `POST` |
 | `--preset` | No | — | `ai-endpoint`: check an OpenAI-compatible chat-completions endpoint (`http_request` only) |
 | `--model` | With `--preset` | — | Model name to request |
-| `--secret` | No | — | Name of the project secret with the API key (preset) or MCP login (`mcp_server`). Never the value |
+| `--secret` | No | — | Name of the project secret with the API key (preset) or MCP login (`mcp_server`); omit to send none. Never the value |
 | `--key-header` | No | `Authorization` | Header for the key. `Authorization` sends `Bearer <key>`; any other header sends the raw key |
 | `--prompt` | No | `Reply with the single word OK.` | Prompt to send |
 | `--expect` | No | — | Text the reply must contain (case-insensitive). `mcp_server`: text in the tool result; needs `--call-tool` |
 | `--max-tokens` | No | `16` | Reply token limit (1-512). Reasoning models (gpt-5, o-series) need more, such as `256` |
-| `--first-token-timeout` | No | `15000` | Slower first token fails, in ms (500-60000) |
-| `--warn-first-token-ms` | No | — | Preset only: warn if first token is slower for 3 checks in a row (100-60000) |
-| `--warn-tokens` | No | — | Preset only: warn when a reply uses more total tokens |
-| `--header` | No | — | `mcp_server`: send `--secret` in this header, not as a bearer token |
+| `--first-token-timeout` | No | `15000` | Fail the check if the first token is slower than this many ms (500-60000) |
+| `--warn-first-token-ms` | No | — | Preset only: warn if first token is slower than this for 3 checks in a row (100-60000) |
+| `--warn-tokens` | No | — | Preset only: warn when a reply uses more total tokens than this |
+| `--header` | No | — | `mcp_server`: send `--secret` in this header, not as a bearer token. Needs `--secret` |
 | `--require-tool` | No | — | `mcp_server`: a tool the server must list. Repeat for several |
 | `--call-tool` | No | — | `mcp_server`: call this tool on every check. Pick a read-only tool |
 | `--call-args` | No | — | `mcp_server`: JSON object of arguments for `--call-tool` |
-| `--slow-ms` | No | — | `mcp_server`: warn if slower for 3 checks in a row (100-60000) |
+| `--slow-ms` | No | — | `mcp_server`: warn if slower than this many ms for 3 checks in a row (100-60000) |
 | `--dry-run` | No | — | Preview without creating |
 
 `monitor update` takes `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--timeout`, `--method`, `--active` (`true`/`false`), `--dry-run` and the type options below. Only passed options change; options that do not fit the monitor are refused.
@@ -533,7 +533,7 @@ supercheck notification test <id> --resolve
 |---|---|---|
 | `token list` | List CLI tokens | — |
 | `token create <name>` | Create a CLI token. The key is shown once, so it needs the global `--show-secrets` and rejects `--quiet` | `--expires-in <days>` (1-365; never past the expiry of the token you use) |
-| `token enable <id>` / `disable <id>` | Toggle a token | — |
+| `token enable <id>`, `token disable <id>` | Toggle a token | — |
 | `token revoke <id>` | Revoke permanently | `--force` |
 | `project list` | Projects visible to the token | — |
 | `project members [projectId]` | Members and roles (default: current) | — |

@@ -36,8 +36,8 @@ Open **Organization → Projects**, select **Create Project**, fill in both fiel
 
 | Field | Limit |
 |---|---|
-| **Name** | 20 characters: letters, numbers, spaces, hyphens, underscores |
-| **Description** | 100 characters |
+| **Name** | Up to 20 characters: letters, numbers, spaces, hyphens, underscores |
+| **Description** | Up to 100 characters |
 </Step>
 </Steps>
 
@@ -74,13 +74,13 @@ The email links to your organization.
 </Step>
 <Step>
 ### The member signs up or signs in
-With the invited address, after verifying it from the link we send.
+Sign up or sign in with the invited email address, then accept the invitation to reach the assigned projects. Verify your email from the link we send before joining.
 
 ![Invitation Signup](/screenshots/org-admin-member-invite-signup.webp)
 </Step>
 </Steps>
 
-Limit: 10 invitations per user per hour. A pending invitation stops working when its sender is removed, demoted from administrator or leaves. Platform administrator accounts can't accept invitations.
+Limit: 10 invitations per user per hour; if the limiter is unavailable, invites are refused with a retry message. A pending invitation stops working when its sender is removed, demoted from administrator or leaves. Platform administrator accounts can't accept invitations.
 
 <Accordions>
 <Accordion title="Leave an organization" id="leave-an-organization">
@@ -97,7 +97,7 @@ Owner only. Select the trash button (**Delete organization**), type the organiza
 Deletion starts a **pending deletion** window of 14 days:
 
 - **Read-only.** A banner shows the date. Members can view and export. Secret values stay hidden (`ORG_PENDING_DELETION`). Nothing runs, schedules and monitors stop, and nothing can be created, changed or invited.
-- **Cancel.** The owner selects **Cancel deletion** in the banner. Schedules and monitors resume.
+- **Cancel.** The owner selects **Cancel deletion** in the banner. Schedules and monitors resume. Other members see who can cancel.
 - **Billing.** Renewal stops and the subscription ends with the paid period. Cancelling restores renewal while the period runs. Otherwise subscribe again.
 - **Emails.** Owners are emailed on request, 7 days and 1 day before, on cancel and on completion.
 - **After the window.** Every project, test, job, run, monitor, status page and report is permanently deleted and all members lose access. This can't be undone.

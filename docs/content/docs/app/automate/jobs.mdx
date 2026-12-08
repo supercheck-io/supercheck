@@ -25,7 +25,7 @@ Open **Jobs** and select **Create job**, or use **Create → Job → Playwright 
 <Step>
 ### Name it
 
-Enter a **Title** (up to 255 characters, unique in the project ignoring case and surrounding spaces) and a **Description** (up to 2000 characters). The dashboard form requires the description; the API and CLI do not. Creating or renaming a job to a title another job uses is refused.
+Enter a **Title** (up to 255 characters, unique in the project ignoring case and surrounding spaces) and a **Description** (up to 2000 characters). The dashboard form requires the description; the API and CLI do not. Creating or renaming a job to a title another job uses is refused; a job that already shares a name with another can still be saved.
 </Step>
 </Steps>
 
@@ -65,7 +65,7 @@ Pick an hourly, daily, weekly, monthly or yearly time, or leave the schedule emp
 | **Job timeouts** | Notify if the job exceeds its maximum execution time |
 | **Notification Channels** | Email, Slack, Discord, Telegram, Microsoft Teams or webhook |
 
-Thresholds count consecutive runs; failed and errored runs both count as failures.
+Thresholds count consecutive runs; failed and errored runs both count as failures. A different outcome breaks the consecutive sequence.
 
 **Incidents**, in the same Alert Settings:
 

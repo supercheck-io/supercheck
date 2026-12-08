@@ -52,7 +52,7 @@ Only the title is required; severity defaults to SEV3. The rest can change later
 
 | Field | Effect |
 |---|---|
-| **Service** | Its owner becomes the assignee. Without a service, you are |
+| **Service** | Its owner becomes the assignee. Without one, you are the assignee. |
 | **Affected monitors** | The next alert from a listed monitor, or from a monitor mapped to a listed service, joins this incident instead of opening a new one, even if the monitor has **Open incidents** turned off. It joins as a related alert, so recovery doesn't resolve the incident. A person declared it, so a person resolves it. Listed under **Affected** in the sidebar and editable until resolved |
 | **Commander** | A project editor or admin; gets the incident emails |
 | **Post to a status page** | Also posts a public incident on the chosen components with an impact and a first message (needs status page permission). Subscribers are emailed only with **Notify subscribers** (off by default). If the public post fails, the incident is still created, Activity records the failure and you can post again from the status page's **Status updates** tab |
@@ -128,8 +128,8 @@ If an incident can't be opened, the page says whether it was not found, you lack
 | Control | What it does |
 |---|---|
 | **Run investigation** / **Run again** | Bounded, read-only AI pass over stored evidence and optional live connectors. One run per incident, 10 AI runs in progress per organization. Another start returns `409` |
-| **Run options** | **Include live sources** (on by default with a valid connector; needs a linked service and connector investigation permission) and **Re-run with my note** |
-| **Right** / **Wrong** | On the investigation or one hypothesis, with an optional note (500 characters). Needs incident update permission |
+| **Run options** | **Include live sources** (on by default with a valid connector; needs a linked service and connector investigation permission; the run is told each connector's id, type and query language, and the service's OTel name) and **Re-run with my note** |
+| **Right** / **Wrong** | On the investigation or one hypothesis, with an optional note (up to 500 characters). Needs incident update permission |
 | **Re-run with my note** | New investigation that also sees your note and earlier notes |
 | **Save report snapshot** | **More** menu after a run. Locks the sanitized report for audit |
 
@@ -250,7 +250,7 @@ One **Default policy** per project, edited from **Organization → Projects → 
 | **Email the service owners for SEV1 and SEV2** | Also emails the service owners when a SEV1 or SEV2 opens |
 | **Remind if nobody acknowledges** | First after 5 to 1,440 minutes from opening or the latest reopening; **then every** M minutes (off reminds once); **at most** K reminders (2 to 10 when repeating, default 3). To policy channels, assignee and commander. The schedule must finish within two days. Incidents over two days old get none. Off by default |
 | **Escalate if still unacknowledged** | Once, after 5 to 1,440 minutes, to one channel **or** one project member (email). Paging services can't be the target. If the target lost access, the timeline records that nobody was escalated to and the dialog says so. Other settings still save |
-| **Investigate new incidents automatically** | Off by default: full investigations count toward your allowance. SEV1 and SEV2 get a full investigation, SEV3 and SEV4 a quick triage, under the same plan and usage limits as a manual start. Covers only incidents opened after you turn it on, using stored evidence, not live sources. A manual run of another type doesn't block it. A failed run retries on a later trigger, up to three attempts. It waits while three runs are in progress in the organization |
+| **Investigate new incidents automatically** | Off by default: full investigations count toward your allowance. SEV1 and SEV2 get a full investigation, SEV3 and SEV4 a quick triage, under the same plan and usage limits as a manual start. Covers only incidents opened after you turn it on, using stored evidence, not live sources. A manual run of another type doesn't block it. A failed run retries on a later trigger, up to three attempts. It is skipped while three runs are in progress in the organization; start it by hand once one finishes. |
 
 Reminders and escalation stop when someone acknowledges or resolves the incident, or lowers its severity (raising it doesn't restart them). A reopen restarts the schedule. They wait during [maintenance windows](/docs/app/monitor#maintenance-windows). An organization sends at most 30 reminders and 30 escalations per hour, separately. The timeline records every reminder, escalation and send that fails everywhere. The CLI reads and changes these settings with `supercheck incident policy get` and `supercheck incident policy set`. MCP `get_incident_policy` reads them.
 
@@ -260,7 +260,7 @@ Channels: email, Slack, Teams, Discord, Telegram and plain webhooks. Paging serv
 
 <Accordion title="Resolving an incident" id="lifecycle">
 
-**Resolve incident** needs a summary (2,000 characters), pre-filled from recovery and the AI root cause. State the fix and the checks that confirmed recovery. With open status page posts you may update, **Publish resolution to the status page** (on by default) posts it as their resolved update.
+**Resolve incident** needs a summary (up to 2,000 characters), pre-filled from recovery and the AI root cause. State the fix and the checks that confirmed recovery. With open status page posts you may update, **Publish resolution to the status page** (on by default) posts it as their resolved update.
 
 Resolving records your decision and summary on the incident and **Activity**. It doesn't run checks or apply remediation. A failed status page post shows as a warning and never undoes the resolve. Over the API, publishing is opt-in (`publishToStatusPages: true`). MCP `resolve_incident` never publishes. When every linked public post is resolved but the incident is open, a banner offers **Resolve incident**. Closing through the edit panel isn't available.
 
