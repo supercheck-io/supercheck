@@ -4,7 +4,7 @@
 
 ## Supercheck Cloud
 
-- [Start free](https://app.supercheck.io/sign-in): Sign in with GitHub or Google to create an account; a 30-day free trial starts automatically, no card required.
+- [Start free](https://app.supercheck.io/sign-in?intent=start): Sign in with GitHub or Google to create an account; a 30-day free trial starts automatically, no card required.
 - [Pricing](https://supercheck.io/pricing): Plus and Pro plans, included usage and overage rates.
 
 ## Agent quickstart (Supercheck Cloud)
