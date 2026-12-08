@@ -386,7 +386,9 @@ describe("diagnostic query pattern time budget", () => {
     return jest.spyOn(performance, "now").mockImplementation(() => (now += stepMs));
   };
   const vmCalls = (fn: () => unknown) => {
-    const spy = jest.spyOn(vm, "runInContext");
+    const real = vm.runInContext;
+    // No timeout: a canary that times out on a busy host retries at the full limit and adds calls.
+    const spy = jest.spyOn(vm, "runInContext").mockImplementation(((code: string, context: vm.Context) => real(code, context)) as typeof vm.runInContext);
     try {
       fn();
       return spy.mock.calls.length;
@@ -438,6 +440,7 @@ describe("diagnostic query pattern time budget", () => {
 
   it("runs the pattern checks once per parameter, however often the template uses it", () => {
     const unquoted = (n: number) => Array.from({ length: n }, () => "up > $service").join(" or ");
+    expect(vmCalls(() => validateTemplateFreeTextPositions(unquoted(1), patterned, {}, "promql"))).toBeGreaterThan(0);
     expect(vmCalls(() => validateTemplateFreeTextPositions(unquoted(50), patterned, {}, "promql"))).toBe(
       vmCalls(() => validateTemplateFreeTextPositions(unquoted(1), patterned, {}, "promql")),
     );
