@@ -35,7 +35,7 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
       <JsonLd data={faqJsonLd(a.faq)} />
       <JsonLd
         data={breadcrumbJsonLd([
-          { name: "Compare", path: "/compare" },
+          { name: "Alternatives", path: "/alternatives" },
           { name: a.metaTitle, path: `/alternatives/${a.slug}` },
         ])}
       />
@@ -44,8 +44,8 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
       <main>
         <section className="mx-auto grid max-w-6xl items-start gap-12 px-4 pt-16 pb-14 sm:px-6 md:pt-24 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
           <div>
-            <Link href="/compare" className="text-sm font-medium text-fd-primary hover:underline">
-              Compare
+            <Link href="/alternatives" className="text-sm font-medium text-fd-primary hover:underline">
+              Alternatives
             </Link>
             <h1 className="mt-3 max-w-4xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:leading-[1.08]">{a.title}</h1>
             <p className="mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-fd-muted-foreground">{a.intro}</p>

@@ -32,7 +32,7 @@ const blogDir = new URL('../content/blog/', import.meta.url);
 const blogPosts = readdirSync(blogDir).filter((f) => f.endsWith('.mdx'));
 for (const file of blogPosts) sources[`blog/${file}`] = readFileSync(new URL(file, blogDir), 'utf8');
 // Site routes outside the docs that marketing pages may link to.
-const siteRoutes = new Set(['/', '/pricing', '/privacy', '/security', '/terms', '/tools', '/tools/bot', '/blog', '/compare', '/changelog']);
+const siteRoutes = new Set(['/', '/pricing', '/privacy', '/security', '/terms', '/tools', '/tools/bot', '/blog', '/compare', '/alternatives', '/changelog']);
 
 const slug = (heading) =>
   heading.toLowerCase().replace(/[`*]/g, '').replace(/[^a-z0-9 -]/g, '').trim().replace(/\s+/g, '-');
@@ -141,4 +141,9 @@ test('every free tool page, the hub and the bot page are in llms.txt', () => {
   assert.equal(slugs.length, 8);
   for (const s of slugs) assert.ok(llms.includes(`https://supercheck.io/tools/${s}`), `${s} missing from llms.txt`);
   assert.match(sources['site-nav.ts'], /href: "\/tools"/);
+});
+
+test('the sitemap lists both comparison hubs', () => {
+  const sitemap = readFileSync(new URL('../src/app/sitemap.ts', import.meta.url), 'utf8');
+  for (const hub of ['/compare', '/alternatives']) assert.ok(sitemap.includes(`"${hub}",`), `sitemap is missing ${hub}`);
 });

@@ -51,8 +51,8 @@ export function TagChip({ area, children }: { area: Area; children: React.ReactN
   return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${AREA_SOFT[area]}`}>{children}</span>;
 }
 
-/** Cards for every comparison and alternatives page; `exclude` drops the page being viewed. */
-export function ComparisonCards({ exclude, className = "" }: { exclude?: string; className?: string }) {
+/** Cards for every comparison and alternatives page; `exclude` drops the page being viewed, `only` keeps one section. */
+export function ComparisonCards({ exclude, only, className = "" }: { exclude?: string; only?: "/compare/" | "/alternatives/"; className?: string }) {
   const items = [
     ...comparisons.map((c) => ({
       href: `/compare/${c.slug}`,
@@ -70,7 +70,7 @@ export function ComparisonCards({ exclude, className = "" }: { exclude?: string;
       versus: false,
       label: "See the options",
     })),
-  ].filter((item) => item.href !== exclude);
+  ].filter((item) => item.href !== exclude && (!only || item.href.startsWith(only)));
 
   return (
     <ul className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-4 ${className}`}>
