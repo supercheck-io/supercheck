@@ -21,6 +21,8 @@ export interface AlternativeOption {
 
 export interface AlternativesPage {
   slug: string;
+  /** An in-depth guide linked under the intro. */
+  guide?: { href: string; label: string };
   name: string;
   asOf: string;
   metaTitle: string;
@@ -48,6 +50,7 @@ const supercheck = (bestFor: string): AlternativeOption => ({
 export const alternatives: AlternativesPage[] = [
   {
     slug: "checkly",
+    guide: { href: "/blog/migrate-from-checkly", label: "Read the Checkly migration guide" },
     name: "Checkly",
     asOf: COMPETITOR_AS_OF,
     metaTitle: "Checkly alternatives",

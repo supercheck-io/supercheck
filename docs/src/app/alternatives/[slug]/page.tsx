@@ -4,7 +4,7 @@ import { ArrowRight, Box, Cloud, ListChecks, Scale, ServerCog, Target, TriangleA
 import { SiteHeader } from "../../../components/site-header";
 import { SiteFooter } from "../../../components/site-footer";
 import { JsonLd } from "../../../components/json-ld";
-import { CheckList, primaryButton, secondaryButton } from "../../../components/landing/ui";
+import { CheckList, primaryButton, secondaryButton, textLink } from "../../../components/landing/ui";
 import { alternatives, getAlternative } from "../../../lib/alternatives";
 import { AREA_SOFT, ComparisonCards, FaqAccordion, SupercheckTile, VendorTile } from "../../../components/marketing-cards";
 import { breadcrumbJsonLd, faqJsonLd, pageMetadata } from "../../../lib/page-metadata";
@@ -49,6 +49,12 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
             </Link>
             <h1 className="mt-3 max-w-4xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:leading-[1.08]">{a.title}</h1>
             <p className="mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-fd-muted-foreground">{a.intro}</p>
+            {a.guide && (
+              <Link href={a.guide.href} className={`${textLink} mt-4`}>
+                {a.guide.label}
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </Link>
+            )}
           </div>
           <div aria-labelledby="criteria-heading" role="region" className="rounded-2xl border border-monitor/25 bg-monitor/5 p-6">
             <h2 id="criteria-heading" className="flex items-center gap-2.5 font-semibold">
