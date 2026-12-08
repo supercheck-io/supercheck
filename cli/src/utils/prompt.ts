@@ -15,10 +15,11 @@ import { getOutputFormat } from '../output/formatter.js'
  */
 export async function confirmPrompt(
   message: string,
-  opts: { default?: boolean; changes?: unknown[]; context?: unknown } = {},
+  opts: { default?: boolean; changes?: unknown[]; context?: unknown; confirmFlag?: string } = {},
 ): Promise<void> {
   if (!process.stdin.isTTY || getOutputFormat() === 'json') {
-    throw new CLIError(`CONFIRMATION_REQUIRED: ${message} Re-run with --force (or --yes for upgrade) after reviewing the preview.`, ExitCode.ConfigError, { status: 'confirmation_required', changes: opts.changes ?? [message], context: opts.context, confirmArgs: [...process.argv.slice(2), process.argv.includes('upgrade') ? '--yes' : '--force'] })
+    const flag = opts.confirmFlag ?? '--force'
+    throw new CLIError(`CONFIRMATION_REQUIRED: ${message} Re-run with ${flag} after reviewing the preview.`, ExitCode.ConfigError, { status: 'confirmation_required', changes: opts.changes ?? [message], context: opts.context, confirmArgs: [...process.argv.slice(2), flag] })
   }
   const defaultYes = opts.default === true
   const hint = defaultYes ? '(yes/no) [yes]' : '(yes/no) [no]'

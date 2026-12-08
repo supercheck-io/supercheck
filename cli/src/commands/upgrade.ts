@@ -130,7 +130,7 @@ export const upgradeCommand = new Command('upgrade')
       return
     }
 
-    if (!options.yes) await confirmPrompt(`Upgrade Supercheck CLI using ${pm}?`, { default: false })
+    if (!options.yes) await confirmPrompt(`Upgrade Supercheck CLI using ${pm}?`, { default: false, confirmFlag: '--yes' })
 
     let code: number
     try {
