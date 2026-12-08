@@ -59,8 +59,8 @@ describe("McpConsent", () => {
       expect(box).not.toBeChecked();
       expect(box).toBeEnabled();
     }
-    // The description is tied to the box, so a screen reader hears what it allows; credits are said in words.
-    expect(screen.getByRole("checkbox", { name: /ai sre/i })).toHaveAccessibleDescription(/uses ai credits/i);
+    // The description is tied to the box, so a screen reader hears what it allows, including the allowance it uses.
+    expect(screen.getByRole("checkbox", { name: /ai sre/i })).toHaveAccessibleDescription(/investigation allowance/i);
     expect(screen.getAllByRole("checkbox")).toHaveLength(3);
   });
 

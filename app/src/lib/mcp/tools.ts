@@ -122,7 +122,7 @@ const statusPageDto = (p: { id: string; name: string; status: string; subdomain:
 });
 
 /** ChatGPT reads each tool's OAuth requirement from `_meta.securitySchemes` to decide when to show its sign-in UI. */
-const securitySchemes = (scope: string) => ({ securitySchemes: [{ type: "oauth2", scopes: [scope] }] });
+const securitySchemes = (...scopes: string[]) => ({ securitySchemes: [{ type: "oauth2", scopes }] });
 
 /** Registers every tool. Optional-scope tools are listed for every connection and refuse with scope_required without the scope. Every query is scoped to the call's organization and project. */
 export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
@@ -177,7 +177,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     server.registerTool(
       name,
       // Removing incident resources only unlinks them, so only a delete or a full overwrite is marked destructive.
-      { title: toolTitle(name), description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: { ...WRITE_ANNOTATIONS, ...(gate.destructive && { destructiveHint: true }), ...(gate.openWorld && { openWorldHint: true }), title: toolTitle(name) }, _meta: securitySchemes(gate.scope) },
+      { title: toolTitle(name), description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: { ...WRITE_ANNOTATIONS, ...(gate.destructive && { destructiveHint: true }), ...(gate.openWorld && { openWorldHint: true }), title: toolTitle(name) }, _meta: securitySchemes(MCP_READ_SCOPE, gate.scope) },
       (async (args: never) => {
         const started = Date.now();
         let success = true;

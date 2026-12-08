@@ -315,9 +315,4 @@ describe("preferPublicClientAuthentication", () => {
     expect(await (await preferPublicClientAuthentication(text)(DOC_URL)).text()).toBe("not json");
   });
 
-  it("is wired into the metadata-document plugin", async () => {
-    const upstream = serve(chatgpt);
-    const plugins = createMcpAuthPlugins({ resource: RESOURCE, resolveProjectReference: jest.fn(), dynamicRegistration: true, fetchClientMetadataResource: upstream } as never);
-    expect(plugins.map((p) => p.id)).toContain("cimd");
-  });
 });

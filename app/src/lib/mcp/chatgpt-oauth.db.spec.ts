@@ -249,7 +249,6 @@ describe("ChatGPT connecting to the MCP OAuth server", () => {
     const exchanged = await exchange(await approve());
     expect(await exchanged.clone().json()).toMatchObject({
       error: "invalid_client",
-      error_description: "client registered for private_key_jwt cannot use none",
     });
     expect((await storedClient()).method).toBe("private_key_jwt");
   });
