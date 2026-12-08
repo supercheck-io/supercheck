@@ -1,6 +1,7 @@
 import { getMaintenanceWindow, listMaintenanceWindows } from "@/lib/maintenance/windows";
 import { WEBHOOK_PRESET_IDS } from "@/lib/notification-providers/webhook-presets";
 import { liveJob, liveMonitor, liveRunOfLiveJob } from "@/lib/deletion/visibility";
+import { RUN_STATUS_FILTERS, runCancelledSql, runStatusCondition } from "@/lib/run-status-filter";
 import { and, asc, desc, eq, exists, gte, ilike, inArray, isNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
@@ -61,7 +62,7 @@ const ANNOTATIONS = {
   idempotentHint: true,
   openWorldHint: false,
 } as const;
-// Write and SRE tools change state or start paid work: not read-only, not idempotent, and not destructive.
+// Write and SRE tools change state or start paid work: not read-only and not idempotent. A gate marks the destructive and open-world ones.
 const WRITE_ANNOTATIONS = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
 // Clients and connector directories show this label: list_tests -> "List tests".
 const toolTitle = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, " ");
@@ -76,7 +77,6 @@ const until = z.string().datetime({ offset: true }).optional().describe("ISO 860
 const searchArg = (what: string) => z.string().trim().min(1).max(100).optional().describe(`case-insensitive ${what} match`);
 const likePattern = (value: string) => `%${value.replace(/[\\%_]/g, "\\$&")}%`;
 const EVIDENCE_EVENT_TYPES = new Set(["ai_finding", "tool_call", "evidence_added", "recommendation_added", "verification_result"]);
-const RUN_STATUSES = ["running", "passed", "failed", "error", "blocked", "queued"] as const;
 // `open` is a filter, not a stored status: every incident that is not resolved.
 const INCIDENT_STATUSES = ["open", "triggered", "investigating", "identified", "recommendations_ready", "user_applying_fix", "verifying", "resolved"] as const;
 const TEST_TYPES = ["browser", "api", "database", "custom", "agent", "performance"] as const;
@@ -173,8 +173,8 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   const gatedTool: ToolRegistrar = (name, description, gate, shape, run) => {
     server.registerTool(
       name,
-      // Removing incident resources only unlinks them, so only a real delete is marked destructive.
-      { title: toolTitle(name), description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: { ...WRITE_ANNOTATIONS, ...(gate.destructive && { destructiveHint: true }), title: toolTitle(name) } },
+      // Removing incident resources only unlinks them, so only a delete or a full overwrite is marked destructive.
+      { title: toolTitle(name), description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: { ...WRITE_ANNOTATIONS, ...(gate.destructive && { destructiveHint: true }), ...(gate.openWorld && { openWorldHint: true }), title: toolTitle(name) } },
       (async (args: never) => {
         const started = Date.now();
         let success = true;
@@ -271,6 +271,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     durationMs: runs.durationMs,
     startedAt: runs.startedAt,
     completedAt: runs.completedAt,
+    cancelled: runCancelledSql,
   };
   // Runs carry no organization column: require the project to belong to this organization too.
   const runScope = (extra: (SQL | undefined)[]) =>
@@ -295,7 +296,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   tool("list_runs", "List recent runs in the project, newest first." + UNTRUSTED, "run",
     {
       ...page,
-      status: z.enum(RUN_STATUSES).optional(),
+      status: z.enum(RUN_STATUS_FILTERS).optional().describe("`cancelled` is a run a user cancelled; `error` excludes those"),
       jobId: z.string().guid().optional(),
       since,
       until,
@@ -309,7 +310,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     const rows = await db
       .select(runColumns)
       .from(runs)
-      .where(runScope([after, status ? eq(runs.status, status) : undefined, jobId ? eq(runs.jobId, jobId) : undefined, from ? gte(runs.createdAt, new Date(from)) : undefined, to ? lt(runs.createdAt, new Date(to)) : undefined]))
+      .where(runScope([after, status ? runStatusCondition(status) : undefined, jobId ? eq(runs.jobId, jobId) : undefined, from ? gte(runs.createdAt, new Date(from)) : undefined, to ? lt(runs.createdAt, new Date(to)) : undefined]))
       .orderBy(desc(runs.createdAt), desc(runs.id))
       .limit(limit + 1);
     const { items, nextCursor } = paged(rows, limit);

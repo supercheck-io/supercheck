@@ -1,13 +1,13 @@
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
-import { runs, jobs, reports, TestRunStatus } from "@/db/schema";
+import { runs, jobs, reports } from "@/db/schema";
 import { desc, eq, and, sql, inArray } from "drizzle-orm";
 import { checkPermissionWithContext } from '@/lib/rbac/middleware';
 import { requireAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
 import { isUuid } from '@/lib/uuid';
 import { loadCreators } from "@/lib/creators";
-import { RUN_CANCELLATION_MARKER } from "@/lib/cancellation-service";
+import { RUN_STATUS_FILTERS, isRunStatusFilter, runCancelledSql, runStatusCondition } from "@/lib/run-status-filter";
 import { runReportPath } from "@/lib/run-report-url";
 
 export async function GET(request: NextRequest) {
@@ -65,22 +65,13 @@ export async function GET(request: NextRequest) {
     // Optional additional filters
     if (jobId) filters.push(eq(runs.jobId, jobId));
     if (status) {
-      // Validate status is a valid TestRunStatus
-      const validStatuses: TestRunStatus[] = [
-        "queued",
-        "running",
-        "passed",
-        "failed",
-        "error",
-        "blocked",
-      ];
-      if (!validStatuses.includes(status as TestRunStatus)) {
+      if (!isRunStatusFilter(status)) {
         return NextResponse.json(
-          { error: `Invalid status filter. Valid values are: ${validStatuses.join(', ')}` },
+          { error: `Invalid status filter. Valid values are: ${RUN_STATUS_FILTERS.join(', ')}` },
           { status: 400 }
         );
       }
-      filters.push(eq(runs.status, status as TestRunStatus));
+      filters.push(runStatusCondition(status));
     }
 
     // Runs of a job being deleted are gone for the user at once (playground runs have no job).
@@ -110,7 +101,7 @@ export async function GET(request: NextRequest) {
           // logs: runs.logs, // OPTIMIZED: Exclude logs from list view to reduce payload size
           // errorDetails: runs.errorDetails, // OPTIMIZED: Exclude full error details from list view
           // A user cancellation is stored as status 'error'; flag it without shipping the details.
-          cancelled: sql<boolean>`coalesce(${runs.status} = 'error' AND ${runs.errorDetails} = ${RUN_CANCELLATION_MARKER}, false)`,
+          cancelled: runCancelledSql,
           reportUrl: reports.s3Url,
           trigger: runs.trigger,
           location: runs.location,

@@ -270,7 +270,7 @@ If waiting fails, resume with `supercheck run wait <run-id>`. It does not trigge
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `run list` | List job runs. Runs of a test executed directly (`test execute`) are not listed; follow those with `run get <runId>` or `--wait` | `--page`, `--limit`, `--job <job-id>`, `--status` (`queued`, `running`, `passed`, `failed`, `error`, `blocked`) |
+| `run list` | List job runs. Runs of a test executed directly (`test execute`) are not listed; follow those with `run get <runId>` or `--wait` | `--page`, `--limit`, `--job <job-id>`, `--status` (`queued`, `running`, `passed`, `failed`, `error`, `blocked`, `cancelled`; `error` excludes runs a user cancelled) |
 | `run get <run-id>` | Get run details: status, the failure reason (for a failed Playwright run with no error output, the first failing test and its error), the report link and, for k6 runs with a report, the console log link | — |
 | `run permissions <run-id>` | Get run access permissions | — |
 | `run status <run-id>` | Quick status check | — |
@@ -369,6 +369,8 @@ Extracting requirements from an uploaded document (PDF, DOCX, Markdown or TXT) w
 | `monitor heartbeat-url <monitor-id>` | Show a heartbeat monitor's ping URL, or replace it | `--rotate`, `--force` |
 | `heartbeat ping <url>` | Send one ping from a cron job or script; no login needed | `--start`, `--fail`, `--exit-code` (CLI 0.7.0 or later) |
 
+`monitor get` includes up to 100 of the monitor's most recent results. Use `monitor results` for the monitor's history.
+
 ```bash
 supercheck monitor create --name "API Health" --url https://api.example.com/health --type http_request --interval-minutes 5
 supercheck monitor create --name "TLS port" --type port_check --url example.com --port 443
@@ -394,11 +396,12 @@ When incidents are enabled on the instance (`SRE_ENABLED`, on by default), a mon
 | `--port` | Port checks | — | Port number (1-65535) |
 | `--protocol` | No | `tcp` (`auto` for `mcp_server`) | Port check protocol (`tcp` or `udp`), or MCP protocol (`auto`, `2025`, `2026`) |
 | `--interval-minutes` | No | `5` | Check interval in minutes (1–1440; at least 5 for `synthetic_test`) |
+| `--interval` | No | — | Deprecated: check interval in seconds (60–86400, a multiple of 60). Use `--interval-minutes` instead |
 | `--every` | Heartbeat | — | Expected ping interval: `5m`, `1h`, `1d` (1 minute to 31 days) |
 | `--grace` | No | 20% of the interval, 5 min to 1 day | How late a ping may be before the monitor goes down (1 minute to 1 day). Heartbeat only |
 | `--cron` | Heartbeat, instead of `--every` | — | 5-field cron schedule for the expected pings, such as `0 2 * * *`. The interval is derived from the schedule |
 | `--timezone` | No | `UTC` | IANA time zone for `--cron`, such as `Europe/Berlin`. Needs `--cron`. On update, `--cron ""` or any interval flag on a cron heartbeat switches it back to an interval |
-| `--timeout` | No | `30` (`60` with the preset) | Request timeout in seconds (1-3600; 5-120 with the preset; 5-60 for MCP monitors). Must not exceed `--interval-minutes` × 60. On update, only a change that widens an existing excess is refused |
+| `--timeout` | No | `30` (`60` with the preset) | Request timeout in seconds (1-300; 5-120 with the preset; 5-60 for MCP monitors). Must not exceed `--interval-minutes` × 60. On update, only a change that widens an existing excess is refused |
 | `--method` | No | `GET` | `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`. Only `POST` is accepted with `--preset`; other methods are refused |
 | `--preset` | No | — | `ai-endpoint`: check an OpenAI-compatible chat-completions endpoint (`http_request` only) |
 | `--model` | With `--preset` | — | Model name to request |
@@ -523,7 +526,7 @@ supercheck notification test <id> --resolve
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `alert history` | View alert history | `--page` (1), `--limit` (50) |
+| `alert history` | View alert history. Alerts of a deleted monitor or job are not listed | `--page` (1), `--limit` (50) |
 | `audit` | View audit logs (admin only) | `--page` (1), `--limit` (20), `--search` (by action), `--action` (filter by action type) |
 
 ## Tokens and projects
