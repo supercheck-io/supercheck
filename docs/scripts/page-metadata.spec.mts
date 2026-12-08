@@ -15,6 +15,9 @@ test('fitDescription keeps short text and cuts long text at a word boundary', ()
   const cut = fitDescription('word '.repeat(60));
   assert.ok(cut.length <= 160, `${cut.length}`);
   assert.ok(cut.endsWith('word…'));
+  const noSpace = fitDescription('x'.repeat(200));
+  assert.equal(noSpace.length, 160);
+  assert.ok(noSpace.endsWith('x…'));
 });
 
 test('pageMetadata drops the brand suffix only from titles over 60 characters', () => {

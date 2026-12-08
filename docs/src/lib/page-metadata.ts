@@ -17,7 +17,9 @@ export function fitTitle(title: string, suffixes: string[]): string {
 export function fitDescription(text: string): string {
   const clean = text.replace(/\s+/g, " ").trim();
   if (clean.length <= MAX_DESCRIPTION) return clean;
-  return `${clean.slice(0, clean.lastIndexOf(" ", MAX_DESCRIPTION - 1))}…`;
+  // lastIndexOf returns -1 when the text has no space to cut at, so fall back to a hard cut.
+  const cut = clean.lastIndexOf(" ", MAX_DESCRIPTION - 1);
+  return `${clean.slice(0, cut > 0 ? cut : MAX_DESCRIPTION - 1)}…`;
 }
 
 /** Title, description, canonical and social tags for a marketing page, in the shape the product pages use. */

@@ -141,5 +141,5 @@ function searchSnippet(page: DocsPageEntry): { name: string; description: string
   const method = api.method?.toUpperCase();
   const name = method && (titleCounts.get(page.data.title) ?? 0) > 1 ? `${page.data.title} (${method})` : page.data.title;
   const detail = api.structuredData?.contents?.[0]?.content ?? 'Parameters, request body, responses and errors.';
-  return { name, description: page.data.description ?? fitDescription(`Supercheck REST API: ${page.data.title}. ${detail.replace(/[`*]/g, '')}`) };
+  return { name, description: page.data.description ?? fitDescription(`Supercheck REST API: ${name}. ${detail.replace(/[`*]/g, '')}`) };
 }
