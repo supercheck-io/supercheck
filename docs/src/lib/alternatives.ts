@@ -53,7 +53,7 @@ export const alternatives: AlternativesPage[] = [
     guide: { href: "/blog/migrate-from-checkly", label: "Read the Checkly migration guide" },
     name: "Checkly",
     asOf: COMPETITOR_AS_OF,
-    metaTitle: "Checkly alternatives",
+    metaTitle: "Checkly alternatives: open-source, self-hosted",
     metaDescription:
       "Five Checkly alternatives for Playwright and synthetic monitoring, including open-source and self-hosted options, with licenses, pricing models and trade-offs.",
     title: "Checkly alternatives for Playwright and synthetic monitoring",
@@ -134,7 +134,7 @@ export const alternatives: AlternativesPage[] = [
     slug: "uptime-kuma",
     name: "Uptime Kuma",
     asOf: COMPETITOR_AS_OF,
-    metaTitle: "Uptime Kuma alternatives",
+    metaTitle: "Uptime Kuma alternatives, hosted or self-hosted",
     metaDescription:
       "Uptime Kuma alternatives compared: open-source and hosted uptime monitoring with status pages, including tools that add Playwright browser checks.",
     title: "Uptime Kuma alternatives for self-hosted uptime monitoring",
@@ -215,7 +215,7 @@ export const alternatives: AlternativesPage[] = [
     slug: "better-stack",
     name: "Better Stack",
     asOf: COMPETITOR_AS_OF,
-    metaTitle: "Better Stack alternatives",
+    metaTitle: "Better Stack alternatives, incl. open source",
     metaDescription:
       "Better Stack alternatives for uptime monitoring, status pages and Playwright checks, including open-source and self-hosted tools, with trade-offs.",
     title: "Better Stack alternatives for uptime monitoring and status pages",
@@ -515,7 +515,7 @@ export const alternatives: AlternativesPage[] = [
     slug: "pingdom",
     name: "Pingdom",
     asOf: COMPETITOR_AS_OF,
-    metaTitle: "Pingdom alternatives",
+    metaTitle: "Pingdom alternatives: hosted and self-hosted",
     metaDescription:
       "Pingdom alternatives for uptime and transaction monitoring, including open-source and self-hosted tools, Playwright browser checks and free plans.",
     title: "Pingdom alternatives for uptime and transaction monitoring",
