@@ -21,4 +21,10 @@ describe('publicReportUrl', () => {
     expect(publicReportUrl(client, { id: 'r1', jobId: 'j', testCount: 0 }).testCount).toBe(0)
     expect(publicReportUrl(client, { id: 'r1', jobId: null, testCount: 3 }).testCount).toBe(3)
   })
+  it('makes the console log link absolute, and leaves anything else as it is', () => {
+    expect(publicReportUrl(client, { id: 'r1', reportUrl: null, logsUrl: '/api/test-results/r1/console.log' }).logsUrl)
+      .toBe('https://app.example.com/api/test-results/r1/console.log')
+    expect(publicReportUrl(client, { id: 'r1', logsUrl: null }).logsUrl).toBeNull()
+    expect(publicReportUrl(client, { id: 'r1', logsUrl: 'https://elsewhere.example/x' }).logsUrl).toBe('https://elsewhere.example/x')
+  })
 })

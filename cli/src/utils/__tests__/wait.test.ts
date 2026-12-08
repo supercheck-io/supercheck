@@ -32,6 +32,11 @@ describe('bounded run waiting', () => {
     jest.spyOn(client, 'request').mockResolvedValue(response(status))
     await expect(waitForRun(client, 'run-id', 1000)).rejects.toMatchObject({ exitCode: 1, details: { runId: 'run-id', status } })
   })
+  it('names a user-cancelled run (stored as error) as cancelled', async () => {
+    const client = new ApiClient()
+    jest.spyOn(client, 'request').mockResolvedValue({ data: { status: 'error', cancelled: true }, status: 200, headers: new Headers() })
+    await expect(waitForRun(client, 'run-id', 1000)).rejects.toMatchObject({ exitCode: 1, message: 'Run run-id was cancelled.', details: { runId: 'run-id', status: 'cancelled' } })
+  })
   it('ends at the overall deadline instead of starting another run', async () => {
     jest.useFakeTimers()
     const client = new ApiClient()

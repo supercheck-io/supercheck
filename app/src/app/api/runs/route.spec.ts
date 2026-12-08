@@ -95,6 +95,29 @@ describe("GET /api/runs lists job runs only", () => {
     expect(sql).toContain(`"runs"."status" = 'error' AND "runs"."error_details" = $`);
   });
 
+  describe("status filter", () => {
+    const whereSql = () => new PgDialect().sqlToQuery(wheres[0]);
+
+    it("accepts cancelled and matches only user cancellations", async () => {
+      const response = await GET(new NextRequest("http://localhost/api/runs?status=cancelled"));
+      expect(response.status).toBe(200);
+      expect(whereSql().sql).toContain(`"runs"."status" = 'error' AND "runs"."error_details" = $`);
+      expect(whereSql().params).toContain("Cancellation requested by user");
+    });
+
+    it("leaves user cancellations out of error, so each run matches one filter", async () => {
+      await GET(new NextRequest("http://localhost/api/runs?status=error"));
+      expect(whereSql().sql).toContain(`"runs"."error_details" IS DISTINCT FROM $`);
+    });
+
+    it("answers 400 for an unknown status and lists cancelled among the valid ones", async () => {
+      const response = await GET(new NextRequest("http://localhost/api/runs?status=nope"));
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toContain("cancelled");
+      expect(wheres).toHaveLength(0);
+    });
+  });
+
   describe("jobId filter", () => {
     it("answers 400 for a malformed id without querying, instead of a Postgres uuid error", async () => {
       const response = await GET(new NextRequest("http://localhost/api/runs?jobId=not-a-uuid"));

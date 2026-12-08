@@ -272,11 +272,18 @@ describe('UsageTrackerService ledger settlement', () => {
       });
       const settled = new Promise<string>((resolve) => {
         f.database.execute.mockImplementation(async (query: SQL) => {
-          resolve(new PgDialect().sqlToQuery(query).sql);
+          const text = new PgDialect().sqlToQuery(query).sql;
+          if (text.includes('SET last_sync_attempt = $1')) {
+            // Recorded before the send, so a send straddling a period close reads as tried in that period.
+            sendStartRecordedBeforeFetch = fetchMock.mock.calls.length === 0;
+            return [];
+          }
+          resolve(text);
           return [];
         });
       });
 
+      let sendStartRecordedBeforeFetch = false;
       const originalFetch = global.fetch;
       const fetchMock = jest.fn().mockResolvedValue({
         ok: true,
@@ -291,6 +298,7 @@ describe('UsageTrackerService ledger settlement', () => {
           runId: 'run-polar-version',
         });
         const settlementSql = await settled;
+        expect(sendStartRecordedBeforeFetch).toBe(true);
         if (accepted) {
           expect(settlementSql).toContain('SET synced_to_polar = true');
         } else {
@@ -355,7 +363,10 @@ describe('UsageTrackerService ledger settlement', () => {
     });
     const settled = new Promise<unknown[]>((resolve) => {
       f.database.execute.mockImplementation(async (query: SQL) => {
-        resolve(new PgDialect().sqlToQuery(query).params);
+        const built = new PgDialect().sqlToQuery(query);
+        // Skip the send-start record written before the request.
+        if (!built.sql.includes('SET last_sync_attempt = $1'))
+          resolve(built.params);
         return [];
       });
     });

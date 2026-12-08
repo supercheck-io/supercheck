@@ -383,6 +383,112 @@ describe('single Playwright execution outcome', () => {
     expect(options!.expiresAtMs).toBe(expiresAt.getTime());
   });
 
+  it('keeps the whole first error line, so a secret late in a long line is still redacted whole', async () => {
+    const secret = 'sk-live-0123456789abcdef';
+    const message = `${'x'.repeat(190)} ${secret} tail`;
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      firstPlaywrightFailure: (dir: string) => Promise<string | null>;
+      redactSecretsFromText: (
+        text: string,
+        secrets: Record<string, string>,
+      ) => string;
+    };
+    Object.assign(service, {
+      loadPlaywrightReport: async () => ({
+        suites: [
+          {
+            title: 'a.spec.ts',
+            specs: [
+              {
+                title: 'login',
+                tests: [
+                  {
+                    status: 'unexpected',
+                    results: [{ status: 'failed', errors: [{ message }] }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    const reason = await service.firstPlaywrightFailure('/tmp/reports');
+    expect(reason).toBe(`login: ${message}`);
+    expect(
+      service.redactSecretsFromText(reason!, { TOKEN: secret }),
+    ).not.toContain(secret.slice(0, 8));
+  });
+
+  it('names the first failing test and its error from results.json, without ANSI codes', async () => {
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      executePlaywrightDirectly: (
+        ...args: unknown[]
+      ) => Promise<{ error: string | null }>;
+      loadPlaywrightReport: () => Promise<unknown>;
+    };
+    Object.assign(service, {
+      logger: {
+        log: jest.fn(),
+        debug: jest.fn(),
+        warn: jest.fn(),
+        error: jest.fn(),
+      },
+      containerExecutorService: {
+        resolveWorkerDir: async () => '/worker',
+        resolveBrowsersPath: async () => undefined,
+      },
+      executeCommandSafely: jest.fn().mockResolvedValue({
+        success: false,
+        stdout: '1 failed\n',
+        stderr: '',
+      }),
+      loadPlaywrightReport: async () => ({
+        suites: [
+          {
+            title: 'a.spec.ts',
+            specs: [
+              {
+                title: 'passes',
+                tests: [
+                  { status: 'expected', results: [{ status: 'passed' }] },
+                ],
+              },
+              {
+                title: 'checkout',
+                tests: [
+                  {
+                    status: 'unexpected',
+                    results: [
+                      {
+                        status: 'failed',
+                        error: {
+                          message:
+                            '\u001b[31mError: expect(received).toBe(expected)\u001b[39m\n\nExpected: 200\nReceived: 500',
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    const result = await service.executePlaywrightDirectly(
+      { scriptContent: 'test()', fileName: 'a.spec.ts' },
+      '/tmp/reports',
+      false,
+      undefined,
+      'run-1',
+    );
+    expect(result.error).toMatch(
+      /^1 failed\. First failure: checkout: Error: expect\(received\)\.toBe\(expected\)\. See the report for details\.$/,
+    );
+    expect(result.error).not.toContain('\u001b');
+  });
+
   it.each([
     ['2 failed\n', '2 failed. See the report for details.'],
     ['no summary', 'Script execution failed. See the report for details.'],

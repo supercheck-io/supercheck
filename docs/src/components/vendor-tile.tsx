@@ -9,7 +9,7 @@ const LOGO = "size-[62%] object-contain";
 export function SupercheckTile({ className = "size-10" }: { className?: string }) {
   return (
     <span className={`${TILE} ${className}`}>
-      <Image src="/supercheck-logo.png" alt="" width={24} height={24} className={LOGO} />
+      <Image unoptimized src="/supercheck-logo.png" alt="" width={24} height={24} className={LOGO} />
     </span>
   );
 }
@@ -45,7 +45,7 @@ export function VendorTile({ name, className = "size-10 text-base" }: { name: st
       aria-hidden="true"
       className={`${TILE} ${logo ? "" : "font-semibold text-black/60"} ${className}`}
     >
-      {logo ? <Image src={logo} alt="" width={24} height={24} className={LOGO} /> : name.charAt(0)}
+      {logo ? <Image unoptimized src={logo} alt="" width={24} height={24} className={LOGO} /> : name.charAt(0)}
     </span>
   );
 }
