@@ -380,6 +380,16 @@ describe('read-only and operational commands', () => {
       expect(mockSuccess).toHaveBeenCalledWith('API is healthy at https://api.test')
     })
 
+    it('rejects a malformed --url locally with the config exit code', async () => {
+      await expect(
+        healthCommand.parseAsync(['node', 'health', '--url', 'not-a-url']),
+      ).rejects.toMatchObject({
+        exitCode: ExitCode.ConfigError,
+        message: '--url must be a valid HTTP(S) URL.',
+      })
+      expect(mockUnauthenticatedGet).not.toHaveBeenCalled()
+    })
+
     it('throws an API error when the API reports a degraded status', async () => {
       mockUnauthenticatedGet.mockResolvedValueOnce({
         data: { status: 'degraded', checks: { database: { status: 'error' } } },

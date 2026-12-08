@@ -20,10 +20,12 @@ export const doctorCommand = new Command('doctor')
   .action(async (options: { fix?: boolean; strict?: boolean }) => {
     const cwd = process.cwd()
     const format = getOutputFormat()
+    // Report lines go to stdout so they can be piped; --json and --quiet keep them off stdout.
+    const report = format === 'table' ? (line = ''): void => logger.output(line) : (line = ''): void => logger.info(line)
 
-    logger.newline()
-    logger.header('Supercheck Doctor')
-    logger.newline()
+    report()
+    report(pc.bold(pc.cyan('Supercheck Doctor')))
+    report()
 
     // Determine project requirements (Playwright vs k6 vs monitors only) by READING the config as text. The config
     // is code, and a repository you are diagnosing may be untrusted, so `doctor` never executes it or loads its .env.
@@ -38,15 +40,15 @@ export const doctorCommand = new Command('doctor')
     if (required?.dynamic) logger.info(`  Note: some values in supercheck.config.ts are computed, so doctor reads only the literal ones (browser: ${browser}).`)
 
     // 1. Check dependencies
-    logger.info(pc.bold('Dependencies:'))
+    report(pc.bold('Dependencies:'))
     let deps = checkAllDependencies(cwd, { requirePlaywright, requireK6, browser })
 
-    if (format === 'table') logger.info(formatDependencyReport(deps))
+    if (format === 'table') report(formatDependencyReport(deps))
 
-    logger.newline()
+    report()
 
     // 2. Check authentication
-    logger.info(pc.bold('Authentication:'))
+    report(pc.bold('Authentication:'))
     const hasCredentials = isAuthenticated()
     const storedBaseUrl = getStoredBaseUrl()
     const baseUrl = storedBaseUrl ?? 'https://app.supercheck.io'
@@ -67,79 +69,79 @@ export const doctorCommand = new Command('doctor')
     let hasAuth = false
     let credentialProblem: 'rejected' | 'unreachable' | null = null
     if (hasCredentials && configTargetsOtherApi && storedBaseUrl === null) {
-      logger.info(`  ${pc.yellow('○')} Credentials present, but supercheck.config.ts targets ${pc.dim(plainUrl(declaredBaseUrl))} and no API URL is set — set SUPERCHECK_URL (or run: supercheck login --url ...) to verify them there`)
+      report(`  ${pc.yellow('○')} Credentials present, but supercheck.config.ts targets ${pc.dim(plainUrl(declaredBaseUrl))} and no API URL is set — set SUPERCHECK_URL (or run: supercheck login --url ...) to verify them there`)
     } else if (hasCredentials) {
       try {
         await getApiClient({ token: getToken() ?? undefined, baseUrl }).request('GET', '/api/context', { retries: 0, timeout: 5_000 })
         hasAuth = true
-        logger.info(`  ${pc.green('✓')} Authenticated and verified (${pc.dim(baseUrl)})`)
+        report(`  ${pc.green('✓')} Authenticated and verified (${pc.dim(baseUrl)})`)
       } catch (err) {
         if (err instanceof ApiRequestError && err.statusCode === 403) {
           // The server knows this credential; the role just cannot read the context.
           hasAuth = true
-          logger.info(`  ${pc.green('✓')} Authenticated (${pc.dim(baseUrl)}), but this credential lacks permission to read its context`)
+          report(`  ${pc.green('✓')} Authenticated (${pc.dim(baseUrl)}), but this credential lacks permission to read its context`)
         } else if (err instanceof ApiRequestError && err.statusCode === 401) {
           credentialProblem = 'rejected'
-          logger.info(`  ${pc.red('✗')} Credentials rejected by ${pc.dim(baseUrl)} — run: supercheck login --reauth`)
+          report(`  ${pc.red('✗')} Credentials rejected by ${pc.dim(baseUrl)} — run: supercheck login --reauth`)
         } else {
           credentialProblem = 'unreachable'
-          logger.info(`  ${pc.yellow('○')} Credentials present but ${pc.dim(baseUrl)} could not be reached to verify them`)
+          report(`  ${pc.yellow('○')} Credentials present but ${pc.dim(baseUrl)} could not be reached to verify them`)
         }
       }
     } else {
-      logger.info(`  ${pc.yellow('○')} Not authenticated — run: supercheck login`)
+      report(`  ${pc.yellow('○')} Not authenticated — run: supercheck login`)
     }
     if (hasCredentials && configTargetsOtherApi && storedBaseUrl !== null) {
-      logger.info(`  ${pc.yellow('○')} supercheck.config.ts targets ${pc.dim(plainUrl(declaredBaseUrl))}, not ${pc.dim(baseUrl)} — commands that use the config will refuse to run until they match`)
+      report(`  ${pc.yellow('○')} supercheck.config.ts targets ${pc.dim(plainUrl(declaredBaseUrl))}, not ${pc.dim(baseUrl)} — commands that use the config will refuse to run until they match`)
     }
 
     // Managed commands refuse to run when the config targets a different API than the one in use, so this is
     // a configuration problem (exit 3), however the credential check went.
     const configMismatch = hasCredentials && configTargetsOtherApi
 
-    logger.newline()
+    report()
 
     // 3. Configuration summary
-    logger.info(pc.bold('Configuration:'))
+    report(pc.bold('Configuration:'))
     if (configResult) {
-      logger.info(`  ${pc.green('✓')} supercheck.config.ts found (read as text, not executed)`)
+      report(`  ${pc.green('✓')} supercheck.config.ts found (read as text, not executed)`)
       // Values come from repository text: show them only if they are plain identifiers (no terminal escapes).
       const plain = (v: string | null) => (v !== null && /^[A-Za-z0-9_-]{1,128}$/.test(v) ? v : null)
       const org = plain(configResult.identity.organization)
       const proj = plain(configResult.identity.project)
       if (org && proj && org !== 'my-org' && proj !== 'my-project') {
-        logger.info(`  ${pc.green('✓')} Project: ${pc.dim(`${org}/${proj}`)}`)
+        report(`  ${pc.green('✓')} Project: ${pc.dim(`${org}/${proj}`)}`)
       } else {
-        logger.info(`  ${pc.yellow('○')} Project org/project not configured in supercheck.config.ts (run: supercheck link)`)
+        report(`  ${pc.yellow('○')} Project org/project not configured in supercheck.config.ts (run: supercheck link)`)
       }
     } else {
-      logger.info(`  ${pc.yellow('○')} No supercheck.config.ts — run: supercheck init`)
+      report(`  ${pc.yellow('○')} No supercheck.config.ts — run: supercheck init`)
     }
 
-    logger.newline()
+    report()
 
     // 4. Auto-fix if requested
     let missingRequired = deps.filter((d) => !d.installed && d.required)
     if (options.fix && missingRequired.length > 0) {
-      logger.header('Attempting to fix missing dependencies...')
+      report(pc.bold(pc.cyan('Attempting to fix missing dependencies...')))
       // Unlike the rest of doctor, installing runs the project's own `npx playwright` from this directory.
       logger.warn('--fix runs `npx playwright install` in this directory, which uses the repository\'s own node_modules. Only use --fix in a repository you trust.')
-      logger.newline()
+      report()
 
       for (const dep of missingRequired) {
         if (dep.name === 'Playwright browsers') {
           const ok = await installPlaywrightBrowsers(cwd, browser)
           if (ok) {
-            logger.success('Playwright browsers installed')
+            report(pc.green('✓ Playwright browsers installed'))
           } else {
             logger.error(`Failed to install Playwright browsers. Run manually: ${dep.installHint}`)
           }
         } else if (dep.name === '@playwright/test') {
-          logger.info(`Install @playwright/test:`)
-          logger.info(`  ${dep.installHint}`)
+          report(`Install @playwright/test:`)
+          report(`  ${dep.installHint}`)
         }
       }
-      logger.newline()
+      report()
 
       // Re-check dependencies after attempting fixes
       deps = checkAllDependencies(cwd, { requirePlaywright, requireK6, browser })
@@ -148,7 +150,7 @@ export const doctorCommand = new Command('doctor')
 
     // 5. Summary
     if (missingRequired.length === 0 && hasAuth && configResult && !configMismatch) {
-      logger.success('Everything looks good! You\'re ready to use Supercheck.')
+      report(pc.green('✓ Everything looks good! You\'re ready to use Supercheck.'))
     } else {
       const issues: string[] = []
       if (missingRequired.length > 0) {
@@ -168,11 +170,11 @@ export const doctorCommand = new Command('doctor')
       logger.warn(`Issues found: ${issues.join(', ')}`)
 
       if (!options.fix && missingRequired.length > 0) {
-        logger.info(`Run ${pc.bold('supercheck doctor --fix')} to attempt automatic fixes.`)
+        report(`Run ${pc.bold('supercheck doctor --fix')} to attempt automatic fixes.`)
       }
     }
 
-    logger.newline()
+    report()
 
     if (format === 'json') logger.output(JSON.stringify({
       dependencies: deps,

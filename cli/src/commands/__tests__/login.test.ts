@@ -22,7 +22,8 @@ jest.unstable_mockModule('../../api/authenticated-client.js', () => ({ getResolv
 jest.unstable_mockModule('../../utils/logger.js', () => ({ logger: { output, info, success: jest.fn(), warn, newline: jest.fn(), header: jest.fn() } }))
 jest.unstable_mockModule('../../utils/spinner.js', () => ({ withSpinner: async (_text: string, fn: () => Promise<unknown>) => fn() }))
 jest.unstable_mockModule('../../utils/resources.js', () => ({ safeTokenPreview: () => 'sck_live_...' }))
-jest.unstable_mockModule('../../output/formatter.js', () => ({ getOutputFormat: () => 'json' }))
+let outputFormat = 'json'
+jest.unstable_mockModule('../../output/formatter.js', () => ({ getOutputFormat: () => outputFormat }))
 const { loginCommand, logoutCommand, whoamiCommand } = await import('../login.js')
 const { ApiRequestError } = await import('../../utils/errors.js')
 const { classifyError } = await import('../../utils/error-codes.js')
@@ -35,6 +36,7 @@ describe('CLI authentication', () => {
     storedUrl = 'https://supercheck.example.com'
     storedToken = null
     defaultLoggedIn = true
+    outputFormat = 'json'
     clearAuth.mockImplementation(() => { storedToken = null; defaultLoggedIn = false })
     delete process.env.SUPERCHECK_TOKEN
     loginCommand.setOptionValue('url', undefined)
@@ -75,6 +77,16 @@ describe('CLI authentication', () => {
     get.mockResolvedValueOnce({ data: context }).mockRejectedValueOnce(new ApiRequestError('Forbidden', 403))
     await whoamiCommand.parseAsync(['node', 'whoami'])
     expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({ project: context.project, organization: context.organization, role: 'project_viewer', userId: 'u1', tokenName: null })
+  })
+  it('whoami prints the human context to stdout so it can be piped', async () => {
+    outputFormat = 'table'
+    const context = { user: { id: 'u1', role: 'project_viewer' }, organization: { id: 'o1', name: 'Org' }, project: { id: 'p1', name: 'Demo' } }
+    get.mockResolvedValueOnce({ data: context }).mockRejectedValueOnce(new ApiRequestError('Forbidden', 403))
+    await whoamiCommand.parseAsync(['node', 'whoami'])
+    const stdout = output.mock.calls.flat().join('\n')
+    expect(stdout).toContain('Current Context')
+    expect(stdout).toContain('Project: Demo (p1)')
+    expect(info.mock.calls.flat().join('\n')).not.toContain('Project:')
   })
   it('whoami adds a re-login hint when the token is rejected with 401', async () => {
     get.mockRejectedValue(new ApiRequestError('Unauthorized', 401))

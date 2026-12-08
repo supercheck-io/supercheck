@@ -11,6 +11,12 @@ export const healthCommand = new Command('health')
   .description('Check Supercheck API health')
   .option('--url <url>', 'Supercheck API URL')
   .action(async (options: { url?: string }) => {
+    if (options.url !== undefined) {
+      try {
+        if (!['http:', 'https:'].includes(new URL(options.url).protocol)) throw new Error('protocol')
+      } catch { throw new CLIError('--url must be a valid HTTP(S) URL.', ExitCode.ConfigError) }
+    }
+
     const baseUrl = options.url
       ?? getStoredBaseUrl()
       ?? getResolvedConfigBaseUrl()

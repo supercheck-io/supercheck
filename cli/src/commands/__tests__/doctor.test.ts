@@ -58,9 +58,19 @@ describe('doctor output and --fix', () => {
   it('does not print control characters taken from the config', async () => {
     writeFileSync(join(dir, 'supercheck.config.ts'), "export default { project: { organization: 'o\u001b]52;c;x\u0007', project: 'p' } }\n")
     await doctorCommand.parseAsync(['node', 'doctor'])
-    const printed = info.mock.calls.flat().join('\n')
+    const printed = output.mock.calls.flat().join('\n')
     expect(printed.includes(String.fromCharCode(27))).toBe(false)
     expect(printed.includes(String.fromCharCode(7))).toBe(false)
+  })
+  it('prints the human report to stdout so it can be piped', async () => {
+    config('monitors: []')
+    apiGet.mockResolvedValueOnce({ data: {} })
+    await doctorCommand.parseAsync(['node', 'doctor'])
+    const stdout = output.mock.calls.flat().join('\n')
+    expect(stdout).toContain('Supercheck Doctor')
+    expect(stdout).toContain('Configuration:')
+    expect(stdout).toContain('Everything looks good')
+    expect(info.mock.calls.flat().join('\n')).not.toContain('Configuration:')
   })
   it('announces that --fix runs the repository\'s own tooling', async () => {
     config("tests: { playwright: { browser: 'chromium' } }")
@@ -85,14 +95,14 @@ describe('doctor verifies credentials with the server', () => {
     config('monitors: []')
     apiGet.mockResolvedValueOnce({ data: {} })
     await doctorCommand.parseAsync(['node', 'doctor'])
-    expect(info.mock.calls.flat().join(' ')).toMatch(/Authenticated and verified/)
+    expect(output.mock.calls.flat().join(' ')).toMatch(/Authenticated and verified/)
   })
   it('reports rejected credentials instead of claiming success', async () => {
     config('monitors: []')
     const { ApiRequestError } = await import('../../utils/errors.js')
     apiGet.mockRejectedValueOnce(new ApiRequestError('no', 401))
     await doctorCommand.parseAsync(['node', 'doctor'])
-    const printed = info.mock.calls.flat().join(' ')
+    const printed = output.mock.calls.flat().join(' ')
     expect(printed).toMatch(/rejected/)
     expect(printed).not.toMatch(/Authenticated and verified/)
   })
@@ -121,7 +131,7 @@ describe('doctor with a config that declares its own API URL', () => {
     storedUrl = null
     await doctorCommand.parseAsync(['node', 'doctor'])
     expect(apiGet).not.toHaveBeenCalled()
-    const printed = info.mock.calls.flat().join(' ')
+    const printed = output.mock.calls.flat().join(' ')
     expect(printed).toMatch(/targets .*checks\.example\.com.* set SUPERCHECK_URL/)
     expect(printed).not.toMatch(/rejected/)
   })
@@ -151,13 +161,10 @@ describe('doctor with a config that declares its own API URL', () => {
     expect(JSON.parse(String(output.mock.calls.at(-1)![0]))).toMatchObject({ ready: true })
   })
   it('does not announce success or "not authenticated" when the config targets another API', async () => {
-    const { logger } = await import('../../utils/logger.js')
-    const success = jest.mocked(logger.success)
-    success.mockClear()
     selfHosted()
     apiGet.mockResolvedValueOnce({ data: {} })
     await doctorCommand.parseAsync(['node', 'doctor'])
-    expect(success).not.toHaveBeenCalledWith(expect.stringContaining('Everything looks good'))
+    expect(output.mock.calls.flat().join(' ')).not.toMatch(/Everything looks good/)
     expect(warn.mock.calls.flat().join(' ')).toMatch(/Issues found: .*targets a different API/)
     expect(warn.mock.calls.flat().join(' ')).not.toMatch(/not authenticated/)
 
@@ -171,14 +178,14 @@ describe('doctor with a config that declares its own API URL', () => {
     selfHosted()
     await doctorCommand.parseAsync(['node', 'doctor'])
     expect(apiGet).toHaveBeenCalledTimes(1)
-    expect(info.mock.calls.flat().join(' ')).toMatch(/Authenticated and verified[\s\S]*targets .*checks\.example\.com/)
+    expect(output.mock.calls.flat().join(' ')).toMatch(/Authenticated and verified[\s\S]*targets .*checks\.example\.com/)
   })
   it('catches a hand-written api.baseUrl literal, not only the generated form', async () => {
     writeFileSync(join(dir, 'supercheck.config.ts'), "export default { api: { baseUrl: 'https://checks.example.com' }, project: { organization: 'o', project: 'p' } }\n")
     storedUrl = null
     await doctorCommand.parseAsync(['node', 'doctor'])
     expect(apiGet).not.toHaveBeenCalled()
-    expect(info.mock.calls.flat().join(' ')).toMatch(/targets .*checks\.example\.com/)
+    expect(output.mock.calls.flat().join(' ')).toMatch(/targets .*checks\.example\.com/)
   })
   it('does not treat SUPERCHECK_URL as agreement with a hand-written literal', async () => {
     writeFileSync(join(dir, 'supercheck.config.ts'), "export default { api: { baseUrl: 'https://checks.example.com' }, project: { organization: 'o', project: 'p' } }\n")
@@ -188,13 +195,13 @@ describe('doctor with a config that declares its own API URL', () => {
     } finally {
       delete process.env.SUPERCHECK_URL
     }
-    expect(info.mock.calls.flat().join(' ')).toMatch(/targets .*checks\.example\.com/)
+    expect(output.mock.calls.flat().join(' ')).toMatch(/targets .*checks\.example\.com/)
   })
   it('reads supercheck.config.local.ts first, because it overrides the main config', async () => {
     selfHosted()
     writeFileSync(join(dir, 'supercheck.config.local.ts'), "export default { api: { baseUrl: 'https://supercheck.example.com' } }\n")
     await doctorCommand.parseAsync(['node', 'doctor'])
-    expect(info.mock.calls.flat().join(' ')).not.toMatch(/targets/)
+    expect(output.mock.calls.flat().join(' ')).not.toMatch(/targets/)
   })
   it('says nothing extra when SUPERCHECK_URL is set, since the config follows it', async () => {
     selfHosted()
@@ -204,12 +211,12 @@ describe('doctor with a config that declares its own API URL', () => {
     } finally {
       delete process.env.SUPERCHECK_URL
     }
-    expect(info.mock.calls.flat().join(' ')).not.toMatch(/targets/)
+    expect(output.mock.calls.flat().join(' ')).not.toMatch(/targets/)
   })
   it('says nothing extra when the config matches the active API', async () => {
     selfHosted()
     storedUrl = 'https://checks.example.com'
     await doctorCommand.parseAsync(['node', 'doctor'])
-    expect(info.mock.calls.flat().join(' ')).not.toMatch(/targets/)
+    expect(output.mock.calls.flat().join(' ')).not.toMatch(/targets/)
   })
 })
