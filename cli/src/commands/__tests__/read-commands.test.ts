@@ -380,6 +380,16 @@ describe('read-only and operational commands', () => {
       expect(mockSuccess).toHaveBeenCalledWith('API is healthy at https://api.test')
     })
 
+    it.each(['not-a-url', 'ftp://api.test', 'https://user:pass@api.test'])('rejects --url %s locally with the config exit code', async (url) => {
+      await expect(
+        healthCommand.parseAsync(['node', 'health', '--url', url]),
+      ).rejects.toMatchObject({
+        exitCode: ExitCode.ConfigError,
+        message: '--url must be an HTTP(S) URL without embedded credentials.',
+      })
+      expect(mockUnauthenticatedGet).not.toHaveBeenCalled()
+    })
+
     it('throws an API error when the API reports a degraded status', async () => {
       mockUnauthenticatedGet.mockResolvedValueOnce({
         data: { status: 'degraded', checks: { database: { status: 'error' } } },

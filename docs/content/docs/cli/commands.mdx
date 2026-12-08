@@ -369,6 +369,8 @@ Extracting requirements from an uploaded document (PDF, DOCX, Markdown or TXT) w
 | `monitor heartbeat-url <monitor-id>` | Show a heartbeat monitor's ping URL, or replace it | `--rotate`, `--force` |
 | `heartbeat ping <url>` | Send one ping from a cron job or script; no login needed | `--start`, `--fail`, `--exit-code` (CLI 0.7.0 or later) |
 
+`monitor get` includes up to 100 of the monitor's most recent results. Use `monitor results` for the monitor's history.
+
 ```bash
 supercheck monitor create --name "API Health" --url https://api.example.com/health --type http_request --interval-minutes 5
 supercheck monitor create --name "TLS port" --type port_check --url example.com --port 443
@@ -394,6 +396,7 @@ When incidents are enabled on the instance (`SRE_ENABLED`, on by default), a mon
 | `--port` | Port checks | — | Port number (1-65535) |
 | `--protocol` | No | `tcp` (`auto` for `mcp_server`) | Port check protocol (`tcp` or `udp`), or MCP protocol (`auto`, `2025`, `2026`) |
 | `--interval-minutes` | No | `5` | Check interval in minutes (1–1440; at least 5 for `synthetic_test`) |
+| `--interval` | No | — | Deprecated: check interval in seconds (60–86400, a multiple of 60). Use `--interval-minutes` instead |
 | `--every` | Heartbeat | — | Expected ping interval: `5m`, `1h`, `1d` (1 minute to 31 days) |
 | `--grace` | No | 20% of the interval, 5 min to 1 day | How late a ping may be before the monitor goes down (1 minute to 1 day). Heartbeat only |
 | `--cron` | Heartbeat, instead of `--every` | — | 5-field cron schedule for the expected pings, such as `0 2 * * *`. The interval is derived from the schedule |
