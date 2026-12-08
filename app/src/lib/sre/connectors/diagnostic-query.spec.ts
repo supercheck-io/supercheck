@@ -440,6 +440,7 @@ describe("diagnostic query pattern time budget", () => {
 
   it("runs the pattern checks once per parameter, however often the template uses it", () => {
     const unquoted = (n: number) => Array.from({ length: n }, () => "up > $service").join(" or ");
+    expect(vmCalls(() => validateTemplateFreeTextPositions(unquoted(1), patterned, {}, "promql"))).toBeGreaterThan(0);
     expect(vmCalls(() => validateTemplateFreeTextPositions(unquoted(50), patterned, {}, "promql"))).toBe(
       vmCalls(() => validateTemplateFreeTextPositions(unquoted(1), patterned, {}, "promql")),
     );
