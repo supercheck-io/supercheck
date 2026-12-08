@@ -96,6 +96,8 @@ The **Flaky (30d)** column on the Tests list shows how often a test passed only 
 | Playwright | 5 minutes. Longer tests are terminated |
 | k6 performance | 60 minutes |
 
+Inside a Playwright run, each test has 2 minutes by default and each `expect()` assertion retries for up to 15 seconds. Raise either with `test.setTimeout()` or an assertion's `{ timeout }` option; the 5-minute limit still applies.
+
 ## Related
 
 <Cards>

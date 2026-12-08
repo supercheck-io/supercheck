@@ -292,7 +292,7 @@ The header shows the monitor name, the linked Playwright test ID for synthetic m
 
 ### Delete a monitor
 
-Deleting a monitor takes effect at once: it disappears from lists, dashboards, status page pickers, plan counts and alerts, and no further checks run. Its results, reports and stored artifacts are then removed in the background, and a retry continues where it stopped. There is no undo. To stop checks temporarily, pause the monitor instead.
+Deleting a monitor takes effect at once: it disappears from lists, dashboards, status page pickers, plan counts and alerts, and no further checks run. Alerts it already sent stay in [alert history](/docs/app/communicate/alerts), marked as a deleted monitor. Its results, reports and stored artifacts are then removed in the background, and a retry continues where it stopped. There is no undo. To stop checks temporarily, pause the monitor instead.
 
 ### AI Analyze
 
@@ -356,7 +356,7 @@ Synthetic monitors add a report icon in **Result**. The table pages through hist
 
 ## Monitor reports
 
-Synthetic checks keep a detailed report whether they pass or fail. Open it from the report icon in the **Result** column.
+A failed synthetic check keeps a detailed report once its upload succeeds; passing checks do not. Open it from the report icon in the **Result** column.
 
 ![Monitor Report](/screenshots/monitor-report.webp)
 

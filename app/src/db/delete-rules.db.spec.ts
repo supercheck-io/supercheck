@@ -128,7 +128,8 @@ describe("foreign key delete rules", () => {
       SELECT c.conrelid::regclass::text AS tbl, c.confdeltype FROM pg_constraint c
       WHERE c.contype = 'f' AND c.confrelid = 'monitors'::regclass`;
     expect(rows.map((r) => r.tbl)).toEqual(expect.arrayContaining(["monitor_notification_settings", "monitor_tags", "alerts"]));
-    expect(rows.filter((r) => r.confdeltype !== "c").map((r) => r.tbl)).toEqual([]);
+    // alert_history is the exception: alerts outlive their monitor (SET NULL) and cascade from the project instead.
+    expect(rows.filter((r) => r.confdeltype !== "c").map((r) => [r.tbl, r.confdeltype])).toEqual([["alert_history", "n"]]);
   });
 
   it("no created_by_user_id foreign key is left on NO ACTION or RESTRICT", async () => {

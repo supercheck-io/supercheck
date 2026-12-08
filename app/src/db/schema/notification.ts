@@ -85,10 +85,16 @@ export const alertHistory = pgTable(
     type: varchar("type", { length: 50 }).$type<AlertType>().notNull(),
     target: varchar("target", { length: 255 }).notNull(),
     targetType: varchar("target_type", { length: 50 }).notNull(),
+    // Owner of the row: scopes every read, and deleting the project (or its organization) still removes the history.
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    // SET NULL, not cascade: alerts outlive a deleted monitor or job and read as "deleted" (both ids NULL).
+    // NULLs never collide in the two partial unique indexes below, and a deleted id is never reused.
     monitorId: uuid("monitor_id").references(() => monitors.id, {
-      onDelete: "cascade",
+      onDelete: "set null",
     }),
-    jobId: uuid("job_id").references(() => jobs.id, { onDelete: "cascade" }),
+    jobId: uuid("job_id").references(() => jobs.id, { onDelete: "set null" }),
     // The run that raised a job alert. Deliberately not a foreign key: deleting a run must not scan this table.
     runId: uuid("run_id"),
     // Monitor alert claims (see alertHistoryMonitorClaimUidx). NULL on job alerts, SSL notices and rows written by older workers.
@@ -118,7 +124,7 @@ export const alertHistory = pgTable(
       .on(table.monitorId, table.outageKey, table.type, table.alertOrdinal, table.provider)
       .where(sql`${table.outageKey} IS NOT NULL AND ${table.alertOrdinal} IS NOT NULL`),
     alertHistoryMonitorSentIdx: index("alert_history_monitor_sent_idx").on(table.monitorId, table.sentAt.desc().nullsFirst()),
-    alertHistoryTargetRequired: check("alert_history_target_required_check", sql`monitor_id IS NOT NULL OR job_id IS NOT NULL`),
+    alertHistoryProjectSentIdx: index("alert_history_project_sent_idx").on(table.projectId, table.sentAt.desc().nullsFirst()),
     alertHistoryTypeCheck: check("alert_history_type_check", sql`${table.type} IN ('monitor_failure', 'monitor_recovery', 'job_failed', 'job_success', 'job_timeout', 'ssl_expiring', 'ssl_renewed', 'monitor_warning')`),
     alertHistoryStatusCheck: check("alert_history_status_check", sql`${table.status} IN ('sent', 'failed', 'pending')`),
   })

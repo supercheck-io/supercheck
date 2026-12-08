@@ -48,11 +48,11 @@ export async function deleteStorage(ctx: StepContext, inputs: ReportDeletionInpu
 }
 
 // Tables whose rows cascade from the target and can be large. Names are constants (never input) and each has an index on the column.
-const MONITOR_CHILD_TABLES = ["monitor_aggregates", "monitor_cycles", "alert_history", "alerts", "monitor_aggregate_dedup_audit", "monitor_group_evaluations"] as const;
-const JOB_CHILD_TABLES = ["alert_history"] as const;
+// alert_history is not listed: alerts outlive a deleted monitor or job (their ids are set NULL) and go with the project.
+const MONITOR_CHILD_TABLES = ["monitor_aggregates", "monitor_cycles", "alerts", "monitor_aggregate_dedup_audit", "monitor_group_evaluations"] as const;
 
 /** Delete up to one batch of a child table's rows by the target's id; returns how many went. */
-async function deleteChildBatch(ctx: StepContext, table: string, column: "monitor_id" | "job_id", id: string): Promise<number> {
+export async function deleteChildBatch(ctx: StepContext, table: string, column: "monitor_id" | "project_id", id: string): Promise<number> {
   await ctx.beat();
   return db.transaction(async (tx) => {
     await limits(tx);
@@ -198,13 +198,8 @@ export async function purgeJobStep(row: DeletionRow, ctx: StepContext): Promise<
     return { done: false, phase: "runs", progress: progress(row, "runs", purged) };
   }
   if (phase === "children") {
-    let deleted = 0;
-    for (const table of JOB_CHILD_TABLES) {
-      const n = await deleteChildBatch(ctx, table, "job_id", jobId);
-      deleted += n;
-      if (n === PURGE_BATCH) return { done: false, phase: "children", progress: progress(row, "children", deleted) };
-    }
-    return { done: false, phase: "job_reports", ...(deleted ? { progress: progress(row, "children", deleted) } : {}) };
+    // Nothing cascades from a job in bulk any more (its alerts stay); the phase remains so a purge in flight continues.
+    return { done: false, phase: "job_reports" };
   }
   if (phase === "job_reports") {
     const own = await db.select({ ...reportColumns, entityType: reports.entityType }).from(reports).where(and(eq(reports.entityId, jobId), eq(reports.entityType, "job")));

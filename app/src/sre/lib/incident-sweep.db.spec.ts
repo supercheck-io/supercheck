@@ -232,7 +232,7 @@ describe("recovery reconcile", () => {
     const t = await tenant();
     await setMonitor(t, "up", 10);
     const id = await incident(t, { alertMinutesAgo: 30 });
-    await mockDatabase.insert(schema.alertHistory).values({ message: "down", type: "monitor_failure", target: "API", targetType: "monitor", monitorId: t.monitorId, provider: "slack", status: "sent", sentAt: minutesAgo(1) });
+    await mockDatabase.insert(schema.alertHistory).values({ projectId: t.projectId, message: "down", type: "monitor_failure", target: "API", targetType: "monitor", monitorId: t.monitorId, provider: "slack", status: "sent", sentAt: minutesAgo(1) });
     await reconcileRecoveries();
     expect((await statusOf(id))[id]).toBe("triggered");
   });

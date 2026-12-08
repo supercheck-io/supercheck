@@ -335,7 +335,7 @@ describe('read-only and operational commands', () => {
       await alertCommand.parseAsync(['node', 'alert', 'history'])
 
       const [rows] = mockOutput.mock.calls[0] as [Array<Record<string, unknown>>]
-      expect(rows).toEqual([{ id: 'alert-1', status: 'firing', incident: '' }])
+      expect(rows).toEqual([{ id: 'alert-1', status: 'firing', incident: '', deleted: '' }])
       expect(mockOutputPagination).toHaveBeenCalledWith(null)
     })
 
@@ -347,6 +347,15 @@ describe('read-only and operational commands', () => {
       const [rows, options] = mockOutput.mock.calls[0] as [Array<Record<string, unknown>>, { columns: Array<{ key: string }> }]
       expect(rows.map((row) => row.incident)).toEqual(['#7', ''])
       expect(options.columns.map((column) => column.key)).toContain('incident')
+    })
+
+    it('marks alerts of a deleted monitor or job', async () => {
+      mockGet.mockResolvedValueOnce({ data: [{ id: 'a', targetDeleted: true }, { id: 'b', targetDeleted: false }] })
+
+      await alertCommand.parseAsync(['node', 'alert', 'history'])
+
+      const [rows] = mockOutput.mock.calls[0] as [Array<Record<string, unknown>>]
+      expect(rows.map((row) => row.deleted)).toEqual(['deleted', ''])
     })
 
     it('accepts a paginated response and forwards its metadata', async () => {

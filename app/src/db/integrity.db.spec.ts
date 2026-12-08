@@ -169,11 +169,6 @@ describe("fresh database (everything validates)", () => {
     await insert(fresh, "runs", { id: id(), project_id: project });
   });
 
-  it("requires an alert history row to name a monitor or a job", async () => {
-    const row = { id: id(), message: "m", type: "monitor_failure", target: "t", target_type: "monitor", provider: "email" };
-    expect(await violated(insert(fresh, "alert_history", row))).toBe("alert_history_target_required_check");
-  });
-
   it("requires the usage counters", async () => {
     const { org } = await seedTenant(fresh);
     for (const column of ["playwright_minutes_used", "k6_vu_minutes_used", "ai_credits_used"]) {
@@ -284,7 +279,7 @@ describe("existing data that violates a constraint", () => {
     await insert(dirty, "jobs", { id: derivedJob, name: "j", project_id: project });
     await insert(dirty, "runs", { id: derivedRun, job_id: derivedJob });
     await dirty`UPDATE jobs SET organization_id = NULL WHERE id = ${derivedJob}`;
-    await insert(dirty, "alert_history", { id: id(), message: "m", type: "monitor_failure", target: "t", target_type: "monitor", provider: "email" });
+    await insert(dirty, "alert_history", { id: id(), project_id: project, message: "m", type: "monitor_failure", target: "t", target_type: "monitor", provider: "email" });
 
     // Apply 0050 on top of it.
     cpSync(path.join(MIGRATIONS_DIR, target as string), path.join(before, "src/db/migrations", target as string));

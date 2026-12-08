@@ -485,6 +485,7 @@ suite('heartbeat sweep (PostgreSQL)', () => {
     const { id, outageKey } = await partialFailThenPing();
     await db.insert(schema.alertHistory).values(
       [customProvider, presetProvider].map((provider) => ({
+        projectId,
         type: 'monitor_failure' as const,
         message: 'down',
         target: 'Nightly backup',
