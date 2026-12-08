@@ -59,5 +59,5 @@ it("bounds a slow first byte by requestTimeout alone when the idle timeout is of
   const result = await download(() => { /* never answers */ }, 0);
   expect(result.error?.name).toBe("TimeoutError");
   expect(result.error?.message).toContain("requestTimeout");
-  expect(result.ms).toBeLessThan(14_000); // three 3 s attempts plus retry backoff
-}, 20_000);
+  expect(result.ms).toBeLessThan(5000); // three 0.5 s attempts plus retry backoff
+}, 15_000);
