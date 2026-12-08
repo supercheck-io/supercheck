@@ -16,20 +16,21 @@ This release adds two-factor authentication, deploy tracking and a Help menu, an
 
 - **Two-factor authentication.** Protect your account with an authenticator app and backup codes. Turn it on under **Account → Security**.
 - **Deploy tracking.** Record deploys from CI, the API or `supercheck deployments` (CLI 0.8.0). Service pages list recent deploys, and AI SRE investigations take them into account.
+- **HTTPS for custom status page domains.** Status pages on your own domain get a certificate automatically. Point the domain's CNAME at the address shown in the status page settings, then select **Verify DNS**.
 - **Help menu.** The sidebar's Help menu links to the docs and the changelog and shows the app version.
 
 ### Fixed
 
 - **Run status.** Cancelled runs show as cancelled, and failed runs show a readable reason instead of a false report timeout.
 - **Heartbeat state.** A heartbeat monitor shows up or down as soon as a ping arrives, including a `/fail` ping, instead of waiting for the next check.
-- **Monitor checks.** A check always uses the monitor's current target, slow AI endpoint and website checks are no longer counted as downtime, and monitors created through the API or CLI get the default incident settings.
+- **Monitor checks.** A check always uses the monitor's current target, a slow AI endpoint or website check is no longer marked missing in a region, and monitors created through the API or CLI get the default incident settings.
 - **Monitor input.** Monitor names, request headers and URLs with embedded credentials are checked when you save, not when the check runs.
 - **Incidents and maintenance.** Incident numbers, maintenance targets and removed monitors are handled consistently in the app, API and MCP, and past maintenance windows list in the order they ended.
-- **API requests.** A request body must be a JSON object of at most 1 MiB, and any well-formed ID that does not exist answers `404`.
+- **API requests.** A request body must be a JSON object, and any well-formed ID that does not exist answers `404`.
 - **Status page notifications.** Subscriber notifications retry for about 30 minutes, so a short outage of the receiving endpoint no longer drops them.
 - **Connector errors.** A failed connector check shows a short TLS message instead of raw OpenSSL text.
 - **Requirement coverage.** Coverage refreshes after a k6 job runs.
-- **Billing.** Usage recorded just before a billing period ends is charged, and plan limits, seat changes and account recovery are more reliable.
+- **Supercheck Cloud.** Plan limits, usage reporting, seat changes and account recovery are more reliable.
 
 ## [1.7.0] - 2026-12-05
 
