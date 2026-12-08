@@ -7,7 +7,7 @@ import { SiteFooter } from "../../../components/site-footer";
 import { StepVisual, CheckList, primaryButton, secondaryButton, textLink } from "../../../components/landing/ui";
 import { getProduct, products } from "../../../lib/products";
 import { tools } from "../../../lib/tools";
-import { DEMO_URL } from "../../../lib/site-nav";
+import { DEMO_URL, SIGN_UP_URL } from "../../../lib/site-nav";
 import { breadcrumbJsonLd, pageMetadata } from "../../../lib/page-metadata";
 import { JsonLd } from "../../../components/json-ld";
 
@@ -145,13 +145,13 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
               <p className="mt-3 text-fd-muted-foreground">{product.closing.body}</p>
             </div>
             <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-              <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={primaryButton}>
-                Open the live demo
+              <a href={SIGN_UP_URL} className={primaryButton}>
+                Start free
                 <ArrowRight className="size-4" aria-hidden="true" />
               </a>
-              <Link href="/docs/app/deployment/self-hosted" className={secondaryButton}>
-                Self-host Supercheck
-              </Link>
+              <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
+                Open the live demo
+              </a>
             </div>
           </div>
         </section>

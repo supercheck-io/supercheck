@@ -16,7 +16,6 @@ import {
   Layers,
   Scale,
   MousePointerClick,
-  Server,
   Siren,
   Sparkles,
   Tally4,
@@ -27,6 +26,7 @@ import {
 } from "lucide-react";
 
 export const GITHUB_URL = "https://github.com/supercheck-io/supercheck";
+export const SIGN_UP_URL = "https://app.supercheck.io/sign-up";
 export const DEMO_URL = process.env.NEXT_PUBLIC_DEMO_URL || "https://demo.supercheck.dev";
 
 export interface NavItem {
@@ -100,7 +100,7 @@ export const solutionsMenu: NavMenu = {
     {
       title: "Compare",
       items: [
-        { title: "Supercheck vs Checkly", description: "Playwright monitoring, pricing and self-hosting", href: "/compare/checkly", icon: Scale },
+        { title: "Supercheck vs Checkly", description: "Playwright monitoring, pricing and hosting", href: "/compare/checkly", icon: Scale },
         { title: "Supercheck vs Datadog", description: "Synthetic browser tests without the platform", href: "/compare/datadog", icon: Scale },
         { title: "Supercheck vs Better Stack", description: "Uptime, status pages and browser checks", href: "/compare/better-stack", icon: Scale },
         { title: "All comparisons", description: "Supercheck side by side with each vendor", href: "/compare", icon: ArrowLeftRight },
@@ -120,7 +120,6 @@ export const developersMenu: NavMenu = {
         { title: "CLI", description: "Monitoring as code from your terminal", href: "/docs/cli", icon: Terminal },
         { title: "API reference", description: "REST endpoints for every resource", href: "/docs/api", icon: Braces },
         { title: "MCP server", description: "Let AI tools read your project", href: "/docs/mcp", icon: Blocks },
-        { title: "Self-hosting", description: "Run Supercheck on your own servers", href: "/docs/app/deployment/self-hosted", icon: Server },
         { title: "Free tools", description: "Check uptime, headers, DNS and more", href: "/tools", icon: Wrench },
         { title: "Blog", description: "Guides with working examples", href: "/blog", icon: Newspaper },
         { title: "Changelog", description: "What changed in each release", href: "/changelog", icon: History },

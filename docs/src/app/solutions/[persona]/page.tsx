@@ -7,7 +7,7 @@ import { SiteHeader } from "../../../components/site-header";
 import { SiteFooter } from "../../../components/site-footer";
 import { CheckList, Screenshot, SolutionCards, StepVisual, primaryButton, secondaryButton, textLink } from "../../../components/landing/ui";
 import { getSolution, solutions } from "../../../lib/solutions";
-import { DEMO_URL } from "../../../lib/site-nav";
+import { DEMO_URL, SIGN_UP_URL } from "../../../lib/site-nav";
 import { JsonLd } from "../../../components/json-ld";
 import { breadcrumbJsonLd } from "../../../lib/page-metadata";
 
@@ -117,13 +117,13 @@ export default async function SolutionPage({ params }: { params: Promise<{ perso
               <p className="mt-3 text-fd-muted-foreground">{solution.closing.body}</p>
             </div>
             <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-              <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={primaryButton}>
-                Open the live demo
+              <a href={SIGN_UP_URL} className={primaryButton}>
+                Start free
                 <ArrowRight className="size-4" aria-hidden="true" />
               </a>
-              <Link href="/docs/app/deployment/self-hosted" className={secondaryButton}>
-                Self-host Supercheck
-              </Link>
+              <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
+                Open the live demo
+              </a>
             </div>
           </div>
         </section>

@@ -8,7 +8,7 @@ import { CheckList, primaryButton, secondaryButton, textLink } from "../../../co
 import { alternatives, getAlternative } from "../../../lib/alternatives";
 import { AREA_SOFT, ComparisonCards, FaqAccordion, SupercheckTile, VendorTile } from "../../../components/marketing-cards";
 import { breadcrumbJsonLd, faqJsonLd, pageMetadata } from "../../../lib/page-metadata";
-import { DEMO_URL } from "../../../lib/site-nav";
+import { DEMO_URL, SIGN_UP_URL } from "../../../lib/site-nav";
 
 export const dynamicParams = false;
 
@@ -113,12 +113,12 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
                     <dl className="mt-5 grid flex-1 gap-x-6 gap-y-4 border-t border-fd-border pt-5 text-sm sm:grid-cols-2">
                       {(
                         [
-                          [Scale, "License", option.license],
-                          [ServerCog, "Self-hosting", option.selfHost],
                           [Cloud, "Hosted option", option.hosted],
+                          [Scale, "License", option.license],
                           [Box, "Checks", option.checks],
                           [Target, "Best for", option.bestFor],
                           [TriangleAlert, "Keep in mind", option.limits],
+                          [ServerCog, "Self-hosting", option.selfHost],
                         ] as const
                       ).map(([Icon, term, value]) => (
                         <div key={term}>
@@ -152,19 +152,19 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
         <section className="border-t border-fd-border">
           <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-8 px-4 py-16 sm:px-6 md:flex-row md:items-center md:py-20">
             <div className="max-w-xl">
-              <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">See Supercheck with real data</h2>
+              <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">Try Supercheck Cloud</h2>
               <p className="mt-3 text-fd-muted-foreground">
-                The live demo is a populated project with monitors, tests, incidents and a status page.
+                Start a free trial with no card required, or open the live demo: a populated project with monitors, tests, incidents and a status page.
               </p>
             </div>
             <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-              <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={primaryButton}>
-                Open the live demo
+              <a href={SIGN_UP_URL} className={primaryButton}>
+                Start free
                 <ArrowRight className="size-4" aria-hidden="true" />
               </a>
-              <Link href="/docs/app/deployment/self-hosted" className={secondaryButton}>
-                Self-host Supercheck
-              </Link>
+              <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
+                Open the live demo
+              </a>
             </div>
           </div>
         </section>

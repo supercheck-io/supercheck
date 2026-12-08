@@ -1,5 +1,5 @@
 // Persona pages under /solutions. Every claim here must match a docs page linked
-// from the same block; Cloud is waitlist-only and its browser, Playwright and k6
+// from the same block; Cloud browser, Playwright and k6
 // execution runs in Europe, so nothing here promises multi-region browser checks.
 
 export type SolutionVisual =
@@ -105,7 +105,7 @@ supercheck ci init --github`,
         bullets: [
           "supercheck agent install for Claude, Cursor, Codex and OpenCode",
           "MCP clients sign in with your Supercheck account",
-          "Read-only by default, and off by default when self-hosting",
+          "Read-only by default, and every connection is approved by you",
         ],
         href: "/docs/mcp/connect",
         linkLabel: "Connect an MCP client",
@@ -118,7 +118,7 @@ supercheck agent install --target claude
 
 # Connect Claude Code to the MCP server
 claude mcp add --transport http supercheck \\
-  https://your-supercheck-host/api/mcp`,
+  https://app.supercheck.io/api/mcp`,
         },
       },
     ],
@@ -132,10 +132,10 @@ claude mcp add --transport http supercheck \\
     role: "For SRE and platform teams",
     metaTitle: "Supercheck for SRE and platform teams",
     metaDescription:
-      "Uptime and synthetic monitoring, alert routing, status pages and read-only AI incident investigation, open source and self-hostable.",
+      "Uptime and synthetic monitoring, alert routing, status pages and read-only AI incident investigation on Supercheck Cloud.",
     title: "Uptime, alerts and incident evidence in one place",
     intro:
-      "Check sites, APIs and hosts from several regions. Send alerts where your team already works, keep users informed on a status page, and investigate incidents with the evidence in front of you.",
+      "Check sites, APIs and hosts every minute. Send alerts where your team already works, keep users informed on a status page, and investigate incidents with the evidence in front of you.",
     guide: { href: "/docs/app/monitor", label: "Read the monitoring guide" },
     problems: [
       {
@@ -153,8 +153,8 @@ claude mcp add --transport http supercheck \\
     ],
     steps: [
       {
-        title: "Monitor from several regions",
-        body: "Run HTTP, website, ping and port monitors with check intervals down to one minute. Supercheck Cloud will check from Europe, North America and Asia Pacific; self-hosted installs check from wherever you run workers.",
+        title: "Monitor every minute",
+        body: "Run HTTP, website, ping and port monitors with check intervals down to one minute. Supercheck Cloud checks from Europe.",
         bullets: [
           "Website monitors track SSL certificate expiry",
           "Failure and recovery thresholds from 1 to 5 consecutive checks",
@@ -202,8 +202,8 @@ claude mcp add --transport http supercheck \\
       },
     ],
     closing: {
-      title: "Run it next to the systems it watches",
-      body: "Self-host Supercheck on your own Linux servers with Docker Compose, or explore the live demo first.",
+      title: "Watch your first service in minutes",
+      body: "Start a free trial on Supercheck Cloud, or explore the live demo first.",
     },
   },
   {
@@ -350,24 +350,22 @@ claude mcp add --transport http supercheck \\
         ),
       },
       {
-        title: "Keep your data where you choose",
-        body: "Supercheck core is open source under AGPLv3. Self-host it with no license fee and use your own AI provider, or join the waitlist for Supercheck Cloud.",
+        title: "Hosted for you, open source underneath",
+        body: "Supercheck Cloud runs, updates and backs up the platform. The core is open source under AGPLv3, so your team can review the code.",
         bullets: [
-          "Docker Compose on one Linux server, or several servers",
           "Tests run in a gVisor sandbox",
-          "No usage limits when self-hosted",
+          "Two-factor authentication and an audit log",
+          "Open source under AGPLv3",
         ],
-        href: "/docs/app/deployment/self-hosted",
-        linkLabel: "Self-hosting guide",
+        href: "/security",
+        linkLabel: "Security",
         visual: {
           kind: "code",
           filename: "terminal",
           lang: "bash",
-          code: `# Download the installer for a release
-curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.7.0/deploy/docker/install.sh -o install.sh
-
-# Install on a Linux server with your domain and HTTPS
-sudo bash install.sh --version 1.7.0 --domain app.example.com --email you@example.com --yes`,
+          code: `# Install the CLI and sign in to Supercheck Cloud
+npm install -g @supercheck/cli
+supercheck login`,
         },
       },
     ],

@@ -388,8 +388,8 @@ export function VendorComparison() {
           <li>
             Runs per month = checks × runs per day, over a 30-day month, from one location.
             Browser checks run only in Europe, and we price every vendor for the same
-            single-location workload. HTTP, SSL, ping and port monitoring from Europe, North
-            America and Asia Pacific does not use browser minutes. If browser checks are enabled in more
+            single-location workload. HTTP, SSL, ping and port monitoring does not use browser
+            minutes. If browser checks are enabled in more
             locations later, each location counts as a separate run.
           </li>
           <li>

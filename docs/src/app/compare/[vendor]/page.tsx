@@ -9,7 +9,7 @@ import { comparisons, comparisonRows, getComparison, rowStyle, vendorPricing } f
 import { AREA_SOFT, ComparisonCards, FaqAccordion, SupercheckTile, VendorTile } from "../../../components/marketing-cards";
 import { SUPERCHECK_PLANS } from "../../../lib/pricing-data";
 import { breadcrumbJsonLd, faqJsonLd, pageMetadata } from "../../../lib/page-metadata";
-import { DEMO_URL } from "../../../lib/site-nav";
+import { DEMO_URL, SIGN_UP_URL } from "../../../lib/site-nav";
 
 export const dynamicParams = false;
 
@@ -60,13 +60,13 @@ export default async function ComparePage({ params }: { params: Promise<{ vendor
             </Link>
           )}
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={primaryButton}>
-              Try the live demo
+            <a href={SIGN_UP_URL} className={primaryButton}>
+              Start free
               <ArrowRight className="size-4" aria-hidden="true" />
             </a>
-            <Link href="/pricing" className={secondaryButton}>
-              See Supercheck pricing
-            </Link>
+            <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
+              Try the live demo
+            </a>
           </div>
         </section>
 
@@ -152,12 +152,12 @@ export default async function ComparePage({ params }: { params: Promise<{ vendor
                   Supercheck
                 </h3>
                 <p className="mt-4 flex-1 text-sm leading-relaxed text-fd-muted-foreground">
-                  Self-hosting is free under AGPL-3.0. Supercheck Cloud is coming soon, and its waitlist is open:{" "}
+                  Supercheck Cloud starts with a free trial, no card required:{" "}
                   {SUPERCHECK_PLANS.map(
                     (plan) =>
                       `${plan.name} is $${plan.monthlyFee} a month with ${plan.includedPlaywrightMinutes.toLocaleString("en-US")} Playwright minutes, then $${plan.overagePerMinute} a minute`,
                   ).join("; ")}
-                  . Plans also include k6, status pages and AI SRE investigations.
+                  . Plans also include k6, status pages and AI SRE investigations. Self-hosting is free under AGPL-3.0.
                 </p>
                 <Link href="/pricing" className={`${textLink} mt-4`}>
                   Pricing details

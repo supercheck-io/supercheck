@@ -27,9 +27,7 @@ export default function SecurityPage() {
                         <h2 className="text-2xl font-semibold mb-4">1. Overview</h2>
                         <p className="mb-4">
                             This page describes the security controls built into Supercheck and how we run
-                            Supercheck Cloud. Supercheck Cloud is coming soon; signups are not open yet. Sections
-                            marked &ldquo;Cloud&rdquo; describe how the hosted service is set up for launch. Self-hosted operators
-                            run their own infrastructure and control those parts themselves.
+                            Supercheck Cloud. Sections marked &ldquo;Cloud&rdquo; describe how the hosted service is run.
                         </p>
                     </section>
 

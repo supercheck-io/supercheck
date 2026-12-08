@@ -38,13 +38,13 @@ const supercheck = (bestFor: string): AlternativeOption => ({
   name: "Supercheck",
   href: "/",
   summary:
-    "Open-source testing, monitoring and AI SRE. Playwright tests run as monitors, scheduled jobs and from CI, and k6 load tests run as jobs and from CI, with incidents and status pages in the same app.",
+    "Hosted testing, monitoring and AI SRE on Supercheck Cloud, with no server to run. Playwright tests run as monitors, scheduled jobs and from CI, and k6 load tests run as jobs and from CI, with incidents and status pages in the same app. Open source.",
   license: "AGPL-3.0 for the server; Apache-2.0 for the CLI and recorder",
-  selfHost: "Yes, with an installer for Ubuntu 22.04+ and Debian 12+",
-  hosted: `Supercheck Cloud is coming soon: ${catalog.plus.name} $${catalog.plus.monthlyPriceCents / 100} and ${catalog.pro.name} $${catalog.pro.monthlyPriceCents / 100} a month, after a ${catalog.trial.durationDays}-day trial`,
+  selfHost: "Yes, with an installer for Ubuntu 22.04+ and Debian 12+ (at least 2 vCPU and 4 GB RAM)",
+  hosted: `Supercheck Cloud: ${catalog.plus.name} $${catalog.plus.monthlyPriceCents / 100} and ${catalog.pro.name} $${catalog.pro.monthlyPriceCents / 100} a month, after a ${catalog.trial.durationDays}-day free trial with no card required`,
   checks: "HTTP, website and SSL, ping, port, heartbeat, MCP, AI endpoint and Playwright browser monitors, plus Playwright and k6 tests",
   bestFor,
-  limits: `Browser monitors run at most every ${MIN_SYNTHETIC_INTERVAL_MINUTES} minutes. On Cloud, browser checks run in Europe. Self-hosting needs Linux with at least 2 vCPU and 4 GB RAM`,
+  limits: `Browser monitors run at most every ${MIN_SYNTHETIC_INTERVAL_MINUTES} minutes. Checks run from one location, in Europe`,
 });
 
 export const alternatives: AlternativesPage[] = [
@@ -53,21 +53,21 @@ export const alternatives: AlternativesPage[] = [
     guide: { href: "/blog/migrate-from-checkly", label: "Read the Checkly migration guide" },
     name: "Checkly",
     asOf: COMPETITOR_AS_OF,
-    metaTitle: "Checkly alternatives: open-source, self-hosted",
+    metaTitle: "Checkly alternatives for Playwright monitoring",
     metaDescription:
-      "Five Checkly alternatives for Playwright and synthetic monitoring, including open-source and self-hosted options, with licenses, pricing models and trade-offs.",
+      "Five Checkly alternatives for Playwright and synthetic monitoring, including hosted and open-source options, with licenses, pricing models and trade-offs.",
     title: "Checkly alternatives for Playwright and synthetic monitoring",
     intro:
-      "Checkly runs API and Playwright browser checks from a hosted location network and bills browser checks per run. Teams look elsewhere when they want to self-host, need load testing in the same tool, or want a different pricing model. These are the main options.",
+      "Checkly runs API and Playwright browser checks from a hosted location network and bills browser checks per run. Teams look elsewhere when they need load testing in the same tool, want a different pricing model, or want open source. These are the main options.",
     criteria: [
       "Does it run your existing Playwright tests, or does it need its own script format?",
-      "Can you self-host it, and under what license?",
+      "Is it hosted for you, and under what license?",
       "How is browser time billed: per run, per minute or per execution?",
       "Where do checks run, and how often can they run?",
       "Are status pages, load testing and incident tooling included or separate?",
     ],
     options: [
-      supercheck("Teams that want Playwright monitoring, k6 load tests and status pages in one open-source tool they can self-host"),
+      supercheck("Teams that want Playwright monitoring, k6 load tests and status pages in one hosted, open-source tool"),
       {
         name: "Grafana Cloud Synthetic Monitoring",
         href: "https://grafana.com/products/cloud/synthetic-monitoring/",
@@ -134,21 +134,21 @@ export const alternatives: AlternativesPage[] = [
     slug: "uptime-kuma",
     name: "Uptime Kuma",
     asOf: COMPETITOR_AS_OF,
-    metaTitle: "Uptime Kuma alternatives, hosted or self-hosted",
+    metaTitle: "Uptime Kuma alternatives, incl. hosted",
     metaDescription:
       "Uptime Kuma alternatives compared: open-source and hosted uptime monitoring with status pages, including tools that add Playwright browser checks.",
-    title: "Uptime Kuma alternatives for self-hosted uptime monitoring",
+    title: "Uptime Kuma alternatives for uptime monitoring and status pages",
     intro:
-      "Uptime Kuma is a popular MIT-licensed, self-hosted monitor with many check types, 20-second intervals and status pages. Teams look for alternatives when they need browser checks of full user journeys, configuration as code, a hosted service, or incident tooling. These are the main options.",
+      "Uptime Kuma is a popular MIT-licensed, self-hosted monitor with many check types, 20-second intervals and status pages. Teams look for alternatives when they want a hosted service with no server to run, browser checks of full user journeys, configuration as code, or incident tooling. These are the main options.",
     criteria: [
-      "Self-hosted, hosted, or both?",
+      "Do you want a hosted service, so there is no server to maintain?",
       "Which checks you need: HTTP and TCP only, or real browser journeys too",
       "Whether monitors live in a config file in your repository",
       "Status pages with subscribers and custom domains",
       "What happens after an alert: incidents, investigation, updates to users",
     ],
     options: [
-      supercheck("Teams that have outgrown uptime-only checks and want Playwright journeys, incidents and status pages, still self-hosted"),
+      supercheck("Teams that have outgrown uptime-only checks and want Playwright journeys, incidents and status pages, with no server to run"),
       {
         name: "Uptime Kuma",
         href: "https://github.com/louislam/uptime-kuma",
@@ -202,7 +202,12 @@ export const alternatives: AlternativesPage[] = [
       {
         question: "Can Uptime Kuma run Playwright browser checks?",
         answer:
-          "Its beta Browser Engine monitor loads a page in Chromium, but it does not run Playwright test scripts. Supercheck runs Playwright tests as synthetic monitors, so you can check a login or checkout flow, and it is self-hosted and open source as well.",
+          "Its beta Browser Engine monitor loads a page in Chromium, but it does not run Playwright test scripts. Supercheck runs Playwright tests as synthetic monitors on Supercheck Cloud, so you can check a login or checkout flow with no server to run.",
+      },
+      {
+        question: "Can I still self-host Supercheck?",
+        answer:
+          "Yes. Supercheck is open source (the server is AGPL-3.0) and installs on an Ubuntu or Debian server. Supercheck Cloud runs the same product with no server to maintain.",
       },
       {
         question: "Which alternative keeps monitors in a config file?",
@@ -217,19 +222,19 @@ export const alternatives: AlternativesPage[] = [
     asOf: COMPETITOR_AS_OF,
     metaTitle: "Better Stack alternatives, incl. open source",
     metaDescription:
-      "Better Stack alternatives for uptime monitoring, status pages and Playwright checks, including open-source and self-hosted tools, with trade-offs.",
+      "Better Stack alternatives for uptime monitoring, status pages and Playwright checks, including hosted and open-source tools, with trade-offs.",
     title: "Better Stack alternatives for uptime monitoring and status pages",
     intro:
-      "Better Stack bundles uptime monitoring, on-call, status pages and logs as one hosted service, with Playwright checks billed by the minute. Teams look elsewhere when they want to self-host, keep tests in their repository, or split the tools differently. These are the main options.",
+      "Better Stack bundles uptime monitoring, on-call, status pages and logs as one hosted service, with Playwright checks billed by the minute. Teams look elsewhere when they want open source, keep tests in their repository, or split the tools differently. These are the main options.",
     criteria: [
-      "Self-hosted, hosted, or both?",
+      "Hosted, open source, or both?",
       "Do you need on-call with phone and SMS alerts, or only alerts to chat and email?",
       "How are browser checks billed: per minute, per run or per plan?",
       "How many status pages are included, and can they use your domain?",
       "Do Playwright checks use your existing tests?",
     ],
     options: [
-      supercheck("Teams that want Playwright monitors, k6 load tests, incidents and status pages in one open-source tool they can self-host"),
+      supercheck("Teams that want Playwright monitors, k6 load tests, incidents and status pages in one hosted, open-source tool"),
       {
         name: "Checkly",
         href: "/compare/checkly",
@@ -286,19 +291,19 @@ export const alternatives: AlternativesPage[] = [
     asOf: COMPETITOR_AS_OF,
     metaTitle: "Datadog Synthetics alternatives",
     metaDescription:
-      "Datadog Synthetic Monitoring alternatives for browser and API checks, including open-source and self-hosted options, with pricing models and trade-offs.",
+      "Datadog Synthetic Monitoring alternatives for browser and API checks, including hosted and open-source options, with pricing models and trade-offs.",
     title: "Datadog Synthetics alternatives for browser and API monitoring",
     intro:
-      "Datadog Synthetic Monitoring is part of the Datadog platform and bills browser and API tests per run. Teams look elsewhere when they do not need the full platform, want to self-host, or prefer a plan with usage included. These are the main options.",
+      "Datadog Synthetic Monitoring is part of the Datadog platform and bills browser and API tests per run. Teams look elsewhere when they do not need the full platform, prefer a plan with usage included, or want open source. These are the main options.",
     criteria: [
       "Do you need the checks inside an observability platform, or standalone?",
-      "Can you self-host it, and under what license?",
+      "Is it hosted for you, and under what license?",
       "How are tests billed: per run, per minute or per plan?",
       "Does it run your own Playwright scripts?",
       "Are status pages and incident tooling included?",
     ],
     options: [
-      supercheck("Teams that want Playwright monitoring, k6 load tests and status pages in one open-source tool they can self-host"),
+      supercheck("Teams that want Playwright monitoring, k6 load tests and status pages in one hosted, open-source tool"),
       {
         name: "Checkly",
         href: "/compare/checkly",
@@ -355,19 +360,19 @@ export const alternatives: AlternativesPage[] = [
     asOf: COMPETITOR_AS_OF,
     metaTitle: "UptimeRobot alternatives",
     metaDescription:
-      "UptimeRobot alternatives for uptime monitoring and status pages, including open-source and self-hosted tools and options with Playwright browser checks.",
+      "UptimeRobot alternatives for uptime monitoring and status pages, including open-source tools and options with Playwright browser checks.",
     title: "UptimeRobot alternatives for uptime monitoring and status pages",
     intro:
-      "UptimeRobot is a hosted uptime service with a free plan, many simple monitor types and status pages. Teams look elsewhere when they want to self-host, check full browser journeys, or keep monitors in a repository. These are the main options.",
+      "UptimeRobot is a hosted uptime service with a free plan, many simple monitor types and status pages. Teams look elsewhere when they want to check full browser journeys, keep monitors in a repository, or use open source. These are the main options.",
     criteria: [
-      "Self-hosted, hosted, or both?",
+      "Hosted, open source, or both?",
       "Which checks you need: HTTP and ping only, or real browser journeys too",
       "How short the check interval must be",
       "How many status pages you need, and whether subscribers can sign up",
       "What happens after an alert: incidents, investigation, updates to users",
     ],
     options: [
-      supercheck("Teams that have outgrown uptime-only checks and want Playwright journeys, incidents and status pages, self-hosted if they choose"),
+      supercheck("Teams that have outgrown uptime-only checks and want Playwright journeys, incidents and status pages in one hosted tool"),
       {
         name: "Uptime Kuma",
         href: "https://github.com/louislam/uptime-kuma",
@@ -424,19 +429,19 @@ export const alternatives: AlternativesPage[] = [
     asOf: COMPETITOR_AS_OF,
     metaTitle: "Atlassian Statuspage alternatives",
     metaDescription:
-      "Atlassian Statuspage alternatives for public status pages, including open-source and self-hosted options and tools that also run the checks behind the page.",
+      "Atlassian Statuspage alternatives for public status pages, including open-source options and tools that also run the checks behind the page.",
     title: "Atlassian Statuspage alternatives for public status pages",
     intro:
-      "Atlassian Statuspage hosts status pages and notifies subscribers, priced by subscriber count from a free plan up to $1,499 a month. It does not run checks itself. Teams look elsewhere when they want the page updated by their own monitors, want to self-host, or need more subscribers for less. These are the main options.",
+      "Atlassian Statuspage hosts status pages and notifies subscribers, priced by subscriber count from a free plan up to $1,499 a month. It does not run checks itself. Teams look elsewhere when they want the page updated by their own monitors, need more subscribers for less, or want open source. These are the main options.",
     criteria: [
       "Do you want the monitors that drive the page in the same tool?",
       "How many subscribers you need, and over which channels: email, SMS, webhooks",
       "Whether you need your own domain on the page",
-      "Self-hosted, hosted, or both?",
+      "Hosted, open source, or both?",
       "Private pages for internal audiences",
     ],
     options: [
-      supercheck("Teams that want status pages updated from their own uptime and Playwright monitors and incidents, self-hosted if they choose"),
+      supercheck("Teams that want status pages updated from their own uptime and Playwright monitors and incidents, in one hosted tool"),
       {
         name: "Atlassian Statuspage",
         href: "https://www.atlassian.com/software/statuspage",
@@ -515,21 +520,21 @@ export const alternatives: AlternativesPage[] = [
     slug: "pingdom",
     name: "Pingdom",
     asOf: COMPETITOR_AS_OF,
-    metaTitle: "Pingdom alternatives: hosted and self-hosted",
+    metaTitle: "Pingdom alternatives, incl. open source",
     metaDescription:
-      "Pingdom alternatives for uptime and transaction monitoring, including open-source and self-hosted tools, Playwright browser checks and free plans.",
+      "Pingdom alternatives for uptime and transaction monitoring, including open-source tools, Playwright browser checks and free plans.",
     title: "Pingdom alternatives for uptime and transaction monitoring",
     intro:
-      "Pingdom, from SolarWinds, monitors uptime from over 100 locations and adds transaction checks, page speed, real user monitoring and public status pages. It offers a 30-day trial and no free plan. Teams look elsewhere when they want a free plan, want to self-host, or want transaction checks written as Playwright tests. These are the main options.",
+      "Pingdom, from SolarWinds, monitors uptime from over 100 locations and adds transaction checks, page speed, real user monitoring and public status pages. It offers a 30-day trial and no free plan. Teams look elsewhere when they want a free plan, want transaction checks written as Playwright tests, or want open source. These are the main options.",
     criteria: [
       "Do your transaction checks need to be code you can review, such as Playwright tests?",
-      "Self-hosted, hosted, or both?",
+      "Hosted, open source, or both?",
       "How short the check interval must be, and from how many locations",
       "Whether a free plan matters",
       "Status pages and incidents in the same tool",
     ],
     options: [
-      supercheck("Teams that want transaction checks as Playwright tests, plus uptime monitors, incidents and status pages, self-hosted if they choose"),
+      supercheck("Teams that want transaction checks as Playwright tests, plus uptime monitors, incidents and status pages, in one hosted tool"),
       {
         name: "Pingdom",
         href: "https://www.pingdom.com/",
@@ -595,7 +600,7 @@ export const alternatives: AlternativesPage[] = [
       {
         question: "Is there a free Pingdom alternative?",
         answer:
-          "Yes. UptimeRobot, StatusCake and Better Stack have free plans for uptime checks, and Uptime Kuma and Supercheck are free to self-host. Pingdom itself offers a 30-day trial.",
+          `Yes. UptimeRobot, StatusCake and Better Stack have free plans for uptime checks. Supercheck Cloud starts with a ${catalog.trial.durationDays}-day free trial with no card required, and Uptime Kuma and Supercheck are free to self-host. Pingdom itself offers a 30-day trial.`,
       },
       {
         question: "Which Pingdom alternative handles transaction checks like login and checkout?",

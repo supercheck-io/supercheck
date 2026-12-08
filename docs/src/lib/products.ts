@@ -1,5 +1,5 @@
 // Product pages under /product. Every claim here must match a docs page linked
-// from the same block. Cloud is waitlist-only and its browser, Playwright and k6
+// from the same block. Cloud browser, Playwright and k6
 // execution runs in Europe, so nothing here promises multi-region browser checks.
 import type { SolutionStep, SolutionVisual } from "./solutions";
 
@@ -107,11 +107,11 @@ export const products: Product[] = [
       {
         question: "Can I run it on my own servers?",
         answer:
-          "Yes. Supercheck core is open source under AGPLv3 and can be self-hosted. Supercheck Cloud is waitlist-only.",
+          "Yes. Supercheck core is open source under AGPLv3 and can be self-hosted. Supercheck Cloud runs it for you, with nothing to install.",
       },
       {
         question: "Does AI Analyze need extra setup?",
-        answer: "On a self-hosted install, an administrator must configure an AI provider first.",
+        answer: "No. It works on Supercheck Cloud out of the box and uses AI credits from your plan.",
       },
     ],
     closing: {
@@ -190,7 +190,7 @@ export const products: Product[] = [
       {
         question: "Can I check from several regions?",
         answer:
-          "Not on Supercheck Cloud at launch: it is waitlist-only and runs browser, Playwright and k6 execution in Europe. On a self-hosted install, checks run from wherever you run workers.",
+          "Not yet. Supercheck Cloud runs browser, Playwright and k6 execution in Europe.",
       },
       {
         question: "Does it work with tests I already have?",
@@ -301,7 +301,7 @@ export const products: Product[] = [
       {
         question: "Which AI provider does it use?",
         answer:
-          "Self-hosted installs use an AI provider that an administrator configures. Supercheck Cloud is waitlist-only.",
+          "Supercheck Cloud provides the model; each request uses AI credits from your plan.",
       },
       {
         question: "Who can run investigations?",
@@ -386,7 +386,7 @@ export const products: Product[] = [
       {
         question: "Can I use my own domain?",
         answer:
-          "Yes, as a subdomain such as status.example.net. Apex domains are not supported. Self-hosted installs supply their own certificate.",
+          "Yes, as a subdomain such as status.example.net. Apex domains are not supported. Supercheck issues the HTTPS certificate.",
       },
       {
         question: "Is uptime a time-weighted SLA?",
