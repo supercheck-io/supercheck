@@ -269,18 +269,31 @@ describe('monitor list and get', () => {
     expect(text).toContain('Last ping')
   })
 
-  it('--json passes the heartbeat object through unchanged', async () => {
+  it('--json reports the live heartbeat state as status', async () => {
     format('json')
     mockGet.mockResolvedValue({ data: { data: [row], pagination: null } })
     await run('list')
-    expect(json()).toEqual([row])
+    const [out] = json()
+    expect(out.status).toBe('late')
+    expect(out.heartbeat).toEqual(row.heartbeat)
+    expect(out.frequencyMinutes).toBe(60)
   })
 
-  it('get --json keeps the heartbeat summary and masks a ping URL in free text', async () => {
+  it('--json keeps the stored status when there is no live heartbeat state', async () => {
+    format('json')
+    const plain = { id: MONITOR_ID, name: 'Website', type: 'http_request', status: 'down' }
+    const pending = { ...row, status: 'pending', heartbeat: { ...row.heartbeat, state: undefined } }
+    mockGet.mockResolvedValue({ data: { data: [plain, pending], pagination: null } })
+    await run('list')
+    expect(json().map((monitor: { status: string }) => monitor.status)).toEqual(['down', 'pending'])
+  })
+
+  it('get --json reports the live heartbeat state and masks a ping URL in free text', async () => {
     format('json')
     mockGet.mockResolvedValue({ data: { ...row, description: `pinged at ${PING_URL}` } })
     await run('get', MONITOR_ID)
     const out = stdout.join('\n')
+    expect(json().status).toBe('late')
     expect(json().heartbeat).toEqual(row.heartbeat)
     expect(out).not.toContain(TOKEN)
   })

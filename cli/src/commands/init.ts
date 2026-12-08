@@ -266,12 +266,15 @@ export const initCommand = new Command('init')
     }
 
     logger.info('Next steps:')
-    logger.info('  1. Check the organization and project in supercheck.config.ts')
-    logger.info('  2. Run `supercheck login --token <your-token>` to authenticate')
-    logger.info('  3. Write tests in _supercheck_/playwright and _supercheck_/k6')
-    logger.info('  4. Run `supercheck diff` to preview changes against the cloud')
-    logger.info('  5. Run `supercheck deploy` to push to Supercheck')
-    logger.info('  6. Run `supercheck pull` to sync cloud resources locally')
+    const nextSteps = [
+      'Check the organization and project in supercheck.config.ts',
+      ...(token ? [] : ['Run `supercheck login --token <your-token>` to authenticate']),
+      'Write tests in _supercheck_/playwright and _supercheck_/k6',
+      'Run `supercheck diff` to preview changes against the cloud',
+      'Run `supercheck deploy` to push to Supercheck',
+      'Run `supercheck pull` to sync cloud resources locally',
+    ]
+    nextSteps.forEach((step, index) => logger.info(`  ${index + 1}. ${step}`))
     logger.newline()
     logger.info('Useful commands:')
     logger.info('  supercheck pull        Pull tests & config from the cloud')

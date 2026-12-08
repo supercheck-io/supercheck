@@ -1079,8 +1079,7 @@ export const pullCommand = new Command('pull')
       if (tests.length > 0) {
         logger.info(pc.cyan(`  Tests (${tests.length}):`))
         for (const t of tests) {
-          const testType = mapTestType(t.type)
-          logger.info(`    ${t.title} (${testType})`)
+          logger.info(`    ${t.title} (${t.type})`)
         }
       }
       if (shownMonitors.length > 0) {

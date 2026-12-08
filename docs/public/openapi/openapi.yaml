@@ -116,8 +116,8 @@ paths:
             stays the stored value), assigneeUserId, acknowledgedAt,
             acknowledgedByUserId, commanderUserId, mitigatedAt,
             resolutionSummary, alertCount (the opening alert plus repeats while
-            the incident stayed open) and lastAlertAt (when the latest alert
-            fired)"
+            the incident stayed open), lastAlertAt (when the latest alert fired)
+            and confidenceScore (0-1, or null)"
         "400":
           description: Invalid filters
         "401":
@@ -301,8 +301,10 @@ paths:
             Resolved; status stays the stored value), assigneeUserId,
             acknowledgedAt, acknowledgedByUserId, commanderUserId, mitigatedAt,
             resolutionSummary, alertCount (the opening alert plus repeats while
-            the incident stayed open) and lastAlertAt (when the latest alert
-            fired)"
+            the incident stayed open), lastAlertAt (when the latest alert fired)
+            and confidenceScore (0-1, or null)"
+        "400":
+          description: Invalid incident ID.
         "404":
           description: Incident not found in the active project
     patch:
@@ -404,6 +406,8 @@ paths:
         "200":
           description: Incident timeline, oldest first. For incidents with more than 500
             events this is the newest 500.
+        "400":
+          description: Invalid incident ID.
         "404":
           description: Incident not found in the active project
       description: "Timeline events (`eventType`, `actorType`, `eventData`,
@@ -1086,6 +1090,8 @@ paths:
         "402":
           description: An active organization subscription and valid billing customer are
             required on Supercheck Cloud.
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
@@ -1357,6 +1363,8 @@ paths:
       responses:
         "200":
           description: Service, latest health snapshot, and dependency edges
+        "400":
+          description: Invalid service ID.
         "404":
           description: Service not found in the active project
   /api/health:
@@ -1547,6 +1555,8 @@ paths:
                       $ref: "#/components/schemas/CliToken"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     post:
       operationId: createCliToken
       summary: Create a CLI token
@@ -1565,6 +1575,8 @@ paths:
                   type: string
                   description: Human-readable token name
                   example: CI/CD Pipeline
+                  minLength: 1
+                  maxLength: 100
                 expiresIn:
                   type: integer
                   description: Optional expiration duration in seconds (min 3600 = 1 hour, max
@@ -1614,6 +1626,8 @@ paths:
           description: The body is not a JSON object, or fails validation
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           description: Duplicate token name within this project
         "413":
@@ -1644,6 +1658,9 @@ paths:
                   type: boolean
                 name:
                   type: string
+                  minLength: 1
+                  maxLength: 100
+              minProperties: 1
       responses:
         "200":
           description: Token updated
@@ -1668,8 +1685,13 @@ paths:
           description: The body is not a JSON object, or fails validation
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: A CLI token with this name already exists, or re-enabling it would
+            exceed the project's token limit.
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
     delete:
@@ -1726,6 +1748,8 @@ paths:
                           $ref: "#/components/schemas/Job"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     post:
       operationId: createJob
       summary: Create a job
@@ -1753,6 +1777,8 @@ paths:
           description: Access denied by deployment policy
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          description: A job with this name already exists in this project.
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
     put:
@@ -1828,7 +1854,8 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The job changed since it was read; reload and retry
+          description: The job changed since it was read, or another job has this name;
+            reload and retry
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "500":
@@ -1858,6 +1885,8 @@ paths:
                 $ref: "#/components/schemas/JobDetail"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
     patch:
@@ -2200,8 +2229,12 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/TriggerKey"
+        "400":
+          description: Invalid job ID.
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
     post:
@@ -2226,6 +2259,8 @@ paths:
                   type: integer
                   description: Optional expiration duration in seconds
                   example: 7776000
+                  minimum: 60
+                  maximum: 31536000
               required:
                 - name
       responses:
@@ -2267,8 +2302,12 @@ paths:
           description: The body is not a JSON object, or fails validation
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: A trigger key with this name already exists for this job.
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
   /api/jobs/{id}/api-keys/{keyId}:
@@ -2304,6 +2343,9 @@ paths:
                   type: boolean
                 name:
                   type: string
+                  minLength: 1
+                  maxLength: 100
+              minProperties: 1
       responses:
         "200":
           description: Trigger key updated
@@ -2320,8 +2362,12 @@ paths:
           description: The body is not a JSON object, or fails validation
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The key's enabled state changed; reload it.
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
     delete:
@@ -2505,6 +2551,8 @@ paths:
                 $ref: "#/components/schemas/RunStatusResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
   /api/runs/{runId}/stream:
@@ -2533,6 +2581,8 @@ paths:
                 type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
   /api/runs/{runId}/cancel:
@@ -2584,10 +2634,16 @@ paths:
                   signalSent:
                     type: boolean
                     const: false
+        "400":
+          description: The run is not queued, pending or running.
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          description: The cancellation marker could not be stored; retry.
   /api/tests:
     get:
       operationId: listTests
@@ -2641,6 +2697,14 @@ paths:
               - medium
               - high
           description: Filter by priority. Any other value returns 400.
+        - name: include
+          in: query
+          schema:
+            type: string
+            enum:
+              - flaky
+          description: Adds 30-day flaky-run counts (`flakyRuns`, `flakyWindowRuns`) to
+            each test.
       responses:
         "200":
           description: Paginated list of tests
@@ -2732,6 +2796,8 @@ paths:
         "402":
           description: "Cloud only: the organization needs an active subscription. Body is
             `{ error, code }`"
+        "409":
+          description: A test with this title already exists in this project.
         "413":
           description: Request body or script too large
   /api/tests/{id}:
@@ -2761,6 +2827,8 @@ paths:
                 $ref: "#/components/schemas/TestDetail"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
       parameters:
@@ -2911,6 +2979,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: A test with this title already exists in this project.
         "413":
           description: Request body or script too large
   /api/tests/{id}/tags:
@@ -3208,6 +3278,8 @@ paths:
           description: "`page` or `limit` is not a whole number of at least 1"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     post:
       operationId: createMonitor
       summary: Create a monitor
@@ -3327,6 +3399,8 @@ paths:
                 $ref: "#/components/schemas/MonitorDetail"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
     patch:
@@ -3608,6 +3682,8 @@ paths:
                   $ref: "#/components/schemas/Variable"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     post:
       operationId: createVariable
       summary: Create a variable
@@ -3640,6 +3716,7 @@ paths:
                   default: false
                 description:
                   type: string
+                  maxLength: 300
               required:
                 - key
                 - value
@@ -3685,6 +3762,8 @@ paths:
                 $ref: "#/components/schemas/Variable"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
     put:
@@ -3712,10 +3791,12 @@ paths:
                 value:
                   type: string
                   maxLength: 10000
+                  minLength: 1
                 isSecret:
                   type: boolean
                 description:
                   type: string
+                  maxLength: 300
       responses:
         "200":
           description: Variable updated
@@ -3768,6 +3849,8 @@ paths:
                   $ref: "#/components/schemas/Tag"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     post:
       operationId: createTag
       summary: Create a tag
@@ -3937,6 +4020,8 @@ paths:
                   $ref: "#/components/schemas/NotificationProvider"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     post:
       operationId: createNotificationProvider
       summary: Create a notification provider
@@ -3983,6 +4068,10 @@ paths:
                         not fill the request: send `method`, `headers` and
                         `bodyTemplate` too, or create the channel in the app,
                         which fills them from the preset."
+                isEnabled:
+                  type: boolean
+                  default: true
+                  description: Unset stores true.
               required:
                 - name
                 - type
@@ -4025,6 +4114,8 @@ paths:
                 $ref: "#/components/schemas/NotificationProvider"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
     put:
@@ -4080,6 +4171,8 @@ paths:
           description: Invalid input, or `type` changed without a new `config`
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Your role cannot update notification providers.
         "404":
           $ref: "#/components/responses/NotFound"
         "413":
@@ -4093,6 +4186,8 @@ paths:
       responses:
         "200":
           description: Provider deleted
+        "400":
+          description: The provider is still used by a monitor or job.
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -4144,6 +4239,8 @@ paths:
           description: The body is not a JSON object, or fails validation
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
   /api/alerts/history:
@@ -4264,6 +4361,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          description: The target monitor or job was not found.
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
@@ -4331,6 +4430,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No active organization.
         "500":
           description: Failed to fetch audit logs
   /api/status-pages:
@@ -4528,6 +4629,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StatusPageDetailResponse"
+        "400":
+          description: Invalid status page ID.
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -4557,6 +4660,8 @@ paths:
                 required:
                   - success
                   - message
+        "400":
+          description: Invalid status page ID.
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -4695,6 +4800,8 @@ paths:
           description: Invalid upload payload
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "411":
@@ -4732,6 +4839,8 @@ paths:
             application/rss+xml:
               schema:
                 type: string
+        "400":
+          description: Invalid status page ID.
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -5265,6 +5374,8 @@ paths:
                     $ref: "#/components/schemas/OrganizationDetail"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
@@ -5423,6 +5534,8 @@ paths:
         "409":
           description: The purge has already started (PURGE_STARTED) or the organization
             is not pending deletion.
+        "429":
+          description: Too many attempts; retry later.
       security:
         - sessionCookie: []
     parameters:
@@ -5779,6 +5892,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           description: Internal server error
+        "503":
+          description: The session could not be verified; retry.
       security:
         - sessionCookie: []
     parameters:
@@ -6305,6 +6420,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The invitation is no longer pending.
         "500":
           description: Internal server error
       security:
@@ -8352,6 +8469,7 @@ paths:
                     minimum: 0
                     maximum: 6
                   description: "Weekly: 0 = Sunday"
+                  maxItems: 7
                 monthDay:
                   type: integer
                   description: "Monthly: 1-28, or -1 for the last day"
@@ -8371,6 +8489,9 @@ paths:
                         items:
                           type: string
                           format: uuid
+                        minItems: 1
+                        maxItems: 100
+                  maxItems: 10
                 notifySubscribers:
                   type: boolean
                   default: false
@@ -8694,6 +8815,7 @@ paths:
                     minimum: 0
                     maximum: 6
                   description: "Weekly: 0 = Sunday"
+                  maxItems: 7
                 monthDay:
                   type: integer
                   description: "Monthly: 1-28, or -1 for the last day"
@@ -9131,6 +9253,7 @@ paths:
                 byMinutes:
                   type: integer
                   minimum: 1
+                  maximum: 10080
                 until:
                   type: string
                   format: date-time
@@ -9990,6 +10113,18 @@ components:
             - string
             - "null"
           format: date-time
+        flakyRuns:
+          type:
+            - integer
+            - "null"
+          description: Present only with `include=flaky`; null when the counts could not
+            be loaded.
+        flakyWindowRuns:
+          type:
+            - integer
+            - "null"
+          description: Present only with `include=flaky`; null when the counts could not
+            be loaded.
     Monitor:
       type: object
       properties:
@@ -11758,7 +11893,6 @@ components:
         role:
           type: string
           enum:
-            - org_owner
             - org_admin
             - project_admin
             - project_editor
@@ -11769,6 +11903,7 @@ components:
             type: string
           description: Required for project_admin and project_editor. Must be active
             projects in the current organization.
+          maxItems: 50
     OrganizationMemberUpdateRequest:
       type: object
       required:
@@ -11777,7 +11912,6 @@ components:
         role:
           type: string
           enum:
-            - org_owner
             - org_admin
             - project_admin
             - project_editor
@@ -11786,6 +11920,7 @@ components:
           type: array
           items:
             type: string
+          maxItems: 50
         projectAssignments:
           type: array
           description: Accepted as project ID strings or `{ projectId }` objects.

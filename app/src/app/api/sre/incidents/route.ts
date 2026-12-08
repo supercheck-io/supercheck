@@ -80,6 +80,8 @@ export async function GET(request: NextRequest) {
     truncated: incidents.length > INCIDENT_LIST_LIMIT,
     incidents: incidents.slice(0, INCIDENT_LIST_LIMIT).map((incident) => ({
       ...incident,
+      // Postgres numeric arrives as a string; the API returns a number, as MCP does.
+      confidenceScore: incident.confidenceScore == null ? null : Number(incident.confidenceScore),
       rootCauseSummary: storedRootCause(incident.rootCauseSummary),
       statusLabel: getDisplayStatus(incident.status, incident.acknowledgedAt).label,
     })),
