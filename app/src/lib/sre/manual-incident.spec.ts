@@ -187,6 +187,16 @@ describe("updateIncidentResources", () => {
     expect(resolveIncidentResources).not.toHaveBeenCalled();
   });
 
+  it("rejects the same service or monitor in both add and remove", async () => {
+    expect(await updateIncidentResources(actor(), id(9), { add: { monitorIds: [id(6)] }, remove: { monitorIds: [id(6).toUpperCase()] } }))
+      .toEqual({ ok: false, code: "invalid", error: "A service or monitor cannot be both added and removed" });
+    expect(await updateIncidentResources(actor(), id(9), { add: { serviceIds: [id(4)] }, remove: { serviceIds: [id(4)] } })).toMatchObject({ ok: false, code: "invalid" });
+    // The same id as a service and as a monitor is not a contradiction.
+    jest.mocked(resolveIncidentResources).mockResolvedValueOnce(null);
+    expect(await updateIncidentResources(actor(), id(9), { add: { serviceIds: [id(4)] }, remove: { monitorIds: [id(4)] } })).toMatchObject({ ok: false, code: "not_found" });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
   it("answers not found for resources or incidents outside the project", async () => {
     jest.mocked(resolveIncidentResources).mockResolvedValueOnce(null);
     expect(await updateIncidentResources(actor(), id(9), { add: { monitorIds: [id(6)] } })).toMatchObject({ ok: false, code: "not_found" });
@@ -203,7 +213,12 @@ describe("updateIncidentResources", () => {
     (db.transaction as jest.Mock).mockImplementationOnce(async (callback) => {
       let call = 0;
       return callback({
-        select: () => ({ from: () => ({ where: () => (call++ === 0 ? { for: async () => [{ id: id(9) }] } : Promise.resolve([{ id: id(40), type: "monitor", resourceId: id(7) }])) }) }),
+        // Incident lock, current resources, then the removed monitor's name.
+        select: () => ({ from: () => ({ where: () => [
+          { for: async () => [{ id: id(9) }] },
+          Promise.resolve([{ id: id(40), type: "monitor", resourceId: id(7) }]),
+          Promise.resolve([{ id: id(7), name: "Payments" }]),
+        ][call++] }) }),
         delete: () => ({ where: deleted }),
         insert: () => ({ values: (row: Record<string, unknown>) => { rows.push(row); return Promise.resolve(); } }),
         update: () => ({ set: () => ({ where: jest.fn() }) }),
@@ -212,7 +227,7 @@ describe("updateIncidentResources", () => {
     const result = await updateIncidentResources(actor(), id(9), { add: { monitorIds: [id(6)] }, remove: { monitorIds: [id(7)] } });
     expect(result).toEqual({ ok: true, added: 1, removed: 1 });
     expect(deleted).toHaveBeenCalled();
-    expect(rows[0]).toMatchObject({ eventData: { state: "resources_affected", added: [expect.objectContaining({ id: id(6) })], removed: [{ type: "monitor", id: id(7), name: null }] } });
+    expect(rows[0]).toMatchObject({ eventData: { state: "resources_affected", added: [expect.objectContaining({ id: id(6) })], removed: [{ type: "monitor", id: id(7), name: "Payments" }] } });
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "sre_incident_resources_updated" }));
   });
 

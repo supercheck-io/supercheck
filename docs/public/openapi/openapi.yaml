@@ -7993,7 +7993,10 @@ paths:
     get:
       operationId: listMaintenanceWindows
       summary: List maintenance windows
-      description: Windows of the active project. Needs monitor view permission.
+      description: "Windows of the active project, at most 200: live windows first,
+        soonest start first, then past windows, most recently ended first (a
+        cancelled window counts as ended when it was cancelled). Needs monitor
+        view permission."
       tags:
         - Monitors
       parameters:
