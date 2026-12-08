@@ -2,7 +2,7 @@
 
 **Open-source testing, monitoring, and AI SRE — as code.**
 
-Supercheck brings Playwright test automation, k6 performance testing, uptime and synthetic monitoring, incident investigation, and public status communication into one platform. Use the web application, manage resources from the CLI, and record browser tests with the Supercheck Recorder.
+Supercheck brings Playwright test automation, k6 performance testing, uptime and synthetic monitoring, incident investigation, and public status communication into one platform. Use the web application, manage resources from the CLI, record browser tests with the Supercheck Recorder, and connect AI tools such as Claude, Cursor and VS Code over MCP.
 
 [![Website](https://img.shields.io/badge/Website-supercheck.io-orange?logo=firefox)](https://supercheck.io)
 [![Documentation](https://img.shields.io/badge/Docs-supercheck.io-blue)](https://supercheck.io/docs/app/welcome)
@@ -20,6 +20,7 @@ Supercheck brings Playwright test automation, k6 performance testing, uptime and
 - **Monitoring:** HTTP, website and SSL, ping, port, MCP and heartbeat monitors, AI endpoint checks, scheduled synthetic browser checks, and maintenance windows.
 - **Investigation:** run logs, screenshots, traces, linked artifacts, and a read-only AI SRE Copilot and investigations over Supercheck evidence and configured connectors.
 - **Communication:** alerts through email, Slack, Discord, Telegram, Microsoft Teams, and webhooks, plus public status pages and subscriber notifications.
+- **AI tools (MCP):** a remote MCP server with OAuth that lets Claude, Cursor, VS Code and other clients read a project, work incidents and maintenance windows, and start AI SRE analysis, with permissions you grant per project.
 - **Governance:** organizations, projects, six RBAC roles, API keys, audit trails, requirements traceability, and coverage snapshots.
 - **Secure execution:** isolated execution environments, network restrictions, and resource limits for Playwright and k6 workloads.
 
@@ -128,7 +129,7 @@ Supercheck combines capabilities that are commonly split across test automation,
 | PagerDuty | Event intelligence & response | — | — | — | — | ✅ |
 | Resolve AI | AI production ops | — | — | — | — | ✅ |
 
-\* Comparison snapshot: October 2026. Product capabilities may change. "Partial" means available through a separate product or plan, or with limited scope. The [pricing page](https://supercheck.io/pricing) compares costs for Checkly, Datadog, Better Stack and BrowserStack. Side-by-side pages: [Supercheck vs Checkly](https://supercheck.io/compare/checkly), [vs Datadog](https://supercheck.io/compare/datadog), [vs Better Stack](https://supercheck.io/compare/better-stack), and [all comparisons](https://supercheck.io/compare).
+\* Comparison snapshot: October 2026. Product capabilities may change. "Partial" means available through a separate product or plan, or with limited scope. The [pricing page](https://supercheck.io/pricing) compares costs for Checkly, Datadog, Better Stack and BrowserStack. Side-by-side pages: [Supercheck vs Checkly](https://supercheck.io/compare/checkly), [vs Datadog](https://supercheck.io/compare/datadog), [vs Better Stack](https://supercheck.io/compare/better-stack), and [all comparisons](https://supercheck.io/compare). Looking for an alternative to a specific tool? See [alternatives](https://supercheck.io/alternatives) to Checkly, Uptime Kuma, Better Stack, Datadog Synthetics and UptimeRobot.
 
 ## Get started
 
@@ -164,6 +165,10 @@ supercheck sre ask "Summarize the strongest evidence" --incident <incident-numbe
 ```
 
 See the [CLI guide](cli/) and [command reference](https://supercheck.io/docs/cli/commands) for resource management, local execution, and CI/CD usage.
+
+### Connect an AI tool (MCP)
+
+On Supercheck Cloud, add [Supercheck from the Claude connectors directory](https://claude.ai/directory/connectors/supercheck). In Claude Code, Cursor, VS Code and other MCP clients, add the server URL `https://<your-supercheck-host>/api/mcp`. Each connection signs in with OAuth and is tied to one project. See [Connect an AI tool](https://supercheck.io/docs/mcp/connect) and the [tool reference](https://supercheck.io/docs/mcp/tools).
 
 ### Install the recorder
 
@@ -222,6 +227,8 @@ The application stores platform data in PostgreSQL, schedules work through Redis
 - [Communicate: alerts and status pages](https://supercheck.io/docs/app/communicate)
 - [Administration](https://supercheck.io/docs/app/admin/organization)
 - [CLI](https://supercheck.io/docs/cli/commands)
+- [MCP server for AI tools](https://supercheck.io/docs/mcp)
+- [REST API](https://supercheck.io/docs/api)
 - [Recorder](https://supercheck.io/docs/recorder)
 - [Changelog](https://supercheck.io/changelog) and [blog](https://supercheck.io/blog)
 
