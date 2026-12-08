@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { invalidMessage, loadableImage, monitorTarget, monitorThisHref, shareHref, toState } from "../src/lib/tools-funnel.ts";
 import { tools } from "../src/lib/tools.ts";
+import { alternatives } from "../src/lib/alternatives.ts";
+import { comparisons } from "../src/lib/compare.ts";
 // The app's own allow-list for `next`, so a change on either side fails here, not in production.
 import { sanitizeNextPath, withNextPath } from "../../app/src/lib/auth/safe-next-path.ts";
 
@@ -104,5 +106,12 @@ test("every tool's search title and description fit what search engines show", (
     const title = `${tool.metaTitle ?? `${tool.name}: free, no sign-up`} | Supercheck`;
     assert.ok(title.length <= 60, `${tool.name}: ${title.length} characters: ${title}`);
     assert.ok(tool.metaDescription.length <= 160, `${tool.name}: ${tool.metaDescription.length} characters`);
+  }
+});
+
+test("compare and alternatives search titles fit in 60 characters", () => {
+  for (const page of [...alternatives, ...comparisons]) {
+    const title = `${page.metaTitle} | Supercheck`;
+    assert.ok(title.length <= 60, `${title.length} characters: ${title}`);
   }
 });
