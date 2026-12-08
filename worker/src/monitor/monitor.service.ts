@@ -157,6 +157,13 @@ export class MonitorAggregationBusyError extends Error {
   }
 }
 
+/** The configured check timeout, capped at the per-check ceiling the app's cycle deadline is sized for. */
+export const checkTimeoutSeconds = (
+  configured: number | undefined,
+  fallback: number,
+): number =>
+  Math.min(configured ?? fallback, TIMEOUTS_SECONDS.MONITOR_CHECK_MAX);
+
 @Injectable()
 export class MonitorService {
   private readonly logger = new Logger(MonitorService.name);
@@ -1486,8 +1493,10 @@ export class MonitorService {
             ? (config.timeoutSeconds ?? AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS) *
                 1000 +
               5000
-            : (config?.timeoutSeconds ??
-                TIMEOUTS_SECONDS.HTTP_REQUEST_DEFAULT) * 1000,
+            : checkTimeoutSeconds(
+                config?.timeoutSeconds,
+                TIMEOUTS_SECONDS.HTTP_REQUEST_DEFAULT,
+              ) * 1000,
           maxMemoryMB: MEMORY_LIMITS.MAX_MEMORY_PER_REQUEST_MB,
         },
       );
@@ -1535,7 +1544,10 @@ export class MonitorService {
     let resolvedSecretForms: string[] = [];
 
     const timeout = config?.timeoutSeconds
-      ? config.timeoutSeconds * 1000
+      ? checkTimeoutSeconds(
+          config.timeoutSeconds,
+          TIMEOUTS_SECONDS.HTTP_REQUEST_DEFAULT,
+        ) * 1000
       : TIMEOUTS.HTTP_REQUEST_DEFAULT_MS;
     const httpMethod = (config?.method || 'GET').toUpperCase() as Method;
 
@@ -1933,7 +1945,10 @@ export class MonitorService {
     }
 
     const timeout =
-      (config?.timeoutSeconds ?? TIMEOUTS_SECONDS.PING_HOST_DEFAULT) * 1000;
+      checkTimeoutSeconds(
+        config?.timeoutSeconds,
+        TIMEOUTS_SECONDS.PING_HOST_DEFAULT,
+      ) * 1000;
     this.logger.debug(`Ping Host: ${target}, Timeout: ${timeout}ms`);
 
     const startTime = process.hrtime.bigint();
@@ -2113,7 +2128,10 @@ export class MonitorService {
     const protocol = (config?.protocol || 'tcp').toLowerCase();
     const expectClosed = config?.expectClosed === true; // When true, success = port is closed
     const timeout =
-      (config?.timeoutSeconds ?? TIMEOUTS_SECONDS.PORT_CHECK_DEFAULT) * 1000;
+      checkTimeoutSeconds(
+        config?.timeoutSeconds,
+        TIMEOUTS_SECONDS.PORT_CHECK_DEFAULT,
+      ) * 1000;
 
     if (!port) {
       return {
@@ -2389,7 +2407,10 @@ export class MonitorService {
     isUp: boolean;
   }> {
     const timeout =
-      (config?.timeoutSeconds ?? TIMEOUTS_SECONDS.SSL_CHECK_DEFAULT) * 1000;
+      checkTimeoutSeconds(
+        config?.timeoutSeconds,
+        TIMEOUTS_SECONDS.SSL_CHECK_DEFAULT,
+      ) * 1000;
     const daysUntilExpirationWarning =
       config?.sslDaysUntilExpirationWarning ??
       SECURITY.SSL_DEFAULT_WARNING_DAYS;

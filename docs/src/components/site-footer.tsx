@@ -94,7 +94,7 @@ const socialLinks = [
         label: "GitHub"
     },
     {
-        icon: <Image src="/npm.svg" alt="npm" className="size-4.5" width={18} height={18} />,
+        icon: <Image unoptimized src="/npm.svg" alt="npm" className="size-4.5" width={18} height={18} />,
         href: "https://www.npmjs.com/package/@supercheck/cli",
         label: "npm"
     },
@@ -114,7 +114,7 @@ export function SiteFooter({
                         {/* Logo and description */}
                         <div>
                             <div className="flex items-center gap-2 mb-2">
-                                <Image
+                                <Image unoptimized
                                     src="/supercheck-logo.png"
                                     alt="Supercheck Logo"
                                     width={28}

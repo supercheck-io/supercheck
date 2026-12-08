@@ -1,5 +1,6 @@
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { isUuid } from "@/lib/uuid";
+import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/utils/db';
 import { runs, projects } from '@/db/schema';
@@ -285,7 +286,9 @@ export async function GET(request: NextRequest, context: RunStreamContext) {
               return;
             }
             if (currentRun.status !== 'running' && currentRun.status !== 'queued') {
-              sendJsonEvent('complete', { status: currentRun.status });
+              // A user cancellation is stored as 'error'; flag it like run get does.
+              const cancelled = currentRun.status === 'error' && currentRun.errorDetails === RUN_CANCELLATION_MARKER;
+              sendJsonEvent('complete', { status: currentRun.status, ...(cancelled ? { cancelled: true } : {}) });
               await shutdown('completed');
               return;
             }

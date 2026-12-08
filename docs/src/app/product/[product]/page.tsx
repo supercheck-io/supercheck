@@ -8,7 +8,8 @@ import { StepVisual, CheckList, primaryButton, secondaryButton, textLink } from 
 import { getProduct, products } from "../../../lib/products";
 import { tools } from "../../../lib/tools";
 import { DEMO_URL } from "../../../lib/site-nav";
-import { pageMetadata } from "../../../lib/page-metadata";
+import { breadcrumbJsonLd, pageMetadata } from "../../../lib/page-metadata";
+import { JsonLd } from "../../../components/json-ld";
 
 // Free tools that check what each product monitors.
 const RELATED_TOOLS: Record<string, string[]> = {
@@ -38,6 +39,7 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
 
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
+      <JsonLd data={breadcrumbJsonLd([{ name: "Home", path: "/" }, { name: product.name, path: `/product/${product.slug}` }])} />
       <SiteHeader />
 
       <main>

@@ -118,6 +118,25 @@ describe("MCP tools", () => {
     expect(JSON.stringify(res)).not.toContain("secret_table");
   });
 
+  it.each([[true, true, "/api/test-results/RUN/console.log"], [true, false, null], [false, true, null]])(
+    "get_run links the console log only when the run has a log and a served report (log %s, report %s)", async (hasLogs, hasReport, expected) => {
+      queue.push([{ id: id(1), jobId: null, status: "failed", trigger: "manual", location: null, durationMs: 1, startedAt: null, completedAt: null, errorDetails: null, hasLogs, hasReport }]);
+      const run = await handlers.get("get_run")!({ id: id(1) }) as { structuredContent: { run: { logsUrl: string | null } } };
+      expect(run.structuredContent.run.logsUrl).toBe(expected?.replace("RUN", id(1)) ?? null);
+    });
+
+  it("get_run and list_runs flag user cancellations, and list_runs filters on cancelled", async () => {
+    queue.push([{ id: id(1), jobId: null, status: "error", trigger: "manual", location: null, durationMs: 1, startedAt: null, completedAt: null, cancelled: true, errorDetails: "Cancellation requested by user", hasReport: false }]);
+    const run = await handlers.get("get_run")!({ id: id(1) });
+    expect(run.structuredContent.run).toMatchObject({ status: "error", cancelled: true });
+    const select = (calls as [string, unknown[]][]).find(([m, a]) => m === "dbSelect" && a[0] && "hasReport" in (a[0] as object));
+    expect(new PgDialect().sqlToQuery((select![1][0] as { cancelled: SQL }).cancelled).sql).toContain(`"runs"."status" = 'error' AND "runs"."error_details" = $`);
+    expect(schemas.get("list_runs")!.status.safeParse("cancelled").success).toBe(true);
+    queue.push([]);
+    await handlers.get("list_runs")!({ limit: 5, status: "cancelled" });
+    expect(lastWhere().params).toContain("Cancellation requested by user");
+  });
+
   it("get_run counts a report only when its stored location is set", async () => {
     queue.push([{ id: id(1), jobId: null, status: "failed", trigger: "manual", location: null, durationMs: 1, startedAt: null, completedAt: null, errorDetails: "connect ECONNREFUSED 10.43.0.1:443", hasReport: false }]);
     const run = await handlers.get("get_run")!({ id: id(1) });

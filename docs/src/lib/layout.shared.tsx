@@ -43,7 +43,7 @@ export function baseOptions(): BaseLayoutProps {
     nav: {
       title: (
         <>
-          <Image
+          <Image unoptimized
             src="/supercheck-logo.png"
             alt="Supercheck Logo"
             width={28}

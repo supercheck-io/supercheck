@@ -11,6 +11,7 @@ import {
   remarkMdxMermaid,
 } from "fumadocs-core/mdx-plugins";
 import { z } from "zod";
+import { remarkEagerFirstImage } from "./src/lib/remark-eager-first-image";
 
 // You can customise Zod schemas for frontmatter and `meta.json` here
 // see https://fumadocs.dev/docs/mdx/collections
@@ -67,6 +68,6 @@ export default defineConfig({
         id: "package-manager",
       },
     },
-    remarkPlugins: [remarkSteps, remarkMdxMermaid],
+    remarkPlugins: [remarkSteps, remarkMdxMermaid, remarkEagerFirstImage],
   },
 });

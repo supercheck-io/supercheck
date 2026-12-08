@@ -155,6 +155,19 @@ it("rejects a private monitor target with 400 before inserting", async () => {
   expect(insertWithinPlanLimit).not.toHaveBeenCalled();
 });
 
+it("refuses a timeout above the 300 s per-check ceiling on create, even with a long interval", async () => {
+  const res = await POST(
+    new NextRequest("http://localhost/api/monitors", {
+      method: "POST",
+      body: JSON.stringify({ name: "m", type: "http_request", target: "https://example.com", frequencyMinutes: 60, config: { timeoutSeconds: 301 } }),
+      headers: { "content-type": "application/json" },
+    }),
+  );
+  expect(res.status).toBe(400);
+  expect(JSON.stringify(await res.json())).toContain("at most 300");
+  expect(insertWithinPlanLimit).not.toHaveBeenCalled();
+});
+
 it("names the http(s) rule for an ftp:// website target instead of reporting it missing", async () => {
   const res = await POST(
     new NextRequest("http://localhost/api/monitors", {

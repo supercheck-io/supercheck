@@ -52,4 +52,6 @@ export const TIMEOUTS_SECONDS = {
   PING_HOST_DEFAULT: 5,
   PORT_CHECK_DEFAULT: 10,
   SSL_CHECK_DEFAULT: 10,
+  // Per-check ceiling for non-synthetic monitors; keep equal to MAX_CHECK_TIMEOUT_SECONDS in app/src/lib/monitor-validation.ts.
+  MONITOR_CHECK_MAX: 300,
 } as const;

@@ -3335,10 +3335,11 @@
                 "passed",
                 "failed",
                 "error",
-                "blocked"
+                "blocked",
+                "cancelled"
               ]
             },
-            "description": "Filter by status"
+            "description": "Filter by status. `cancelled` is a run a user cancelled; `error` excludes those."
           }
         ],
         "responses": {
@@ -4138,7 +4139,7 @@
       "get": {
         "operationId": "getTestTags",
         "summary": "Get test tags",
-        "description": "List all tags attached to a test.",
+        "description": "List all tags attached to a test, with each tag's ID, name and color.",
         "tags": [
           "Tests"
         ],
@@ -5278,7 +5279,7 @@
       "get": {
         "operationId": "listTags",
         "summary": "List tags",
-        "description": "List all tags in the current project.",
+        "description": "List all tags in the current project, with each tag's ID, name and color.",
         "tags": [
           "Tags"
         ],
@@ -5423,7 +5424,7 @@
       "get": {
         "operationId": "getTag",
         "summary": "Get a tag",
-        "description": "Return a single tag by ID.",
+        "description": "Return a single tag by ID, with its name and color, from the current project.",
         "tags": [
           "Tags"
         ],
@@ -5458,7 +5459,7 @@
       "put": {
         "operationId": "updateTag",
         "summary": "Update a tag",
-        "description": "Rename a tag or change its color.",
+        "description": "Rename a tag or change its color. The change applies wherever the tag is used.",
         "tags": [
           "Tags"
         ],
@@ -15732,8 +15733,8 @@
           "timeoutSeconds": {
             "type": "integer",
             "minimum": 1,
-            "description": "1-3600 (5-120 with `aiEndpoint`, where it is the total time limit and defaults to 60; 5-60 on mcp_server monitors, default 30); must not exceed `frequencyMinutes` x 60. A save that raises the timeout above the interval, or shortens the interval below the timeout, returns 400; a monitor already in that state still saves other changes.",
-            "maximum": 3600
+            "description": "1-300 (5-120 with `aiEndpoint`, where it is the total time limit and defaults to 60; 5-60 on mcp_server monitors, default 30); must not exceed `frequencyMinutes` x 60. A save that raises the timeout above the interval, or shortens the interval below the timeout, returns 400; a monitor already in that state still saves other changes.",
+            "maximum": 300
           },
           "regions": {
             "type": "array",
@@ -18060,11 +18061,12 @@
             ],
             "format": "date-time"
           },
-          "logs": {
+          "logsUrl": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Path of the run's console log (k6 runs with a report), served to project members; null otherwise"
           },
           "errorDetails": {
             "type": [

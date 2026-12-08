@@ -50,7 +50,7 @@ export async function GET(
         durationMs: runs.durationMs,
         startedAt: runs.startedAt,
         completedAt: runs.completedAt,
-        logs: runs.logs,
+        logsS3Url: runs.logsS3Url,
         errorDetails: runs.errorDetails,
         reportUrl: reports.s3Url,
         trigger: runs.trigger,
@@ -101,7 +101,7 @@ export async function GET(
       testCount = 1; // a single-test run has no job to count tests through
     }
 
-    const { agentMetadata, testType, ...rest } = run;
+    const { agentMetadata, testType, logsS3Url, ...rest } = run;
     const response = {
       ...rest,
       errorDetails: publicRunFailureReason(rest.status, rest.errorDetails, runHasReport(rest.reportUrl)),
@@ -110,6 +110,9 @@ export async function GET(
       agent: sanitizeAgentSummary({ agent: agentMetadata }),
       isAgentRun: await isAgentRun({ jobId: run.jobId, testId: run.testId, testType, projectId: authCtx.project.id }),
       reportUrl: runReportPath(run.id, run.reportUrl),
+      // The run's console log (k6 runs), served by the access-controlled artifact route, never the storage URL.
+      // The artifact route serves the log through the run's report row, so link it only when that row has a location.
+      logsUrl: logsS3Url && run.reportUrl ? `/api/test-results/${encodeURIComponent(run.id)}/console.log` : null,
       testCount,
     };
 

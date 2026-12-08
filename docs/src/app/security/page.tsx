@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { OG_IMAGE } from '../../lib/assets';
 import Link from 'next/link';
 import { SiteHeader } from '../../lib/layout.shared';
+import { JsonLd } from "../../components/json-ld";
+import { breadcrumbJsonLd } from "../../lib/page-metadata";
 
 export const metadata: Metadata = {
     title: { absolute: 'Security | Supercheck' },
@@ -13,6 +15,7 @@ export const metadata: Metadata = {
 export default function SecurityPage() {
     return (
         <div className="min-h-screen bg-fd-background">
+            <JsonLd data={breadcrumbJsonLd([{ name: "Home", path: "/" }, { name: "Security", path: "/security" }])} />
             <SiteHeader />
 
             <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 md:py-16">

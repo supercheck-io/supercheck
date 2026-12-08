@@ -76,6 +76,14 @@ describe("frequencyMinutesError", () => {
 });
 
 describe("timeoutFrequencyError", () => {
+  it("holds a new or raised timeout to the 300 s per-check ceiling, whatever the interval", () => {
+    expect(timeoutFrequencyError(null, { config: { timeoutSeconds: 300 }, frequencyMinutes: 60 })).toBeNull();
+    expect(timeoutFrequencyError(null, { config: { timeoutSeconds: 301 }, frequencyMinutes: 60 })).toBe("config.timeoutSeconds must be at most 300 seconds");
+    const stored = { config: { timeoutSeconds: 900 }, frequencyMinutes: 60 };
+    expect(timeoutFrequencyError(stored, { config: { timeoutSeconds: 900 }, frequencyMinutes: 60 })).toBeNull();
+    expect(timeoutFrequencyError(stored, { config: { timeoutSeconds: 600 }, frequencyMinutes: 60 })).toBeNull();
+    expect(timeoutFrequencyError(stored, { config: { timeoutSeconds: 901 }, frequencyMinutes: 60 })).toContain("at most 300");
+  });
   const legacy = { config: { timeoutSeconds: 600 }, frequencyMinutes: 5 };
   it("rejects a pair that is invalid on create and ignores a missing timeout", () => {
     expect(timeoutFrequencyError(null, { config: { timeoutSeconds: 61 }, frequencyMinutes: 1 })).toContain("cannot exceed");
@@ -90,9 +98,9 @@ describe("timeoutFrequencyError", () => {
   });
   it("rejects raising the timeout or lowering the interval into or further into invalid", () => {
     const valid = { config: { timeoutSeconds: 30 }, frequencyMinutes: 5 };
-    expect(timeoutFrequencyError(valid, { config: { timeoutSeconds: 301 }, frequencyMinutes: 5 })).toContain("cannot exceed");
+    expect(timeoutFrequencyError(valid, { config: { timeoutSeconds: 299 }, frequencyMinutes: 4 })).toContain("cannot exceed");
     expect(timeoutFrequencyError(valid, { config: { timeoutSeconds: 30 }, frequencyMinutes: 0.4 })).toContain("cannot exceed");
-    expect(timeoutFrequencyError(legacy, { config: { timeoutSeconds: 700 }, frequencyMinutes: 5 })).toContain("cannot exceed");
+    expect(timeoutFrequencyError(legacy, { config: { timeoutSeconds: 700 }, frequencyMinutes: 5 })).toContain("at most 300");
     expect(timeoutFrequencyError(legacy, { config: { timeoutSeconds: 600 }, frequencyMinutes: 4 })).toContain("cannot exceed");
   });
 });

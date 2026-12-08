@@ -35,13 +35,13 @@ Revoking sets the user's system role back to `project_viewer` and invalidates th
 
 The dashboard shows all organizations, users and queue status.
 
-![Super Admin Overview](/screenshots/super-admin-overview.png)
+![Super Admin Overview](/screenshots/super-admin-overview.webp)
 
 ## Organizations
 
 View and manage every organization, with member counts, project counts and status.
 
-![Organizations](/screenshots/super-admin-organizations.png)
+![Organizations](/screenshots/super-admin-organizations.webp)
 
 ## Deletions
 
@@ -54,13 +54,13 @@ The **Deletions** tab lists organizations pending deletion, then background purg
 
 View users with their organization memberships and account status. The list shows up to 20,000 users, newest first; a notice appears when there are more than 20,000 users.
 
-![Users](/screenshots/super-admin-users.png)
+![Users](/screenshots/super-admin-users.webp)
 
 ## Queues
 
 Monitor queues for test execution, monitoring and background jobs: health, pending jobs and processing status. Queue controls can retry, promote or delete jobs and affect live work, so use them carefully. Admitted jobs retained for a disabled location stay visible and are labelled disabled.
 
-![BullMQ Queues](/screenshots/super-admin-bullmq-queues.png)
+![BullMQ Queues](/screenshots/super-admin-bullmq-queues.webp)
 
 ## Locations
 
@@ -134,11 +134,11 @@ Select **Impersonate User** to confirm.
 </Step>
 </Steps>
 
-![Impersonate User Dialog](/screenshots/super-admin-impersonate-user.png)
+![Impersonate User Dialog](/screenshots/super-admin-impersonate-user.webp)
 
 A banner at the bottom shows "Impersonating" with the user's email; select **Stop** to return to your admin session. You see the platform as the user does. These are refused while impersonating: creating CLI tokens, trigger keys and recorder keys; approving a CLI device login; connecting or disconnecting MCP apps; registering or rotating Private Agents; checkout, the billing portal, billing settings and seat changes; deleting or purging organizations, cancelling an organization deletion, deleting or restoring projects and deleting users; starting another impersonation; changing the profile, credentials, sessions, linked accounts and two-factor settings; revealing secret values or heartbeat ping URLs; and using secrets in monitors. Secret names and metadata still list; refused reveals are audited.
 
-![Impersonation Banner](/screenshots/super-admin-impersonation-banner.png)
+![Impersonation Banner](/screenshots/super-admin-impersonation-banner.webp)
 
 <Callout type="warn">
 All impersonation sessions are logged for audit.
@@ -158,7 +158,7 @@ Enter a reason (minimum 20 characters), then select **Ban User** to confirm.
 </Step>
 </Steps>
 
-![Ban User Dialog](/screenshots/super-admin-ban-user.png)
+![Ban User Dialog](/screenshots/super-admin-ban-user.webp)
 
 Banning is reversible: the user cannot sign in until unbanned, and their data is preserved. To unban, select **Unban User** from the same menu.
 

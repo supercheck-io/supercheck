@@ -24,9 +24,10 @@ export async function waitForRun(client: ApiClient, runId: string, timeoutMs: nu
     try {
       const { data } = await client.request<Record<string, unknown>>('GET', `/api/runs/${encodeURIComponent(runId)}`, { timeout: pollTimeout(deadline - Date.now()), retries: 0 })
       lastError = undefined
-      const status = String(data.status ?? '').toLowerCase()
+      // A user cancellation is stored as status 'error' with `cancelled: true`.
+      const status = data.cancelled === true && data.status === 'error' ? 'cancelled' : String(data.status ?? '').toLowerCase()
       if (terminalSuccess.includes(status)) return publicReportUrl(client, data)
-      if (terminalFailure.includes(status)) throw new CLIError(`Run ${runId} ended with status ${status}.`, ExitCode.GeneralError, { runId, status })
+      if (terminalFailure.includes(status)) throw new CLIError(status === 'cancelled' ? `Run ${runId} was cancelled.` : `Run ${runId} ended with status ${status}.`, ExitCode.GeneralError, { runId, status })
     } catch (error) {
       if (!isTransient(error)) throw error
       lastError = error
