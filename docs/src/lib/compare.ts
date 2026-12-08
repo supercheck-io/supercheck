@@ -75,7 +75,7 @@ export const comparisons: Comparison[] = [
     tagline: "Playwright monitoring, check locations and pricing",
     rows: [
       { ...SELF_HOST, vendor: "No self-hosted edition listed. The Checkly CLI is Apache-2.0" },
-      { ...CLOUD_REGION, vendor: "6 locations on Hobby and Starter, 21 on Team" },
+      { ...CLOUD_REGION, vendor: "6 locations on Hobby and Starter, 22 on Team" },
       {
         name: "Shortest check interval",
         supercheck: INTERVALS,
@@ -89,7 +89,7 @@ export const comparisons: Comparison[] = [
       "You want the same Playwright tests to run as CI jobs, scheduled jobs and monitors",
     ],
     chooseVendor: [
-      "You need browser checks from many regions today (21 locations on Team)",
+      "You need browser checks from many regions today (22 locations on Team)",
       "You need checks every 30 seconds",
       "A free plan with 1,000 browser runs a month covers your needs",
     ],
