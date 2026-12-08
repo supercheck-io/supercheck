@@ -8,8 +8,10 @@
  * Dark theme, real dates. Every output is a `.webp`, saved as a PNG master and converted by the
  * workflow: landing images (`site/` and the hero) to 1600x969, docs images to 1600px wide.
  *
- * Not covered: frames that route navigation cannot produce (alert, invite and Slack renders),
- * billed AI dialogs, and super-admin pages (a different identity).
+ * Not covered by design: vendor frames route navigation cannot produce (alert email/Slack/Teams/
+ * Discord renders and invitation emails), billed AI dialogs (AI Create and AI Fix), super-admin
+ * pages (a different identity), and run-dependent frames that need a live in-flight run
+ * (parallel-execution, streaming/result logs, k6 report comparison). Those stay manual.
  */
 import { test, expect, type Page } from '@playwright/test';
 import { assertStagingTarget, capture, DOCS_SIZE, LANDING_SIZE, lookupIds, open, SRE_SIZE, stagingHosts, useProject, visit, type Ids, type Output } from './lib';
@@ -163,6 +165,78 @@ const SHOTS: Record<string, Shot> = {
   'connected-apps': { files: ['connected-apps.webp'], go: at('/connected-apps') },
   'variables-list': { files: ['variables-list.webp'], go: at('/variables') },
   'add-variable': { files: ['add-variable.webp'], go: at('/variables?create=true') },
+
+  // Batch 4: pages and dialogs that had no capture. Existing images get refreshed here too;
+  // the two-factor frames only open the setup form and never confirm it.
+  'add-secret': { files: ['add-secret.webp'], go: async (c) => {
+    await at('/variables?create=true&type=secret')(c);
+    await expect(c.page.getByRole('dialog')).toBeVisible({ timeout: 15_000 });
+  } },
+  'create-incident-dialog': { files: ['create-incident-dialog.webp'], go: async (c) => {
+    // ?new=1 opens the declare form without touching the create button's permission state.
+    await at('/incidents?new=1')(c);
+    await expect(c.page.getByRole('dialog', { name: 'Declare incident' })).toBeVisible({ timeout: 15_000 });
+  } },
+  'create-job-select-tests': { files: ['create-job-select-tests.webp'], go: then('/jobs/create/playwright', /select tests/i) },
+  'code-template': { files: ['code-template.webp'], go: then(id((v) => `/playground/${v}`, 'playwrightTest'), /^templates$/i) },
+  'create-job-alerts-config': { files: ['create-job-alerts-config.webp'], go: async (c) => {
+    await at('/jobs/create/playwright?step=alerts')(c);
+    await expect(c.page.getByText('Alert Settings').first()).toBeVisible({ timeout: 15_000 });
+  } },
+  'notification-channel-pagerduty': { files: ['notification-channel-pagerduty.webp'], go: async (c) => {
+    // PagerDuty is a webhook preset: choose it in the channel-type picker and show the typed routing key.
+    await at('/notifications?create=true&type=webhook')(c);
+    const dialog = c.page.getByRole('dialog');
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await dialog.getByTestId('channel-type-select').click();
+    await c.page.getByRole('option', { name: 'PagerDuty', exact: true }).click();
+    await expect(dialog.getByLabel('Routing key')).toBeVisible({ timeout: 10_000 });
+  } },
+  'status-page-subscribe-email': { files: ['status-page-subscribe-email.webp'], go: async (c) => {
+    await at(id((v) => `/status-pages/${v}/public`, 'statusPage'))(c);
+    const subscribe = c.page.getByRole('button', { name: /subscribe to updates/i }).first();
+    test.skip(!(await subscribe.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false)), 'the public status page has subscriptions turned off');
+    await subscribe.click();
+    const email = c.page.getByRole('tab', { name: /email/i });
+    test.skip(!(await email.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)), 'email subscriptions are off');
+    await email.click();
+    await expect(c.page.getByText(/subscribe via email/i).first()).toBeVisible({ timeout: 10_000 });
+  } },
+  'status-page-subscribe-slack': { files: ['status-page-subscribe-slack.webp'], go: async (c) => {
+    await at(id((v) => `/status-pages/${v}/public`, 'statusPage'))(c);
+    const subscribe = c.page.getByRole('button', { name: /subscribe to updates/i }).first();
+    test.skip(!(await subscribe.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false)), 'the public status page has subscriptions turned off');
+    await subscribe.click();
+    const slack = c.page.getByRole('tab', { name: /slack/i });
+    test.skip(!(await slack.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)), 'Slack subscriptions are off');
+    await slack.click();
+  } },
+  // Organization → CLI Tokens and Subscription. The subscription tab exists on Cloud only.
+  'org-admin-cli-tokens': { files: ['org-admin-cli-tokens.webp'], go: at(`${ORG}?tab=cli-tokens`) },
+  'org-admin-subscription': { files: ['org-admin-subscription.webp'], go: async (c) => {
+    await at(`${ORG}?tab=subscription`)(c);
+    const tab = c.page.getByRole('tab', { name: 'Subscription' });
+    test.skip(!(await tab.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)), 'the subscription tab is Cloud only');
+  } },
+  // Account → Security. Never submit: the setup form is opened and left unconfirmed.
+  'two-factor-settings': { files: ['two-factor-settings.webp'], go: async ({ page }) => {
+    await visit(page, '/');
+    await page.getByTestId('user-menu').click();
+    await page.getByTestId('account-menu-item').click();
+    await page.getByRole('tab', { name: 'Security' }).click();
+    await expect(page.getByRole('heading', { name: 'Two-factor authentication' })).toBeVisible({ timeout: 15_000 });
+  } },
+  'two-factor-setup': { files: ['two-factor-setup.webp'], go: async ({ page }) => {
+    await visit(page, '/');
+    await page.getByTestId('user-menu').click();
+    await page.getByTestId('account-menu-item').click();
+    await page.getByRole('tab', { name: 'Security' }).click();
+    const setup = page.getByRole('button', { name: 'Set up two-factor authentication' });
+    test.skip(!(await setup.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false)), 'two-factor authentication is already on');
+    await expect(setup).toBeEnabled({ timeout: 15_000 });
+    await setup.click();
+    await expect(page.getByText(/confirm it's you to start setup/i)).toBeVisible();
+  } },
 };
 
 const idsByProject = new Map<string, Promise<Ids>>();
