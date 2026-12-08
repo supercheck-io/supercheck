@@ -69,7 +69,7 @@ describe("mcpAuthorizeRequiresResource", () => {
 
   it.each([
     ["the query string (GET)", { query: { resource: RESOURCE } }],
-    ["the form body (POST)", { body: { resource: RESOURCE } }],
+    ["the form body (POST)", { method: "POST", body: { resource: RESOURCE } }],
   ])("accepts the resource in %s", async (_name, ctx) => {
     await expect(run(plugin, ctx)).resolves.not.toThrow();
   });
@@ -81,11 +81,9 @@ describe("mcpAuthorizeRequiresResource", () => {
     await expect(run(plugin, { method, ...ctx })).resolves.toEqual({ context });
   });
 
-  it("defaults an omitted resource when approval re-runs authorize in-process, leaving the scope alone", async () => {
-    const request = new Request("https://app.example.com/api/auth/oauth2/consent", { method: "POST" });
-    await expect(run(plugin, { request, method: "POST", body: { scope: "mcp:read" } })).resolves.toEqual({
-      context: { body: { scope: "mcp:read", resource: RESOURCE } },
-    });
+  it("refuses a POST whose resource is only in the query, which the provider does not read", async () => {
+    const error = await refusal(run(plugin, { method: "POST", query: { resource: RESOURCE }, body: {} }));
+    expect(error?.body?.error).toBe("invalid_target");
   });
 
   it.each([

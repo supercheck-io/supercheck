@@ -78,29 +78,21 @@ export function mcpAuthorizeRequiresResource(resource: string): BetterAuthPlugin
               const value = (source as Record<string, unknown> | undefined)?.[key];
               return value === undefined ? [] : Array.isArray(value) ? value : [value];
             };
-            const values = [...named(ctx.query, "resource"), ...named(ctx.body, "resource")];
-            if (values.length > 1 || (values.length === 1 && values[0] !== resource)) {
+            const post = (ctx as { method?: string }).method === "POST";
+            // Approving (or continuing after sign-in) re-runs authorize in-process, with the consent or continue request
+            // and the already-signed query, which the first pass bound to this resource. The consent route and Better
+            // Auth's subset check govern the scope there: widening it again would grant what the user left unticked.
+            // Better Auth routes /oauth2/authorize without a trailing slash (skipTrailingSlashes is off), so endsWith is exact.
+            if (ctx.request && !new URL(ctx.request.url).pathname.endsWith("/oauth2/authorize")) return;
+            // The provider reads the form body on POST and the query on GET, so only that part decides the resource.
+            const values = named(post ? ctx.body : ctx.query, "resource");
+            const elsewhere = named(post ? ctx.query : ctx.body, "resource");
+            if (values.length > 1 || elsewhere.length > 0 || (values.length === 1 && values[0] !== resource)) {
               throw new APIError("BAD_REQUEST", {
                 error: "invalid_target",
                 error_description: `The resource parameter must be ${resource}`,
               });
             }
-            const post = (ctx as { method?: string }).method === "POST";
-            // An omitted resource is added to the part of the request the provider reads, so it is stored with the code.
-            const withResource = (extra: Record<string, string> = {}) => {
-              const add = { ...(values.length ? {} : { resource }), ...extra };
-              if (Object.keys(add).length === 0) return undefined;
-              return {
-                context: post
-                  ? { body: { ...(ctx.body as object | undefined), ...add } }
-                  : { query: { ...(ctx.query as object | undefined), ...add } },
-              };
-            };
-            // Approving (or continuing after sign-in) re-runs authorize in-process, with the consent or continue request
-            // and the already-signed scope. The consent route and Better Auth's subset check govern the scope there:
-            // widening it again would grant what the user left unticked.
-            // Better Auth routes /oauth2/authorize without a trailing slash (skipTrailingSlashes is off), so endsWith is exact.
-            if (ctx.request && !new URL(ctx.request.url).pathname.endsWith("/oauth2/authorize")) return withResource();
             // A named scope set without mcp:read would yield a token that is refused on every call.
             // An omitted scope becomes mcp:read below; the consent route re-checks the final set.
             const queryScope = named(ctx.query, "scope");
@@ -126,7 +118,13 @@ export function mcpAuthorizeRequiresResource(resource: string): BetterAuthPlugin
             // the full allowed set, and no other way to create a client is exposed (http-policy.ts).
             const requested = scope.length ? scope.join(" ").split(" ").filter(Boolean) : [MCP_READ_SCOPE];
             const widened = [...new Set([...requested, ...MCP_OPTIONAL_SCOPES])].join(" ");
-            return withResource({ scope: widened });
+            // An omitted resource is added where the provider reads it, so it is stored with the code.
+            const add = { ...(values.length ? {} : { resource }), scope: widened };
+            return {
+              context: post
+                ? { body: { ...(ctx.body as object | undefined), ...add } }
+                : { query: { ...(ctx.query as object | undefined), ...add } },
+            };
           }),
         },
       ],
