@@ -9,13 +9,16 @@ import type { ComponentType } from "react";
 import { GitBranch, Globe, Layers, ListChecks, MousePointerClick, Server, Sparkles, Tally4, Target, Timer } from "lucide-react";
 import { K6Mark } from "../components/landing/tool-logos";
 import type { Area } from "../components/landing/ui";
-import { CAPABILITY_ROWS, MIN_SYNTHETIC_INTERVAL_MINUTES, type Competitor } from "./pricing-data";
+import { CAPABILITY_ROWS, COMPETITOR_AS_OF, COMPETITORS, MIN_SYNTHETIC_INTERVAL_MINUTES, type Competitor } from "./pricing-data";
 
 type VendorKey = Exclude<Competitor["id"], "browserstack">;
 
 export interface Comparison {
   slug: string;
-  vendorKey: VendorKey;
+  /** A vendor in the pricing table: its billing note and the shared capability rows come from pricing-data.ts. */
+  vendorKey?: VendorKey;
+  /** For a vendor not in the pricing table: how it charges and when it was read. Its rows must then cover every capability. */
+  vendorFacts?: { asOf: string; billing: string };
   name: string;
   metaTitle: string;
   metaDescription: string;
@@ -43,7 +46,15 @@ const CLOUD_REGION = {
   supercheck: "Cloud: Europe. Self-hosted: on the workers you run, in any location",
 };
 
-const sharedFaq = (name: string) => [
+/** A shared capability row for a vendor outside the pricing table: Supercheck's cell from pricing-data.ts, the vendor's as read. */
+const cap = (name: string, vendor: string) => {
+  const row = CAPABILITY_ROWS.find((r) => r.name === name);
+  if (!row) throw new Error(`No capability row "${name}"`);
+  return { name, supercheck: row.supercheck, vendor };
+};
+
+// `playwright: false` for a vendor that runs no Playwright tests, where the import question makes no sense.
+const sharedFaq = (name: string, { playwright = true } = {}) => [
   {
     question: "Is Supercheck open source?",
     answer:
@@ -53,11 +64,11 @@ const sharedFaq = (name: string) => [
     question: "Does Supercheck have a free plan?",
     answer: `Self-hosting is free. Supercheck Cloud has no free plan at launch: it starts with a ${catalog.trial.durationDays}-day trial with no card required, then the Plus or Pro plan. You can also explore the live demo with sample data.`,
   },
-  {
+  ...(playwright ? [{
     question: `Can I bring my Playwright tests from ${name}?`,
     answer:
       "Supercheck browser tests are standard Playwright Test scripts that import from @playwright/test. Tests written against plain Playwright usually need only their URLs and credentials moved into project variables and secrets. Code that depends on another vendor's own helpers or runtime needs to be rewritten.",
-  },
+  }] : []),
 ];
 
 export const comparisons: Comparison[] = [
@@ -170,15 +181,215 @@ export const comparisons: Comparison[] = [
       },
     ],
   },
+  {
+    slug: "uptime-kuma",
+    name: "Uptime Kuma",
+    metaTitle: "Supercheck vs Uptime Kuma",
+    metaDescription:
+      "Two open-source, self-hosted monitoring tools compared: Uptime Kuma's uptime checks and status pages, and Supercheck's Playwright tests, k6 load tests, incidents and status pages.",
+    title: "Supercheck vs Uptime Kuma: open-source uptime checks or full test monitoring",
+    intro:
+      "Both are open source and run on your own server. Uptime Kuma is a lightweight uptime monitor with many check types and status pages. Supercheck runs Playwright tests as monitors, scheduled jobs and from CI, adds k6 load tests, incidents and AI investigation, and when self-hosted can check from workers you run in several locations.",
+    sourceUrl: "https://github.com/louislam/uptime-kuma",
+    vendorFacts: {
+      asOf: COMPETITOR_AS_OF,
+      billing:
+        "Uptime Kuma is free under the MIT license and runs on your own server with Docker or Node.js. Its README lists no hosted plan by the project.",
+    },
+    tagline: "Self-hosted uptime checks vs Playwright tests, and status pages",
+    rows: [
+      { ...SELF_HOST, vendor: "MIT license. Self-hosted with Docker or Node.js; no hosted plan listed" },
+      { name: "Shortest check interval", supercheck: INTERVALS, vendor: "20 seconds" },
+      cap("Scheduled production monitoring", "HTTP(s), keyword, JSON query, TCP, ping, DNS, WebSocket, push and Docker containers"),
+      cap("Parallel test runs", "Not listed"),
+      cap("Trigger from CI/CD", "Not listed"),
+      cap("Requirements traceability", "Not listed"),
+      cap("Browser recorder", "Not listed"),
+      cap("AI test creation and repair", "Not listed"),
+      cap("k6 load testing", "Not listed"),
+      cap("Status pages", "Multiple status pages, mapped to your own domains"),
+      cap("AI incident investigation", "Not listed"),
+    ],
+    chooseSupercheck: [
+      "You want to test user journeys with Playwright, not only check that a URL answers",
+      "You want load testing in the same tool, and checks from several locations on workers you run",
+      "You want incidents and AI investigation next to your monitors",
+    ],
+    chooseVendor: [
+      "You need simple uptime checks every 20 seconds and nothing else",
+      "You want a single small container with 90+ notification services",
+      "You monitor Docker containers or game servers directly",
+    ],
+    faq: [
+      ...sharedFaq("Uptime Kuma", { playwright: false }),
+      {
+        question: "Does Uptime Kuma run Playwright tests?",
+        answer:
+          "Its README lists no Playwright support. Its beta Browser Engine monitor loads a page in Chromium but does not run Playwright test scripts. Supercheck runs standard Playwright Test scripts as monitors, jobs and from CI.",
+      },
+    ],
+  },
+  {
+    slug: "oneuptime",
+    name: "OneUptime",
+    metaTitle: "Supercheck vs OneUptime",
+    metaDescription:
+      "Two open-source monitoring platforms compared: Playwright monitors, k6 load testing, status pages, incidents, AI investigation, self-hosting and pricing.",
+    title: "Supercheck vs OneUptime: two open-source monitoring platforms",
+    intro:
+      "Both are open source and self-hostable, with Playwright browser monitors, status pages, incidents and AI. OneUptime also runs a cloud service; Supercheck Cloud is coming soon. OneUptime adds on-call, logs and telemetry. Supercheck centres on tests: Playwright tests that also run as scheduled jobs and from CI, k6 load tests and requirements coverage.",
+    sourceUrl: "https://oneuptime.com/pricing",
+    vendorFacts: {
+      asOf: COMPETITOR_AS_OF,
+      billing:
+        "The Apache 2.0 Community Edition is free to self-host. OneUptime Cloud has a free plan, Growth at $22 and Scale at $99 (paid plans from $22 a user), with active monitors at $1 per monitor a month and AI at $0.02 per 1,000 tokens.",
+    },
+    tagline: "Open-source monitors, status pages, incidents and AI",
+    rows: [
+      { ...SELF_HOST, vendor: "Apache 2.0 except the ee/ directory. Community Edition free to self-host" },
+      { name: "Shortest check interval", supercheck: INTERVALS, vendor: "Every minute; synthetic (browser) monitors every 5 minutes or longer" },
+      cap("Scheduled production monitoring", "Uptime and API monitors, and synthetic monitors that run Playwright scripts in Chromium and Firefox"),
+      cap("Parallel test runs", "4 synthetic runs at once per probe"),
+      cap("Trigger from CI/CD", "Not listed"),
+      cap("Requirements traceability", "Not listed"),
+      cap("Browser recorder", "Not listed"),
+      cap("AI test creation and repair", "Not listed"),
+      cap("k6 load testing", "Not listed"),
+      cap("Status pages", "1 on Free, unlimited on Growth and above"),
+      cap("AI incident investigation", "Root cause suggestions and runbook generation, billed per token"),
+    ],
+    chooseSupercheck: [
+      "You want Playwright tests that also run as scheduled jobs and from CI, not only as monitors",
+      "You want browser checks more often than every 5 minutes",
+      "You want k6 load testing and requirements coverage in the same tool",
+    ],
+    chooseVendor: [
+      "You want on-call, logs and telemetry in the same open-source product",
+      "Your Playwright monitors fit its scripting limits (no page.on listeners, no page.request)",
+      "You prefer the Apache 2.0 license for the self-hosted edition",
+    ],
+    faq: [
+      ...sharedFaq("OneUptime"),
+      {
+        question: "How do the licenses differ?",
+        answer:
+          "Supercheck's app, worker and docs are AGPL-3.0-only, and its CLI and recorder are Apache-2.0. OneUptime's repository is Apache 2.0 except its ee/ directory, which is under the OneUptime Enterprise License.",
+      },
+    ],
+  },
+  {
+    slug: "grafana-cloud-k6",
+    name: "Grafana Cloud k6",
+    metaTitle: "Supercheck vs Grafana Cloud k6",
+    metaDescription:
+      "Supercheck and Grafana Cloud k6 and Synthetic Monitoring compared: k6 load testing, browser checks with Playwright or k6 browser, status pages, self-hosting and pricing.",
+    title: "Supercheck vs Grafana Cloud k6: load testing and synthetic monitoring",
+    intro:
+      "Both run k6 load tests. Grafana Cloud k6 is the hosted k6 service, and Grafana Cloud Synthetic Monitoring adds API checks and k6 browser checks inside the Grafana observability stack. Supercheck is open source and self-hostable, writes browser checks in Playwright, and includes status pages and incidents.",
+    sourceUrl: "https://grafana.com/pricing/",
+    vendorFacts: {
+      asOf: COMPETITOR_AS_OF,
+      billing:
+        "Grafana Cloud's free tier includes 500 k6 virtual user hours and 10,000 browser test executions a month. Pro has a $19 monthly platform fee, then $0.15 a virtual user hour, $5 per 10,000 API test executions and $50 per 10,000 browser test executions.",
+    },
+    tagline: "k6 load testing and synthetic checks",
+    rows: [
+      { ...SELF_HOST, vendor: "k6 itself is AGPL-3.0. Grafana Cloud k6 and Synthetic Monitoring are hosted; private probes run in your network" },
+      { name: "Shortest check interval", supercheck: INTERVALS, vendor: "10 seconds for API checks; 60 seconds for scripted and browser checks" },
+      cap("Scheduled production monitoring", "HTTP, ping, DNS, TCP, traceroute, multi-step HTTP, k6 scripted and k6 browser checks"),
+      cap("Parallel test runs", "Not listed"),
+      cap("Trigger from CI/CD", "Not listed"),
+      cap("Requirements traceability", "Not listed"),
+      cap("Browser recorder", "Not listed"),
+      cap("AI test creation and repair", "Not listed"),
+      cap("k6 load testing", "500 virtual user hours free, then $0.15 a virtual user hour"),
+      cap("Status pages", "Not listed"),
+      cap("AI incident investigation", "Grafana Assistant, billed per active AI user"),
+    ],
+    chooseSupercheck: [
+      "You want browser checks written in Playwright rather than k6 browser",
+      "You want to self-host the whole product, including the scheduler",
+      "You want status pages and incidents next to your tests",
+    ],
+    chooseVendor: [
+      "You already run Grafana Cloud for metrics, logs and traces",
+      "You need very large load tests on managed infrastructure",
+      "You want API checks every 10 seconds",
+    ],
+    faq: [
+      ...sharedFaq("Grafana Cloud", { playwright: false }),
+      {
+        question: "Can I run my existing k6 scripts in Supercheck?",
+        answer:
+          "Supercheck runs standard k6 scripts as jobs and from CI, up to 1,000 virtual users and 60 minutes a run. k6 browser scripts are not supported; write browser checks as Playwright tests instead. Scripts that rely on Grafana Cloud-only features, such as cloud execution options, need those parts removed.",
+      },
+    ],
+  },
+  {
+    slug: "uptimerobot",
+    name: "UptimeRobot",
+    metaTitle: "Supercheck vs UptimeRobot",
+    metaDescription:
+      "Open-source Supercheck and UptimeRobot compared: uptime checks, Playwright browser monitoring, status pages, incidents, self-hosting and pricing.",
+    title: "Supercheck vs UptimeRobot: uptime checks or full test monitoring",
+    intro:
+      "UptimeRobot is a hosted uptime monitor with a free plan, short check intervals and many status pages. Supercheck is open source and self-hostable, and goes past uptime: Playwright tests run as monitors, scheduled jobs and from CI, with k6 load tests, incidents and AI investigation.",
+    sourceUrl: "https://uptimerobot.com/pricing/",
+    vendorFacts: {
+      asOf: COMPETITOR_AS_OF,
+      billing:
+        "UptimeRobot has a free plan with 50 monitors at 5-minute intervals. Paid plans start at $10 a month for Solo, $41 for Team and $77 for Scale on monthly billing, about 15% less on annual billing.",
+    },
+    tagline: "Uptime checks vs Playwright tests, and status pages",
+    rows: [
+      { ...SELF_HOST, vendor: "Hosted service; no self-hosted edition listed" },
+      { name: "Shortest check interval", supercheck: INTERVALS, vendor: "5 minutes on Free, down to 15 seconds on Scale" },
+      cap("Scheduled production monitoring", "HTTP(S), keyword, ping, port, API, UDP, DNS, SSL, domain expiry and heartbeat; no browser checks listed"),
+      cap("Parallel test runs", "Not listed"),
+      cap("Trigger from CI/CD", "Not listed"),
+      cap("Requirements traceability", "Not listed"),
+      cap("Browser recorder", "Not listed"),
+      cap("AI test creation and repair", "Not listed"),
+      cap("k6 load testing", "Not listed"),
+      cap("Status pages", "1 on Free, 3 on Solo, 100 on Team, unlimited on Scale"),
+      cap("AI incident investigation", "Not listed"),
+    ],
+    chooseSupercheck: [
+      "You need to test logins, checkouts and other user journeys in a real browser",
+      "You want to self-host, or need the source code under an open-source license",
+      "You want load testing and incident investigation in the same tool",
+    ],
+    chooseVendor: [
+      "You only need uptime checks, and a free plan with 50 monitors covers you",
+      "You need checks every 15 to 30 seconds",
+      "You need dozens of status pages",
+    ],
+    faq: [
+      ...sharedFaq("UptimeRobot", { playwright: false }),
+      {
+        question: "Does UptimeRobot run browser tests?",
+        answer:
+          "Its pricing page lists HTTP, keyword, ping, port, API, UDP, DNS, SSL, domain expiry and heartbeat monitors, and no browser or Playwright checks. Supercheck runs Playwright tests in a real browser as monitors.",
+      },
+    ],
+  },
 ];
 
 export const getComparison = (slug: string) => comparisons.find((c) => c.slug === slug);
+
+/** When the vendor's pages were read, and how it charges: from the pricing table, or from the comparison itself. */
+export function vendorPricing(c: Comparison): { asOf: string; billing: string } {
+  const listed = c.vendorKey ? COMPETITORS.find((v) => v.id === c.vendorKey) : undefined;
+  if (listed) return { asOf: listed.asOf, billing: `${listed.billing} ${listed.note}` };
+  if (!c.vendorFacts) throw new Error(`${c.slug}: needs vendorKey or vendorFacts`);
+  return c.vendorFacts;
+}
 
 /** Vendor-specific rows first, then the capability rows shared with the pricing page. */
 export function comparisonRows(c: Comparison) {
   return [
     ...c.rows,
-    ...CAPABILITY_ROWS.map((row) => ({ name: row.name, supercheck: row.supercheck, vendor: row[c.vendorKey] })),
+    ...(c.vendorKey ? CAPABILITY_ROWS.map((row) => ({ name: row.name, supercheck: row.supercheck, vendor: row[c.vendorKey!] })) : []),
   ];
 }
 

@@ -23,6 +23,7 @@ const VENDOR_LOGO: Record<string, string> = {
   "Better Stack": "/vendor-logos/better-stack.svg",
   "Grafana Cloud Synthetic Monitoring": "/vendor-logos/grafana.svg",
   "Grafana Cloud": "/vendor-logos/grafana.svg",
+  "Grafana Cloud k6": "/vendor-logos/grafana.svg",
   "Uptime Kuma": "/vendor-logos/uptime-kuma.svg",
   Gatus: "/vendor-logos/gatus.svg",
   BrowserStack: "/vendor-logos/browserstack.svg",

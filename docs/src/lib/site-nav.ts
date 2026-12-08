@@ -104,7 +104,7 @@ export const solutionsMenu: NavMenu = {
         { title: "Supercheck vs Datadog", description: "Synthetic browser tests without the platform", href: "/compare/datadog", icon: Scale },
         { title: "Supercheck vs Better Stack", description: "Uptime, status pages and browser checks", href: "/compare/better-stack", icon: Scale },
         { title: "All comparisons", description: "Supercheck side by side with each vendor", href: "/compare", icon: ArrowLeftRight },
-        { title: "All alternatives", description: "Options to Checkly, UptimeRobot, Uptime Kuma and more", href: "/alternatives", icon: ArrowLeftRight },
+        { title: "All alternatives", description: "Options to Checkly, UptimeRobot, Pingdom, Statuspage and more", href: "/alternatives", icon: ArrowLeftRight },
       ],
     },
   ],
