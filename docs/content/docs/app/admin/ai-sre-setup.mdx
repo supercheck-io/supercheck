@@ -26,9 +26,9 @@ Providers inside your network
 
 **Add service** registers a system such as `checkout-service` or `payment-gateway`.
 
-![Services Catalog](/screenshots/sre-services-catalog.png)
+![Services Catalog](/screenshots/sre-services-catalog.webp)
 
-![Add a service](/screenshots/sre-add-service-dialog.png)
+![Add a service](/screenshots/sre-add-service-dialog.webp)
 
 Set name, tier, **Status** (**Active** or **Deprecated**), environment, owner team, **Owner**, OpenTelemetry service name, **Slack channel**, repository URL, **Tags** and **Description**. **Owner** is one project editor or admin: an alert incident for the service is assigned to them, and they are emailed when someone else opens a SEV1 or SEV2 if the project's incident policy has **Email the service owners for SEV1 and SEV2** on. The list opens on **Active** services; archiving marks a service deprecated, and the **Status** filter shows it again (it can also list merged services). The **Incidents (30d)** column counts incidents opened in the last 30 days with the service as their primary service; a newly created service shows `-` until the list reloads. The detail page has three sections.
 
@@ -99,7 +99,7 @@ Saved queries are named templates for read-only questions your team repeats, suc
 | **Query types** | Depend on the connector, such as PromQL, LogQL, TraceQL and HTTP GET |
 | **Disabling** | Prevents future executions. Evidence already collected stays |
 
-![Saved queries under Integrations](/screenshots/sre-integrations-saved-queries.png)
+![Saved queries under Integrations](/screenshots/sre-integrations-saved-queries.webp)
 
 Query names must be unique per connector among active queries.
 

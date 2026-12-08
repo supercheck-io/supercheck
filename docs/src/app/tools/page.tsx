@@ -6,6 +6,8 @@ import { SiteHeader } from "../../components/site-header";
 import { SiteFooter } from "../../components/site-footer";
 import { ToolChip } from "../../components/tools/tool-chip";
 import { tools } from "../../lib/tools";
+import { JsonLd } from "../../components/json-ld";
+import { breadcrumbJsonLd } from "../../lib/page-metadata";
 
 const title = "Free website and API checking tools | Supercheck";
 const description = "Eight quick checks for any public site: uptime, API, HTTPS, security headers, AI agent readiness, DNS, social preview and domain expiry. No account needed.";
@@ -21,6 +23,7 @@ export const metadata: Metadata = {
 export default function ToolsHub() {
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
+      <JsonLd data={breadcrumbJsonLd([{ name: "Home", path: "/" }, { name: "Free tools", path: "/tools" }])} />
       <SiteHeader />
       <main>
         <section className="mx-auto max-w-6xl px-4 pt-16 pb-16 sm:px-6 md:pt-24">

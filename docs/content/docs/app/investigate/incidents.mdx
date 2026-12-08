@@ -44,7 +44,7 @@ Tell customers: **Post to status page** in **Properties**, then updates from **A
 
 Both paths open the incident workspace. If AI triage fails, the **Activity** feed records a *triage failed* event with the error code. If triage is not attempted (daily AI limit reached, no paid plan or active trial on Cloud, no AI provider, or too many runs in progress), it records one *AI triage skipped* event per open period.
 
-![Declare an incident](/screenshots/create-incident-dialog.png)
+![Declare an incident](/screenshots/create-incident-dialog.webp)
 
 ### Declare an incident
 
@@ -73,7 +73,7 @@ Open **Incidents** in the sidebar. **Trends** and **Declare incident** are in th
 | **AI** | State of the latest AI investigation |
 | **Updated** | Last change. The queue sorts by it, newest first |
 
-![Incident Queue](/screenshots/sre-incidents-queue.png)
+![Incident Queue](/screenshots/sre-incidents-queue.webp)
 
 ### Statuses
 
@@ -96,7 +96,7 @@ The header shows the number, title, status and severity. One primary button foll
 
 An incident edit saved from a page loaded before someone else's change is refused with **This incident was changed by someone else. Refresh and try again.**, so it cannot overwrite their title, severity or service.
 
-![Incident Workspace Overview](/screenshots/incident-workspace-overview.png)
+![Incident Workspace Overview](/screenshots/incident-workspace-overview.webp)
 
 | Tab | Contents |
 |---|---|
@@ -148,7 +148,7 @@ Lists up to five **resolved incidents from the last 180 days** in the same proje
 | **Evidence items** | Observations such as HTTP response codes, latency spikes, test assertions, traces, log lines and [recent deploys](/docs/app/investigate/deployments). A repeated log line is one item whose summary gives the count and first and last seen, such as `×90 · first 10:02:11 · last 10:14:55 UTC` ([log grouping](/docs/app/investigate/connectors#log-grouping)) |
 | **Evidence brief** | A quick AI summary of saved evidence (**Summary**, **Impact**, **Likely cause**, **Evidence gaps**, **Next checks**). It is the **Conclusion** until an investigation has run, and can be copied or downloaded as Markdown. **Generate brief** / **Regenerate brief** are offered until an investigation completes; a brief never replaces an investigation's conclusion or confidence |
 
-![Investigation tab](/screenshots/incident-evidence-brief.png)
+![Investigation tab](/screenshots/incident-evidence-brief.webp)
 
 <Callout type="info">
 Disabling a connector stops new live searches but keeps evidence already collected. **Save report snapshot** and the **Evidence brief** can be downloaded to share; credentials and raw connector responses are excluded.
@@ -160,7 +160,7 @@ On a resolved incident, **Generate post-mortem draft** builds a read-only docume
 
 The **Timeline** lists key moments in UTC, named as in the Activity feed: creation, linked alerts, AI triage and investigations, acknowledgement, notes, recovery and resolution. Evidence briefs, reassignments and edits are left out, and back-to-back investigations appear once, as the latest result. The tab groups moments by day, with the time in a bold column, an icon matching the Activity feed, and "All times in UTC" stated once. It reads lines such as `- 6 Oct 2026, 14:58 UTC: <what happened>` and `- 2026-10-26T23:49:24Z — <what happened>`; other shapes show as written. With no stored evidence, the "no evidence yet" notice is not used as the root cause, resolution or a timeline detail.
 
-![Post-mortem tab with the timeline grouped by day](/screenshots/incident-postmortem.png)
+![Post-mortem tab with the timeline grouped by day](/screenshots/incident-postmortem.webp)
 
 | Behavior | Detail |
 |---|---|
@@ -274,7 +274,7 @@ Resolving records your decision and summary on the incident and its **Activity**
 
 Long service names are shortened in the chart; hover a bar for the full name.
 
-![Incident Trends](/screenshots/sre-incident-trends.png)
+![Incident Trends](/screenshots/sre-incident-trends.webp)
 
 </Accordion>
 

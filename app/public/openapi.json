@@ -4139,7 +4139,7 @@
       "get": {
         "operationId": "getTestTags",
         "summary": "Get test tags",
-        "description": "List all tags attached to a test.",
+        "description": "List all tags attached to a test, with each tag's ID, name and color.",
         "tags": [
           "Tests"
         ],
@@ -5279,7 +5279,7 @@
       "get": {
         "operationId": "listTags",
         "summary": "List tags",
-        "description": "List all tags in the current project.",
+        "description": "List all tags in the current project, with each tag's ID, name and color.",
         "tags": [
           "Tags"
         ],
@@ -5424,7 +5424,7 @@
       "get": {
         "operationId": "getTag",
         "summary": "Get a tag",
-        "description": "Return a single tag by ID.",
+        "description": "Return a single tag by ID, with its name and color, from the current project.",
         "tags": [
           "Tags"
         ],
@@ -5459,7 +5459,7 @@
       "put": {
         "operationId": "updateTag",
         "summary": "Update a tag",
-        "description": "Rename a tag or change its color.",
+        "description": "Rename a tag or change its color. The change applies wherever the tag is used.",
         "tags": [
           "Tags"
         ],
