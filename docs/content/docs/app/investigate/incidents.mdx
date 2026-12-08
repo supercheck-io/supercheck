@@ -44,7 +44,7 @@ Tell customers: **Post to status page** in **Properties**, then updates from **A
 
 Both paths open the incident workspace. If AI triage fails, the **Activity** feed records a *triage failed* event with the error code. If triage is not attempted (daily AI limit reached, no paid plan or active trial on Cloud, no AI provider, or too many runs in progress), it records one *AI triage skipped* event per open period.
 
-![Declare an incident](/screenshots/create-incident-dialog.png)
+![Declare an incident](/screenshots/create-incident-dialog.webp)
 
 ### Declare an incident
 
@@ -57,7 +57,7 @@ Only the title is required; severity defaults to SEV3. The rest can change later
 | **Commander** | A project editor or admin; gets the incident emails |
 | **Post to a status page** | Also posts a public incident on the chosen components with an impact and a first message (needs status page permission). Subscribers are emailed only if you turn on **Notify subscribers** (off by default). If the public post fails, the incident is still created, the Activity feed records it, and you can post again from the status page's **Status updates** tab |
 
-A declared incident gets the same numbering, Activity entries, Default policy notifications, reminders and automatic investigation as an alert-opened one. Declaring is limited to 10 per minute per person and 60 per hour per organization. On Supercheck Cloud, an organization with no paid plan and no active trial cannot declare incidents (`402`, `subscription_required`), and an incident it opens does not start an automatic investigation.
+A declared incident gets the same numbering, Activity entries, Default policy notifications, reminders and automatic investigation as an alert-opened one. Declaring is limited to 10 per minute per person and 60 per hour per organization. An organization with no paid plan and no active trial cannot declare incidents (`402`, `subscription_required`), and an incident it opens does not start an automatic investigation.
 
 ## Incident queue
 
@@ -73,7 +73,7 @@ Open **Incidents** in the sidebar. **Trends** and **Declare incident** are in th
 | **AI** | State of the latest AI investigation |
 | **Updated** | Last change. The queue sorts by it, newest first |
 
-![Incident Queue](/screenshots/sre-incidents-queue.png)
+![Incident Queue](/screenshots/sre-incidents-queue.webp)
 
 ### Statuses
 
@@ -96,7 +96,7 @@ The header shows the number, title, status and severity. One primary button foll
 
 An incident edit saved from a page loaded before someone else's change is refused with **This incident was changed by someone else. Refresh and try again.**, so it cannot overwrite their title, severity or service.
 
-![Incident Workspace Overview](/screenshots/incident-workspace-overview.png)
+![Incident Workspace Overview](/screenshots/incident-workspace-overview.webp)
 
 | Tab | Contents |
 |---|---|
@@ -148,7 +148,7 @@ Lists up to five **resolved incidents from the last 180 days** in the same proje
 | **Evidence items** | Observations such as HTTP response codes, latency spikes, test assertions, traces, log lines and [recent deploys](/docs/app/investigate/deployments). A repeated log line is one item whose summary gives the count and first and last seen, such as `×90 · first 10:02:11 · last 10:14:55 UTC` ([log grouping](/docs/app/investigate/connectors#log-grouping)) |
 | **Evidence brief** | A quick AI summary of saved evidence (**Summary**, **Impact**, **Likely cause**, **Evidence gaps**, **Next checks**). It is the **Conclusion** until an investigation has run, and can be copied or downloaded as Markdown. **Generate brief** / **Regenerate brief** are offered until an investigation completes; a brief never replaces an investigation's conclusion or confidence |
 
-![Investigation tab](/screenshots/incident-evidence-brief.png)
+![Investigation tab](/screenshots/incident-evidence-brief.webp)
 
 <Callout type="info">
 Disabling a connector stops new live searches but keeps evidence already collected. **Save report snapshot** and the **Evidence brief** can be downloaded to share; credentials and raw connector responses are excluded.
@@ -160,7 +160,7 @@ On a resolved incident, **Generate post-mortem draft** builds a read-only docume
 
 The **Timeline** lists key moments in UTC, named as in the Activity feed: creation, linked alerts, AI triage and investigations, acknowledgement, notes, recovery and resolution. Evidence briefs, reassignments and edits are left out, and back-to-back investigations appear once, as the latest result. The tab groups moments by day, with the time in a bold column, an icon matching the Activity feed, and "All times in UTC" stated once. It reads lines such as `- 6 Oct 2026, 14:58 UTC: <what happened>` and `- 2026-10-26T23:49:24Z — <what happened>`; other shapes show as written. With no stored evidence, the "no evidence yet" notice is not used as the root cause, resolution or a timeline detail.
 
-![Post-mortem tab with the timeline grouped by day](/screenshots/incident-postmortem.png)
+![Post-mortem tab with the timeline grouped by day](/screenshots/incident-postmortem.webp)
 
 | Behavior | Detail |
 |---|---|
@@ -196,7 +196,7 @@ When a monitor or job alert fires (alerts enabled, a channel attached, outside a
 Control this per check under **Alert Settings → Incidents**: **Open an incident when this alerts**, **Severity**, and **Resolve automatically on recovery if nobody acknowledged it** (both toggles on by default).
 
 <Callout type="info">
-AI work is separate from opening incidents, which needs only `SRE_ENABLED`. Automatic AI triage of every alert-opened incident runs only when a self-hosted operator sets `SRE_AUTOMATION_ENABLED=true` and an AI provider is configured. A project's **Investigate new incidents automatically** works without it. Manual triage needs an AI provider and, on Supercheck Cloud, a paid plan or active trial.
+AI work is separate from opening incidents, which needs only `SRE_ENABLED`. A project's **Investigate new incidents automatically** starts AI work on new incidents. Manual triage needs a paid plan or active trial.
 </Callout>
 
 </Accordion>
@@ -274,7 +274,7 @@ Resolving records your decision and summary on the incident and its **Activity**
 
 Long service names are shortened in the chart; hover a bar for the full name.
 
-![Incident Trends](/screenshots/sre-incident-trends.png)
+![Incident Trends](/screenshots/sre-incident-trends.webp)
 
 </Accordion>
 
@@ -313,7 +313,7 @@ The `sre_incident:update` permission covers assign, acknowledge, resolve and upd
 
 | Code | Meaning | What to do |
 |---|---|---|
-| `402` (`subscription_required`) | Supercheck Cloud only: the organization has no paid plan or active trial, or Copilot and evidence briefs need a paid plan | Open **Settings → Organization → Subscription**. Reading, acknowledging and resolving still work |
+| `402` (`subscription_required`) | The organization has no paid plan or active trial, or Copilot and evidence briefs need a paid plan | Open **Settings → Organization → Subscription**. Reading, acknowledging and resolving still work |
 | `409` | A run of the same type is already in progress on this incident, the organization has too many AI runs in progress, or the incident is resolved (assign, acknowledge) | Wait for the run to finish, or reopen the incident first |
 | `429` | A [rate limit](#trial-allowance) or the organization's daily AI token limit (`daily_ai_limit`) was reached | Retry after the `Retry-After` seconds |
 | `503` | The rate limiter or subscription check is briefly unavailable | Retry shortly |

@@ -48,15 +48,15 @@ Choose notification channels, save, then copy the ping URL into your job.
 </Step>
 </Steps>
 
-![Create a heartbeat monitor](/screenshots/create-heartbeat-monitor.png)
+![Create a heartbeat monitor](/screenshots/create-heartbeat-monitor.webp)
 
 From the terminal, use `supercheck monitor create --name "Nightly backup" --type heartbeat --every 1d --grace 1h`, or `--cron "0 2 * * *" --timezone Europe/Berlin` instead of `--every`. The CLI prints the URL once and omits it with `--json` or `--quiet`. `--cron` and `--timezone` need a CLI release newer than 0.6.0. See [CLI commands](/docs/cli/commands#monitors).
 
 ## The ping URL
 
-The URL looks like `https://<your-app>/api/heartbeat/hb_<32 characters>`. Anyone holding it can ping the monitor, so keep it in your job's secret store.
+The URL looks like `https://app.supercheck.io/api/heartbeat/hb_<32 characters>`. Anyone holding it can ping the monitor, so keep it in your job's secret store.
 
-![Heartbeat monitor with ping URL, ping history and availability](/screenshots/heartbeat-monitor-details.png)
+![Heartbeat monitor with ping URL, ping history and availability](/screenshots/heartbeat-monitor-details.webp)
 
 - **Reveal** and **Copy** show it again. Editors and above see it; viewers see it masked.
 - **Rotate URL** issues a new URL and the old one stops working at once.
@@ -74,7 +74,7 @@ The URL answers `200 OK` even for an unknown, rotated or paused-monitor token, s
 Ping at the end of a successful run:
 
 ```bash title="crontab"
-0 2 * * * /usr/local/bin/backup.sh && curl -fsS -m 10 --retry 5 -o /dev/null https://<your-app>/api/heartbeat/hb_...
+0 2 * * * /usr/local/bin/backup.sh && curl -fsS -m 10 --retry 5 -o /dev/null https://app.supercheck.io/api/heartbeat/hb_...
 ```
 
 `-m 10` stops a slow network hanging the job; `--retry 5` stops one dropped connection raising a false alert. Two optional endpoints:
@@ -86,7 +86,7 @@ Ping at the end of a successful run:
 | `<ping URL>/<exit code>` | The job's exit code, a whole number from 0 to 255 written without a sign or leading zeros. `0` counts as a success ping and `1` to 255 as `/fail`. The monitor shows the last exit code. Anything else returns `404` |
 
 ```bash
-URL=https://<your-app>/api/heartbeat/hb_...
+URL=https://app.supercheck.io/api/heartbeat/hb_...
 curl -fsS -m 10 --retry 5 -o /dev/null "$URL/start"
 if /usr/local/bin/backup.sh; then
   curl -fsS -m 10 --retry 5 -o /dev/null "$URL"
@@ -103,10 +103,10 @@ Until a job calls `/start`, the monitor page shows **Failed (24h)** (missed or f
 
 `supercheck heartbeat ping "$URL"` (with `--start`, `--fail` or, from CLI 0.7.0, `--exit-code <n>`) does the same with retries and exit codes, and needs no login.
 
-## Status pages and self-hosting
+## Status pages and network access
 
 - On a [status page](/docs/app/communicate/status-pages), a heartbeat counts each on-time ping window as up and each missed interval as down. A daily heartbeat that pings on time never shows **No recent data**.
-- The ping URL uses your instance's public app URL, with no extra setting. The job needs a network route to it, through any firewall. Deadlines that fell inside a period when Supercheck was unreachable move later, so a detected outage raises no false alerts. This does not check whether your job's network could reach the app.
+- The job needs a network route to `app.supercheck.io`, through any firewall. Deadlines that fell inside a period when Supercheck was unreachable move later, so a detected outage raises no false alerts. This does not check whether your job's network could reach the app.
 
 ## Limits
 

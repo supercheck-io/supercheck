@@ -79,7 +79,7 @@ const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
 async function alert(sentMinutesAgo: number, type = "monitor_failure") {
   const [row] = await mockDatabase
     .insert(schema.alertHistory)
-    .values({ message: "down", type: type as never, target: "API", targetType: "monitor", monitorId, provider: "slack", status: "sent", sentAt: minutesAgo(sentMinutesAgo) })
+    .values({ projectId, message: "down", type: type as never, target: "API", targetType: "monitor", monitorId, provider: "slack", status: "sent", sentAt: minutesAgo(sentMinutesAgo) })
     .returning();
   return row.id;
 }

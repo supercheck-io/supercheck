@@ -130,9 +130,4 @@ If your config reads `process.env.SUPERCHECK_URL` from `.env`, export it in your
 Trigger keys default to 100 requests per 60-second window; administrators can set a different limit per key. Other endpoints may have their own limits. On `429`, the CLI backs off exponentially, honors `Retry-After` and retries idempotent requests.
 
 </Accordion>
-<Accordion title="Self-hosted" id="self-hosted">
-
-Set `SUPERCHECK_URL` or run `supercheck login --url https://supercheck.yourdomain.com`. Browser sign-in needs `DEVICE_AUTH_ENABLED=true` on the server (HTTPS or localhost). Without it, create a token in the dashboard and run `supercheck login --token <token>`.
-
-</Accordion>
 </Accordions>

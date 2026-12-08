@@ -400,10 +400,11 @@ export class EnhancedValidationService {
               : '',
           10,
         );
-        if (isNaN(timeout) || timeout < 1 || timeout > 300) {
+        // The app stores 1-3600 (older monitors may hold more than 300); the check itself is capped at 300 s.
+        if (isNaN(timeout) || timeout < 1 || timeout > 3600) {
           return {
             valid: false,
-            error: 'Timeout must be between 1 and 300 seconds',
+            error: 'Timeout must be between 1 and 3600 seconds',
           };
         }
       }

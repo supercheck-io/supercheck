@@ -64,7 +64,7 @@ Sections are optional. Keep the order: intro, task, reference, troubleshooting, 
 - Never use `type="error"`. At most 2 callouts per page, never adjacent.
 - Do not use Tabs for sequential steps, to hide content, or for a status-like list. A table does that.
 - No emojis. No raw HTML. No hand-written numbering in headings.
-- Screenshots: `![Alt text](/screenshots/name.png)` with descriptive alt text; put them after the sentence they illustrate.
+- Screenshots: `![Alt text](/screenshots/name.webp)` (1600px-wide WebP, as docs-shots writes them) with descriptive alt text; put them after the sentence they illustrate.
 - Internal links are absolute: `/docs/app/monitor#maintenance-windows`.
 
 ## Style

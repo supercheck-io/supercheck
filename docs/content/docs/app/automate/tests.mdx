@@ -6,7 +6,7 @@ icon: Code
 
 Tests are reusable scripts that validate your application. Create [browser](/docs/app/automate/browser-test), [API](/docs/app/automate/api-test), [database](/docs/app/automate/database-test), [custom](/docs/app/automate/custom-test), [agent](/docs/app/automate/agent-test) or [performance](/docs/app/automate/performance-test) tests.
 
-![Tests List](/screenshots/tests-list.png)
+![Tests List](/screenshots/tests-list.webp)
 
 The list shows the newest 200 tests. Search and filters only cover the loaded tests. Filter by type, priority or tag, and use the **Created by** column to see who created each test.
 
@@ -32,7 +32,7 @@ Review the result, logs, screenshots and traces. If it fails, update the script 
 You can save a draft before it passes. Validate it before adding it to a job or synthetic monitor.
 
 <Callout>
-On Supercheck Cloud, creating tests and saving changes from the Playground requires an active organization subscription and a valid billing customer. Self-hosted installations skip these checks.
+Creating tests and saving changes from the Playground requires an active organization subscription and a valid billing customer.
 </Callout>
 
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
@@ -95,6 +95,8 @@ The **Flaky (30d)** column on the Tests list shows how often a test passed only 
 |---|---|
 | Playwright | 5 minutes. Longer tests are terminated |
 | k6 performance | 60 minutes |
+
+Inside a Playwright run, each test has 2 minutes by default and each `expect()` assertion retries for up to 15 seconds. Raise either with `test.setTimeout()` or an assertion's `{ timeout }` option; the 5-minute limit still applies.
 
 ## Related
 

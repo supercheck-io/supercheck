@@ -6,7 +6,7 @@ icon: ClipboardList
 
 Every test or job execution creates a run with results, logs and artifacts.
 
-![Job Runs](/screenshots/job-runs.png)
+![Job Runs](/screenshots/job-runs.webp)
 
 ## Run status
 
@@ -44,7 +44,7 @@ Each run includes pass/fail counts and duration, screenshots from browser checks
 
 A report that is still being written shows **Generating report…** and loads as soon as it is ready. If it is not ready after about two minutes, the page says so and **Reload Report** checks again.
 
-![Run Results and Execution Logs](/screenshots/performance-test-result-logs.png)
+![Run Results and Execution Logs](/screenshots/performance-test-result-logs.webp)
 
 ## Debug a failure
 
@@ -55,8 +55,6 @@ Open the failed run, read the error message, then check the screenshot at the fa
 Select **AI Analyze** on a job run to generate an analysis report. You need permission to edit the job or test, as for AI Fix. Viewers cannot run it.
 
 The report has an execution summary, failure analysis, performance insights and recommendations, based on the run data. It supports Playwright jobs (test failures with HTML report context) and k6 jobs (performance metrics and threshold breaches). If generation fails or returns nothing, the report dialog says so instead of showing an empty report.
-
-Self-hosted: an administrator must [configure an AI provider](/docs/app/deployment/self-hosted#optional-configuration) first.
 
 ## Analytics
 
@@ -69,7 +67,7 @@ Switching projects resets analytics filters, job selection, and any open compari
 
 The **Performance (k6)** view shows performance metrics for your load tests.
 
-![K6 Analytics](/screenshots/dashboard-k6-analytics.png)
+![K6 Analytics](/screenshots/dashboard-k6-analytics.webp)
 
 **Filters**
 
@@ -100,7 +98,7 @@ Area chart of requests per second across runs.
 
 When a job is selected and has 2 or more runs, select **Compare Runs** for a side-by-side comparison.
 
-![Run Comparison Dialog](/screenshots/dashboard-k6-compare-dialog.png)
+![Run Comparison Dialog](/screenshots/dashboard-k6-compare-dialog.webp)
 
 Pick a **Baseline (Left)** run and a **Compare To (Right)** run. Each dropdown entry shows the pass/fail status, date and time, P95 response time and run ID. The table shows both runs with delta values:
 
@@ -113,22 +111,20 @@ Pick a **Baseline (Left)** run and a **Compare To (Right)** run. Each dropdown e
 
 Deltas are green for an improvement and red for a regression. Select **View k6 Reports** to compare the k6 HTML reports side by side.
 
-![K6 Report Comparison](/screenshots/dashboard-k6-report-comparison.png)
+![K6 Report Comparison](/screenshots/dashboard-k6-report-comparison.webp)
 
 **AI Analyze**
 
 Select **AI Analyze** for an AI performance comparison report: metric comparison, what improved or regressed, potential causes and recommendations.
 
-![AI Performance Analysis](/screenshots/dashboard-k6-ai-report-comparison.png)
-
-Self-hosted: an administrator must [configure an AI provider](/docs/app/deployment/self-hosted#optional-configuration) first.
+![AI Performance Analysis](/screenshots/dashboard-k6-ai-report-comparison.webp)
 
 </Accordion>
 <Accordion title="Browser (Playwright) analytics" id="playwright-analytics">
 
 The **Browser (Playwright)** view shows browser test execution patterns and duration trends.
 
-![Playwright Analytics](/screenshots/dashboard-playwright-analytics.png)
+![Playwright Analytics](/screenshots/dashboard-playwright-analytics.webp)
 
 **Filters**
 

@@ -715,6 +715,13 @@
       "when": 1796588458091,
       "tag": "0101_subscriber_purge_at_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796728069003,
+      "tag": "0102_alert_history_keep_deleted_targets",
+      "breakpoints": true
     }
   ]
 }

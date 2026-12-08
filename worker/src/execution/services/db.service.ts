@@ -466,6 +466,7 @@ export class DbService implements OnModuleInit {
         .insert(alertHistory)
         .values({
           ...(id ? { id } : {}),
+          projectId: sql`(select project_id from jobs where id = ${jobId})`,
           jobId,
           runId,
           type,
@@ -694,6 +695,7 @@ export class DbService implements OnModuleInit {
         .insert(alertHistory)
         .values(
           providerIds.map((provider) => ({
+            projectId: sql`(select project_id from jobs where id = ${jobId})`,
             jobId,
             runId,
             type,

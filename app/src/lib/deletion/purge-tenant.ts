@@ -9,7 +9,7 @@ import type { DeletionRow } from "./jobs";
 import { quiesceOrganization } from "./organization";
 import { invalidateOrgState, invalidateProjectState, type DeletionMeta, metaPatch } from "./org-state";
 import { sendCompletionNotice } from "./notices";
-import { PURGE_BATCH, asInput, deleteStorage, limits, purgeJobStep, purgeMonitorStep, purgeRunBatch, reportColumns, type StepContext, type StepResult } from "./purge";
+import { PURGE_BATCH, asInput, deleteChildBatch, deleteStorage, limits, purgeJobStep, purgeMonitorStep, purgeRunBatch, reportColumns, type StepContext, type StepResult } from "./purge";
 
 /**
  * Project and organization purges. Both are phased and resumable: the whole position lives in the deletion row's cursor
@@ -19,7 +19,7 @@ import { PURGE_BATCH, asInput, deleteStorage, limits, purgeJobStep, purgeMonitor
  */
 
 type Child = { kind: "job" | "monitor"; id: string; phase?: string | null; cursor?: Record<string, unknown> };
-type ProjectState = { sub?: "jobs" | "monitors" | "runs" | "tests" | "storage" | "final"; child?: Child; counts?: Record<string, number> };
+type ProjectState = { sub?: "jobs" | "monitors" | "runs" | "tests" | "storage" | "alerts" | "final"; child?: Child; counts?: Record<string, number> };
 type OrgState = ProjectState & { stage?: "begin" | "quiesce" | "projects" | "reports" | "usage" | "billing" | "final"; projectId?: string; project?: ProjectState };
 type Pass = { done: true } | { done: false; state: ProjectState; delayMs?: number };
 
@@ -86,7 +86,13 @@ async function purgeProjectContent(row: DeletionRow, ctx: StepContext, projectId
       ]);
       if (results.some((r) => !r.success)) throw new Error("Could not delete project files; will retry");
     } finally { s3.destroy(); }
-    return { done: false, state: { ...state, sub: "final" } };
+    return { done: false, state: { ...state, sub: "alerts" } };
+  }
+  if (sub === "alerts") {
+    // Alert history is owned by the project and survives its monitors and jobs, so it is cleared here in batches
+    // rather than in the project row's cascade.
+    const n = await deleteChildBatch(ctx, "alert_history", "project_id", projectId);
+    return { done: false, state: n === 0 ? { ...state, sub: "final" } : { ...state, counts: count(state, "alerts", n) } };
   }
   return { done: true };
 }

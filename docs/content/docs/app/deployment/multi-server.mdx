@@ -100,7 +100,7 @@ sequenceDiagram
 
 ### Configure the main server
 
-In [Super Admin](/docs/app/admin/super-admin#locations), add and enable one entry per worker, such as `worker-main` and `worker-extra`. Each worker's `WORKER_LOCATION` must match its entry's code.
+In [Super Admin](/docs/app/deployment/super-admin#locations), add and enable one entry per worker, such as `worker-main` and `worker-extra`. Each worker's `WORKER_LOCATION` must match its entry's code.
 
 In the main server's `.env`, set `RUNNING_CAPACITY` to the total number of workers across all servers (2 here); the app admits at most that many concurrent runs:
 
@@ -195,7 +195,7 @@ A worker consumes every queue by default. For a lighter server (such as monitori
 WORKER_QUEUES=monitor
 ```
 
-An unknown token stops the worker at startup. Which workloads a location allows is set in Super Admin ([workload capabilities](/docs/app/admin/super-admin#workload-capabilities)).
+An unknown token stops the worker at startup. Which workloads a location allows is set in Super Admin ([workload capabilities](/docs/app/deployment/super-admin#workload-capabilities)).
 
 </Accordion>
 </Accordions>

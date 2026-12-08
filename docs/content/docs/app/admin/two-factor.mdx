@@ -4,7 +4,7 @@ description: Turn on two-factor authentication (2FA) for your Supercheck account
 icon: ShieldCheck
 ---
 
-Two-factor authentication (2FA) asks for a 6-digit code from an authenticator app after your password, or after GitHub or Google sign-in. Anyone who learns your password still can't sign in without your phone. It's available on every plan, Cloud and self-hosted.
+Two-factor authentication (2FA) asks for a 6-digit code from an authenticator app after your password, or after GitHub or Google sign-in. Anyone who learns your password still can't sign in without your phone. It's available on every plan.
 
 Supercheck uses time-based codes (TOTP) from any standard authenticator app, such as 1Password, Google Authenticator, Microsoft Authenticator or Authy. It doesn't send codes by SMS or email.
 
@@ -73,14 +73,13 @@ Invitations and CLI device logins continue once you enter the code.
 | **New backup codes** | **Account → Security** | Your password (or a recent sign-in) and a current authenticator or backup code. The old codes stop working. |
 | **Turn off** | **Account → Security** | Your password (or a recent sign-in) and a current authenticator or backup code. Your other sessions are signed out. |
 
-The QR code and setup key are shown only during setup. To move to a new phone, turn two-factor authentication off and set it up again. Ten wrong codes in a row lock these changes and 2FA sign-in for 15 minutes. Every change is recorded in the audit log, and we email you about it (best effort: a failed email does not undo the change). If you didn't make a change, reset your password from **Forgot password** on the sign-in page ([app.supercheck.io/forgot-password](https://app.supercheck.io/forgot-password) on Supercheck Cloud, `/forgot-password` on your own host when self-hosted) and contact support.
+The QR code and setup key are shown only during setup. To move to a new phone, turn two-factor authentication off and set it up again. Ten wrong codes in a row lock these changes and 2FA sign-in for 15 minutes. Every change is recorded in the audit log, and we email you about it (best effort: a failed email does not undo the change). If you didn't make a change, reset your password from **Forgot password** on the sign-in page ([app.supercheck.io/forgot-password](https://app.supercheck.io/forgot-password)) and contact support.
 
 ## Lost your authenticator and backup codes
 
-Contact support from the email address on your account. After support verifies it's you, they reset 2FA: this signs you out everywhere, revokes your CLI tokens and connected apps, and emails you. Then sign in with your password, or with GitHub or Google, and set up 2FA again. On a self-hosted install, the [super admin](/docs/app/admin/super-admin#reset-two-factor-authentication) does the reset.
+Contact support from the email address on your account. After support verifies it's you, they reset 2FA: this signs you out everywhere, revokes your CLI tokens and connected apps, and emails you. Then sign in with your password, or with GitHub or Google, and set up 2FA again.
 
 ## Good to know
 
 - **CLI tokens and API keys** keep working; 2FA protects signing in to the dashboard. A new CLI browser login asks for the code when it signs you in.
 - **Impersonation.** A super admin impersonating you can't see or change your 2FA settings.
-- **Self-hosted.** 2FA secrets and backup codes are encrypted with `BETTER_AUTH_SECRET`. Keep that value stable: changing it signs everyone out and locks out every user with 2FA until a super admin resets them. If the super admin also uses 2FA, no one can sign in to reset it, so restore the previous value instead.

@@ -10,7 +10,7 @@ A public page, with no sign-in, that shows system health, incidents and schedule
 
 Open **Communicate → Status Pages**, then **Manage** on a page to edit it.
 
-![Status Pages List](/screenshots/status-pages-list.png)
+![Status Pages List](/screenshots/status-pages-list.webp)
 
 ```mermaid
 flowchart LR
@@ -30,7 +30,7 @@ flowchart LR
 <Step>
 **Create the page.** Choose **Create status page** and enter a **Title** (internal), **Public Headline** and **Description**. It starts as a draft with a generated subdomain.
 
-![Create Status Page](/screenshots/status-page-create.png)
+![Create Status Page](/screenshots/status-page-create.webp)
 </Step>
 <Step>
 **Add components.** Publishing requires at least one public component.
@@ -43,7 +43,7 @@ flowchart LR
 </Step>
 </Steps>
 
-![Status Page Overview](/screenshots/status-page-overview.png)
+![Status Page Overview](/screenshots/status-page-overview.webp)
 
 | Action | Effect |
 |---|---|
@@ -53,11 +53,11 @@ flowchart LR
 
 ## Public page
 
-![Public Status Page](/screenshots/status-page-external.png)
+![Public Status Page](/screenshots/status-page-external.webp)
 
 Selecting an incident opens its full timeline.
 
-![Incident Details](/screenshots/status-page-incident-external.png)
+![Incident Details](/screenshots/status-page-incident-external.webp)
 
 | Section | Shows |
 |---|---|
@@ -94,7 +94,7 @@ Badge colors follow **Status colors**. With no recent data on any showcased comp
 
 A component is a public service. It can link to an internal service without publishing service details.
 
-![Components Tab](/screenshots/status-page-components.png)
+![Components Tab](/screenshots/status-page-components.webp)
 
 | Field | Purpose |
 |---|---|
@@ -103,7 +103,7 @@ A component is a public service. It can link to an internal service without publ
 | **Publish outage and recovery incidents automatically** | Optional, off by default. Posts a public update and notifies subscribers |
 | **Visibility** | Show on the public page, show only while degraded, link an internal service (never published) |
 
-![Add Component](/screenshots/status-page-add-component.png)
+![Add Component](/screenshots/status-page-add-component.webp)
 
 ```mermaid
 flowchart LR
@@ -148,11 +148,11 @@ Without monitors, a status you set by hand with no open update colours only toda
 
 The **Status updates** tab holds what visitors see. An update can link to an internal incident from the **Incidents** page. An automatic update links to the open internal incident its component's monitors triggered, if any.
 
-![Status updates tab](/screenshots/status-page-incidents.png)
+![Status updates tab](/screenshots/status-page-incidents.webp)
 
 Choose **New status update** (the page needs a component first):
 
-![Create Incident](/screenshots/status-page-create-incident.png)
+![Create Incident](/screenshots/status-page-create-incident.webp)
 
 Then fill in:
 
@@ -228,14 +228,14 @@ sequenceDiagram
 
 Choose **Subscribe**, enter an email, select **Subscribe via Email** and open the verification link within 24 hours. A confirmation email follows. Subscriber emails carry the page's logo, or only its name when none is set. Each update email links to the incident's public page and carries a signed unsubscribe link. Without `SECRET_ENCRYPTION_KEY`, update emails are not sent and their deliveries are marked failed. Resubmitting an unverified address within 5 minutes sends no new email.
 
-![Email Subscription](/screenshots/status-page-subscribe-email.png)
+![Email Subscription](/screenshots/status-page-subscribe-email.webp)
 
 </Tab>
 <Tab value="Slack">
 
 Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps), enable **Incoming Webhooks**, add one to a channel and paste its `https://hooks.slack.com` URL (the only host accepted) in the subscription dialog. Supercheck posts a confirmation link into that channel and the subscription stays **Pending** until someone opens it within 24 hours; resubmitting the same URL within 5 minutes posts nothing new. Messages are color-coded by impact and link back to the page.
 
-![Slack Subscription](/screenshots/status-page-subscribe-slack.png)
+![Slack Subscription](/screenshots/status-page-subscribe-slack.webp)
 
 </Tab>
 <Tab value="Webhook">
@@ -261,13 +261,13 @@ if (!valid) throw new Error("Invalid webhook signature");
 </Tab>
 </Tabs>
 
-![Subscribers Tab](/screenshots/status-page-subscribers.png)
+![Subscribers Tab](/screenshots/status-page-subscribers.webp)
 
 The **Subscribers** tab lists subscribers with verification status, search, CSV export, delivery history and retry for failed deliveries. Slack URLs are masked. Unpublishing a published page sends each active subscriber one closing message (a `status_page.unpublished` event for webhooks, in English), and unsubscribe links keep working. Deleting a page sends no notice.
 
 ## Settings
 
-![Settings Tab](/screenshots/status-page-settings.png)
+![Settings Tab](/screenshots/status-page-settings.webp)
 
 | Card | Contains |
 |---|---|
@@ -304,7 +304,7 @@ flowchart LR
 **Add the records.** In **Settings → DNS records**, copy both records exactly: a **CNAME** from the hostname to the target shown, and a **TXT** record named `_supercheck-challenge.<hostname>` with the value `supercheck-domain-verification=<status page id>`. Use a CNAME on that hostname only, with no A or AAAA record on it.
 </Step>
 <Step>
-**Verify DNS.** Choose it in **Settings**. The page does not need to be published first. On Supercheck Cloud, Settings then shows the HTTPS certificate being issued; it is usually active within a few minutes.
+**Verify DNS.** Choose it in **Settings**. The page does not need to be published first. Settings then shows the HTTPS certificate being issued; it is usually active within a few minutes.
 </Step>
 <Step>
 **Publish.** The custom domain serves the page only when the domain is verified and the page is published.
@@ -315,27 +315,12 @@ flowchart LR
 </Steps>
 
 <Callout type="warn">
-On Cloudflare, set the CNAME to **DNS only** (grey cloud), because a proxied record hides the CNAME. On Supercheck Cloud, leave it DNS only: Supercheck serves HTTPS for the hostname. Self-hosted pages can turn the proxy on after verification (see below). Keep the TXT record: ownership is rechecked daily while the CNAME is visible (DNS only), and a failed recheck never unverifies the domain.
+On Cloudflare, set the CNAME to **DNS only** (grey cloud), because a proxied record hides the CNAME. Leave it DNS only: Supercheck serves HTTPS for the hostname. Keep the TXT record: ownership is rechecked daily while the CNAME is visible (DNS only), and a failed recheck never unverifies the domain.
 </Callout>
 
 To remove the domain, clear the field and save. The default URL keeps working.
 
 <Accordions>
-<Accordion title="Self-hosted DNS and HTTPS" id="self-hosted-dns">
-
-| Purpose | Hostname | DNS record |
-|---|---|---|
-| Default page namespace (`STATUS_PAGE_DOMAIN`) | `[uuid].example.com` | Wildcard A/AAAA to your app |
-| Target shown in Settings | `cname.example.com` | A/AAAA to your app; omit if the wildcard covers it |
-| Custom status page | `status.example.net` | CNAME to `cname.example.com` |
-
-- Keep custom hostnames outside `STATUS_PAGE_DOMAIN`.
-- **HTTPS option (a):** add a certificate for the hostname to Traefik's dynamic TLS configuration, or to your own reverse proxy in front of the app at `127.0.0.1:${APP_HOST_PORT}` (default `3000`). The `status-custom` router in the HTTPS profile routes verified hostnames, but Traefik issues no certificate for them and serves its default self-signed one.
-- **HTTPS option (b):** on Cloudflare, verify first, then turn on the proxy for the hostname and set SSL/TLS to **Full** for it (a Configuration Rule `Hostname equals status.example.net` when the zone uses Full (strict)). **Full (strict)** fails against Traefik's default certificate. **Full** encrypts the hop to your server but does not check its certificate; if that network path is not trusted, use option (a) with **Full (strict)**.
-
-Supercheck Cloud issues HTTPS automatically. Local development uses `http://localhost:3000/status/[subdomain]`; custom domains need a publicly reachable `STATUS_PAGE_DOMAIN`.
-
-</Accordion>
 <Accordion title="Custom domain troubleshooting" id="custom-domain-troubleshooting">
 
 | Problem | Check |

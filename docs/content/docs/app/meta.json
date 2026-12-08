@@ -33,11 +33,11 @@
     "admin/two-factor",
     "admin/subscription",
     "admin/ai-sre-setup",
-    "[ShieldCheck][Super Admin (self-hosted)](/docs/app/admin/super-admin)",
     "---Deployment---",
     "[Server][Deployment overview](/docs/app/deployment)",
     "deployment/self-hosted",
     "deployment/multi-server",
+    "deployment/super-admin",
     "deployment/private-agent"
   ]
 }

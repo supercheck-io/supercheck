@@ -6,15 +6,15 @@ icon: BellRing
 
 Notifications tell your team when monitors fail, jobs break or services recover. **Communicate → Notifications** has two tabs: **Channels** and **Delivery history**.
 
-![Notification Channels](/screenshots/notification-channels.png)
+![Notification Channels](/screenshots/notification-channels.webp)
 
 ## Set up a channel
 
 <Brands names={["slack", "teams", "discord", "telegram", "webhook"]} />
 
-![Create a notification channel](/screenshots/notification-channel-dialog.png)
+![Create a notification channel](/screenshots/notification-channel-dialog.webp)
 
-Email uses your SMTP provider; the others use the service's webhook or bot token. Paging services (PagerDuty, Jira Service Management, Splunk On-Call, Better Stack, incident.io) are webhook channels with a [preset](#webhook-presets): a failure opens a page and the recovery resolves it.
+Email is sent by Supercheck; the others use the service's webhook or bot token. Paging services (PagerDuty, Jira Service Management, Splunk On-Call, Better Stack, incident.io) are webhook channels with a [preset](#webhook-presets): a failure opens a page and the recovery resolves it.
 
 <Steps>
 <Step>
@@ -70,31 +70,6 @@ sequenceDiagram
 
 Select **Email** and enter the recipients.
 
-<Accordions>
-<Accordion title="Self-hosted" id="self-hosted-smtp">
-
-An administrator configures SMTP. Set `SMTP_USER` and `SMTP_PASSWORD` only when the server requires authentication; `SMTP_FROM_EMAIL` is always required.
-
-```bash
-SMTP_HOST=smtp.resend.com
-SMTP_PORT=587
-SMTP_FROM_EMAIL=alerts@yourdomain.com
-
-# Optional: set BOTH only when SMTP authentication is required
-SMTP_USER=resend
-SMTP_PASSWORD=your-api-key
-```
-
-Reserved domains that cannot receive mail are always skipped, not bounced: `example.com`, `example.net`, `example.org`, and anything under `.example`, `.invalid`, `.test` or `.localhost`. To skip more, such as a test domain without an MX record, list them comma-separated (subdomains included):
-
-```bash
-SMTP_BLOCKED_RECIPIENT_DOMAINS=qa.yourdomain.com
-```
-
-**Supported providers:** Resend, SendGrid, Mailgun, Amazon SES, Gmail, Office 365
-
-</Accordion>
-</Accordions>
 
 </Tab>
 <Tab value="Slack">
@@ -170,7 +145,6 @@ Other Microsoft hosts, such as `outlook.office.com` or `*.azurewebsites.net`, ar
 | **Test diagnostics** | Redacted method, target host, sent header names, HTTP status, elapsed time, request hash and response hash |
 
 - **Advanced** is collapsed by default. It starts open when you edit a custom webhook with saved headers or a body template, and opens by itself when one of its fields has an error.
-- Self-hosted with `SELF_HOSTED=true` and `ALLOW_INTERNAL_TARGETS=true`: webhook channels (not Slack, Teams, Discord or Telegram) may use internal hosts and `http://` URLs. Cloud metadata and link-local addresses such as `169.254.169.254` stay blocked.
 - URLs, headers and other credentials are secrets and are cleared when you reopen a channel. Leave a field blank to keep its value, or enter a replacement and use **Test connection**. Saved headers survive only while the URL and preset stay the same; after changing either, enter the API key (Jira Service Management), the API token (incident.io) or the headers again (`{}` for none).
 
 Use **Test connection** before relying on delivery. See [Webhooks and paging services](#webhook-presets) for presets and templates.
@@ -197,7 +171,7 @@ Presets fill the method, headers and JSON body for common incident tools. Each a
 Preset payloads include placeholders such as `REPLACE_WITH_PAGERDUTY_ROUTING_KEY` and `REPLACE_WITH_JSM_INTEGRATION_KEY`. The typed credential fields replace them; a channel that still holds one is rejected. Check the endpoint URL in the vendor docs, because some providers generate tenant-specific URLs.
 </Callout>
 
-![PagerDuty channel with the routing key field](/screenshots/notification-channel-pagerduty.png)
+![PagerDuty channel with the routing key field](/screenshots/notification-channel-pagerduty.webp)
 
 <Accordions>
 <Accordion title="Default payload" id="default-payload">
@@ -489,7 +463,9 @@ Monitors that page only a paging service and open no incidents have no fallback.
 
 **Notifications → Delivery history** lists the latest 200 alert notifications. Incident updates and test sends are not listed; a test send shows its result in the channel's **Last test** column.
 
-![Alert History](/screenshots/alert-history.png)
+Alerts of a deleted monitor or job stay in delivery history, here and in `supercheck alert history`. They keep the name the monitor or job had and show a **Deleted monitor** or **Deleted job** label. Deleting a project or organization removes its delivery history.
+
+![Alert History](/screenshots/alert-history.webp)
 
 | Column | Shows |
 |---|---|
@@ -510,36 +486,36 @@ Each row also keeps delivery metadata for AI SRE correlation (provider or preset
 <Tab value="Email">
 
 <div style={{maxWidth: '320px'}}>
-![Job Failure Email](/screenshots/alert-email-job.png)
+![Job Failure Email](/screenshots/alert-email-job.webp)
 </div>
 
 <div style={{maxWidth: '320px'}}>
-![Monitor Alert Email](/screenshots/alert-email-monitor.png)
+![Monitor Alert Email](/screenshots/alert-email-monitor.webp)
 </div>
 
 </Tab>
 <Tab value="Slack">
 
 <div style={{maxWidth: '400px'}}>
-![Slack Alert](/screenshots/alert-slack.png)
+![Slack Alert](/screenshots/alert-slack.webp)
 </div>
 
 </Tab>
 <Tab value="Discord">
 
 <div style={{maxWidth: '400px'}}>
-![Discord Alert](/screenshots/alert-discord.png)
+![Discord Alert](/screenshots/alert-discord.webp)
 </div>
 
 </Tab>
 <Tab value="Teams">
 
 <div style={{maxWidth: '400px'}}>
-![Teams Job Notification](/screenshots/alert-teams-job.png)
+![Teams Job Notification](/screenshots/alert-teams-job.webp)
 </div>
 
 <div style={{maxWidth: '400px'}}>
-![Teams Monitor Notification](/screenshots/alert-teams-monitor.png)
+![Teams Monitor Notification](/screenshots/alert-teams-monitor.webp)
 </div>
 
 </Tab>

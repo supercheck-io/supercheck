@@ -6,6 +6,8 @@ export const alertHistorySchema = z.object({
   targetType: z.enum(["monitor", "job"]),
   targetId: z.string(),
   targetName: z.string(),
+  /** The monitor or job was deleted; the alert is kept under the name it had. */
+  targetDeleted: z.boolean().optional(),
   type: z.string(),
   message: z.string(),
   status: z.enum(["sent", "failed", "pending"]),

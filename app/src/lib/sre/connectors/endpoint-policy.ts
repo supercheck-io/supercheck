@@ -134,7 +134,7 @@ export async function assertEndpointAllowedForExecution(endpointUrl: string | nu
   }
 
   if (url.protocol !== "https:") {
-    throw new Error("Direct cloud connectors must use HTTPS. Use self-hosted mode or a Private Agent for HTTP private endpoints.");
+    throw new Error("Direct cloud connectors must use HTTPS. Use a Private Agent for HTTP private endpoints.");
   }
 
   const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");

@@ -73,6 +73,17 @@ describe('GET /api/runs/[runId]/stream', () => {
     expect(completes).toEqual(['{"status":"passed"}']);
   });
 
+  it('flags a user-cancelled run in the complete event, but not any other error', async () => {
+    findFirst.mockResolvedValue({ status: 'error', errorDetails: 'Cancellation requested by user' });
+    const state = await open();
+    await jest.advanceTimersByTimeAsync(POLL_MS * 2);
+    expect(state.text).toContain('event: complete\ndata: {"status":"error","cancelled":true}');
+    findFirst.mockResolvedValue({ status: 'error', errorDetails: 'boom' });
+    const other = await open();
+    await jest.advanceTimersByTimeAsync(POLL_MS * 2);
+    expect(other.text).toContain('event: complete\ndata: {"status":"error"}\n');
+  });
+
   it('closes a run that stays queued past the maximum lifetime, without a complete event', async () => {
     findFirst.mockResolvedValue({ status: 'queued' });
     const state = await open();

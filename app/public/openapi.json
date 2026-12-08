@@ -2655,7 +2655,7 @@
       "delete": {
         "operationId": "deleteJob",
         "summary": "Delete a job",
-        "description": "Permanently delete a job and all its associated runs. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
+        "description": "Permanently delete a job and all its associated runs. Alerts already sent stay in alert history. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
         "tags": [
           "Jobs"
         ],
@@ -3335,10 +3335,11 @@
                 "passed",
                 "failed",
                 "error",
-                "blocked"
+                "blocked",
+                "cancelled"
               ]
             },
-            "description": "Filter by status"
+            "description": "Filter by status. `cancelled` is a run a user cancelled; `error` excludes those."
           }
         ],
         "responses": {
@@ -4138,7 +4139,7 @@
       "get": {
         "operationId": "getTestTags",
         "summary": "Get test tags",
-        "description": "List all tags attached to a test.",
+        "description": "List all tags attached to a test, with each tag's ID, name and color.",
         "tags": [
           "Tests"
         ],
@@ -4765,7 +4766,7 @@
       "delete": {
         "operationId": "deleteMonitor",
         "summary": "Delete a monitor",
-        "description": "Permanently delete a monitor and its check history. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
+        "description": "Permanently delete a monitor and its check history. Alerts already sent stay in alert history. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
         "tags": [
           "Monitors"
         ],
@@ -5278,7 +5279,7 @@
       "get": {
         "operationId": "listTags",
         "summary": "List tags",
-        "description": "List all tags in the current project.",
+        "description": "List all tags in the current project, with each tag's ID, name and color.",
         "tags": [
           "Tags"
         ],
@@ -5423,7 +5424,7 @@
       "get": {
         "operationId": "getTag",
         "summary": "Get a tag",
-        "description": "Return a single tag by ID.",
+        "description": "Return a single tag by ID, with its name and color, from the current project.",
         "tags": [
           "Tags"
         ],
@@ -5458,7 +5459,7 @@
       "put": {
         "operationId": "updateTag",
         "summary": "Update a tag",
-        "description": "Rename a tag or change its color.",
+        "description": "Rename a tag or change its color. The change applies wherever the tag is used.",
         "tags": [
           "Tags"
         ],
@@ -7529,7 +7530,7 @@
       "delete": {
         "operationId": "deleteOrganization",
         "summary": "Request organization deletion",
-        "description": "Owner only. Schedules the organization for deletion. The organization becomes read-only for a grace window (14 days by default, ORG_DELETION_GRACE_DAYS on self-hosted installations) during which the owner can cancel. A self-hosted installation with ORG_DELETION_GRACE_DAYS=0 has no window: the purge is queued at once and the deletion cannot be cancelled. A subscription stops renewing and ends at the end of the paid period, and the owners are emailed when mail is configured. After the window the projects, data and stored files are deleted permanently. Audit log entries are kept for 12 months with email addresses removed. The body must repeat the organization name in confirmName. Needs a session created within the last few minutes (403 with code REAUTH_REQUIRED otherwise). Not allowed while impersonating. Requires an interactive, same-origin browser session; project-scoped CLI tokens receive 403.",
+        "description": "Owner only. Schedules the organization for deletion. The organization becomes read-only for a grace window (14 days) during which the owner can cancel. A subscription stops renewing and ends at the end of the paid period, and the owners are emailed when mail is configured. After the window the projects, data and stored files are deleted permanently. Audit log entries are kept for 12 months with email addresses removed. The body must repeat the organization name in confirmName. Needs a session created within the last few minutes (403 with code REAUTH_REQUIRED otherwise). Not allowed while impersonating. Requires an interactive, same-origin browser session; project-scoped CLI tokens receive 403.",
         "tags": [
           "Organizations"
         ],
@@ -13915,10 +13916,16 @@
             "type": "string"
           },
           "targetId": {
-            "type": "string"
+            "type": "string",
+            "description": "Id of the monitor or job. Empty when it was deleted."
           },
           "targetName": {
-            "type": "string"
+            "type": "string",
+            "description": "Name of the monitor or job. For a deleted one, the name it had when the alert was raised."
+          },
+          "targetDeleted": {
+            "type": "boolean",
+            "description": "True when the monitor or job was deleted; the alert is kept."
           },
           "type": {
             "type": "string",
@@ -15732,8 +15739,8 @@
           "timeoutSeconds": {
             "type": "integer",
             "minimum": 1,
-            "description": "1-3600 (5-120 with `aiEndpoint`, where it is the total time limit and defaults to 60; 5-60 on mcp_server monitors, default 30); must not exceed `frequencyMinutes` x 60. A save that raises the timeout above the interval, or shortens the interval below the timeout, returns 400; a monitor already in that state still saves other changes.",
-            "maximum": 3600
+            "description": "1-300 (5-120 with `aiEndpoint`, where it is the total time limit and defaults to 60; 5-60 on mcp_server monitors, default 30); must not exceed `frequencyMinutes` x 60. A save that raises the timeout above the interval, or shortens the interval below the timeout, returns 400; a monitor already in that state still saves other changes.",
+            "maximum": 300
           },
           "regions": {
             "type": "array",
@@ -18060,11 +18067,12 @@
             ],
             "format": "date-time"
           },
-          "logs": {
+          "logsUrl": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Path of the run's console log (k6 runs with a report), served to project members; null otherwise"
           },
           "errorDetails": {
             "type": [

@@ -30,6 +30,9 @@ This release adds two-factor authentication, deploy tracking and a Help menu, an
 - **Status page notifications.** Subscriber notifications retry for about 30 minutes, so a short outage of the receiving endpoint no longer drops them.
 - **Connector errors.** A failed connector check shows a short TLS message instead of raw OpenSSL text.
 - **Requirement coverage.** Coverage refreshes after a k6 job runs.
+- **Alert history.** Alerts from a deleted monitor or job stay in the alert history.
+- **Run details.** Run details link to the console log, and the failure reason names the first failing test.
+- **Check timeouts.** Monitor check timeouts are capped at 300 seconds.
 - **Supercheck Cloud.** Plan limits, usage reporting, seat changes and account recovery are more reliable.
 
 ## [1.7.0] - 2026-12-05

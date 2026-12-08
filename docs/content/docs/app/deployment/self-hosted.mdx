@@ -186,16 +186,16 @@ Edit `.env` in `deploy/docker`, then run `sudo docker compose up -d --force-recr
 |----------|---------|---------|
 | `SIGNUP_ENABLED` | `true` | `false` disables open registration (invited users still work) |
 | `ALLOWED_EMAIL_DOMAINS` | empty | Comma-separated signup allowlist, for example `acme.com,acme.org` |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL`, `SMTP_USER`, `SMTP_PASSWORD` | unset (`SMTP_PORT` `587`) | Email for alerts and invitations (disabled without `SMTP_HOST`) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL`, `SMTP_USER`, `SMTP_PASSWORD` | unset (`SMTP_PORT` `587`) | Email for alerts and invitations (disabled without `SMTP_HOST`). `SMTP_FROM_EMAIL` is required; set `SMTP_USER` and `SMTP_PASSWORD` only when the server requires authentication. Works with Resend, SendGrid, Mailgun, Amazon SES, Gmail and Office 365 |
 | `ORG_DELETION_GRACE_DAYS` | `14` | Days an owner can cancel a requested organization deletion before the data is purged (0 to 365). The organization is read-only during the window. `0` removes the window (self-hosted only): the purge is queued at once and runs in the background, and if queueing fails the deletion sweep picks it up |
 | `ORG_DELETION_REAUTH_MINUTES` | `10` | Minutes a session may be old before an owner must sign in again to request an organization deletion (1 to 60) |
 | `AUDIT_EMAIL_SCRUB_DAYS` | `30` | Days before email addresses in audit log details are replaced by a hash. Audit logs are removed after 12 months |
 | `SMTP_FROM_NAME`, `SMTP_REPLY_TO` | `Supercheck`, unset | Display name for the From address and an optional Reply-To address on every email |
-| `SMTP_BLOCKED_RECIPIENT_DOMAINS` | unset | Extra recipient domains never emailed (reserved domains such as `example.com` are always skipped) |
+| `SMTP_BLOCKED_RECIPIENT_DOMAINS` | unset | Extra recipient domains never emailed (`example.com`, `example.net`, `example.org` and anything under `.example`, `.invalid`, `.test` or `.localhost` are always skipped) |
 | `AI_PROVIDER`, `AI_MODEL`, `OPENAI_API_KEY` | `openai`, `gpt-6-luna`, unset | AI features and AI SRE. Other providers: [Docker environment reference](https://github.com/supercheck-io/supercheck/blob/v1.8.0/deploy/docker/README.md#environment-variables) |
 | `SRE_AUTOMATION_ENABLED` | `false` | AI triage of alert incidents; can incur provider charges. Incidents open from alerts without it. Set in the app (the worker only needs `SRE_ENABLED`) |
 | `SRE_ENABLED` | `true` | Turns AI SRE (triage, investigations, chat) and opening incidents from alerts on or off. With `false`, alerts still notify but open no incidents |
-| `SRE_DAILY_TOKEN_LIMIT_PER_ORG` | `2000000` | Daily AI token limit per organization for AI SRE (UTC day). `0` disables |
+| `SRE_DAILY_TOKEN_LIMIT_PER_ORG` | `2000000` | Daily AI token limit per organization for AI SRE (UTC day). `0` disables. Playground AI Create and AI Fix have no limits on self-hosted installs |
 | `ALLOW_INTERNAL_TARGETS` | `false` | `true` lets monitors target private, loopback and reserved addresses (cloud metadata and link-local addresses stay blocked) |
 | `RUNNING_CAPACITY` | `1` | Maximum runs executing at once. Set it to the number of worker replicas (`WORKER_REPLICAS`) |
 | `QUEUED_CAPACITY` | `10` | Maximum runs waiting in the queue |
@@ -219,7 +219,42 @@ sudo docker compose exec app node scripts/bootstrap-admin.js your-email@example.
 
 Off by default. Set `MCP_SERVER_ENABLED=true` and recreate the app to let [MCP clients](/docs/mcp) such as Claude, Cursor and VS Code connect over OAuth. `BETTER_AUTH_URL` must be the public HTTPS URL (Docker derives it from `APP_DOMAIN`).
 
-Two optional settings: `MCP_DYNAMIC_CLIENT_REGISTRATION` (default `true`) accepts clients that register themselves; set it to `false` to refuse them (clients that publish a Client ID Metadata Document can still connect). `MCP_JWKS_URL` sets where the server loads its own token-signing keys; it defaults to `http://localhost:$PORT/api/auth/jwks` in the same process, and an override must serve this app's own keys.
+Two optional settings: `MCP_DYNAMIC_CLIENT_REGISTRATION` (default `true`) accepts clients that register themselves; set it to `false` to refuse them (clients that publish a Client ID Metadata Document can still connect). `MCP_JWKS_URL` sets where the server loads its own token-signing keys; it defaults to `http://localhost:$PORT/api/auth/jwks` in the same process, and an override must serve this app's own keys. `MCP_ALLOWED_ORIGINS` adds browser origins allowed to call `/api/mcp` besides the app URL: comma-separated exact origins such as `https://tools.example.com`, default ports omitted, no wildcards or paths.
+
+Connect clients to `https://<your-domain>/api/mcp`. If `/api/mcp` returns `404 not_found`, MCP is off. If the app crashes on start with a `BETTER_AUTH_URL` error, set it to the public HTTPS URL (`http://localhost:3000` is accepted locally). Behind a proxy, pass the `Authorization` header through to `/api/mcp`. The concurrency caps (4 requests per app, 8 per user) apply per app replica; rate limits are shared through Redis, and `503 rate_limiter_unavailable` means Redis is unreachable.
+
+</Accordion>
+<Accordion title="CLI and recorder" id="cli-and-recorder">
+
+**CLI.** Point it at your server with `SUPERCHECK_URL=https://<your-domain>` or `supercheck login --url https://<your-domain>`. Browser sign-in needs `DEVICE_AUTH_ENABLED=true`; without it, use `supercheck login --token`. In CI, set a `SUPERCHECK_URL` variable; a called GitHub workflow does not inherit the caller's `env`, so pass the `supercheck-url` input. Behind Cloudflare's proxy, use SSL mode **Full (strict)**.
+
+**Recorder.** Open the extension's **Options**, expand **Self-hosted instance**, enter your HTTPS URL (`http://localhost` also works) and select **Save**, then sign in to that instance in the same browser profile. Saving the URL is the trust decision: the extension talks only to that exact origin. Changing it clears the previous credential, and keys never leave their instance. If the extension is not detected, save the exact origin and reload the tab; if the instance is unreachable, check its certificate and network access.
+
+</Accordion>
+<Accordion title="Self-hosted behavior" id="self-hosted-behavior">
+
+- **Internal targets:** `ALLOW_INTERNAL_TARGETS=true` lets monitors reach private hosts, such as an Ollama or vLLM server. Webhook channels may use internal hosts and `http://` only when `SELF_HOSTED=true` is also set; Slack, Teams, Discord and Telegram never do. Cloud metadata and link-local addresses such as `169.254.169.254` stay blocked.
+- **AI SRE connectors:** Direct mode can reach internal HTTP and HTTPS endpoints, including localhost and private ranges. It blocks `169.254.0.0/16`, `100.100.100.200`, `168.63.129.16`, `192.0.0.192`, `fe80::/10` and `fd00:ec2::254`. Use a [Private Agent](/docs/app/deployment/private-agent) for networks the server cannot reach.
+- **Two-factor authentication:** secrets and backup codes are encrypted with `BETTER_AUTH_SECRET`. Changing it signs everyone out and locks out every 2FA user until a Super Admin resets them; if the Super Admin also uses 2FA, restore the previous value.
+- **Organization deletion:** a Super Admin can end the deletion window early with **Purge now**, for example for a legal erasure request. Without SMTP, no deletion emails are sent.
+- **Background removals:** a Super Admin can see and retry removals that kept failing.
+- **Capacity:** `503 EXECUTION_QUEUE_UNAVAILABLE` means no worker is ready: check that one is running and has finished starting, then check Redis and the app's connection settings. Scaling: [Docker scaling reference](https://github.com/supercheck-io/supercheck/blob/main/deploy/docker/README.md#scaling-workers).
+- **Heartbeat URLs** use the public app URL; no extra setting is needed.
+- **Plans:** there is no subscription, billing or plan limit, and the subscription and billing checks are skipped.
+
+</Accordion>
+<Accordion title="Changing the encryption key" id="encryption-key">
+
+Secrets are encrypted with the instance's `SECRET_ENCRYPTION_KEY`. Secrets saved from this version on record which key encrypted them. To rotate, do it in two steps so every process can read the new key before anything is written with it:
+
+1. Set `OLD_KEY,NEW_KEY` on the app and every worker, and restart them. Nothing changes yet: the first key still encrypts.
+2. Set `NEW_KEY,OLD_KEY` everywhere and restart again. New and edited secrets now use the new key, and existing secrets stay readable through the old one.
+
+The first key in the list encrypts; any listed key decrypts. Only the current key and one previous key are accepted.
+
+If you replace the key without keeping the old one, existing secrets can no longer be decrypted and runs that use them fail. Re-enter each secret in that case.
+
+Upgrade the app and every worker before you rotate: earlier versions read the whole value as one key. Nothing moves to the new key on its own: an item moves when you re-enter its value and save. This covers every encrypted item, not only variables: connector credentials, notification channel secrets, status page webhook secrets, heartbeat URLs and the MCP endpoint secret. Keep the old key in the list until you have re-saved all of them, and treat it as permanent until then. If the old key was exposed, remove it once you have re-saved everything, because anyone who can write to the database could forge secrets under a key that is still listed. Unsubscribe links in status page emails stay valid after a rotation while the old key is listed.
 
 </Accordion>
 <Accordion title="Status page HTTPS" id="status-page-https">
@@ -267,6 +302,8 @@ Check `sudo docker compose logs traefik | grep -i acme`, then open `https://<id>
 </Steps>
 
 To turn it off, remove both lines from `.env` and run `sudo docker compose up -d`.
+
+For custom domains, point the CNAME target shown in **Settings** (`STATUS_PAGE_CNAME_TARGET`) at the app with an A/AAAA record (omit it if the wildcard covers it), and keep custom hostnames outside `STATUS_PAGE_DOMAIN`. The `status-custom` router routes verified hostnames but issues no certificate, so either add one to Traefik's dynamic TLS configuration (or your own proxy at `127.0.0.1:${APP_HOST_PORT}`), or use Cloudflare: verify first, then turn on the proxy with SSL/TLS **Full**. **Full (strict)** fails against Traefik's default certificate; add a Configuration Rule for the hostname if the zone uses it.
 
 </Accordion>
 </Accordions>

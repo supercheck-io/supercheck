@@ -6,7 +6,7 @@ icon: K6Mark
 
 Run k6 scripts to validate your application under load.
 
-![Performance Test Editor](/screenshots/performance-test-editor.png)
+![Performance Test Editor](/screenshots/performance-test-editor.webp)
 
 ## Create a performance test
 
@@ -25,7 +25,7 @@ Write a k6 script in the editor and set the load profile (VUs, duration).
 <Accordions>
 <Accordion title="Worker availability (503 EXECUTION_QUEUE_UNAVAILABLE)" id="worker-availability">
 
-If no worker is available to run k6 tests, the API returns HTTP 503 with code `EXECUTION_QUEUE_UNAVAILABLE`. The same response is returned, without creating a run, while the app cannot reach Redis for more than about two seconds. Retry after the `Retry-After` interval. Self-hosted: make sure a worker is running and has finished starting, or check the Redis (or Sentinel) service and the app's connection settings.
+If no worker is available to run k6 tests, the API returns HTTP 503 with code `EXECUTION_QUEUE_UNAVAILABLE`. The same response is returned, without creating a run, while the app cannot reach Redis for more than about two seconds. Retry after the `Retry-After` interval.
 </Accordion>
 </Accordions>
 
@@ -69,13 +69,13 @@ export default function () {
 
 Watch execution logs live as the test runs, then review them afterwards.
 
-![Streaming Logs](/screenshots/performance-test-streaming-logs.png)
+![Streaming Logs](/screenshots/performance-test-streaming-logs.webp)
 
-![Result Logs](/screenshots/performance-test-result-logs.png)
+![Result Logs](/screenshots/performance-test-result-logs.webp)
 
 The report shows request rate, response time (p50, p95, p99), error rate and throughput.
 
-![Performance Report](/screenshots/performance-test-report.png)
+![Performance Report](/screenshots/performance-test-report.webp)
 
 ## Load profiles
 

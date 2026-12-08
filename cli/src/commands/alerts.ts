@@ -29,7 +29,7 @@ alertCommand
     // Older servers send no incident; show it as "#<number>" when the alert opened or joined one.
     const rows = items.map((item) => {
       const incident = item.incident as { number?: number } | null | undefined
-      return { ...item, incident: incident?.number ? `#${incident.number}` : '' }
+      return { ...item, incident: incident?.number ? `#${incident.number}` : '', deleted: item.targetDeleted ? 'deleted' : '' }
     })
 
     output(rows, {
@@ -39,6 +39,7 @@ alertCommand
         { key: 'targetName', header: 'Target' },
         { key: 'type', header: 'Alert Type' },
         { key: 'status', header: 'Status' },
+        { key: 'deleted', header: 'Deleted' },
         { key: 'incident', header: 'Incident' },
         { key: 'timestamp', header: 'Time' },
       ],

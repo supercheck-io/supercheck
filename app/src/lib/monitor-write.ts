@@ -7,6 +7,7 @@ import { isUuid } from "@/lib/uuid";
 import { channelsOptional } from "@/lib/incident-settings";
 import { alertThresholdError } from "@/lib/alert-thresholds";
 import { sanitizeString } from "@/lib/input-sanitizer";
+import { MAX_CHECK_TIMEOUT_SECONDS } from "@/lib/monitor-validation";
 import catalog from "@/lib/billing/plan-catalog.json";
 import { normalizeWarningToggles } from "@/lib/alerts/warning-kinds";
 import { HEARTBEAT_MAX_INTERVAL_MINUTES } from "@/lib/heartbeat/state";
@@ -446,10 +447,16 @@ export function timeoutFrequencyError(
   next: { config: MonitorConfig | null | undefined; frequencyMinutes: unknown },
 ): string | null {
   const timeout = next.config?.timeoutSeconds;
-  if (typeof timeout !== "number" || typeof next.frequencyMinutes !== "number") return null;
+  if (typeof timeout !== "number") return null;
+  const priorTimeout = previous?.config?.timeoutSeconds;
+  // Checks stop at the cycle deadline's per-check ceiling (the worker caps them there too); a stored, longer
+  // timeout keeps saving, but none may be set above the ceiling or raised further.
+  if (timeout > MAX_CHECK_TIMEOUT_SECONDS && !(typeof priorTimeout === "number" && timeout <= priorTimeout)) {
+    return `config.timeoutSeconds must be at most ${MAX_CHECK_TIMEOUT_SECONDS} seconds`;
+  }
+  if (typeof next.frequencyMinutes !== "number") return null;
   const excess = timeout - next.frequencyMinutes * 60;
   if (excess <= 0) return null;
-  const priorTimeout = previous?.config?.timeoutSeconds;
   const priorExcess = typeof priorTimeout === "number" && previous ? priorTimeout - previous.frequencyMinutes * 60 : 0;
   if (excess <= priorExcess) return null;
   return `config.timeoutSeconds (${timeout}) cannot exceed the check interval of ${next.frequencyMinutes * 60} seconds`;

@@ -5,9 +5,9 @@ import { SiteHeader } from "../../../components/site-header";
 import { SiteFooter } from "../../../components/site-footer";
 import { JsonLd } from "../../../components/json-ld";
 import { CheckList, primaryButton, secondaryButton, textLink } from "../../../components/landing/ui";
-import { comparisons, comparisonRows, getComparison, rowStyle } from "../../../lib/compare";
+import { comparisons, comparisonRows, getComparison, rowStyle, vendorPricing } from "../../../lib/compare";
 import { AREA_SOFT, ComparisonCards, FaqAccordion, SupercheckTile, VendorTile } from "../../../components/marketing-cards";
-import { COMPETITORS, SUPERCHECK_PLANS } from "../../../lib/pricing-data";
+import { SUPERCHECK_PLANS } from "../../../lib/pricing-data";
 import { breadcrumbJsonLd, faqJsonLd, pageMetadata } from "../../../lib/page-metadata";
 import { DEMO_URL } from "../../../lib/site-nav";
 
@@ -32,7 +32,7 @@ const cell = "px-4 py-3 align-top";
 export default async function ComparePage({ params }: { params: Promise<{ vendor: string }> }) {
   const c = getComparison((await params).vendor);
   if (!c) notFound();
-  const vendor = COMPETITORS.find((v) => v.id === c.vendorKey)!;
+  const vendor = vendorPricing(c);
   const rows = comparisonRows(c);
 
   return (
@@ -53,6 +53,12 @@ export default async function ComparePage({ params }: { params: Promise<{ vendor
           </Link>
           <h1 className="mt-3 max-w-4xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:leading-[1.08]">{c.title}</h1>
           <p className="mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-fd-muted-foreground">{c.intro}</p>
+          {c.guide && (
+            <Link href={c.guide.href} className={`${textLink} mt-4`}>
+              {c.guide.label}
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
+          )}
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={primaryButton}>
               Try the live demo
@@ -164,7 +170,7 @@ export default async function ComparePage({ params }: { params: Promise<{ vendor
                   {c.name}
                 </h3>
                 <p className="mt-4 flex-1 text-sm leading-relaxed text-fd-muted-foreground">
-                  {vendor.billing} {vendor.note}
+                  {vendor.billing}
                 </p>
                 <a href={c.sourceUrl} target="_blank" rel="noopener noreferrer" className={`${textLink} mt-4`}>
                   {c.name} pricing

@@ -34,6 +34,11 @@ describe("alert history Incident column", () => {
     expect(screen.getByRole("button", { name: "open api" })).toHaveAttribute("data-alert-id", "a1");
   });
 
+  it("offers no Open incident for an alert of a deleted target", () => {
+    renderIncidentCell({ targetDeleted: true });
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it.each([{ type: "monitor_recovery" }, { status: "pending" as never }])("shows a dash for %j", (alert) => {
     renderIncidentCell(alert);
     expect(screen.queryByRole("button")).toBeNull();
@@ -90,5 +95,25 @@ describe("alert history Type column for warnings", () => {
   it("offers no Open incident for a warning", () => {
     renderIncidentCell({ type: "monitor_warning" });
     expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
+describe("alert history Title column", () => {
+  const titleColumn = columns.find((column) => (column as { accessorKey?: string }).accessorKey === "targetName")!;
+  const renderTitle = (alert: Partial<AlertHistory>) => {
+    const original = { id: "a1", targetName: "api", targetType: "monitor", ...alert } as AlertHistory;
+    const cell = titleColumn.cell as (ctx: CellContext<AlertHistory, unknown>) => React.ReactNode;
+    render(<>{cell({ row: { original, getValue: () => original.targetName } } as unknown as CellContext<AlertHistory, unknown>)}</>);
+  };
+
+  it("labels the alert of a deleted monitor or job under its stored name", () => {
+    renderTitle({ targetDeleted: true, targetType: "job" });
+    expect(screen.getByText("api")).toBeInTheDocument();
+    expect(screen.getByTestId("alert-target-deleted")).toHaveTextContent("Deleted job");
+  });
+
+  it("shows no label for a live target", () => {
+    renderTitle({});
+    expect(screen.queryByTestId("alert-target-deleted")).toBeNull();
   });
 });

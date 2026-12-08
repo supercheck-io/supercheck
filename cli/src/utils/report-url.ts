@@ -8,6 +8,9 @@ export function publicReportUrl(client: { getBaseUrl(): string }, input: Record<
   let run = input
   if (run.testCount === 0 && !run.jobId) { run = { ...run }; delete run.testCount }
   const id = run.id ?? run.runId
+  const base = () => client.getBaseUrl().replace(/\/$/, '')
+  // The console log link is an app path (/api/test-results/<id>/console.log): make it absolute like the report.
+  if (typeof run.logsUrl === 'string' && run.logsUrl.startsWith('/api/test-results/')) run = { ...run, logsUrl: `${base()}${run.logsUrl}` }
   if (typeof run.reportUrl !== 'string' || !run.reportUrl || typeof id !== 'string') return run
-  return { ...run, reportUrl: `${client.getBaseUrl().replace(/\/$/, '')}/api/test-results/${encodeURIComponent(id)}/report/index.html` }
+  return { ...run, reportUrl: `${base()}/api/test-results/${encodeURIComponent(id)}/report/index.html` }
 }

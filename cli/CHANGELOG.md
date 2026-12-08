@@ -23,6 +23,8 @@ This release adds deploy tracking.
 - **Script validation messages.** `validate`, `test validate`, `deploy` and `job` commands show the server's explanation of a script error instead of a generic request failure.
 - **Monitor create help.** `monitor create --help` states the default incident and alert settings.
 - **Confirmation errors.** `maintenance delete`, `incident resolve` and `upgrade` without `--force` (or `--yes`) in a non-interactive session now fail with `CONFIRMATION_REQUIRED` and the command to re-run, like other commands.
+- **Output streams.** `whoami` and `doctor` print to stdout, and `health --url` checks the URL before connecting.
+- **Cancelled runs.** Run lists and filters report cancelled runs consistently.
 
 ## [0.7.0] - 2026-12-05
 

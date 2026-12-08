@@ -4,15 +4,20 @@ description: Add the Supercheck MCP server to Claude, Cursor, VS Code and other 
 icon: Link
 ---
 
-You need access to the project you want to share and a server with MCP turned on. Self-hosting? Follow [Self-hosted](/docs/app/deployment/self-hosted#connecting-ai-tools-mcp-off-by-default) first. Replace `https://your-supercheck-host` with your URL (`http://localhost:3000` for a local install).
+Connect Claude, Cursor, VS Code or any MCP client to `https://app.supercheck.io/api/mcp`. You need access to the project you want to share.
 
 ## Add the server
 
-<Tabs items={['Claude Code', 'Cursor', 'VS Code', 'Other clients']}>
+<Tabs items={['Claude', 'Claude Code', 'Cursor', 'VS Code', 'Other clients']}>
+<Tab value="Claude">
+
+Open [Supercheck in the Claude connectors directory](https://claude.ai/directory/connectors/supercheck) and select **Connect**. This works in Claude on the web, desktop and mobile.
+
+</Tab>
 <Tab value="Claude Code">
 
 ```bash
-claude mcp add --transport http supercheck https://your-supercheck-host/api/mcp
+claude mcp add --transport http supercheck https://app.supercheck.io/api/mcp
 ```
 
 Then run `/mcp` inside Claude Code, choose **supercheck**, and sign in.
@@ -25,7 +30,7 @@ Add to `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (all projects):
 ```json
 {
   "mcpServers": {
-    "supercheck": { "url": "https://your-supercheck-host/api/mcp" }
+    "supercheck": { "url": "https://app.supercheck.io/api/mcp" }
   }
 }
 ```
@@ -38,7 +43,7 @@ Add to `.vscode/mcp.json`:
 ```json
 {
   "servers": {
-    "supercheck": { "type": "http", "url": "https://your-supercheck-host/api/mcp" }
+    "supercheck": { "type": "http", "url": "https://app.supercheck.io/api/mcp" }
   }
 }
 ```
@@ -46,7 +51,7 @@ Add to `.vscode/mcp.json`:
 </Tab>
 <Tab value="Other clients">
 
-Claude Desktop, ChatGPT and any client with remote MCP and OAuth: add a **custom connector** with `https://your-supercheck-host/api/mcp`. Stdio-only clients can bridge with `npx mcp-remote https://your-supercheck-host/api/mcp`.
+ChatGPT and any client with remote MCP and OAuth: add a **custom connector** with `https://app.supercheck.io/api/mcp`. Stdio-only clients can bridge with `npx mcp-remote https://app.supercheck.io/api/mcp`.
 
 </Tab>
 </Tabs>
@@ -101,16 +106,16 @@ Then try: "Use Supercheck to list the failed runs from today", "Which monitors a
 
 Open **Connected apps** from the user menu (or press Cmd+K and type it). The same list is under **Account**, **Connected apps**. Each row shows the app, whether its publisher is verified, the project, the permissions you granted, when it connected and its last sign-in refresh. **Disconnect** removes access at once: the next call is refused, even with a recent token. Tool calls are recorded in the audit log with user, app, project and duration, never arguments or results.
 
-![Connected apps](/screenshots/connected-apps.png)
+![Connected apps](/screenshots/connected-apps.webp)
 
 <Accordions>
 <Accordion title="Request requirements" id="request-requirements">
 
-Clients must use Streamable HTTP and send `Accept: application/json, text/event-stream` on POST requests. The public host must match `BETTER_AUTH_URL`, including behind a proxy.
+Clients must use Streamable HTTP and send `Accept: application/json, text/event-stream` on POST requests.
 
-Clients that build the OAuth flow by hand must name the MCP server as the `resource` on the authorization request: `resource=https://your-supercheck-host/api/mcp`, the URL you connect to, built from `BETTER_AUTH_URL`. Send it exactly once with the other authorization parameters: in the query string for a GET request, or in the form body for a POST. Those are `response_type=code`, `client_id`, `redirect_uri`, `scope`, `state` and PKCE. A missing, repeated or different value returns `400 invalid_target`. The token exchange does not require `resource`, but if you send it there, or on a refresh, it must be the same value. MCP SDKs and connectors send it for you.
+Clients that build the OAuth flow by hand should name the MCP server as the `resource` on the authorization request: `resource=https://app.supercheck.io/api/mcp`, the URL you connect to. Send it at most once with the other authorization parameters: in the query string for a GET request, or in the form body for a POST. Those are `response_type=code`, `client_id`, `redirect_uri`, `scope`, `state` and PKCE. An omitted `resource` means this MCP server; a repeated or different value returns `400 invalid_target`. The token exchange does not require `resource`, but if you send it there, or on a refresh, it must be the same value. MCP SDKs and connectors send it for you.
 
-A request with an `Origin` header (browsers always send one) must match the canonical resource origin or an exact origin in `MCP_ALLOWED_ORIGINS`, or the server answers `403 invalid_request_origin`. `MCP_ALLOWED_ORIGINS` is comma-separated exact origins such as `https://app.example.com` or `http://localhost:3000`, with default ports omitted, no wildcards or paths. It is separate from the general CORS policy. Command-line and desktop clients usually send no `Origin`.
+A request with an `Origin` header (browsers always send one) must come from `https://app.supercheck.io`, or the server answers `403 invalid_request_origin`. Command-line and desktop clients usually send no `Origin`.
 
 </Accordion>
 </Accordions>
