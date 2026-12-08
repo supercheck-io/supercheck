@@ -163,12 +163,18 @@ describe('monitor update heartbeat fields', () => {
     expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, { frequencyMinutes: 2880, config: { heartbeat: { graceMinutes: 120, cron: null, timezone: null } } })
   })
 
-  it('lets update lower a legacy timeout above 300 and leaves the 300 rule to the server', async () => {
+  it('lets update lower a legacy timeout above 300, and refuses any other value above 300', async () => {
     mockGet.mockResolvedValue({ data: { id: MONITOR_ID, type: 'http_request', config: { timeoutSeconds: 900 } } })
     mockPatch.mockResolvedValue({ data: { id: MONITOR_ID } })
     await run('update', MONITOR_ID, '--timeout', '600')
     expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${MONITOR_ID}`, expect.objectContaining({ config: expect.objectContaining({ timeoutSeconds: 600 }) }))
     await expect(run('update', MONITOR_ID, '--timeout', '3601')).rejects.toMatchObject({ exitCode: 3, message: 'Invalid value for --timeout: 3601 exceeds the maximum of 3600.' })
+    // Raising past the stored value, or above 300 on a normal monitor, is refused locally with the same message as create.
+    mockPatch.mockClear()
+    await expect(run('update', MONITOR_ID, '--timeout', '901')).rejects.toMatchObject({ exitCode: 3, message: 'Invalid value for --timeout: 901 exceeds the maximum of 300.' })
+    mockGet.mockResolvedValue({ data: { id: MONITOR_ID, type: 'http_request', config: { timeoutSeconds: 30 } } })
+    await expect(run('update', MONITOR_ID, '--timeout', '600')).rejects.toMatchObject({ exitCode: 3, message: 'Invalid value for --timeout: 600 exceeds the maximum of 300.' })
+    expect(mockPatch).not.toHaveBeenCalled()
   })
 
   it('sets a cron schedule and keeps the stored grace and time zone it does not touch', async () => {
