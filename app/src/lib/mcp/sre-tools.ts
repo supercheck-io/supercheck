@@ -64,7 +64,7 @@ function retryMessage(limit: { unavailable?: boolean }, what: string) {
   return limit.unavailable ? `${what} rate limiter is temporarily unavailable. Try again shortly.` : `${what} rate limit reached. Wait before starting another run.`;
 }
 
-/** Same checks, in the same order, as the REST routes that start billable AI SRE work. */
+/** Same checks, in the same order, as the REST routes that start AI SRE work. */
 async function startGate(ctx: McpCallContext, kind: "triage" | "investigate" | "brief", incidentId: string, liveConnectors = false) {
   if (!isSreEnabled()) throw new McpToolFailure("feature_disabled", "AI SRE is not enabled on this server");
   assertCan(ctx, "sre_incident", "investigate", MCP_SRE_SCOPE);
@@ -273,7 +273,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
   const sre = { resource: "sre_incident", action: "investigate", scope: MCP_SRE_SCOPE } as const;
   // Findings are sent to notification channels, and investigations can query live connectors.
   const sreNotifying = { ...sre, openWorld: true } as const;
-  tool("triage_incident", "Start AI triage of an incident. Billable. " + POLL + UNTRUSTED, sreNotifying, { incidentId: idArg }, async ({ incidentId }) => {
+  tool("triage_incident", "Start AI triage of an incident. " + POLL + UNTRUSTED, sreNotifying, { incidentId: idArg }, async ({ incidentId }) => {
     await startGate(ctx, "triage", incidentId);
     // Detached: triage can outlive the request. The run row is created inside, so it shows up in list_investigations.
     after(() => runSreIncidentTriage({ ...actor, incidentId }).then((r) => {
@@ -281,7 +281,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
     }, (error) => logger.error({ err: error, incidentId }, "MCP triage failed")));
     return { accepted: true, incidentId, next: POLL };
   });
-  tool("investigate_incident", "Start a full AI investigation of an incident. Billable. Live connectors need the connector investigate permission. " + POLL + UNTRUSTED, sreNotifying,
+  tool("investigate_incident", "Start a full AI investigation of an incident. Uses one investigation from the plan allowance, or overage once it is used up. Live connectors need the connector investigate permission. " + POLL + UNTRUSTED, sreNotifying,
     { incidentId: idArg, useLiveConnectors: z.boolean().default(false), guidance: investigationGuidanceSchema.nullish() },
     async ({ incidentId, useLiveConnectors, guidance }) => {
       await startGate(ctx, "investigate", incidentId, useLiveConnectors);
@@ -293,7 +293,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       }, (error) => logger.error({ err: error, incidentId, investigationRunId: started.investigationRunId }, "MCP investigation failed")));
       return { accepted: true, investigationRunId: started.investigationRunId, next: POLL };
     });
-  tool("generate_incident_brief", "Generate an AI evidence brief for an incident. Billable, needs a plan. " + POLL + UNTRUSTED, sre, { incidentId: idArg }, async ({ incidentId }) => {
+  tool("generate_incident_brief", "Generate an AI evidence brief for an incident. Needs a paid plan. " + POLL + UNTRUSTED, sre, { incidentId: idArg }, async ({ incidentId }) => {
     await startGate(ctx, "brief", incidentId);
     after(() => runSreEvidenceBriefGeneration({ ...actor, incidentId, generateBrief: generateEvidenceBrief }).then((r) => {
       if (!r.success) return logger.error({ incidentId }, "MCP evidence brief did not complete");
