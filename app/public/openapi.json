@@ -3339,7 +3339,7 @@
                 "cancelled"
               ]
             },
-            "description": "Filter by status"
+            "description": "Filter by status. `cancelled` is a run a user cancelled; `error` excludes those."
           }
         ],
         "responses": {
