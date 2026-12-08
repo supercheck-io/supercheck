@@ -39,3 +39,7 @@ END;
 $$ LANGUAGE plpgsql;
 --> statement-breakpoint
 CREATE OR REPLACE TRIGGER alert_history_fill_project BEFORE INSERT ON alert_history FOR EACH ROW EXECUTE FUNCTION alert_history_fill_project();
+--> statement-breakpoint
+RESET lock_timeout;
+--> statement-breakpoint
+RESET statement_timeout;
