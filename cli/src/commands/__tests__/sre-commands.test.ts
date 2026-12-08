@@ -682,6 +682,12 @@ describe('AI SRE CLI Commands', () => {
       await expect(runCommand.parseAsync(['node', 'run', 'stream', 'run-1'])).rejects.toMatchObject({ exitCode: ExitCode.Interrupted })
       expect(mockRequest).not.toHaveBeenCalled()
     })
+    it('run stream reports a user-cancelled run as cancelled', async () => {
+      mockGetSse.mockImplementationOnce(async (_path: unknown, callback: unknown) => {
+        (callback as (event: { event: string; data: unknown }) => void)({ event: 'complete', data: { status: 'error', cancelled: true } })
+      })
+      await expect(runCommand.parseAsync(['node', 'run', 'stream', 'run-1'])).rejects.toMatchObject({ exitCode: 1, message: 'Run ended with status: cancelled' })
+    })
     it('run stream fails on an unknown complete status', async () => {
       mockGetSse.mockImplementationOnce(async (_path: unknown, callback: unknown) => {
         (callback as (event: { event: string; data: unknown }) => void)({ event: 'complete', data: { status: 'weird' } })

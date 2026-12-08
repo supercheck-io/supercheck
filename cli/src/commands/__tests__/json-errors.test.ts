@@ -19,6 +19,14 @@ describe('nested command JSON failures', () => {
   })
 })
 
+describe('an option value outside its choices', () => {
+  it('exits 3 (config error) with a JSON error, not 1', () => {
+    const result = spawnSync(process.execPath, ['--import', 'tsx', entry, '--json', 'run', 'list', '--status', 'nope'], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } })
+    expect(result.status).toBe(3)
+    expect(JSON.parse(result.stderr)).toMatchObject({ exitCode: 3 })
+  })
+})
+
 describe('deployments list --limit', () => {
   const run = (limit: string) =>
     spawnSync(process.execPath, ['--import', 'tsx', entry, '--json', 'deployments', 'list', '--limit', limit], {

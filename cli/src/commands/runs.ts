@@ -1,6 +1,6 @@
 import { waitForRun } from '../utils/wait.js'
 import { parseIntStrict } from '../utils/number.js'
-import { Command } from 'commander'
+import { Command, Option } from 'commander'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import { logger } from '../utils/logger.js'
 import { redactText } from '../utils/redact.js'
@@ -30,7 +30,7 @@ runCommand
   .option('--page <page>', 'Page number', '1')
   .option('--limit <limit>', 'Items per page', '50')
   .option('--job <jobId>', 'Filter by job ID')
-  .option('--status <status>', 'Filter by status')
+  .addOption(new Option('--status <status>', 'Filter by status (cancelled = stopped by a user; error excludes those)').choices(['queued', 'running', 'passed', 'failed', 'error', 'blocked', 'cancelled']))
   .action(async (options: { page: string; limit: string; status?: string; job?: string }) => {
     const client = createAuthenticatedClient()
 
@@ -143,7 +143,7 @@ runCommand
       else if (event === 'status') logger.info(`Status: ${String(record.status ?? 'unknown')}`)
       if (event === 'complete') {
         flushConsole()
-        const status = String(record.status)
+        const status = String(cancelledStatus(record).status)
         // Servers before the queued fix report `complete` for a run that has not started: keep waiting for its outcome.
         if (['queued', 'running'].includes(status)) return false
         sawTerminal = true

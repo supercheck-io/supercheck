@@ -270,7 +270,7 @@ If waiting fails, resume with `supercheck run wait <run-id>`. It does not trigge
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `run list` | List job runs. Runs of a test executed directly (`test execute`) are not listed; follow those with `run get <runId>` or `--wait` | `--page`, `--limit`, `--job <job-id>`, `--status` (`queued`, `running`, `passed`, `failed`, `error`, `blocked`) |
+| `run list` | List job runs. Runs of a test executed directly (`test execute`) are not listed; follow those with `run get <runId>` or `--wait` | `--page`, `--limit`, `--job <job-id>`, `--status` (`queued`, `running`, `passed`, `failed`, `error`, `blocked`, `cancelled`; `error` excludes runs a user cancelled) |
 | `run get <run-id>` | Get run details | — |
 | `run permissions <run-id>` | Get run access permissions | — |
 | `run status <run-id>` | Quick status check | — |
