@@ -422,7 +422,7 @@ monitorCommand
         timeoutSeconds: parseIntStrict(options.timeout ?? '60', '--timeout', { min: 5, max: 120 }),
         aiEndpoint,
       } : {
-        timeoutSeconds: parseIntStrict(options.timeout ?? '30', '--timeout', { min: 1, max: 3600 }),
+        timeoutSeconds: parseIntStrict(options.timeout ?? '30', '--timeout', { min: 1, max: 300 }),
         method,
         ...(monitorType === 'synthetic_test' ? { testId: options.testId } : {}),
         ...(monitorType === 'port_check' ? { port: parseIntStrict(options.port!, '--port', { min: 1, max: 65535 }), protocol: portProtocol } : {}),
@@ -569,7 +569,7 @@ monitorCommand
 
     const body: Record<string, unknown> = {}
     if (options.name !== undefined) body.name = options.name
-    const needsExisting = options.url !== undefined || options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined || options.grace !== undefined || options.cron !== undefined || options.timezone !== undefined || UPDATE_CHECK_FLAGS.some((key) => options[key] !== undefined)
+    const needsExisting = options.url !== undefined || options.timeout !== undefined || options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined || options.grace !== undefined || options.cron !== undefined || options.timezone !== undefined || UPDATE_CHECK_FLAGS.some((key) => options[key] !== undefined)
     const existing = needsExisting
       ? (await client.get<ExistingMonitor>(`/api/monitors/${encodeURIComponent(id)}`)).data
       : undefined
@@ -598,7 +598,15 @@ monitorCommand
 
     // timeout and method go in config object
     const config: Record<string, unknown> = {}
-    if (options.timeout !== undefined) config.timeoutSeconds = parseIntStrict(options.timeout, '--timeout', { min: 1, max: 3600 })
+    if (options.timeout !== undefined) {
+      const timeout = parseIntStrict(options.timeout, '--timeout', { min: 1, max: 3600 })
+      // Above 300 only lowers a legacy stored value (the server's rule); refuse anything else here with a clear message.
+      const stored = (existing?.config as Record<string, unknown> | undefined)?.timeoutSeconds
+      if (timeout > 300 && !(typeof stored === 'number' && timeout <= stored)) {
+        throw new CLIError(`Invalid value for --timeout: ${timeout} exceeds the maximum of 300.`, ExitCode.ConfigError)
+      }
+      config.timeoutSeconds = timeout
+    }
     if (options.method !== undefined) config.method = normalizeHttpMethod(options.method)
     // Back to an interval: `--cron ""` or any interval flag on a heartbeat drops the cron and time zone.
     const intervalFlag = options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined

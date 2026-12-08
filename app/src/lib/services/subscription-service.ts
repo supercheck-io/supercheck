@@ -4,10 +4,11 @@
  */
 
 import { db } from "@/utils/db";
-import { organization, planLimits, type SubscriptionPlan } from "@/db/schema";
-import { and, eq, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { organization, planLimits, usageEvents, type SubscriptionPlan } from "@/db/schema";
+import { and, eq, gte, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { isPolarEnabled, getPolarConfig } from "@/lib/feature-flags";
 import { POLAR_API_VERSION } from "@/lib/billing/polar-client";
+import { CLOSED_USAGE_PERIOD_ERROR, REJECTED_USAGE_EVENT_ERROR } from "@/lib/billing/reconciliation-status";
 import { getActiveTrial, getTrialUsage, trialPlanLimits } from "@/lib/execution/trial-limits";
 import { countSeatsInUse, effectiveMemberLimit } from "@/lib/billing/member-seats";
 
@@ -984,34 +985,59 @@ export class SubscriptionService {
       periodEnd.setDate(periodEnd.getDate() + 30);
     }
 
+    const newEnd = keepStoredEnd
+      ? sql`CASE WHEN ${organization.usagePeriodEnd} > ${periodStart.toISOString()}::timestamptz THEN ${organization.usagePeriodEnd} ELSE ${periodEnd.toISOString()}::timestamptz END`
+      : periodEnd;
+    // PostgreSQL rechecks this predicate after waiting for a concurrent writer. Duplicate/older periods must never
+    // erase newly consumed usage. Missing provider dates may initialize usage, but cannot renew it.
+    const newerPeriod = startsAt
+      ? or(isNull(organization.usagePeriodStart), lt(organization.usagePeriodStart, periodStart))
+      : isNull(organization.usagePeriodStart);
+    // Parked usage is never sent, so it is not billed and does not count.
+    const notParked = or(eq(usageEvents.syncedToPolar, true), isNull(usageEvents.syncError),
+      notInArray(usageEvents.syncError, [CLOSED_USAGE_PERIOD_ERROR, REJECTED_USAGE_EVENT_ERROR]));
+    if (startsAt) {
+      // Polar bills usage in the window open when it receives it. Usage recorded at or after the new start but stamped
+      // with an older window (a plan change restarts the meter mid-cycle, or a renewal's webhook came late) is billed in
+      // the new window, sent or not, so it moves there and is counted below; a sender then finds it already in the
+      // current window and sends it without counting it again. That includes usage recorded while past due after the old
+      // period ended: Polar bills it in the recovered period, so that period's counters show it (SC-570).
+      await database
+        .update(usageEvents)
+        .set({
+          billingPeriodStart: periodStart,
+          billingPeriodEnd: keepStoredEnd
+            ? sql`(SELECT ${newEnd} FROM ${organization} WHERE ${organization.id} = ${organizationId})`
+            : periodEnd,
+        })
+        .where(and(
+          eq(usageEvents.organizationId, organizationId),
+          lt(usageEvents.billingPeriodStart, periodStart),
+          gte(usageEvents.createdAt, periodStart),
+          notParked,
+          sql`EXISTS (SELECT 1 FROM ${organization} WHERE ${organization.id} = ${organizationId} AND ${newerPeriod})`,
+        ));
+    }
+    // Before the reset nothing else is stamped with the new start, so this is exactly the usage moved above.
+    const used = (...types: string[]) => startsAt
+      ? sql`(SELECT COALESCE(SUM(${usageEvents.units}), 0) FROM ${usageEvents} WHERE ${usageEvents.organizationId} = ${organizationId}
+          AND ${usageEvents.billingPeriodStart} = ${periodStart.toISOString()}::timestamptz
+          AND ${notParked} AND ${usageEvents.eventType} IN (${sql.join(types.map((type) => sql`${type}`), sql`, `)}))`
+      : sql`0`;
+
     const reset = await database
       .update(organization)
       .set({
-        playwrightMinutesUsed: 0,
-        k6VuMinutesUsed: 0,
-        aiCreditsUsed: 0,
-        sreInvestigationUnitsUsed: "0",
+        playwrightMinutesUsed: used("playwright_execution", "monitor_execution"),
+        k6VuMinutesUsed: used("k6_execution"),
+        aiCreditsUsed: used("ai_usage"),
+        sreInvestigationUnitsUsed: used("sre_investigation"),
         usagePeriodStart: periodStart,
-        usagePeriodEnd: keepStoredEnd
-          ? sql`CASE WHEN ${organization.usagePeriodEnd} > ${periodStart.toISOString()}::timestamptz THEN ${organization.usagePeriodEnd} ELSE ${periodEnd.toISOString()}::timestamptz END`
-          : periodEnd,
+        usagePeriodEnd: newEnd,
         // Lifecycle handlers own subscription dates; a paid invoice must not
         // extend canceled access or overwrite a newer subscription snapshot.
       })
-      .where(
-        and(
-          eq(organization.id, organizationId),
-          // PostgreSQL rechecks this predicate after waiting for a concurrent
-          // writer. Duplicate/older periods must never erase newly consumed usage.
-          // Missing provider dates may initialize usage, but cannot renew it.
-          startsAt
-            ? or(
-                isNull(organization.usagePeriodStart),
-                lt(organization.usagePeriodStart, periodStart),
-              )
-            : isNull(organization.usagePeriodStart),
-        ),
-      )
+      .where(and(eq(organization.id, organizationId), newerPeriod))
       .returning({ id: organization.id });
 
     return reset.length > 0;

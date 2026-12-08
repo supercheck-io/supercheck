@@ -227,6 +227,9 @@ class PolarUsageService {
     /** Latest time this send may take; bounds the request so a caller holding locks has a hard limit. */
     deadline?: number,
   ): Promise<boolean | "pending"> {
+    // When the send started, recorded before it, so a send that may have reached Polar before its period closed
+    // reads as tried in that period (and is parked, not moved and counted again) even if it fails after the close.
+    let sendStartedAt: Date | null = null;
     try {
       const polar = await this.getPolarClient();
       if (!polar) {
@@ -271,8 +274,14 @@ class PolarUsageService {
         // The window must hold the usage (a past-due window kept its start) or, for in-period usage, follow its period.
         const fits = start && (start <= createdAt || (inPeriod && start >= stampedEnd));
         if (!start || !end || !fits || end <= stampedEnd || createdAt >= end || end.getTime() <= Date.now()) {
+          // An ended subscription gets no renewal, so there is nothing to wait for: park it at once. A scheduled cancel
+          // can still be undone before the period ends, so it parks at once only once that end has passed with it.
+          const endsWithPeriod = org?.subscriptionStatus === "canceled" && org.subscriptionEndsAt != null && org.subscriptionEndsAt <= stampedEnd;
+          // "none" also covers trialing and paused subscriptions, which can still renew: only no bound subscription is final.
+          const noSubscription = org?.subscriptionStatus === "none" && !org.subscriptionId;
+          const renewalPossible = !noSubscription && !endsWithPeriod;
           // The wait runs from when the usage was recorded (or its period closed): a renewal already a day late must not park new usage at once.
-          throw new Error(Date.now() - waitFrom.getTime() < RENEWAL_GRACE_MS ? RENEWAL_PENDING_USAGE_ERROR : CLOSED_USAGE_PERIOD_ERROR);
+          throw new Error(renewalPossible && Date.now() - waitFrom.getTime() < RENEWAL_GRACE_MS ? RENEWAL_PENDING_USAGE_ERROR : CLOSED_USAGE_PERIOD_ERROR);
         }
         // Move the event and, when the renewal reset the counters, count it in the new period too, so the
         // spending cap sees what Polar will bill. A past-due window keeps its start and counters: no second count.
@@ -331,6 +340,9 @@ class PolarUsageService {
         ? 'https://sandbox-api.polar.sh' 
         : 'https://api.polar.sh';
 
+      sendStartedAt = new Date();
+      await database.update(usageEvents).set({ lastSyncAttempt: sendStartedAt })
+        .where(and(eq(usageEvents.id, eventId), eq(usageEvents.syncedToPolar, false)));
       const response = await fetch(
         `${polarUrl}/v1/events/ingest`,
         {
@@ -417,7 +429,7 @@ class PolarUsageService {
             : message,
           // Waiting for a renewal is not a failed attempt: it must not use up the rejection budget.
           syncAttempts: message === RENEWAL_PENDING_USAGE_ERROR ? usageEvents.syncAttempts : sql`${usageEvents.syncAttempts} + 1`,
-          lastSyncAttempt: new Date(),
+          lastSyncAttempt: sendStartedAt ?? new Date(),
         })
         .where(eq(usageEvents.id, eventId));
 
@@ -430,7 +442,8 @@ class PolarUsageService {
    * Sends an organization's unsynced usage now. Called before its subscription is cancelled
    * immediately, because Polar invoices only the usage ingested up to the cancellation.
    * Usage whose stamped period has ended goes through the same sender, which carries it over, waits or parks it.
-   * Returns how many syncable events are still unsent (0 means everything was delivered).
+   * Returns how many events are still unsent and retrying. Events parked for manual reconciliation are not counted:
+   * `pending: 0` does not mean every event was billed, so the purge checks parked rows separately (assertNoUnsettledUsage).
    */
   async flushOrganizationUsage(organizationId: string): Promise<{ synced: number; pending: number }> {
     const pendingEvents = await db.query.usageEvents.findMany({
@@ -447,15 +460,19 @@ class PolarUsageService {
     });
     const deadline = Date.now() + ORGANIZATION_FLUSH_BUDGET_MS;
     let synced = 0;
+    let parked = 0;
     // Send a bounded batch; any remainder is reported as pending and a retry continues from there.
     for (const event of pendingEvents.slice(0, ORGANIZATION_FLUSH_LIMIT)) {
       // Too little budget left to finish a request: stop without recording a failed attempt for a healthy event.
       if (deadline - Date.now() < MIN_INGEST_BUDGET_MS) break;
+      if (await this.syncEventToPolar(event.id, db, deadline) === true) { synced++; continue; }
+      // Parked just now (no send happened): it is for a person to reconcile, not pending, so carry on.
+      const [row] = await db.select({ syncError: usageEvents.syncError }).from(usageEvents).where(eq(usageEvents.id, event.id));
+      if (row?.syncError === CLOSED_USAGE_PERIOD_ERROR || row?.syncError === REJECTED_USAGE_EVENT_ERROR) { parked++; continue; }
       // Stop on the first failure: the deletion aborts anyway, so do not hold its locks for more sends.
-      if (await this.syncEventToPolar(event.id, db, deadline) === true) synced++;
-      else break;
+      break;
     }
-    return { synced, pending: pendingEvents.length - synced };
+    return { synced, pending: pendingEvents.length - synced - parked };
   }
 
   /**

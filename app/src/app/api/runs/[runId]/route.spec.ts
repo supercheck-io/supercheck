@@ -61,3 +61,19 @@ it("flags a user-cancelled run, which is stored as status error", async () => {
   rows.push({ id: "r", jobId: null, testId: "t1", reportUrl: null, status: "running", errorDetails: "Cancellation requested by user" });
   expect((await (await get()).json())).toMatchObject({ status: "running", cancelled: false });
 });
+
+it("links the run's console log through the access-controlled artifact route, never the storage URL", async () => {
+  rows.push({ id: "r", jobId: "j", testId: null, reportUrl: "s3://b/r/report", logsS3Url: "http://rustfs:9000/b/r/console.log" });
+  counts.push({ count: 1 });
+  const body = await (await get()).json();
+  expect(body.logsUrl).toBe("/api/test-results/r/console.log");
+  expect(JSON.stringify(body)).not.toContain("rustfs:9000");
+  expect(body).not.toHaveProperty("logsS3Url");
+  rows.length = 0;
+  rows.push({ id: "r", jobId: "j", testId: null, reportUrl: "s3://b/r/report", logsS3Url: null });
+  expect((await (await get()).json()).logsUrl).toBeNull();
+  // A k6 run that ended before its dashboard was written has a log but no served report row: no dead link.
+  rows.length = 0;
+  rows.push({ id: "r", jobId: "j", testId: null, reportUrl: null, logsS3Url: "http://rustfs:9000/b/r/console.log" });
+  expect((await (await get()).json()).logsUrl).toBeNull();
+});

@@ -1089,26 +1089,34 @@ describe("SubscriptionService", () => {
           },
         }),
       }));
-      return calls;
+      // A dated reset first moves usage already sent into the new window; the organization updates follow it.
+      return Object.assign(calls, { org: () => calls.filter((call) => !("billingPeriodStart" in call.set)) });
     };
 
-    it("resets and stops when a newer period starts", async () => {
+    it("resets and stops when a newer period starts, recounting usage already sent in the new window", async () => {
       const calls = mockUpdates([{ id: testOrgId }]);
       await expect(service.applyUsagePeriod(testOrgId, start, end, false)).resolves.toBe(true);
-      expect(calls).toHaveLength(1);
-      expect(calls[0].set).toMatchObject({ playwrightMinutesUsed: 0, usagePeriodStart: start, usagePeriodEnd: end });
+      expect(calls[0].set).toEqual({ billingPeriodStart: start, billingPeriodEnd: end });
+      const restamp = new PgDialect().sqlToQuery(calls[0].where as never);
+      expect(restamp.sql).toContain('"usage_events"."synced_to_polar" = $');
+      expect(restamp.sql).toContain('"usage_events"."created_at" >= $');
+      expect(calls.org()).toHaveLength(1);
+      expect(calls.org()[0].set).toMatchObject({ usagePeriodStart: start, usagePeriodEnd: end });
+      const used = new PgDialect().sqlToQuery(calls.org()[0].set.playwrightMinutesUsed as never);
+      expect(used.sql).toContain("SUM(");
+      expect(used.params).toEqual(expect.arrayContaining(["playwright_execution", "monitor_execution", start.toISOString()]));
     });
 
     it("moves only the end of a window at or after its start when no reset happens", async () => {
       const calls = mockUpdates([]);
       await expect(service.applyUsagePeriod(testOrgId, start, end, false)).resolves.toBe(false);
-      expect(calls).toHaveLength(2);
-      expect(calls[1].set).not.toHaveProperty("playwrightMinutesUsed");
+      expect(calls.org()).toHaveLength(2);
+      expect(calls.org()[1].set).not.toHaveProperty("playwrightMinutesUsed");
       // The end never moves back for the same start: an older end keeps the stored one.
-      const endValue = new PgDialect().sqlToQuery(calls[1].set.usagePeriodEnd as never);
+      const endValue = new PgDialect().sqlToQuery(calls.org()[1].set.usagePeriodEnd as never);
       expect(endValue.sql).toBe('CASE WHEN "organization"."usage_period_start" = $1::timestamptz AND "organization"."usage_period_end" > $2::timestamptz THEN "organization"."usage_period_end" ELSE $3::timestamptz END');
       expect(endValue.params).toEqual([start.toISOString(), end.toISOString(), end.toISOString()]);
-      const predicate = new PgDialect().sqlToQuery(calls[1].where as never);
+      const predicate = new PgDialect().sqlToQuery(calls.org()[1].where as never);
       expect(predicate.sql).toContain('"organization"."usage_period_start" <=');
       expect(predicate.params).toContain(testOrgId);
     });
@@ -1138,7 +1146,7 @@ describe("SubscriptionService", () => {
     it("keeps a stored end that runs past the new start when asked, and otherwise opens the next period", async () => {
       const calls = mockUpdates([{ id: testOrgId }]);
       await service.resetUsageCountersWithDates(testOrgId, start, end, undefined, true);
-      const value = new PgDialect().sqlToQuery(calls[0].set.usagePeriodEnd as never);
+      const value = new PgDialect().sqlToQuery(calls.org()[0].set.usagePeriodEnd as never);
       expect(value.sql).toBe('CASE WHEN "organization"."usage_period_end" > $1::timestamptz THEN "organization"."usage_period_end" ELSE $2::timestamptz END');
       expect(value.params).toEqual([start.toISOString(), end.toISOString()]);
     });

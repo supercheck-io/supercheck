@@ -6,11 +6,16 @@ import { logger } from '../utils/logger.js'
 import { getOutputFormat, output } from '../output/formatter.js'
 import { CLIError, ApiRequestError, ExitCode } from '../utils/errors.js'
 import { withSpinner } from '../utils/spinner.js'
+import { sanitizeApiUrl } from '../utils/api-url.js'
 
 export const healthCommand = new Command('health')
   .description('Check Supercheck API health')
   .option('--url <url>', 'Supercheck API URL')
   .action(async (options: { url?: string }) => {
+    if (options.url !== undefined && sanitizeApiUrl(options.url) === null) {
+      throw new CLIError('--url must be an HTTP(S) URL without embedded credentials.', ExitCode.ConfigError)
+    }
+
     const baseUrl = options.url
       ?? getStoredBaseUrl()
       ?? getResolvedConfigBaseUrl()
