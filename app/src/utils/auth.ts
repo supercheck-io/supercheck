@@ -319,7 +319,7 @@ export const auth = betterAuth({
     sendResetPassword: async ({ user, url }, request) => {
       const clientIP = request ? getClientIP(request.headers) : "unknown";
       void deliverPasswordResetEmail({ user, url, clientIP }).catch((error) => {
-        console.error("Error sending password reset email:", error);
+        console.error("Error sending password reset email:", safeErrorFields(error));
       });
     },
     resetPasswordTokenExpiresIn: 3600, // 1 hour in seconds

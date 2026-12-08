@@ -18,6 +18,8 @@ async function bootstrap() {
     bufferLogs: true,
     // Without this Nest logs the raw error and exits itself, before exitOnStartupFailure can scrub it.
     abortOnError: false,
+    // Nest logs a failed create raw before rejecting; pino takes over below once the app exists.
+    logger: false,
   });
 
   // Use Pino logger for the entire application

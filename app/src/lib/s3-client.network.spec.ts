@@ -11,7 +11,7 @@ async function download(handler: RequestListener, socketIdleTimeoutMs?: number) 
   const server = createServer(handler);
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   process.env.S3_ENDPOINT = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  process.env.S3_OPERATION_TIMEOUT = "1000";
+  process.env.S3_OPERATION_TIMEOUT = "500"; // requestTimeout is 6x: 3 s
   const client = createS3Client(socketIdleTimeoutMs);
   const started = Date.now();
   try {
@@ -50,7 +50,7 @@ it("keeps a slow download that keeps sending bytes, past both timeouts", async (
   });
   expect(result.error).toBeUndefined();
   expect(result.body).toBe("yyyy");
-  expect(result.ms).toBeGreaterThan(S3_SOCKET_IDLE_TIMEOUT_MS); // and well past the 1 s request timeout
+  expect(result.ms).toBeGreaterThan(S3_SOCKET_IDLE_TIMEOUT_MS); // and well past the 3 s request timeout
   expect(path.startsWith("/bucket/key")).toBe(true); // path-style addressing
 }, 15_000);
 
@@ -58,5 +58,5 @@ it("bounds a slow first byte by requestTimeout alone when the idle timeout is of
   const result = await download(() => { /* never answers */ }, 0);
   expect(result.error?.name).toBe("TimeoutError");
   expect(result.error?.message).toContain("requestTimeout");
-  expect(result.ms).toBeLessThan(5000); // three 1 s attempts plus retry backoff
-}, 15_000);
+  expect(result.ms).toBeLessThan(14_000); // three 3 s attempts plus retry backoff
+}, 20_000);
