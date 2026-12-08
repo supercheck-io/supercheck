@@ -27,7 +27,7 @@ One app may send 300 requests a minute and 4 at a time; all your apps together 6
 </Accordion>
 <Accordion title="503 rate_limiter_unavailable" id="mcp-t5">
 
-The server could not check rate limits, so the call was refused. Retry after `Retry-After` seconds. Self-hosted: check that Redis is reachable.
+The server could not check rate limits, so the call was refused. Retry after `Retry-After` seconds.
 
 </Accordion>
 <Accordion title="400 batch_too_large" id="mcp-t6">
@@ -47,22 +47,7 @@ Your role cannot view that resource type. Ask for a role that can.
 </Accordion>
 <Accordion title="Stdio-only client" id="mcp-t9">
 
-Bridge with `npx mcp-remote https://your-supercheck-host/api/mcp`.
-
-</Accordion>
-<Accordion title="Self-hosted: 404 not_found from /api/mcp" id="mcp-t10">
-
-MCP is off. Set `MCP_SERVER_ENABLED=true` and recreate the app.
-
-</Accordion>
-<Accordion title="Self-hosted: crash on start with a BETTER_AUTH_URL error" id="mcp-t11">
-
-`BETTER_AUTH_URL` must be the public HTTPS URL (`http://localhost:3000` is accepted locally). The Docker setup derives it from `APP_DOMAIN`.
-
-</Accordion>
-<Accordion title="Self-hosted: calls fail behind a proxy" id="mcp-t12">
-
-Make sure the proxy passes the `Authorization` header through to `/api/mcp`.
+Bridge with `npx mcp-remote https://app.supercheck.io/api/mcp`.
 
 </Accordion>
 <Accordion title="A tool is missing, or returns scope_required" id="mcp-t14">
@@ -72,9 +57,9 @@ Every tool is listed, but incident, maintenance and AI SRE tools need a permissi
 </Accordion>
 <Accordion title="400 invalid_target" id="mcp-t13">
 
-The authorization request named the `resource` twice or used a different URL. Send `resource=https://your-supercheck-host/api/mcp` once, the same URL you connect to, or leave it out, then reconnect. On the token exchange, omit `resource` or send the same value.
+The authorization request named the `resource` twice or used a different URL. Send `resource=https://app.supercheck.io/api/mcp` once, the same URL you connect to, or leave it out, then reconnect. On the token exchange, omit `resource` or send the same value.
 
 </Accordion>
 </Accordions>
 
-To inspect the server directly, run `npx @modelcontextprotocol/inspector` and connect to `https://your-supercheck-host/api/mcp` with the Streamable HTTP transport.
+To inspect the server directly, run `npx @modelcontextprotocol/inspector` and connect to `https://app.supercheck.io/api/mcp` with the Streamable HTTP transport.

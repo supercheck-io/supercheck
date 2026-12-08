@@ -101,19 +101,6 @@ docker run --rm \
 See [CI/CD](/docs/cli/ci-cd) for pipeline examples.
 
 <Accordions>
-<Accordion title="Self-hosted" id="self-hosted-setup">
-
-Point the CLI at your instance's HTTPS URL. The default is `https://app.supercheck.io`.
-
-```bash
-export SUPERCHECK_URL="https://supercheck.yourdomain.com"
-export SUPERCHECK_TOKEN="sck_live_..."
-
-supercheck login --token $SUPERCHECK_TOKEN --url $SUPERCHECK_URL
-supercheck health
-```
-
-</Accordion>
 <Accordion title="Proxy configuration" id="proxy-configuration">
 
 The CLI honors standard proxy variables:

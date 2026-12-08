@@ -19,3 +19,5 @@
 # Settings hub retired; the sidebar lists its pages directly
 /docs/app/admin     /docs/app/admin/organization    301
 /docs/app/admin/    /docs/app/admin/organization    301
+/docs/app/admin/super-admin     /docs/app/deployment/super-admin    301
+/docs/app/admin/super-admin/    /docs/app/deployment/super-admin    301

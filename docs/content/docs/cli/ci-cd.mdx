@@ -47,7 +47,7 @@ jobs:
 
 `SUPERCHECK_TOKEN` is needed only because of `wait: true`.
 
-Other inputs: `supercheck-url` (your instance URL on a self-hosted install, such as `${{ vars.SUPERCHECK_URL }}`), `node-version` (default `24`) and `cli-version`. A called workflow does not inherit the caller's `env`, so self-hosted installs must pass `supercheck-url`.
+Other inputs: `supercheck-url` (default `https://app.supercheck.io`), `node-version` (default `24`) and `cli-version`.
 
 ### Manual setup
 
@@ -215,18 +215,6 @@ Without a terminal, an operation that needs confirmation exits `3` with `CONFIRM
 - name: Report Results
   if: steps.tests.outcome == 'failure'
   run: echo "Tests failed — check Supercheck dashboard"
-```
-
-</Accordion>
-<Accordion title="Self-hosted" id="self-hosted">
-
-Set `SUPERCHECK_URL` to your instance's URL (optional variable; Supercheck Cloud needs none):
-
-```yaml
-env:
-  SUPERCHECK_TRIGGER_KEY: ${{ secrets.SUPERCHECK_TRIGGER_KEY }}
-  SUPERCHECK_TOKEN: ${{ secrets.SUPERCHECK_TOKEN }}
-  SUPERCHECK_URL: https://supercheck.yourdomain.com
 ```
 
 </Accordion>

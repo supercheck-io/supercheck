@@ -14,7 +14,7 @@ Notifications tell your team when monitors fail, jobs break or services recover.
 
 ![Create a notification channel](/screenshots/notification-channel-dialog.webp)
 
-Email uses your SMTP provider; the others use the service's webhook or bot token. Paging services (PagerDuty, Jira Service Management, Splunk On-Call, Better Stack, incident.io) are webhook channels with a [preset](#webhook-presets): a failure opens a page and the recovery resolves it.
+Email is sent by Supercheck; the others use the service's webhook or bot token. Paging services (PagerDuty, Jira Service Management, Splunk On-Call, Better Stack, incident.io) are webhook channels with a [preset](#webhook-presets): a failure opens a page and the recovery resolves it.
 
 <Steps>
 <Step>
@@ -70,31 +70,6 @@ sequenceDiagram
 
 Select **Email** and enter the recipients.
 
-<Accordions>
-<Accordion title="Self-hosted" id="self-hosted-smtp">
-
-An administrator configures SMTP. Set `SMTP_USER` and `SMTP_PASSWORD` only when the server requires authentication; `SMTP_FROM_EMAIL` is always required.
-
-```bash
-SMTP_HOST=smtp.resend.com
-SMTP_PORT=587
-SMTP_FROM_EMAIL=alerts@yourdomain.com
-
-# Optional: set BOTH only when SMTP authentication is required
-SMTP_USER=resend
-SMTP_PASSWORD=your-api-key
-```
-
-Reserved domains that cannot receive mail are always skipped, not bounced: `example.com`, `example.net`, `example.org`, and anything under `.example`, `.invalid`, `.test` or `.localhost`. To skip more, such as a test domain without an MX record, list them comma-separated (subdomains included):
-
-```bash
-SMTP_BLOCKED_RECIPIENT_DOMAINS=qa.yourdomain.com
-```
-
-**Supported providers:** Resend, SendGrid, Mailgun, Amazon SES, Gmail, Office 365
-
-</Accordion>
-</Accordions>
 
 </Tab>
 <Tab value="Slack">
@@ -170,7 +145,6 @@ Other Microsoft hosts, such as `outlook.office.com` or `*.azurewebsites.net`, ar
 | **Test diagnostics** | Redacted method, target host, sent header names, HTTP status, elapsed time, request hash and response hash |
 
 - **Advanced** is collapsed by default. It starts open when you edit a custom webhook with saved headers or a body template, and opens by itself when one of its fields has an error.
-- Self-hosted with `SELF_HOSTED=true` and `ALLOW_INTERNAL_TARGETS=true`: webhook channels (not Slack, Teams, Discord or Telegram) may use internal hosts and `http://` URLs. Cloud metadata and link-local addresses such as `169.254.169.254` stay blocked.
 - URLs, headers and other credentials are secrets and are cleared when you reopen a channel. Leave a field blank to keep its value, or enter a replacement and use **Test connection**. Saved headers survive only while the URL and preset stay the same; after changing either, enter the API key (Jira Service Management), the API token (incident.io) or the headers again (`{}` for none).
 
 Use **Test connection** before relying on delivery. See [Webhooks and paging services](#webhook-presets) for presets and templates.

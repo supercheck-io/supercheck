@@ -72,7 +72,7 @@ Alert when a cron job or scheduled agent misses a ping or reports a failure
 </Cards>
 
 <Callout type="warn">
-Creating an HTTP, website, ping, port or MCP monitor returns `400` when the target is a private, loopback or reserved address, including a hostname that resolves to one. Changing the type or target of an existing monitor is checked the same way; updates that leave both unchanged are not. Instances can allow these with `ALLOW_INTERNAL_TARGETS=true` (see [Optional configuration](/docs/app/deployment/self-hosted#optional-configuration)); unlike webhook channels, monitors do not also need `SELF_HOSTED=true`. Cloud metadata and link-local addresses such as `169.254.169.254` stay blocked even then.
+Creating an HTTP, website, ping, port or MCP monitor returns `400` when the target is a private, loopback or reserved address, including a hostname that resolves to one. Changing the type or target of an existing monitor is checked the same way; updates that leave both unchanged are not.
 </Callout>
 
 ## HTTP monitor
@@ -127,7 +127,7 @@ A secret in use by a monitor cannot be deleted, renamed or made non-secret. The 
 Each check is a paid call on your key. The form shows about how many calls a month your interval and locations make. The default interval is 5 minutes and the failure threshold is 2, so one short rate limit does not alert.
 
 <Callout type="warn">
-Anyone who can edit a monitor can send a referenced secret to a URL they choose, the same trust level as writing a test that reads a secret. Viewers can do neither. Redirects are not followed and private addresses are refused, so the key only goes to the host you entered. Self-hosted: set `ALLOW_INTERNAL_TARGETS=true` to check an internal model server such as Ollama or vLLM.
+Anyone who can edit a monitor can send a referenced secret to a URL they choose, the same trust level as writing a test that reads a secret. Viewers can do neither. Redirects are not followed and private addresses are refused, so the key only goes to the host you entered.
 </Callout>
 
 ## Website monitor
@@ -253,7 +253,7 @@ Turn on **Multi-Location Monitoring** in the monitor form, then pick two or more
 | **Majority Up** (default) | More than 50% of locations are up |
 | **Any Location Up** | At least one location is up |
 
-Synthetic monitors can only use locations that allow browser execution; others are shown but disabled. On self-hosted installs, see [Super Admin](/docs/app/admin/super-admin) for location settings.
+Synthetic monitors can only use locations that allow browser execution; others are shown but disabled.
 
 ## Alert configuration
 
@@ -307,8 +307,6 @@ Deleting a monitor takes effect at once: it disappears from lists, dashboards, s
 | **Anomaly Detection** | Unusual patterns in the data |
 | **Recent Issues** | Errors with timestamps |
 | **Recommendations** | Next steps, only when problems exist |
-
-Self-hosted: an administrator must [configure an AI provider](/docs/app/deployment/self-hosted#optional-configuration) first.
 
 <Accordions>
 <Accordion title="Key metrics" id="key-metrics">
@@ -389,7 +387,7 @@ During a window:
 - Uptime on monitor pages, the dashboard and status pages leaves those checks out.
 - Failures do not count toward the alert threshold. A monitor still down after the window alerts once it fails its threshold again. A monitor that recovers during the window recovers without a notification.
 
-**End now** stops the active occurrence at once (a recurring window moves to its next one). **Extend** adds time, **Cancel** stops a scheduled window or the rest of a series, and **Delete** removes a window that is not active. A status-page maintenance follows: it ends, moves or is resolved as cancelled. Deleting a completed or cancelled window also resolves its open status-page post. A scheduled window that is posted must be cancelled first. Changing a window on a status page needs status page update permission. Scheduling needs monitor update permission; deleting needs monitor delete permission. A project can have 100 upcoming or active windows. On Supercheck Cloud, scheduling, changing and extending a window need a paid plan or an active trial. Without one, you can still view, end and cancel windows (the API answers `402` with `subscription_required`).
+**End now** stops the active occurrence at once (a recurring window moves to its next one). **Extend** adds time, **Cancel** stops a scheduled window or the rest of a series, and **Delete** removes a window that is not active. A status-page maintenance follows: it ends, moves or is resolved as cancelled. Deleting a completed or cancelled window also resolves its open status-page post. A scheduled window that is posted must be cancelled first. Changing a window on a status page needs status page update permission. Scheduling needs monitor update permission; deleting needs monitor delete permission. A project can have 100 upcoming or active windows. Scheduling, changing and extending a window need a paid plan or an active trial. Without one, you can still view, end and cancel windows (the API answers `402` with `subscription_required`).
 
 If the app is down when an occurrence would start, it starts late. Alerting is never muted past a window's end.
 

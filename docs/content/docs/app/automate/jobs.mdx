@@ -14,7 +14,7 @@ Selected tests run in sequence (Playwright jobs), or one test for a k6 performan
 
 ## Create a job
 
-On Supercheck Cloud, creating or editing a job requires an active organization subscription and a valid billing customer. Self-hosted installations skip these checks.
+Creating or editing a job requires an active organization subscription and a valid billing customer.
 
 ![Create Job Form](/screenshots/create-job-form.webp)
 
@@ -86,7 +86,7 @@ See [How alerts become incidents](/docs/app/investigate/incidents#how-alerts-bec
 
 ## Parallel execution
 
-Jobs and tests run in parallel up to your capacity, and further runs wait in the queue. Use the **RUNNING / QUEUED** indicator in the header to inspect, open or cancel runs. Self-hosted: set limits as described in [Self-hosted](/docs/app/deployment/self-hosted).
+Jobs and tests run in parallel up to your capacity, and further runs wait in the queue. Use the **RUNNING / QUEUED** indicator in the header to inspect, open or cancel runs.
 
 ![Parallel Execution Dialog](/screenshots/parallel-execution-dialog.webp)
 
@@ -159,7 +159,7 @@ Select **Create Key**, then copy the trigger URL and API key.
 
 ```bash
 curl --fail-with-body --show-error --silent -X POST \
-  "https://your-instance.example/api/jobs/YOUR_JOB_ID/trigger" \
+  "https://app.supercheck.io/api/jobs/YOUR_JOB_ID/trigger" \
   -H "Authorization: Bearer YOUR_API_KEY"
 ```
 
@@ -260,7 +260,7 @@ Jobs send notifications through your configured alert channels:
 
 Deleting a job takes effect at once: the job disappears from lists, its schedule is removed, and it cannot start new runs. Queued executions are cancelled, and running ones are asked to stop; a run that is already executing may finish its current step before it stops (removal waits up to 30 minutes for it). Its runs, reports and stored artifacts are then removed in the background in small batches, so a job with a long history does not slow the app down. There is no undo.
 
-If background removal hits an error (for example, storage is briefly unavailable), it is retried automatically with a growing delay. On self-hosted installs, a super admin can see and retry removals that kept failing.
+If background removal hits an error (for example, storage is briefly unavailable), it is retried automatically with a growing delay.
 
 </Accordion>
 </Accordions>

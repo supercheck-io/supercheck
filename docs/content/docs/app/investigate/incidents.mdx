@@ -57,7 +57,7 @@ Only the title is required; severity defaults to SEV3. The rest can change later
 | **Commander** | A project editor or admin; gets the incident emails |
 | **Post to a status page** | Also posts a public incident on the chosen components with an impact and a first message (needs status page permission). Subscribers are emailed only if you turn on **Notify subscribers** (off by default). If the public post fails, the incident is still created, the Activity feed records it, and you can post again from the status page's **Status updates** tab |
 
-A declared incident gets the same numbering, Activity entries, Default policy notifications, reminders and automatic investigation as an alert-opened one. Declaring is limited to 10 per minute per person and 60 per hour per organization. On Supercheck Cloud, an organization with no paid plan and no active trial cannot declare incidents (`402`, `subscription_required`), and an incident it opens does not start an automatic investigation.
+A declared incident gets the same numbering, Activity entries, Default policy notifications, reminders and automatic investigation as an alert-opened one. Declaring is limited to 10 per minute per person and 60 per hour per organization. An organization with no paid plan and no active trial cannot declare incidents (`402`, `subscription_required`), and an incident it opens does not start an automatic investigation.
 
 ## Incident queue
 
@@ -196,7 +196,7 @@ When a monitor or job alert fires (alerts enabled, a channel attached, outside a
 Control this per check under **Alert Settings → Incidents**: **Open an incident when this alerts**, **Severity**, and **Resolve automatically on recovery if nobody acknowledged it** (both toggles on by default).
 
 <Callout type="info">
-AI work is separate from opening incidents, which needs only `SRE_ENABLED`. Automatic AI triage of every alert-opened incident runs only when a self-hosted operator sets `SRE_AUTOMATION_ENABLED=true` and an AI provider is configured. A project's **Investigate new incidents automatically** works without it. Manual triage needs an AI provider and, on Supercheck Cloud, a paid plan or active trial.
+AI work is separate from opening incidents, which needs only `SRE_ENABLED`. A project's **Investigate new incidents automatically** starts AI work on new incidents. Manual triage needs a paid plan or active trial.
 </Callout>
 
 </Accordion>
@@ -313,7 +313,7 @@ The `sre_incident:update` permission covers assign, acknowledge, resolve and upd
 
 | Code | Meaning | What to do |
 |---|---|---|
-| `402` (`subscription_required`) | Supercheck Cloud only: the organization has no paid plan or active trial, or Copilot and evidence briefs need a paid plan | Open **Settings → Organization → Subscription**. Reading, acknowledging and resolving still work |
+| `402` (`subscription_required`) | The organization has no paid plan or active trial, or Copilot and evidence briefs need a paid plan | Open **Settings → Organization → Subscription**. Reading, acknowledging and resolving still work |
 | `409` | A run of the same type is already in progress on this incident, the organization has too many AI runs in progress, or the incident is resolved (assign, acknowledge) | Wait for the run to finish, or reopen the incident first |
 | `429` | A [rate limit](#trial-allowance) or the organization's daily AI token limit (`daily_ai_limit`) was reached | Retry after the `Retry-After` seconds |
 | `503` | The rate limiter or subscription check is briefly unavailable | Retry shortly |

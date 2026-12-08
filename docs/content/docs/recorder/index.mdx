@@ -24,40 +24,7 @@ It needs Chrome or Edge 114 or later (Manifest V3 side-panel support). Store bui
 
 ## Connect Supercheck
 
-### Supercheck-hosted
-
-The extension connects on these origins without setup:
-
-| Instance | URL |
-|---|---|
-| Supercheck Cloud | `https://app.supercheck.io` |
-
-Install the extension in the browser profile you use for Supercheck, sign in, and open any authenticated dashboard page. The extension connects automatically, with no API key or URL entry. For any other host, see [Self-hosted Supercheck](#self-hosted-supercheck).
-
-{/* The extension's Options page links to #self-hosted-supercheck; keep this heading. */}
-### Self-hosted Supercheck
-
-Saving the URL once is the explicit trust decision. The extension talks only to that exact origin.
-
-<Steps>
-<Step>
-
-Open the extension's **Options** page.
-
-</Step>
-<Step>
-
-Expand **Self-hosted instance**, enter the HTTPS URL of your deployment (plain `http://localhost` is also accepted for local development) and select **Save**.
-
-</Step>
-<Step>
-
-Sign in to that instance in the same browser profile. The extension connects and stays connected.
-
-</Step>
-</Steps>
-
-Changing the URL clears the credential for the previous instance. Keys are scoped to one instance and never sent to another host.
+Install the extension in the browser profile you use for Supercheck, sign in, and open any page of `https://app.supercheck.io`. The extension connects automatically, with no API key or URL entry.
 
 ## Record a test
 
@@ -95,7 +62,7 @@ Press `Shift+Alt+C` to inspect elements without recording actions.
 
 The extension requests debugger, tabs, storage, side-panel, scripting, and host access to all sites (`<all_urls>`, shown by the browser as reading and changing data on all websites) because a recording can start on any page. It uses them to record the selected tab and hand the code to the Playground. Recordings can capture text typed into forms, so review the code and avoid recording real secrets. The browser profile stores the connection details: disconnect before sharing the profile, and revoke the key in Supercheck if the profile or device is lost.
 
-The page API is injected only on the [hosted origins](#connect-supercheck) and the URL saved in Options. Other pages cannot use it, read the credential, or start a recording.
+The page API is injected only on the [Supercheck origin](#connect-supercheck) and the URL saved in Options. Other pages cannot use it, read the credential, or start a recording.
 
 ## Install without the stores
 
@@ -131,12 +98,10 @@ Pin the extension. Unpacked installs do not auto-update; repeat after each recor
 
 | Problem | Check |
 |---|---|
-| The Record button shows **Install Supercheck Recorder** although the extension is installed | Use a [hosted origin](#connect-supercheck), or save the instance URL in **Options** and reload the tab |
-| Extension is not detected on a self-hosted instance | Save the exact HTTPS origin from the Record dialog in **Options**, reload the tab, then sign in |
+| The Record button shows **Install Supercheck Recorder** although the extension is installed | Open a [Supercheck origin](#connect-supercheck) and reload the tab |
 | **Too many connection checks** | Connection checks are rate limited. Wait the shown seconds, then reopen Options |
 | Connection fails | Use HTTPS (or `http://localhost`), then sign in and open an authenticated dashboard page in the same profile |
-| Extension stays **Not connected** (or "Not connected yet. Open Supercheck in this browser…") after sign-in | Use **Disconnect**, then reconnect from an authenticated page. If the extension was reinstalled or its storage cleared, the app keeps the old key and issues no new one: ask support (cloud) or your administrator (self-hosted) to revoke it |
-| Self-hosted instance is unreachable | Open the instance directly and check its certificate and network access |
+| Extension stays **Not connected** (or "Not connected yet. Open Supercheck in this browser…") after sign-in | Use **Disconnect**, then reconnect from an authenticated page. If the extension was reinstalled or its storage cleared, the app keeps the old key and issues no new one: ask support to revoke it |
 | Recording does not start | Use an HTTP or HTTPS tab with no other debugger attached |
 | Save is unavailable | Start the recording from Supercheck so the originating Playground context is available |
 

@@ -56,8 +56,6 @@ Select **AI Analyze** on a job run to generate an analysis report. You need perm
 
 The report has an execution summary, failure analysis, performance insights and recommendations, based on the run data. It supports Playwright jobs (test failures with HTML report context) and k6 jobs (performance metrics and threshold breaches). If generation fails or returns nothing, the report dialog says so instead of showing an empty report.
 
-Self-hosted: an administrator must [configure an AI provider](/docs/app/deployment/self-hosted#optional-configuration) first.
-
 ## Analytics
 
 Open **Check → Runs** and use the tabs at the top: **All runs**, **Performance (k6)**, and **Browser (Playwright)**. The selected view is kept in the URL (`/runs?view=k6` or `/runs?view=playwright`), so you can bookmark or share it.
@@ -120,8 +118,6 @@ Deltas are green for an improvement and red for a regression. Select **View k6 R
 Select **AI Analyze** for an AI performance comparison report: metric comparison, what improved or regressed, potential causes and recommendations.
 
 ![AI Performance Analysis](/screenshots/dashboard-k6-ai-report-comparison.webp)
-
-Self-hosted: an administrator must [configure an AI provider](/docs/app/deployment/self-hosted#optional-configuration) first.
 
 </Accordion>
 <Accordion title="Browser (Playwright) analytics" id="playwright-analytics">
