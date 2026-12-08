@@ -912,6 +912,21 @@ describe('MonitorService', () => {
       expect(result).toBeDefined();
     });
 
+    it('runs a stored timeout above 300 s, capped at 300 s, instead of failing validation', async () => {
+      const config = { ...mockJobData.config, timeoutSeconds: 900 };
+      mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+        ...mockMonitor,
+        config,
+      });
+
+      const result = await service.executeMonitor({ ...mockJobData, config });
+
+      expect(result?.details?.errorType).not.toBe('validation_error');
+      expect(mockHttpService.request).toHaveBeenCalledWith(
+        expect.objectContaining({ timeout: 300_000 }),
+      );
+    });
+
     it('checks the target saved now, not the one in a job queued before an edit', async () => {
       const executeHttp = jest
         .spyOn(

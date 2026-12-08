@@ -220,7 +220,9 @@ async function main(): Promise<void> {
   try {
     await program.parseAsync(process.argv)
   } catch (err) {
-    const code = err instanceof DependencyError ? ExitCode.ConfigError
+    // An option value outside its choices (run list --status nope) is bad input: exit 3, like other validation.
+    const invalidChoice = err && typeof err === 'object' && 'code' in err && err.code === 'commander.invalidArgument'
+    const code = err instanceof DependencyError || invalidChoice ? ExitCode.ConfigError
       : err instanceof CLIError ? err.exitCode
       : err && typeof err === 'object' && 'exitCode' in err && typeof err.exitCode === 'number'
         ? err.exitCode : ExitCode.GeneralError
@@ -276,7 +278,7 @@ async function main(): Promise<void> {
     // Commander.js exit override throws CommanderError for --help, --version, etc.
     // Check for exitCode property (Commander sets exitCode: 0 for successful exits)
     if (err && typeof err === 'object' && 'exitCode' in err && typeof err.exitCode === 'number') {
-      process.exit(err.exitCode)
+      process.exit(code)
     }
 
     // Unknown error

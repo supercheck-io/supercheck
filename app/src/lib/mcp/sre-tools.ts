@@ -46,7 +46,8 @@ export function assertNoNul(args: unknown) {
   });
 }
 
-type Gate = { resource: Parameters<typeof assertCan>[1]; action: string; scope: string; destructive?: boolean };
+// openWorld: the call can reach people or systems outside Supercheck (notification emails and channels, or live connectors).
+type Gate = { resource: Parameters<typeof assertCan>[1]; action: string; scope: string; destructive?: boolean; openWorld?: boolean };
 export type ToolRegistrar = <S extends z.ZodRawShape>(
   name: string,
   description: string,
@@ -113,6 +114,10 @@ const POLL = "Poll with list_investigations (incidentId) and get_investigation; 
 export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void {
   const actor = { organizationId: ctx.organizationId, projectId: ctx.projectId, userId: ctx.userId };
   const write = { resource: "sre_incident", action: "update", scope: MCP_INCIDENTS_WRITE_SCOPE } as const;
+  // These can email participants and post to the project's notification channels.
+  const notifying = { ...write, openWorld: true } as const;
+  // Replaces every post-mortem section; a section left out is saved empty.
+  const overwriting = { ...write, destructive: true } as const;
 
   async function lifecycle<T extends { ok: boolean }>(incidentId: string, run: () => Promise<T>) {
     const limit = await checkSreIncidentUpdateRateLimit(ctx.userId, incidentId);
@@ -122,11 +127,11 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
     return { incidentNumber: result.incident.incidentNumber, changed: result.changed };
   }
 
-  tool("assign_incident", "Assign an incident, or set its commander. Pass assigneeUserId null to unassign. The assignee must be someone who can act on the incident." + UNTRUSTED, write,
+  tool("assign_incident", "Assign an incident, or set its commander. Pass assigneeUserId null to unassign. The assignee must be someone who can act on the incident." + UNTRUSTED, notifying,
     { id: idArg, assigneeUserId: idArg.nullable(), role: z.enum(["assignee", "commander"]).default("assignee") },
     ({ id, assigneeUserId, role }) => lifecycle(id, () => assignIncident(actor, id, assigneeUserId, role)));
   tool("create_incident", "Declare an incident by hand, for an outage no monitor caught (for example a user report). Sends the project's incident notifications. Optionally list affected services and monitors: their next alerts join this incident. It never posts to a public status page." + UNTRUSTED,
-    { resource: "sre_incident", action: "create", scope: MCP_INCIDENTS_WRITE_SCOPE },
+    { resource: "sre_incident", action: "create", scope: MCP_INCIDENTS_WRITE_SCOPE, openWorld: true },
     {
       title: z.string().trim().min(1).max(500),
       severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).default("sev3"),
@@ -228,13 +233,13 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!result.ok) throw new McpToolFailure(result.code, result.error);
       return { id, added: result.added, removed: result.removed };
     });
-  tool("add_incident_note", "Add a note to an incident's timeline. It never posts to a public status page." + UNTRUSTED, write,
+  tool("add_incident_note", "Add a note to an incident's timeline. It never posts to a public status page." + UNTRUSTED, notifying,
     { id: idArg, text: z.string().trim().min(1).max(MAX_INCIDENT_UPDATE_LENGTH) },
     ({ id, text }) => lifecycle(id, async () => {
       const result = await addIncidentUpdate(actor, id, text);
       return result.ok ? { ...result, changed: true } : result;
     }));
-  tool("update_incident", "Change an incident's status, title, severity or primary service. Pass only the fields to change. To resolve, use resolve_incident." + UNTRUSTED, write,
+  tool("update_incident", "Change an incident's status, title, severity or primary service. Pass only the fields to change. To resolve, use resolve_incident." + UNTRUSTED, notifying,
     {
       id: idArg,
       status: z.enum(INCIDENT_EDIT_STATUSES).optional(),
@@ -250,7 +255,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!result.success) throw new McpToolFailure(result.notFound ? "not_found" : result.stale || result.conflict ? "conflict" : "invalid", result.error);
       return { incidentNumber: result.incident.incidentNumber, changed: result.changed !== false };
     });
-  tool("save_incident_postmortem", "Save the post-mortem sections of a resolved incident. A section left out is saved empty, so pass every section you want to keep. Pass expectedUpdatedAt (the post-mortem updatedAt you read, null if there was none) to reject the save with a conflict when someone changed it since; without it the save overwrites." + UNTRUSTED, write,
+  tool("save_incident_postmortem", "Save the post-mortem sections of a resolved incident. A section left out is saved empty, so pass every section you want to keep. Pass expectedUpdatedAt (the post-mortem updatedAt you read, null if there was none) to reject the save with a conflict when someone changed it since; without it the save overwrites." + UNTRUSTED, overwriting,
     { id: idArg, sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema },
     async ({ id, sections, expectedUpdatedAt }) => {
       const limit = await checkSreIncidentUpdateRateLimit(ctx.userId, id);
@@ -259,14 +264,16 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!result.ok) throw new McpToolFailure(result.code, result.error);
       return { id, saved: true };
     });
-  tool("acknowledge_incident", "Acknowledge an incident. Claims it for you if it is unassigned." + UNTRUSTED, write, { id: idArg },
+  tool("acknowledge_incident", "Acknowledge an incident. Claims it for you if it is unassigned." + UNTRUSTED, notifying, { id: idArg },
     ({ id }) => lifecycle(id, () => acknowledgeIncident(actor, id)));
-  tool("resolve_incident", "Resolve an incident with a resolution summary." + UNTRUSTED, write,
+  tool("resolve_incident", "Resolve an incident with a resolution summary." + UNTRUSTED, notifying,
     { id: idArg, resolutionSummary: z.string().trim().min(1).max(MAX_RESOLUTION_SUMMARY_LENGTH) },
     ({ id, resolutionSummary }) => lifecycle(id, () => resolveIncident(actor, id, resolutionSummary)));
 
   const sre = { resource: "sre_incident", action: "investigate", scope: MCP_SRE_SCOPE } as const;
-  tool("triage_incident", "Start AI triage of an incident. Billable. " + POLL + UNTRUSTED, sre, { incidentId: idArg }, async ({ incidentId }) => {
+  // Findings are sent to notification channels, and investigations can query live connectors.
+  const sreNotifying = { ...sre, openWorld: true } as const;
+  tool("triage_incident", "Start AI triage of an incident. Billable. " + POLL + UNTRUSTED, sreNotifying, { incidentId: idArg }, async ({ incidentId }) => {
     await startGate(ctx, "triage", incidentId);
     // Detached: triage can outlive the request. The run row is created inside, so it shows up in list_investigations.
     after(() => runSreIncidentTriage({ ...actor, incidentId }).then((r) => {
@@ -274,7 +281,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
     }, (error) => logger.error({ err: error, incidentId }, "MCP triage failed")));
     return { accepted: true, incidentId, next: POLL };
   });
-  tool("investigate_incident", "Start a full AI investigation of an incident. Billable. Live connectors need the connector investigate permission. " + POLL + UNTRUSTED, sre,
+  tool("investigate_incident", "Start a full AI investigation of an incident. Billable. Live connectors need the connector investigate permission. " + POLL + UNTRUSTED, sreNotifying,
     { incidentId: idArg, useLiveConnectors: z.boolean().default(false), guidance: investigationGuidanceSchema.nullish() },
     async ({ incidentId, useLiveConnectors, guidance }) => {
       await startGate(ctx, "investigate", incidentId, useLiveConnectors);
