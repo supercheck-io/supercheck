@@ -211,8 +211,7 @@ const SHOTS: Record<string, Shot> = {
     test.skip(!(await slack.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)), 'Slack subscriptions are off');
     await slack.click();
   } },
-  // Organization → CLI Tokens and Subscription. The subscription tab exists on Cloud only.
-  'org-admin-cli-tokens': { files: ['org-admin-cli-tokens.webp'], go: at(`${ORG}?tab=cli-tokens`) },
+  // Organization → Subscription, which exists on Cloud only.
   'org-admin-subscription': { files: ['org-admin-subscription.webp'], go: async (c) => {
     await at(`${ORG}?tab=subscription`)(c);
     const tab = c.page.getByRole('tab', { name: 'Subscription' });
