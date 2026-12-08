@@ -143,7 +143,7 @@ runCommand
       else if (event === 'status') logger.info(`Status: ${String(record.status ?? 'unknown')}`)
       if (event === 'complete') {
         flushConsole()
-        const status = String(record.status)
+        const status = String(cancelledStatus(record).status)
         // Servers before the queued fix report `complete` for a run that has not started: keep waiting for its outcome.
         if (['queued', 'running'].includes(status)) return false
         sawTerminal = true
