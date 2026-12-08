@@ -2373,7 +2373,9 @@ paths:
               - failed
               - error
               - blocked
-          description: Filter by status
+              - cancelled
+          description: Filter by status. `cancelled` is a run a user cancelled; `error`
+            excludes those.
       responses:
         "200":
           description: Paginated list of runs
