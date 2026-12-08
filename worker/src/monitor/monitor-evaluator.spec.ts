@@ -1924,3 +1924,87 @@ describe('SSL renewed notice', () => {
     expect(alertService.sendSslExpirationNotification).toHaveBeenCalled();
   });
 });
+
+describe('single-location evaluation reads the evaluated check row', () => {
+  function setup(rows: Record<string, unknown>) {
+    const sql = new PgDialect();
+    const findFirst = jest.fn(
+      async (args: { where: SQL; orderBy?: unknown }) => {
+        const { params } = sql.sqlToQuery(args.where);
+        // By id: only that row; newest-row query (has orderBy): the newest row.
+        return args.orderBy ? rows.newest : rows[String(params[0])];
+      },
+    );
+    const set = jest.fn(() => ({ where: jest.fn() }));
+    const dbService = {
+      db: {
+        query: { monitorResults: { findFirst } },
+        update: jest.fn(() => ({ set })),
+      },
+    };
+    const alertService = {
+      sendNotification: jest.fn(async () => ({ delivered: true })),
+      signalRecovery: jest.fn(async () => true),
+    };
+    const evaluator = new MonitorEvaluator(
+      dbService as never,
+      alertService as never,
+    );
+    jest
+      .spyOn(evaluator as never, 'persistAggregatedAlertState')
+      .mockResolvedValue(undefined as never);
+    jest
+      .spyOn(evaluator as never, 'persistSingleLocationLastAlertCount')
+      .mockResolvedValue(undefined as never);
+    const evaluate = (resultId?: string) =>
+      evaluator.evaluateAndSendAlert({
+        monitorId: 'm1',
+        monitor: {
+          alertConfig: {
+            enabled: true,
+            alertOnFailure: true,
+            failureThreshold: 3,
+          },
+          config: {},
+        } as never,
+        previousStatus: 'down',
+        currentStatus: 'down',
+        reason: 'down',
+        metadata: {},
+        resultId,
+      });
+    return { evaluate, alertService, set };
+  }
+
+  it('alerts from its own row even when a newer check was stored meanwhile', async () => {
+    // The evaluated check is the 3rd failure; a newer check (still at 2, a fresh sequence) landed first.
+    const { evaluate, alertService, set } = setup({
+      evaluated: {
+        id: 'evaluated',
+        consecutiveFailureCount: 3,
+        alertsSentForFailure: 0,
+      },
+      newest: {
+        id: 'newest',
+        consecutiveFailureCount: 2,
+        alertsSentForFailure: 0,
+      },
+    });
+    expect((await evaluate('evaluated')).alertSent).toBe(true);
+    expect(alertService.sendNotification).toHaveBeenCalledTimes(1);
+    expect(set).toHaveBeenCalled();
+  });
+
+  it('falls back to the newest row when the evaluated row is unknown', async () => {
+    const { evaluate, alertService } = setup({
+      newest: {
+        id: 'newest',
+        consecutiveFailureCount: 2,
+        alertsSentForFailure: 0,
+      },
+    });
+    expect((await evaluate('missing')).alertSent).toBe(false);
+    expect((await evaluate()).alertSent).toBe(false);
+    expect(alertService.sendNotification).not.toHaveBeenCalled();
+  });
+});
