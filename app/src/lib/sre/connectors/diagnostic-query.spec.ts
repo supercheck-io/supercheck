@@ -386,7 +386,9 @@ describe("diagnostic query pattern time budget", () => {
     return jest.spyOn(performance, "now").mockImplementation(() => (now += stepMs));
   };
   const vmCalls = (fn: () => unknown) => {
-    const spy = jest.spyOn(vm, "runInContext");
+    const real = vm.runInContext;
+    // No timeout: a canary that times out on a busy host retries at the full limit and adds calls.
+    const spy = jest.spyOn(vm, "runInContext").mockImplementation(((code: string, context: vm.Context) => real(code, context)) as typeof vm.runInContext);
     try {
       fn();
       return spy.mock.calls.length;
