@@ -11,6 +11,7 @@ import {
   mcpAuthorizeRequiresResource,
   mcpConsentRequiresProject,
   mcpRegistrationPolicy,
+  preferPublicClientAuthentication,
 } from "./auth-plugins";
 import { MCP_PROJECT_CLAIM } from "./config";
 
@@ -75,8 +76,8 @@ describe("mcpAuthorizeRequiresResource", () => {
   });
 
   it.each([
-    ["the query string (GET)", "GET", { query: { state: "s" } }, { query: { state: "s", resource: RESOURCE, scope: "mcp:read mcp:incidents:write mcp:sre" } }],
-    ["the form body (POST)", "POST", { body: { state: "s" } }, { body: { state: "s", resource: RESOURCE, scope: "mcp:read mcp:incidents:write mcp:sre" } }],
+    ["the query string (GET)", "GET", { query: { state: "s" } }, { query: { state: "s", resource: RESOURCE, scope: "mcp:read mcp:incidents:write mcp:sre offline_access" } }],
+    ["the form body (POST)", "POST", { body: { state: "s" } }, { body: { state: "s", resource: RESOURCE, scope: "mcp:read mcp:incidents:write mcp:sre offline_access" } }],
   ])("defaults an omitted resource to the MCP server in %s, so the code is bound to it", async (_name, method, ctx, context) => {
     await expect(run(plugin, { method, ...ctx })).resolves.toEqual({ context });
   });
@@ -111,10 +112,10 @@ describe("mcpAuthorizeRequiresResource scope", () => {
   });
   it("offers the optional scopes with an omitted scope, in the part of the request the provider reads", async () => {
     await expect(run(plugin, { method: "GET", query: { resource: RESOURCE, state: "s" } })).resolves.toEqual({
-      context: { query: { resource: RESOURCE, state: "s", scope: "mcp:read mcp:incidents:write mcp:sre" } },
+      context: { query: { resource: RESOURCE, state: "s", scope: "mcp:read mcp:incidents:write mcp:sre offline_access" } },
     });
     await expect(run(plugin, { method: "POST", body: { resource: RESOURCE } })).resolves.toEqual({
-      context: { body: { resource: RESOURCE, scope: "mcp:read mcp:incidents:write mcp:sre" } },
+      context: { body: { resource: RESOURCE, scope: "mcp:read mcp:incidents:write mcp:sre offline_access" } },
     });
   });
   it("adds the optional scopes to an explicit scope and keeps offline_access as sent", async () => {
@@ -122,7 +123,7 @@ describe("mcpAuthorizeRequiresResource scope", () => {
       context: { query: { resource: RESOURCE, scope: "mcp:read offline_access mcp:incidents:write mcp:sre" } },
     });
     await expect(run(plugin, { query: { resource: RESOURCE, scope: "mcp:read mcp:sre" } })).resolves.toEqual({
-      context: { query: { resource: RESOURCE, scope: "mcp:read mcp:sre mcp:incidents:write" } },
+      context: { query: { resource: RESOURCE, scope: "mcp:read mcp:sre mcp:incidents:write offline_access" } },
     });
   });
   it("leaves the scope alone when approval re-runs authorize in-process, so unticked scopes are not offered again", async () => {
@@ -132,7 +133,7 @@ describe("mcpAuthorizeRequiresResource scope", () => {
   it("still widens a real authorize request", async () => {
     const request = new Request(`https://app.example.com/api/auth/oauth2/authorize?resource=${RESOURCE}`);
     await expect(run(plugin, { request, method: "GET", query: { resource: RESOURCE, scope: "mcp:read" } })).resolves.toEqual({
-      context: { query: { resource: RESOURCE, scope: "mcp:read mcp:incidents:write mcp:sre" } },
+      context: { query: { resource: RESOURCE, scope: "mcp:read mcp:incidents:write mcp:sre offline_access" } },
     });
   });
   it.each([["mcp:read"], ["mcp:read mcp:sre"], [undefined]])("accepts scope %p", async (scope) => {
@@ -255,4 +256,76 @@ describe("MCP token account suspension", () => {
   it.each([{id:"u",banned:false},{id:"u",banned:true,banExpires:new Date(0)}])("permits active and expired temporary bans %j", user=>{
     expect(claims({referenceId:"project",user})).toEqual({[MCP_PROJECT_CLAIM]:"project"});
   });
+});
+
+describe("preferPublicClientAuthentication", () => {
+  const DOC_URL = "https://chatgpt.com/oauth/abc/client.json";
+  const chatgpt = {
+    client_id: DOC_URL,
+    client_name: "ChatGPT",
+    redirect_uris: ["https://chatgpt.com/connector/oauth/abc"],
+    token_endpoint_auth_method: "private_key_jwt",
+    token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+    token_endpoint_auth_signing_alg: "RS256",
+    jwks_uri: "https://chatgpt.com/oauth/jwks.json",
+    grant_types: ["authorization_code", "refresh_token"],
+  };
+  const serve = (body: unknown, status = 200) =>
+    jest.fn(async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "max-age=300" } }));
+  const fetchVia = async (body: unknown, url = DOC_URL, status = 200) => {
+    const upstream = serve(body, status);
+    const response = await preferPublicClientAuthentication(upstream)(url);
+    return { response, json: await response.json(), upstream };
+  };
+
+  it("stores a client that also supports none as a public client without signing keys", async () => {
+    const { response, json, upstream } = await fetchVia(chatgpt);
+    expect(upstream).toHaveBeenCalledWith(DOC_URL, undefined);
+    expect(json.token_endpoint_auth_method).toBe("none");
+    expect(json).not.toHaveProperty("jwks_uri");
+    expect(json).not.toHaveProperty("token_endpoint_auth_signing_alg");
+    expect(json.redirect_uris).toEqual(chatgpt.redirect_uris);
+    expect(response.headers.get("cache-control")).toBe("max-age=300");
+  });
+
+  it("leaves a document over Better Auth's 5 KB limit untouched, so it is still refused", async () => {
+    const { json } = await fetchVia({ ...chatgpt, client_name: "x".repeat(6 * 1024) });
+    expect(json.token_endpoint_auth_method).toBe("private_key_jwt");
+  });
+
+  it.each([
+    ["the body fails mid-read", new ReadableStream({ pull(controller) { controller.error(new Error("socket reset")); } })],
+    ["cancelling an oversized body fails", new ReadableStream({
+      pull(controller) { controller.enqueue(new TextEncoder().encode("x".repeat(6 * 1024))); },
+      cancel() { throw new Error("already closed"); },
+    })],
+  ])("passes the original response through when %s", async (_case, body) => {
+    const original = new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+    const response = await preferPublicClientAuthentication(jest.fn(async () => original))(DOC_URL);
+    expect(response).toBe(original);
+    await new Promise((resolve) => setImmediate(resolve)); // let a rejected cancel settle inside the test
+  });
+
+  it("does not relax a secret-based method", async () => {
+    const { json } = await fetchVia({ ...chatgpt, token_endpoint_auth_method: "client_secret_basic" });
+    expect(json.token_endpoint_auth_method).toBe("client_secret_basic");
+  });
+
+  it.each([
+    ["a client that cannot use none", { ...chatgpt, token_endpoint_auth_methods_supported: ["private_key_jwt"] }, DOC_URL],
+    ["a client without a supported list", { ...chatgpt, token_endpoint_auth_methods_supported: undefined }, DOC_URL],
+    ["a document for a different client_id", chatgpt, "https://chatgpt.com/oauth/other/client.json"],
+    ["a JWKS", { keys: [{ kty: "RSA" }] }, "https://chatgpt.com/oauth/jwks.json"],
+  ])("leaves %s untouched", async (_name, body, url) => {
+    const { json } = await fetchVia(body, url);
+    expect(json).toEqual(JSON.parse(JSON.stringify(body)));
+  });
+
+  it("passes errors and non-JSON responses through unchanged", async () => {
+    const { response } = await fetchVia(chatgpt, DOC_URL, 404);
+    expect(response.status).toBe(404);
+    const text = jest.fn(async () => new Response("not json", { status: 200 }));
+    expect(await (await preferPublicClientAuthentication(text)(DOC_URL)).text()).toBe("not json");
+  });
+
 });

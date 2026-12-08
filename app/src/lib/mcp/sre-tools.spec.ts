@@ -441,6 +441,13 @@ describe("maintenance window get, update and delete", () => {
     }
     expect(annotations.size).toBeGreaterThanOrEqual(44);
   });
+  it("declares each tool's OAuth scopes for ChatGPT: read for read tools, read plus the gate scope for the rest", () => {
+    const schemes = new Map<string, unknown>();
+    registerMcpTools({ registerTool: (n: string, c: { _meta: { securitySchemes: unknown } }) => schemes.set(n, c._meta.securitySchemes) } as unknown as McpServer, { ...base, scopes: ["mcp:read"] });
+    expect(schemes.get("list_tests")).toEqual([{ type: "oauth2", scopes: ["mcp:read"] }]);
+    expect(schemes.get("create_incident")).toEqual([{ type: "oauth2", scopes: ["mcp:read", "mcp:incidents:write"] }]);
+    expect(schemes.get("investigate_incident")).toEqual([{ type: "oauth2", scopes: ["mcp:read", "mcp:sre"] }]);
+  });
   it("gives every tool a display title, also in annotations.title, derived from its name", () => {
     const titles = new Map<string, string>();
     registerMcpTools({ registerTool: (n: string, c: { title: string; annotations: { title?: string } }) => { expect(c.annotations.title).toBe(c.title); titles.set(n, c.title); } } as unknown as McpServer, { ...base, scopes: ["mcp:read", "mcp:incidents:write", "mcp:sre"] });
@@ -547,7 +554,7 @@ describe("get_context", () => {
     const res = await handlers.get("get_context")!({});
     expect(res.structuredContent).toEqual({
       project: { id: "p", name: "Checkout" }, role: "project_editor", scopes: ["mcp:read"],
-      missingScopes: ["mcp:incidents:write", "mcp:sre"], howToEnable: expect.stringMatching(/re-authenticate/),
+      missingScopes: ["mcp:incidents:write", "mcp:sre"], howToEnable: expect.stringMatching(/reconnect Supercheck/),
       organization: { pendingDeletion: pending },
     });
   });

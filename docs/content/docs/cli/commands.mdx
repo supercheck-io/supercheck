@@ -93,7 +93,7 @@ Work on any command, before or after the subcommand.
 | `1` | General error: test failed, monitor down, missing required flag |
 | `2` | Authentication error: invalid or expired token |
 | `3` | Configuration error: missing config, invalid schema |
-| `4` | Network or API error: unreachable, 5xx |
+| `4` | Network or API error: unreachable, 5xx, or a not-found resource (HTTP 404, `NOT_FOUND`) |
 | `5` | Timeout: operation or stream idle |
 | `130` | Interrupted (Ctrl+C during a stream) |
 
@@ -107,7 +107,7 @@ Work on any command, before or after the subcommand.
 |---|---|---|
 | `supercheck skills [topic]` | Print the offline workflow index or one guide: `onboarding`, `authoring`, `local`, `sync`, `configure`, `execute`, `ci`, `ship`, `safety`, `investigate`. Bundled with the CLI; no credentials | — |
 | `supercheck skills install` | Write a `.agents/skills/supercheck/SKILL.md` pointer. Existing files are kept unless `--force` | `--path <directory>`, `--force` |
-| `supercheck capabilities` | Report CLI version, local capabilities and whether credentials are present | `--online` |
+| `supercheck capabilities` | Report CLI version, local capabilities (including status page mutations) and whether credentials are present | `--online` |
 | `supercheck schema config` | Describe the config schema without loading repository code; full structure with `--json` | `--json` |
 
 `--online` checks the API context with one request. It does not prove features or permissions.
@@ -132,7 +132,7 @@ JSON errors on stderr carry a stable `code` to branch on, plus `retryable` and `
 | `VALIDATION_FAILED` | The request was rejected as invalid |
 | `CONFIG_INVALID` | Local config, flags or environment failed validation, such as an unknown service name (exit `3`) |
 | `INVALID_ARGUMENT` | The parser rejected a flag or argument, such as a missing required one (exit `1`) |
-| `NOT_FOUND` | The resource does not exist or is outside the credential's project |
+| `NOT_FOUND` | The resource does not exist or is outside the credential's project (HTTP 404, exit `4`) |
 | `CONFLICT` | The write collided with an existing resource, such as a duplicate tag name |
 | `CONFIRMATION_REQUIRED` | A write needs `--force` |
 | `PAYMENT_REQUIRED` | The server answered 402 without a recognised reason; run `supercheck plan` |
@@ -275,7 +275,7 @@ If waiting fails, resume with `supercheck run wait <run-id>`. It does not trigge
 | `run stream <run-id>` | Live console output | `--idle-timeout` (60, min 10) |
 | `run cancel <run-id>` | Cancel. Exits `4` if the stop signal failed (the run may still be going; retry) | — |
 | `run delete <run-id>` | Delete run and artifacts (not active runs) | `--force` |
-| `dashboard` | Metrics: monitors, jobs, runs, queue | — |
+| `dashboard` | Project dashboard metrics: queue, monitors, jobs (with their runs), tests, k6 and system | — |
 
 `run stream` exits nonzero for failed, cancelled, blocked or missing runs. `--idle-timeout` is seconds without data. Ctrl-C cancels the stream.
 
@@ -548,7 +548,7 @@ Uses your CLI token's project and your role's permissions. Aliases: `incidents`,
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `incident list` | List incidents (status label, assignee and acknowledgement shown) | `--status`, `--severity`, `--assignee me\|unassigned\|<user-id>` |
+| `incident list` | List incidents (status label, assignee user ID and acknowledgement shown) | `--status`, `--severity`, `--assignee me\|unassigned\|<user-id>` |
 | `incident get <ref>` | Details | — |
 | `incident timeline <ref>` | Incident timeline; reminders, escalations and failed pages take one line each | — |
 | `incident create` (alias `declare`) | Declare an incident by hand | `--title` (required), `--severity`, `--service`, `--affected-service`, `--monitor`, `--summary`, `--commander`, `--status-page`, `--component`, `--impact` (`none`, `minor`, `major`, `critical`; default `minor`), `--message`, `--notify` (the last three need `--status-page`) |
@@ -569,6 +569,8 @@ Uses your CLI token's project and your role's permissions. Aliases: `incidents`,
 | `sre ask "<question>"` | Ask Copilot (read-only) | `--incident <ref>`, `--live-connectors`, `--idle-timeout` |
 | `sre status <runId>` | Show one triage or investigation run's status; does not wait | — |
 | `service list/get/health/dependencies` | Read-only service catalog; needs `sre_service:view` | — |
+
+Post-mortem drafts are generated in the dashboard with **Generate post-mortem draft**; the CLI reads and saves sections.
 
 `<ref>` is the number from `incident list` or a UUID. Numbers resolve within the token's project and are not row positions; `incident list --json` shows UUIDs. Manual triage and investigations need an active trial or paid plan. `503 feature_disabled` means AI SRE is temporarily unavailable.
 
@@ -662,7 +664,7 @@ Copilot is read-only. `--live-connectors` needs connector investigation permissi
 | `deployments record` | Record a deploy of a service. In GitHub Actions and GitLab CI the commit, author, run link and run reference are filled in | `--service` (required), `--env`, `--release`, `--commit`, `--message`, `--author`, `--url`, `--status`, `--ref`, `--started-at`, `--finished-at` |
 | `deployments list` | List recorded deploys, newest first | `--service`, `--env`, `--since`, `--limit` |
 
-`record` needs `sre_service:update`; `list` needs `sre_service:view`. Both need a CLI and Supercheck server released after CLI 0.7.0 and Supercheck 1.7.0; an older server reports that it is too old. See [Deploy tracking](/docs/app/investigate/deployments).
+`record` needs `sre_service:update`; `list` needs `sre_service:view`. `--service` must name an active service in the project's [service catalog](/docs/app/admin/ai-sre-setup#services); services are created in the dashboard. Both need a CLI and Supercheck server released after CLI 0.7.0 and Supercheck 1.7.0; an older server reports that it is too old. See [Deploy tracking](/docs/app/investigate/deployments).
 
 ## Monitoring-as-Code
 

@@ -144,7 +144,7 @@ Up to five **resolved incidents from the last 180 days** in the project that sha
 | Item | Contents |
 |---|---|
 | **Evidence items** | Observations such as HTTP response codes, latency spikes, test assertions, traces, log lines and [recent deploys](/docs/app/investigate/deployments). A repeated log line is one item whose summary gives the count and first and last seen, such as `×90 · first 10:02:11 · last 10:14:55 UTC` ([log grouping](/docs/app/investigate/connectors#log-grouping)) |
-| **Evidence brief** | Quick AI summary of saved evidence (**Summary**, **Impact**, **Likely cause**, **Evidence gaps**, **Next checks**), copyable or downloadable as Markdown. It is the **Conclusion** until an investigation runs. **Generate brief** / **Regenerate brief** show until then. It never replaces an investigation's conclusion or confidence |
+| **Evidence brief** | A quick AI summary of saved evidence (**Summary**, **Impact**, **Likely cause**, **Evidence gaps**, **Next checks**); **Likely cause** is left out when no evidence supports one. It is the **Conclusion** until an investigation has run, and can be copied or downloaded as Markdown. **Generate brief** / **Regenerate brief** are offered until an investigation completes; a brief never replaces an investigation's conclusion or confidence |
 
 ![Investigation tab](/screenshots/incident-evidence-brief.webp)
 
@@ -173,7 +173,7 @@ The **Timeline** lists key moments in UTC, named as in Activity: creation, linke
 | **API** | `GET /api/sre/incidents/{id}/postmortem` | `PUT /api/sre/incidents/{id}/postmortem` |
 | **MCP** | `get_incident` | `save_incident_postmortem` |
 
-The editor and the CLI reject a save over a newer version and ask you to reload. The API and MCP do the same when the request sends `expectedUpdatedAt`. Without it, the save overwrites. Review the draft before sharing. **Activity** and the resolution summary remain the record.
+Drafts are generated in the dashboard only; the CLI reads and saves sections. The editor and the CLI reject a save over a newer version and ask you to reload. The API and MCP do the same when the request sends `expectedUpdatedAt`. Without it, the save overwrites. Review the draft before sharing. **Activity** and the resolution summary remain the record.
 
 ## Reference
 
