@@ -51,13 +51,13 @@ test('search finds a result and opens it', async ({ page }) => {
   await expect(firstResult).toBeVisible();
   await firstResult.click();
 
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('webhook retries');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(/webhook retries/i);
 });
 ```
 
 The `waitForResponse` promise starts before the click, so the response cannot arrive before the test listens for it. The assertions after it fail the run when the endpoint returns an error or the result never appears.
 
-Playwright retries assertions by itself. `toBeVisible()` polls until the default expect timeout of 5 seconds runs out, so a slow render passes as long as it settles in time. Raise the limit on one assertion with `{ timeout: 15_000 }`, or for the whole test with `test.setTimeout()`. Supercheck ends a Playwright test after 5 minutes, so keep the journey well inside that limit. See [Execution limits](/docs/app/automate/tests#execution-limits).
+Playwright retries assertions by itself. In Supercheck, `toBeVisible()` polls for up to 15 seconds, so a slow render passes as long as it settles in time. Raise the limit on one assertion with `{ timeout: 30_000 }`, or for the whole test with `test.setTimeout()`. A run is stopped after 5 minutes, so keep the journey well inside that limit. See [Execution limits](/docs/app/automate/tests#execution-limits).
 
 Tests run in isolated containers on Chromium by default. Add `@firefox` or `@webkit` to the test title to run it on another browser. See [Browser test](/docs/app/automate/browser-test).
 
@@ -79,9 +79,9 @@ The full login example lives in [Monitor a login flow with Playwright synthetic 
 Read configuration with `getVariable()` and credentials with `getSecret()`. Both are globals inside a Supercheck test, so the file has no import for them.
 
 - `getVariable('BASE_URL')` returns plain text that anyone who can view the project can read.
-- `getSecret('TEST_USER_PASSWORD')` returns an encrypted value that is masked in console output and error messages.
+- `getSecret('TEST_USER_PASSWORD')` returns the decrypted value. It is stored encrypted and masked in console output and error messages.
 
-Variable keys are 4 to 20 characters: an uppercase letter, then uppercase letters, digits and underscores. Secrets are encrypted at rest. Masking covers console output, errors and text report files, but not traces, screenshots or videos, which is one more reason to use a dedicated test account. See [Variables](/docs/app/automate/variables).
+Variable keys are 4 to 20 characters: an uppercase letter, then uppercase letters, digits and underscores. Secrets are encrypted at rest. Masking covers console output, errors and text report files (for secrets of 6 characters or more), but not traces, screenshots or videos, which is one more reason to use a dedicated test account. See [Variables](/docs/app/automate/variables).
 
 ## Turn the test into a monitor
 
@@ -97,7 +97,7 @@ Open **Create → Test → Browser Test**, paste the script, select **Run** unti
 
 ### Create the synthetic monitor
 
-Choose **Create → Monitor → Synthetic Monitor** and select the saved test. Set the check interval to 5 minutes or more. Make it longer than the test's run time so runs do not overlap: a 2-minute test needs 5 minutes or more. See [Synthetic monitor](/docs/app/monitor#synthetic-monitor).
+Create a **Synthetic Monitor** and select the saved test. Set the check interval to 5 minutes or more. Make it longer than the test's run time so runs do not overlap: a 2-minute test needs 5 minutes or more. See [Synthetic monitor](/docs/app/monitor#synthetic-monitor).
 
 </Step>
 <Step>
@@ -122,7 +122,7 @@ Synthetic checks keep a detailed report whether they pass or fail. Open it from 
 
 | Section | What it tells you |
 |---|---|
-| Header | Test title, file location, duration and browser. **View Trace** opens the trace viewer with screenshots and network logs |
+| Header | Test title, file location, duration and browser |
 | **Errors** | Assertion failures with expected versus received values and a code frame. **Copy prompt** copies the details for AI-assisted debugging |
 | **Test Steps** | Timeline of every action with its pass or fail status and timing |
 | **Screenshots**, **Videos**, **Traces**, **Attachments** | Files recorded during the check, when present |
@@ -142,7 +142,7 @@ supercheck monitor create --name "Docs search journey" --type synthetic_test \
   --test-id <test-uuid> --interval-minutes 5
 ```
 
-A monitor created this way has no notification channels, so add them in the app or through `alertConfig` in `supercheck.config.ts`. After that, `supercheck pull` writes the project's monitors and tests into the config file, `supercheck diff` previews what a deploy would change, and `supercheck deploy` applies it. A change to the search flow and the test that covers it then ship in the same pull request. See [Configuration](/docs/cli/configuration) and [Monitoring-as-Code](/docs/cli/commands#monitoring-as-code).
+A monitor created this way has no notification channels, but it still opens incidents (sev2) on failure. Set `alertConfig` in `supercheck.config.ts` to choose channels or turn incidents off. After that, `supercheck pull` writes the monitors into the config file and the tests into `_supercheck_/`, `supercheck diff` previews what a deploy would change, and `supercheck deploy` applies it. A change to the search flow and the test that covers it then ship in the same pull request. See [Configuration](/docs/cli/configuration) and [Monitoring-as-Code](/docs/cli/commands#monitoring-as-code).
 
 ## Checklist
 

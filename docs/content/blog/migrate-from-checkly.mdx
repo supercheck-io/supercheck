@@ -17,8 +17,8 @@ Supercheck browser tests are Playwright Test scripts. Anything that depends only
 
 - `test`, `test.describe`, `expect` and the fixtures they use
 - Locators such as `getByRole`, `getByLabel` and `getByTestId`
-- Page actions, assertions, network waiting with `waitForResponse`, and downloads
-- `test.setTimeout`, retries and tag-based browser selection
+- Page actions, assertions and network waiting with `waitForResponse`
+- `test.setTimeout` and retries
 
 A plain Playwright script moves with its code intact; only the way it reads configuration changes. Paste it into the Playground or create the test with the CLI, and the same script runs in the browser on a schedule.
 
@@ -33,8 +33,8 @@ A plain Playwright script moves with its code intact; only the way it reads conf
 
 Two rules keep this simple:
 
-1. **Nothing reads the host environment.** `process.env` is not the source of configuration in a Supercheck test. Every value comes from a project variable or secret.
-2. **Only `@playwright/test` is guaranteed to be there.** A helper that another vendor's runtime provides has to become plain Playwright code.
+1. **Configuration comes from the project.** Read every value from a project variable or secret instead of `process.env`.
+2. **Write plain Playwright.** A helper that another vendor's runtime provides has to become plain Playwright code.
 
 ## Before and after
 
@@ -70,7 +70,7 @@ test('checkout completes', async ({ page }) => {
 });
 ```
 
-`getVariable()` and `getSecret()` are globals inside a Supercheck test, so there is no import for them and no `process.env` fallback. Variable keys are 4 to 20 characters: an uppercase letter, then uppercase letters, digits and underscores. Secrets are encrypted at rest and masked in console output and error messages. See [Variables](/docs/app/automate/variables).
+`getVariable()` and `getSecret()` are globals inside a Supercheck test, so there is no import for them. Variable keys are 4 to 20 characters: an uppercase letter, then uppercase letters, digits and underscores. The `SUPERCHECK_` prefix and the names `PATH`, `HOME`, `USER`, `NODE_ENV` and `PORT` are reserved, so rename any environment variable that uses them or is longer than 20 characters. Secrets are encrypted at rest and masked in console output and error messages. See [Variables](/docs/app/automate/variables).
 
 ## Migrate step by step
 
@@ -93,7 +93,7 @@ Open the project's **Variables** page and add one entry per value the checks rea
 
 ### Rewrite each script
 
-Replace every `process.env.X` with `getVariable('X')` or `getSecret('X')`, and remove imports from vendor helper packages. Where a helper did real work, rewrite it with Playwright: `page.route()` to stub a response, `page.waitForResponse()` to wait on an API call, `request` fixtures for direct HTTP checks. Run the test locally if you have Playwright installed, then move on to the next file.
+Replace every `process.env.X` with `getVariable('X')` or `getSecret('X')`, and remove imports from vendor helper packages. Where a helper did real work, rewrite it with Playwright: `page.route()` to stub a response, `page.waitForResponse()` to wait on an API call, `request` fixtures for direct HTTP checks. `getVariable()` and `getSecret()` exist only inside Supercheck, so try the rewritten test in the Playground before moving on to the next file.
 
 </Step>
 <Step>
@@ -130,9 +130,9 @@ supercheck monitor create --name "Checkout journey" --type synthetic_test \
   --test-id <test-uuid> --interval-minutes 5
 ```
 
-Five minutes is the shortest interval a synthetic monitor accepts. Pick the same interval your old check used, or a longer one, so the comparison in the next step is fair. See [Synthetic monitor](/docs/app/monitor#synthetic-monitor).
+Five minutes is the shortest interval a synthetic monitor accepts. Pick the same interval your old check used, or 5 minutes if it ran more often, so the comparison in the next step is fair. See [Synthetic monitor](/docs/app/monitor#synthetic-monitor).
 
-A monitor created from the CLI has no notification channels. Add them by editing the monitor in the app, or through `alertConfig` in `supercheck.config.ts`, and check the failure threshold.
+A monitor created from the CLI has no notification channels, but it still opens incidents (sev2) on failure, which can page people while you are still porting. Set `alertConfig` in `supercheck.config.ts` to choose channels or turn incidents off, and check the failure threshold.
 
 </Step>
 <Step>
@@ -146,7 +146,7 @@ Create the notification channels you use today: email, Slack, Microsoft Teams, D
 
 ### Run both tools side by side
 
-Keep the old checks running and watch the new monitor for a few weeks. Compare failures, not just pass counts:
+Keep the old checks running and watch the new monitor for a few weeks. Compare which checks fail and why:
 
 | What to compare | What it means |
 |---|---|
