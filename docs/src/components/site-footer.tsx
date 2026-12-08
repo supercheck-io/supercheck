@@ -174,6 +174,11 @@ export function SiteFooter({
                                 Security
                             </Link>
                         </li>
+                        <li>
+                            <Link href="/support" className="hover:text-fd-foreground transition-colors">
+                                Support
+                            </Link>
+                        </li>
                         {socialLinks.map((social, idx) => (
                             <li key={idx}>
                                 <a

@@ -28,6 +28,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     ...alternatives.map((a) => `/alternatives/${a.slug}`),
     "/changelog",
     "/security",
+    "/support",
     "/privacy",
     "/terms",
     ...source.getPages().map((page) => page.url).filter((url) => !REDIRECT_ONLY.has(url)),

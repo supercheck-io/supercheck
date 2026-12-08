@@ -16,7 +16,7 @@ export default function PrivacyPage() {
 
             <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 md:py-16">
                 <h1 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">Privacy Policy</h1>
-                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-11-21">November 21, 2026</time></p>
+                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-09">December 9, 2026</time></p>
 
                 <div className="leading-7">
                     <section className="mb-10">
@@ -103,6 +103,10 @@ export default function PrivacyPage() {
                             <li><strong>AI services:</strong> Inputs you submit or authorize for test generation, analysis, and
                                 investigations, such as test code, logs, error messages, and selected connector evidence.
                                 Avoid including secrets in these inputs.</li>
+                            <li><strong>AI assistants you connect:</strong> When you connect an assistant such as ChatGPT or
+                                Claude over MCP, it receives the results of the tools it calls, which can include monitor,
+                                run, incident and service details from the project you chose. That provider handles the data
+                                under its own terms. Disconnect an assistant at any time under Connected apps.</li>
                             <li><strong>Payment processor:</strong> For subscription billing</li>
                             <li><strong>Notification services:</strong> Email, Slack, Discord, Telegram, Microsoft Teams, and webhooks for alerts you configure</li>
                             <li><strong>Support tools:</strong> Account details and support conversations when support chat is enabled</li>
