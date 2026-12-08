@@ -11,7 +11,9 @@ const config = {
   reactStrictMode: true,
   output: 'export',
   images: {
-    unoptimized: true,
+    // Static export: no optimizer, but screenshots get a smaller copy for phones.
+    loader: 'custom',
+    loaderFile: './src/lib/image-loader.ts',
   },
   // Include the shared billing catalog from the app package.
   turbopack: {

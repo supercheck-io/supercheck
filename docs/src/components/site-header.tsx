@@ -263,7 +263,7 @@ export function SiteHeader() {
       <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-4 lg:gap-6">
           <Link href="/" className={`${focusRing} flex shrink-0 items-center gap-2 rounded-md`} aria-label="Supercheck home">
-            <Image src="/supercheck-logo.png" alt="" width={24} height={24} className="rounded-md" />
+            <Image unoptimized src="/supercheck-logo.png" alt="" width={24} height={24} className="rounded-md" />
             <span className="text-[17px] font-semibold tracking-tight">Supercheck</span>
           </Link>
           <DesktopNav pathname={pathname} />
