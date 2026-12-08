@@ -6,7 +6,7 @@ icon: CalendarClock
 
 Jobs group tests and run them on a schedule, on demand or from CI/CD: nightly regression, post-deploy smoke tests and continuous checks of critical flows.
 
-![Jobs List](/screenshots/jobs-list.png)
+![Jobs List](/screenshots/jobs-list.webp)
 
 ## What a job does
 
@@ -16,7 +16,7 @@ Selected tests run in sequence (Playwright jobs), or one test for a k6 performan
 
 On Supercheck Cloud, creating or editing a job requires an active organization subscription and a valid billing customer. Self-hosted installations skip these checks.
 
-![Create Job Form](/screenshots/create-job-form.png)
+![Create Job Form](/screenshots/create-job-form.webp)
 
 ### Basic information
 
@@ -36,7 +36,7 @@ Add a **Description** of what the job tests, up to 2000 characters. The dashboar
 
 Pick any mix of browser, API, database and custom tests, up to 50 per job. A k6 performance job runs exactly one performance test.
 
-![Select Tests](/screenshots/create-job-select-tests.png)
+![Select Tests](/screenshots/create-job-select-tests.webp)
 
 Tests run in the order you select them, and the Playwright HTML report shows them in that order. Put critical tests first so failures surface early.
 
@@ -63,7 +63,7 @@ The Jobs list shows your 100 most recently created jobs. A job beyond that is st
 
 ### Alerts
 
-![Alert Configuration](/screenshots/create-job-alerts-config.png)
+![Alert Configuration](/screenshots/create-job-alerts-config.webp)
 
 | Setting | Description |
 |---------|-------------|
@@ -88,7 +88,7 @@ See [How alerts become incidents](/docs/app/investigate/incidents#how-alerts-bec
 
 Jobs and tests run in parallel up to your capacity, and further runs wait in the queue. Use the **RUNNING / QUEUED** indicator in the header to inspect, open or cancel runs. Self-hosted: set limits as described in [Self-hosted](/docs/app/deployment/self-hosted).
 
-![Parallel Execution Dialog](/screenshots/parallel-execution-dialog.png)
+![Parallel Execution Dialog](/screenshots/parallel-execution-dialog.webp)
 
 ## CI/CD integration
 
@@ -144,11 +144,11 @@ Select **Create Key**, then copy the trigger URL and API key.
 </Step>
 </Steps>
 
-![CI/CD Tab](/screenshots/edit-job-add-cicd-apikey-1.png)
+![CI/CD Tab](/screenshots/edit-job-add-cicd-apikey-1.webp)
 
-![Create API Key](/screenshots/edit-job-add-cicd-apikey-2.png)
+![Create API Key](/screenshots/edit-job-add-cicd-apikey-2.webp)
 
-![API Key Configuration](/screenshots/edit-job-cicd-apikey-configure.png)
+![API Key Configuration](/screenshots/edit-job-cicd-apikey-configure.webp)
 
 ### Trigger from CI/CD
 

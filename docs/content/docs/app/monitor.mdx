@@ -6,7 +6,7 @@ icon: Globe
 
 Monitors check your services on a schedule and alert you when they fail. Track availability and response time, then investigate failed checks.
 
-![Monitors List](/screenshots/monitors-list.png)
+![Monitors List](/screenshots/monitors-list.webp)
 
 ## Setup workflow
 
@@ -88,13 +88,13 @@ Checks availability, status code, response time and body content of APIs and web
 | **Expected Status** | Codes (`200`), ranges (`200-299`) or classes (`2xx`), comma-separated. Malformed entries are rejected when you save; a stored malformed entry never matches |
 | **Keyword Validation** | Text must be present or absent in the response |
 
-![Create HTTP Monitor](/screenshots/create-http-monitor.png)
+![Create HTTP Monitor](/screenshots/create-http-monitor.webp)
 
 ### AI endpoint monitor
 
 Checks a chat-completions API the way your app calls it. Each check sends one short streamed request and reads the reply to the end, so it catches failures a status check misses. The CLI, API and MCP server model it as an HTTP monitor: use `--preset ai-endpoint` in the CLI or `config.aiEndpoint` in the API.
 
-![Create an AI endpoint monitor](/screenshots/create-ai-endpoint-monitor.png)
+![Create an AI endpoint monitor](/screenshots/create-ai-endpoint-monitor.webp)
 
 | Field | Default | Notes |
 |---|---|---|
@@ -152,13 +152,13 @@ The **SSL Check** toggle needs an `https://` target. A new website monitor shows
 
 Website monitors accept custom headers and Basic or Bearer authentication. The form always sends `GET` with no request body; use an HTTP monitor to send another method or a body.
 
-![Create Website Monitor](/screenshots/create-website-monitor.png)
+![Create Website Monitor](/screenshots/create-website-monitor.webp)
 
 ## Ping monitor
 
 TCP reachability and connection latency for hosts without an HTTP endpoint, such as servers, network infrastructure and VPN endpoints. The host must be reachable from the worker.
 
-![Create Ping Monitor](/screenshots/create-ping-monitor.png)
+![Create Ping Monitor](/screenshots/create-ping-monitor.webp)
 
 Ping monitors use TCP on ports 443 and 80, not ICMP. The check is up when either port accepts or refuses the connection (a refusal means the host answered) and down only when neither answers. The response time is that of the attempt that answered.
 
@@ -166,7 +166,7 @@ Ping monitors use TCP on ports 443 and 80, not ICMP. The check is up when either
 
 Verifies that a TCP or UDP port accepts connections within the timeout, for example databases (5432, 3306), caches (6379, 11211) or mail (25, 587, 993).
 
-![Create Port Monitor](/screenshots/create-port-monitor.png)
+![Create Port Monitor](/screenshots/create-port-monitor.webp)
 
 **TCP:** with **Expected Status** set to **Port is Closed**, a refused connection passes. A timeout also passes, because a firewalled port drops packets, but only if the host still answers on port 443 or 80; an unreachable host fails. A DNS failure is always down.
 
@@ -200,15 +200,15 @@ Set the check interval (minimum 5 minutes). Set it longer than the test's run ti
 </Step>
 </Steps>
 
-![Create Synthetic Monitor](/screenshots/create-synthetic-monitor.png)
+![Create Synthetic Monitor](/screenshots/create-synthetic-monitor.webp)
 
 ## MCP monitor
 
 Checks a remote MCP server the way an AI client would: connect, log in, list the tools and optionally call one. It catches a rejected token, a missing or failing tool and a silently edited tool list.
 
-![Create an MCP monitor](/screenshots/create-mcp-monitor.png)
+![Create an MCP monitor](/screenshots/create-mcp-monitor.webp)
 
-![MCP monitor with its tool list](/screenshots/mcp-monitor-details.png)
+![MCP monitor with its tool list](/screenshots/mcp-monitor-details.webp)
 
 | Field | Notes |
 |---|---|
@@ -257,7 +257,7 @@ Synthetic monitors can only use locations that allow browser execution; others a
 
 ## Alert configuration
 
-![Alert Settings](/screenshots/create-monitor-alerts-setting.png)
+![Alert Settings](/screenshots/create-monitor-alerts-setting.webp)
 
 | Setting | What it does |
 |---------|-------------|
@@ -286,7 +286,7 @@ See [Threshold configuration](/docs/app/communicate/alerts#threshold-configurati
 
 Health, performance and history for one monitor.
 
-![Monitor Details Page](/screenshots/monitor-details.png)
+![Monitor Details Page](/screenshots/monitor-details.webp)
 
 The header shows the monitor name, the linked Playwright test ID for synthetic monitors (click to copy), and buttons for Pause, Declare incident, Schedule maintenance, Edit, Delete and **AI Analyze**. While a window covers the monitor, **In maintenance until …** sits under the name.
 
@@ -360,7 +360,7 @@ Synthetic monitors add a report icon in **Result**. The table pages through hist
 
 Synthetic checks keep a detailed report whether they pass or fail. Open it from the report icon in the **Result** column.
 
-![Monitor Report](/screenshots/monitor-report.png)
+![Monitor Report](/screenshots/monitor-report.webp)
 
 
 | Section | Description |
@@ -374,7 +374,7 @@ Synthetic checks keep a detailed report whether they pass or fail. Open it from 
 
 Schedule a maintenance window before planned work so nobody is paged for expected downtime. Open **Monitors → Maintenance**, or use **Schedule maintenance** on a monitor or service page, the **Create** menu or the command menu (Cmd+K).
 
-![Maintenance windows](/screenshots/maintenance-windows.png)
+![Maintenance windows](/screenshots/maintenance-windows.webp)
 
 | Setting | Detail |
 |---|---|

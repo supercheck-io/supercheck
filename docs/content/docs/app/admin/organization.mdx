@@ -15,7 +15,7 @@ Use **Organization** in the sidebar to manage projects, members, CLI tokens, AI 
 | **Audit** | [Review who did what](#audit-log) |
 | **Subscription** | [Plan, usage and spending controls](/docs/app/admin/subscription). Supercheck Cloud only |
 
-![Organization overview](/screenshots/org-admin-overview.png)
+![Organization overview](/screenshots/org-admin-overview.webp)
 
 ## Default organization and projects
 
@@ -27,7 +27,7 @@ You can accept invitations to projects in other organizations and keep your defa
 
 Only organization owners and admins create and manage projects in the UI. Project admins can update their assigned projects through the API.
 
-![Projects List](/screenshots/org-admin-projects.png)
+![Projects List](/screenshots/org-admin-projects.webp)
 
 <Steps>
 <Step>
@@ -47,7 +47,7 @@ Select **Create Project**, fill in both required fields in the **Create New Proj
 </Step>
 </Steps>
 
-![Create Project](/screenshots/org-admin-create-project.png)
+![Create Project](/screenshots/org-admin-create-project.webp)
 
 Project slugs must be unique. Owners and admins can also delete a project through the API; the default project cannot be deleted.
 
@@ -69,7 +69,7 @@ Invite teammates and assign [roles](/docs/app/admin/roles-and-permissions).
 
 Open **Organization → Members**, select **Invite Member**, enter the email address, choose a role and send.
 
-![Invite Member Dialog](/screenshots/org-admin-member-invite-dialog.png)
+![Invite Member Dialog](/screenshots/org-admin-member-invite-dialog.webp)
 
 Invitations are limited to 10 per user per hour by default; if the limiter is unavailable they are refused with a retry message. A pending invitation stops working when its sender is removed, demoted from administrator or leaves. Platform administrator accounts cannot accept invitations.
 </Step>
@@ -78,19 +78,19 @@ Invitations are limited to 10 per user per hour by default; if the limiter is un
 
 The email contains a link to join your organization.
 
-![Email Invitation](/screenshots/org-admin-member-email-invitation.png)
+![Email Invitation](/screenshots/org-admin-member-email-invitation.webp)
 </Step>
 <Step>
 ### The member accepts
 
-![Accept Invitation](/screenshots/org-admin-member-invite-acceptance.png)
+![Accept Invitation](/screenshots/org-admin-member-invite-acceptance.webp)
 </Step>
 <Step>
 ### The member signs up or signs in
 
 Sign up or sign in with the invited email address, then accept the invitation to reach the assigned projects. On Supercheck Cloud, verify your email from the link we send before joining.
 
-![Invitation Signup](/screenshots/org-admin-member-invite-signup.png)
+![Invitation Signup](/screenshots/org-admin-member-invite-signup.webp)
 </Step>
 </Steps>
 
@@ -157,7 +157,7 @@ Administrators configure AI SRE from **Integrations** and **Private Agents** ahe
 
 The **Audit** tab records who did what and when. Search entries, or filter by action and user. The table shows the newest 100 events first; **Load older events** fetches the next page. API clients page with the `cursor` parameter of `GET /api/audit`.
 
-![Audit Log](/screenshots/org-admin-audit-list.png)
+![Audit Log](/screenshots/org-admin-audit-list.webp)
 
 <Accordions>
 <Accordion title="Recorded actions" id="audit-actions">

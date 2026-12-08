@@ -3,6 +3,8 @@ import { OG_IMAGE } from '../../../lib/assets';
 import Link from "next/link";
 import { SiteHeader } from "../../../components/site-header";
 import { SiteFooter } from "../../../components/site-footer";
+import { JsonLd } from "../../../components/json-ld";
+import { breadcrumbJsonLd } from "../../../lib/page-metadata";
 
 export const metadata: Metadata = {
   title: { absolute: "SupercheckBot | Supercheck" },
@@ -17,6 +19,7 @@ const ABUSE = "hello@supercheck.io";
 export default function BotPage() {
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
+      <JsonLd data={breadcrumbJsonLd([{ name: "Free tools", path: "/tools" }, { name: "SupercheckBot", path: "/tools/bot" }])} />
       <SiteHeader />
       <main className="mx-auto max-w-3xl px-4 py-16 sm:px-6 md:py-24">
         <p className="text-sm font-medium text-monitor">

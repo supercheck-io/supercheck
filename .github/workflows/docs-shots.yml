@@ -76,14 +76,14 @@ jobs:
           E2E_TEST_USER_EMAIL: ${{ secrets.E2E_ORG_OWNER_EMAIL }}
           E2E_TEST_USER_PASSWORD: ${{ secrets.E2E_ORG_OWNER_PASSWORD }}
 
-      # Landing images are saved as PNG masters; the site serves 1600x969 WebP.
-      - name: Convert landing images to WebP
+      # Images are saved as PNG masters; the site serves WebP 1600px wide.
+      - name: Convert images to WebP
         if: ${{ always() && hashFiles('app/e2e/docs-shots-output/**') != '' }}
         working-directory: ./app/e2e/docs-shots-output
         run: |
           shopt -s globstar nullglob
           for master in **/*.webp.png; do
-            cwebp -quiet -q 85 -resize 1600 969 "$master" -o "${master%.png}"
+            cwebp -quiet -q 85 -resize 1600 0 "$master" -o "${master%.png}"
             rm "$master"
           done
 

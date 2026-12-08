@@ -8,7 +8,7 @@ import { primaryButton, secondaryButton } from "../../../components/landing/butt
 import { blog, getBlogPosts, postSummary } from "../../../lib/source";
 import { AREA_SOFT, PostIcon, PostRow, TagChip } from "../../../components/marketing-cards";
 import { getMDXComponents } from "../../../mdx-components";
-import { SITE_URL, breadcrumbJsonLd, pageMetadata } from "../../../lib/page-metadata";
+import { SITE_URL, breadcrumbJsonLd, fitTitle, pageMetadata } from "../../../lib/page-metadata";
 import { formatDate } from "../../../lib/format";
 import { DEMO_URL } from "../../../lib/site-nav";
 
@@ -22,7 +22,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const post = blog.getPage([(await params).slug]);
   if (!post) return {};
   return pageMetadata({
-    title: `${post.data.title} | Supercheck`,
+    title: fitTitle(post.data.title, ["Supercheck"]),
     description: post.data.description ?? "",
     path: post.url,
     type: "article",

@@ -8,6 +8,8 @@ import { SiteFooter } from "../../../components/site-footer";
 import { CheckList, Screenshot, SolutionCards, StepVisual, primaryButton, secondaryButton, textLink } from "../../../components/landing/ui";
 import { getSolution, solutions } from "../../../lib/solutions";
 import { DEMO_URL } from "../../../lib/site-nav";
+import { JsonLd } from "../../../components/json-ld";
+import { breadcrumbJsonLd } from "../../../lib/page-metadata";
 
 export const dynamicParams = false;
 
@@ -47,6 +49,7 @@ export default async function SolutionPage({ params }: { params: Promise<{ perso
 
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
+      <JsonLd data={breadcrumbJsonLd([{ name: solution.role, path: `/solutions/${solution.slug}` }])} />
       <SiteHeader />
 
       <main>

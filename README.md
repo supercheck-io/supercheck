@@ -52,7 +52,7 @@ Know when something breaks before your users tell you.
 
 Failing monitors and jobs open an incident you can work from (on by default, per check), with AI SRE investigations that cite their evidence.
 
-<img src="docs/public/screenshots/incident-evidence-brief.png" alt="AI SRE investigation of a resolved incident with a conclusion, suggested checks and hypotheses" width="100%">
+<img src="docs/public/screenshots/incident-evidence-brief.webp" alt="AI SRE investigation of a resolved incident with a conclusion, suggested checks and hypotheses" width="100%">
 
 </td>
 <td width="50%" valign="top">
@@ -81,7 +81,7 @@ Run k6 load tests and compare two runs side by side.
 
 Describe what to test and get a Playwright or k6 script to review.
 
-<img src="docs/public/screenshots/ai-create-prompt.png" alt="Supercheck AI create-test dialog with a plain-language test description" width="100%">
+<img src="docs/public/screenshots/ai-create-prompt.webp" alt="Supercheck AI create-test dialog with a plain-language test description" width="100%">
 
 </td>
 </tr>

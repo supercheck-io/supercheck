@@ -5,9 +5,10 @@ import { SiteHeader } from "../../components/site-header";
 import { SiteFooter } from "../../components/site-footer";
 import { changelogReleases, readReleasedChangelog, type ChangelogSection } from "../../lib/changelog";
 import { formatDate } from "../../lib/format";
-import { pageMetadata } from "../../lib/page-metadata";
+import { breadcrumbJsonLd, pageMetadata } from "../../lib/page-metadata";
 import { GITHUB_URL } from "../../lib/site-nav";
 import { getMDXComponents } from "../../mdx-components";
+import { JsonLd } from "../../components/json-ld";
 
 const title = "Changelog | Supercheck";
 const description =
@@ -61,6 +62,7 @@ export default function ChangelogPage() {
 
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
+      <JsonLd data={breadcrumbJsonLd([{ name: "Changelog", path: "/changelog" }])} />
       <SiteHeader />
       <main className="mx-auto max-w-6xl px-4 pt-16 pb-24 sm:px-6 md:pt-24">
         <header className="max-w-3xl">

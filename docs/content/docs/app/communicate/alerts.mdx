@@ -6,13 +6,13 @@ icon: BellRing
 
 Notifications tell your team when monitors fail, jobs break or services recover. **Communicate → Notifications** has two tabs: **Channels** and **Delivery history**.
 
-![Notification Channels](/screenshots/notification-channels.png)
+![Notification Channels](/screenshots/notification-channels.webp)
 
 ## Set up a channel
 
 <Brands names={["slack", "teams", "discord", "telegram", "webhook"]} />
 
-![Create a notification channel](/screenshots/notification-channel-dialog.png)
+![Create a notification channel](/screenshots/notification-channel-dialog.webp)
 
 Email uses your SMTP provider; the others use the service's webhook or bot token. Paging services (PagerDuty, Jira Service Management, Splunk On-Call, Better Stack, incident.io) are webhook channels with a [preset](#webhook-presets): a failure opens a page and the recovery resolves it.
 
@@ -197,7 +197,7 @@ Presets fill the method, headers and JSON body for common incident tools. Each a
 Preset payloads include placeholders such as `REPLACE_WITH_PAGERDUTY_ROUTING_KEY` and `REPLACE_WITH_JSM_INTEGRATION_KEY`. The typed credential fields replace them; a channel that still holds one is rejected. Check the endpoint URL in the vendor docs, because some providers generate tenant-specific URLs.
 </Callout>
 
-![PagerDuty channel with the routing key field](/screenshots/notification-channel-pagerduty.png)
+![PagerDuty channel with the routing key field](/screenshots/notification-channel-pagerduty.webp)
 
 <Accordions>
 <Accordion title="Default payload" id="default-payload">
@@ -489,7 +489,7 @@ Monitors that page only a paging service and open no incidents have no fallback.
 
 **Notifications → Delivery history** lists the latest 200 alert notifications. Incident updates and test sends are not listed; a test send shows its result in the channel's **Last test** column.
 
-![Alert History](/screenshots/alert-history.png)
+![Alert History](/screenshots/alert-history.webp)
 
 | Column | Shows |
 |---|---|
@@ -510,36 +510,36 @@ Each row also keeps delivery metadata for AI SRE correlation (provider or preset
 <Tab value="Email">
 
 <div style={{maxWidth: '320px'}}>
-![Job Failure Email](/screenshots/alert-email-job.png)
+![Job Failure Email](/screenshots/alert-email-job.webp)
 </div>
 
 <div style={{maxWidth: '320px'}}>
-![Monitor Alert Email](/screenshots/alert-email-monitor.png)
+![Monitor Alert Email](/screenshots/alert-email-monitor.webp)
 </div>
 
 </Tab>
 <Tab value="Slack">
 
 <div style={{maxWidth: '400px'}}>
-![Slack Alert](/screenshots/alert-slack.png)
+![Slack Alert](/screenshots/alert-slack.webp)
 </div>
 
 </Tab>
 <Tab value="Discord">
 
 <div style={{maxWidth: '400px'}}>
-![Discord Alert](/screenshots/alert-discord.png)
+![Discord Alert](/screenshots/alert-discord.webp)
 </div>
 
 </Tab>
 <Tab value="Teams">
 
 <div style={{maxWidth: '400px'}}>
-![Teams Job Notification](/screenshots/alert-teams-job.png)
+![Teams Job Notification](/screenshots/alert-teams-job.webp)
 </div>
 
 <div style={{maxWidth: '400px'}}>
-![Teams Monitor Notification](/screenshots/alert-teams-monitor.png)
+![Teams Monitor Notification](/screenshots/alert-teams-monitor.webp)
 </div>
 
 </Tab>

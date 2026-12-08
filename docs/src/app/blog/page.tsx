@@ -2,7 +2,8 @@ import { SiteHeader } from "../../components/site-header";
 import { SiteFooter } from "../../components/site-footer";
 import { PostRow } from "../../components/marketing-cards";
 import { getBlogPosts, postSummary } from "../../lib/source";
-import { pageMetadata } from "../../lib/page-metadata";
+import { breadcrumbJsonLd, pageMetadata } from "../../lib/page-metadata";
+import { JsonLd } from "../../components/json-ld";
 
 const title = "Blog | Supercheck";
 const description =
@@ -14,6 +15,7 @@ export default function BlogIndex() {
   const posts = getBlogPosts().map(postSummary);
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
+      <JsonLd data={breadcrumbJsonLd([{ name: "Blog", path: "/blog" }])} />
       <SiteHeader />
       <main className="mx-auto max-w-3xl px-4 pt-16 pb-24 sm:px-6 md:pt-24">
         <h1 className="text-balance text-4xl font-semibold tracking-tight sm:text-5xl">Blog</h1>
