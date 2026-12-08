@@ -281,7 +281,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
     }, (error) => logger.error({ err: error, incidentId }, "MCP triage failed")));
     return { accepted: true, incidentId, next: POLL };
   });
-  tool("investigate_incident", "Start a full AI investigation of an incident. Uses one investigation from the plan allowance. Live connectors need the connector investigate permission. " + POLL + UNTRUSTED, sreNotifying,
+  tool("investigate_incident", "Start a full AI investigation of an incident. Uses one investigation from the plan allowance, or overage once it is used up. Live connectors need the connector investigate permission. " + POLL + UNTRUSTED, sreNotifying,
     { incidentId: idArg, useLiveConnectors: z.boolean().default(false), guidance: investigationGuidanceSchema.nullish() },
     async ({ incidentId, useLiveConnectors, guidance }) => {
       await startGate(ctx, "investigate", incidentId, useLiveConnectors);

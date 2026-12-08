@@ -51,7 +51,7 @@ export const MCP_PERMISSIONS = [
   {
     scope: MCP_SRE_SCOPE,
     label: "AI SRE",
-    description: "Start AI triage, investigations and evidence briefs. Investigations use your plan's investigation allowance.",
+    description: "Start AI triage, investigations and evidence briefs. Investigations use your plan's investigation allowance, then paid overage up to your cap.",
     tools: ["triage_incident", "investigate_incident", "generate_incident_brief"],
   },
 ] as const;
