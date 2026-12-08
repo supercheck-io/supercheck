@@ -250,6 +250,8 @@ class PolarUsageService {
         where: eq(organization.id, usageEvent.organizationId),
       });
 
+      // Set when this call moves the event into a new window and counts it there (undone if Polar already had it).
+      let countedMove: { counter: string; start: Date } | null = null;
       // Polar bills by receipt time, so usage sent after its stamped period ended is charged in the window open now.
       const stampedEnd = usageEvent.billingPeriodEnd;
       if (!stampedEnd || stampedEnd.getTime() <= Date.now()) {
@@ -271,8 +273,10 @@ class PolarUsageService {
         // The window must hold the usage (a past-due window kept its start) or, for in-period usage, follow its period.
         const fits = start && (start <= createdAt || (inPeriod && start >= stampedEnd));
         if (!start || !end || !fits || end <= stampedEnd || createdAt >= end || end.getTime() <= Date.now()) {
+          // A canceled or ended subscription gets no renewal, so there is nothing to wait for: park it at once.
+          const renewalPossible = org?.subscriptionStatus !== "canceled" && org?.subscriptionStatus !== "none";
           // The wait runs from when the usage was recorded (or its period closed): a renewal already a day late must not park new usage at once.
-          throw new Error(Date.now() - waitFrom.getTime() < RENEWAL_GRACE_MS ? RENEWAL_PENDING_USAGE_ERROR : CLOSED_USAGE_PERIOD_ERROR);
+          throw new Error(renewalPossible && Date.now() - waitFrom.getTime() < RENEWAL_GRACE_MS ? RENEWAL_PENDING_USAGE_ERROR : CLOSED_USAGE_PERIOD_ERROR);
         }
         // Move the event and, when the renewal reset the counters, count it in the new period too, so the
         // spending cap sees what Polar will bill. A past-due window keeps its start and counters: no second count.
@@ -285,7 +289,8 @@ class PolarUsageService {
               AND usage_period_start = ${start.toISOString()}::timestamptz AND usage_period_end = ${end.toISOString()}::timestamptz)
           RETURNING id`;
         const counter = Object.hasOwn(RENEWAL_COUNTER, usageEvent.eventType) ? RENEWAL_COUNTER[usageEvent.eventType] : undefined;
-        const moved = (await database.execute(counter && start > usageEvent.billingPeriodStart
+        const counts = Boolean(counter && start > usageEvent.billingPeriodStart);
+        const moved = (await database.execute(counts && counter
           ? sql`WITH moved AS (${move}), counted AS (UPDATE organization SET ${sql.raw(counter)} = COALESCE(${sql.raw(counter)}, 0) + ${usageEvent.units}::numeric
               WHERE id = ${usageEvent.organizationId} AND EXISTS (SELECT 1 FROM moved) RETURNING id)
               SELECT id FROM moved`
@@ -298,6 +303,8 @@ class PolarUsageService {
             WHERE e.id = ${eventId}::uuid AND e.billing_period_start = o.usage_period_start AND e.billing_period_end = o.usage_period_end
               AND o.usage_period_end > now()`)) as unknown as unknown[];
           if (!current) throw new Error(RENEWAL_PENDING_USAGE_ERROR);
+        } else if (counts && counter) {
+          countedMove = { counter, start };
         }
       }
 
@@ -385,6 +392,17 @@ class PolarUsageService {
         inserted + duplicates !== 1
       ) {
         throw new Error("Polar did not acknowledge the usage event");
+      }
+
+      // Polar already had this event: an earlier send reached it before the period closed (and the reply was lost), so
+      // it is billed in that period. Undo this call's move and count, so the cap and warnings do not see it twice.
+      if (duplicates === 1 && countedMove && stampedEnd && usageEvent.billingPeriodStart) {
+        await database.execute(sql`WITH back AS (UPDATE usage_events SET billing_period_start = ${usageEvent.billingPeriodStart.toISOString()}::timestamptz,
+            billing_period_end = ${stampedEnd.toISOString()}::timestamptz
+            WHERE id = ${eventId}::uuid AND billing_period_start = ${countedMove.start.toISOString()}::timestamptz RETURNING id)
+          UPDATE organization SET ${sql.raw(countedMove.counter)} = GREATEST(COALESCE(${sql.raw(countedMove.counter)}, 0) - ${usageEvent.units}::numeric, 0)
+          WHERE id = ${usageEvent.organizationId} AND usage_period_start = ${countedMove.start.toISOString()}::timestamptz
+            AND EXISTS (SELECT 1 FROM back)`);
       }
 
       // Mark as synced

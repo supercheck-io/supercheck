@@ -213,6 +213,45 @@ describe("2026-10 webhook payloads through the real handlers", () => {
       }
     });
 
+  it.each([["active", "duplicate"], ["canceled", "none"]])(
+    "late in-period usage with a %s subscription: a duplicate ack does not count it again, a canceled one parks at once", async (status) => {
+      const savedFetch = global.fetch;
+      const savedEnv = { SELF_HOSTED: process.env.SELF_HOSTED, POLAR_ACCESS_TOKEN: process.env.POLAR_ACCESS_TOKEN, POLAR_WEBHOOK_SECRET: process.env.POLAR_WEBHOOK_SECRET, POLAR_SERVER: process.env.POLAR_SERVER };
+      Object.assign(process.env, { SELF_HOSTED: "false", POLAR_ACCESS_TOKEN: "test", POLAR_WEBHOOK_SECRET: "test", POLAR_SERVER: "sandbox" });
+      const hour = 3_600_000;
+      const oldStart = new Date(Date.now() - 31 * 24 * hour);
+      const closedAt = new Date(Date.now() - hour);
+      const canceled = status === "canceled";
+      // Active: renewed, counters reset, 4 minutes of new usage. Canceled: the window ended with the period.
+      await mockDatabase.update(schema.organization).set({ subscriptionStatus: status as "active" | "canceled",
+        usagePeriodStart: canceled ? oldStart : closedAt, usagePeriodEnd: canceled ? closedAt : new Date(closedAt.getTime() + 30 * 24 * hour),
+        playwrightMinutesUsed: 4 }).where(eq(schema.organization.id, orgId));
+      const [late] = await mockDatabase.insert(schema.usageEvents).values({ organizationId: orgId, eventType: "playwright_execution",
+        eventName: "playwright_minutes", units: "2.5", unitType: "minutes", billingPeriodStart: oldStart, billingPeriodEnd: closedAt,
+        createdAt: new Date(closedAt.getTime() - 60_000) }).returning();
+      // Polar already had it: an earlier send reached it before the close and its reply was lost.
+      global.fetch = jest.fn(async () => new Response(JSON.stringify({ inserted: 0, duplicates: 1 })));
+      try {
+        const { polarUsageService } = await import("@/lib/services/polar-usage.service");
+        await expect(polarUsageService.flushOrganizationUsage(orgId)).resolves.toEqual(canceled ? { synced: 0, pending: 1 } : { synced: 1, pending: 0 });
+        const [row] = await mockDatabase.select().from(schema.usageEvents).where(eq(schema.usageEvents.id, late.id));
+        if (canceled) {
+          expect(global.fetch).not.toHaveBeenCalled();
+          expect(row).toMatchObject({ syncedToPolar: false, syncError: "Billing period closed; manual reconciliation required" });
+        } else {
+          // Billed in the closed period, so it stays stamped there and the new period's counter is unchanged.
+          expect(row).toMatchObject({ syncedToPolar: true, billingPeriodStart: oldStart, billingPeriodEnd: closedAt });
+        }
+        expect(Number((await org()).playwrightMinutesUsed)).toBe(4);
+      } finally {
+        await mockDatabase.delete(schema.usageEvents).where(eq(schema.usageEvents.id, late.id));
+        global.fetch = savedFetch;
+        for (const [key, value] of Object.entries(savedEnv)) {
+          if (value === undefined) delete process.env[key]; else process.env[key] = value;
+        }
+      }
+    });
+
   it("reports parked usage and receipts with real aggregate SQL", async () => {
     await mockDatabase.insert(schema.usageEvents).values({ organizationId: orgId, eventType: "playwright_execution", eventName: "playwright_minutes",
       units: "1", unitType: "minutes", billingPeriodStart: new Date(0), billingPeriodEnd: new Date(1000), createdAt: new Date(0),
@@ -403,6 +442,28 @@ describe("2026-10 webhook payloads through the real handlers", () => {
       await recordUsage(1);
       await deliver(handleSubscriptionUpdated, "subscription.updated", subscription({ current_period_start: p1, current_period_end: p2 }), iso(-20 * 60 * 1000));
       expect(await window()).toEqual({ start: ms(p1), end: ms(p2), used: 1 });
+    });
+
+    it("counts usage already sent before a mid-cycle period change once, in the new window", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p2 }), iso(-29 * day));
+      await recordUsage(5);
+      const changedAt = new Date(Date.now() - 30 * 60 * 1000);
+      // Sent at once by the worker, after the plan change but before its webhook arrived.
+      const current = await org();
+      const [sent] = await mockDatabase.insert(schema.usageEvents).values({ organizationId: orgId, eventType: "playwright_execution",
+        eventName: "playwright_minutes", units: "2", unitType: "minutes", billingPeriodStart: current.usagePeriodStart!,
+        billingPeriodEnd: current.usagePeriodEnd!, createdAt: new Date(changedAt.getTime() + 60_000), syncedToPolar: true }).returning();
+      await mockDatabase.update(schema.organization).set({ playwrightMinutesUsed: 7 }).where(eq(schema.organization.id, orgId));
+      const newEnd = new Date(changedAt.getTime() + 30 * day).toISOString();
+      await deliver(handleSubscriptionUpdated, "subscription.updated",
+        subscription({ current_period_start: changedAt.toISOString(), current_period_end: newEnd }), iso(-10 * 60 * 1000));
+      expect(await window()).toEqual({ start: changedAt.toISOString(), end: newEnd, used: 2 });
+      const [moved] = await mockDatabase.select().from(schema.usageEvents).where(eq(schema.usageEvents.id, sent.id));
+      expect(moved.billingPeriodStart?.toISOString()).toBe(changedAt.toISOString());
+      // A repeat of the same webhook does not count it again.
+      await deliver(handleSubscriptionUpdated, "subscription.updated",
+        subscription({ current_period_start: changedAt.toISOString(), current_period_end: newEnd }), iso(-5 * 60 * 1000));
+      expect((await window()).used).toBe(2);
     });
 
     it("moves only the end of the usage window when the billing date moves", async () => {
