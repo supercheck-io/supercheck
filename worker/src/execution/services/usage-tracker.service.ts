@@ -588,6 +588,9 @@ export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {
 
     // A closed or not-yet-renewed period is the app scheduler's call (re-stamp, retry or park), not this fast path's.
     if (!billingPeriodEnd || billingPeriodEnd.getTime() <= Date.now()) return;
+    // When the send started, recorded before it: a send that may have reached Polar before the period closed must
+    // read as tried in that period even if its reply comes (or times out) after the close.
+    let sendStartedAt: Date | null = null;
     try {
       // Get organization's Polar customer ID
       const org = await this.db.query.organization.findFirst({
@@ -617,6 +620,11 @@ export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {
           ? 'https://sandbox-api.polar.sh'
           : 'https://api.polar.sh';
 
+      sendStartedAt = new Date();
+      await this.db.execute(sql`
+        UPDATE usage_events SET last_sync_attempt = ${sendStartedAt.toISOString()}::timestamptz
+        WHERE id = ${eventId}::uuid AND synced_to_polar = false
+      `);
       // Sync to Polar using the /v1/events/ingest endpoint
       const response = await fetch(`${polarUrl}/v1/events/ingest`, {
         signal: AbortSignal.timeout(10000),
@@ -683,8 +691,8 @@ export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {
         .execute(
           sql`
         UPDATE usage_events 
-        SET sync_attempts = sync_attempts + 1, 
-            last_sync_attempt = NOW(),
+        SET sync_attempts = sync_attempts + 1,
+            last_sync_attempt = COALESCE(${sendStartedAt?.toISOString() ?? null}::timestamptz, NOW()),
             sync_error = ${error instanceof Error ? error.message : 'Unknown error'}
         WHERE id = ${eventId}::uuid
       `,

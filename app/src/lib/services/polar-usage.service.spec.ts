@@ -492,20 +492,11 @@ describe("PolarUsageService retry idempotency", () => {
       expect(global.fetch).toHaveBeenCalledTimes(1);
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncedToPolar: true }));
     });
-    it("undoes the move and the new-period count when Polar already had the event (sent before the close, reply lost)", async () => {
-      const { updateSet } = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) }, next, [[{ id: "gap-event" }]], { inserted: 0, duplicates: 1 });
-      const queries = executed();
-      expect(queries).toHaveLength(2);
-      expect(queries[1].sql).toContain("WITH back AS (UPDATE usage_events SET billing_period_start");
-      expect(queries[1].sql).toContain("UPDATE organization SET playwright_minutes_used = GREATEST(COALESCE(playwright_minutes_used, 0) -");
-      expect(queries[1].sql).toContain("AND usage_period_start = $::timestamptz");
-      expect(queries[1].params).toEqual(expect.arrayContaining([stale.billingPeriodStart.toISOString(), renewedAt.toISOString(),
-        next.usagePeriodStart.toISOString(), "3", "org-1"]));
-      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncedToPolar: true }));
-    });
-    it("keeps the count when Polar answers duplicate for an event this send did not count (past-due window)", async () => {
-      await run(stale, { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: next.usagePeriodEnd }, [[{ id: "gap-event" }]], { inserted: 0, duplicates: 1 });
-      expect(executed()).toHaveLength(1);
+    it("records when the send started before sending, so a send that straddles a period close reads as tried in it", async () => {
+      const { updateSet } = await run(stale, next);
+      const started = (updateSet.mock.calls as unknown as [Record<string, unknown>][]).map(([set]) => set).find((set) => "lastSyncAttempt" in set && !("syncedToPolar" in set));
+      expect(started?.lastSyncAttempt).toBeInstanceOf(Date);
+      expect(mockDb.update.mock.invocationCallOrder[0]).toBeLessThan((global.fetch as jest.Mock).mock.invocationCallOrder[0]);
     });
     it("parks late in-period usage at once when the subscription was canceled, as no renewal will come", async () => {
       const { updateSet } = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) },

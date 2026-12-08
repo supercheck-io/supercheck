@@ -227,6 +227,9 @@ class PolarUsageService {
     /** Latest time this send may take; bounds the request so a caller holding locks has a hard limit. */
     deadline?: number,
   ): Promise<boolean | "pending"> {
+    // When the send started, recorded before it, so a send that may have reached Polar before its period closed
+    // reads as tried in that period (and is parked, not moved and counted again) even if it fails after the close.
+    let sendStartedAt: Date | null = null;
     try {
       const polar = await this.getPolarClient();
       if (!polar) {
@@ -250,8 +253,6 @@ class PolarUsageService {
         where: eq(organization.id, usageEvent.organizationId),
       });
 
-      // Set when this call moves the event into a new window and counts it there (undone if Polar already had it).
-      let countedMove: { counter: string; start: Date } | null = null;
       // Polar bills by receipt time, so usage sent after its stamped period ended is charged in the window open now.
       const stampedEnd = usageEvent.billingPeriodEnd;
       if (!stampedEnd || stampedEnd.getTime() <= Date.now()) {
@@ -291,8 +292,7 @@ class PolarUsageService {
               AND usage_period_start = ${start.toISOString()}::timestamptz AND usage_period_end = ${end.toISOString()}::timestamptz)
           RETURNING id`;
         const counter = Object.hasOwn(RENEWAL_COUNTER, usageEvent.eventType) ? RENEWAL_COUNTER[usageEvent.eventType] : undefined;
-        const counts = Boolean(counter && start > usageEvent.billingPeriodStart);
-        const moved = (await database.execute(counts && counter
+        const moved = (await database.execute(counter && start > usageEvent.billingPeriodStart
           ? sql`WITH moved AS (${move}), counted AS (UPDATE organization SET ${sql.raw(counter)} = COALESCE(${sql.raw(counter)}, 0) + ${usageEvent.units}::numeric
               WHERE id = ${usageEvent.organizationId} AND EXISTS (SELECT 1 FROM moved) RETURNING id)
               SELECT id FROM moved`
@@ -305,8 +305,6 @@ class PolarUsageService {
             WHERE e.id = ${eventId}::uuid AND e.billing_period_start = o.usage_period_start AND e.billing_period_end = o.usage_period_end
               AND o.usage_period_end > now()`)) as unknown as unknown[];
           if (!current) throw new Error(RENEWAL_PENDING_USAGE_ERROR);
-        } else if (counts && counter) {
-          countedMove = { counter, start };
         }
       }
 
@@ -340,6 +338,9 @@ class PolarUsageService {
         ? 'https://sandbox-api.polar.sh' 
         : 'https://api.polar.sh';
 
+      sendStartedAt = new Date();
+      await database.update(usageEvents).set({ lastSyncAttempt: sendStartedAt })
+        .where(and(eq(usageEvents.id, eventId), eq(usageEvents.syncedToPolar, false)));
       const response = await fetch(
         `${polarUrl}/v1/events/ingest`,
         {
@@ -396,17 +397,6 @@ class PolarUsageService {
         throw new Error("Polar did not acknowledge the usage event");
       }
 
-      // Polar already had this event: an earlier send reached it before the period closed (and the reply was lost), so
-      // it is billed in that period. Undo this call's move and count, so the cap and warnings do not see it twice.
-      if (duplicates === 1 && countedMove && stampedEnd && usageEvent.billingPeriodStart) {
-        await database.execute(sql`WITH back AS (UPDATE usage_events SET billing_period_start = ${usageEvent.billingPeriodStart.toISOString()}::timestamptz,
-            billing_period_end = ${stampedEnd.toISOString()}::timestamptz
-            WHERE id = ${eventId}::uuid AND billing_period_start = ${countedMove.start.toISOString()}::timestamptz RETURNING id)
-          UPDATE organization SET ${sql.raw(countedMove.counter)} = GREATEST(COALESCE(${sql.raw(countedMove.counter)}, 0) - ${usageEvent.units}::numeric, 0)
-          WHERE id = ${usageEvent.organizationId} AND usage_period_start = ${countedMove.start.toISOString()}::timestamptz
-            AND EXISTS (SELECT 1 FROM back)`);
-      }
-
       // Mark as synced
       await database
         .update(usageEvents)
@@ -437,7 +427,7 @@ class PolarUsageService {
             : message,
           // Waiting for a renewal is not a failed attempt: it must not use up the rejection budget.
           syncAttempts: message === RENEWAL_PENDING_USAGE_ERROR ? usageEvents.syncAttempts : sql`${usageEvents.syncAttempts} + 1`,
-          lastSyncAttempt: new Date(),
+          lastSyncAttempt: sendStartedAt ?? new Date(),
         })
         .where(eq(usageEvents.id, eventId));
 
@@ -467,15 +457,19 @@ class PolarUsageService {
     });
     const deadline = Date.now() + ORGANIZATION_FLUSH_BUDGET_MS;
     let synced = 0;
+    let parked = 0;
     // Send a bounded batch; any remainder is reported as pending and a retry continues from there.
     for (const event of pendingEvents.slice(0, ORGANIZATION_FLUSH_LIMIT)) {
       // Too little budget left to finish a request: stop without recording a failed attempt for a healthy event.
       if (deadline - Date.now() < MIN_INGEST_BUDGET_MS) break;
+      if (await this.syncEventToPolar(event.id, db, deadline) === true) { synced++; continue; }
+      // Parked just now (no send happened): it is for a person to reconcile, not pending, so carry on.
+      const [row] = await db.select({ syncError: usageEvents.syncError }).from(usageEvents).where(eq(usageEvents.id, event.id));
+      if (row?.syncError === CLOSED_USAGE_PERIOD_ERROR || row?.syncError === REJECTED_USAGE_EVENT_ERROR) { parked++; continue; }
       // Stop on the first failure: the deletion aborts anyway, so do not hold its locks for more sends.
-      if (await this.syncEventToPolar(event.id, db, deadline) === true) synced++;
-      else break;
+      break;
     }
-    return { synced, pending: pendingEvents.length - synced };
+    return { synced, pending: pendingEvents.length - synced - parked };
   }
 
   /**

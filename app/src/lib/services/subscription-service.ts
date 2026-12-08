@@ -5,9 +5,10 @@
 
 import { db } from "@/utils/db";
 import { organization, planLimits, usageEvents, type SubscriptionPlan } from "@/db/schema";
-import { and, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { isPolarEnabled, getPolarConfig } from "@/lib/feature-flags";
 import { POLAR_API_VERSION } from "@/lib/billing/polar-client";
+import { CLOSED_USAGE_PERIOD_ERROR, REJECTED_USAGE_EVENT_ERROR } from "@/lib/billing/reconciliation-status";
 import { getActiveTrial, getTrialUsage, trialPlanLimits } from "@/lib/execution/trial-limits";
 import { countSeatsInUse, effectiveMemberLimit } from "@/lib/billing/member-seats";
 
@@ -992,11 +993,15 @@ export class SubscriptionService {
     const newerPeriod = startsAt
       ? or(isNull(organization.usagePeriodStart), lt(organization.usagePeriodStart, periodStart))
       : isNull(organization.usagePeriodStart);
+    // Parked usage is never sent, so it is not billed and does not count.
+    const notParked = or(eq(usageEvents.syncedToPolar, true), isNull(usageEvents.syncError),
+      notInArray(usageEvents.syncError, [CLOSED_USAGE_PERIOD_ERROR, REJECTED_USAGE_EVENT_ERROR]));
     if (startsAt) {
-      // Polar bills usage in the window open when it receives it. Usage already sent at or after the new start but
-      // stamped with an older window (a plan change restarts the meter mid-cycle; the worker sends at once, before the
-      // webhook) is billed in the new window, so it moves there and is counted below. Unsent usage is moved and counted
-      // by the sender instead. A past-due window was extended to the new end and keeps its usage with the unpaid cycle.
+      // Polar bills usage in the window open when it receives it. Usage recorded at or after the new start but stamped
+      // with an older window (a plan change restarts the meter mid-cycle, or a renewal's webhook came late) is billed in
+      // the new window, sent or not, so it moves there and is counted below; a sender then finds it already in the
+      // current window and sends it without counting it again. A past-due window was extended to the new end and
+      // keeps its usage with the unpaid cycle.
       await database
         .update(usageEvents)
         .set({
@@ -1009,7 +1014,7 @@ export class SubscriptionService {
           eq(usageEvents.organizationId, organizationId),
           lt(usageEvents.billingPeriodStart, periodStart),
           gte(usageEvents.createdAt, periodStart),
-          eq(usageEvents.syncedToPolar, true),
+          notParked,
           sql`${usageEvents.billingPeriodEnd} IS DISTINCT FROM ${periodEnd.toISOString()}::timestamptz`,
           sql`EXISTS (SELECT 1 FROM ${organization} WHERE ${organization.id} = ${organizationId} AND ${newerPeriod})`,
         ));
@@ -1018,7 +1023,7 @@ export class SubscriptionService {
     const used = (...types: string[]) => startsAt
       ? sql`(SELECT COALESCE(SUM(${usageEvents.units}), 0) FROM ${usageEvents} WHERE ${usageEvents.organizationId} = ${organizationId}
           AND ${usageEvents.billingPeriodStart} = ${periodStart.toISOString()}::timestamptz
-          AND ${usageEvents.syncedToPolar} AND ${usageEvents.eventType} IN (${sql.join(types.map((type) => sql`${type}`), sql`, `)}))`
+          AND ${notParked} AND ${usageEvents.eventType} IN (${sql.join(types.map((type) => sql`${type}`), sql`, `)}))`
       : sql`0`;
 
     const reset = await database
