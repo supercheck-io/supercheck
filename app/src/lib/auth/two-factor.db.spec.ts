@@ -24,6 +24,18 @@ jest.mock("@/utils/db", () => ({
   },
 }));
 const sentEmails: Array<{ to: string; subject: string }> = [];
+// SET NX stand-in for the lock-notice claim.
+const redisKeys = new Set<string>();
+jest.mock("@/lib/queue", () => ({
+  getRedisConnection: async () => ({
+    status: "ready",
+    set: async (key: string, _value: string, _px: string, _ms: number, nx: string) => {
+      if (nx === "NX" && redisKeys.has(key)) return null;
+      redisKeys.add(key);
+      return "OK";
+    },
+  }),
+}));
 jest.mock("@/lib/email-service", () => ({
   EmailService: {
     getInstance: () => ({
@@ -37,7 +49,7 @@ jest.mock("@/lib/email-service", () => ({
 
 // @react-email/render needs a dynamic import Jest cannot run; templates.spec.tsx checks the content.
 jest.mock("@/lib/email-renderer", () => ({
-  renderTwoFactorChangeEmail: async ({ change }: { change: "enabled" | "disabled" | "backup_codes" | "reset_by_admin" }) => ({
+  renderTwoFactorChangeEmail: async ({ change }: { change: "enabled" | "disabled" | "backup_codes" | "reset_by_admin" | "locked" }) => ({
     subject: jest.requireActual("@/emails/two-factor-change").twoFactorChangeSubject(change),
     html: "",
     text: "",
@@ -421,7 +433,72 @@ describe("changing the second factor", () => {
     expect(locked.status).toBe(429);
     const [user] = await mockDatabase.select().from(schema.user).where(eq(schema.user.id, userId));
     expect(user.twoFactorEnabled).toBe(true);
+    await new Promise((r) => setImmediate(r));
+    expect(sentEmails.filter((e) => e.subject === "[Supercheck] Too many wrong two-factor codes")).toHaveLength(1);
   });
+
+  it("emails the account holder once when wrong sign-in codes lock the factor", async () => {
+    const { userId, email, password } = await enrolledUser();
+    sentEmails.length = 0;
+    // A challenge allows 5 tries, so 10 wrong codes take two sign-ins; the lock counts across them.
+    const wrongCodes = async (n: number) => {
+      const signIn = await call("/sign-in/email", { email, password });
+      expect(signIn.json.twoFactorRedirect).toBe(true);
+      for (let i = 0; i < n; i++) await call("/two-factor/verify-totp", { code: "000000" }, signIn.jar);
+      return signIn.jar;
+    };
+    await wrongCodes(5);
+    await new Promise((r) => setImmediate(r));
+    expect(sentEmails).toEqual([]); // Not locked yet.
+    await wrongCodes(5);
+    const [row] = await mockDatabase.select().from(schema.twoFactor).where(eq(schema.twoFactor.userId, userId));
+    expect(row.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
+    expect((await call("/two-factor/verify-totp", { code: await currentCode(userId) }, await wrongCodes(0))).status).toBe(429);
+    await new Promise((r) => setImmediate(r));
+    expect(sentEmails).toEqual([{ to: email, subject: "[Supercheck] Too many wrong two-factor codes" }]);
+  });
+
+  it("a factor re-enrolled after a reset gets its own lock notice", async () => {
+    const { userId, email, password } = await enrolledUser();
+    const lockBySignIn = async () => {
+      for (let round = 0; round < 2; round++) {
+        const signIn = await call("/sign-in/email", { email, password });
+        for (let i = 0; i < 5; i++) await call("/two-factor/verify-totp", { code: "000000" }, signIn.jar);
+      }
+      await new Promise((r) => setImmediate(r));
+    };
+    sentEmails.length = 0;
+    await lockBySignIn();
+    expect(sentEmails).toHaveLength(1);
+    // Support resets the locked factor and the user enrolls again well within the old lock's 15 minutes.
+    expect(await resetTwoFactor(userId)).toBe(true);
+    const jar = await sessionJar(userId);
+    expect((await call("/two-factor/enable", { password }, jar)).status).toBe(200);
+    expect((await call("/two-factor/verify-totp", { code: await currentCode(userId) }, jar)).status).toBe(200);
+    sentEmails.length = 0;
+    await lockBySignIn();
+    expect(sentEmails).toEqual([{ to: email, subject: "[Supercheck] Too many wrong two-factor codes" }]);
+  });
+
+  it("parallel wrong sign-in codes that lock the factor send one notice", async () => {
+    const { userId, email, password } = await enrolledUser();
+    const challenge = async () => (await call("/sign-in/email", { email, password })).jar;
+    const first = await challenge();
+    for (let i = 0; i < 5; i++) await call("/two-factor/verify-totp", { code: "000000" }, first);
+    const second = await challenge();
+    for (let i = 0; i < 4; i++) await call("/two-factor/verify-totp", { code: "000000" }, second);
+    await new Promise((r) => setImmediate(r));
+    sentEmails.length = 0;
+    // The 10th wrong code arrives with parallel ones on fresh challenges: each sees the lock land, only one may notify.
+    const jars = [second, ...(await Promise.all([1, 2, 3, 4].map(challenge)))];
+    await Promise.all(jars.map((jar) => call("/two-factor/verify-totp", { code: "000000" }, jar)));
+    const [row] = await mockDatabase.select().from(schema.twoFactor).where(eq(schema.twoFactor.userId, userId));
+    expect(row.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
+    await new Promise((r) => setImmediate(r));
+    expect(sentEmails).toEqual([{ to: email, subject: "[Supercheck] Too many wrong two-factor codes" }]);
+  });
+
+
 
   it("a lock that has run out starts a fresh count instead of locking again", async () => {
     const { userId, password, jar } = await enrolledUser();

@@ -108,7 +108,7 @@ describe("status page domain utilities", () => {
   });
 
   describe("getEffectiveStatusPageCnameTarget", () => {
-    it("uses the cloud status page domain itself as the CNAME target", async () => {
+    it("points cloud custom domains at the cname. fallback origin of the status page domain", async () => {
       delete process.env.SELF_HOSTED;
       process.env.STATUS_PAGE_DOMAIN = "status.example.com";
 
@@ -116,7 +116,18 @@ describe("status page domain utilities", () => {
         "./status-page-domain"
       );
 
-      expect(getEffectiveStatusPageCnameTarget()).toBe("status.example.com");
+      expect(getEffectiveStatusPageCnameTarget()).toBe("cname.status.example.com");
+    });
+
+    it("does not double the cname. prefix in cloud mode", async () => {
+      delete process.env.SELF_HOSTED;
+      process.env.STATUS_PAGE_DOMAIN = "cname.example.com";
+
+      const { getEffectiveStatusPageCnameTarget } = await import(
+        "./status-page-domain"
+      );
+
+      expect(getEffectiveStatusPageCnameTarget()).toBe("cname.example.com");
     });
 
     it("derives a dedicated target from STATUS_PAGE_DOMAIN in self-hosted mode", async () => {

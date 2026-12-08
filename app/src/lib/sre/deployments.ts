@@ -48,13 +48,17 @@ export const recordDeploymentSchema = z
   .strict()
   .superRefine((input, ctx) => {
     const now = Date.now();
+    // Zod still runs this after a field check failed, when a bad time is the raw string: compare real dates only.
+    const time = (key: "deployedAt" | "finishedAt") => (input[key] instanceof Date ? (input[key] as Date).getTime() : undefined);
     for (const key of ["deployedAt", "finishedAt"] as const) {
-      const time = input[key]?.getTime();
-      if (time === undefined) continue;
-      if (time > now + FUTURE_SKEW_MS) ctx.addIssue({ code: "custom", path: [key], message: "Can't be in the future" });
-      if (time < now - MAX_BACKFILL_MS) ctx.addIssue({ code: "custom", path: [key], message: "Can't be more than 30 days ago" });
+      const value = time(key);
+      if (value === undefined) continue;
+      if (value > now + FUTURE_SKEW_MS) ctx.addIssue({ code: "custom", path: [key], message: "Can't be in the future" });
+      if (value < now - MAX_BACKFILL_MS) ctx.addIssue({ code: "custom", path: [key], message: "Can't be more than 30 days ago" });
     }
-    if (input.deployedAt && input.finishedAt && input.finishedAt < input.deployedAt) {
+    const deployed = time("deployedAt");
+    const finished = time("finishedAt");
+    if (deployed !== undefined && finished !== undefined && finished < deployed) {
       ctx.addIssue({ code: "custom", path: ["finishedAt"], message: "Must be after deployedAt" });
     }
     if (input.status === "in_progress" && input.finishedAt) {

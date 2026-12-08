@@ -1,5 +1,7 @@
 import type { MetadataRoute } from "next";
-import { source } from "../lib/source";
+import { getBlogPosts, source } from "../lib/source";
+import { comparisons } from "../lib/compare";
+import { alternatives } from "../lib/alternatives";
 import { products } from "../lib/products";
 import { solutions } from "../lib/solutions";
 import { tools } from "../lib/tools";
@@ -19,10 +21,16 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/tools",
     ...tools.map((t) => `/tools/${t.slug}`),
     "/tools/bot",
+    "/blog",
+    "/compare",
+    ...comparisons.map((c) => `/compare/${c.slug}`),
+    ...alternatives.map((a) => `/alternatives/${a.slug}`),
+    "/changelog",
     "/security",
     "/privacy",
     "/terms",
     ...source.getPages().map((page) => page.url).filter((url) => !REDIRECT_ONLY.has(url)),
   ];
-  return pages.map((path) => ({ url: `${SITE}${path}` }));
+  const posts = getBlogPosts().map((post) => ({ url: `${SITE}${post.url}`, lastModified: post.data.date }));
+  return [...pages.map((path) => ({ url: `${SITE}${path}` })), ...posts];
 }

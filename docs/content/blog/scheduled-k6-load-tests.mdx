@@ -1,0 +1,95 @@
+---
+title: Run k6 load tests on a schedule and catch performance regressions
+description: Schedule a k6 load test as a Supercheck job, fail it with thresholds, and compare runs side by side to see when response times got worse.
+date: 2026-12-07
+tags: [Load testing, k6]
+icon: k6
+area: automate
+---
+
+A load test you run once before launch tells you how the system behaved that day. Run the same test on a schedule and you get a trend: the deploy that added 200 ms at p95 shows up the next morning, not during the next traffic spike.
+
+This guide sets that up in Supercheck with a k6 script, thresholds that fail the run, a scheduled job, and run comparison.
+
+## Build the scheduled test
+
+<Steps>
+<Step>
+
+### Write the k6 script
+
+Go to **Create → Test → Performance Test**. Start small against a system you own or have permission to test. Read the target from a project variable so the same script runs against staging or production:
+
+```javascript
+import http from 'k6/http';
+import { check, sleep } from 'k6';
+
+export const options = {
+  stages: [
+    { duration: '1m', target: 10 },
+    { duration: '3m', target: 10 },
+    { duration: '1m', target: 0 },
+  ],
+  thresholds: {
+    http_req_failed: ['rate<0.01'],
+    http_req_duration: ['p(95)<500'],
+  },
+};
+
+export default function () {
+  const response = http.get(`${getVariable('API_URL')}/health`);
+  check(response, { 'status is 200': (res) => res.status === 200 });
+  sleep(1);
+}
+```
+
+The thresholds are the pass/fail rule. If p95 latency goes over 500 ms or more than 1% of requests fail, the run fails. See [Thresholds](/docs/app/automate/performance-test#thresholds).
+
+</Step>
+<Step>
+
+### Run it once and read the report
+
+Select **Run** and watch the logs stream live. The report shows request rate, response time at p50, p95 and p99, error rate and throughput. Fix the script until a healthy system passes. See [Logs and reports](/docs/app/automate/performance-test#logs-and-reports).
+
+</Step>
+<Step>
+
+### Schedule it as a job
+
+Create a **k6 Performance Job** and select the test. A k6 job runs exactly one performance test. Pick a time in the schedule builder. Schedules are cron expressions in UTC, and the CLI and API accept any cron down to one minute. A nightly run at a quiet hour is a good start. See [Jobs](/docs/app/automate/jobs#schedule).
+
+Turn on job alerts so a failed threshold reaches your notification channel.
+
+</Step>
+<Step>
+
+### Compare runs
+
+Open **Check → Runs** and select the **Performance (k6)** tab. Pick the job to see p95 response time and request rate trends over the last 30, 60 or 90 days. Select **Compare Runs** to put a baseline run next to a later one, with deltas for p95, p99 and average response time, failed requests, request rate and peak VUs. See [Run comparison](/docs/app/automate/runs#analytics).
+
+</Step>
+</Steps>
+
+## Run it from CI as well
+
+The schedule catches drift. To catch a regression before it ships, trigger the same job after each deploy to staging with an API trigger key or the [Supercheck CLI](/docs/cli/ci-cd). The CLI's exit code fails the pipeline when the job fails. See [CI/CD integration](/docs/app/automate/jobs#cicd-integration).
+
+## Choose the right load profile
+
+| Profile | Shape | Use it to |
+|---|---|---|
+| Smoke | 1–2 VUs, 1 minute | Check the script works |
+| Load | 10–50 VUs, 5–10 minutes | Measure normal traffic |
+| Stress | 100+ VUs, 10–30 minutes | Find the breaking point |
+| Spike | Sudden ramp, 5 minutes | Check how bursts are handled |
+
+A scheduled job should use a smoke or load profile. Keep stress and spike tests for planned sessions, because every run adds real load to the system you test.
+
+## Related
+
+<Cards>
+<Card title="Performance tests" href="/docs/app/automate/performance-test" description="k6 scripts, load profiles, thresholds and variables" />
+<Card title="Jobs" href="/docs/app/automate/jobs" description="Schedules, alerts and CI/CD triggers" />
+<Card title="API endpoint checker" href="/tools/api-endpoint-checker" description="Check one endpoint's status and timing now, free" />
+</Cards>

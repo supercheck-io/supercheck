@@ -18,6 +18,8 @@ import {
   isReservedStatusPageHostname,
 } from "@/lib/status-page-domain";
 import { getStatusPageCustomDomainTargetResolutionError, getStatusPageDomainOwnershipRecord } from "@/lib/status-page-domain-guidance";
+import { isCloudHosted } from "@/lib/feature-flags";
+import { certificateState, ensureCustomHostname, isCloudflareSaasEnabled, removeCustomHostnameQuietly } from "@/lib/cloudflare-custom-hostnames";
 
 // UUID validation schema
 const uuidSchema = z.string().uuid("Invalid status page ID");
@@ -143,6 +145,26 @@ export async function verifyStatusPageDomain(statusPageId: string) {
           return { success: false, message: `Add a TXT record at ${ownership.name} with value ${ownership.value}, then verify again.` };
         }
 
+        // Cloud serves custom domains through Cloudflare for SaaS: register the hostname so
+        // Cloudflare issues its certificate. Without that the domain would verify but never load.
+        let certificatePending = false;
+        if (isCloudHosted()) {
+          if (!isCloudflareSaasEnabled()) {
+            console.error("Custom domain verification blocked: CLOUDFLARE_SAAS_API_TOKEN is not set");
+            return { success: false, message: "Custom domains are temporarily unavailable. Try again later." };
+          }
+          try {
+            const edge = await ensureCustomHostname(statusPage.customDomain);
+            certificatePending = certificateState(edge) !== "active";
+          } catch (edgeError) {
+            console.error("Cloudflare custom hostname registration failed", {
+              statusPageId,
+              error: edgeError instanceof Error ? edgeError.message : String(edgeError),
+            });
+            return { success: false, message: "DNS records are correct, but HTTPS setup could not start. Verify again in a minute." };
+          }
+        }
+
         // DNS ownership proof belongs to this page and this exact hostname.
         const verified = await db
           .update(statusPages)
@@ -159,7 +181,11 @@ export async function verifyStatusPageDomain(statusPageId: string) {
               eq(statusPages.customDomain, statusPage.customDomain)
             )
           ).returning({ id: statusPages.id });
-        if (!verified.length) return { success: false, message: "Domain configuration changed. Verify again." };
+        if (!verified.length) {
+          // The domain changed while we registered it; drop the registration unless a page still holds it.
+          await removeCustomHostnameQuietly(statusPage.customDomain);
+          return { success: false, message: "Domain configuration changed. Verify again." };
+        }
 
         // Log audit event
         await logAuditEvent({
@@ -179,7 +205,9 @@ export async function verifyStatusPageDomain(statusPageId: string) {
 
         return {
           success: true,
-          message: "Domain verified successfully!",
+          message: certificatePending
+            ? "Domain verified. The HTTPS certificate is being issued; the page loads once it is active, usually within a few minutes."
+            : "Domain verified successfully!",
         };
       } else {
         return {

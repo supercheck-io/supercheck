@@ -1,4 +1,6 @@
 import { and, eq, isNull, lte, or } from "drizzle-orm";
+import { checkFeatureAvailability } from "@/lib/middleware/plan-enforcement";
+import { ensureCustomHostname, isCloudflareSaasEnabled, sweepOrphanCustomHostnames } from "@/lib/cloudflare-custom-hostnames";
 import { db } from "@/utils/db";
 import { statusPages } from "@/db/schema";
 import { checkStatusPageDomain } from "./status-page-domain-check";
@@ -16,6 +18,9 @@ import { publishMaintenanceOccurrences, sendMaintenanceReminders } from "@/lib/m
 
 let worker: Worker | undefined;
 let queue: Queue | undefined;
+// Cloud: once a day per replica, delete Cloudflare custom hostnames no page holds (missed or failed cleanups).
+const HOSTNAME_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+let lastHostnameSweepAt = 0;
 
 export async function initializeStatusPageScheduler() {
   if (worker) return;
@@ -40,6 +45,7 @@ export async function initializeStatusPageScheduler() {
         const due = await db
           .select({
             id: statusPages.id,
+            organizationId: statusPages.organizationId,
             domain: statusPages.customDomain,
           })
           .from(statusPages)
@@ -62,15 +68,30 @@ export async function initializeStatusPageScheduler() {
           // published custom domain. The operator fixes the records.
           const result = await checkStatusPageDomain(page.domain, page.id);
           if (result !== "valid") console.warn("Status page custom domain DNS check failed", { statusPageId: page.id, result });
-          await db
+          const stillHeld = await db
             .update(statusPages)
             .set({ customDomainLastCheckedAt: new Date() })
             .where(
               and(
                 eq(statusPages.id, page.id),
                 eq(statusPages.customDomain, page.domain),
+                eq(statusPages.customDomainVerified, true),
               ),
-            );
+            )
+            .returning({ id: statusPages.id });
+          // Cloud: re-register a hostname missing from Cloudflare (self-heal), only while this page still
+          // holds the verified domain, its DNS points at us and the org still has custom domains.
+          if (stillHeld.length && result === "valid" && isCloudflareSaasEnabled() && (await checkFeatureAvailability(page.organizationId, "customDomains")).available) {
+            await ensureCustomHostname(page.domain).catch((error: unknown) =>
+              console.error("Cloudflare custom hostname recheck failed", { statusPageId: page.id, error: error instanceof Error ? error.message : String(error) }));
+          }
+        }
+        if (isCloudflareSaasEnabled() && Date.now() - lastHostnameSweepAt >= HOSTNAME_SWEEP_INTERVAL_MS) {
+          lastHostnameSweepAt = Date.now();
+          await sweepOrphanCustomHostnames()
+            .then((removed) => { if (removed) console.info("Removed orphaned Cloudflare custom hostnames", { removed }); })
+            .catch((error: unknown) =>
+              console.error("Cloudflare custom hostname sweep failed", { error: error instanceof Error ? error.message : String(error) }));
         }
       } else if (job.name === "deliver") {
         await processDelivery(job.data.deliveryId);

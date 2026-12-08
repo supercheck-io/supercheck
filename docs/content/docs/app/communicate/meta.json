@@ -1,7 +1,7 @@
 {
   "title": "Communicate",
   "description": "Alerts, notification channels, and status pages",
-  "icon": "Radio",
+  "icon": "BellRing",
   "pages": [
     "alerts",
     "status-pages"

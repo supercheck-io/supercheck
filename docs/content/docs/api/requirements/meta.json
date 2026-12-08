@@ -1,6 +1,6 @@
 {
   "title": "Requirements API",
-  "icon": "ListChecks",
+  "icon": "Target",
   "pages": [
     "listRequirements",
     "listRequirementTests",

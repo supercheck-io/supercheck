@@ -3,7 +3,7 @@ import { trialFaqs, trialHighlights } from '../../../../app/src/lib/billing/tria
 import { ENTERPRISE_PLAN, PLAN_BASICS, SHARED_PRICING_FAQS, planFeatureList, type PlanFeature } from '../../../../app/src/lib/billing/pricing-copy';
 import React from 'react';
 import Link from 'next/link';
-import { Bot, Check, ChevronDown, Database, Gauge, LifeBuoy, Users, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, Database, Gauge, LifeBuoy, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { SiteHeader } from '../../lib/layout.shared';
 import { SiteFooter } from '../../components/site-footer';
 import { primaryButton, secondaryButton } from '../../components/landing/ui';
@@ -112,7 +112,7 @@ const comparisonFeatures: { category: string; description: string; icon: LucideI
         ]
     },
     {
-        category: 'AI SRE', description: 'Copilot and evidence-backed incident investigations.', icon: Bot, items: [
+        category: 'AI SRE', description: 'Copilot and evidence-backed incident investigations.', icon: Sparkles, items: [
             { name: 'Standalone AI SRE Copilot', plus: CHECK, pro: CHECK, enterprise: CHECK },
             { name: 'Incident-scoped Copilot', plus: CHECK, pro: CHECK, enterprise: CHECK },
             { name: 'Evidence graph and reports', plus: CHECK, pro: CHECK, enterprise: CHECK },
@@ -319,6 +319,10 @@ export default function PricingPage() {
                 <p className="mt-3 text-center text-xs text-fd-muted-foreground">
                     Prices in USD, before tax. Usage above the allowance is billed at the{' '}
                     <a href="#overage" className="underline underline-offset-4 hover:text-fd-foreground">overage rates</a>.
+                </p>
+                <p className="mt-2 text-center text-xs text-fd-muted-foreground">
+                    Prefer to run it yourself? Supercheck is open source (the server is AGPL-3.0) and free to{' '}
+                    <Link href="/docs/app/deployment/self-hosted" className="underline underline-offset-4 hover:text-fd-foreground">self-host</Link>.
                 </p>
 
                 <section aria-labelledby="trial-heading" className="mt-12 rounded-xl border border-fd-border p-6 sm:p-8">

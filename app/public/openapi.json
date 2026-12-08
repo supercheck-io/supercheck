@@ -3323,7 +3323,7 @@
       "get": {
         "operationId": "getRun",
         "summary": "Get run details",
-        "description": "Retrieve full details for a specific run including logs, report URL, and execution metadata. Runs of agent tests also return `agent` (pass rate, attempts, tokens, tool names and failure messages per test). The detail response does not include `jobType`, `location`, `triggerKeyName`, `triggeredByName`, `triggeredByImage`, `duration` or `cancelled`; those come from `GET /api/runs`.",
+        "description": "Retrieve full details for a specific run including logs, report URL, and execution metadata. Runs of agent tests also return `agent` (pass rate, attempts, tokens, tool names and failure messages per test). The detail response does not include `jobType`, `location`, `triggerKeyName`, `triggeredByName`, `triggeredByImage` or `duration`; those come from `GET /api/runs`.",
         "tags": [
           "Runs"
         ],
@@ -11343,7 +11343,7 @@
       "get": {
         "operationId": "listMaintenanceWindows",
         "summary": "List maintenance windows",
-        "description": "Windows of the active project. Needs monitor view permission.",
+        "description": "Windows of the active project, at most 200: live windows first, soonest start first, then past windows, most recently ended first (a cancelled window counts as ended when it was cancelled). Needs monitor view permission.",
         "tags": [
           "Monitors"
         ],
@@ -15073,6 +15073,10 @@
               "null"
             ],
             "description": "URL to the detailed run report"
+          },
+          "cancelled": {
+            "type": "boolean",
+            "description": "True when a user cancelled the run. A cancelled run keeps `status: error`."
           }
         }
       },
@@ -17938,6 +17942,10 @@
           "isAgentRun": {
             "type": "boolean",
             "description": "True when the run's test, or a test in its job, is an agent test. Returned by GET /api/runs/{runId} only."
+          },
+          "cancelled": {
+            "type": "boolean",
+            "description": "True when a user cancelled the run. A cancelled run keeps `status: error`."
           }
         },
         "description": "A single run. List rows add trigger attribution, duration and location."

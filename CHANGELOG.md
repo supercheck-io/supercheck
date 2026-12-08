@@ -1,6 +1,6 @@
 # Changelog
 
-Notable changes to the Supercheck app and worker, including upgrade requirements for self-hosted installations. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Notable changes to Supercheck. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prerelease builds (`-canary.N`) are not listed.
 
@@ -20,8 +20,8 @@ This release adds two-factor authentication and deploy tracking, and makes runs,
 
 ### Added
 
-- **Two-factor authentication.** Users on every plan can require a code from an authenticator app, with 10 single-use backup codes, after password, GitHub or Google sign-in. Turn it on under **Account → Security**. Changes are audited and emailed, and super admins can reset it for a verified user who lost their device. Self-hosted: keep `BETTER_AUTH_SECRET` stable, since it encrypts the 2FA secrets.
-- **Deploy tracking.** Record deploys from CI with `supercheck deployments record` or `POST /api/sre/deployments`. Service pages show recent deploys with version, status and environment; AI SRE briefs and investigations cite deploys of the incident's services from the day before it started; the MCP server adds `list_deployments`. Deploys are kept for 13 months.
+- **Two-factor authentication.** Protect your account with an authenticator app and backup codes. Turn it on under **Account → Security**.
+- **Deploy tracking.** Record deploys from CI or the API. Service pages list recent deploys, and AI SRE investigations take them into account.
 
 ### Fixed
 
@@ -46,376 +46,206 @@ This release adds two-factor authentication and deploy tracking, and makes runs,
 
 This release adds heartbeat, MCP and AI endpoint monitors, agent tests, maintenance windows and incident handling.
 
-### Upgrade notes
-
-- **Execution sandbox check.** Re-run `setup-k3s.sh --execution-plane-only` on k3s installs, or test runs fail with an execution isolation error.
-- **Upgrading from before 1.6.0.** Follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first, including the MinIO migration for releases before 1.4.0.
-- **Retention is always on.** The `*_CLEANUP_*`, `*_AGGREGATION_*`, `*_RETENTION_DAYS`, `PLAYGROUND_CLEANUP_*`, `DELETION_SWEEP_*` and `TELEMETRY_RETENTION_*` settings are ignored, except `MISSING_CYCLE_RETENTION_DAYS`, which the worker still reads. A cleanup you switched off now runs, and the first run deletes raw results, job runs, alert history and telemetry older than the fixed windows. Back up first if you need that history.
-- **Upgrade order.** Upgrade the main server first (it applies the migrations the new worker needs), then every remote worker straight after. Until a worker is upgraded it reports AI endpoint monitors and monitors with a project-secret credential as down, so create those only after. Trial, deletion and credential jobs move to a new `data-lifecycle-urgent` queue, and the legacy `k6-job-scheduler` queue is gone. With more than one app replica, stop every old replica before starting the new version, or a k6 schedule edited by an old replica stops running.
-- **Email changes.** Mail comes from `Supercheck <SMTP_FROM_EMAIL>` unless `SMTP_FROM_NAME` is set or the address already has a display name, and sign-up, reset and invitation subjects start with `[Supercheck]`; update mail filters.
-- **Webhook retries.** Webhook channels retry failed deliveries, so custom receivers must ignore duplicates.
-- **Deprecated settings.** `NEXT_PUBLIC_BASE_URL`, `NEXTAUTH_SECRET`, `AUTH_SECRET`, `PRIVATE_AGENT_POLL_INTERVAL_MS` and `STATUS_PAGE_CNAME_TARGET` still work with a warning.
-
 ### Added
 
-- **Heartbeat monitors.** Monitor cron jobs and backups with a ping URL; a missed or failed ping opens an alert and incident.
-- **MCP monitors.** Check a remote MCP server's login, required tools and an optional call, and warn when its tools change.
-- **AI endpoint preset.** Check an OpenAI-compatible chat API with one streamed call, including key, credit, rate-limit and stream failures.
-- **Agent tests.** Run your own AI agent through repeated prompts and assert on pass rate, tools, latency and tokens.
-- **Maintenance windows.** Schedule one-off or recurring maintenance that mutes alerts, incidents and uptime while monitors keep running.
-- **Incident handling.** Declare incidents, add notes, change status and save post-mortems from the app, API, CLI and MCP.
-- **Reminders and escalation.** The default policy reminds about unacknowledged incidents and can escalate once to a channel or member.
-- **Paging channels.** PagerDuty, Jira Service Management, Splunk On-Call, Better Stack and incident.io are available as channels with test pages.
-- **Service map and job pages.** A map of service dependencies and a dedicated page for each job with schedule, results and history.
-- **Project setup.** A guided first run adds monitors, alert channels and a status page, with a getting-started checklist.
-- **Monitor credentials and SSL.** HTTP monitor credentials can come from a project secret, and the SSL check is offered when creating a website monitor.
-- **Deletion and restore.** Deleting jobs, monitors and organizations runs safely in the background, and deleted projects can be restored.
-- **Secret key rotation.** After the app and every worker run 1.7.0, roll out `OLD_KEY,NEW_KEY` everywhere, then `NEW_KEY,OLD_KEY`; existing secrets stay readable through the old key. Keep the old key until every encrypted item is re-saved (see [Changing the encryption key](https://supercheck.io/docs/app/automate/variables#encryption-key)).
-- **Flaky rate.** The Tests list shows how often each test passed only after a retry in the last 30 days.
+- **Heartbeat monitors.** Monitor cron jobs and backups with a ping URL; a missed or failed ping raises an alert.
+- **MCP monitors.** Check a remote MCP server's sign-in and tools, and get warned when its tools change.
+- **AI endpoint monitoring.** Check an OpenAI-compatible API, including key, credit, rate-limit and streaming failures.
+- **Agent tests.** Run your AI agent through repeated prompts and assert on pass rate, tool use, latency and tokens.
+- **Maintenance windows.** Schedule one-off or recurring maintenance that pauses alerts and keeps uptime accurate.
+- **Incident handling.** Declare incidents, add notes, update status and write post-mortems from the app, API, CLI and MCP.
+- **Reminders and escalation.** Get reminded about unacknowledged incidents and escalate to a channel or teammate.
+- **Paging channels.** PagerDuty, Jira Service Management, Splunk On-Call, Better Stack and incident.io.
+- **Service map and job pages.** See service dependencies, and each job's schedule, results and history on one page.
+- **Guided project setup.** Add your first monitors, alert channels and status page from a getting-started checklist.
+- **Restore deleted projects.** Deleted projects can be restored.
+- **Flaky test rate.** See how often each test passed only after a retry.
 
 ### Changed
 
-- **Sidebar and navigation.** Three groups, one Create menu and live counts of monitors down, open incidents and running jobs.
-- **MCP permissions.** The consent screen shows Read, Manage incidents and AI SRE, and a new connection gets only the permissions you tick.
-- **Incident page.** Overview, Investigation and Post-mortem tabs replace side sheets, with a short AI summary on the overview.
-- **Status pages.** Subscriber notifications are opt-in, and the preview opens full screen.
-- **Log evidence.** Repeated log lines are grouped, errors come first, and **Max rows** applies after grouping.
-- **Side sheets.** Long forms and details open in a right-hand panel that fills the screen on a phone.
-- **Project scoping and names.** Monitors and runs answer only within their project, and test and job names must be unique.
-
-### Fixed
-
-- **Maintenance.** Finished windows delete cleanly, edits notify subscribers only when asked, and badges appear without a reload.
-- **Run reliability.** Jobs stop showing Running after a run ends, and queued runs resume after a Redis failover.
-- **Incident ownership.** Removing someone from a project or organization clears them as incident assignee and commander.
-- **Self-hosted capacity.** With no capacity settings, a self-hosted install allows one running and ten queued runs.
+- **Navigation.** A simpler sidebar with one Create menu and live counts of monitors down, open incidents and running jobs.
+- **Incident page.** Overview, Investigation and Post-mortem tabs, with a short AI summary.
+- **MCP permissions.** New connections get only the permissions you choose.
+- **Status page subscribers.** Subscriber notifications are opt-in.
+- **Webhook retries.** Failed webhook deliveries are retried, so receivers should ignore duplicates.
 
 ### Removed
 
-- **Retired features.** The Opsgenie channel and connector, and the unused SRE chat attachment option, are removed.
+- **Opsgenie.** The Opsgenie channel and connector are removed.
 
 ### Security
 
-- **Secret and impersonation safety.** Secrets are redacted from agent results, and impersonating super admins cannot reveal secrets or delete projects.
-- **Execution isolation.** Test runs cannot reach Azure or Oracle cloud metadata, and the k6 report is served apart from the app origin.
+- **Secret protection.** Secrets are redacted from AI agent results.
 
 ## [1.6.0] - 2026-11-05
 
-This release adds incident watchers and policy, incident Copilot, automatic investigations and MCP incident actions.
-
-### Upgrade notes
-
-- **Report origin.** `REPORTS_ORIGIN` is removed; remove the setting and any DNS, TLS or proxy routing for that host.
-- **Private monitor targets.** Creating or retargeting a monitor rejects private addresses; set `ALLOW_INTERNAL_TARGETS=true` on the app and worker to allow them.
-- **Old unsubscribe links.** Links in emails sent before this release stop working; new emails carry signed links.
+This release adds incident watchers, incident Copilot and automatic investigations.
 
 ### Added
 
-- **Incident watchers and policy.** Watch incidents for email updates, and each project has default channels, owner email and optional reminders.
-- **Incident Copilot.** A side drawer drafts customer-facing status updates and resolution notes for review.
-- **Automatic investigations.** Off by default, severe incidents get a full investigation and lower severities a triage.
-- **MCP incident actions.** Tools assign, acknowledge, resolve, triage, investigate and brief incidents, checked against the caller's role.
-- **Organization and telemetry.** Owners can delete their organization, and operational telemetry is purged on a schedule.
+- **Incident watchers.** Follow an incident to get email updates.
+- **Incident defaults.** Set default channels and reminders for each project.
+- **Incident Copilot.** Draft customer-facing status updates and resolution notes.
+- **Automatic investigations.** Optionally investigate severe incidents automatically.
+- **MCP incident actions.** Acknowledge, assign, resolve and investigate incidents from AI tools.
+- **Organization deletion.** Owners can delete their organization.
 
 ### Fixed
 
-- **Run integrity.** Monitor alerts retry instead of being lost, and a Playwright run is not repeated when saving its result fails.
-- **Status page emails.** Incident emails send when no encryption key is configured.
+- **Alert delivery.** Monitor alerts are retried instead of being lost.
 
 ### Security
 
-- **Subscriber security.** Status page verification tokens are hashed, webhook secrets encrypted and unsubscribe links signed.
+- **Status page subscribers.** Unsubscribe links are signed; links in emails sent before 1.6.0 no longer work.
+- **Private monitor targets.** Monitors cannot target private network addresses.
 
 ## [1.5.0] - 2026-10-30
 
-This release adds incident ownership and structured investigations, more AI SRE connectors, account settings and simpler self-hosted upgrades.
-
-### Upgrade notes
-
-- **Required secrets.** Compose no longer falls back to built-in database, Redis or auth secrets; restore your installed environment file, and never generate new values.
-- **Database TLS.** `sslmode` in the connection string is honoured; an external database with a private certificate authority needs that CA trusted in the containers.
-- **Removed connectors.** Existing AI SRE connectors of removed types are deleted with their credentials; Slack, Teams and webhook notifications are unaffected.
+This release adds incident ownership, structured investigations and more AI SRE connectors.
 
 ### Added
 
-- **Alerts and incidents.** A failing monitor or job opens one incident, later failures join it, and recovery resolves it.
-- **Incident ownership.** Incidents have an assignee, commander and acknowledgement, and resolving requires a summary.
-- **Structured investigations.** Investigations return a conclusion, ranked hypotheses with evidence and next checks, with similar incidents.
-- **More AI SRE connectors.** Jaeger, New Relic, Splunk, Google Cloud and Azure Monitor provide live evidence, directly or through a Private Agent.
-- **Account dialog.** Edit your name, photo and preset avatar, see connected apps and leave the organization.
-- **Cookieless reports.** Reports can be served from a separate origin through signed, short-lived links.
-- **Self-hosted upgrade and backup.** `install.sh --upgrade` upgrades in one step, and `backup.sh` backs up and restores data, files and configuration.
-- **Delivery history.** A Notifications tab lists sent messages, and a failure without an incident can open one.
+- **Alerts open incidents.** A failing monitor or job opens one incident, and recovery resolves it.
+- **Incident ownership.** Assign an owner and commander, and acknowledge incidents.
+- **Structured investigations.** A conclusion, ranked hypotheses with evidence, and similar past incidents.
+- **More AI SRE connectors.** Jaeger, New Relic, Splunk, Google Cloud and Azure Monitor.
+- **Account settings.** Edit your name and photo, and see connected apps.
+- **Delivery history.** See every notification that was sent.
 
 ### Changed
 
-- **Email and chat formatting.** Emails share one layout, and Slack, Teams, Discord and Telegram messages use each platform's formatting.
-- **People display.** A shared avatar and name cell appears across tables and incident pages.
-- **Copilot during the trial.** Chat, evidence brief and post-mortem routes are unavailable during the trial.
-- **Monitor frequency.** Synthetic monitors cannot run more often than every five minutes through the API and CLI.
+- **Notification formatting.** Emails share one layout, and Slack, Teams, Discord and Telegram messages use each platform's formatting.
+- **Monitor frequency.** Synthetic monitors run at most every five minutes.
 
 ### Fixed
 
-- **Monitors.** Skipped checks are no longer recorded as down, and editing keeps hidden settings and custom intervals.
-- **Runs and jobs.** Blocked and cancelled runs are reported correctly, and the runs page shows truncated lists.
-- **Status pages.** Public pages fail loudly when data cannot load and no longer widen scoped subscribers.
+- **Monitor accuracy.** Skipped checks are no longer recorded as down.
 
 ### Removed
 
-- **Investigation Map and Signals.** The Investigation Map and the Signals view are removed.
-
-### Security
-
-- **Secrets and account safety.** Secrets are scrubbed from reports, variable changes are audited, and suspended users cannot mint credentials.
+- **Investigation Map and Signals.** Both views are removed.
 
 ## [1.4.0] - 2026-10-26
 
-This release replaces MinIO with RustFS, adds a read-only MCP server, and opens requirements and status pages to the API and CLI.
-
-### Upgrade notes
-
-- **Storage migration.** Run the provided MinIO-to-RustFS migration script before upgrading and set the storage access keys; the RustFS admin console is gone.
-- **Slack and Teams commands.** Inbound incident commands and the collaboration Compose overlay are removed; remove the overlay from your Compose command.
-- **Automatic triage.** Automatic AI SRE triage is opt-in; set `SRE_AUTOMATION_ENABLED=true` on the app and worker to keep it.
-- **Playwright 1.64.** Elements in hidden iframes count as hidden, `ariaRef()` is replaced by `ariaSnapshot()`, and video options move to `recordVideo`; update saved tests that use them.
+This release adds an MCP server and brings requirements and status pages to the API and CLI.
 
 ### Added
 
-- **MCP server.** A read-only MCP server lets AI tools read one project, with OAuth sign-in, redacted credentials and role checks on every call.
-- **Requirements, status pages and tags over the API.** Create and manage requirements, pages and monitor tags from scripts and the CLI.
+- **MCP server.** Let AI tools read your project with OAuth sign-in and role checks.
+- **More of Supercheck over the API.** Manage requirements, status pages and monitor tags from scripts and the CLI.
 - **Browser sign-in for the CLI.** Approve a short code in the browser instead of copying a token.
-- **One-command install.** A script takes a fresh Ubuntu or Debian server to a verified install with preflight checks and a health check.
-- **Status pages.** Scheduled maintenance, automatic outage and recovery incidents, webhook secret rotation and recorded delivery attempts.
-- **Playwright templates.** Four optional templates cover diagnostics, passkeys, WebMCP and job-scoped test locks.
-- **AI providers.** DeepSeek V4.1 Flash is available as an optional provider.
+- **Status page maintenance.** Scheduled maintenance, and automatic outage and recovery incidents.
 - **Cloud trial.** New Cloud organizations start with a free trial.
 
 ### Changed
 
-- **Status page health.** Component health follows linked monitors, and incident updates notify subscribers with their own content.
-- **Copilot.** General and incident chat share one screen, and a new chat keeps its incident context.
-- **Self-hosted Compose.** One Compose file with optional HTTPS and Private Agent profiles, plus a local file for running from source.
-- **Execution.** Isolated Playwright runs support Node.js APIs, and k6 supports async and named-scenario scripts.
-
-### Fixed
-
-- **Run cancellation and monitors.** Cancelling a queued run ends it immediately, and monitor schedule edits no longer restart checks.
-- **Status page reliability.** Verified custom domains stay attached, and resolved automatic incidents are not recreated.
+- **Playwright 1.64.** Elements in hidden iframes count as hidden, `ariaRef()` is replaced by `ariaSnapshot()`, and video options move to `recordVideo`.
+- **Automatic triage.** Automatic AI SRE triage is opt-in.
+- **Status page health.** Component health follows linked monitors.
 
 ### Removed
 
-- **Slack and Teams commands and unused settings.** Inbound commands, the collaboration overlay and several unread settings are removed.
-
-### Security
-
-- **Password and key safety.** Password reset revokes CLI tokens and connected apps, and keys cannot be created while impersonating a user.
+- **Slack and Teams commands.** Inbound incident commands from Slack and Teams are removed.
 
 ## [1.3.6] - 2026-09-15
 
 ### Added
 
-- **AI SRE.** Incident management, service topology, investigations, Copilot, diagnostic recipes and Private Agents.
-- **API and CLI.** Incident operations, service topology, Copilot chat and evidence-brief streaming.
-- **Integrations.** Datadog, Elasticsearch/OpenSearch, GitLab, PagerDuty and Opsgenie.
-
-### Fixed
-
-- **Reliability.** Kubernetes test execution, failure reporting and usage sync are improved.
-
-### Removed
-
-- **Coolify template.** The unsupported template is removed.
-
-### Security
-
-- **Hardening.** Tenant isolation, permissions, outbound request safety and execution safeguards are strengthened.
+- **AI SRE.** Incident management, service topology, investigations, Copilot and Private Agents.
+- **Integrations.** Datadog, Elasticsearch, OpenSearch, GitLab and PagerDuty.
 
 ## [1.3.5] - 2026-06-17
 
 ### Added
 
-- **Alert integrations.** Custom JSON payloads and HTTP methods for PagerDuty and Opsgenie webhooks.
-- **Alert lifecycle.** PagerDuty lifecycle actions and deduplication keys reduce repeated alerts and support automatic resolution.
-- **Spending and visibility.** Spending limits, notifications, blocked job status and clearer quota errors.
-
-### Fixed
-
-- **Webhooks.** Webhook payload escaping and method handling are fixed.
-
-### Security
-
-- **Dependencies.** Security dependencies are updated.
+- **Alert integrations.** Custom JSON payloads for webhooks, and PagerDuty deduplication and automatic resolution.
+- **Spending limits.** Set spending limits and get notified before you reach them.
 
 ## [1.3.4] - 2026-04-13
 
-### Upgrade notes
-
-- **Migration.** Apply the included database migration before starting the upgraded app.
-
 ### Added
 
-- **Browser integrations.** Self-hosted API access through configurable cross-origin rules, including wildcard subdomains.
-- **File variables.** Store CSV, JSON, YAML, XML, TSV and plain-text fixtures as file variables for Playwright and k6 tests.
-- **Authentication.** Authentication and API-key support are updated.
+- **File variables.** Use CSV, JSON, YAML, XML and text fixtures in Playwright and k6 tests.
 
 ### Fixed
 
-- **Status page domains.** View and copy links and custom-domain routing work, and DNS and TLS setup is clearer.
-- **Dialogs.** Organization invitation dialogs no longer overflow.
-
-### Security
-
-- **Dependencies.** Security dependencies are updated.
+- **Status page domains.** Custom domains route reliably, and setup is clearer.
 
 ## [1.3.3] - 2026-03-22
 
-### Upgrade notes
-
-- **K3s and gVisor.** Test execution uses K3s and gVisor instead of the Docker socket; run `setup-k3s.sh` on a supported Linux host before upgrading.
-
 ### Added
 
-- **Sandboxed execution.** Run user scripts in isolated gVisor pods with restricted permissions and network access.
-- **Execution locations.** Super admins can manage locations, workers discover regional queues, and projects can restrict locations.
-
-### Changed
-
-- **Worker reliability.** Queue discovery, heartbeat handling and stale-queue cleanup are improved.
-
-### Fixed
-
-- **Email alerts.** Delivery to multiple recipients and partial-failure reporting are fixed.
-
-### Security
-
-- **Isolation.** Worker container isolation is stronger, and framework and parser vulnerabilities are patched.
+- **Sandboxed execution.** Tests run in isolated sandboxes with restricted network access.
+- **Execution locations.** Choose which locations run each project's checks.
 
 ## [1.3.2] - 2026-03-12
 
 ### Added
 
-- **Registration controls.** Self-hosted signup and accepted email domains can be restricted.
-- **Organization administration.** Owners and admins can rename organizations, and invitations and admin sessions are improved.
-- **Status pages.** Email or URL contact actions, clearer branding controls and an overview of failed linked monitors.
-- **Monitoring.** Shorter monitor names are allowed, and the difference between app capacity and worker scaling is clearer.
-
-### Fixed
-
-- **Status pages and reports.** Clearing support details works, and Playwright report caching and capacity errors during Redis failover are fixed.
-
-### Security
-
-- **Dependencies.** Dependency vulnerabilities are patched.
+- **Organization settings.** Rename organizations and manage invitations.
+- **Status page contacts.** Add an email or URL contact, and see failed linked monitors at a glance.
 
 ## [1.3.1] - 2026-02-25
 
 ### Added
 
-- **Public status pages.** Localization in more than 20 languages, embeddable SVG badges and calendar feeds.
-- **Sign-in.** Basic-auth support for the sign-in page and SMTP services that need no credentials.
-
-### Changed
-
-- **Incident and status pages.** Incident details, subscription management and mobile layouts are improved.
-- **Custom domains.** DNS setup and Cloudflare proxy requirements are clearer.
-
-### Fixed
-
-- **Custom domains.** Removing a custom domain works.
-
-### Security
-
-- **Dependencies.** Playwright is updated, and XML parsing, badge generation and pattern-matching vulnerabilities are patched.
+- **Status pages.** More than 20 languages, embeddable badges and calendar feeds.
 
 ## [1.3.0] - 2026-02-16
 
 ### Added
 
-- **Supercheck CLI.** Testing, monitoring and reliability as code through `@supercheck/cli`.
-- **AI analysis.** Monitor health assessments and diagnosis and insights for Playwright and k6 job runs.
+- **Supercheck CLI.** Testing, monitoring and reliability as code with `@supercheck/cli`.
+- **AI analysis.** Health assessments for monitors and diagnosis for Playwright and k6 runs.
 - **TypeScript.** TypeScript support for Playwright and k6 scripts.
-
-### Changed
-
-- **Invitations and security.** Invitations and project assignments are improved, and secrets are redacted from execution output.
 
 ## [1.2.3] - 2026-01-22
 
 ### Added
 
-- **Edge Recorder.** The Supercheck Recorder extension for Microsoft Edge.
-- **Monitoring.** Checks for services that should be down and custom headers for HTTP monitors.
-- **Variables.** Variables and secrets in synthetic monitor scripts.
-
-### Fixed
-
-- **Caching and UI.** Cached-data freshness, requirement updates, audit-log layouts and Teams webhook validation.
+- **Supercheck Recorder for Edge.** The recorder extension is available for Microsoft Edge.
+- **Monitoring.** Custom headers for HTTP monitors, and checks for services that should be down.
+- **Variables in monitors.** Use variables and secrets in synthetic monitor scripts.
 
 ## [1.2.2] - 2026-01-17
 
 ### Added
 
-- **Supercheck Recorder.** Record browser interactions as Playwright tests and connect the extension from the Playground.
-- **Requirements.** AI-powered extraction from uploaded documents.
-- **Notifications.** Microsoft Teams through Power Automate webhooks.
-- **AI providers.** Azure OpenAI, Anthropic, Google Gemini, Vertex AI, AWS Bedrock and OpenRouter.
-- **Admin tools.** CSV user export and configurable CNAME targets for self-hosted status page domains.
-
-### Fixed
-
-- **Navigation and webhooks.** Cached-navigation loading and webhook validation are improved.
-
-### Security
-
-- **Dependencies.** Security dependencies are updated.
+- **Supercheck Recorder.** Record browser interactions as Playwright tests.
+- **Requirements from documents.** Extract requirements from uploaded documents with AI.
+- **Microsoft Teams.** Send notifications to Teams.
 
 ## [1.2.1] - 2025-12-17
 
 ### Added
 
-- **Regional execution.** Location-aware workers and live worker health checks.
-- **Faster navigation.** Dashboard, editor and status page loading is improved with caching and prefetching.
-
-### Changed
-
-- **Scheduling.** Scheduler initialization and retry handling are improved, and partial job updates are supported.
-- **Reporting.** Execution-time reporting and monitor and system-health counts are improved.
-
-### Fixed
-
-- **Authentication and caching.** Authentication hydration, background memory leaks and job-status caching are fixed.
+- **Regional execution.** Run checks from multiple regions.
+- **Faster navigation.** Dashboards, editors and status pages load faster.
 
 ## [1.2.0] - 2025-11-16
 
 ### Added
 
-- **AI testing.** Generate browser, API and performance tests, stream k6 fixes and analyze k6 runs with comparisons.
-- **Performance testing.** k6 execution, dashboards, run comparisons and virtual-user minute usage.
-- **Public status pages.** Custom domains, RSS and Slack incident subscriptions and public service-health displays.
-- **Self-hosting and roles.** Self-hosted deployment mode, organization permissions and role-based run cancellation.
-- **Account security.** Session invalidation, login lockouts, email verification, API-key hashing and CAPTCHA.
-- **Live execution.** Streamed progress, queue health monitoring, atomic capacity enforcement and clearer usage reporting.
-- **Usage and monitoring.** AI credit tracking, billing interface and 24-hour and 30-day monitor statistics.
-
-### Fixed
-
-- **Reliability and security.** Stream reconnection, request validation, outbound request protection, rate limits and audit logging are strengthened.
+- **AI test generation.** Generate browser, API and performance tests.
+- **Performance testing.** k6 load tests with dashboards and run comparisons.
+- **Public status pages.** Custom domains, and RSS and Slack subscriptions.
+- **Roles.** Organization roles and permissions.
+- **Account security.** Email verification, login lockouts and hashed API keys.
 
 ## [1.1.0] - 2025-09-22
 
 ### Added
 
-- **Monitoring.** HTTP, host reachability and port monitoring with configurable notification providers.
+- **Monitoring.** HTTP, ping and port monitors with notifications.
 - **Jobs and variables.** Scheduled jobs and test variables.
-- **Deployment and AI.** Docker Compose production deployment, configurable AI models and improved deployment configuration.
 
 ## [1.0.0] - 2025-08-29
 
 ### Added
 
-- **Browser and API testing.** Playwright browser tests and API testing.
-- **Runs and reports.** Test execution, reports and results visualization.
-- **Teams.** Project and team management, authentication and authorization.
+- **Browser and API testing.** Playwright browser tests and API tests.
+- **Runs and reports.** Test runs with reports and results.
+- **Teams.** Projects, members and sign-in.
 
 [Unreleased]: https://github.com/supercheck-io/supercheck/compare/v1.8.0...HEAD
 [1.8.0]: https://github.com/supercheck-io/supercheck/compare/v1.7.0...v1.8.0

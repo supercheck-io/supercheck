@@ -1,0 +1,84 @@
+---
+title: Self-hosted uptime monitoring and status pages with open source Supercheck
+description: Run uptime monitors, alerts and a public status page on your own Linux server with open-source Supercheck. The server is AGPL-3.0.
+date: 2026-12-07
+tags: [Uptime monitoring, Status pages, Self-hosting]
+icon: Tally4
+area: communicate
+---
+
+Some teams want monitoring that runs on infrastructure they control: data stays on their servers, there is no per-monitor bill, and they can read the code. Supercheck is open source (the server is AGPL-3.0-only) and installs with one script on a Linux server. This guide covers what you get, what the server needs, and the first monitor and status page.
+
+## What one install includes
+
+| Area | What you get |
+|---|---|
+| Monitors | HTTP, website with SSL expiry, ping (TCP on 443 and 80), TCP or UDP port, heartbeat, MCP server, AI endpoint, and Playwright synthetic monitors |
+| Intervals | 1, 5, 10, 15 and 30 minutes, and 1, 3, 12 and 24 hours. Synthetic monitors start at 5 minutes |
+| Alerts | Email, Slack, Discord, Telegram, Microsoft Teams and webhook channels, with failure and recovery thresholds |
+| Status pages | Public pages with components linked to monitors, incident and maintenance updates, subscribers and a custom subdomain |
+| Beyond uptime | Playwright and k6 tests, scheduled jobs, incidents and AI SRE investigations, in the same app |
+
+Details: [Monitors](/docs/app/monitor) and [Status pages](/docs/app/communicate/status-pages).
+
+## What the server needs
+
+- Ubuntu 22.04+ or Debian 12+, on x86_64 or arm64. The test sandbox needs the Linux kernel, so macOS, Windows, WSL2 and Docker Desktop are not supported.
+- At least 2 vCPU, 4 GB RAM and 10 GB free disk. Plan 30–50 GB for regular use.
+- `sudo` and outbound internet. The installer sets up Docker and Compose for you.
+- For a public install: a domain pointing at the server and ports 80 and 443 open.
+
+The [self-hosting guide](/docs/app/deployment/self-hosted#prerequisites) has the full list.
+
+## Set it up
+
+<Steps>
+<Step>
+
+### Install Supercheck
+
+Follow [Install](/docs/app/deployment/self-hosted#install). You download the installer for a tagged release and run it. A guided run asks only for what it cannot detect, such as your domain, and takes about 10 minutes.
+
+</Step>
+<Step>
+
+### Add a notification channel
+
+Create a channel under [Notifications](/docs/app/communicate/alerts) and send a test message, so you know alerts reach you before anything breaks.
+
+</Step>
+<Step>
+
+### Create your first monitors
+
+Go to **Create → Monitor**. Start with a website monitor on your homepage with SSL checking on, and an HTTP monitor on your API's health endpoint. A **Failure Threshold** of 2–3 keeps one slow response from paging anyone.
+
+By default, monitors refuse private, loopback and reserved addresses. To check services on your internal network, set `ALLOW_INTERNAL_TARGETS=true` as described in [Optional configuration](/docs/app/deployment/self-hosted#optional-configuration). Cloud metadata and link-local addresses stay blocked.
+
+</Step>
+<Step>
+
+### Publish a status page
+
+Open **Communicate → Status Pages**, add components and link each to its monitors, then publish. Add a custom subdomain such as `status.example.com` under [Custom domain](/docs/app/communicate/status-pages#custom-domain). Apex domains are not supported.
+
+</Step>
+</Steps>
+
+## Keep it running
+
+- [Upgrade](/docs/app/deployment/self-hosted#upgrade) by running the target release's installer with `--upgrade`. It backs up the database first.
+- Set up [backups](/docs/app/deployment/self-hosted#backups) before you rely on the history.
+- Monitor Supercheck from somewhere else too. A monitor cannot report that its own server is down.
+
+## Self-host or Cloud
+
+Self-hosting costs you a server and your time to run it. Supercheck Cloud will run it for you, with usage included in the plan, when it opens. Plans and the waitlist are on the [pricing page](/pricing).
+
+## Related
+
+<Cards>
+<Card title="Uptime monitoring" href="/product/uptime-monitoring" description="Check types, thresholds and history" />
+<Card title="Status pages" href="/product/status-pages" description="Incidents, maintenance and subscriber updates" />
+<Card title="Uptime Kuma alternatives" href="/alternatives/uptime-kuma" description="Open-source and hosted options compared" />
+</Cards>

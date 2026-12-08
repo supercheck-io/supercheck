@@ -292,6 +292,7 @@ export async function PUT(
       target: updateData.target ?? currentMonitor.target,
       config: updateData.config ?? currentMonitor.config,
       incomingConfig: updateData.config,
+      incomingTarget: updateData.target,
     });
     if (!configurationValidation.success) {
       return NextResponse.json(configurationValidation, { status: 400 });
@@ -723,9 +724,8 @@ export async function PATCH(
     if (rawData.enabled !== undefined && typeof rawData.enabled !== "boolean") {
       return NextResponse.json({ error: "enabled must be boolean" }, { status: 400 });
     }
-    if (rawData.name !== undefined && (typeof rawData.name !== "string" || !rawData.name.trim() || [...rawData.name].length > 255)) {
-      return NextResponse.json({ error: "name must be 1-255 characters" }, { status: 400 });
-    }
+    const patchNameError = monitorNameError(rawData.name);
+    if (patchNameError) return NextResponse.json({ error: patchNameError }, { status: 400 });
     const typeChangeError = monitorTypeChangeError(currentMonitor.type, rawData.type);
     if (typeChangeError) return NextResponse.json({ error: typeChangeError }, { status: 400 });
     const frequencyError = rawData.frequencyMinutes !== undefined ? frequencyMinutesError(rawData.frequencyMinutes, currentMonitor.type) : null;
@@ -763,6 +763,7 @@ export async function PATCH(
       target: updatePayload.target ?? currentMonitor.target,
       config: updatePayload.config ?? currentMonitor.config,
       incomingConfig: rawData.config,
+      incomingTarget: updatePayload.target,
     });
     if (!configurationValidation.success) {
       return NextResponse.json(configurationValidation, { status: 400 });

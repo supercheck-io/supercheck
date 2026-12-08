@@ -1,0 +1,27 @@
+import { SiteHeader } from "../../components/site-header";
+import { SiteFooter } from "../../components/site-footer";
+import { ComparisonCards } from "../../components/marketing-cards";
+import { pageMetadata } from "../../lib/page-metadata";
+
+const title = "Compare Supercheck with Checkly, Datadog and more | Supercheck";
+const description =
+  "How open-source Supercheck compares with Checkly, Datadog Synthetics and Better Stack, and the alternatives to Checkly and Uptime Kuma.";
+
+export const metadata = pageMetadata({ title, description, path: "/compare" });
+
+export default function CompareHub() {
+  return (
+    <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
+      <SiteHeader />
+      <main className="mx-auto max-w-6xl px-4 pt-16 pb-24 sm:px-6 md:pt-24">
+        <h1 className="max-w-3xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl">Compare Supercheck</h1>
+        <p className="mt-5 max-w-2xl text-pretty text-lg leading-relaxed text-fd-muted-foreground">
+          Side-by-side comparisons with the tools teams use for synthetic monitoring and uptime. Every vendor figure links its
+          source and the month it was read.
+        </p>
+        <ComparisonCards className="mt-12" />
+      </main>
+      <SiteFooter />
+    </div>
+  );
+}
