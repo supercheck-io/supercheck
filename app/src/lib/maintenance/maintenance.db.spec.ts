@@ -199,7 +199,7 @@ describe("window lifecycle (M10, AC12)", () => {
   it("answers not found, not invalid, for a canonical id that is not a version-4 UUID", async () => {
     const id = "11111111-1111-1111-1111-111111111111";
     expect(await endMaintenanceWindow(actor, id)).toMatchObject({ ok: false, code: "not_found" });
-    expect(await deleteMaintenanceWindow(actor, id)).toMatchObject({ ok: false, code: "not_found" });
+    expect(await cancelMaintenanceWindow(actor, id)).toMatchObject({ ok: false, code: "not_found" });
   });
 
   it("ends an active one-off at once and completes it", async () => {
