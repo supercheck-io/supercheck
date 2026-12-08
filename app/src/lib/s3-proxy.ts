@@ -145,7 +145,7 @@ export function guardS3Stream(source: ReadableStream, label: string): ReadableSt
       }
     },
     cancel: (reason) => reader.cancel(reason),
-  });
+  }, { highWaterMark: 0 }); // no read-ahead: pull, and its stall timer, run only when the client asks for data
 }
 
 /**

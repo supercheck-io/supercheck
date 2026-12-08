@@ -18,10 +18,12 @@ async function proxy(handler: RequestListener, consume: (body: ReadableStream<Ui
   jest.spyOn(console, "error").mockImplementation(() => undefined);
   try {
     const res = await fetchFromS3("bucket", "report.zip");
-    expect(res.status).toBe(200);
-    return { bytes: await consume(res.body!) };
-  } catch (error) {
-    return { error: error as Error };
+    expect(res.status).toBe(200); // outside the catch below: a non-200 fails the test instead of counting as a stream error
+    try {
+      return { bytes: await consume(res.body!) };
+    } catch (error) {
+      return { error: error as Error };
+    }
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));

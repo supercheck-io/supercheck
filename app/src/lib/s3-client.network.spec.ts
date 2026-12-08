@@ -12,6 +12,7 @@ async function download(handler: RequestListener, socketIdleTimeoutMs?: number) 
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   process.env.S3_ENDPOINT = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   process.env.S3_OPERATION_TIMEOUT = "500"; // requestTimeout is 6x: 3 s
+  process.env.AWS_MAX_ATTEMPTS = "3"; // the timing assertions assume the SDK default
   const client = createS3Client(socketIdleTimeoutMs);
   const started = Date.now();
   try {
