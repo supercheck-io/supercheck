@@ -1,0 +1,189 @@
+---
+title: Migrate Playwright checks from Checkly to Supercheck
+description: "Move Playwright checks from Checkly to Supercheck: swap environment variables for project secrets, validate each script, create a monitor and cut over safely."
+date: 2026-12-08
+tags: [Synthetic monitoring, Playwright, Migration]
+icon: playwright
+area: monitor
+---
+
+Checkly runs Playwright-based checks on a schedule. Supercheck does too, and its browser tests are standard Playwright Test scripts that import from `@playwright/test`. If your checks are plain Playwright, most of the move is configuration: URLs and credentials leave the environment and become project variables and secrets.
+
+This guide covers what carries over, what needs rewriting, and a migration order that lets both tools run side by side until you trust the new one. It assumes you [self-host Supercheck](/docs/app/deployment/self-hosted) on a Linux server; Supercheck Cloud is not open yet.
+
+## What carries over
+
+Supercheck browser tests are Playwright Test scripts. Anything that depends only on `@playwright/test` keeps working:
+
+- `test`, `test.describe`, `expect` and the fixtures they use
+- Locators such as `getByRole`, `getByLabel` and `getByTestId`
+- Page actions, assertions and network waiting with `waitForResponse`
+- `test.setTimeout` and retries
+
+A plain Playwright script moves with its code intact; only the way it reads configuration changes. Paste it into the Playground or create the test with the CLI, and the same script runs in the browser on a schedule.
+
+## What needs changing
+
+| In your checks | In Supercheck |
+|---|---|
+| URLs, account names and other configuration from environment variables | Project variables, read with `getVariable('NAME')` |
+| Passwords, tokens and API keys from environment variables | Project secrets, read with `getSecret('NAME')` |
+| Imports from a vendor's own helper package | Plain Playwright, or a small helper you write in the spec |
+| Vendor-only constructs and runtime features | Rewritten with Playwright APIs before the check moves |
+
+Two rules keep this simple:
+
+1. **Configuration comes from the project.** Read every value from a project variable or secret instead of `process.env`.
+2. **Write plain Playwright.** A helper that another vendor's runtime provides has to become plain Playwright code.
+
+## Before and after
+
+A check written for a vendor that injects environment variables looks like this:
+
+```typescript
+import { expect, test } from '@playwright/test';
+
+test('checkout completes', async ({ page }) => {
+  await page.goto(`${process.env.BASE_URL}/login`);
+  await page.getByLabel('Email').fill(process.env.TEST_USER_EMAIL!);
+  await page.getByLabel('Password').fill(process.env.TEST_USER_PASSWORD!);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByTestId('cart-total')).toHaveText(process.env.EXPECTED_TOTAL!);
+});
+```
+
+The same check in Supercheck:
+
+```typescript
+import { expect, test } from '@playwright/test';
+
+test('checkout completes', async ({ page }) => {
+  await page.goto(getVariable('BASE_URL') + '/login');
+  await page.getByLabel('Email').fill(getVariable('TEST_USER_EMAIL'));
+  await page.getByLabel('Password').fill(getSecret('TEST_USER_PASSWORD'));
+  await page.getByRole('button', { name: 'Sign in' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByTestId('cart-total')).toHaveText(getVariable('EXPECTED_TOTAL'));
+});
+```
+
+`getVariable()` and `getSecret()` are globals inside a Supercheck test, so there is no import for them. Variable keys are 4 to 20 characters: an uppercase letter, then uppercase letters, digits and underscores. The `SUPERCHECK_` prefix and the names `PATH`, `HOME`, `USER`, `NODE_ENV` and `PORT` are reserved, so rename any environment variable that uses them or is longer than 20 characters. Secrets are encrypted at rest and masked in console output and error messages. See [Variables](/docs/app/automate/variables).
+
+## Migrate step by step
+
+<Steps>
+<Step>
+
+### Export the specs from your repository
+
+The checks already live in your repository, because they are defined in code. Copy them into the folder you will use for Supercheck, such as `_supercheck_/playwright/`, or keep the paths you have. Do not change any URLs or selectors yet: the first pass is mechanical, so a failure is easy to attribute.
+
+</Step>
+<Step>
+
+### Create the variables and secrets
+
+Open the project's **Variables** page and add one entry per value the checks read: `BASE_URL`, `TEST_USER_EMAIL`, `EXPECTED_TOTAL` and any other plain configuration as **Variable**, and every password or token as **Secret**. Names must follow the key rules above. Keep the values out of the spec files and out of version control. See [Variables](/docs/app/automate/variables).
+
+</Step>
+<Step>
+
+### Rewrite each script
+
+Replace every `process.env.X` with `getVariable('X')` or `getSecret('X')`, and remove imports from vendor helper packages. Where a helper did real work, rewrite it with Playwright: `page.route()` to stub a response, `page.waitForResponse()` to wait on an API call, `request` fixtures for direct HTTP checks. `getVariable()` and `getSecret()` exist only inside Supercheck, so try the rewritten test in the Playground before moving on to the next file.
+
+</Step>
+<Step>
+
+### Validate the scripts
+
+Validate each file before creating anything:
+
+```bash
+supercheck test validate --file ./_supercheck_/playwright/checkout.pw.ts --type browser
+```
+
+`test validate` checks a script without creating it. See [Command reference](/docs/cli/commands#tests).
+
+</Step>
+<Step>
+
+### Create the tests
+
+```bash
+supercheck test create --title "Checkout completes" \
+  --file ./_supercheck_/playwright/checkout.pw.ts --type browser
+```
+
+The title must be unique in the project, ignoring case and surrounding spaces. Pull the new test ID from the output and keep it: the monitor needs it.
+
+</Step>
+<Step>
+
+### Create a synthetic monitor
+
+```bash
+supercheck monitor create --name "Checkout journey" --type synthetic_test \
+  --test-id <test-uuid> --interval-minutes 5
+```
+
+Five minutes is the shortest interval a synthetic monitor accepts. Pick the same interval your old check used, or 5 minutes if it ran more often, so the comparison in the next step is fair. See [Synthetic monitor](/docs/app/monitor#synthetic-monitor).
+
+A monitor created from the CLI has no notification channels, but it still opens incidents (sev2) on failure, which can page people while you are still porting. Before the side-by-side run, edit the monitor in the app to choose channels or turn incidents off, and check the failure threshold. To do it as code instead, follow [Keep the monitors as code](#keep-the-monitors-as-code) and deploy the change first.
+
+</Step>
+<Step>
+
+### Set alert channels
+
+Create the notification channels you use today: email, Slack, Microsoft Teams, Discord, Telegram or a webhook. Paging services such as PagerDuty and Jira Service Management are webhook channels with a preset. Send a test message before relying on it, then attach the channel to the new monitor. See [Notifications](/docs/app/communicate/alerts).
+
+</Step>
+<Step>
+
+### Run both tools side by side
+
+Keep the old checks running and watch the new monitor for a few weeks. Compare which checks fail and why:
+
+| What to compare | What it means |
+|---|---|
+| Failures only on the new monitor | A selector, a timeout or a missing variable in the port |
+| Failures only on the old check | A vendor helper or runtime feature still doing work in the old script |
+| Same failure on both | A real product bug, which is what either tool should report |
+
+Fix the spec rather than lowering an assertion. A monitor that fails for a reason unrelated to the product teaches the team to ignore it.
+
+</Step>
+<Step>
+
+### Switch off the old checks
+
+When a monitor has matched the old check for a full release cycle, pause or delete the old check. Leave it paused for a week before deleting it, so you can turn it back on if a gap appears. Test scripts stay in your repository, so nothing is lost either way.
+
+</Step>
+</Steps>
+
+## Keep the monitors as code
+
+Once the monitors exist, `supercheck pull` writes them into `supercheck.config.ts` and writes each test to a new file whose name includes its ID. Check the pulled copy. If the file you created the test from also matches `testMatch` (for example, a copy under `_supercheck_/playwright/`), delete it, or the next `diff` proposes it as a new test. Keep an original outside `testMatch` if other tools still use it. Either way, edit the ID-named file from then on, because `diff` and `deploy` read only files that match `testMatch`. From then on `supercheck diff` previews what changed and `supercheck deploy` applies it, so a monitor and the test it runs ship in the same pull request. Add `--verify` to run each created or updated browser test once after the deploy. See [Configuration](/docs/cli/configuration) and [Monitoring-as-Code](/docs/cli/commands#monitoring-as-code).
+
+## Migration checklist
+
+- Every `process.env` read is gone from the specs.
+- Every value the checks need exists as a project variable or secret, with a valid key name.
+- Each script passes `supercheck test validate`.
+- The monitor interval is at least 5 minutes and longer than the test's run time.
+- Channels are attached to every new monitor, and a test message arrived.
+- Both tools ran side by side for at least one release cycle.
+- Old checks are paused, then deleted.
+
+## Related
+
+<Cards>
+<Card title="Synthetic monitoring with Playwright" href="/blog/playwright-synthetic-monitoring" description="Write, stabilise and read a Playwright monitor" />
+<Card title="Synthetic monitoring" href="/product/synthetic-monitoring" description="What synthetic monitors check and how results are kept" />
+<Card title="Command reference" href="/docs/cli/commands" description="Tests, monitors and monitoring as code" />
+</Cards>

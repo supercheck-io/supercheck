@@ -1,0 +1,163 @@
+---
+title: "Synthetic monitoring with Playwright: run your tests as monitors"
+description: Run a Playwright test on a schedule as a synthetic monitor, keep it stable with role locators and project secrets, and read the report when it fails.
+date: 2026-12-08
+tags: [Synthetic monitoring, Playwright]
+icon: playwright
+area: monitor
+---
+
+An uptime check tells you a URL answered. A synthetic monitor tells you a person could use the page: the search box returned results, the cart total updated, the checkout button worked. It does this by running a real browser through a Playwright test on a schedule and failing the check when an assertion fails.
+
+This guide writes one test, keeps it stable, turns it into a monitor and reads the report when it fails.
+
+## What you need
+
+- A Supercheck project. [Self-host Supercheck](/docs/app/deployment/self-hosted) on a Linux server, or look around the [live demo](https://demo.supercheck.dev) with sample data first.
+- A test account on the site you monitor, used only for monitoring.
+- A [notification channel](/docs/app/communicate/alerts) such as Slack, email or a webhook.
+
+## When a synthetic monitor beats an uptime check
+
+| Question | Uptime check | Synthetic monitor |
+|---|---|---|
+| What runs | One HTTP request | A Playwright test in a real browser |
+| Catches | Timeouts, 5xx responses, an expired certificate | Broken forms, a failing API call the page depends on, redirect loops, a missing element |
+| Fails when | The response is wrong | An assertion in the test fails |
+| Cost | One request per interval | Browser time on every run |
+
+Use both. Keep an HTTP monitor on the health endpoint, and add a synthetic monitor for the journeys that matter most.
+
+## Write the test
+
+Supercheck runs Playwright Test scripts, so the script is the monitor. Whatever the test asserts is what the check verifies. This example searches a docs site and opens the first result:
+
+```typescript
+import { expect, test } from '@playwright/test';
+
+test('search finds a result and opens it', async ({ page }) => {
+  await page.goto(getVariable('APP_URL') + '/search');
+
+  await page.getByRole('searchbox', { name: 'Search' }).fill('webhook retries');
+
+  // Start listening before the action that triggers the request.
+  const response = page.waitForResponse(
+    (res) => res.url().includes('/api/search') && res.status() === 200
+  );
+  await page.getByRole('button', { name: 'Search' }).click();
+  await response;
+
+  const firstResult = page.getByRole('link', { name: /webhook retries/i }).first();
+  await expect(firstResult).toBeVisible();
+  await firstResult.click();
+
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(/webhook retries/i);
+});
+```
+
+The `waitForResponse` promise starts before the click, so the response cannot arrive before the test listens for it. The assertions after it fail the run when the endpoint returns an error or the result never appears.
+
+Playwright retries assertions by itself. In Supercheck, `toBeVisible()` polls for up to 15 seconds, so a slow render passes as long as it settles in time. Raise the limit on one assertion with `{ timeout: 30_000 }`, or for the whole test (2 minutes by default) with `test.setTimeout()`. A run is stopped after 5 minutes, so keep the journey well inside that limit. See [Execution limits](/docs/app/automate/tests#execution-limits).
+
+Tests run in isolated containers on Chromium by default. Add `@firefox` or `@webkit` to the test title to run it on another browser. See [Browser test](/docs/app/automate/browser-test).
+
+## Keep it stable
+
+A monitor that fails for reasons unrelated to your product trains people to ignore it.
+
+- **Locate by role, label or test id.** `getByRole`, `getByLabel` and `getByTestId` survive layout and class changes. A CSS selector tied to a build class does not.
+- **Assert on what a user sees.** A visible heading, a filled table, a confirmation message. Asserting on the URL alone passes on an error page that keeps the same route.
+- **Do not add fixed sleeps.** Playwright waits for elements and actions on its own. A `waitForTimeout()` makes the run slower and still fails when the page is slower than the number you picked.
+- **Keep one journey per test.** When the monitor fails, one failing step is easier to find in the report than five.
+- **Use an account that exists only for monitoring.** Traces, screenshots and videos can contain what the test typed, so never use a real person's login.
+- **Keep the run short.** Several small monitors answer "which journey broke" faster than one long script.
+
+The full login example lives in [Monitor a login flow with Playwright synthetic monitoring](/blog/monitor-a-login-flow-with-playwright). Start there if your first monitor is a sign-in.
+
+## Put URLs and credentials in variables
+
+Read configuration with `getVariable()` and credentials with `getSecret()`. Both are globals inside a Supercheck test, so the file has no import for them.
+
+- `getVariable('BASE_URL')` returns plain text that anyone who can view the project can read.
+- `getSecret('TEST_USER_PASSWORD')` returns the decrypted value. It is stored encrypted and masked in console output and error messages.
+
+Variable keys are 4 to 20 characters: an uppercase letter, then uppercase letters, digits and underscores. Secrets are encrypted at rest. Masking covers console output, errors and text report files (for secrets of 6 characters or more), but not traces, screenshots or videos, which is one more reason to use a dedicated test account. See [Variables](/docs/app/automate/variables).
+
+## Turn the test into a monitor
+
+<Steps>
+<Step>
+
+### Save the test
+
+Open **Create → Test → Browser Test**, paste the script, select **Run** until it passes, then **Save**. See [Browser test](/docs/app/automate/browser-test#create-a-browser-test).
+
+</Step>
+<Step>
+
+### Create the synthetic monitor
+
+Create a **Synthetic Monitor** and select the saved test. Set the check interval to 5 minutes or more. Make it longer than the test's run time so runs do not overlap: a 2-minute test needs 5 minutes or more. See [Synthetic monitor](/docs/app/monitor#synthetic-monitor).
+
+</Step>
+<Step>
+
+### Add locations
+
+Turn on **Multi-Location Monitoring** and pick two or more locations. The **Aggregation Strategy** decides when the monitor counts as up: **All Locations Up**, **Majority Up** (the default) or **Any Location Up**. Synthetic monitors can only use locations that allow browser execution; the others are shown but disabled. See [Locations](/docs/app/monitor#locations).
+
+</Step>
+<Step>
+
+### Set alerts
+
+In **Alert Settings**, turn on alerts and pick your **Notification Channels**: email, Slack, Microsoft Teams, Discord, Telegram or a webhook. A **Failure Threshold** of 2 or 3 skips a single slow or flaky run. Failing monitors also open an incident by default, which you can hand to the AI SRE for an investigation. See [Alert configuration](/docs/app/monitor#alert-configuration) and [Notifications](/docs/app/communicate/alerts).
+
+</Step>
+</Steps>
+
+## Read a failed check
+
+A failed synthetic check keeps a detailed report once its upload succeeds (passing checks do not). Open it from the report icon in the **Result** column of the check results table.
+
+| Section | What it tells you |
+|---|---|
+| Header | Test title, file location, duration and browser |
+| **Errors** | Assertion failures with expected versus received values and a code frame. **Copy prompt** copies the details for AI-assisted debugging |
+| **Test Steps** | Timeline of every action with its pass or fail status and timing |
+| **Screenshots**, **Videos**, **Traces**, **Attachments** | Files recorded during the check, when present |
+
+Read the failure from the top down: the error names the assertion, the step timeline shows which action came before it, and the trace replays the page state and network calls around it. Most failures are one of three things: a changed label or role, an API call that returned an error, or a page that got slower than the assertion timeout.
+
+See [Monitor reports](/docs/app/monitor#monitor-reports).
+
+## Manage it as code
+
+If the tests live in a repository, the [Supercheck CLI](/docs/cli) takes them from a file to a running monitor:
+
+```bash
+supercheck test validate --file ./checks/search.pw.ts --type browser
+supercheck test create --title "Docs search" --file ./checks/search.pw.ts --type browser
+supercheck monitor create --name "Docs search journey" --type synthetic_test \
+  --test-id <test-uuid> --interval-minutes 5
+```
+
+A monitor created this way has no notification channels, but it still opens incidents (sev2) on failure. To manage it as code, run `supercheck pull` first: it writes the monitors into `supercheck.config.ts` and the tests into `_supercheck_/`. From then on, edit the pulled copy under `_supercheck_/playwright/`: `diff` and `deploy` read only files that match `testMatch`, so they ignore `./checks/search.pw.ts`. Then set `alertConfig` to choose channels or turn incidents off, preview the change with `supercheck diff`, and apply it with `supercheck deploy`. Editing the config file alone does not change the running monitor. A change to the search flow and the test that covers it then ship in the same pull request. See [Configuration](/docs/cli/configuration) and [Monitoring-as-Code](/docs/cli/commands#monitoring-as-code).
+
+## Checklist
+
+- The test passes three runs in a row against a healthy system.
+- Locators use role, label or test id, and no step waits with a fixed sleep.
+- The test reads the URL and credentials from variables and secrets, never from literals.
+- It asserts on something only a working page shows.
+- The interval is at least 5 minutes and longer than the test's run time.
+- Alerts reach a channel someone watches, with a failure threshold of 2 or 3.
+- A maintenance window is scheduled before planned downtime.
+
+## Related
+
+<Cards>
+<Card title="Synthetic monitoring" href="/product/synthetic-monitoring" description="What synthetic monitors check and how results are kept" />
+<Card title="Browser tests" href="/docs/app/automate/browser-test" description="Write and run Playwright tests in Supercheck" />
+<Card title="Variables" href="/docs/app/automate/variables" description="Project configuration, secrets and test data" />
+</Cards>
