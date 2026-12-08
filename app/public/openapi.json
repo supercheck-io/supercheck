@@ -3335,7 +3335,8 @@
                 "passed",
                 "failed",
                 "error",
-                "blocked"
+                "blocked",
+                "cancelled"
               ]
             },
             "description": "Filter by status"
