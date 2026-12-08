@@ -11,6 +11,7 @@ import { and, eq, notExists, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { monitorCycleArrivals, monitorCycles, monitorResults } from "@/db/schema";
 import type { LocationConfig } from "@/db/schema";
+import { MAX_CHECK_TIMEOUT_SECONDS } from "@/lib/monitor-validation";
 
 // A healthy region can legitimately take a while: queue wait, KEDA scale-from-zero, worker retries
 // with backoff and the check's own timeout. The deadline therefore scales with the monitor timeout.
@@ -18,7 +19,6 @@ const DEFAULT_DEADLINE_SECONDS = 300;
 const MIN_DEADLINE_SECONDS = 60;
 const MAX_DEADLINE_SECONDS = 1800;
 const DEFAULT_CHECK_TIMEOUT_SECONDS = 30;
-const MAX_CHECK_TIMEOUT_SECONDS = 300;
 // Mirror the worker: AI endpoint checks default to 60 s plus a 5 s grace; SSL checks default to 10 s.
 const AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS = 60;
 const AI_ENDPOINT_GRACE_SECONDS = 5;

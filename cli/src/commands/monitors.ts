@@ -422,7 +422,7 @@ monitorCommand
         timeoutSeconds: parseIntStrict(options.timeout ?? '60', '--timeout', { min: 5, max: 120 }),
         aiEndpoint,
       } : {
-        timeoutSeconds: parseIntStrict(options.timeout ?? '30', '--timeout', { min: 1, max: 3600 }),
+        timeoutSeconds: parseIntStrict(options.timeout ?? '30', '--timeout', { min: 1, max: 300 }),
         method,
         ...(monitorType === 'synthetic_test' ? { testId: options.testId } : {}),
         ...(monitorType === 'port_check' ? { port: parseIntStrict(options.port!, '--port', { min: 1, max: 65535 }), protocol: portProtocol } : {}),
@@ -598,7 +598,7 @@ monitorCommand
 
     // timeout and method go in config object
     const config: Record<string, unknown> = {}
-    if (options.timeout !== undefined) config.timeoutSeconds = parseIntStrict(options.timeout, '--timeout', { min: 1, max: 3600 })
+    if (options.timeout !== undefined) config.timeoutSeconds = parseIntStrict(options.timeout, '--timeout', { min: 1, max: 300 })
     if (options.method !== undefined) config.method = normalizeHttpMethod(options.method)
     // Back to an interval: `--cron ""` or any interval flag on a heartbeat drops the cron and time zone.
     const intervalFlag = options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined

@@ -125,7 +125,8 @@ describe('monitor create rejects inputs the server always rejects', () => {
 
   it('rejects a timeout longer than the interval', async () => {
     format('json')
-    await expect(run('create', '--name', 'N', '--url', 'https://example.com', '--timeout', '600', '--interval-minutes', '5', '--dry-run')).rejects.toThrow(configError('--timeout (600s) must not exceed the check interval (300s)'))
+    await expect(run('create', '--name', 'N', '--url', 'https://example.com', '--timeout', '120', '--interval-minutes', '1', '--dry-run')).rejects.toThrow(configError('--timeout (120s) must not exceed the check interval (60s)'))
+    await expect(run('create', '--name', 'N', '--url', 'https://example.com', '--timeout', '301', '--interval-minutes', '60', '--dry-run')).rejects.toThrow(configError('Invalid value for --timeout: 301 exceeds the maximum of 300.'))
     expect(mockPost).not.toHaveBeenCalled()
   })
 
