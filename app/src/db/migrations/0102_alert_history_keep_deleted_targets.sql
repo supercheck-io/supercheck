@@ -9,9 +9,13 @@ UPDATE "alert_history" ah SET "project_id" = j."project_id" FROM "jobs" j WHERE 
 -- The old check guaranteed a parent monitor or job, and the foreign keys cascaded, so every row resolves above. A row that
 -- somehow does not has no owner to show it to, and NOT NULL below would fail the whole migration, so it is removed.
 DELETE FROM "alert_history" WHERE "project_id" IS NULL;--> statement-breakpoint
+-- migration-safety: allow-destructive issue=#1309
 ALTER TABLE "alert_history" ALTER COLUMN "project_id" SET NOT NULL;--> statement-breakpoint
+-- migration-safety: allow-destructive issue=#1309
 ALTER TABLE "alert_history" DROP CONSTRAINT IF EXISTS "alert_history_target_required_check";--> statement-breakpoint
+-- migration-safety: allow-destructive issue=#1309
 ALTER TABLE "alert_history" DROP CONSTRAINT IF EXISTS "alert_history_monitor_id_monitors_id_fk";--> statement-breakpoint
+-- migration-safety: allow-destructive issue=#1309
 ALTER TABLE "alert_history" DROP CONSTRAINT IF EXISTS "alert_history_job_id_jobs_id_fk";--> statement-breakpoint
 ALTER TABLE "alert_history" ADD CONSTRAINT "alert_history_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "alert_history" ADD CONSTRAINT "alert_history_monitor_id_monitors_id_fk" FOREIGN KEY ("monitor_id") REFERENCES "public"."monitors"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
