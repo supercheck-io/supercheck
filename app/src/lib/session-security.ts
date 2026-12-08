@@ -347,16 +347,6 @@ async function checkRateLimit(
   }
 }
 
-/**
- * Clean up expired rate limit entries
- * Note: With Redis implementation, this is mostly handled by Redis TTL,
- * but this function can be called to proactively clean up if needed
- */
-export async function cleanupRateLimitEntries(): Promise<void> {
-  // Redis TTL handles expiry automatically
-  // This function is kept for API compatibility but is now a no-op
-}
-
 const DEFAULT_TRUSTED_PROXY_HOPS = 0;
 export const UNKNOWN_CLIENT_IP = "unknown";
 

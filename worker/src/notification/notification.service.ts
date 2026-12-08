@@ -27,6 +27,7 @@ import {
   isUrlSafeForOutbound,
 } from '../common/utils/url-validator';
 import { fetchPublicEndpoint } from '../common/utils/pinned-public-fetch';
+import { scrubString } from '../common/sentry-scrub';
 import { formatEmailTime } from '../emails/base-layout';
 import { presetOverrides, presetResolveRequest } from './preset-lifecycle';
 import { isUndeliverableRecipient } from '../common/utils/email-recipient-policy';
@@ -481,7 +482,10 @@ export class NotificationService implements OnApplicationShutdown {
           `Successfully sent notification via ${provider.type} for ${payload.type}`,
         );
       } else {
-        const errorSuffix = result.error ? `: ${result.error}` : '';
+        // Scrubbed: SMTP errors list the failed recipients and quote server replies naming them.
+        const errorSuffix = result.error
+          ? `: ${scrubString(result.error)}`
+          : '';
         this.logger.error(
           `Failed to send notification via ${provider.type} for ${payload.type}${errorSuffix}`,
         );
@@ -1105,11 +1109,11 @@ export class NotificationService implements OnApplicationShutdown {
     );
     if (result.sentCount === 0) {
       this.logger.error(
-        `SMTP delivery failed: ${Object.values(result.errors)[0] ?? 'unknown error'}`,
+        `SMTP delivery failed: ${scrubString(Object.values(result.errors)[0] ?? 'unknown error')}`,
       );
     } else if (result.failedRecipients.length > 0) {
       this.logger.warn(
-        `SMTP delivery: ${result.sentCount}/${emailAddresses.length} sent, failed for: ${result.failedRecipients.join(', ')}`,
+        `SMTP delivery: ${result.sentCount}/${emailAddresses.length} sent, ${result.failedRecipients.length} failed`,
       );
     }
     return result;
