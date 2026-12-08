@@ -288,6 +288,16 @@ describe("preferPublicClientAuthentication", () => {
     expect(response.headers.get("cache-control")).toBe("max-age=300");
   });
 
+  it("leaves a document over Better Auth's 5 KB limit untouched, so it is still refused", async () => {
+    const { json } = await fetchVia({ ...chatgpt, client_name: "x".repeat(6 * 1024) });
+    expect(json.token_endpoint_auth_method).toBe("private_key_jwt");
+  });
+
+  it("does not relax a secret-based method", async () => {
+    const { json } = await fetchVia({ ...chatgpt, token_endpoint_auth_method: "client_secret_basic" });
+    expect(json.token_endpoint_auth_method).toBe("client_secret_basic");
+  });
+
   it.each([
     ["a client that cannot use none", { ...chatgpt, token_endpoint_auth_methods_supported: ["private_key_jwt"] }, DOC_URL],
     ["a client without a supported list", { ...chatgpt, token_endpoint_auth_methods_supported: undefined }, DOC_URL],

@@ -190,8 +190,8 @@ export interface McpAuthPluginOptions {
   fetchClientMetadataResource?: ClientMetadataResourceFetch;
 }
 
-// Client ID Metadata Documents are a few KB at most; Better Auth itself refuses anything over 5 KB.
-const MAX_METADATA_DOCUMENT_BYTES = 64 * 1024;
+// Better Auth's own limit: a larger document passes through unchanged, so Better Auth still refuses it.
+const MAX_METADATA_DOCUMENT_BYTES = 5 * 1024;
 
 async function readBounded(response: Response, limit: number): Promise<string | null> {
   const reader = response.body?.getReader();
@@ -203,7 +203,8 @@ async function readBounded(response: Response, limit: number): Promise<string | 
     if (done) break;
     size += value.byteLength;
     if (size > limit) {
-      await reader.cancel();
+      // Not awaited: cancelling one branch of a cloned body settles only once the other branch is cancelled too.
+      reader.cancel().catch(() => {});
       return null;
     }
     chunks.push(value);
@@ -237,7 +238,10 @@ export function preferPublicClientAuthentication(fetchResource: ClientMetadataRe
     const requested = input instanceof Request ? input.url : String(input);
     const supported = metadata.token_endpoint_auth_methods_supported;
     // Only the client's own document (not its JWKS or another resource) is rewritten.
-    if (metadata.client_id !== requested || metadata.token_endpoint_auth_method === "none") return response;
+    if (metadata.client_id !== requested) return response;
+    // Only private_key_jwt (the CIMD default when unset) is relaxed; secret-based methods stay refused by Better Auth.
+    const method = metadata.token_endpoint_auth_method;
+    if (method !== undefined && method !== "private_key_jwt") return response;
     if (!Array.isArray(supported) || !supported.includes("none")) return response;
     // Signing keys only matter for private_key_jwt; a public client keeps none of them.
     const { jwks: _jwks, jwks_uri: _jwksUri, token_endpoint_auth_signing_alg: _alg, ...rest } = metadata;
