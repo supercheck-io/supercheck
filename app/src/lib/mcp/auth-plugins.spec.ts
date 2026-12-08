@@ -293,6 +293,19 @@ describe("preferPublicClientAuthentication", () => {
     expect(json.token_endpoint_auth_method).toBe("private_key_jwt");
   });
 
+  it.each([
+    ["the body fails mid-read", new ReadableStream({ pull(controller) { controller.error(new Error("socket reset")); } })],
+    ["cancelling an oversized body fails", new ReadableStream({
+      pull(controller) { controller.enqueue(new TextEncoder().encode("x".repeat(6 * 1024))); },
+      cancel() { throw new Error("already closed"); },
+    })],
+  ])("passes the original response through when %s", async (_case, body) => {
+    const original = new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+    const response = await preferPublicClientAuthentication(jest.fn(async () => original))(DOC_URL);
+    expect(response).toBe(original);
+    await new Promise((resolve) => setImmediate(resolve)); // let a rejected cancel settle inside the test
+  });
+
   it("does not relax a secret-based method", async () => {
     const { json } = await fetchVia({ ...chatgpt, token_endpoint_auth_method: "client_secret_basic" });
     expect(json.token_endpoint_auth_method).toBe("client_secret_basic");
