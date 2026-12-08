@@ -75,7 +75,20 @@ describe("mcpAuthorizeRequiresResource", () => {
   });
 
   it.each([
-    ["no resource", {}],
+    ["the query string (GET)", "GET", { query: { state: "s" } }, { query: { state: "s", resource: RESOURCE, scope: "mcp:read mcp:incidents:write mcp:sre" } }],
+    ["the form body (POST)", "POST", { body: { state: "s" } }, { body: { state: "s", resource: RESOURCE, scope: "mcp:read mcp:incidents:write mcp:sre" } }],
+  ])("defaults an omitted resource to the MCP server in %s, so the code is bound to it", async (_name, method, ctx, context) => {
+    await expect(run(plugin, { method, ...ctx })).resolves.toEqual({ context });
+  });
+
+  it("defaults an omitted resource when approval re-runs authorize in-process, leaving the scope alone", async () => {
+    const request = new Request("https://app.example.com/api/auth/oauth2/consent", { method: "POST" });
+    await expect(run(plugin, { request, method: "POST", body: { scope: "mcp:read" } })).resolves.toEqual({
+      context: { body: { scope: "mcp:read", resource: RESOURCE } },
+    });
+  });
+
+  it.each([
     ["a different resource", { query: { resource: "https://evil.example/api/mcp" } }],
     ["a near-miss resource", { query: { resource: `${RESOURCE}/` } }],
     ["the resource twice in the query", { query: { resource: [RESOURCE, RESOURCE] } }],

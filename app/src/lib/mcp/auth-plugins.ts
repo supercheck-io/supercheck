@@ -55,12 +55,15 @@ export function mcpRegistrationPolicy(): BetterAuthPlugin {
 }
 
 /**
- * Requires every authorization request to name the MCP server as its resource.
+ * Binds every authorization request to the MCP server as its resource.
  *
  * A token is audience-bound to the resource it was requested for. Without one,
  * Better Auth issues an opaque token with no audience, which no resource server
- * here understands. Refusing it up front gives the client a clear error instead
- * of a token that never works.
+ * here understands. RFC 8707 makes the parameter optional and some clients
+ * (ChatGPT) omit it, so an omitted resource defaults to the MCP server; the token
+ * endpoint then binds the code to the resource stored with it. Any other value
+ * is refused up front, giving the client a clear error instead of a token that
+ * never works.
  */
 export function mcpAuthorizeRequiresResource(resource: string): BetterAuthPlugin {
   return {
@@ -76,17 +79,28 @@ export function mcpAuthorizeRequiresResource(resource: string): BetterAuthPlugin
               return value === undefined ? [] : Array.isArray(value) ? value : [value];
             };
             const values = [...named(ctx.query, "resource"), ...named(ctx.body, "resource")];
-            if (values.length !== 1 || values[0] !== resource) {
+            if (values.length > 1 || (values.length === 1 && values[0] !== resource)) {
               throw new APIError("BAD_REQUEST", {
                 error: "invalid_target",
                 error_description: `The resource parameter must be ${resource}`,
               });
             }
+            const post = (ctx as { method?: string }).method === "POST";
+            // An omitted resource is added to the part of the request the provider reads, so it is stored with the code.
+            const withResource = (extra: Record<string, string> = {}) => {
+              const add = { ...(values.length ? {} : { resource }), ...extra };
+              if (Object.keys(add).length === 0) return undefined;
+              return {
+                context: post
+                  ? { body: { ...(ctx.body as object | undefined), ...add } }
+                  : { query: { ...(ctx.query as object | undefined), ...add } },
+              };
+            };
             // Approving (or continuing after sign-in) re-runs authorize in-process, with the consent or continue request
             // and the already-signed scope. The consent route and Better Auth's subset check govern the scope there:
             // widening it again would grant what the user left unticked.
             // Better Auth routes /oauth2/authorize without a trailing slash (skipTrailingSlashes is off), so endsWith is exact.
-            if (ctx.request && !new URL(ctx.request.url).pathname.endsWith("/oauth2/authorize")) return;
+            if (ctx.request && !new URL(ctx.request.url).pathname.endsWith("/oauth2/authorize")) return withResource();
             // A named scope set without mcp:read would yield a token that is refused on every call.
             // An omitted scope becomes mcp:read below; the consent route re-checks the final set.
             const queryScope = named(ctx.query, "scope");
@@ -112,12 +126,7 @@ export function mcpAuthorizeRequiresResource(resource: string): BetterAuthPlugin
             // the full allowed set, and no other way to create a client is exposed (http-policy.ts).
             const requested = scope.length ? scope.join(" ").split(" ").filter(Boolean) : [MCP_READ_SCOPE];
             const widened = [...new Set([...requested, ...MCP_OPTIONAL_SCOPES])].join(" ");
-            const post = (ctx as { method?: string }).method === "POST";
-            return {
-              context: post
-                ? { body: { ...(ctx.body as object | undefined), scope: widened } }
-                : { query: { ...(ctx.query as object | undefined), scope: widened } },
-            };
+            return withResource({ scope: widened });
           }),
         },
       ],
