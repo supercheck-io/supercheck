@@ -130,15 +130,20 @@ it("denies a project viewer for reveal and rotate", async () => {
   expect(mockAudit).not.toHaveBeenCalled();
 });
 
-it("answers 404 across projects, across organizations and for a non-heartbeat monitor", async () => {
+it("answers 404 across projects and organizations, and 400 for a non-heartbeat monitor in the caller's project", async () => {
   mockContext = ctx("project_editor", { project: { id: otherProjectId, userRole: "project_editor" } });
   expect((await reveal()).status).toBe(404);
   expect((await rotate()).status).toBe(404);
   mockContext = ctx("org_owner", { organizationId: otherOrgId, project: { id: otherOrgProjectId, userRole: "org_owner" } });
   expect((await reveal()).status).toBe(404);
   expect((await rotate()).status).toBe(404);
-  mockContext = ctx("project_editor");
+  mockContext = ctx("project_editor", { project: { id: otherProjectId, userRole: "project_editor" } });
   expect((await reveal(httpMonitorId)).status).toBe(404);
+  mockContext = ctx("project_editor");
+  const notHeartbeat = await reveal(httpMonitorId);
+  expect(notHeartbeat.status).toBe(400);
+  expect(await notHeartbeat.json()).toEqual({ error: "Monitor is not a heartbeat monitor" });
+  expect((await rotate(httpMonitorId)).status).toBe(400);
   const [row] = await mockDatabase.select({ hash: schema.monitors.heartbeatTokenHash }).from(schema.monitors).where(eq(schema.monitors.id, monitorId));
   expect(row.hash).toBe(hashHeartbeatToken(originalToken));
 });

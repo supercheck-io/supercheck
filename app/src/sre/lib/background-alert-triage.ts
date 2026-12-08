@@ -63,12 +63,12 @@ const logger = createLogger({ module: "sre-background-alert-triage" }) as {
 
 // Keep in sync with SreAlertTriageQueueJob in worker/src/monitor/services/sre-alert-triage-queue.service.ts.
 const backgroundTriageJobSchema = z.union([
-  z.object({ alertHistoryId: z.string().uuid() }),
+  z.object({ alertHistoryId: z.string().guid() }),
   z.object({
     // A failure with no alert row: the monitor has no channel, or alerts are off.
     sourceFailure: z.object({
       sourceType: z.literal("monitor"),
-      sourceId: z.string().uuid(),
+      sourceId: z.string().guid(),
       type: z.literal("monitor_failure"),
       message: z.string().max(2000),
       firedAt: z.string().datetime(),
@@ -77,7 +77,7 @@ const backgroundTriageJobSchema = z.union([
   z.object({
     sourceRecovery: z.object({
       sourceType: z.enum(["monitor", "job"]),
-      sourceId: z.string().uuid(),
+      sourceId: z.string().guid(),
       recoveredAt: z.string().datetime(),
     }),
   }),

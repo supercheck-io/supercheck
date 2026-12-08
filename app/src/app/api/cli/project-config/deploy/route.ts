@@ -30,6 +30,7 @@ import { createLogger } from "@/lib/logger/index";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 export const dynamic = "force-dynamic";
 
 const logger = createLogger({ module: "cli-project-config-deploy" }) as {
@@ -98,15 +99,9 @@ export async function POST(request: NextRequest) {
       return await permissionDeniedResponse(context.organizationId, "Insufficient permissions");
     }
 
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json(
-        { error: "Invalid request body" },
-        { status: 400 },
-      );
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body: unknown = read.body;
 
     const analysis = analyzeCliProjectConfigDeployRequest(body);
     if (

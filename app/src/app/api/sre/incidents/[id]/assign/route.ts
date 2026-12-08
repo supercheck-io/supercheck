@@ -8,7 +8,7 @@ import { readJsonBody } from "@/lib/http/read-capped-json";
 
 // null unassigns. `role: "commander"` sets the optional incident commander instead of the assignee.
 const bodySchema = z.object({
-  assigneeUserId: z.string().uuid().transform((id) => id.toLowerCase()).nullable(),
+  assigneeUserId: z.string().guid().transform((id) => id.toLowerCase()).nullable(),
   role: z.enum(["assignee", "commander"], { message: 'role must be "assignee" or "commander"' }).default("assignee"),
 });
 
@@ -20,7 +20,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const auth = await requireSreApiPermissions([{ resource: "sre_incident", action: "update" }]);
   if (!auth.success) return auth.response;
   try {
-    const parsedId = z.string().uuid().transform((id) => id.toLowerCase()).safeParse((await params).id);
+    const parsedId = z.string().guid().transform((id) => id.toLowerCase()).safeParse((await params).id);
     const read = await readJsonBody(request, 64 * 1024, { rejectNul: true });
     // Too large, unparseable or carrying NUL: the reader's answer already says which.
     if (read instanceof NextResponse) return read;

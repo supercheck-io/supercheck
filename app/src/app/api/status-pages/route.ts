@@ -18,6 +18,7 @@ import {
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 /**
  * GET /api/status-pages
  * Fetches status pages for the current project with standardized pagination format.
@@ -146,12 +147,9 @@ export async function POST(request: NextRequest) {
       return await permissionDeniedResponse(authCtx.organizationId, "Insufficient permissions to create status pages");
     }
 
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body: unknown = read.body;
 
     const managedKeyError = findServerManagedKeyError(body);
     if (managedKeyError) {

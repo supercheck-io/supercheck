@@ -7,7 +7,7 @@ jest.mock("@/lib/admin", () => ({ requireAdmin: jest.fn(), isAdminAccessDeniedEr
 jest.mock("@/lib/auth-context", () => ({
   authErrorStatus: (e: unknown) => ((e as { status?: number })?.status === 403 ? 403 : 401), requireUserAuthContext: jest.fn(), isAuthError: jest.fn((e) => e?.message === "unauthorized") }));
 
-import { POST } from "./route";
+import { GET, POST } from "./route";
 import { requireAdmin } from "@/lib/admin";
 import { requireUserAuthContext } from "@/lib/auth-context";
 
@@ -49,4 +49,9 @@ it("refuses a cross-origin admin cookie session but not a CLI token", async () =
   };
   expect((await fromEvil({ userId: "admin-user", isCliAuth: false })).status).toBe(403);
   expect((await fromEvil({ userId: "admin-user", isCliAuth: true })).status).toBe(200);
+});
+it("GET is a bare liveness response with no configuration", async () => {
+  const res = GET();
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ status: "ok" });
 });

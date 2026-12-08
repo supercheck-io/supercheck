@@ -1734,16 +1734,9 @@ export class PlaygroundArtifactsCleanupStrategy implements ICleanupStrategy {
       String(this.config.customConfig?.bucketName || process.env.S3_TEST_BUCKET_NAME || "playwright-test-artifacts"),
       process.env.S3_K6_TEST_BUCKET_NAME || "k6-test-artifacts",
     ]);
-    const { S3Client, ListObjectsV2Command } = await import("@aws-sdk/client-s3");
-    const s3Client = new S3Client({
-      region: process.env.AWS_REGION || "us-east-1",
-      endpoint: process.env.S3_ENDPOINT || "http://localhost:9000",
-      forcePathStyle: true,
-      credentials: {
-        accessKeyId: process.env.AWS_ACCESS_KEY_ID || "minioadmin",
-        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || "minioadmin",
-      },
-    });
+    const { ListObjectsV2Command } = await import("@aws-sdk/client-s3");
+    const { createS3Client } = await import("@/lib/s3-client");
+    const s3Client = createS3Client(0); // a large listing can be slow to start; requestTimeout bounds it
     let totalRecords = 0;
     let oldRecords = 0;
     for (const bucket of buckets) {
@@ -1802,19 +1795,12 @@ export class PlaygroundArtifactsCleanupStrategy implements ICleanupStrategy {
     };
 
     try {
-      const { S3Client, ListObjectsV2Command, HeadBucketCommand } = await import(
+      const { ListObjectsV2Command, HeadBucketCommand } = await import(
         "@aws-sdk/client-s3"
       );
+      const { createS3Client } = await import("@/lib/s3-client");
 
-      const s3Client = new S3Client({
-        region: process.env.AWS_REGION || "us-east-1",
-        endpoint: process.env.S3_ENDPOINT || "http://localhost:9000",
-        forcePathStyle: true,
-        credentials: {
-          accessKeyId: process.env.AWS_ACCESS_KEY_ID || "minioadmin",
-          secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || "minioadmin",
-        },
-      });
+      const s3Client = createS3Client(0); // a large listing can be slow to start; requestTimeout bounds it
 
       let totalDeleted = 0;
       const bucketResults: Record<string, number> = {};

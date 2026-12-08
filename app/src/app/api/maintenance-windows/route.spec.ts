@@ -96,6 +96,10 @@ describe("maintenance window routes", () => {
     mockRequireAuthContext.mockResolvedValue(ctx("project_editor"));
     expect((await GET(req("GET", undefined, "https://app.example.com/api/maintenance-windows?state=bogus"))).status).toBe(400);
     expect((await GET_ONE(req("GET"), params("nope"))).status).toBe(400);
+    // A canonical UUID that is not RFC 4122 is an id like any other: looked up, and 404 when missing.
+    mockCore.getMaintenanceWindow.mockResolvedValueOnce({ ok: false, code: "not_found", error: "Maintenance window not found" });
+    expect((await GET_ONE(req("GET"), params("11111111-1111-1111-1111-111111111111"))).status).toBe(404);
+    expect(mockCore.getMaintenanceWindow).toHaveBeenLastCalledWith(ctx("project_editor"), "11111111-1111-1111-1111-111111111111");
     expect((await PATCH(req("PATCH", "{bad"), params())).status).toBe(400);
     expect((await EXTEND(req("POST", "{bad"), params())).status).toBe(400);
   });

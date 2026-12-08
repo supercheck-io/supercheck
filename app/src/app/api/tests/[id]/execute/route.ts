@@ -33,6 +33,7 @@ import {
 } from "@/lib/execution-api-responses";
 import { requireSameOriginRequest } from "@/lib/security/same-origin";
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 declare const Buffer: {
   from(data: string, encoding: string): { toString(encoding: string): string };
 };
@@ -100,14 +101,10 @@ export async function POST(request: NextRequest, context: ExecuteContext) {
     }
 
     // Parse request body (may contain location for k6 tests)
-    let requestedLocation: string | undefined;
-    try {
-      const body = await request.json();
-      requestedLocation =
-        typeof body.location === "string" ? body.location : undefined;
-    } catch {
-      // Body might be empty, use default
-    }
+    const read = await readJsonBody(request, undefined, { optional: true });
+    if (read instanceof NextResponse) return read;
+    const requestedLocation: string | undefined =
+      typeof read.body.location === "string" ? read.body.location : undefined;
 
 
     if (test.type !== "performance") {

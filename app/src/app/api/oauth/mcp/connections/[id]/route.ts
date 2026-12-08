@@ -28,7 +28,7 @@ export async function DELETE(
   }
 
   const { id } = await params;
-  if (!z.string().uuid().safeParse(id).success) return mcpJson({ error: "not_found" }, 404);
+  if (!z.string().guid().safeParse(id).success) return mcpJson({ error: "not_found" }, 404);
 
   try {
     await revokeMcpConnection({ userId: session.user.id, consentId: id });

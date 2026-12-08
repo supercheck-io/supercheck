@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireAuth, resolveProjectPermissionContext, checkPermissionWithContext, type ProjectPermissionContext } from "@/lib/rbac/middleware";
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { isUuid } from "@/lib/uuid";
-import { readCappedJson } from "@/lib/http/read-capped-json";
+import { readJsonBody as readCappedJsonBody } from "@/lib/http/read-capped-json";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import type { SreRateLimitResult } from "@/lib/sre/sre-rate-limiter";
 
@@ -33,12 +33,9 @@ export function rateLimitResponse(result: SreRateLimitResult): NextResponse | nu
 
 export const MAX_BODY_BYTES = 64 * 1024;
 
-/** Reads a JSON body under the 64 KB cap; returns a response on failure. */
+/** Reads a JSON object body under the 64 KB cap (empty is `{}`); returns a response on failure. */
 export async function readJsonBody(request: NextRequest): Promise<{ body: unknown } | NextResponse> {
-  const read = await readCappedJson(request, MAX_BODY_BYTES);
-  if (read.tooLarge) return NextResponse.json({ error: "Request body too large" }, { status: 413 });
-  if (read.data === null) return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  return { body: read.data ?? {} };
+  return readCappedJsonBody(request, MAX_BODY_BYTES, { optional: true });
 }
 
 /** Auth + path project + one permission. Returns the context or the response to send. */

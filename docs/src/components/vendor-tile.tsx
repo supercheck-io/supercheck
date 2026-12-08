@@ -19,6 +19,7 @@ const VENDOR_LOGO: Record<string, string> = {
   Checkly: "/vendor-logos/checkly.svg",
   Datadog: "/vendor-logos/datadog.svg",
   "Datadog Synthetic Monitoring": "/vendor-logos/datadog.svg",
+  "Datadog Synthetics": "/vendor-logos/datadog.svg",
   "Better Stack": "/vendor-logos/better-stack.svg",
   "Grafana Cloud Synthetic Monitoring": "/vendor-logos/grafana.svg",
   "Grafana Cloud": "/vendor-logos/grafana.svg",

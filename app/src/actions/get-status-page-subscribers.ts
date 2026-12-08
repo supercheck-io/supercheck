@@ -1,5 +1,6 @@
 "use server";
 
+import { safeErrorFields } from "@/lib/log-safe-error";
 import { db } from "@/utils/db";
 import { encryptWebhookSecret, hashVerificationToken } from "@/lib/subscriber-tokens";
 import { statusPageSubscribers, statusPages } from "@/db/schema";
@@ -15,7 +16,7 @@ import { sendWebhookChallenge } from "@/lib/incident-notifications/webhook-verif
 import { emailAppUrl } from "@/emails/base-layout";
 
 // UUID validation schema
-const uuidSchema = z.string().uuid("Invalid ID format");
+const uuidSchema = z.string().guid("Invalid ID format");
 
 export async function rotateSubscriberWebhookSecret(subscriberId: string) {
   try {
@@ -402,7 +403,7 @@ export async function resendVerificationEmail(subscriberId: string) {
       });
 
       if (!result.success) {
-        console.error("Failed to send verification email:", result.error);
+        console.error("Failed to send verification email:", safeErrorFields(result.error));
       }
     } catch (emailError) {
       console.error("Error sending verification email:", emailError);

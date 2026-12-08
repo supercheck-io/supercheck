@@ -1,3 +1,4 @@
+import { scrubString } from '../../common/sentry-scrub';
 import { trackInFlight } from '../../common/shutdown-intake';
 import {
   Injectable,
@@ -219,7 +220,7 @@ export class HardStopNotificationService implements OnApplicationShutdown {
       });
       if (result.failedRecipients.length > 0) {
         this.logger.warn(
-          `[HardStop] SMTP delivery failed for ${result.failedRecipients.length}/${recipients.length} recipient(s): ${Object.values(result.errors)[0]}`,
+          `[HardStop] SMTP delivery failed for ${result.failedRecipients.length}/${recipients.length} recipient(s): ${scrubString(String(Object.values(result.errors)[0]))}`,
         );
       }
       return result.sentCount > 0;

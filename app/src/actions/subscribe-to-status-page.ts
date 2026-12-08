@@ -30,34 +30,34 @@ import { emailAppUrl } from "@/emails/base-layout";
 const subscribeSchema = z.union([
   // Email subscription
   z.object({
-    statusPageId: z.string().uuid(),
+    statusPageId: z.string().guid(),
     email: z.string().trim().toLowerCase().email("Please enter a valid email address"),
     subscribeToAllComponents: z.boolean().default(true),
-    selectedComponentIds: z.array(z.string().uuid()).max(100).optional(),
+    selectedComponentIds: z.array(z.string().guid()).max(100).optional(),
     subscribeToAllIncidents: z.boolean().default(true),
-    selectedIncidentIds: z.array(z.string().uuid()).max(100).optional(),
+    selectedIncidentIds: z.array(z.string().guid()).max(100).optional(),
     subscriptionMode: z.literal("email").optional().default("email"),
   }),
   // Webhook subscription
   z.object({
-    statusPageId: z.string().uuid(),
+    statusPageId: z.string().guid(),
     endpoint: z.string().url("Please enter a valid webhook URL"),
     subscriptionMode: z.literal("webhook"),
     description: z.string().max(500).optional(),
     subscribeToAllComponents: z.boolean().default(true),
-    selectedComponentIds: z.array(z.string().uuid()).max(100).optional(),
+    selectedComponentIds: z.array(z.string().guid()).max(100).optional(),
     subscribeToAllIncidents: z.boolean().default(true),
-    selectedIncidentIds: z.array(z.string().uuid()).max(100).optional(),
+    selectedIncidentIds: z.array(z.string().guid()).max(100).optional(),
   }),
   // Slack subscription
   z.object({
-    statusPageId: z.string().uuid(),
+    statusPageId: z.string().guid(),
     endpoint: z.string().url("Please enter a valid Slack webhook URL"),
     subscriptionMode: z.literal("slack"),
     subscribeToAllComponents: z.boolean().default(true),
-    selectedComponentIds: z.array(z.string().uuid()).max(100).optional(),
+    selectedComponentIds: z.array(z.string().guid()).max(100).optional(),
     subscribeToAllIncidents: z.boolean().default(true),
-    selectedIncidentIds: z.array(z.string().uuid()).max(100).optional(),
+    selectedIncidentIds: z.array(z.string().guid()).max(100).optional(),
   }),
 ]);
 

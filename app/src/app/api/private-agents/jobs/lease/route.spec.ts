@@ -50,6 +50,20 @@ describe("Private Agent job lease route", () => {
     });
   });
 
+  it("treats an empty body as no wait, and answers 400 for malformed or non-object JSON", async () => {
+    const { isOrgPendingDeletion } = jest.requireMock("@/lib/deletion/org-state");
+    isOrgPendingDeletion.mockResolvedValue(true);
+    try {
+      const empty = await POST(new NextRequest("http://localhost/api/private-agents/jobs/lease", { method: "POST" }));
+      expect(empty.status).toBe(200);
+      for (const body of ["{bad", "[]", "null"]) {
+        expect((await POST(new NextRequest("http://localhost/api/private-agents/jobs/lease", { method: "POST", body }))).status).toBe(400);
+      }
+    } finally {
+      isOrgPendingDeletion.mockResolvedValue(false);
+    }
+  });
+
   it("leases nothing to an agent of an organization pending deletion", async () => {
     const { isOrgPendingDeletion } = jest.requireMock("@/lib/deletion/org-state");
     isOrgPendingDeletion.mockResolvedValue(true);

@@ -12,7 +12,7 @@ import { deleteStatusPageWithLinks } from "@/lib/resource-deletion/linked-record
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
 // UUID validation schema
-const uuidSchema = z.string().uuid("Invalid status page ID");
+const uuidSchema = z.string().guid("Invalid status page ID");
 
 export async function deleteStatusPage(id: string) {
   try {

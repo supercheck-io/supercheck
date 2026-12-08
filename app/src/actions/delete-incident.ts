@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
 // UUID validation schema
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.string().guid();
 
 export async function deleteIncident(id: string, statusPageId: string) {
   try {

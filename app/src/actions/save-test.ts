@@ -43,8 +43,8 @@ const saveTestSchema = testsInsertSchema.omit({
 
 // Add an optional id field for updates
 const saveTestWithIdSchema = saveTestSchema.extend({
-  id: z.string().uuid().optional(),
-  requirementId: z.string().uuid().optional(),
+  id: z.string().guid().optional(),
+  requirementId: z.string().guid().optional(),
   description: z.string().max(MAX_DESCRIPTION_LENGTH).nullish(),
 });
 

@@ -23,6 +23,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/tools/bot",
     "/blog",
     "/compare",
+    "/alternatives",
     ...comparisons.map((c) => `/compare/${c.slug}`),
     ...alternatives.map((a) => `/alternatives/${a.slug}`),
     "/changelog",

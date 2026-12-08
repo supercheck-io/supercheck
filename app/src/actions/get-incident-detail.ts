@@ -11,7 +11,7 @@ import { z } from "zod";
 
 // UUID validation schema
 const logger = createLogger({ module: "get-incident-detail" }) as { error: (data: unknown, message?: string) => void };
-const uuidSchema = z.string().uuid("Invalid ID format");
+const uuidSchema = z.string().guid("Invalid ID format");
 
 /**
  * Get incident details by ID (authenticated, for internal management)

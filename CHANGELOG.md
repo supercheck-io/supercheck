@@ -32,6 +32,10 @@ This release adds two-factor authentication, deploy tracking and a Help menu, an
 - **Requirement coverage.** Coverage refreshes after a k6 job runs.
 - **Supercheck Cloud.** Plan limits, usage reporting, seat changes and account recovery are more reliable.
 
+### Fixed
+
+- **API input errors.** Request bodies that are not a JSON object get a 400 instead of an error or a silent no-op, oversized bodies get a 413 that names the limit, and any well-formed ID is looked up and answers 404 when missing.
+
 ## [1.7.0] - 2026-12-05
 
 This release adds heartbeat, MCP and AI endpoint monitors, agent tests, maintenance windows and incident handling.

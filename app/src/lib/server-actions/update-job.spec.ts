@@ -314,3 +314,11 @@ describe("input limits and concurrent edits", () => {
     expect(chunks()).toBeGreaterThan(without);
   });
 });
+
+it("accepts a canonical UUID that is not RFC 4122 (any version or variant) as a job or test id", async () => {
+  // Version-strict validation answered a bare "Invalid UUID" here, while the create path looks the id up.
+  const canonical = "11111111-1111-1111-1111-111111111111";
+  mockSelect.mockImplementation(() => { throw new Error("lookup reached"); });
+  await updateJob({ ...input, jobId: canonical, tests: [{ id: canonical }] }, context);
+  expect(mockSelect).toHaveBeenCalled();
+});

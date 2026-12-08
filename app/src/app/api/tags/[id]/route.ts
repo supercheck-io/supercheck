@@ -11,6 +11,7 @@ import { tagNameError, tagColorError, isTagNameConflict } from '@/lib/tag-valida
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 const logger = createLogger({ module: 'tags' }) as {
   debug: (data: unknown, msg?: string) => void;
   info: (data: unknown, msg?: string) => void;
@@ -207,12 +208,9 @@ export async function PUT(
     const resolvedParams = await params;
     const tagId = resolvedParams.id;
     if (!isUuid(tagId)) return NextResponse.json({ error: "Tag not found" }, { status: 404 });
-    let rawBody: unknown;
-    try {
-      rawBody = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const rawBody: unknown = read.body;
     const { name, color } = rawBody as Record<string, any>;
 
 

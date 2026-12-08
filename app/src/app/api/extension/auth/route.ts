@@ -15,6 +15,7 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { requireAuthContext } from "@/lib/auth-context";
 import { apiKeyRateLimiter, createRateLimitHeaders } from "@/lib/api-key-rate-limiter";
 import { checkPermissionWithContext, isImpersonatedSession } from "@/lib/rbac/middleware";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const logger = createLogger({ module: "extension-auth" });
 
@@ -208,12 +209,9 @@ export async function POST(request: NextRequest) {
     }
 
     // Parse request body
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      body = {};
-    }
+    const read = await readJsonBody(request, undefined, { optional: true });
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
 
     const validation = authRequestSchema.safeParse(body);
     if (!validation.success) {

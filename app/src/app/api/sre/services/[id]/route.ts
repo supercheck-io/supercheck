@@ -9,7 +9,7 @@ import { requireSreApiPermissions } from "../../_auth";
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireSreApiPermissions([{ resource: "sre_service", action: "view" }]);
   if (!auth.success) return auth.response;
-  const parsedId = z.string().uuid().safeParse((await params).id);
+  const parsedId = z.string().guid().safeParse((await params).id);
   if (!parsedId.success) return NextResponse.json({ error: "Invalid service ID" }, { status: 400 });
 
   const [service] = await db.select({

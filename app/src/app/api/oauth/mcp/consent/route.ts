@@ -24,7 +24,7 @@ export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
   accept: z.boolean(),
-  projectId: z.string().uuid().optional(),
+  projectId: z.string().guid().optional(),
   // The scopes the user ticked. Required to approve; never taken from the request, which offers every scope.
   scopes: z.array(z.enum(MCP_SCOPES)).max(MCP_SCOPES.length).optional(),
   // The signed authorization request Better Auth put on the consent page URL.

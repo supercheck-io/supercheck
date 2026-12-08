@@ -8,7 +8,7 @@ import { deleteComponent as deleteComponentService } from "@/lib/status-pages/se
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
 // UUID validation schema
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.string().guid();
 
 export async function deleteComponent(id: string, statusPageId: string) {
   try {

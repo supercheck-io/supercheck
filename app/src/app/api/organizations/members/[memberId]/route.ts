@@ -14,6 +14,7 @@ import { unassignableProjectIds, unassignRevokedUser } from '@/lib/sre/incident-
 
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ memberId: string }> }
@@ -43,7 +44,9 @@ export async function PUT(
       return await permissionDeniedResponse(organizationId, 'Insufficient permissions to update member roles');
     }
 
-    const body = await request.json().catch(() => null);
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
     if (!body || typeof body !== 'object') {
       return NextResponse.json({ error: 'Invalid JSON in request body' }, { status: 400 });
     }

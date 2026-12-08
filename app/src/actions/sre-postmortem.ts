@@ -40,8 +40,8 @@ const logger = createLogger({ module: "sre-postmortem" }) as {
 const HEAD_EVENTS = 50;
 const TAIL_EVENTS = 150;
 
-const generateSchema = z.object({ incidentId: z.string().uuid(), expectedUpdatedAt: expectedUpdatedAtSchema });
-const saveSchema = z.object({ incidentId: z.string().uuid(), sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema });
+const generateSchema = z.object({ incidentId: z.string().guid(), expectedUpdatedAt: expectedUpdatedAtSchema });
+const saveSchema = z.object({ incidentId: z.string().guid(), sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema });
 
 export type SrePostmortemActionResult =
   | { success: true; postmortem: ReturnType<typeof toStoredPostmortem>; source?: "ai" | "template" }

@@ -58,7 +58,7 @@ beforeEach(() => {
   mockImpersonated.mockResolvedValue(false);
   mockPending.mockReturnValue(false);
   mockRateLimit.mockResolvedValue({ allowed: true });
-  mockSelectRows.mockResolvedValue([{ name: "Nightly", encrypted: encryptValue(TOKEN, PROJECT) }]);
+  mockSelectRows.mockResolvedValue([{ name: "Nightly", type: "heartbeat", encrypted: encryptValue(TOKEN, PROJECT) }]);
   mockUpdateRows.mockResolvedValue([{ id: ID }]);
 });
 
@@ -104,6 +104,16 @@ describe("GET heartbeat-url (reveal)", () => {
     expect(mockAudit).not.toHaveBeenCalled();
   });
 
+  it("answers 400 for a monitor in the caller's project that is not a heartbeat, for reveal and rotate", async () => {
+    mockSelectRows.mockResolvedValue([{ name: "Site", type: "http_request", encrypted: null }]);
+    for (const res of [await reveal(), await rotate()]) {
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "Monitor is not a heartbeat monitor" });
+    }
+    expect(mockSet).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+  });
+
   it("answers 429 with Retry-After over the per-user limit", async () => {
     mockRateLimit.mockResolvedValue({ allowed: false, retryAfter: 42 });
     const res = await reveal();
@@ -122,12 +132,12 @@ describe("GET heartbeat-url (reveal)", () => {
   });
 
   it("answers 409 when no token is stored", async () => {
-    mockSelectRows.mockResolvedValue([{ name: "Nightly", encrypted: null }]);
+    mockSelectRows.mockResolvedValue([{ name: "Nightly", type: "heartbeat", encrypted: null }]);
     expect((await reveal()).status).toBe(409);
   });
 
   it("answers 500 without logging the token when decryption fails", async () => {
-    mockSelectRows.mockResolvedValue([{ name: "Nightly", encrypted: "garbage" }]);
+    mockSelectRows.mockResolvedValue([{ name: "Nightly", type: "heartbeat", encrypted: "garbage" }]);
     const res = await reveal();
     expect(res.status).toBe(500);
     expect(JSON.stringify(mockLogError.mock.calls)).not.toContain("garbage");

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
+import { safeErrorFields } from "@/lib/log-safe-error";
 import { db } from "@/utils/db";
 import { invitation, user as userTable, member, projects } from "@/db/schema";
 import { eq, and, inArray, sql, gte, lt } from "drizzle-orm";
@@ -20,6 +21,7 @@ import { withRedisDeadline } from "@/lib/security/redis-deadline";
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { emailAppUrl } from "@/emails/base-layout";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 // Redis-based rate limiting for distributed/serverless environments
 const INVITE_RATE_LIMIT_KEY_PREFIX = "supercheck:invite:ratelimit";
 const configuredInviteRateLimitMax = Number.parseInt(
@@ -146,7 +148,9 @@ export async function POST(request: NextRequest) {
       return await permissionDeniedResponse(organizationId, "Insufficient permissions");
     }
 
-    const body = await request.json().catch(() => null);
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid JSON in request body" }, { status: 400 });
     }
@@ -397,22 +401,15 @@ export async function POST(request: NextRequest) {
     });
 
     if (!emailResult.success) {
+      // Ids only: no address, organization name or invite link (the link carries the invitation token).
+      // The invitation still succeeds; the response returns the link for manual sharing.
       console.error(
-        "Failed to send invitation email to %s:",
-        normalizedEmail,
-        emailResult.error,
-      );
-      // Still return success since the invitation was created, just log the email error
-      console.log(
-        "Email failed, but invitation created. Manual link: %s",
-        inviteUrl,
+        "Failed to send invitation email for organization %s:",
+        organizationId,
+        safeErrorFields(emailResult.error),
       );
     } else {
-      console.log(
-        "Email invitation sent successfully to %s for organization %s",
-        normalizedEmail,
-        orgName,
-      );
+      console.log("Invitation email sent for organization %s", organizationId);
     }
 
     // Log the audit event for member invitation

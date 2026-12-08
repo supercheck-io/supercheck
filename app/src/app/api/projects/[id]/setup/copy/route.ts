@@ -11,10 +11,10 @@ import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 
 type Params = { params: Promise<{ id: string }> };
 
-const ids = z.array(z.string().uuid()).max(10).optional();
+const ids = z.array(z.string().guid()).max(10).optional();
 // `all*` copies every item in the source project (up to 10 per kind), for callers that cannot list another project.
 const bodySchema = z
-  .object({ sourceProjectId: z.string().uuid(), providerIds: ids, connectorIds: ids, allProviders: z.boolean().optional(), allConnectors: z.boolean().optional(), limit: z.number().int().min(1).max(10).optional() })
+  .object({ sourceProjectId: z.string().guid(), providerIds: ids, connectorIds: ids, allProviders: z.boolean().optional(), allConnectors: z.boolean().optional(), limit: z.number().int().min(1).max(10).optional() })
   .strict();
 
 const HOUR_MS = 60 * 60_000;

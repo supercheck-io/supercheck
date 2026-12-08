@@ -10,6 +10,7 @@ import { isUuid } from "@/lib/uuid";
 import { retryFailedDeletion } from "@/lib/deletion/jobs";
 import { triggerDeletion } from "@/lib/deletion/queue";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 /** Super admin: unfinished and failed background purges (ids and counters only; no tenant content). */
 export async function GET() {
@@ -37,7 +38,9 @@ export async function POST(request: NextRequest) {
     if (originError) return originError;
     const admin = await getCurrentUser();
     if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    const body = (await request.json().catch(() => null)) as { id?: unknown } | null;
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body as { id?: unknown } | null;
     if (!body || typeof body.id !== "string" || !isUuid(body.id)) return NextResponse.json({ error: "A deletion job id is required" }, { status: 400 });
     // The retry and its audit record commit together, so a purge is never re-queued without a record.
     const retried = await db.transaction(async (tx) => {

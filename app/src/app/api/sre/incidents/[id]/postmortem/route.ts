@@ -12,7 +12,7 @@ import { requireSreApiPermissions, requireSreIncidentUpdateRateLimit, requireSre
 
 const logger = createLogger({ module: "sre-incident-postmortem-api" }) as { error: (data: unknown, message?: string) => void };
 
-const idSchema = z.string().uuid();
+const idSchema = z.string().guid();
 const putSchema = z.object({ sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema });
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

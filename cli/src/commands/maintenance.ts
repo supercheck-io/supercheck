@@ -1,7 +1,7 @@
 import { Command, Option } from 'commander'
 import { z } from 'zod'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
-import { getOutputFormat, output, outputDetail } from '../output/formatter.js'
+import { output, outputDetail } from '../output/formatter.js'
 import { logger } from '../utils/logger.js'
 import { confirmPrompt } from '../utils/prompt.js'
 import { withSpinner } from '../utils/spinner.js'
@@ -9,7 +9,7 @@ import { CLIError, ExitCode, withRouteCheck } from '../utils/errors.js'
 
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 const collect = (value: string, previous: string[] = []) => [...previous, value]
-const isUuid = (value: string) => z.string().uuid().safeParse(value).success
+const isUuid = (value: string) => z.string().guid().safeParse(value).success
 const path = (id: string) => `/api/maintenance-windows/${encodeURIComponent(id)}`
 const api = () => createAuthenticatedClient()
 
@@ -209,10 +209,7 @@ maintenanceCommand.command('delete <id>')
   .option('--force', 'Skip confirmation')
   .action(async (id: string, options: { force?: boolean }) => {
     requireId(id)
-    if (!options.force) {
-      if (!process.stdin.isTTY || getOutputFormat() === 'json') throw new CLIError('Refusing to delete without confirmation in a non-interactive session. Pass --force to proceed.', ExitCode.ConfigError)
-      await confirmPrompt(`Delete maintenance window ${id}?`, { default: false })
-    }
+    if (!options.force) await confirmPrompt(`Delete maintenance window ${id}?`, { default: false })
     await withSpinner('Deleting maintenance window', () => withRouteCheck(() => api().delete(path(id))))
     logger.success('Maintenance window deleted')
     outputDetail({ id, deleted: true })

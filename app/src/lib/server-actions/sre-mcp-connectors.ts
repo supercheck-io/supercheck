@@ -28,10 +28,10 @@ import { waitForPrivateAgentConnectorJob } from "@/lib/sre/private-agent-job-wai
 import { checkSreConnectorValidationRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { db } from "@/utils/db";
 
-const connectorIdSchema = z.object({ id: z.string().uuid() });
+const connectorIdSchema = z.object({ id: z.string().guid() });
 
 const saveAllowlistSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   tools: z
     .array(
       z.object({

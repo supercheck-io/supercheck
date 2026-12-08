@@ -14,6 +14,7 @@ import { checkAdminRateLimit } from '@/lib/session-security';
 import { requireSameOriginRequest } from '@/lib/security/same-origin';
 
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 /**
  * Validation schema for organization name updates.
  * Matches the client-side schema in lib/validations/organization.ts.
@@ -140,12 +141,9 @@ export async function PUT(
       return await permissionDeniedResponse(organizationId, 'Insufficient permissions');
     }
     
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
     const { name } = body;
     
     if (!name) {
@@ -261,7 +259,9 @@ export async function DELETE(
     if (!limit.allowed) {
       return NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429 });
     }
-    const body = ((await request.json().catch(() => null)) ?? {}) as { confirmName?: unknown };
+    const read = await readJsonBody(request, undefined, { optional: true });
+    if (read instanceof NextResponse) return read;
+    const body = read.body as { confirmName?: unknown };
     const [org] = await db.select({ name: organization.name }).from(organization).where(eq(organization.id, organizationId)).limit(1);
     if (!org) return NextResponse.json({ error: 'Organization not found' }, { status: 404 });
     if (typeof body.confirmName !== 'string' || body.confirmName.trim() !== org.name.trim()) {

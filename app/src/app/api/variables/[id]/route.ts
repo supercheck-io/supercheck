@@ -24,6 +24,7 @@ import { secretInUseMessage, breaksSecretRefs } from "@/lib/monitor-secret-usage
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 const FILE_VARIABLES_BUCKET = process.env.S3_PROJECT_DATA_FILES_BUCKET_NAME || "project-data-files";
 
 // Drizzle wraps driver errors; the Postgres code lives on `cause`.
@@ -123,15 +124,9 @@ export async function PUT(
       );
     }
 
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json(
-        { error: "Invalid request body" },
-        { status: 400 }
-      );
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
 
     const validation = updateVariableSchema.safeParse(body);
     if (!validation.success) {

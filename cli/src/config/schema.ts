@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 export const tagDefinitionSchema = z.object({
   /** Database UUID. Present for existing resources, omitted for new ones. */
-  id: z.string().uuid().optional(),
+  id: z.string().guid().optional(),
   name: z.string().min(1).max(20),
   color: z.string().optional(),
 }).strict()
@@ -13,7 +13,7 @@ export const tagDefinitionSchema = z.object({
 
 export const variableDefinitionSchema = z.object({
   /** Database UUID. Present for existing resources, omitted for new ones. */
-  id: z.string().uuid().optional(),
+  id: z.string().guid().optional(),
   key: z.string().min(4).max(20),
   value: z.string(),
   isSecret: z.boolean().default(false),
@@ -22,7 +22,7 @@ export const variableDefinitionSchema = z.object({
 
 export const notificationProviderDefinitionSchema = z.object({
   /** Database UUID. Present for existing resources, omitted for new ones. */
-  id: z.string().uuid().optional(),
+  id: z.string().guid().optional(),
   name: z.string().min(1).max(255),
   type: z.enum(['email', 'slack', 'webhook', 'telegram', 'discord', 'teams']),
   config: z.record(z.string(), z.unknown()),
@@ -70,7 +70,7 @@ export const testsConfigSchema = z.object({
 
 export const monitorDefinitionSchema = z.object({
   /** Database UUID. Present for existing resources, omitted for new ones. */
-  id: z.string().uuid().optional(),
+  id: z.string().guid().optional(),
   name: z.string().min(1).max(255),
   description: z.string().optional(),
   type: z.enum(['http_request', 'website', 'ping_host', 'port_check', 'synthetic_test', 'heartbeat', 'mcp_server']),
@@ -88,7 +88,7 @@ export const monitorDefinitionSchema = z.object({
 
 export const jobDefinitionSchema = z.object({
   /** Database UUID. Present for existing resources, omitted for new ones. */
-  id: z.string().uuid().optional(),
+  id: z.string().guid().optional(),
   name: z.string().min(1).max(255),
   description: z.string().optional(),
   jobType: z.enum(['playwright', 'k6']).optional(),
@@ -129,7 +129,7 @@ function isSupportContact(value: string): boolean {
 
 export const statusPageComponentDefinitionSchema = z.object({
   /** Database UUID. Present for existing resources, omitted for new ones. */
-  id: z.string().uuid().optional(),
+  id: z.string().guid().optional(),
   name: z.string().min(1).max(255),
   description: z.string().max(2000).optional(),
   monitors: z.array(z.string()).max(100).optional(),
@@ -165,7 +165,7 @@ export const statusPageNotificationsSchema = z.object({
 
 export const statusPageDefinitionSchema = z.object({
   /** Database UUID. Present for existing resources, omitted for new ones. */
-  id: z.string().uuid().optional(),
+  id: z.string().guid().optional(),
   name: z.string().min(1).max(255),
   /** Read-only: written by `pull`, never compared and never sent (the server generates it). */
   subdomain: z.string().optional(),
@@ -185,7 +185,7 @@ export const statusPageDefinitionSchema = z.object({
 
 export const requirementDefinitionSchema = z.object({
   /** Database UUID. Present for existing resources, omitted for new ones. */
-  id: z.string().uuid().optional(),
+  id: z.string().guid().optional(),
   title: z.string().trim().min(1).max(500),
   description: z.string().optional(),
   /** "" clears it. */

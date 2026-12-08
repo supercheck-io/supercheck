@@ -22,7 +22,7 @@ const logger = createLogger({ module: "sre-manual-incident" }) as {
 };
 
 // Lowercase, as Postgres returns them, so keys built from input match stored ids.
-const uuid = z.string().uuid().transform((value) => value.toLowerCase());
+const uuid = z.string().guid().transform((value) => value.toLowerCase());
 
 /** Impact picked for the public post sets how affected components show. */
 const COMPONENT_STATUS_FOR_IMPACT = {

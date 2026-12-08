@@ -17,6 +17,7 @@ import { db } from "@/utils/db";
 import { runs, projects } from "@/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 // Interface for K6 run metrics
 interface K6RunMetrics {
@@ -98,12 +99,14 @@ export async function POST(request: NextRequest) {
   let refundCredit: (() => Promise<void>) | undefined;
   try {
     // Step 1: Parse and validate input. Invalid input is a 400, never a 500; an anonymous caller still gets 401.
-    const body = await request.json().catch(() => null);
+    const read = await readJsonBody(request);
     let input: ReturnType<typeof validateRequest>;
     try {
-      input = validateRequest((body ?? {}) as Record<string, unknown>);
-    } catch {
+      if (read instanceof NextResponse) throw read;
+      input = validateRequest(read.body);
+    } catch (error) {
       await AuthService.validateUserAccess(request, "");
+      if (error instanceof NextResponse && error.status === 413) return error;
       return NextResponse.json(
         { success: false, reason: "invalid_request", message: "Invalid request body" },
         { status: 400 },

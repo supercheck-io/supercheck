@@ -10,6 +10,7 @@ import { logAuditEvent } from '@/lib/audit-logger';
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 // A tag deleted after validation fails the insert with FK violation 23503 (drizzle wraps the driver error in `cause`).
 // Only the tag FK: a concurrently deleted test or monitor must not read as a missing tag.
 const isFkViolation = (e: unknown) =>
@@ -96,12 +97,9 @@ export async function POST(
 
     const { id: testId } = await params;
     if (!isUuid(testId)) return NextResponse.json({ error: "Test not found" }, { status: 404 });
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
     const tagIds = body?.tagIds;
 
     if (!Array.isArray(tagIds)) {
@@ -233,12 +231,9 @@ export async function PATCH(
     const { id: testId } = await params;
     if (!isUuid(testId)) return NextResponse.json({ error: "Test not found" }, { status: 404 });
 
-    let raw: unknown;
-    try {
-      raw = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const raw: unknown = read.body;
     const parsed = tagPatchSchema.safeParse(raw);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Invalid request body: add/remove must be arrays of tag UUIDs' }, { status: 400 });
@@ -347,12 +342,9 @@ export async function DELETE(
 
     const { id: testId } = await params;
     if (!isUuid(testId)) return NextResponse.json({ error: "Test not found" }, { status: 404 });
-    let tagId: unknown;
-    try {
-      ({ tagId } = await request.json());
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const tagId: unknown = read.body.tagId;
 
     if (typeof tagId !== 'string' || !isUuid(tagId)) {
       return NextResponse.json({ error: 'Tag ID is required' }, { status: 400 });

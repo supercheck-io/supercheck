@@ -56,3 +56,9 @@ describe("GET /api/sre/incidents/[id]", () => {
     expect(new PgDialect().sqlToQuery(where.mock.calls[0][0]).params).toEqual([id, "org-1", "project-1"]);
   });
 });
+
+it("looks up a canonical UUID that is not RFC 4122 and answers 404 when it is missing, like other routes", async () => {
+  const canonical = "11111111-1111-1111-1111-111111111111";
+  expect((await call(canonical)).status).toBe(404);
+  expect(new PgDialect().sqlToQuery(where.mock.calls[0][0]).params).toEqual([canonical, "org-1", "project-1"]);
+});

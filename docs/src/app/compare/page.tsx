@@ -5,7 +5,7 @@ import { pageMetadata } from "../../lib/page-metadata";
 
 const title = "Compare Supercheck with Checkly, Datadog and more | Supercheck";
 const description =
-  "How open-source Supercheck compares with Checkly, Datadog Synthetics and Better Stack, and the alternatives to Checkly and Uptime Kuma.";
+  "How open-source Supercheck compares with Checkly, Datadog Synthetics and Better Stack, plus alternatives to Checkly, UptimeRobot, Uptime Kuma and more.";
 
 export const metadata = pageMetadata({ title, description, path: "/compare" });
 

@@ -9,6 +9,7 @@ import { isUuid } from '@/lib/uuid';
 import { getCurrentUser } from '@/lib/session';
 import { logAdminEvent } from '@/lib/audit-logger';
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 export async function GET(request: NextRequest) {
   try {
@@ -46,12 +47,9 @@ export async function PATCH(request: NextRequest) {
     const originError = requireSessionSameOrigin(request);
     if (originError) return originError;
     
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
     const { userId, action, reason, duration } = body;
     
     if (!userId || !action) {

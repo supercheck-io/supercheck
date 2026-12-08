@@ -35,20 +35,20 @@ const logger = createLogger({ module: "sre-incident-lifecycle" }) as {
 };
 
 const assignSchema = z.object({
-  incidentId: z.string().uuid().transform((value) => value.toLowerCase()),
+  incidentId: z.string().guid().transform((value) => value.toLowerCase()),
   // Lowercased: timeline lookups key users by the database's lowercase ids.
-  assigneeUserId: z.string().uuid().transform((value) => value.toLowerCase()).nullable(),
+  assigneeUserId: z.string().guid().transform((value) => value.toLowerCase()).nullable(),
   role: z.enum(["assignee", "commander"]).default("assignee"),
 });
-const incidentIdSchema = z.object({ incidentId: z.string().uuid() });
+const incidentIdSchema = z.object({ incidentId: z.string().guid() });
 const resolveSchema = z.object({
-  incidentId: z.string().uuid(),
+  incidentId: z.string().guid(),
   summary: z.string().trim().min(1, "A resolution summary is required").max(MAX_RESOLUTION_SUMMARY_LENGTH),
   /** Also resolve every open public incident linked to this incident. */
   publishToStatusPages: z.boolean().optional(),
 });
 const updateSchema = z.object({
-  incidentId: z.string().uuid(),
+  incidentId: z.string().guid(),
   text: z.string().trim().min(1, "Update cannot be empty").max(MAX_INCIDENT_UPDATE_LENGTH),
   /** Also publish the note as an update on every open status page incident linked to this incident. */
   postToStatusPage: z.boolean().optional(),
@@ -155,7 +155,7 @@ export async function setSreIncidentWatching(
   input: { incidentId: string; watching: boolean },
 ): Promise<SreIncidentActionResult> {
   try {
-    const parsed = z.object({ incidentId: z.string().uuid(), watching: z.boolean() }).safeParse(input);
+    const parsed = z.object({ incidentId: z.string().guid(), watching: z.boolean() }).safeParse(input);
     if (!parsed.success) return { success: false, error: "Invalid incident" };
     const auth = await guard("view");
     if (!auth.ok) return { success: false, error: auth.error };
@@ -289,7 +289,7 @@ export async function getSreIncidentTimeline(
   | { success: false; error: string; events: [] }
 > {
   try {
-    const parsed = z.string().uuid().safeParse(incidentId);
+    const parsed = z.string().guid().safeParse(incidentId);
     if (!parsed.success) return { success: false, error: "Invalid incident", events: [] };
     const auth = await guard("view");
     if (!auth.ok) return { success: false, error: auth.error, events: [] };

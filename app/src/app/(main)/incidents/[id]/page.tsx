@@ -27,7 +27,7 @@ export async function generateMetadata({ params }: Pick<Params, "params">): Prom
   const fallback = { title: "Incident | Supercheck" };
   try {
     const { id } = await params;
-    if (!z.string().uuid().safeParse(id).success) return fallback;
+    if (!z.string().guid().safeParse(id).success) return fallback;
     const auth = await requireSreApiPermissions([{ resource: "sre_incident", action: "view" }]);
     if (!auth.success) return fallback;
     const [incident] = await db

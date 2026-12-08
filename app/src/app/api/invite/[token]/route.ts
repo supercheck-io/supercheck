@@ -363,8 +363,8 @@ export async function POST(
           }).onConflictDoNothing({ target: [projectMembers.userId, projectMembers.projectId] });
         }
 
-        const projectNames = selectedProjectsList.map(p => p.name);
-        console.log(`✅ Assigned user ${currentUser.email} to projects: ${projectNames.join(', ')} in organization "${invite.orgName}"`);
+        // Ids only: emails and organization names are personal data.
+        console.log(`✅ Assigned user ${currentUser.id} to projects ${selectedProjectsList.map(p => p.id).join(', ')} in organization ${invite.organizationId}`);
       }
 
       // Select both tenant scopes in the same transaction as acceptance.

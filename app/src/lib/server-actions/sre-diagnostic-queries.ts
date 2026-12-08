@@ -21,7 +21,7 @@ const flatJsonSchema: z.ZodType<Record<string, unknown>> = z.record(
 const parameterSchemaJson: z.ZodType<Record<string, unknown>> = z.record(z.string(), z.unknown());
 
 const createDiagnosticQuerySchema = z.object({
-  connectorId: z.string().uuid(),
+  connectorId: z.string().guid(),
   name: z.string().trim().min(1, "Title is required").max(150),
   queryType: z.enum(diagnosticQueryTypes),
   template: z.string().trim().min(1, "Template is required").max(5000),
@@ -32,7 +32,7 @@ const createDiagnosticQuerySchema = z.object({
   maxSeconds: z.number().int().min(1).max(30).default(10),
 });
 
-const disableDiagnosticQuerySchema = z.object({ id: z.string().uuid() });
+const disableDiagnosticQuerySchema = z.object({ id: z.string().guid() });
 
 export type SreDiagnosticQueryListItem = {
   id: string;

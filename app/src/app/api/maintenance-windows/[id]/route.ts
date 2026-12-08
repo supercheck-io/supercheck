@@ -6,7 +6,7 @@ import { deleteMaintenanceWindow, getMaintenanceWindow, updateMaintenanceWindow 
 import { clientSource, readJson, windowResponse } from "../respond";
 
 type Params = { params: Promise<{ id: string }> };
-const windowId = async ({ params }: Params) => z.string().uuid().safeParse((await params).id);
+const windowId = async ({ params }: Params) => z.string().guid().safeParse((await params).id);
 const invalidId = () => NextResponse.json({ error: "Invalid maintenance window ID" }, { status: 400 });
 
 export async function GET(_request: NextRequest, context: Params) {

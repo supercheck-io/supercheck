@@ -89,8 +89,8 @@ const createConnectorSchema = z.object({
     .url("Enter a valid endpoint URL")
     .optional()
     .or(z.literal("")),
-  privateAgentId: z.string().uuid().optional().nullable(),
-  serviceIds: z.array(z.string().uuid()).max(50).default([]),
+  privateAgentId: z.string().guid().optional().nullable(),
+  serviceIds: z.array(z.string().guid()).max(50).default([]),
   defaultTimeWindowMinutes: z
     .number()
     .int()
@@ -129,15 +129,15 @@ const createConnectorSchema = z.object({
 });
 
 const disableConnectorSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
 });
 
 const validateConnectorSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
 });
 
 const rotateConnectorCredentialSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   credentialType: z.enum(credentialTypes),
   value: flatCredentialValueSchema,
   expiresAt: z.coerce.date().optional().nullable(),
@@ -146,8 +146,8 @@ const rotateConnectorCredentialSchema = z.object({
 });
 
 const searchConnectorSchema = z.object({
-  id: z.string().uuid(),
-  serviceId: z.string().uuid(),
+  id: z.string().guid(),
+  serviceId: z.string().guid(),
   query: z.string().trim().min(1).max(500),
   timeWindowMinutes: z
     .number()
@@ -175,7 +175,7 @@ const searchConnectorSchema = z.object({
 });
 
 const privateAgentJobResultSchema = z.object({
-  jobId: z.string().uuid(),
+  jobId: z.string().guid(),
 });
 
 export type SreConnectorListItem = {

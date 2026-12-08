@@ -3,6 +3,7 @@ import { db } from "@/utils/db";
 import { statusPages } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const checkSchema = z.object({
   subdomain: z.string().min(1, "Subdomain is required").trim(),
@@ -51,12 +52,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
     const validation = checkSchema.safeParse(body);
 
     if (!validation.success) {

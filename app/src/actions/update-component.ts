@@ -11,8 +11,8 @@ import {
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
 const updateComponentSchema = updateComponentFieldsSchema.extend({
-  id: z.string().uuid(),
-  statusPageId: z.string().uuid(),
+  id: z.string().guid(),
+  statusPageId: z.string().guid(),
 });
 
 export type UpdateComponentData = z.infer<typeof updateComponentSchema>;

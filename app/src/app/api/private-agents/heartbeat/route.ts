@@ -10,9 +10,10 @@ import { authenticatePrivateAgent, unauthorized } from "../jobs/auth";
 import { allowDeviceAuthRequest } from "@/lib/auth/device-auth-rate-limit";
 import { PRIVATE_AGENT_LIMITS } from "@/lib/private-agents/request-limits";
 import { knownConnectorTypes } from "@/lib/private-agents/agent-registry";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const heartbeatSchema = z.object({
-  agentId: z.string().uuid(),
+  agentId: z.string().guid(),
   status: z.enum(["connected", "unhealthy"]).default("connected"),
   protocolVersion: z.string().trim().min(1).max(30),
   agentVersion: z.string().trim().min(1).max(50),
@@ -49,7 +50,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": "60" } });
     }
 
-    const body = heartbeatSchema.safeParse(await request.json().catch(() => null));
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = heartbeatSchema.safeParse(read.body);
     if (!body.success) {
       return NextResponse.json({ error: "Invalid heartbeat payload" }, { status: 400 });
     }

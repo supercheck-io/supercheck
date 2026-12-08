@@ -13,6 +13,7 @@ import { logAuditEvent } from '@/lib/audit-logger';
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { readJsonBody } from "@/lib/http/read-capped-json";
 export async function GET(
   request: NextRequest,
   routeContext: { params: Promise<{ id: string }> }
@@ -169,12 +170,9 @@ export async function PATCH(
     }
     if (!isUuid(jobId)) return NextResponse.json({ error: "Job not found" }, { status: 404 });
 
-    let rawData;
-    try {
-      rawData = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const rawData = read.body;
 
     // Fetch existing job to get required fields for updateJob action
     const existingJob = await db.query.jobs.findFirst({
@@ -262,12 +260,9 @@ export async function PUT(
       return NextResponse.json({ error: "Job not found" }, { status: 404 });
     }
 
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const body = read.body;
     const result = await updateJob({
       ...body,
       jobId: params.id,

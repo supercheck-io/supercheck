@@ -15,7 +15,7 @@ import { requireSreSameOriginRequest, requireSreSubscription } from "../../_auth
 const MAX_BODY_BYTES = 4 * 1024;
 
 const requestSchema = z.object({
-  incidentId: z.string().uuid(),
+  incidentId: z.string().guid(),
 });
 
 const streamLogger = createLogger({ module: "sre-evidence-brief-stream" }) as {

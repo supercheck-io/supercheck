@@ -13,14 +13,14 @@ import { requireSreApiPermissions, requireSreIncidentUpdateRateLimit, requireSre
 
 const logger = createLogger({ module: "sre-incident-edit-api" }) as { error: (data: unknown, message?: string) => void };
 
-const idSchema = z.string().uuid();
+const idSchema = z.string().guid();
 // Fields left out keep their stored value; resolving goes through POST .../resolve, which takes a summary.
 const patchSchema = z
   .object({
     status: z.enum(INCIDENT_EDIT_STATUSES).optional(),
     title: z.string().trim().min(1, "Incident title is required").max(500, "Incident title is too long").optional(),
     severity: z.enum(INCIDENT_SEVERITIES).optional(),
-    primaryServiceId: z.string().uuid().transform((id) => id.toLowerCase()).nullable().optional(),
+    primaryServiceId: z.string().guid().transform((id) => id.toLowerCase()).nullable().optional(),
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, { message: "Pass at least one field to change" });

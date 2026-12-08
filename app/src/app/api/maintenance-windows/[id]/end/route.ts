@@ -10,7 +10,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (originError) return originError;
   const auth = await requireSreApiPermissions([{ resource: "monitor", action: "update" }]);
   if (!auth.success) return auth.response;
-  const id = z.string().uuid().safeParse((await params).id);
+  const id = z.string().guid().safeParse((await params).id);
   if (!id.success) return NextResponse.json({ error: "Invalid maintenance window ID" }, { status: 400 });
   return windowResponse(auth.context.organizationId, await endMaintenanceWindow(auth.context, id.data, clientSource(request)));
 }

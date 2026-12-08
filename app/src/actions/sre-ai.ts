@@ -22,14 +22,14 @@ const MESSAGES_PER_PAGE = 50;
 const SEARCH_RESULT_LIMIT = 30;
 
 const chatMessagesSchema = z.object({
-  conversationId: z.string().uuid(),
+  conversationId: z.string().guid(),
   // Id of the oldest message the client already has.
-  before: z.string().uuid(),
+  before: z.string().guid(),
 });
 const searchChatsSchema = z.object({ query: z.string().trim().min(2).max(100) });
 
 const archiveCopilotChatSchema = z.object({
-  conversationId: z.string().uuid(),
+  conversationId: z.string().guid(),
 });
 
 export type SreCopilotChatMessage = SreCopilotChatHistory["messages"][number];
@@ -165,7 +165,7 @@ export async function getSreCopilotChatHistories(incidentId?: string | null): Pr
   | { success: false; error: string; histories: [] }
 > {
   try {
-    const parsedIncidentId = z.string().uuid().safeParse(incidentId);
+    const parsedIncidentId = z.string().guid().safeParse(incidentId);
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
     // Copilot chat is open to every project role (read-only); these are the caller's own chats.
     const canUseCopilot = checkPermissionWithContext(
