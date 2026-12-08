@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { source } from '../../../lib/source';
 import { OG_IMAGE } from '../../../lib/assets';
-import { fitDescription, fitTitle } from '../../../lib/page-metadata';
+import { SITE_URL, breadcrumbJsonLd, fitDescription, fitTitle } from '../../../lib/page-metadata';
+import { JsonLd } from '../../../components/json-ld';
 import { getMDXComponents } from '../../../mdx-components';
 import { notFound } from 'next/navigation';
 import { DocsRedirect } from '../../../components/docs-redirect';
@@ -37,10 +38,33 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
 
   const MDX = page.data.body;
   const isFullWidth = page.data.full === true;
+  const { name, description } = searchSnippet(page);
+  const structuredData = (
+    <>
+      <JsonLd
+        data={{
+          '@context': 'https://schema.org',
+          '@type': 'TechArticle',
+          headline: name,
+          description,
+          url: `${SITE_URL}${page.url}`,
+          image: [`${SITE_URL}/og.png`],
+          publisher: { '@type': 'Organization', name: 'Supercheck', url: SITE_URL, logo: `${SITE_URL}/supercheck-logo.png` },
+        }}
+      />
+      <JsonLd
+        data={breadcrumbJsonLd([
+          { name: 'Docs', path: '/docs/app/welcome' },
+          { name, path: page.url },
+        ])}
+      />
+    </>
+  );
 
   if (isFullWidth) {
     return (
       <DocsPage full>
+        {structuredData}
         <DocsTitle>{page.data.title}</DocsTitle>
         <DocsDescription>{page.data.description}</DocsDescription>
         <DocsBody>
@@ -61,6 +85,7 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
         style: 'clerk',
       }}
     >
+      {structuredData}
       <DocsTitle>{page.data.title}</DocsTitle>
       <DocsDescription className="flex items-center justify-between gap-4">
         <span>{page.data.description}</span>
