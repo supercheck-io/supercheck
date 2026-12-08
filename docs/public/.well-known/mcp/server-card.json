@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.supercheck/mcp",
+  "description": "Tests, runs, monitors and incidents in Supercheck: read status, manage incidents, run AI root cause.",
+  "title": "Supercheck",
+  "repository": {
+    "url": "https://github.com/supercheck-io/supercheck",
+    "source": "github"
+  },
+  "version": "1.7.0",
+  "websiteUrl": "https://supercheck.io/docs/mcp",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://app.supercheck.io/api/mcp"
+    }
+  ]
+}
