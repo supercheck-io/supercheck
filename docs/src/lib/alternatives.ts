@@ -212,7 +212,7 @@ export const alternatives: AlternativesPage[] = [
     slug: "better-stack",
     name: "Better Stack",
     asOf: COMPETITOR_AS_OF,
-    metaTitle: "Better Stack alternatives, including open source",
+    metaTitle: "Better Stack alternatives, incl. open source",
     metaDescription:
       "Better Stack alternatives for uptime monitoring, status pages and Playwright checks, including open-source and self-hosted tools, with trade-offs.",
     title: "Better Stack alternatives for uptime monitoring and status pages",
