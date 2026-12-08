@@ -118,6 +118,13 @@ describe("MCP tools", () => {
     expect(JSON.stringify(res)).not.toContain("secret_table");
   });
 
+  it.each([[true, true, "/api/test-results/RUN/console.log"], [true, false, null], [false, true, null]])(
+    "get_run links the console log only when the run has a log and a served report (log %s, report %s)", async (hasLogs, hasReport, expected) => {
+      queue.push([{ id: id(1), jobId: null, status: "failed", trigger: "manual", location: null, durationMs: 1, startedAt: null, completedAt: null, errorDetails: null, hasLogs, hasReport }]);
+      const run = await handlers.get("get_run")!({ id: id(1) }) as { structuredContent: { run: { logsUrl: string | null } } };
+      expect(run.structuredContent.run.logsUrl).toBe(expected?.replace("RUN", id(1)) ?? null);
+    });
+
   it("get_run counts a report only when its stored location is set", async () => {
     queue.push([{ id: id(1), jobId: null, status: "failed", trigger: "manual", location: null, durationMs: 1, startedAt: null, completedAt: null, errorDetails: "connect ECONNREFUSED 10.43.0.1:443", hasReport: false }]);
     const run = await handlers.get("get_run")!({ id: id(1) });

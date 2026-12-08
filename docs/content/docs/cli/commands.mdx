@@ -271,7 +271,7 @@ If waiting fails, resume with `supercheck run wait <run-id>`. It does not trigge
 | Command | What it does | Key flags |
 |---|---|---|
 | `run list` | List job runs. Runs of a test executed directly (`test execute`) are not listed; follow those with `run get <runId>` or `--wait` | `--page`, `--limit`, `--job <job-id>`, `--status` (`queued`, `running`, `passed`, `failed`, `error`, `blocked`) |
-| `run get <run-id>` | Get run details: status, the failure reason (for a failed Playwright run, the first failing test and its error), the report link and, for k6 runs, the console log link | — |
+| `run get <run-id>` | Get run details: status, the failure reason (for a failed Playwright run, the first failing test and its error), the report link and, for k6 runs with a report, the console log link | — |
 | `run permissions <run-id>` | Get run access permissions | — |
 | `run status <run-id>` | Quick status check | — |
 | `run wait <run-id>` | Wait for an existing run to finish; never starts or retriggers a run | `--timeout <seconds>` (300) |

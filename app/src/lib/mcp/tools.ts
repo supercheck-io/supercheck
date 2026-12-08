@@ -328,7 +328,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     const agent = sanitizeAgentSummary({ agent: agentMetadata }, (value, max) => safeText(value, max) ?? "");
     return { run: { ...runDto(rest), error: safeText(publicRunFailureReason(rest.status, errorDetails, hasReport)),
       // A path on this app (project members only), not the storage URL.
-      logsUrl: hasLogs ? `/api/test-results/${encodeURIComponent(rest.id)}/console.log` : null, ...(agent ? { agent } : {}) } };
+      logsUrl: hasLogs && hasReport ? `/api/test-results/${encodeURIComponent(rest.id)}/console.log` : null, ...(agent ? { agent } : {}) } };
   });
 
   // Heartbeat state for heartbeat monitors (never the ping URL or token); undefined, so omitted, for other types.

@@ -111,7 +111,8 @@ export async function GET(
       isAgentRun: await isAgentRun({ jobId: run.jobId, testId: run.testId, testType, projectId: authCtx.project.id }),
       reportUrl: runReportPath(run.id, run.reportUrl),
       // The run's console log (k6 runs), served by the access-controlled artifact route, never the storage URL.
-      logsUrl: logsS3Url ? `/api/test-results/${encodeURIComponent(run.id)}/console.log` : null,
+      // The artifact route serves the log through the run's report row, so link it only when that row has a location.
+      logsUrl: logsS3Url && run.reportUrl ? `/api/test-results/${encodeURIComponent(run.id)}/console.log` : null,
       testCount,
     };
 

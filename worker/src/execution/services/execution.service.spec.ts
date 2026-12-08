@@ -383,6 +383,43 @@ describe('single Playwright execution outcome', () => {
     expect(options!.expiresAtMs).toBe(expiresAt.getTime());
   });
 
+  it('keeps the whole first error line, so a secret late in a long line is still redacted whole', async () => {
+    const secret = 'sk-live-0123456789abcdef';
+    const message = `${'x'.repeat(190)} ${secret} tail`;
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      firstPlaywrightFailure: (dir: string) => Promise<string | null>;
+      redactSecretsFromText: (
+        text: string,
+        secrets: Record<string, string>,
+      ) => string;
+    };
+    Object.assign(service, {
+      loadPlaywrightReport: async () => ({
+        suites: [
+          {
+            title: 'a.spec.ts',
+            specs: [
+              {
+                title: 'login',
+                tests: [
+                  {
+                    status: 'unexpected',
+                    results: [{ status: 'failed', errors: [{ message }] }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    const reason = await service.firstPlaywrightFailure('/tmp/reports');
+    expect(reason).toBe(`login: ${message}`);
+    expect(
+      service.redactSecretsFromText(reason!, { TOKEN: secret }),
+    ).not.toContain(secret.slice(0, 8));
+  });
+
   it('names the first failing test and its error from results.json, without ANSI codes', async () => {
     const service = Object.create(ExecutionService.prototype) as unknown as {
       executePlaywrightDirectly: (

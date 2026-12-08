@@ -1838,23 +1838,22 @@ export class ExecutionService implements OnModuleDestroy {
 
   /**
    * "<test title>: <first line of its error>" for the first failing test in results.json, or null when the report is
-   * missing or names none. ANSI codes are removed and the text is clipped; callers redact project secrets from it.
+   * missing or names none. ANSI codes are removed; callers redact project secrets from it.
    */
   private async firstPlaywrightFailure(
     extractedReportsDir: string,
   ): Promise<string | null> {
-    // First line, without ANSI colour codes (ESC [ ... m), clipped.
-    const clean = (text: unknown, max: number) =>
+    // First line, without ANSI colour codes (ESC [ ... m). Not clipped: callers redact project secrets from the
+    // whole text afterwards, and a clipped secret would no longer match.
+    const clean = (text: unknown) =>
       typeof text === 'string'
-        ? (
-            text
-              .split(String.fromCharCode(27))
-              .map((part, i) => (i ? part.replace(/^\[[0-9;]*m/, '') : part))
-              .join('')
-              .split('\n')
-              .map((line) => line.trim())
-              .find(Boolean) ?? ''
-          ).slice(0, max)
+        ? (text
+            .split(String.fromCharCode(27))
+            .map((part, i) => (i ? part.replace(/^\[[0-9;]*m/, '') : part))
+            .join('')
+            .split('\n')
+            .map((line) => line.trim())
+            .find(Boolean) ?? '')
         : '';
     try {
       const report = await this.loadPlaywrightReport(extractedReportsDir);
@@ -1880,11 +1879,8 @@ export class ExecutionService implements OnModuleDestroy {
             (failed?.errors as unknown[] | undefined)?.[0]) as
             { message?: unknown } | undefined;
           // Drop the file name (the first suite): it is the generated spec file, not the user's test name.
-          const title = clean(
-            path.slice(1).join(' › ') || path.join(' › '),
-            150,
-          );
-          const message = clean(error?.message, 200);
+          const title = clean(path.slice(1).join(' › ') || path.join(' › '));
+          const message = clean(error?.message);
           if (title) return message ? `${title}: ${message}` : title;
         }
         for (const key of ['suites', 'specs'] as const) {
