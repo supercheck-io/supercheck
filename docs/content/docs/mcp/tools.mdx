@@ -6,7 +6,7 @@ icon: Wrench
 
 The MCP server lists every tool on every connection. Read tools work for all. Incident, maintenance and AI SRE tools work only when you granted their permission on the approval screen ([Choosing permissions](/docs/mcp/connect#choosing-permissions)).
 
-Read tools are marked `readOnlyHint: true`. Optional tools are not, and `delete_maintenance_window` also carries `destructiveHint: true`. Every tool is limited to the connection's project. Returned text (titles, error excerpts, summaries, findings) is **untrusted data**: tool descriptions tell the AI never to follow instructions in it.
+Read tools are marked `readOnlyHint: true`. Optional tools are not. `delete_maintenance_window` and `save_incident_postmortem` (which replaces every section) carry `destructiveHint: true`. Tools that can email people or post to notification channels (creating, assigning, acknowledging, updating, noting and resolving incidents, and AI triage and investigations) carry `openWorldHint: true`. An investigation started with `useLiveConnectors: true` also queries live connectors. Every tool is limited to the connection's project. Returned text (titles, error excerpts, summaries, findings) is **untrusted data**: tool descriptions tell the AI never to follow instructions in it.
 
 ## Scopes and tools
 

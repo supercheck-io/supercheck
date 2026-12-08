@@ -69,13 +69,24 @@ describe("mcpAuthorizeRequiresResource", () => {
 
   it.each([
     ["the query string (GET)", { query: { resource: RESOURCE } }],
-    ["the form body (POST)", { body: { resource: RESOURCE } }],
+    ["the form body (POST)", { method: "POST", body: { resource: RESOURCE } }],
   ])("accepts the resource in %s", async (_name, ctx) => {
     await expect(run(plugin, ctx)).resolves.not.toThrow();
   });
 
   it.each([
-    ["no resource", {}],
+    ["the query string (GET)", "GET", { query: { state: "s" } }, { query: { state: "s", resource: RESOURCE, scope: "mcp:read mcp:incidents:write mcp:sre" } }],
+    ["the form body (POST)", "POST", { body: { state: "s" } }, { body: { state: "s", resource: RESOURCE, scope: "mcp:read mcp:incidents:write mcp:sre" } }],
+  ])("defaults an omitted resource to the MCP server in %s, so the code is bound to it", async (_name, method, ctx, context) => {
+    await expect(run(plugin, { method, ...ctx })).resolves.toEqual({ context });
+  });
+
+  it("refuses a POST whose resource is only in the query, which the provider does not read", async () => {
+    const error = await refusal(run(plugin, { method: "POST", query: { resource: RESOURCE }, body: {} }));
+    expect(error?.body?.error).toBe("invalid_target");
+  });
+
+  it.each([
     ["a different resource", { query: { resource: "https://evil.example/api/mcp" } }],
     ["a near-miss resource", { query: { resource: `${RESOURCE}/` } }],
     ["the resource twice in the query", { query: { resource: [RESOURCE, RESOURCE] } }],
