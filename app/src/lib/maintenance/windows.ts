@@ -305,8 +305,8 @@ export async function listMaintenanceWindows(
   }
   const rows = await db.select().from(maintenanceWindows).where(and(...where))
     // One order for every filter: live windows first (so a long history never hides them behind the 200-row limit),
-    // soonest start first; then past windows, most recently ended first.
-    .orderBy(sql`coalesce((${past}), false) ASC`, sql`CASE WHEN ${past} THEN NULL ELSE ${maintenanceWindows.occurrenceStartsAt} END ASC`, sql`${maintenanceWindows.occurrenceEndsAt} DESC NULLS LAST`)
+    // soonest start first; then past windows, most recently ended first (a cancelled one ended when it was cancelled).
+    .orderBy(sql`coalesce((${past}), false) ASC`, sql`CASE WHEN ${past} THEN NULL ELSE ${maintenanceWindows.occurrenceStartsAt} END ASC`, sql`least(${maintenanceWindows.occurrenceEndsAt}, ${maintenanceWindows.cancelledAt}) DESC NULLS LAST`)
     .limit(200);
   return { ok: true, windows: await toViews(rows, now) };
 }

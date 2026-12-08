@@ -244,15 +244,17 @@ describe("window lifecycle (M10, AC12)", () => {
   });
 
   it("lists in one order whatever the state filter: live soonest first, then past most recently ended first", async () => {
-    const made = await Promise.all([60, 120, 180, 240].map((offset) => createMaintenanceWindow(actor, oneOff(offset, 30), "api")));
-    const [soon, later, endedEarlier, endedRecently] = made.map((result) => { if (!result.ok) throw new Error("create failed"); return result.window.id; });
+    const made = await Promise.all([60, 120, 180, 240, 300].map((offset) => createMaintenanceWindow(actor, oneOff(offset, 30), "api")));
+    const [soon, later, endedEarlier, endedRecently, cancelledLongAgo] = made.map((result) => { if (!result.ok) throw new Error("create failed"); return result.window.id; });
+    // Cancelled before its (still future) occurrence: it ended when it was cancelled, not at its planned end.
+    await client`UPDATE maintenance_windows SET cancelled_at = now() - interval '5 hours' WHERE id = ${cancelledLongAgo}`;
     // A one-off whose occurrence is over counts as past even before the advance tick completes it.
     await client`UPDATE maintenance_windows SET occurrence_starts_at = now() - interval '3 hours', occurrence_ends_at = now() - interval '2 hours' WHERE id = ${endedEarlier}`;
     await client`UPDATE maintenance_windows SET cancelled_at = now(), occurrence_ends_at = now() - interval '1 hour' WHERE id = ${endedRecently}`;
     const all = await listMaintenanceWindows(actor);
-    expect(all.ok && all.windows.map((w) => w.id)).toEqual([soon, later, endedRecently, endedEarlier]);
+    expect(all.ok && all.windows.map((w) => w.id)).toEqual([soon, later, endedRecently, endedEarlier, cancelledLongAgo]);
     const past = await listMaintenanceWindows(actor, { state: "past" });
-    expect(past.ok && past.windows.map((w) => w.id)).toEqual([endedRecently, endedEarlier]);
+    expect(past.ok && past.windows.map((w) => w.id)).toEqual([endedRecently, endedEarlier, cancelledLongAgo]);
   });
 
   it("keeps 10 minutes before a series' next occurrence when extending", async () => {
