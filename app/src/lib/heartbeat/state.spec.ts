@@ -57,6 +57,13 @@ describe("heartbeatDisplayState (B20)", () => {
     ["paused status", { status: "paused" }, "2026-01-01T10:30:00Z", "paused"],
     ["disabled", { enabled: false }, "2026-01-01T10:30:00Z", "paused"],
     ["down", { status: "down" }, "2026-01-01T10:30:00Z", "down"],
+    // Recovery ping the sweep has not judged yet (pingSeq ahead of evaluatedSeq): the sweep writes up
+    ["up, /fail not yet swept", { status: "up", heartbeatState: { lastPingAt: "2026-01-01T10:00:00.000Z", lastPingKind: "fail", pingSeq: 5, evaluatedSeq: 4 } }, "2026-01-01T10:01:00Z", "down"],
+    ["up, /fail already swept (status lags nothing)", { status: "up", heartbeatState: { lastPingAt: "2026-01-01T10:00:00.000Z", lastPingKind: "fail", pingSeq: 5, evaluatedSeq: 5 } }, "2026-01-01T10:01:00Z", "up"],
+    ["down, recovery ping not yet swept", { status: "down", heartbeatState: { lastPingAt: "2026-01-01T10:00:00.000Z", lastPingKind: "ping", pingSeq: 5, evaluatedSeq: 4 } }, "2026-01-01T10:01:00Z", "up"],
+    ["down, recovery ping not yet swept but already overdue", { status: "down", heartbeatState: { lastPingAt: "2026-01-01T10:00:00.000Z", lastPingKind: "ping", pingSeq: 5, evaluatedSeq: 4 } }, "2026-01-01T11:00:01Z", "late"],
+    ["down, fail ping not yet swept", { status: "down", heartbeatState: { lastPingAt: "2026-01-01T10:00:00.000Z", lastPingKind: "fail", pingSeq: 5, evaluatedSeq: 4 } }, "2026-01-01T10:01:00Z", "down"],
+    ["down, ping already swept", { status: "down", heartbeatState: { lastPingAt: "2026-01-01T10:00:00.000Z", lastPingKind: "ping", pingSeq: 5, evaluatedSeq: 5 } }, "2026-01-01T10:01:00Z", "down"],
     ["pending with no ping, anchor or creation time", { status: "pending", heartbeatState: null, createdAt: null }, "2026-01-05T00:00:00Z", "pending"],
   ["never pinged", { status: "pending", heartbeatState: null }, "2026-01-05T00:00:00Z", "pending"],
     // The sweep has not moved the status yet, but the ping row is already there
@@ -79,7 +86,7 @@ describe("heartbeatSummary", () => {
   });
 
   it("returns the read-only state and never anything token-like", () => {
-    const summary = heartbeatSummary(monitor({ heartbeatState: { lastPingAt: "2026-01-01T10:00:00.000Z", lastPingKind: "fail", lastStartAt: "2026-01-01T09:59:00.000Z", pingSeq: 4, lastUserAgent: "curl" } }), at("2026-01-01T10:30:00Z"));
+    const summary = heartbeatSummary(monitor({ heartbeatState: { lastPingAt: "2026-01-01T10:00:00.000Z", lastPingKind: "fail", lastStartAt: "2026-01-01T09:59:00.000Z", pingSeq: 4, evaluatedSeq: 4, lastUserAgent: "curl" } }), at("2026-01-01T10:30:00Z"));
     expect(summary).toEqual({
       state: "up",
       lastPingAt: "2026-01-01T10:00:00.000Z",

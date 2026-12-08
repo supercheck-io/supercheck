@@ -11,6 +11,7 @@ import { runReportPath } from "@/lib/run-report-url";
 import { isAgentRun } from "@/lib/agent-test/run-is-agent";
 import { sanitizeAgentSummary } from "@/lib/agent-test/run-summary";
 import { publicRunFailureReason } from "@/lib/run-failure-reason";
+import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { RUN_REPORT_ENTITY_TYPES, runHasReport } from "@/lib/run-report";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
@@ -104,6 +105,8 @@ export async function GET(
     const response = {
       ...rest,
       errorDetails: publicRunFailureReason(rest.status, rest.errorDetails, runHasReport(rest.reportUrl)),
+      // A user cancellation ends as status 'error' with the marker; a run still stopping already has the marker.
+      cancelled: rest.status === "error" && rest.errorDetails === RUN_CANCELLATION_MARKER,
       agent: sanitizeAgentSummary({ agent: agentMetadata }),
       isAgentRun: await isAgentRun({ jobId: run.jobId, testId: run.testId, testType, projectId: authCtx.project.id }),
       reportUrl: runReportPath(run.id, run.reportUrl),

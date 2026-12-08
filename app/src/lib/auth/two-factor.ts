@@ -1,3 +1,4 @@
+import { safeErrorFields } from "@/lib/log-safe-error";
 import { APIError, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { createOTP } from "@better-auth/utils/otp";
@@ -253,7 +254,7 @@ async function sendTwoFactorChangeEmail(user: { email: string }, change: TwoFact
     const origin = (process.env.NEXT_PUBLIC_APP_URL || process.env.BETTER_AUTH_URL || "").replace(/\/+$/, "");
     const content = await renderTwoFactorChangeEmail({ change, userEmail: user.email, resetUrl: `${origin}/forgot-password` });
     const result = await EmailService.getInstance().sendEmail({ to: user.email, subject: content.subject, text: content.text, html: content.html });
-    if (!result.success) console.error("Failed to send two-factor change email:", result.error);
+    if (!result.success) console.error("Failed to send two-factor change email:", safeErrorFields(result.error));
   } catch (error) {
     console.error("Failed to send two-factor change email:", error);
   }

@@ -1,26 +1,15 @@
-import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
-
-// Get S3 credentials from environment variables
-const AWS_ACCESS_KEY_ID = process.env.AWS_ACCESS_KEY_ID || "minioadmin";
-const AWS_SECRET_ACCESS_KEY = process.env.AWS_SECRET_ACCESS_KEY || "minioadmin";
-const AWS_REGION = process.env.AWS_REGION || "us-east-1";
-const S3_ENDPOINT = process.env.S3_ENDPOINT || "http://localhost:9000";
+import { GetObjectCommand, type S3Client } from "@aws-sdk/client-s3";
+import { createS3Client, S3_SOCKET_IDLE_TIMEOUT_MS } from "./s3-client";
 
 // Interface for S3 error objects
 interface S3Error extends Error {
   Code?: string;
 }
 
-// Initialize S3 client
-const s3Client = new S3Client({
-  region: AWS_REGION,
-  endpoint: S3_ENDPOINT,
-  credentials: {
-    accessKeyId: AWS_ACCESS_KEY_ID,
-    secretAccessKey: AWS_SECRET_ACCESS_KEY,
-  },
-  forcePathStyle: true, // Required for MinIO
-});
+const s3Client = createS3Client();
+// Bodies streamed to a client: a slow client backpressures the body and the S3 socket goes quiet for as long as it
+// likes, so this client has no socket idle timeout and guardS3Stream times only the waits the client is making.
+const streamClient = createS3Client(0);
 
 // Helper function to handle various stream types from S3
 async function streamToUint8Array(
@@ -130,22 +119,33 @@ async function streamToUint8Array(
   throw new Error("Unsupported stream type");
 }
 
-// Failures after the response has started cannot reach fetchFromS3's catch; log them and abort the download.
-function logStreamErrors(source: ReadableStream, label: string): ReadableStream {
+/**
+ * Pass an S3 body to a client, failing it when S3 sends nothing for S3_SOCKET_IDLE_TIMEOUT_MS while the client waits.
+ * Failures after the response has started cannot reach a route's catch, so they are logged here.
+ */
+export function guardS3Stream(source: ReadableStream, label: string): ReadableStream {
   const reader = source.getReader();
   return new ReadableStream({
+    // pull runs only when the client wants more, so time spent backpressured never counts as a stall.
     async pull(controller) {
+      let timer: NodeJS.Timeout | undefined;
       try {
-        const { done, value } = await reader.read();
+        const { done, value } = await Promise.race([
+          reader.read(),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`S3 sent no data for ${S3_SOCKET_IDLE_TIMEOUT_MS} ms`)), S3_SOCKET_IDLE_TIMEOUT_MS);
+          }),
+        ]).finally(() => clearTimeout(timer));
         if (done) controller.close();
         else controller.enqueue(value);
       } catch (error) {
         console.error("[S3 PROXY] Stream error while reading:", label, error);
+        reader.cancel(error).catch(() => undefined); // closes the S3 socket
         controller.error(error);
       }
     },
     cancel: (reason) => reader.cancel(reason),
-  });
+  }, { highWaterMark: 0 }); // no read-ahead: pull, and its stall timer, run only when the client asks for data
 }
 
 /**
@@ -172,7 +172,7 @@ export async function fetchFromS3(
       Range: options.range,
     });
 
-    const s3Response = await s3Client.send(command);
+    const s3Response = await streamClient.send(command);
 
     if (!s3Response.Body) {
       throw new Error("Empty response from S3");
@@ -182,7 +182,7 @@ export async function fetchFromS3(
     const streamable = s3Response.Body as { transformToWebStream?: () => ReadableStream };
     const body =
       typeof streamable.transformToWebStream === "function"
-        ? logStreamErrors(streamable.transformToWebStream(), `${bucket}/${key}`)
+        ? guardS3Stream(streamable.transformToWebStream(), `${bucket}/${key}`)
         : new Blob([(await streamToUint8Array(s3Response.Body)) as BlobPart]);
 
     const headers: Record<string, string> = {
@@ -288,6 +288,11 @@ export async function checkObjectExists(
  */
 export function getS3Client(): S3Client {
   return s3Client;
+}
+
+/** The client for a GetObject whose body is streamed to a client through guardS3Stream. */
+export function getS3StreamingClient(): S3Client {
+  return streamClient;
 }
 
 /**
