@@ -1,7 +1,7 @@
 // "Supercheck vs X" pages under /compare. Prices and the shared capability rows come
 // from pricing-data.ts so the pricing page and these pages cannot drift. Every vendor
 // claim written here was read from the vendor's own page in the month its COMPETITORS
-// entry carries; re-verify before editing a row (see the marketing skill). Supercheck
+// entry carries; re-verify before editing a row. Supercheck
 // claims follow the constraints in the products.ts header: Cloud is waitlist-only and
 // its browser, Playwright and k6 execution runs in Europe.
 import catalog from "../../../app/src/lib/billing/plan-catalog.json";
