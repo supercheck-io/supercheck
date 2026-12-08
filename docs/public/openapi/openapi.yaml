@@ -11116,13 +11116,13 @@ components:
         timeoutSeconds:
           type: integer
           minimum: 1
-          description: 1-3600 (5-120 with `aiEndpoint`, where it is the total time limit
+          description: 1-300 (5-120 with `aiEndpoint`, where it is the total time limit
             and defaults to 60; 5-60 on mcp_server monitors, default 30); must
             not exceed `frequencyMinutes` x 60. A save that raises the timeout
             above the interval, or shortens the interval below the timeout,
             returns 400; a monitor already in that state still saves other
             changes.
-          maximum: 3600
+          maximum: 300
         regions:
           type: array
           items:
