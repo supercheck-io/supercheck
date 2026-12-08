@@ -123,12 +123,19 @@ export const columns: ColumnDef<AlertHistory>[] = [
     cell: ({ row }) => {
       const targetName = row.getValue("targetName") as string;
       return (
-        <TruncatedTextWithTooltip
-          text={targetName}
-          className="font-medium"
-          maxWidth="200px"
-          maxLength={30}
-        />
+        <div className="flex items-center gap-2">
+          <TruncatedTextWithTooltip
+            text={targetName}
+            className="font-medium"
+            maxWidth="200px"
+            maxLength={30}
+          />
+          {row.original.targetDeleted && (
+            <TableBadge tone="neutral" compact data-testid="alert-target-deleted">
+              Deleted {row.original.targetType}
+            </TableBadge>
+          )}
+        </div>
       );
     },
   },

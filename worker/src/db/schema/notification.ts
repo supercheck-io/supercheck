@@ -75,10 +75,13 @@ export const alertHistory = pgTable(
     type: varchar('type', { length: 50 }).$type<AlertType>().notNull(),
     target: varchar('target', { length: 255 }).notNull(),
     targetType: varchar('target_type', { length: 50 }).notNull(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
     monitorId: uuid('monitor_id').references(() => monitors.id, {
-      onDelete: 'cascade',
+      onDelete: 'set null',
     }),
-    jobId: uuid('job_id').references(() => jobs.id, { onDelete: 'cascade' }),
+    jobId: uuid('job_id').references(() => jobs.id, { onDelete: 'set null' }),
     runId: uuid('run_id'),
     outageKey: uuid('outage_key'),
     alertOrdinal: smallint('alert_ordinal'),
@@ -118,6 +121,10 @@ export const alertHistory = pgTable(
       ),
     alertHistoryMonitorSentIdx: index('alert_history_monitor_sent_idx').on(
       table.monitorId,
+      table.sentAt.desc().nullsFirst(),
+    ),
+    alertHistoryProjectSentIdx: index('alert_history_project_sent_idx').on(
+      table.projectId,
       table.sentAt.desc().nullsFirst(),
     ),
   }),

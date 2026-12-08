@@ -100,6 +100,7 @@ async function alert(
   const [row] = await mockDatabase
     .insert(schema.alertHistory)
     .values({
+      projectId,
       message: opts.message ?? `${type} message`,
       type: type as never,
       target: opts.job ? "Nightly export" : "Checkout API",
@@ -362,7 +363,7 @@ it("alert history does not link alerts to unrelated or later incidents", async (
   await alert("monitor_failure", new Date(base - 3 * 60 * 60_000));
   await mockDatabase.update(schema.monitors).set({ alertConfig: null }).where(eq(schema.monitors.id, monitorId));
   await alert("monitor_failure", minutes(0));
-  await mockDatabase.insert(schema.alertHistory).values({ message: "ssl", type: "ssl_expiring", target: "Checkout API", targetType: "monitor", monitorId, provider: "slack", status: "sent", sentAt: minutes(1) });
+  await mockDatabase.insert(schema.alertHistory).values({ projectId, message: "ssl", type: "ssl_expiring", target: "Checkout API", targetType: "monitor", monitorId, provider: "slack", status: "sent", sentAt: minutes(1) });
   jest.mocked(requireAuthContext).mockResolvedValue({ organizationId: orgId, project: { id: projectId } } as never);
   const rows = (await (await getAlertHistory(new Request("http://localhost/api/alerts/history") as never)).json()) as Array<{ type: string; timestamp: string; incident: { number: number } | null }>;
   const [only] = await incidents();
@@ -427,7 +428,7 @@ it("never triages a resolved incident when a deferred failure job is retried aft
   jest.mocked(startSreIncidentTriage).mockResolvedValue({ success: false, status: 409, reason: "org_concurrency_limit", error: "busy" } as never);
   const [row] = await mockDatabase
     .insert(schema.alertHistory)
-    .values({ message: "down", type: "monitor_failure", target: "Checkout API", targetType: "monitor", monitorId, provider: "slack", status: "sent", sentAt: minutes(0) })
+    .values({ projectId, message: "down", type: "monitor_failure", target: "Checkout API", targetType: "monitor", monitorId, provider: "slack", status: "sent", sentAt: minutes(0) })
     .returning();
   expect(await processSreBackgroundAlertTriageJob({ alertHistoryId: row.id })).toMatchObject({ skipped: true, reason: "org_concurrency_limit" });
   await alert("monitor_recovery", minutes(5));

@@ -15,7 +15,7 @@ import type { AlertHistory } from "./schema";
 
 /** A delivered failure alert that can still open an incident, e.g. when the check has automatic incidents turned off. */
 export function isEscalatableAlert(alert: AlertHistory) {
-  return isActionableAlertForIncident(alert.status, alert.type, alert.message);
+  return !alert.targetDeleted && isActionableAlertForIncident(alert.status, alert.type, alert.message);
 }
 
 export function OpenIncidentCell({ alertHistoryId, targetName }: { alertHistoryId: string; targetName: string }) {

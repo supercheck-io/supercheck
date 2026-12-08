@@ -13916,10 +13916,16 @@
             "type": "string"
           },
           "targetId": {
-            "type": "string"
+            "type": "string",
+            "description": "Id of the monitor or job. Empty when it was deleted."
           },
           "targetName": {
-            "type": "string"
+            "type": "string",
+            "description": "Name of the monitor or job. For a deleted one, the name it had when the alert was raised."
+          },
+          "targetDeleted": {
+            "type": "boolean",
+            "description": "True when the monitor or job was deleted; the alert is kept."
           },
           "type": {
             "type": "string",

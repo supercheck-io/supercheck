@@ -63,6 +63,7 @@ suite('DbService.getJobAlertStreakState (PostgreSQL)', () => {
     } as never);
   const alert = (provider: string, status: string, at: string) =>
     testDb.db.insert(schema.alertHistory).values({
+      projectId,
       jobId,
       provider,
       status: status as never,
@@ -125,6 +126,7 @@ suite('DbService.getJobAlertStreakState (PostgreSQL)', () => {
       deliveredAt?: string,
     ) =>
       testDb.db.insert(schema.alertHistory).values({
+        projectId,
         jobId,
         provider,
         status: status as never,

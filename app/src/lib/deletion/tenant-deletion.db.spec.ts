@@ -135,6 +135,10 @@ async function seedMonitor(orgId: string, projectId: string, resultCount: number
   return monitor.id;
 }
 
+/** One alert per target: alert history is owned by the project and must go with it, not with the monitor or job. */
+const seedAlert = (projectId: string, target: { monitorId?: string; jobId?: string }) =>
+  client`INSERT INTO alert_history (id, project_id, monitor_id, job_id, type, message, target, target_type, provider, status)
+    VALUES (uuidv7(), ${projectId}, ${target.monitorId ?? null}, ${target.jobId ?? null}, ${target.monitorId ? "monitor_failure" : "job_failed"}, 'm', 't', ${target.monitorId ? "monitor" : "job"}, 'email', 'sent')`;
 const count = async (table: string, where: string, value: string) => Number((await client.unsafe(`SELECT count(*)::int AS n FROM ${table} WHERE ${where} = $1`, [value]))[0].n);
 const orgRow = async (id: string) => (await client`SELECT * FROM organization WHERE id = ${id}`)[0];
 const deletionRow = async (scope: string, targetId: string) => (await client`SELECT * FROM deletion_jobs WHERE scope = ${scope} AND target_id = ${targetId} ORDER BY created_at DESC LIMIT 1`)[0];
@@ -155,6 +159,8 @@ describe("organization deletion", () => {
     const seeded = await seedOrg({ projects: 2 });
     const jobId = await seedJob(seeded.orgId, seeded.projectId, 5);
     const monitorId = await seedMonitor(seeded.orgId, seeded.projectIds[1], 20);
+    await seedAlert(seeded.projectId, { jobId });
+    await seedAlert(seeded.projectIds[1], { monitorId });
     const result = await requestOrganizationDeletion({ organizationId: seeded.orgId, actorUserId: seeded.ownerId, guard: { ownerUserId: seeded.ownerId } });
     expect(result?.status).toBe("requested");
     const pending = await orgRow(seeded.orgId);
@@ -180,6 +186,7 @@ describe("organization deletion", () => {
     expect(await count("runs", "job_id", jobId)).toBe(0);
     expect(await count("monitor_results", "monitor_id", monitorId)).toBe(0);
     expect(await count("member", "organization_id", seeded.orgId)).toBe(0);
+    expect(await count("alert_history", "project_id", seeded.projectId) + await count("alert_history", "project_id", seeded.projectIds[1])).toBe(0);
     expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "organization_purged" }));
   });
 
@@ -487,6 +494,9 @@ describe("project deletion", () => {
     const monitorId = await seedMonitor(seeded.orgId, projectId, 5);
     const jobId = await seedJob(seeded.orgId, projectId, 4);
     const keepJob = await seedJob(seeded.orgId, seeded.projectId, 2);
+    await seedAlert(projectId, { monitorId });
+    await seedAlert(projectId, { jobId });
+    await seedAlert(seeded.projectId, { jobId: keepJob });
     const deleted = await softDeleteProject({ projectId, actorUserId: seeded.ownerId });
     expect(deleted?.purgeAfter.getTime()).toBeGreaterThan(Date.now() + 6.9 * 86_400_000);
     const row = (await client`SELECT status, deleted_at, purge_after FROM projects WHERE id = ${projectId}`)[0];
@@ -513,6 +523,8 @@ describe("project deletion", () => {
     expect(await count("runs", "job_id", jobId)).toBe(0);
     expect(await count("monitor_results", "monitor_id", monitorId)).toBe(0);
     expect(await count("runs", "job_id", keepJob)).toBe(2); // siblings untouched
+    expect(await count("alert_history", "project_id", projectId)).toBe(0); // the project's alert history goes with it
+    expect(await count("alert_history", "project_id", seeded.projectId)).toBe(1); // a sibling project keeps its own
     expect(await client`SELECT 1 FROM organization WHERE id = ${seeded.orgId}`).toHaveLength(1);
   });
 
