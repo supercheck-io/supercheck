@@ -436,9 +436,9 @@ describe("maintenance window get, update and delete", () => {
     expect(annotations.get("delete_maintenance_window")!.destructiveHint).toBe(true);
     for (const name of ["update_maintenance_window", "update_incident_resources", "create_incident"]) expect(annotations.get(name)!.destructiveHint).toBe(false);
   });
-  it("gives every tool a display title derived from its name", () => {
+  it("gives every tool a display title, also in annotations.title, derived from its name", () => {
     const titles = new Map<string, string>();
-    registerMcpTools({ registerTool: (n: string, c: { title: string }) => titles.set(n, c.title) } as unknown as McpServer, { ...base, scopes: ["mcp:read", "mcp:incidents:write", "mcp:sre"] });
+    registerMcpTools({ registerTool: (n: string, c: { title: string; annotations: { title?: string } }) => { expect(c.annotations.title).toBe(c.title); titles.set(n, c.title); } } as unknown as McpServer, { ...base, scopes: ["mcp:read", "mcp:incidents:write", "mcp:sre"] });
     expect(titles.size).toBeGreaterThan(40);
     for (const title of titles.values()) expect(title).toMatch(/^[A-Z][a-z ]+$/);
     expect(titles.get("list_tests")).toBe("List tests");
