@@ -914,7 +914,10 @@ describe('MonitorService', () => {
 
     it('runs a stored timeout above 300 s, capped at 300 s, instead of failing validation', async () => {
       const config = { ...mockJobData.config, timeoutSeconds: 900 };
-      mockDbService.db.query.monitors.findFirst.mockResolvedValue({ ...mockMonitor, config });
+      mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+        ...mockMonitor,
+        config,
+      });
 
       const result = await service.executeMonitor({ ...mockJobData, config });
 
