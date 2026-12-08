@@ -1,0 +1,50 @@
+/** @jest-environment node */
+let rows: unknown[][] = [];
+jest.mock("@/utils/db", () => {
+  const chain: Record<string, unknown> = {};
+  for (const m of ["select", "from", "where", "limit"]) chain[m] = () => chain;
+  chain.then = (res: (v: unknown) => unknown) => Promise.resolve(rows.shift() ?? []).then(res);
+  return { db: chain };
+});
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => true }));
+jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkMaintenanceWriteRateLimit: async () => ({ allowed: true }) }));
+jest.mock("@/lib/status-page-incident-core", () => ({ createStatusPageIncident: jest.fn(), findStatusPageTargetError: jest.fn() }));
+jest.mock("@/lib/sre/incident-resources", () => ({ resolveIncidentResources: jest.fn() }));
+jest.mock("@/lib/sre/lapsed-org-gate", () => ({ lapsedWriteBlock: async () => null }));
+
+import { resolveIncidentResources } from "@/lib/sre/incident-resources";
+import { createMaintenanceWindow, updateMaintenanceWindow } from "./windows";
+
+const actor = { userId: "u", organizationId: "org-1", orgPendingDeletion: false, project: { id: "p", userRole: "project_editor" } } as never;
+const id = "018f0000-0000-7000-8000-0000000000d1";
+const monitorId = "018f0000-0000-7000-8000-0000000000e1";
+const schedule = { recurrence: "once", timezone: "UTC", startsOn: "2099-01-01", localStartTime: "01:00", durationMinutes: 60 };
+const scheduled = {
+  id, ...schedule, localStartTime: "01:00:00", scope: "project", endsOn: null, weekdays: null, monthDay: null, cancelledAt: null, completedAt: null,
+  occurrenceStartsAt: new Date("2099-01-01T01:00:00Z"), occurrenceEndsAt: new Date("2099-01-01T02:00:00Z"), updatedAt: new Date(),
+};
+const nothingPicked = { ok: false, code: "invalid", error: "Pick at least one service or monitor in this project" };
+const unknown = { ok: false, code: "not_found", error: "A selected service or monitor was not found in this project" };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  rows = [];
+});
+
+describe("maintenance window targets", () => {
+  it("create: nothing picked is invalid, an id outside the project is not found", async () => {
+    await expect(createMaintenanceWindow(actor, { title: "Deploy", scope: "monitors", ...schedule } as never, "mcp")).resolves.toEqual(nothingPicked);
+    expect(resolveIncidentResources).not.toHaveBeenCalled();
+    jest.mocked(resolveIncidentResources).mockResolvedValueOnce(null);
+    await expect(createMaintenanceWindow(actor, { title: "Deploy", scope: "monitors", targets: { monitorIds: [monitorId] }, ...schedule } as never, "api")).resolves.toEqual(unknown);
+  });
+
+  it("update: nothing picked is invalid, an id outside the project is not found", async () => {
+    rows = [[scheduled], [], []];
+    await expect(updateMaintenanceWindow(actor, id, { scope: "services" }, "mcp")).resolves.toEqual(nothingPicked);
+    jest.mocked(resolveIncidentResources).mockResolvedValueOnce(null);
+    rows = [[scheduled], [], []];
+    await expect(updateMaintenanceWindow(actor, id, { scope: "monitors", targets: { monitorIds: [monitorId] } }, "api")).resolves.toEqual(unknown);
+  });
+});

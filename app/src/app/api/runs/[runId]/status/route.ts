@@ -1,5 +1,6 @@
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { publicRunFailureReason } from "@/lib/run-failure-reason";
+import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { isUuid } from "@/lib/uuid";
 import { NextResponse } from "next/server";
 import { db } from "@/utils/db";
@@ -84,6 +85,7 @@ export async function GET(
       completedAt: run.completedAt,
       durationMs: run.durationMs,
       errorDetails: publicRunFailureReason(run.status, run.errorDetails, runHasReport(reportResult?.s3Url)),
+      cancelled: run.status === "error" && run.errorDetails === RUN_CANCELLATION_MARKER,
       // Use s3Url from reportResult if found, otherwise null
       reportUrl: runReportPath(run.id, reportResult?.s3Url),
     });

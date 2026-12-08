@@ -622,12 +622,16 @@ export class MonitorService {
     }
 
     // Save all location results in parallel
+    // Single-location: the saved row's id, so the alert evaluation reads this check's counters.
+    let resultId = results.length === 1 ? options?.cycleKey : undefined;
     if (!options?.persisted) {
+      const ids = results.map(() => randomUUID());
       await Promise.all(
-        results.map((result) =>
-          this.saveMonitorResultToDb(result, options?.rethrow ?? false),
+        results.map((result, i) =>
+          this.saveMonitorResultToDb(result, options?.rethrow ?? false, ids[i]),
         ),
       );
+      if (results.length === 1) resultId = ids[0];
     }
 
     // MCP tool-list change and AI endpoint warnings, once per cycle; they log and swallow their own failures.
@@ -785,6 +789,7 @@ export class MonitorService {
         reason,
         preparedAlertState: groupEvaluation?.alertState,
         observedAt: checkedAt,
+        resultId,
         metadata: {
           responseTime: avgResponseTime,
           locationResults: results.map((r) => ({
@@ -842,11 +847,10 @@ export class MonitorService {
       current.type === 'heartbeat' &&
       current.status === 'pending' &&
       !result.isUp;
-    if (
-      !options.alreadyStored &&
-      !(await this.insertResultWithRetry(result, freshOutage))
-    )
-      return;
+    const resultId = options.alreadyStored
+      ? undefined
+      : await this.insertResultWithRetry(result, freshOutage);
+    if (!options.alreadyStored && !resultId) return;
     const currentStatus = result.isUp ? 'up' : 'down';
     // A failed status write must fail the observation, so the sweep does not consume it (the retry after the
     // lease may store a second result row for it: rare, same class as the stale-claim duplicate).
@@ -866,6 +870,7 @@ export class MonitorService {
         ? 'Monitor has recovered'
         : (result.details?.errorMessage ?? 'Monitor is down'),
       observedAt: result.checkedAt,
+      resultId: resultId ?? undefined,
       metadata: {
         responseTime: result.responseTimeMs,
         locationResults: [

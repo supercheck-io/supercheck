@@ -36,7 +36,7 @@ Runs recorded before this column was added show **Unknown**.
 
 Tests, jobs, monitors, requirements, variables and notification channels show a **Created by** column. It is hidden by default on the jobs and monitors tables. Turn it on from the column menu.
 
-Cancel a running execution with **Cancel run** on the run page, or from the row's **...** menu in the runs list (for [roles](/docs/app/admin/roles-and-permissions) that can cancel runs). It ends the run as **Cancelled**, with details on the run page. If the run is still stopping, you see **Cancellation requested**, and the run changes to **Cancelled** once it stops.
+Cancel a running execution with **Cancel run** on the run page, or from the row's **...** menu in the runs list (for [roles](/docs/app/admin/roles-and-permissions) that can cancel runs). It ends the run as **Cancelled**, with details on the run page. If the run is still stopping, you see **Cancellation requested**, and the run changes to **Cancelled** once it stops. In the API a cancelled run keeps `status: error` and adds `cancelled: true`; the CLI shows it as `cancelled`.
 
 ## Run details
 

@@ -121,3 +121,51 @@ describe("publicRunFailureReason allow-list built from source", () => {
     }
   });
 });
+
+describe("worker variable-resolution message", () => {
+  beforeEach(() => delete process.env.SELF_HOSTED);
+  const shown = (text: string) => publicRunFailureReason("error", text, false) === text;
+
+  it("keeps the key-only message on Cloud, but not anything else after it", () => {
+    for (const m of [
+      "Failed to securely resolve project variables",
+      "Failed to securely resolve project variables: variable 'API_KEY' could not be resolved",
+      "Failed to securely resolve project variables: variable 'a.b' could not be resolved; secret 'TOKEN' could not be decrypted",
+    ]) expect(shown(m)).toBe(true);
+    for (const m of [
+      "Failed to securely resolve project variables: connect ECONNREFUSED 10.43.0.1:5432",
+      "Failed to securely resolve project variables: variable 'A' could not be resolved; 10.0.0.1",
+      "Failed to securely resolve project variables: variable 'A B' could not be resolved",
+    ]) expect(shown(m)).toBe(false);
+  });
+});
+
+// The worker filters job alerts with its own copy of the list (it cannot import the app). Read its source as
+// text, as scripts/cancellation-marker.spec.ts does, so the two cannot drift.
+describe("worker job-alert allow-list", () => {
+  beforeEach(() => delete process.env.SELF_HOSTED);
+  const source = jest.requireActual<typeof import("node:fs")>("node:fs").readFileSync(
+    jest.requireActual<typeof import("node:path")>("node:path").join(__dirname, "../../../worker/src/common/run-failure-reason.ts"),
+    "utf8",
+  );
+
+  it("uses the same generic reason as the app", () => {
+    const worker = /export const CLOUD_JOB_FAILURE_REASON =\s*'([^']+)';/.exec(source)?.[1];
+    expect(worker).toBe(CLOUD_RUN_FAILURE_REASON);
+  });
+
+  it("lists only messages the app also keeps", () => {
+    const set = /const WORKER_FAILURE_MESSAGES = new Set\(\[([\s\S]*?)\]\);/.exec(source)?.[1] ?? "";
+    const messages = [...set.matchAll(/^\s*'([^']+)',/gm)].map((m) => m[1]);
+    expect(messages.length).toBeGreaterThanOrEqual(9);
+    for (const m of messages) expect({ m, kept: publicRunFailureReason("error", m, false) === m }).toEqual({ m, kept: true });
+  });
+
+  it("matches only what the app also keeps, for each of its patterns", () => {
+    const block = /const WORKER_FAILURE_PATTERNS = \[([\s\S]*?)\n\];/.exec(source)?.[1] ?? "";
+    const patterns = [...block.matchAll(/^\s*\/(\^.+\$)\/,$/gm)].map((m) => m[1]);
+    expect(patterns).toHaveLength(2);
+    const app = jest.requireActual<typeof import("node:fs")>("node:fs").readFileSync(`${__dirname}/run-failure-reason.ts`, "utf8");
+    for (const p of patterns) expect({ p, inApp: app.includes(`/${p}/`) }).toEqual({ p, inApp: true });
+  });
+});
