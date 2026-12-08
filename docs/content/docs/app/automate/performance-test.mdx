@@ -25,7 +25,7 @@ Write a k6 script in the editor and set the load profile (VUs, duration).
 <Accordions>
 <Accordion title="Worker availability (503 EXECUTION_QUEUE_UNAVAILABLE)" id="worker-availability">
 
-If no worker is available to run k6 tests, the API returns HTTP 503 with code `EXECUTION_QUEUE_UNAVAILABLE`. The same response is returned, without creating a run, while the app cannot reach Redis for more than about two seconds. Retry after the `Retry-After` interval. Self-hosted: make sure a worker is running and has finished starting, or check the Redis (or Sentinel) service and the app's connection settings.
+If no worker is available to run k6 tests, the API returns HTTP 503 with code `EXECUTION_QUEUE_UNAVAILABLE`. The same response is returned, without creating a run, while the app cannot reach Redis for more than about two seconds. Retry after the `Retry-After` interval.
 </Accordion>
 </Accordions>
 

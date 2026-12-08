@@ -49,7 +49,6 @@ flowchart TB
 |---|---|---|
 | A public API Supercheck can reach | **Direct** | Enter the endpoint and read-only credentials. Cloud endpoints must use HTTPS |
 | An API reachable only inside your network | **Private Agent** | [Set up an agent with Docker Compose](/docs/app/deployment/private-agent), then select it when adding the connector |
-| An internal API your self-hosted instance can reach | **Direct** or **Private Agent** | Use Direct if reachable; otherwise deploy an agent in that network |
 
 Private Agent mode supports every provider except GitLab, PagerDuty and Notion, which support **Direct** only.
 <Accordions>
@@ -57,9 +56,8 @@ Private Agent mode supports every provider except GitLab, PagerDuty and Notion, 
 
 | Mode | Endpoint rules |
 |---|---|
-| **Supercheck Cloud, Direct** | HTTPS only. Cannot reach localhost, private, or reserved addresses, including cloud metadata |
+| **Direct** | HTTPS only. Cannot reach localhost, private, or reserved addresses, including cloud metadata |
 | **Private Agent** | Reaches internal HTTP or HTTPS endpoints, except localhost and cloud metadata endpoints |
-| **Self-hosted Direct** | Reaches internal HTTP or HTTPS endpoints, including `localhost` and private ranges. Cloud metadata and link-local addresses (`169.254.0.0/16`, `100.100.100.200`, `168.63.129.16`, `192.0.0.192`, `fe80::/10`, `fd00:ec2::254`) are blocked |
 | **All modes** | Reject credentials embedded in URLs, fragments (`#`), and query strings (`?`). MCP connectors may carry a query string because hosted servers sometimes put the key in the URL; Supercheck treats that URL as secret and shows only `?…` in the console. Put keys in the credential fields |
 
 </Accordion>

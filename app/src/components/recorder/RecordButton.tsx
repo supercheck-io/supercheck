@@ -75,6 +75,8 @@ export function RecordButton({
   const [isStarting, setIsStarting] = useState(false);
   const [copiedOrigin, setCopiedOrigin] = useState(false);
   const [browser] = useState(() => detectBrowser());
+  // The extension knows only app.supercheck.io; any other origin must be saved in its Options.
+  const showInstanceUrl = typeof window !== "undefined" && window.location.origin !== "https://app.supercheck.io";
 
   // The content script reports an orphaned extension (for example right after
   // an update) so the user gets the refresh dialog instead of the install one.
@@ -215,11 +217,11 @@ export function RecordButton({
               Works with Chrome, Microsoft Edge, and other Chromium browsers
             </p>
 
+            {showInstanceUrl && (
             <div className="rounded-lg border border-dashed p-4 space-y-2">
-              <p className="text-sm font-medium">Already installed, or self-hosting?</p>
+              <p className="text-sm font-medium">Already installed?</p>
               <p className="text-xs text-muted-foreground">
-                Supercheck Cloud connects automatically. For any other
-                instance, open the extension&apos;s <strong className="text-foreground">Options</strong> page,
+                Open the extension&apos;s <strong className="text-foreground">Options</strong> page,
                 paste this URL, then reload this tab:
               </p>
               <div className="flex items-center gap-2">
@@ -236,6 +238,7 @@ export function RecordButton({
                 </Button>
               </div>
             </div>
+            )}
           </div>
 
           <DialogFooter className="flex-col sm:flex-row gap-2">

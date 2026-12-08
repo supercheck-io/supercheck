@@ -6,9 +6,7 @@ icon: Wrench
 
 Organization owners and admins configure AI SRE from **Settings → Organization**; only they can open this page. Project admins can still add connectors from the **AI SRE** step of [Project setup](/docs/app/project-setup) and read them through the API (`GET /api/sre/integrations`; connectors are created and changed in the app only). Responders start from **Respond → Incidents**; **Copilot** sits under **Respond**, and **Services** under **More**. Open **Setup guide** (under **More** on Integrations, or beside **Add service** and **Add query**) to review setup status.
 
-<Callout type="info">
-**Self-hosted:** configure an [AI provider](/docs/app/deployment/self-hosted#optional-configuration) to use AI SRE. Connectors and Private Agents are optional; start with stored evidence.
-</Callout>
+Connectors and Private Agents are optional; start with stored evidence.
 
 <Cards className="grid-cols-1 sm:grid-cols-3">
 <Card icon={<Boxes className="text-type-cobalt" />} title="Services">
@@ -118,7 +116,7 @@ Query names must be unique per connector among active queries.
 
 ## Private Agents
 
-Use a Private Agent when a provider is reachable only inside your network. On Supercheck Cloud you keep the cloud dashboard and run only the agent locally; no inbound firewall access is required.
+Use a Private Agent when a provider is reachable only inside your network. You keep the Supercheck dashboard and run only the agent in your network; no inbound firewall access is required.
 
 <Steps>
 <Step>
@@ -183,8 +181,6 @@ Optionally save a query for questions responders repeat, and validate each conne
 <Accordion title="Usage limit and stuck runs" id="usage-limit">
 
 Each organization has a daily AI usage limit shared by investigations, triage, evidence briefs and Copilot chat. It counts tokens reported by the AI provider and resets at 00:00 UTC. When reached, new AI requests return a "daily AI usage limit" message and evidence briefs fall back to a plain summary.
-
-Self-hosted: set `SRE_DAILY_TOKEN_LIMIT_PER_ORG` in `.env` (default `2000000`; `0` disables the limit) and recreate the app.
 
 If an investigation stops reporting, wait five minutes, then start a new run. Failed runs are not charged and do not use the free-trial allowance.
 

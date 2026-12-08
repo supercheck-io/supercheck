@@ -361,7 +361,7 @@ function OptionsPage() {
                   <div id='self-hosted-panel' className='disclosure-panel'>
                     <p className='hint'>
                       Only needed if you run your own Supercheck.{' '}
-                      <a href={`${DOCS_URL}#self-hosted-supercheck`} target='_blank' rel='noopener noreferrer'>Setup guide</a>
+                      <a href={`https://supercheck.io/docs/app/deployment/self-hosted#cli-and-recorder`} target='_blank' rel='noopener noreferrer'>Setup guide</a>
                     </p>
                     <div className='form-group'>
                       <label htmlFor='instanceUrl'>Instance URL</label>

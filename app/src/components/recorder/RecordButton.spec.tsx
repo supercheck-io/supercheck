@@ -28,7 +28,7 @@ describe("RecordButton", () => {
 
   afterEach(() => removeRecorderApi());
 
-  it("points at the extension install and explains the self-hosted path when the API is absent", async () => {
+  it("shows the instance URL to paste on any origin other than app.supercheck.io", async () => {
     render(<RecordButton projectId="project-1" />);
 
     fireEvent.click(screen.getByRole("button", { name: "Record Browser Test" }));
@@ -39,7 +39,7 @@ describe("RecordButton", () => {
       "href",
       "https://chromewebstore.google.com/detail/supercheck-recorder/gfmbcelfhhfmifdkccnbgdadibdfhioe",
     );
-    expect(within(dialog).getByText(/or self-hosting\?/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Already installed\?/i)).toBeInTheDocument();
     expect(within(dialog).getByText(window.location.origin)).toBeInTheDocument();
   });
 

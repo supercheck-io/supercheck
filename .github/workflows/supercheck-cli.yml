@@ -18,7 +18,7 @@ on:
         type: number
         default: 300
       supercheck-url:
-        description: Supercheck API URL for self-hosted installations
+        description: Supercheck API URL (defaults to the URL in supercheck.config.ts)
         required: false
         type: string
         default: ""

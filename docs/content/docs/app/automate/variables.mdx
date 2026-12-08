@@ -47,7 +47,7 @@ Optionally add a **description** for your team, then select **Add Variable**.
 
 ![Add a variable with Type set to Secret and a masked value](/screenshots/add-secret.webp)
 
-Secret values are masked in the UI. Users with secret-view permission can reveal a value with the audited reveal action, which is refused while a self-hosted super admin is impersonating a user. Converting a secret back to a variable requires a replacement value.
+Secret values are masked in the UI. Users with secret-view permission can reveal a value with the audited reveal action, which is refused in an impersonated session. Converting a secret back to a variable requires a replacement value.
 
 In k6, prefer `SharedArray` for file datasets shared across VUs. To rotate a dataset without changing scripts, keep the key and upload a replacement file.
 
@@ -284,22 +284,6 @@ Recommended names:
 
 Store credentials as **Secrets** to encrypt saved values. Editing a secret starts with an empty value field; leave it blank to keep the current value, or select **Reveal current value** to view it. Keep secrets out of uploaded data files.
 
-<Accordions>
-<Accordion title="Changing the encryption key" id="encryption-key">
-
-Secrets are encrypted with the instance's `SECRET_ENCRYPTION_KEY`. Secrets saved from this version on record which key encrypted them. To rotate, do it in two steps so every process can read the new key before anything is written with it:
-
-1. Set `OLD_KEY,NEW_KEY` on the app and every worker, and restart them. Nothing changes yet: the first key still encrypts.
-2. Set `NEW_KEY,OLD_KEY` everywhere and restart again. New and edited secrets now use the new key, and existing secrets stay readable through the old one.
-
-The first key in the list encrypts; any listed key decrypts. Only the current key and one previous key are accepted.
-
-If you replace the key without keeping the old one, existing secrets can no longer be decrypted and runs that use them fail. Re-enter each secret in that case.
-
-Upgrade the app and every worker before you rotate: earlier versions read the whole value as one key. Nothing moves to the new key on its own: an item moves when you re-enter its value and save. This covers every encrypted item, not only variables: connector credentials, notification channel secrets, status page webhook secrets, heartbeat URLs and the MCP endpoint secret. Keep the old key in the list until you have re-saved all of them, and treat it as permanent until then. If the old key was exposed, remove it once you have re-saved everything, because anyone who can write to the database could forge secrets under a key that is still listed. Unsubscribe links in status page emails stay valid after a rotation while the old key is listed.
-
-</Accordion>
-</Accordions>
 
 </Tab>
 <Tab value="Access control">
@@ -308,7 +292,7 @@ Variables follow your project's role-based permissions:
 
 | Role | View | Create | Edit | Delete | View Secret Values |
 |------|------|--------|------|--------|-------------------|
-| **Super Admin** (self-hosted) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Super Admin** (platform operators) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Org Owner** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Org Admin** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Project Admin** | ✅ | ✅ | ✅ | ✅ | ✅ |

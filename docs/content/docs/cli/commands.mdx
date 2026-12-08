@@ -180,8 +180,7 @@ Deploy records returned IDs in `supercheck.state.json`. Share it with CI so late
 - **Interactive terminal:** waits for approval and opens your browser.
 - **Agents and scripts:** `supercheck login --json` prints the URL and code and returns immediately with `"state": "authorization_pending"`. Run it again after approval to finish. With `--wait` it blocks: it prints the pending object first, then a second JSON line with the result.
 - **Precedence:** `SUPERCHECK_TOKEN`, if set, always wins over a stored login.
-- **Plans (cloud only):** if the organization you pick has neither an active trial nor a paid plan, the approval page says so and, if you own the organization, offers **Choose a plan**. That makes the organization active and opens billing in a new tab, so the right organization is charged and your login code stays valid. Approving never depends on a plan: you can connect and run tests locally first. Cloud runs require an active trial or plan. Run `supercheck plan` afterwards to confirm.
-- **Self-hosted:** if the server does not enable browser login, the command explains how to use `--token`. Point at your instance with `--url` or `SUPERCHECK_URL`.
+- **Plans:** if the organization you pick has neither an active trial nor a paid plan, the approval page says so and, if you own the organization, offers **Choose a plan**. That makes the organization active and opens billing in a new tab, so the right organization is charged and your login code stays valid. Approving never depends on a plan: you can connect and run tests locally first. Cloud runs require an active trial or plan. Run `supercheck plan` afterwards to confirm.
 
 </Accordion>
 <Accordion title="supercheck link" id="supercheck-link">
@@ -198,7 +197,7 @@ Edits only the `organization` and `project` values and the default API URL writt
 </Accordion>
 <Accordion title="supercheck ci init and agent install" id="supercheck-ci-init---github">
 
-**`ci init --github`** writes a workflow where pull requests run tests locally without credentials and pushes to `main` deploy using the `SUPERCHECK_TOKEN` repository secret. It does not create that secret. Set a `SUPERCHECK_URL` repository variable only for a self-hosted instance. When it is unset or blank the CLI uses the API URL in `supercheck.config.ts` (Supercheck Cloud by default).
+**`ci init --github`** writes a workflow where pull requests run tests locally without credentials and pushes to `main` deploy using the `SUPERCHECK_TOKEN` repository secret. It does not create that secret. The CLI uses the API URL in `supercheck.config.ts` (`https://app.supercheck.io` by default).
 
 - The deploy job caches `supercheck.state.json` with `actions/cache`. Caches can be evicted, so also commit the file. A newly committed state starts a fresh cache chain because the key includes the file's hash.
 - The workflow runs the locally installed CLI (`npx --no-install`, `pnpm exec` or `yarn`, matching your lockfile), so add `@supercheck/cli` as a devDependency.
@@ -385,7 +384,7 @@ supercheck monitor update <monitor-id> --interval-minutes 1 --active false
 <Accordions>
 <Accordion title="monitor create and update flags" id="supercheck-monitor-create">
 
-When incidents are enabled on the instance (`SRE_ENABLED`, on by default), a monitor created without `alertConfig` (this command, the API, or a config file that omits it) opens incidents on failure (severity `sev2`, auto-resolved on recovery) but the monitor itself sends no alerts, because no channels are set (incident notifications still follow your project's incident policy). To enable alerts and choose channels, edit the monitor or send `alertConfig` through the API or a config file. `monitor create` has no flag to turn incidents off: send `alertConfig` through the API or a config file: `{ "enabled": false }` turns incidents off for ordinary monitors, while heartbeat and MCP server monitors re-apply the incident default and need `"incidentEnabled": false`.
+A monitor created without `alertConfig` (this command, the API, or a config file that omits it) opens incidents on failure (severity `sev2`, auto-resolved on recovery) but the monitor itself sends no alerts, because no channels are set (incident notifications still follow your project's incident policy). To enable alerts and choose channels, edit the monitor or send `alertConfig` through the API or a config file. `monitor create` has no flag to turn incidents off: send `alertConfig` through the API or a config file: `{ "enabled": false }` turns incidents off for ordinary monitors, while heartbeat and MCP server monitors re-apply the incident default and need `"incidentEnabled": false`.
 
 | Flag | Required | Default | Description |
 |---|---|---|---|
