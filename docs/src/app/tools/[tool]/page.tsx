@@ -9,6 +9,8 @@ import { Checker } from "../../../components/tools/checker";
 import { GradeMethod } from "../../../components/tools/grade-method";
 import { TOOL_LOOK, ToolChip } from "../../../components/tools/tool-chip";
 import { getTool, tools } from "../../../lib/tools";
+import { JsonLd } from "../../../components/json-ld";
+import { SITE_URL, breadcrumbJsonLd } from "../../../lib/page-metadata";
 
 export const dynamicParams = false;
 
@@ -37,6 +39,24 @@ export default async function ToolPage({ params }: { params: Promise<{ tool: str
 
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "WebApplication",
+          name: tool.name,
+          url: `${SITE_URL}/tools/${tool.slug}`,
+          description: tool.metaDescription,
+          applicationCategory: "DeveloperApplication",
+          operatingSystem: "Any",
+          offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+        }}
+      />
+      <JsonLd
+        data={breadcrumbJsonLd([
+          { name: "Tools", path: "/tools" },
+          { name: tool.name, path: `/tools/${tool.slug}` },
+        ])}
+      />
       <SiteHeader />
       <main>
         <section className="mx-auto max-w-6xl px-4 pt-16 pb-12 sm:px-6 md:pt-20">
