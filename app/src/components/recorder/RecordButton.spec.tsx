@@ -3,8 +3,6 @@ import { toast } from "sonner";
 import { RecordButton } from "./RecordButton";
 
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
-const mockAppConfig = { isSelfHosted: false };
-jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => mockAppConfig }));
 
 type RecorderApi = {
   version: string;
@@ -30,20 +28,7 @@ describe("RecordButton", () => {
 
   afterEach(() => removeRecorderApi());
 
-  it("points at the extension install and hides the instance URL on Cloud", async () => {
-    mockAppConfig.isSelfHosted = false;
-    render(<RecordButton projectId="project-1" />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Record Browser Test" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Install Supercheck Recorder" });
-    expect(within(dialog).getByRole("link", { name: "Install for Chrome" })).toBeInTheDocument();
-    expect(within(dialog).queryByText(/Already installed\?/i)).not.toBeInTheDocument();
-    expect(within(dialog).queryByText(/self-host/i)).not.toBeInTheDocument();
-  });
-
-  it("shows the instance URL to paste on a self-hosted install", async () => {
-    mockAppConfig.isSelfHosted = true;
+  it("shows the instance URL to paste on any origin other than app.supercheck.io", async () => {
     render(<RecordButton projectId="project-1" />);
 
     fireEvent.click(screen.getByRole("button", { name: "Record Browser Test" }));
@@ -56,7 +41,6 @@ describe("RecordButton", () => {
     );
     expect(within(dialog).getByText(/Already installed\?/i)).toBeInTheDocument();
     expect(within(dialog).getByText(window.location.origin)).toBeInTheDocument();
-    mockAppConfig.isSelfHosted = false;
   });
 
   it("stores the recording context and asks the user to click the extension", async () => {

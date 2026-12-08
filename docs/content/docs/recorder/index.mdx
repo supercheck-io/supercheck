@@ -62,7 +62,7 @@ Press `Shift+Alt+C` to inspect elements without recording actions.
 
 The extension requests debugger, tabs, storage, side-panel, scripting, and host access to all sites (`<all_urls>`, shown by the browser as reading and changing data on all websites) because a recording can start on any page. It uses them to record the selected tab and hand the code to the Playground. Recordings can capture text typed into forms, so review the code and avoid recording real secrets. The browser profile stores the connection details: disconnect before sharing the profile, and revoke the key in Supercheck if the profile or device is lost.
 
-The page API is injected only on the [Supercheck origin](#connect-supercheck) and the URL saved in Options. Other pages cannot use it, read the credential, or start a recording.
+The page API is injected only on the [Supercheck origin](#connect-supercheck). Other pages cannot use it, read the credential, or start a recording.
 
 ## Install without the stores
 
@@ -100,7 +100,7 @@ Pin the extension. Unpacked installs do not auto-update; repeat after each recor
 |---|---|
 | The Record button shows **Install Supercheck Recorder** although the extension is installed | Open a [Supercheck origin](#connect-supercheck) and reload the tab |
 | **Too many connection checks** | Connection checks are rate limited. Wait the shown seconds, then reopen Options |
-| Connection fails | Use HTTPS (or `http://localhost`), then sign in and open an authenticated dashboard page in the same profile |
+| Connection fails | Sign in, then open an authenticated dashboard page in the same profile |
 | Extension stays **Not connected** (or "Not connected yet. Open Supercheck in this browser…") after sign-in | Use **Disconnect**, then reconnect from an authenticated page. If the extension was reinstalled or its storage cleared, the app keeps the old key and issues no new one: ask support to revoke it |
 | Recording does not start | Use an HTTP or HTTPS tab with no other debugger attached |
 | Save is unavailable | Start the recording from Supercheck so the originating Playground context is available |

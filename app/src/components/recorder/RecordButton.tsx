@@ -13,7 +13,6 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { SupercheckLogo } from "@/components/logo/supercheck-logo";
-import { useAppConfig } from "@/hooks/use-app-config";
 import { ACTION_ICON } from "@/lib/action-icons";
 
 interface RecordButtonProps {
@@ -76,7 +75,8 @@ export function RecordButton({
   const [isStarting, setIsStarting] = useState(false);
   const [copiedOrigin, setCopiedOrigin] = useState(false);
   const [browser] = useState(() => detectBrowser());
-  const { isSelfHosted } = useAppConfig();
+  // The extension knows only app.supercheck.io; any other origin must be saved in its Options.
+  const showInstanceUrl = typeof window !== "undefined" && window.location.origin !== "https://app.supercheck.io";
 
   // The content script reports an orphaned extension (for example right after
   // an update) so the user gets the refresh dialog instead of the install one.
@@ -217,7 +217,7 @@ export function RecordButton({
               Works with Chrome, Microsoft Edge, and other Chromium browsers
             </p>
 
-            {isSelfHosted && (
+            {showInstanceUrl && (
             <div className="rounded-lg border border-dashed p-4 space-y-2">
               <p className="text-sm font-medium">Already installed?</p>
               <p className="text-xs text-muted-foreground">
