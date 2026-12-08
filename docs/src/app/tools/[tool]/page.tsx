@@ -8,7 +8,7 @@ import { SiteFooter } from "../../../components/site-footer";
 import { Checker } from "../../../components/tools/checker";
 import { GradeMethod } from "../../../components/tools/grade-method";
 import { TOOL_LOOK, ToolChip } from "../../../components/tools/tool-chip";
-import { getTool, tools } from "../../../lib/tools";
+import { getTool, toolSearchTitle, tools } from "../../../lib/tools";
 import { JsonLd } from "../../../components/json-ld";
 import { SITE_URL, breadcrumbJsonLd } from "../../../lib/page-metadata";
 
@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ tool: str
   if (!tool) return {};
   // Canonical without the query, so ?url= share links are not duplicates.
   const url = `/tools/${tool.slug}`;
-  const title = `${tool.metaTitle ?? `${tool.name}: free, no sign-up`} | Supercheck`;
+  const title = toolSearchTitle(tool);
   return {
     title: { absolute: title },
     description: tool.metaDescription,

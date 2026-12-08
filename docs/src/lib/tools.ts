@@ -6,7 +6,7 @@ export interface FreeTool {
   name: string;
   /** H1, matching the search query. */
   title: string;
-  /** Search result title; defaults to `<name>: free, no sign-up`. */
+  /** Search result title; defaults to `<name>: free, no sign-up`. Read it through `toolSearchTitle`. */
   metaTitle?: string;
   metaDescription: string;
   intro: string;
@@ -58,7 +58,7 @@ export const tools: FreeTool[] = [
     ctaBody: "A Supercheck monitor checks as often as every minute and tells you the moment it changes.",
     faq: [
       { question: "Why does my site show up here but down for my users?", answer: ONE_PLACE },
-      { question: "How do I check website status?", answer: "Enter the URL. We send one request and show the status code, response time and each redirect." },
+      { question: "How do I check website status?", answer: "Enter the URL. We check it once, following up to 5 redirects, and show the status code, response time and each redirect." },
       { question: "What counts as up?", answer: "A final status from 200 to 299 counts as up, the same default a Supercheck website monitor uses." },
       PRIVACY_FAQ,
       OPT_OUT_FAQ,
@@ -230,7 +230,7 @@ export const tools: FreeTool[] = [
     name: "Domain expiry checker",
     title: "Domain expiry checker",
     metaTitle: "Check domain expiry date",
-    metaDescription: "Check when a domain expires, straight from registry RDAP data. Some registries publish no expiry date, and then we say so. Free, no sign-up.",
+    metaDescription: "Check when a domain expires, from registry and registrar RDAP data. Some registries publish no expiry date, and then we say so. Free, no sign-up.",
     intro: "See when a domain's registration expires, from the registry's RDAP data. Some registries don't publish it; we say so instead of guessing.",
     summary: "Expiry date and registrar from RDAP, where the registry publishes it.",
     input: "domain",
@@ -248,12 +248,14 @@ export const tools: FreeTool[] = [
     ctaBody: "Then an expired domain never goes unnoticed.",
     faq: [
       { question: "Why does my domain show not available?", answer: "Its registry doesn't publish registration data over RDAP. We only show dates a registry publishes." },
-      { question: "When does my domain expire?", answer: "The tool shows the expiry date the registry publishes over RDAP. If the registry leaves it out, we show not available, so check your registrar's dashboard instead." },
-      { question: "Where does the expiry date come from?", answer: "We find the registry's RDAP server from IANA's bootstrap list and ask it directly. We never scrape WHOIS or guess a date." },
+      { question: "When does my domain expire?", answer: "The tool shows the expiry date published over RDAP by the registry, or by the registrar it links to. If neither publishes one, we show not available, so check your registrar's dashboard instead." },
+      { question: "Where does the expiry date come from?", answer: "We find the registry's RDAP server from IANA's bootstrap list and ask it. If it has no date, we follow at most one link to the registrar's RDAP server. We never scrape WHOIS or guess a date." },
       OPT_OUT_FAQ,
     ],
   },
 ];
+
+export const toolSearchTitle = (tool: FreeTool) => `${tool.metaTitle ?? `${tool.name}: free, no sign-up`} | Supercheck`;
 
 export function getTool(slug: string): FreeTool | undefined {
   return tools.find((tool) => tool.slug === slug);

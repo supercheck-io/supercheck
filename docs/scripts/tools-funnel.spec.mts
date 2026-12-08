@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { invalidMessage, loadableImage, monitorTarget, monitorThisHref, shareHref, toState } from "../src/lib/tools-funnel.ts";
-import { tools } from "../src/lib/tools.ts";
+import { toolSearchTitle, tools } from "../src/lib/tools.ts";
 import { alternatives } from "../src/lib/alternatives.ts";
 import { comparisons } from "../src/lib/compare.ts";
 // The app's own allow-list for `next`, so a change on either side fails here, not in production.
@@ -103,7 +103,7 @@ test("loadableImage allows https only", () => {
 
 test("every tool's search title and description fit what search engines show", () => {
   for (const tool of tools) {
-    const title = `${tool.metaTitle ?? `${tool.name}: free, no sign-up`} | Supercheck`;
+    const title = toolSearchTitle(tool);
     assert.ok(title.length <= 60, `${tool.name}: ${title.length} characters: ${title}`);
     assert.ok(tool.metaDescription.length <= 160, `${tool.name}: ${tool.metaDescription.length} characters`);
   }
