@@ -1893,8 +1893,9 @@ paths:
     delete:
       operationId: deleteJob
       summary: Delete a job
-      description: Permanently delete a job and all its associated runs. Resource IDs
-        must be canonical UUIDs; malformed IDs return 404.
+      description: Permanently delete a job and all its associated runs. Alerts
+        already sent stay in alert history. Resource IDs must be canonical
+        UUIDs; malformed IDs return 404.
       tags:
         - Jobs
       responses:
@@ -3382,8 +3383,9 @@ paths:
     delete:
       operationId: deleteMonitor
       summary: Delete a monitor
-      description: Permanently delete a monitor and its check history. Resource IDs
-        must be canonical UUIDs; malformed IDs return 404.
+      description: Permanently delete a monitor and its check history. Alerts already
+        sent stay in alert history. Resource IDs must be canonical UUIDs;
+        malformed IDs return 404.
       tags:
         - Monitors
       responses:
@@ -9809,8 +9811,14 @@ components:
           type: string
         targetId:
           type: string
+          description: Id of the monitor or job. Empty when it was deleted.
         targetName:
           type: string
+          description: Name of the monitor or job. For a deleted one, the name it had when
+            the alert was raised.
+        targetDeleted:
+          type: boolean
+          description: True when the monitor or job was deleted; the alert is kept.
         type:
           type: string
           description: Alert type, e.g. `monitor_failure`, `monitor_recovery`,

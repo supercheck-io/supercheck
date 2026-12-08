@@ -203,6 +203,22 @@ describe("GET /api/alerts/history rows", () => {
     ]);
   });
 
+  it("flags an alert of a deleted target and gives it no target id to link to", async () => {
+    requireAuthContext.mockResolvedValue({
+      userId: "u1", organizationId: "org-a",
+      project: { id: "project-a", name: "A", organizationId: "org-a", userRole: "project_editor" }, isCliAuth: false,
+    });
+    db.execute.mockImplementation(async (q: { queryChunks: unknown[] }) => {
+      const text = JSON.stringify(q.queryChunks);
+      if (text.includes("information_schema")) return [{ exists: true }];
+      if (text.includes("ORDER BY")) return [row("d1", "legacy-email", { monitorId: "m1", targetDeleted: true, target: "Old API", monitorName: null, jobName: null }), row("l1", "legacy-email", { monitorId: "m2", targetDeleted: false })];
+      return [];
+    });
+    const body = await (await GET(new NextRequest("http://localhost/api/alerts/history"))).json();
+    expect(body[0]).toMatchObject({ id: "d1", targetDeleted: true, targetId: "", targetName: "Old API" });
+    expect(body[1]).toMatchObject({ id: "l1", targetDeleted: false, targetId: "m2" });
+  });
+
   it("returns the warning kind from delivery metadata for warning-only alerts", async () => {
     requireAuthContext.mockResolvedValue({
       userId: "u1", organizationId: "org-a",

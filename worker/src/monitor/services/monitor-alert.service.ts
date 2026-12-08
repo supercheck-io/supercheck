@@ -234,6 +234,7 @@ export class MonitorAlertService {
           message,
           target: input.monitorName,
           targetType: 'monitor',
+          projectId: sql`(select project_id from monitors where id = ${monitorId})`,
           monitorId,
           provider,
           status: 'pending' as const,
@@ -439,6 +440,7 @@ export class MonitorAlertService {
               message: redactAlertText(payload.message) ?? '',
               target: input.monitorName,
               targetType: 'monitor',
+              projectId: sql`(select project_id from monitors where id = ${monitorId})`,
               monitorId,
               provider: result.provider.id,
               status: isDelivered(result)

@@ -359,6 +359,19 @@ describe("monitor deletion", () => {
     expect(mockUnscheduleMonitor).toHaveBeenCalled();
   });
 
+  it("keeps the alert history of a deleted monitor and job, detached from them and still in their project", async () => {
+    const mine = await seedMonitor(3);
+    const job = await seedJob(2, { orgId: mine.orgId, projectId: mine.projectId });
+    await client`INSERT INTO alert_history (id, project_id, monitor_id, type, message, target, target_type, provider, status) VALUES (uuidv7(), ${mine.projectId}, ${mine.monitorId}, 'monitor_failure', 'm', 'M', 'monitor', 'email', 'sent')`;
+    await client`INSERT INTO alert_history (id, project_id, job_id, type, message, target, target_type, provider, status) VALUES (uuidv7(), ${job.projectId}, ${job.jobId}, 'job_failed', 'm', 'J', 'job', 'email', 'sent')`;
+    await requestMonitorDeletion(scope(mine));
+    expect((await drive(mine.monitorId)).state).toBe("completed");
+    await requestJobDeletion(scope(job));
+    expect((await drive(job.jobId)).state).toBe("completed");
+    const rows = await client`SELECT monitor_id, job_id, target FROM alert_history WHERE project_id = ${mine.projectId} ORDER BY target`;
+    expect(rows.map((r) => [r.target, r.monitor_id, r.job_id])).toEqual([["J", null, null], ["M", null, null]]);
+  });
+
   it("purges group evaluation rows in bounded batches before the monitor row", async () => {
     const mine = await seedMonitor(5);
     const other = await seedMonitor(5);

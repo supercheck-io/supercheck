@@ -44,8 +44,6 @@ export async function GET(request: NextRequest) {
     const dbInstance = db;
     
     try {
-      // OPTIMIZED: Use UNION ALL to fetch both job and monitor alerts in a single query
-      // This reduces 2 queries to 1 and lets the database handle sorting
       type AlertHistoryRow = {
         id: string;
         targetType: string;
@@ -63,6 +61,7 @@ export async function GET(request: NextRequest) {
         deliveryMetadata: AlertDeliveryMetadata | null;
         jobName: string | null;
         monitorName: string | null;
+        targetDeleted: boolean;
       };
       const hasDeliveryMetadataColumn =
         await alertHistoryDeliveryMetadataColumnExists(dbInstance);
@@ -70,84 +69,46 @@ export async function GET(request: NextRequest) {
         ? sql`ah.delivery_metadata`
         : sql`NULL::jsonb`;
 
+      // Rows belong to a project (alert_history.project_id), not to a live monitor or job: alerts of a deleted
+      // target stay, and are flagged. The organization check re-verifies that the project is the caller's.
       const total = isPaginatedRequest
         ? await dbInstance.execute(sql`
-            WITH history AS (
-              (
-                SELECT ah.id
-                FROM alert_history ah
-                INNER JOIN jobs j ON ah.job_id = j.id
-                WHERE j.organization_id = ${context.organizationId}
-                  AND j.project_id = ${context.project.id}
-                  AND ${liveJob("j")}
-              )
-              UNION ALL
-              (
-                SELECT ah.id
-                FROM alert_history ah
-                INNER JOIN monitors m ON ah.monitor_id = m.id
-                WHERE m.organization_id = ${context.organizationId}
-                  AND m.project_id = ${context.project.id}
-                  AND ${liveMonitor("m")}
-              )
-            )
-            SELECT count(*)::int as total FROM history
+            SELECT count(*)::int as total
+            FROM alert_history ah
+            INNER JOIN projects p ON p.id = ah.project_id
+            WHERE p.organization_id = ${context.organizationId}
+              AND ah.project_id = ${context.project.id}
           `)
         : null;
 
       const historyResult = await dbInstance.execute(sql`
-        (
-          SELECT 
-            ah.id,
-            ah.target_type as "targetType",
-            ah.monitor_id as "monitorId",
-            ah.job_id as "jobId",
-            ah.target,
-            ah.type,
-            ah.message,
-            ah.status,
-            ah.sent_at as "timestamp",
-            ah.provider as "providerId",
-            np.name as "providerName",
-            np.type as "providerType",
-            ah.error_message as "errorMessage",
-            ${deliveryMetadataSelect} as "deliveryMetadata",
-            j.name as "jobName",
-            NULL as "monitorName"
-          FROM alert_history ah
-          INNER JOIN jobs j ON ah.job_id = j.id
-          LEFT JOIN notification_providers np ON np.id::text = ah.provider
-          WHERE j.organization_id = ${context.organizationId}
-            AND j.project_id = ${context.project.id}
-            AND ${liveJob("j")}
-        )
-        UNION ALL
-        (
-          SELECT 
-            ah.id,
-            ah.target_type as "targetType",
-            ah.monitor_id as "monitorId",
-            ah.job_id as "jobId",
-            ah.target,
-            ah.type,
-            ah.message,
-            ah.status,
-            ah.sent_at as "timestamp",
-            ah.provider as "providerId",
-            np.name as "providerName",
-            np.type as "providerType",
-            ah.error_message as "errorMessage",
-            ${deliveryMetadataSelect} as "deliveryMetadata",
-            NULL as "jobName",
-            m.name as "monitorName"
-          FROM alert_history ah
-          INNER JOIN monitors m ON ah.monitor_id = m.id
-          LEFT JOIN notification_providers np ON np.id::text = ah.provider
-          WHERE m.organization_id = ${context.organizationId}
-            AND m.project_id = ${context.project.id}
-            AND ${liveMonitor("m")}
-        )
-        ORDER BY "timestamp" DESC, id DESC
+        SELECT
+          ah.id,
+          ah.target_type as "targetType",
+          ah.monitor_id as "monitorId",
+          ah.job_id as "jobId",
+          ah.target,
+          ah.type,
+          ah.message,
+          ah.status,
+          ah.sent_at as "timestamp",
+          ah.provider as "providerId",
+          np.name as "providerName",
+          np.type as "providerType",
+          ah.error_message as "errorMessage",
+          ${deliveryMetadataSelect} as "deliveryMetadata",
+          j.name as "jobName",
+          m.name as "monitorName",
+          -- Both ids are NULL once the monitor or job is gone; a target still being deleted reads as deleted too.
+          ((ah.monitor_id IS NULL AND ah.job_id IS NULL) OR NOT (${liveMonitor("m")}) OR NOT (${liveJob("j")})) as "targetDeleted"
+        FROM alert_history ah
+        INNER JOIN projects p ON p.id = ah.project_id
+        LEFT JOIN monitors m ON m.id = ah.monitor_id
+        LEFT JOIN jobs j ON j.id = ah.job_id
+        LEFT JOIN notification_providers np ON np.id::text = ah.provider
+        WHERE p.organization_id = ${context.organizationId}
+          AND ah.project_id = ${context.project.id}
+        ORDER BY ah.sent_at DESC, id DESC
         LIMIT ${limit}
         OFFSET ${offset}
       `);
@@ -188,8 +149,10 @@ export async function GET(request: NextRequest) {
       const transformedHistory = history.map((item: AlertHistoryRow) => ({
         id: item.id,
         targetType: item.targetType,
-        targetId: item.monitorId || item.jobId || '',
+        targetId: item.targetDeleted ? '' : item.monitorId || item.jobId || '',
+        // A deleted target keeps the name stored when the alert was raised.
         targetName: item.jobName || item.monitorName || item.target || 'Unknown',
+        targetDeleted: item.targetDeleted === true,
         type: item.type,
         message: item.message,
         status: item.status,
@@ -401,6 +364,7 @@ export async function POST(request: NextRequest) {
         message: body.message,
         target: body.target,
         targetType: body.targetType,
+        projectId: projectContext.project.id,
         monitorId: body.targetType === "monitor" ? sourceId : null,
         jobId: body.targetType === "job" ? sourceId : null,
         provider: body.provider,
