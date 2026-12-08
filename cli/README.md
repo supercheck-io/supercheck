@@ -173,7 +173,7 @@ Credentials, webhook URLs, and credential headers are redacted from output by de
 | `1` | General error, or a run that failed |
 | `2` | Authentication error |
 | `3` | Configuration error, declined or unavailable confirmation (`ABORTED`, `CONFIRMATION_REQUIRED`) |
-| `4` | Network or API error |
+| `4` | Network or API error, including a not-found resource (HTTP 404, `NOT_FOUND`) |
 | `5` | Timeout |
 | `130` | Interrupted (Ctrl+C) |
 
