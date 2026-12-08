@@ -450,7 +450,7 @@ describe("PolarUsageService retry idempotency", () => {
 
   describe("usage recorded between a renewal and its webhook", () => {
     const hour = 3_600_000;
-    const run = async (event: Record<string, unknown>, org: Record<string, unknown>, executeResults: unknown[][] = [[{ id: "gap-event" }]]) => {
+    const run = async (event: Record<string, unknown>, org: Record<string, unknown>, executeResults: unknown[][] = [[{ id: "gap-event" }]], ack: Record<string, number> = { inserted: 1 }) => {
       mockDb.query.usageEvents.findMany.mockResolvedValue([event]);
       mockDb.query.usageEvents.findFirst.mockResolvedValue(event);
       mockDb.query.organization.findFirst.mockResolvedValue({ polarCustomerId: "customer-1", ...org });
@@ -460,7 +460,7 @@ describe("PolarUsageService retry idempotency", () => {
       for (const rows of executeResults) mockDb.execute.mockResolvedValueOnce(rows);
       mockDb.selectDistinct.mockReturnValue({ from: () => ({ leftJoin: () => ({ where: jest.fn().mockResolvedValue([]) }) }) });
       mockPostgresClient.begin.mockImplementation(async (callback) => callback(jest.fn().mockResolvedValue([{ locked: true }])));
-      global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ inserted: 1 }) });
+      global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ack });
       const result = await polarUsageService.syncPendingEvents();
       return { updateSet, result };
     };
@@ -491,6 +491,47 @@ describe("PolarUsageService retry idempotency", () => {
         "gap-event", renewedAt.toISOString(), "3", "org-1"]));
       expect(global.fetch).toHaveBeenCalledTimes(1);
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncedToPolar: true }));
+    });
+    it("records when the send started before sending, so a send that straddles a period close reads as tried in it", async () => {
+      const { updateSet } = await run(stale, next);
+      const started = (updateSet.mock.calls as unknown as [Record<string, unknown>][]).map(([set]) => set).find((set) => "lastSyncAttempt" in set && !("syncedToPolar" in set));
+      expect(started?.lastSyncAttempt).toBeInstanceOf(Date);
+      expect(mockDb.update.mock.invocationCallOrder[0]).toBeLessThan((global.fetch as jest.Mock).mock.invocationCallOrder[0]);
+    });
+    it("parks late in-period usage at once when the subscription was canceled, as no renewal will come", async () => {
+      const { updateSet } = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) },
+        { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: renewedAt, subscriptionStatus: "canceled", subscriptionEndsAt: renewedAt });
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing period closed; manual reconciliation required" }));
+    });
+    it.each([[null, "Billing period closed; manual reconciliation required"], ["sub-1", "Billing renewal not received yet; retrying"]])(
+      "with status none, parks at once only when no subscription is bound (%s), as trialing or paused ones can renew", async (subscriptionId, syncError) => {
+        const { updateSet } = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) },
+          { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: renewedAt, subscriptionStatus: "none", subscriptionId });
+        expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError }));
+      });
+    it("keeps the time the send started when it fails, so a send that straddles a period close reads as tried in it", async () => {
+      const event = { ...stale, createdAt: new Date(renewedAt.getTime() + 60_000) };
+      mockDb.query.usageEvents.findMany.mockResolvedValue([event]);
+      mockDb.query.usageEvents.findFirst.mockResolvedValue(event);
+      mockDb.query.organization.findFirst.mockResolvedValue({ polarCustomerId: "customer-1", ...next });
+      const updateSet = jest.fn(() => ({ where: jest.fn().mockResolvedValue([]) }));
+      mockDb.update.mockReturnValue({ set: updateSet });
+      mockDb.execute.mockReset().mockResolvedValue([{ id: "gap-event" }]);
+      mockDb.selectDistinct.mockReturnValue({ from: () => ({ leftJoin: () => ({ where: jest.fn().mockResolvedValue([]) }) }) });
+      mockPostgresClient.begin.mockImplementation(async (callback) => callback(jest.fn().mockResolvedValue([{ locked: true }])));
+      global.fetch = jest.fn(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); throw new Error("timeout"); });
+      await polarUsageService.syncPendingEvents();
+      const sets = (updateSet.mock.calls as unknown as [Record<string, unknown>][]).map(([set]) => set);
+      const started = sets.find((set) => "lastSyncAttempt" in set && !("syncError" in set))?.lastSyncAttempt as Date;
+      const failed = sets.find((set) => "syncError" in set)?.lastSyncAttempt as Date;
+      expect(started).toBeInstanceOf(Date);
+      expect(failed).toBe(started);
+    });
+    it("still waits when a scheduled cancel ends after this period, as it can be undone and renew", async () => {
+      const { updateSet } = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) },
+        { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: renewedAt, subscriptionStatus: "canceled", subscriptionEndsAt: null });
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing renewal not received yet; retrying" }));
     });
     it("does not send when a renewal moved the window after the read, so nothing was moved", async () => {
       const { updateSet } = await run(stale, next, [[], []]);

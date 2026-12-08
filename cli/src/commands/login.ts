@@ -16,6 +16,7 @@ import { safeTokenPreview } from '../utils/resources.js'
 import { withSpinner } from '../utils/spinner.js'
 import { getOutputFormat } from '../output/formatter.js'
 import { getResolvedConfigBaseUrl } from '../api/authenticated-client.js'
+import pc from '../utils/colors.js'
 
 export const loginCommand = new Command('login')
   .description('Authenticate with Supercheck')
@@ -170,27 +171,31 @@ export const whoamiCommand = new Command('whoami')
         return
       }
 
-      logger.newline()
-      logger.header('Current Context')
-      logger.newline()
+      // The human report goes to stdout so it can be piped; quiet mode keeps it off stdout.
+      const report = (message = ''): void => {
+        if (getOutputFormat() === 'table') logger.output(message)
+      }
+      report()
+      report(pc.bold(pc.cyan('Current Context')))
+      report()
       if (activeToken?.createdByName && activeToken.createdByName !== '-') {
-        logger.info(`  User:    ${activeToken.createdByName}`)
+        report(`  User:    ${activeToken.createdByName}`)
       }
       if (activeToken?.name) {
-        logger.info(`  Token:   ${activeToken.name} (${tokenPreview})`)
+        report(`  Token:   ${activeToken.name} (${tokenPreview})`)
       } else {
-        logger.info(`  Token:   ${tokenPreview}`)
+        report(`  Token:   ${tokenPreview}`)
       }
-      logger.info(`  API URL: ${baseUrl ?? 'https://app.supercheck.io'}`)
-      logger.info(`  Project: ${context.project.name} (${context.project.id})`)
-      logger.info(`  Role:    ${context.user.role}`)
+      report(`  API URL: ${baseUrl ?? 'https://app.supercheck.io'}`)
+      report(`  Project: ${context.project.name} (${context.project.id})`)
+      report(`  Role:    ${context.user.role}`)
       if (activeToken?.expiresAt) {
-        logger.info(`  Expires: ${activeToken.expiresAt}`)
+        report(`  Expires: ${activeToken.expiresAt}`)
       }
       if (activeToken?.lastRequest) {
-        logger.info(`  Last used: ${activeToken.lastRequest}`)
+        report(`  Last used: ${activeToken.lastRequest}`)
       }
-      logger.newline()
+      report()
     } catch (error) {
       if (!(error instanceof ApiRequestError && [401, 403].includes(error.statusCode ?? 0))) throw error
       throw new CLIError(

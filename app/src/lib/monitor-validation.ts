@@ -2,6 +2,9 @@ import { z } from "zod";
 import { HEARTBEAT_MAX_GRACE_MINUTES } from "@/lib/heartbeat/state";
 import { validateHeartbeatSchedule } from "@/lib/heartbeat/schedule";
 
+/** Per-check timeout ceiling for non-synthetic monitors; the cycle deadline is sized for it and the worker caps at the same value (TIMEOUTS_SECONDS.MONITOR_CHECK_MAX). */
+export const MAX_CHECK_TIMEOUT_SECONDS = 300;
+
 const monitorTypeSchema = z.enum([
   "http_request",
   "website",

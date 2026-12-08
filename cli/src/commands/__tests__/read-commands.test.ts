@@ -380,6 +380,16 @@ describe('read-only and operational commands', () => {
       expect(mockSuccess).toHaveBeenCalledWith('API is healthy at https://api.test')
     })
 
+    it.each(['not-a-url', 'ftp://api.test', 'https://user:pass@api.test'])('rejects --url %s locally with the config exit code', async (url) => {
+      await expect(
+        healthCommand.parseAsync(['node', 'health', '--url', url]),
+      ).rejects.toMatchObject({
+        exitCode: ExitCode.ConfigError,
+        message: '--url must be an HTTP(S) URL without embedded credentials.',
+      })
+      expect(mockUnauthenticatedGet).not.toHaveBeenCalled()
+    })
+
     it('throws an API error when the API reports a degraded status', async () => {
       mockUnauthenticatedGet.mockResolvedValueOnce({
         data: { status: 'degraded', checks: { database: { status: 'error' } } },
@@ -424,6 +434,19 @@ describe('read-only and operational commands', () => {
         status: 'passed',
       })
       expect(mockOutputPagination).toHaveBeenCalledWith(pagination)
+    })
+
+    it('passes --status cancelled through and refuses an unknown status before any request', async () => {
+      const pagination = { currentPage: 1, totalPages: 1, totalCount: 0, limit: 50, hasNext: false, hasPrev: false }
+      mockGet.mockResolvedValueOnce({ data: { data: [], pagination } })
+      await runCommand.parseAsync(['node', 'run', 'list', '--status', 'cancelled'])
+      expect(mockGet).toHaveBeenLastCalledWith('/api/runs', expect.objectContaining({ status: 'cancelled' }))
+
+      mockGet.mockClear()
+      const list = runCommand.commands.find((c) => c.name() === 'list')!
+      list.exitOverride().configureOutput({ writeErr: () => {} })
+      await expect(runCommand.parseAsync(['node', 'run', 'list', '--status', 'nope'])).rejects.toMatchObject({ code: 'commander.invalidArgument' })
+      expect(mockGet).not.toHaveBeenCalled()
     })
 
     it('shows a user-cancelled run as cancelled in list, get and status', async () => {
