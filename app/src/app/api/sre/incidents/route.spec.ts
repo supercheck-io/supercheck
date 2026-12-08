@@ -22,7 +22,7 @@ describe("incident number lookup", () => {
       where: mockWhere.mockReturnThis(),
       groupBy: jest.fn().mockReturnThis(),
       orderBy: jest.fn().mockReturnThis(),
-      limit: jest.fn().mockResolvedValue([{ id: "incident-uuid", incidentNumber: 42 }]),
+      limit: jest.fn().mockResolvedValue([{ id: "incident-uuid", incidentNumber: 42, confidenceScore: "0.2500" }]),
     };
     mockSelect.mockReturnValue(query);
   });
@@ -32,7 +32,7 @@ describe("incident number lookup", () => {
     expect(response.status).toBe(200);
     const query = new PgDialect().sqlToQuery(mockWhere.mock.calls[0][0]);
     expect(query.params).toEqual(["org-1", "project-1", 42]);
-    expect(await response.json()).toEqual({ success: true, truncated: false, incidents: [{ id: "incident-uuid", incidentNumber: 42, rootCauseSummary: null, statusLabel: "Unknown" }] });
+    expect(await response.json()).toEqual({ success: true, truncated: false, incidents: [{ id: "incident-uuid", incidentNumber: 42, confidenceScore: 0.25, rootCauseSummary: null, statusLabel: "Unknown" }] });
   });
 
   it("orders by updatedAt then id so the 500-row cap is deterministic", async () => {

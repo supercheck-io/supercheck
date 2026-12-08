@@ -42,11 +42,12 @@ describe("GET /api/sre/incidents/[id]", () => {
   });
 
   it("returns the incident with a user-facing status label", async () => {
-    rows = [{ id, incidentNumber: 4, status: "investigating", acknowledgedAt: null, rootCauseSummary: null }];
+    rows = [{ id, incidentNumber: 4, status: "investigating", acknowledgedAt: null, rootCauseSummary: null, confidenceScore: "0.0000" }];
     const response = await call();
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body.incident).toMatchObject({ id, incidentNumber: 4, status: "investigating" });
+    // numeric arrives from Postgres as a string; the API returns a number.
+    expect(body.incident).toMatchObject({ id, incidentNumber: 4, status: "investigating", confidenceScore: 0 });
     expect(typeof body.incident.statusLabel).toBe("string");
   });
 
