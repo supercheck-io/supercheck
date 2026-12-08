@@ -87,28 +87,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-/**
- * GET endpoint for manual triggering or health checks
- */
-export async function GET(request: NextRequest) {
-  // Check if this is a health check
-  const isHealthCheck = request.nextUrl.searchParams.get("health") === "true";
-  
-  if (isHealthCheck) {
-    return NextResponse.json({
-      status: "ok",
-      polarEnabled: isPolarEnabled(),
-      endpoint: "/api/admin/sync-usage-events",
-    });
-  }
-
-  // Redirect to POST for actual sync
-  return NextResponse.json({
-    message: "Use POST method to sync usage events",
-    endpoint: "/api/admin/sync-usage-events",
-    method: "POST",
-    headers: {
-      "x-cron-secret": "YOUR_CRON_SECRET (if CRON_SECRET env var is set)",
-    },
-  });
+/** Liveness only: this route is unauthenticated on GET, so it reports no configuration. */
+export function GET() {
+  return NextResponse.json({ status: "ok" });
 }

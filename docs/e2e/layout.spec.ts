@@ -15,7 +15,11 @@ const PAGES = [
   "/blog/monitor-a-login-flow-with-playwright",
   "/compare",
   "/compare/checkly",
+  "/alternatives",
   "/alternatives/uptime-kuma",
+  "/alternatives/better-stack",
+  "/alternatives/datadog-synthetics",
+  "/alternatives/uptimerobot",
   "/changelog",
 ];
 

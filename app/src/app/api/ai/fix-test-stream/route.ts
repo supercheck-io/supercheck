@@ -13,11 +13,8 @@ import {
 import { K6LogParser, K6FixDecisionEngine } from "@/lib/k6-classifier";
 import { AIPromptBuilder } from "@/lib/ai/ai-prompts";
 import { HTMLReportParser } from "@/lib/html-report-parser";
-import {
-  S3Client,
-  ListObjectsV2Command,
-  GetObjectCommand,
-} from "@aws-sdk/client-s3";
+import { ListObjectsV2Command, GetObjectCommand } from "@aws-sdk/client-s3";
+import { createS3Client } from "@/lib/s3-client";
 import { getActiveOrganization } from "@/lib/session";
 import { reserveAICredit } from "@/lib/ai/ai-credit-reservation";
 import { headers } from "next/headers";
@@ -29,16 +26,7 @@ import { readJsonBody } from "@/lib/http/read-capped-json";
 // Minimum stack trace length to consider as useful for error analysis
 const MINIMUM_USEFUL_STACKTRACE_LENGTH = 50;
 
-// S3 Client configuration
-const s3Client = new S3Client({
-  region: process.env.AWS_REGION || "us-east-1",
-  endpoint: process.env.S3_ENDPOINT || "http://localhost:9000",
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID || "minioadmin",
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || "minioadmin",
-  },
-  forcePathStyle: true, // Required for MinIO
-});
+const s3Client = createS3Client();
 
 export async function POST(request: NextRequest) {
   let refundCredit: (() => Promise<void>) | undefined;

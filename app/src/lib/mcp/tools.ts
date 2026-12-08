@@ -63,6 +63,8 @@ const ANNOTATIONS = {
 } as const;
 // Write and SRE tools change state or start paid work: not read-only, not idempotent, and not destructive.
 const WRITE_ANNOTATIONS = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
+// Clients and connector directories show this label: list_tests -> "List tests".
+const toolTitle = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, " ");
 
 const page = {
   limit: z.number().int().min(1).max(MAX_LIMIT).default(20),
@@ -137,7 +139,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   ) {
     server.registerTool(
       name,
-      { description, inputSchema: shape, annotations: ANNOTATIONS },
+      { title: toolTitle(name), description, inputSchema: shape, annotations: ANNOTATIONS },
       (async (args: z.output<z.ZodObject<S>>) => {
         const started = Date.now();
         let success = true;
@@ -172,7 +174,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     server.registerTool(
       name,
       // Removing incident resources only unlinks them, so only a real delete is marked destructive.
-      { description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: gate.destructive ? { ...WRITE_ANNOTATIONS, destructiveHint: true } : WRITE_ANNOTATIONS },
+      { title: toolTitle(name), description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: gate.destructive ? { ...WRITE_ANNOTATIONS, destructiveHint: true } : WRITE_ANNOTATIONS },
       (async (args: never) => {
         const started = Date.now();
         let success = true;

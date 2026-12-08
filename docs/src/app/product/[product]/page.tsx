@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { OG_IMAGE } from "../../../lib/assets";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight } from "lucide-react";
@@ -9,6 +8,7 @@ import { StepVisual, CheckList, primaryButton, secondaryButton, textLink } from 
 import { getProduct, products } from "../../../lib/products";
 import { tools } from "../../../lib/tools";
 import { DEMO_URL } from "../../../lib/site-nav";
+import { pageMetadata } from "../../../lib/page-metadata";
 
 // Free tools that check what each product monitors.
 const RELATED_TOOLS: Record<string, string[]> = {
@@ -25,27 +25,11 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ product: string }> }): Promise<Metadata> {
   const product = getProduct((await params).product);
   if (!product) return {};
-  const url = `/product/${product.slug}`;
-  const title = `${product.metaTitle} | Supercheck`;
-  return {
-    title: { absolute: title },
+  return pageMetadata({
+    title: `${product.metaTitle} | Supercheck`,
     description: product.metaDescription,
-    alternates: { canonical: url },
-    openGraph: {
-      title,
-      description: product.metaDescription,
-      url,
-      siteName: "Supercheck",
-      type: "website",
-      images: [OG_IMAGE],
-    },
-    twitter: {
-      card: "summary_large_image",
-      title,
-      description: product.metaDescription,
-      images: [OG_IMAGE],
-    },
-  };
+    path: `/product/${product.slug}`,
+  });
 }
 
 export default async function ProductPage({ params }: { params: Promise<{ product: string }> }) {
