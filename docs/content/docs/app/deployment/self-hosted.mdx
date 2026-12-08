@@ -291,6 +291,10 @@ SELECT project_id, count(*) FROM jobs WHERE deleting_at IS NULL GROUP BY project
 
 Upgrading from a release before 1.6.0, including MinIO installs before 1.4.0? Follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first.
 
+<Callout type="info">
+Upgrading to 1.8.0: the first start applies four migrations, and one builds an index without locking its table, so it can take a little longer on a large database. Upgrade the main server before remote workers. `supercheck deployments` needs CLI 0.8.0 or later.
+</Callout>
+
 <Callout type="warn">
 Upgrading to 1.7.0: data retention is always on. The first cleanup deletes run results, job runs, alert history and telemetry older than the fixed retention windows, so back up first if you need that history.
 </Callout>

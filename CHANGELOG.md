@@ -10,37 +10,26 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ## [1.8.0] - 2026-12-07
 
-This release adds two-factor authentication and deploy tracking, and makes runs, monitors and data retention more reliable.
-
-### Upgrade notes
-
-- **Migrations.** The app applies four migrations on start. One builds an index without locking its table, so the first start after the upgrade can take a little longer on a large database.
-- **Remote workers.** Upgrade the main server first, then every remote worker. Workers now check a monitor against its current saved target, not the one queued with the check.
-- **CLI.** `supercheck deployments` needs CLI 0.8.0 or later.
+This release adds two-factor authentication, deploy tracking and a Help menu, and makes runs, monitors, incidents and billing more reliable.
 
 ### Added
 
 - **Two-factor authentication.** Protect your account with an authenticator app and backup codes. Turn it on under **Account → Security**.
-- **Deploy tracking.** Record deploys from CI or the API. Service pages list recent deploys, and AI SRE investigations take them into account.
+- **Deploy tracking.** Record deploys from CI, the API or `supercheck deployments` (CLI 0.8.0). Service pages list recent deploys, and AI SRE investigations take them into account.
+- **Help menu.** The sidebar's Help menu links to the docs and the changelog and shows the app version.
 
 ### Fixed
 
-- **Run failure reasons.** Failed runs show a readable reason, and a finished run no longer reports a false report timeout.
-- **Heartbeat state.** A heartbeat monitor shows up or down as soon as its first ping arrives, instead of waiting for the next check.
-- **Monitor checks.** A check uses the monitor's current target, and monitors created through the API or CLI without alert settings get the default incident settings, so failures open incidents. Alerts stay off until you turn them on and add channels.
+- **Run status.** Cancelled runs show as cancelled, and failed runs show a readable reason instead of a false report timeout.
+- **Heartbeat state.** A heartbeat monitor shows up or down as soon as a ping arrives, including a `/fail` ping, instead of waiting for the next check.
+- **Monitor checks.** A check always uses the monitor's current target, slow AI endpoint and website checks are no longer counted as downtime, and monitors created through the API or CLI get the default incident settings.
+- **Monitor input.** Monitor names, request headers and URLs with embedded credentials are checked when you save, not when the check runs.
+- **Incidents and maintenance.** Incident numbers, maintenance targets and removed monitors are handled consistently in the app, API and MCP, and past maintenance windows list in the order they ended.
+- **API requests.** A request body must be a JSON object of at most 1 MiB, and any well-formed ID that does not exist answers `404`.
+- **Status page notifications.** Subscriber notifications retry for about 30 minutes, so a short outage of the receiving endpoint no longer drops them.
 - **Connector errors.** A failed connector check shows a short TLS message instead of raw OpenSSL text.
 - **Requirement coverage.** Coverage refreshes after a k6 job runs.
-- **Execution and scheduling.** Run pods are no longer evicted mid-run by the cluster autoscaler, runs get more time to start, monitors with the same interval no longer all fire on the same second, and duplicate schedules are removed.
-- **Self-hosted first run.** The first run on a Docker install without k3s no longer fails.
-- **Super Admin.** The users list shows every user, not only the newest 200.
-- **Data retention.** Cleanup shares its work fairly across organizations, and purging expired status page subscribers no longer scans the whole table.
-- **Status page notifications.** Subscriber notifications retry for about 30 minutes instead of about a minute, so a short outage of the receiving endpoint no longer drops them.
-- **Supercheck Cloud.** Plan limits, usage reporting and account recovery are more reliable.
-- **Logs and errors.** Signed-out dashboard loads are no longer logged as failures, and server errors carry the running version.
-
-### Security
-
-- **Docs dependencies.** DOMPurify in the docs site is updated to 3.5.1.
+- **Billing.** Usage recorded just before a billing period ends is charged, and plan limits, seat changes and account recovery are more reliable.
 
 ## [1.7.0] - 2026-12-05
 
