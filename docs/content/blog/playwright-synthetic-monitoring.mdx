@@ -57,7 +57,7 @@ test('search finds a result and opens it', async ({ page }) => {
 
 The `waitForResponse` promise starts before the click, so the response cannot arrive before the test listens for it. The assertions after it fail the run when the endpoint returns an error or the result never appears.
 
-Playwright retries assertions by itself. In Supercheck, `toBeVisible()` polls for up to 15 seconds, so a slow render passes as long as it settles in time. Raise the limit on one assertion with `{ timeout: 30_000 }`, or for the whole test with `test.setTimeout()`. A run is stopped after 5 minutes, so keep the journey well inside that limit. See [Execution limits](/docs/app/automate/tests#execution-limits).
+Playwright retries assertions by itself. In Supercheck, `toBeVisible()` polls for up to 15 seconds, so a slow render passes as long as it settles in time. Raise the limit on one assertion with `{ timeout: 30_000 }`, or for the whole test (2 minutes by default) with `test.setTimeout()`. A run is stopped after 5 minutes, so keep the journey well inside that limit. See [Execution limits](/docs/app/automate/tests#execution-limits).
 
 Tests run in isolated containers on Chromium by default. Add `@firefox` or `@webkit` to the test title to run it on another browser. See [Browser test](/docs/app/automate/browser-test).
 
