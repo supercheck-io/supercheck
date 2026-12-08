@@ -146,7 +146,7 @@ Lists up to five **resolved incidents from the last 180 days** in the same proje
 | Item | Contents |
 |---|---|
 | **Evidence items** | Observations such as HTTP response codes, latency spikes, test assertions, traces, log lines and [recent deploys](/docs/app/investigate/deployments). A repeated log line is one item whose summary gives the count and first and last seen, such as `×90 · first 10:02:11 · last 10:14:55 UTC` ([log grouping](/docs/app/investigate/connectors#log-grouping)) |
-| **Evidence brief** | A quick AI summary of saved evidence (**Summary**, **Impact**, **Likely cause**, **Evidence gaps**, **Next checks**). It is the **Conclusion** until an investigation has run, and can be copied or downloaded as Markdown. **Generate brief** / **Regenerate brief** are offered until an investigation completes; a brief never replaces an investigation's conclusion or confidence |
+| **Evidence brief** | A quick AI summary of saved evidence (**Summary**, **Impact**, **Likely cause**, **Evidence gaps**, **Next checks**); **Likely cause** is left out when no evidence supports one. It is the **Conclusion** until an investigation has run, and can be copied or downloaded as Markdown. **Generate brief** / **Regenerate brief** are offered until an investigation completes; a brief never replaces an investigation's conclusion or confidence |
 
 ![Investigation tab](/screenshots/incident-evidence-brief.webp)
 
@@ -169,7 +169,7 @@ The **Timeline** lists key moments in UTC, named as in the Activity feed: creati
 | **Regenerate / Export** | **Regenerate draft** replaces the text after you confirm. **Export Markdown** saves a `.md` file |
 | **Limits** | Five drafts per person per incident per hour. Drafting needs permission to update incidents; view access can read and export |
 
-Read it outside the app with `supercheck incident postmortem <id>`, `GET /api/sre/incidents/{id}/postmortem` or the MCP `get_incident` tool. Save it with `supercheck incident postmortem-save <id>` (CLI 0.7.0 or later), `PUT /api/sre/incidents/{id}/postmortem` or the MCP `save_incident_postmortem` tool (resolved incidents only). The editor and the CLI reject a save over a newer version and ask you to reload; the API and MCP do the same when the request sends `expectedUpdatedAt`, and a request without it overwrites. Review the draft before sharing; the **Activity** feed and resolution summary remain the record.
+Read it outside the app with `supercheck incident postmortem <id>`, `GET /api/sre/incidents/{id}/postmortem` or the MCP `get_incident` tool. Drafts are generated in the dashboard only; the CLI reads and saves sections. Save it with `supercheck incident postmortem-save <id>` (CLI 0.7.0 or later), `PUT /api/sre/incidents/{id}/postmortem` or the MCP `save_incident_postmortem` tool (resolved incidents only). The editor and the CLI reject a save over a newer version and ask you to reload; the API and MCP do the same when the request sends `expectedUpdatedAt`, and a request without it overwrites. Review the draft before sharing; the **Activity** feed and resolution summary remain the record.
 
 ## Reference
 
