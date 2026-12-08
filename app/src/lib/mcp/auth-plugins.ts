@@ -114,10 +114,12 @@ export function mcpAuthorizeRequiresResource(resource: string): BetterAuthPlugin
             }
             // Every request offers the optional scopes, so the consent screen can show each permission and the user can
             // tick the ones they want; the consent route grants only what was ticked (an omitted scope means read only).
-            // offline_access is left as the client sent it. Every client may hold these scopes: registration stores
-            // the full allowed set, and no other way to create a client is exposed (http-policy.ts).
+            // offline_access is always added: access tokens last 15 minutes, and some clients (ChatGPT) never ask for
+            // it, so without a refresh token they would drop the connection after 15 minutes. Every client may hold
+            // these scopes: registration stores the full allowed set, and no other way to create a client is exposed
+            // (http-policy.ts).
             const requested = scope.length ? scope.join(" ").split(" ").filter(Boolean) : [MCP_READ_SCOPE];
-            const widened = [...new Set([...requested, ...MCP_OPTIONAL_SCOPES])].join(" ");
+            const widened = [...new Set([...requested, ...MCP_OPTIONAL_SCOPES, "offline_access"])].join(" ");
             // An omitted resource is added where the provider reads it, so it is stored with the code.
             const add = { ...(values.length ? {} : { resource }), scope: widened };
             return {
@@ -188,6 +190,67 @@ export interface McpAuthPluginOptions {
   fetchClientMetadataResource?: ClientMetadataResourceFetch;
 }
 
+// Client ID Metadata Documents are a few KB at most; Better Auth itself refuses anything over 5 KB.
+const MAX_METADATA_DOCUMENT_BYTES = 64 * 1024;
+
+async function readBounded(response: Response, limit: number): Promise<string | null> {
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+/**
+ * Stores a metadata-document client as a public client when its document says it can be one.
+ *
+ * This server accepts only public clients (PKCE, no client authentication) and advertises only "none". ChatGPT's
+ * document lists both "none" and "private_key_jwt" in `token_endpoint_auth_methods_supported` but names
+ * "private_key_jwt" as its single `token_endpoint_auth_method`, which Better Auth stores. ChatGPT then picks "none"
+ * from our metadata and sends no client assertion, so every token exchange was refused. A document that does not
+ * list "none" is left untouched and still cannot complete a token exchange here.
+ */
+export function preferPublicClientAuthentication(fetchResource: ClientMetadataResourceFetch): ClientMetadataResourceFetch {
+  return async (input, init) => {
+    const response = await fetchResource(input, init);
+    if (!response.ok) return response;
+    const text = await readBounded(response.clone(), MAX_METADATA_DOCUMENT_BYTES).catch(() => null);
+    if (text === null) return response;
+    let document: unknown;
+    try {
+      document = JSON.parse(text);
+    } catch {
+      return response;
+    }
+    if (!document || typeof document !== "object" || Array.isArray(document)) return response;
+    const metadata = document as Record<string, unknown>;
+    const requested = input instanceof Request ? input.url : String(input);
+    const supported = metadata.token_endpoint_auth_methods_supported;
+    // Only the client's own document (not its JWKS or another resource) is rewritten.
+    if (metadata.client_id !== requested || metadata.token_endpoint_auth_method === "none") return response;
+    if (!Array.isArray(supported) || !supported.includes("none")) return response;
+    // Signing keys only matter for private_key_jwt; a public client keeps none of them.
+    const { jwks: _jwks, jwks_uri: _jwksUri, token_endpoint_auth_signing_alg: _alg, ...rest } = metadata;
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    return new Response(JSON.stringify({ ...rest, token_endpoint_auth_method: "none" }), {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  };
+}
+
 /**
  * OAuth 2.1 authorization server for the remote MCP server.
  *
@@ -245,7 +308,9 @@ export function createMcpAuthPlugins(options: McpAuthPluginOptions) {
       },
     }),
     cimd({
-      fetchClientMetadataResource: options.fetchClientMetadataResource ?? fetchMetadataOverNode,
+      fetchClientMetadataResource: preferPublicClientAuthentication(
+        options.fetchClientMetadataResource ?? fetchMetadataOverNode,
+      ),
       metadataProfile: "mcp-2026-07-28",
     }),
   ];

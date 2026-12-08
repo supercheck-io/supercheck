@@ -91,9 +91,9 @@ The approval screen always shows three permissions, whatever the app asked for:
 |---|---|---|---|
 | **Read** | `mcp:read` | Read tests, runs, monitors, incidents, investigations and more | Always on |
 | **Manage incidents** | `mcp:incidents:write` | Declare, assign, acknowledge and resolve incidents, and schedule maintenance windows | Off |
-| **AI SRE** | `mcp:sre` | Start AI triage, investigations and evidence briefs. Uses AI credits | Off |
+| **AI SRE** | `mcp:sre` | Start AI triage, investigations and evidence briefs. Investigations use investigation units | Off |
 
-- A new connection starts with Read only. The app gets only the boxes you tick, even if it asked for more. If the app asked for `offline_access`, it also gets refresh access so you stay connected; that is not a tool permission and has no box.
+- A new connection starts with Read only. The app gets only the boxes you tick, even if it asked for more. Every connection also gets refresh access (`offline_access`), so you stay connected for up to 30 days; that is not a tool permission and has no box.
 - Reconnecting to a project the app already uses starts from what you granted before. Approving replaces it with what is ticked, so unticking a box removes that permission. Your most recent approval for an app and project wins. It changes only your own grant, never another member's.
 - Your role still applies. A viewer who ticks **Manage incidents** still cannot resolve an incident.
 - Tools you did not grant still appear in the app. If your role allows the action, calling one returns `scope_required`; if it does not, the call returns `forbidden`, and reconnecting will not help. See [a tool returns scope_required](/docs/mcp/troubleshooting#mcp-t14).

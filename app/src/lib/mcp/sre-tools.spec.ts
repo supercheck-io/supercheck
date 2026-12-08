@@ -547,7 +547,7 @@ describe("get_context", () => {
     const res = await handlers.get("get_context")!({});
     expect(res.structuredContent).toEqual({
       project: { id: "p", name: "Checkout" }, role: "project_editor", scopes: ["mcp:read"],
-      missingScopes: ["mcp:incidents:write", "mcp:sre"], howToEnable: expect.stringMatching(/re-authenticate/),
+      missingScopes: ["mcp:incidents:write", "mcp:sre"], howToEnable: expect.stringMatching(/reconnect Supercheck/),
       organization: { pendingDeletion: pending },
     });
   });

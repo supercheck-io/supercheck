@@ -39,7 +39,7 @@ import { MONITOR_STATUS_VALUES } from "@/db/schema/types";
 import { TEST_PRIORITIES } from "@/lib/validations/common";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { assertCan, assertCanView, MCP_ORG_PENDING_REASON, McpAccessDeniedError, McpScopeRequiredError, type McpCallContext } from "./context";
-import { MCP_HOW_TO_ENABLE, MCP_OPTIONAL_SCOPES, UNTRUSTED } from "./config";
+import { MCP_HOW_TO_ENABLE, MCP_OPTIONAL_SCOPES, MCP_READ_SCOPE, UNTRUSTED } from "./config";
 import { assertNoNul, McpToolFailure, registerSreTools, type ToolRegistrar } from "./sre-tools";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
@@ -121,6 +121,9 @@ const statusPageDto = (p: { id: string; name: string; status: string; subdomain:
   headline: safeText(p.headline, 255),
 });
 
+/** ChatGPT reads each tool's OAuth requirement from `_meta.securitySchemes` to decide when to show its sign-in UI. */
+const securitySchemes = (scope: string) => ({ securitySchemes: [{ type: "oauth2", scopes: [scope] }] });
+
 /** Registers every tool. Optional-scope tools are listed for every connection and refuse with scope_required without the scope. Every query is scoped to the call's organization and project. */
 export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   const scope = (table: { organizationId: unknown; projectId: unknown }, extra: (SQL | undefined)[] = []) =>
@@ -139,7 +142,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   ) {
     server.registerTool(
       name,
-      { title: toolTitle(name), description, inputSchema: shape, annotations: { ...ANNOTATIONS, title: toolTitle(name) } },
+      { title: toolTitle(name), description, inputSchema: shape, annotations: { ...ANNOTATIONS, title: toolTitle(name) }, _meta: securitySchemes(MCP_READ_SCOPE) },
       (async (args: z.output<z.ZodObject<S>>) => {
         const started = Date.now();
         let success = true;
@@ -174,7 +177,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     server.registerTool(
       name,
       // Removing incident resources only unlinks them, so only a delete or a full overwrite is marked destructive.
-      { title: toolTitle(name), description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: { ...WRITE_ANNOTATIONS, ...(gate.destructive && { destructiveHint: true }), ...(gate.openWorld && { openWorldHint: true }), title: toolTitle(name) } },
+      { title: toolTitle(name), description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: { ...WRITE_ANNOTATIONS, ...(gate.destructive && { destructiveHint: true }), ...(gate.openWorld && { openWorldHint: true }), title: toolTitle(name) }, _meta: securitySchemes(gate.scope) },
       (async (args: never) => {
         const started = Date.now();
         let success = true;

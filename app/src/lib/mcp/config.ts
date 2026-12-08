@@ -11,7 +11,7 @@ export const MCP_RESOURCE_PATH = "/api/mcp";
 export const MCP_READ_SCOPE = "mcp:read";
 /** Optional: declare, assign, acknowledge and resolve incidents. */
 export const MCP_INCIDENTS_WRITE_SCOPE = "mcp:incidents:write";
-/** Optional: start billable AI SRE work (triage, investigation, evidence brief). */
+/** Optional: start AI SRE work (triage, investigation, evidence brief). */
 export const MCP_SRE_SCOPE = "mcp:sre";
 
 /** Scopes this authorization server advertises and accepts. */
@@ -51,14 +51,14 @@ export const MCP_PERMISSIONS = [
   {
     scope: MCP_SRE_SCOPE,
     label: "AI SRE",
-    description: "Start AI triage, investigations and evidence briefs. Uses AI credits.",
+    description: "Start AI triage, investigations and evidence briefs. Investigations use your plan's investigation allowance.",
     tools: ["triage_incident", "investigate_incident", "generate_incident_brief"],
   },
 ] as const;
 
 /** How a user grants an optional scope to a client that is already connected. */
 export const MCP_HOW_TO_ENABLE =
-  "Ask the user to re-authenticate this MCP server from the client (for example /mcp, then Authenticate), or to disconnect the app in Supercheck under Connected apps and connect again, then tick the permission on the consent screen.";
+  "Ask the user to reconnect Supercheck in their AI app (or disconnect it in Supercheck under Connected apps and connect again), then tick the permission on the consent screen.";
 
 /** JWT claim carrying the project a consent was granted for. */
 export const MCP_PROJECT_CLAIM = "https://supercheck.io/project";
