@@ -3,20 +3,20 @@ title: Configuration
 description: Configure monitoring as code in supercheck.config.ts with defineConfig(), including schema, project structure, precedence, validation and deploy.
 ---
 
-`supercheck.config.ts` is a TypeScript file typed by `defineConfig()`.
+`supercheck.config.ts` defines your monitors, tests, jobs and other resources as code. It is typed by `defineConfig()`.
 
 | File | Purpose |
 |---|---|
 | `./supercheck.config.ts` | Project configuration (checked into the repo) |
 | `./supercheck.config.local.ts` | Local overrides (gitignored, optional) |
 
-The CLI also accepts `.js` and `.mjs` for both files and looks for `.ts`, then `.js`, then `.mjs`.
+Both files can also be `.js` or `.mjs`; the CLI looks for `.ts`, then `.js`, then `.mjs`.
 
 <Callout type="warn">
-Config files must never contain tokens. The CLI rejects any config containing `sck_live_*`, `sck_trigger_*` or `sck_test_*` patterns.
+Never put tokens in config files. The CLI rejects configs containing `sck_live_*`, `sck_trigger_*` or `sck_test_*` patterns.
 </Callout>
 
-Unknown keys in typed sections fail `config validate` and sync. Provider-specific `config` maps accept any keys.
+Unknown keys in typed sections fail `config validate` and sync. Provider `config` maps accept any keys.
 
 ## Full example
 
@@ -117,7 +117,7 @@ export default defineConfig({
 
 ## Precedence
 
-Settings resolve in this order, highest priority first:
+Highest priority first:
 
 | # | Source | Examples |
 |---|---|---|
@@ -155,9 +155,11 @@ Pulled test files are named `slug.{uuid}.pw.ts` or `slug.{uuid}.k6.ts`. The UUID
 
 ### Test metadata annotations
 
-`supercheck pull` writes `// @title`, `// @priority` (`low`, `medium`, `high`) and `// @tags` (comma-separated) in each script's header: the leading `//` lines, or a multi-line JSDoc block at the very top. A single-line `/** ... */` header is left alone. `@priority` and `@tags` elsewhere are ignored; `@title` is read from the first match anywhere.
+`supercheck pull` writes `// @title`, `// @priority` (`low`, `medium`, `high`) and `// @tags` (comma-separated) in each script's header: the leading `//` lines, or a multi-line JSDoc block at the very top. A single-line `/** ... */` header is left alone.
 
-The CLI strips them before comparing or sending a script, including `test create --file` and `test update --file`. `deploy` applies `@priority` (any letter case) and `@tags`, and leaves the remote value alone when one is absent. To remove all tags, use `supercheck test tag remove`.
+- `@priority` and `@tags` elsewhere are ignored. `@title` is read from the first match anywhere.
+- The CLI strips them before comparing or sending a script, including `test create --file` and `test update --file`.
+- `deploy` applies `@priority` (any letter case) and `@tags`, and leaves the remote value alone when one is absent. To remove all tags, use `supercheck test tag remove`.
 
 ```ts
 // @title Homepage Check
@@ -165,7 +167,7 @@ The CLI strips them before comparing or sending a script, including `test create
 // @tags smoke, web
 ```
 
-`pull` also writes `// @type <type>` for `agent`, `api`, `database` and `custom` tests. Browser tests have no line, and `.k6.ts` files are performance tests. `deploy` and `diff` send it as the test type and strip it. Without it a file is a browser test, so keep the line when you edit. An agent test is a `*.pw.ts` file with `// @type agent` first:
+`pull` also writes `// @type <type>` for `agent`, `api`, `database` and `custom` tests. `deploy` and `diff` send it as the test type and strip it. Without it a `*.pw.ts` file is a browser test, so keep the line when you edit. `.k6.ts` files are performance tests. An agent test is a `*.pw.ts` file with `// @type agent` first:
 
 ```ts
 // @type agent
@@ -174,9 +176,7 @@ import { test, expect } from '@supercheck/agent-test';
 
 ## Validate and deploy
 
-Run `supercheck config validate`, preview with `supercheck diff`, apply with `supercheck deploy`.
-
-Resources match by database `id`. Pulled resources carry it; new ones omit it and are created. Pruning, review and flags: [Monitoring-as-code](/docs/cli/commands#monitoring-as-code).
+Run `supercheck config validate`, preview with `supercheck diff`, apply with `supercheck deploy`. Resources match by database `id`: pulled resources carry it, new ones omit it and are created. Pruning and flags: [Monitoring-as-code](/docs/cli/commands#monitoring-as-code).
 
 ## Schema reference
 
@@ -244,7 +244,7 @@ Jobs have no `tags` field; a config containing one fails validation.
 
 ### Secrets and the AI endpoint preset in `config`
 
-Monitors reference project secrets by name, so a pulled config holds no credential.
+Monitors reference project secrets by name, so a pulled config holds no credentials.
 
 ```ts
 {
@@ -278,7 +278,7 @@ Monitors reference project secrets by name, so a pulled config holds no credenti
 }
 ```
 
-`config.mcpState` (tool-list baseline and change history) belongs to the worker: `deploy` ignores it, and `pull` and `diff` drop it, as they do `aiEndpointState`.
+`config.mcpState` (tool-list baseline and change history) belongs to the worker. `deploy` ignores it; `pull` and `diff` drop it, as they do `aiEndpointState`.
 
 ### Heartbeat monitors
 
@@ -299,7 +299,7 @@ Monitors reference project secrets by name, so a pulled config holds no credenti
 | `config.heartbeat.timezone` | IANA time zone for `cron`, such as `Europe/Berlin`. Default `UTC`; needs `cron` |
 | `alertConfig.warnings` | Warning-only alerts by kind. `heartbeat_late: true` notifies your channels when a ping is late but inside the grace period; warnings never open an incident. An unset kind takes its default: `heartbeat_late` is off; the MCP kinds (`mcp_tools_changed`, `mcp_slow`), AI endpoint kinds (`ai_slow_first_token`, `ai_model_changed`, `ai_tokens_high`) and the synthetic agent kind (`agent_run_failed`) are on, so set them to `false` to turn them off. `pull` writes only toggles that differ from the default |
 
-The ping URL is a secret and never part of the config. `deploy` prints it once when it creates a heartbeat monitor, but not with `--json` or `--quiet`; `supercheck monitor heartbeat-url <id>` shows it. `pull` never writes the URL or runtime state (last ping, late or down), and `diff` ignores them. See [Heartbeat monitors](/docs/app/heartbeat).
+The ping URL is a secret and never part of the config. `deploy` prints it once when it creates a heartbeat monitor (not with `--json` or `--quiet`); `supercheck monitor heartbeat-url <id>` shows it again. `pull` never writes the URL or runtime state (last ping, late or down), and `diff` ignores them. See [Heartbeat monitors](/docs/app/heartbeat).
 
 ### Incident fields in `alertConfig`
 
@@ -309,7 +309,9 @@ The ping URL is a secret and never part of the config. `deploy` prints it once w
 | `incidentSeverity` | `string` | auto | `sev1` to `sev4`. Omit to derive severity from the alert |
 | `autoResolveIncident` | `boolean` | `true` | Resolve the incident when the check recovers, if nobody acknowledged it |
 
-When a monitor is created without `alertConfig`, the server sets `incidentEnabled: true`, `incidentSeverity: sev2` and `autoResolveIncident: true` with alerts off and no channels (incident notifications still follow the project's incident policy). Add an `alertConfig` with `enabled: true` and `notificationProviders` to be notified. Deploy and diff skip the comparison only when the top-level `alertConfig` is omitted. A partial object is compared too, and an omitted `enabled` counts as `false`.
+A monitor created without `alertConfig` gets `incidentEnabled: true`, `incidentSeverity: sev2` and `autoResolveIncident: true`, with alerts off and no channels. Incident notifications still follow the project's incident policy. Add `alertConfig` with `enabled: true` and `notificationProviders` to be notified.
+
+Deploy and diff skip the comparison only when the top-level `alertConfig` is omitted. A partial object is compared, and an omitted `enabled` counts as `false`.
 
 </Accordion>
 <Accordion title="requirements[]" id="requirements">
@@ -330,7 +332,7 @@ Remote requirements are compared, and pruned by `deploy --delete`, only when the
 </Accordion>
 <Accordion title="statusPages[]" id="statuspages">
 
-`config validate` checks lengths and formats before anything is written; plan availability of a custom domain is checked at deploy. Omitting a field leaves the remote value unchanged; `""` clears `headline`, `description`, `supportUrl` or `customDomain`.
+`config validate` checks lengths and formats before anything is written. Custom-domain plan availability is checked at deploy. Omitting a field leaves the remote value unchanged; `""` clears `headline`, `description`, `supportUrl` or `customDomain`.
 
 | Field | Type | Description |
 |---|---|---|
@@ -390,18 +392,17 @@ Remote components missing from a declared `components` list are removed only wit
 | `type` | `string` | `email`, `slack`, `webhook`, `telegram`, `discord`, `teams` |
 | `config` | `object` | Provider-specific configuration, including webhook `method`, `headers` and `bodyTemplate` |
 
-`pull` omits masked provider secrets such as webhook URLs and credentials. Non-secret settings such as webhook `bodyTemplate` are managed config: `pull` exports them, `diff` reports edits (without exposing stored secrets) and `deploy` applies them. Keep them in source control.
+`pull` omits masked provider secrets such as webhook URLs and credentials. Non-secret settings such as webhook `bodyTemplate` are managed config: `pull` exports them, `diff` reports edits (without exposing stored secrets) and `deploy` applies them.
 
-Credentials you put in config still produce an update plan, so review provider changes in `diff` before deploying.
-
-To edit a pulled provider, change non-secret settings in the file, leave secret fields out to keep their stored values, then run `supercheck diff` and deploy. To rotate a credential, use the dashboard or `supercheck notification update --config` with the full replacement config. If you supply it through config, keep it out of source control; `diff` redacts the change.
+- To edit a pulled provider, change non-secret settings in the file, leave secret fields out to keep their stored values, then run `supercheck diff` and deploy.
+- To rotate a credential, use the dashboard or `supercheck notification update --config` with the full replacement config. A credential in config still produces an update plan, so review it in `diff` and keep it out of source control; `diff` redacts the change.
 
 </Accordion>
 </Accordions>
 
 ## Deployment state
 
-Deploys record server-assigned IDs and current names of managed resources in `supercheck.state.json`. Commit it and share it with CI so later deploys manage the same resources. Do not commit `supercheck.state.json.lock`.
+Deploys record server-assigned IDs and names of managed resources in `supercheck.state.json`. Commit it and share it with CI so later deploys manage the same resources. Never commit `supercheck.state.json.lock`.
 
 <Accordions>
 <Accordion title="State file and ownership details" id="state-details">
@@ -413,7 +414,7 @@ Names never establish ownership. If a same-name remote resource has no ID in the
 
 `config validate --offline` and `config print --offline` need no API credentials but still need a config file. `test run --offline --file <path>` needs neither.
 
-`pull` behaviour, including backups and custom globs: [pull](/docs/cli/commands#supercheck-pull).
+Backups and custom globs: [pull](/docs/cli/commands#supercheck-pull).
 
 </Accordion>
 </Accordions>

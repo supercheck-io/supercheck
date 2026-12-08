@@ -4,7 +4,7 @@ description: Ask operational questions about incidents, evidence and connected s
 icon: Sparkles
 ---
 
-Ask about your monitors, tests, runs, incidents, services, errors or logs from **Respond → Copilot**, or from an incident with **Ask Copilot**. Copilot gathers evidence and suggests checks. It can also make a few changes in Supercheck, each only after you confirm it, and never changes your own systems.
+Ask about monitors, tests, runs, incidents, services, errors or logs from **Respond → Copilot**, or from an incident with **Ask Copilot**. Copilot gathers evidence and suggests checks. It can make a few changes in Supercheck, each only after you confirm it. It never changes your own systems.
 
 ![Copilot Chat](/screenshots/sre-copilot-chat.webp)
 
@@ -19,67 +19,62 @@ Ask about your monitors, tests, runs, incidents, services, errors or logs from *
 
 <Cards className="grid-cols-1 sm:grid-cols-2">
 <Card icon={<MessageSquare className="text-ai" />} title="General chat">
-Name the service to check. Copilot finds sources in your current project and asks if the service is unclear. It also reads your project's tests, jobs, runs, monitors, incidents, status pages and services, as far as your role can view them, and links the items it names. Connector results are temporary and not added to incident evidence
+Name the service to check. Copilot finds sources in your current project and asks if the service is unclear. It also reads the tests, jobs, runs, monitors, incidents, status pages and services your role can view, and links the items it names. Connector results are temporary and not added to incident evidence
 </Card>
 <Card icon={<Siren className="text-ai" />} title="Incident chat">
-Uses the incident's saved evidence, similar past incidents and its linked service's connectors. Starts with three suggested questions; answers cite their evidence. **New chat** keeps the incident context. Results are saved on the incident
+Uses the incident's saved evidence, similar past incidents and its linked service's connectors. Starts with three suggested questions. Answers cite evidence and results are saved on the incident. **New chat** keeps the incident context
 </Card>
 </Cards>
 
 ## Live sources
 
-With **Live sources** on, Copilot can query configured [connectors](/docs/app/investigate/connectors) for fresh data. Turn it off to use only the conversation and saved evidence. If live data is unavailable, check the service and connector configuration in **Services**. A failed or incomplete query is an evidence gap, not a verified result.
+With **Live sources** on, Copilot queries configured [connectors](/docs/app/investigate/connectors) for fresh data. Turn it off to use only the conversation and saved evidence. If live data is unavailable, check the service and connector configuration in **Services**. A failed or incomplete query is an evidence gap, not a verified result.
 
 ## Changes you confirm
 
-Ask Copilot to acknowledge, assign or resolve an incident, or to schedule, end, extend or cancel a maintenance window. Copilot shows the change as a card with what it will do; nothing happens until you select the confirm button. **Cancel** discards it.
+Ask Copilot to acknowledge, assign or resolve an incident, or to schedule, end, extend or cancel a maintenance window. It shows a card describing the change. Nothing happens until you select the confirm button. **Cancel** discards it. The CLI chat stays read-only.
 
 | Rule | Detail |
 |---|---|
-| **Who** | Only roles that can make the change themselves see these cards: Project Editor and above for incidents and maintenance |
-| **Expiry** | A card waits 10 minutes, then expires; ask again to get a new one |
+| **Who** | Only roles that can make the change themselves see these cards: Project Editor and above |
+| **Expiry** | A card expires after 10 minutes. Ask again for a new one |
 | **Once** | A confirmed card runs once, even if selected twice or in two tabs |
-| **Scope** | Only items in the current project. New maintenance windows are one-off and never posted to a status page |
-| **Audit** | Each change is recorded in the audit log like the same change made through MCP |
-
-The CLI chat stays read-only.
+| **Scope** | Current project only. New maintenance windows are one-off and never posted to a status page |
+| **Audit** | Recorded in the audit log like the same change made through MCP |
 
 ## Conversations
 
 | Control | What it does |
 |---|---|
 | **New chat** | Starts a fresh thread. To leave an incident context, open **Respond → Copilot** |
-| **History** | Searches and restores your saved general and incident chats. A chat opens on its newest 20 messages; **Load earlier messages** adds older pages of 50 |
-| **Archive** | Removes a chat from history after you confirm. An archived chat cannot be continued |
+| **History** | Searches and restores your saved chats. A chat opens on its newest 20 messages. **Load earlier messages** adds pages of 50 |
+| **Archive** | Removes a chat from history after you confirm. It can't be continued |
 | **Chat help** | Shows suggested questions and available sources |
 
-Above each answer, a line such as *Looked up runs, monitor* lists what Copilot read. Select it to see each lookup with its filters and result count, or **Your role can't view this** when your role blocks it. While Copilot works, the status names the current lookup.
+A line above each answer, such as *Looked up runs, monitor*, lists what Copilot read. Select it to see each lookup with its filters and result count, or **Your role can't view this** when your role blocks it.
 
-History is private to you within your organization and project. A chat with no new message for 90 days is deleted. A stopped answer is not saved. **Regenerate** replaces the previous reply; only the new one survives a reload.
+History is private to you within your organization and project. A chat with no new message for 90 days is deleted. A stopped answer isn't saved. **Regenerate** replaces the previous reply, and only the new one survives a reload.
 
 <Accordions>
 <Accordion title="Asking useful questions and limits" id="questions-and-limits">
-Ask one focused question, then review citations and evidence gaps before acting.
+Ask one focused question, then review citations and evidence gaps before acting. Examples:
 
 - "Is checkout-api healthy? Check recent errors and latency."
 - "Which monitors are down right now?"
 - "Why did the last run of the checkout job fail?"
-- "Which incidents were resolved this week, and how?"
 - "Which evidence supports the leading hypothesis?"
-- "What should I check next to confirm this?"
 - "What changed before this started?" (incident chat)
 - "Have we seen this before?" (incident chat; past incidents may be unrelated)
 
 | Limit | Value |
 |---|---|
-| **Message length** | 4,000 characters, applied to the newest message only. Earlier replies in the chat can be longer |
-| **Conversation length** | Very long chats drop their oldest turns from what Copilot reads. A chat that is too large is rejected with *Copilot chat history is too large* |
-| **Tool calls per reply** | Up to 5 rounds of lookups. If Copilot still cannot answer, it says *Copilot reached its tool-call limit for this turn.* Ask a narrower question |
+| **Message length** | 4,000 characters, newest message only |
+| **Conversation length** | Very long chats drop their oldest turns from what Copilot reads. One that is too large is rejected with *Copilot chat history is too large* |
+| **Tool calls per reply** | Up to 5 rounds of lookups. Then Copilot says *Copilot reached its tool-call limit for this turn.* Ask a narrower question |
 | **Rate** | 30 messages per minute per person |
 | **Images, videos and files** | Not supported. Paste relevant text instead |
 
-Answers can include markdown tables and small bar, line or area charts (up to 4 series and 48 points) using only values from evidence, tool results or your messages; a chart without numeric values shows as raw data. Keep credentials in connector settings, not in chat. For a saved report, use [Incident investigation](/docs/app/investigate/incidents).
-
+Answers can include markdown tables and small bar, line or area charts (up to 4 series and 48 points) built only from evidence, tool results or your messages. A chart without numeric values shows as raw data. Keep credentials in connector settings, not in chat. For a saved report, use [Incident investigation](/docs/app/investigate/incidents).
 </Accordion>
 <Accordion title="Permissions and Cloud billing" id="permissions-billing">
 | Role | Use Copilot | Changes you confirm | Live sources |
@@ -88,14 +83,13 @@ Answers can include markdown tables and small bar, line or area charts (up to 4 
 | Project Editor | ✓ | ✓ | Not available |
 | Project Viewer | ✓ (read-only) | — | — |
 
-Viewers can ask anything their role can see; Copilot answers but never offers a change, and the composer shows **Read-only**.
+Viewers can ask anything their role can see. Copilot never offers them a change, and the composer shows **Read-only**.
 
 <Callout type="warn">
-Copilot replies, incident triage and evidence briefs need an active organization subscription and a valid billing customer; investigation runs also pause at the overage cap when the hard stop is on. If access is blocked, open **Settings → Organization → Subscription**.
+Copilot replies, incident triage and evidence briefs need an active organization subscription and a valid billing customer. Investigation runs also pause at the overage cap when the hard stop is on. If access is blocked, open **Settings → Organization → Subscription**.
 
-The free trial includes AI triage and investigations (see [rate limits](/docs/app/investigate/incidents#trial-allowance)). Copilot chat and evidence briefs need a paid plan, and the Copilot screen says so instead of showing the chat.
+The free trial includes AI triage and investigations (see [rate limits](/docs/app/investigate/incidents#trial-allowance)). Copilot chat and evidence briefs need a paid plan. The Copilot screen says so instead of showing the chat.
 </Callout>
-
 </Accordion>
 </Accordions>
 

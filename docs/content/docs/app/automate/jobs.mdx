@@ -4,13 +4,9 @@ description: Create Supercheck jobs that group tests and run on a schedule, on d
 icon: CalendarClock
 ---
 
-Jobs group tests and run them on a schedule, on demand or from CI/CD: nightly regression, post-deploy smoke tests and continuous checks of critical flows.
+A job groups tests and runs them on a schedule, on demand or from CI/CD, for example nightly regression or post-deploy smoke tests. A Playwright job runs its tests in order. A k6 job runs one test.
 
 ![Jobs List](/screenshots/jobs-list.webp)
-
-## What a job does
-
-Selected tests run in sequence (Playwright jobs), or one test for a k6 performance job. Results are aggregated into reports, and your selected channels are notified for the alert types you enable.
 
 ## Create a job
 
@@ -22,13 +18,14 @@ Creating or editing a job requires an active organization subscription and a val
 
 <Steps>
 <Step>
+### Open the form
+
 Open **Jobs** and select **Create job**, or use **Create → Job → Playwright Job**.
 </Step>
 <Step>
-Enter a **Title** such as "Nightly Regression Suite", up to 255 characters. A title must be unique in the project, ignoring case and surrounding spaces. Creating or renaming a job to a title another job uses is refused; a job that already shares a name with another can still be saved.
-</Step>
-<Step>
-Add a **Description** of what the job tests, up to 2000 characters. The dashboard form requires it; the API and CLI do not.
+### Name it
+
+Enter a **Title** (up to 255 characters, unique in the project ignoring case and surrounding spaces) and a **Description** (up to 2000 characters). The dashboard form requires the description; the API and CLI do not. Creating or renaming a job to a title another job uses is refused.
 </Step>
 </Steps>
 
@@ -38,16 +35,16 @@ Pick any mix of browser, API, database and custom tests, up to 50 per job. A k6 
 
 ![Select Tests](/screenshots/create-job-select-tests.webp)
 
-Tests run in the order you select them, and the Playwright HTML report shows them in that order. Put critical tests first so failures surface early.
+Tests run in the order you select them. Put critical tests first.
 
 ### Schedule
 
-Pick an hourly, daily, weekly, monthly or yearly time in the schedule builder, or leave the schedule empty for manual execution. Schedules are stored as five-field cron expressions (minute, hour, day of month, month, day of week) and run in UTC, so the CLI and API can set any cron down to one minute.
+Pick an hourly, daily, weekly, monthly or yearly time, or leave the schedule empty for manual runs. Schedules are five-field cron expressions (minute, hour, day of month, month, day of week) in UTC. The CLI and API accept any cron, down to one minute.
 
 <Accordions>
 <Accordion title="Common cron examples" id="cron-examples">
 
-| Schedule | Cron Expression |
+| Schedule | Cron expression |
 |----------|-----------------|
 | Every hour | `0 * * * *` |
 | Every day at midnight | `0 0 * * *` |
@@ -56,10 +53,6 @@ Pick an hourly, daily, weekly, monthly or yearly time in the schedule builder, o
 
 </Accordion>
 </Accordions>
-
-<Callout type="info">
-The Jobs list shows your 100 most recently created jobs. A job beyond that is still reachable by its direct link. A row's **Last Run** updates when any run of that job finishes, including scheduled runs.
-</Callout>
 
 ### Alerts
 
@@ -70,11 +63,11 @@ The Jobs list shows your 100 most recently created jobs. A job beyond that is st
 | **Job failures** | Notify when any test in the job fails |
 | **Job success completion** | Notify when all tests pass (optional) |
 | **Job timeouts** | Notify if the job exceeds its maximum execution time |
-| **Notification Channels** | Select email, Slack, Discord, Telegram, Microsoft Teams, or webhook |
+| **Notification Channels** | Email, Slack, Discord, Telegram, Microsoft Teams or webhook |
 
-Failure and recovery thresholds count consecutive runs. Failed and errored runs both count toward the failure threshold. A different outcome breaks the consecutive sequence.
+Thresholds count consecutive runs; failed and errored runs both count as failures.
 
-**Incidents** (in the same Alert Settings):
+**Incidents**, in the same Alert Settings:
 
 | Setting | What it does | Default |
 |---------|-------------|---------|
@@ -84,17 +77,30 @@ Failure and recovery thresholds count consecutive runs. Failed and errored runs 
 
 See [How alerts become incidents](/docs/app/investigate/incidents#how-alerts-become-incidents).
 
-## Parallel execution
+## Run a job
 
-Jobs and tests run in parallel up to your capacity, and further runs wait in the queue. Use the **RUNNING / QUEUED** indicator in the header to inspect, open or cancel runs.
+<Steps>
+<Step>
+### Start the run
+
+Select **Run** on a job in the **Jobs** list.
+</Step>
+<Step>
+### Follow it
+
+Use the **RUNNING / QUEUED** indicator in the header (1280 px and up), or open the run from **Runs**. The report appears when it completes.
+</Step>
+</Steps>
+
+Runs go in parallel up to your capacity; extra runs wait. The indicator opens a panel to open or cancel runs.
 
 ![Parallel Execution Dialog](/screenshots/parallel-execution-dialog.webp)
 
+To stop a run, select **Cancel run** and confirm with **Cancel Execution**. Partial results and the cancellation status are in the run details ([Runs](/docs/app/automate/runs)).
+
 ## CI/CD integration
 
-Create a job trigger key, store it as a secret in your CI/CD platform, and call the trigger URL after each deployment. To make the pipeline wait for the result and fail when tests fail, use the [CLI CI/CD workflow](/docs/cli/ci-cd) with `supercheck job trigger --wait`.
-
-A trigger key acts as the user who created it. If that user can no longer trigger the job, for example after a role change or removal from the project, the key is refused with `403` and works again once access is restored. Removing the user from the organization disables their trigger keys instead.
+Create a trigger key, store it as a CI secret and call the trigger URL after each deploy. To wait for the result and fail the pipeline, use `supercheck job trigger --wait` ([CLI CI/CD](/docs/cli/ci-cd)).
 
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
@@ -128,18 +134,19 @@ sequenceDiagram
 </div>
 </div>
 
-The diagram shows the CLI workflow with `--wait`. A plain HTTP trigger starts the job but does not wait for the result.
+A plain HTTP trigger starts the job without waiting. A trigger key acts as its creator: if they lose access to the job the key returns `403` until restored, and removing them from the organization disables their keys.
 
 ### Set up an API trigger
 
 <Steps>
 <Step>
-Open the job.
+### Open the CI/CD settings
+
+Open the job, select **Edit**, then **Next: Alert Settings**, then **Next: CI/CD Settings**.
 </Step>
 <Step>
-Open its **Edit** action and choose **Next: Alert Settings**, then **Next: CI/CD Settings**.
-</Step>
-<Step>
+### Create a key
+
 Select **Create Key**, then copy the trigger URL and API key.
 </Step>
 </Steps>
@@ -155,8 +162,6 @@ Select **Create Key**, then copy the trigger URL and API key.
 <Tabs items={['cURL', 'GitHub Actions', 'GitLab CI']}>
 <Tab value="cURL">
 
-**Basic trigger:**
-
 ```bash
 curl --fail-with-body --show-error --silent -X POST \
   "https://app.supercheck.io/api/jobs/YOUR_JOB_ID/trigger" \
@@ -165,8 +170,6 @@ curl --fail-with-body --show-error --silent -X POST \
 
 </Tab>
 <Tab value="GitHub Actions">
-
-**GitHub Actions example:**
 
 ```yaml
 - name: Run Supercheck Tests
@@ -177,8 +180,6 @@ curl --fail-with-body --show-error --silent -X POST \
 
 </Tab>
 <Tab value="GitLab CI">
-
-**GitLab CI example:**
 
 ```yaml
 test:
@@ -192,75 +193,59 @@ test:
 </Tabs>
 
 <Callout type="warn">
-Use a unique key per pipeline, store it as a CI secret, rotate it periodically, and revoke keys you no longer need.
+Use a unique key per pipeline, store it as a CI secret, rotate it periodically and revoke keys you no longer need.
 </Callout>
-
-## Run a job
-
-### Run manually
-
-<Steps>
-<Step>
-
-Open the **Jobs** list and select **Run** on a job.
-
-</Step>
-<Step>
-
-Follow progress from the **RUNNING / QUEUED** indicator in the header at 1280 px wide and up. Below that width, open the run from **Runs**, where the sidebar shows how many runs are active. Its **Status** updates live, and the report appears when it completes.
-
-</Step>
-</Steps>
-
-### Cancel a job
-
-Select **Cancel run** on a running job and confirm with **Cancel Execution**. Partial results and the cancellation status are in the run details. See [Runs](/docs/app/automate/runs).
 
 ## Job page
 
-Select a job in the **Jobs** list to open its page (`/jobs/<job id>`). Each row's **...** menu has **Open**, **Summary**, **Edit** and **Delete**. **Summary** opens the **Job summary** side panel on the list with the job's ID, status, schedule, description, last and next run, alerts, linked tests and the CI/CD trigger; **Open job** in the panel goes to the page. The page focuses on activity and shows:
+Select a job to open its page. A row's **...** menu has **Open**, **Summary**, **Edit** and **Delete**. **Summary** opens a side panel with the job's details.
 
 | Section | What it shows |
 |---|---|
-| Header | Name, type (Playwright or k6), description, schedule in words, next run, test count, alerts on or off, a short job ID with a copy button, and **Run**, **Edit** and **Delete** |
-| Summary | **Pass rate**, **Average duration**, **Last result** (hover the time for the full date and time zone) and **Runs, last 30 days** |
-| **Recent results** | One bar per finished run of the last 30 days (at most the latest 100), green for passed and red for failed or error. Click a bar to open that run's report; **Run history** below includes these runs for keyboard users |
-| **Tests in this job** | The job's tests in run order, each linking to its editor |
-| **Run history** | This job's runs, as many per page as fit the window on a desktop (20 on smaller screens), with **Status** and **Trigger** filters. Run ID, status and start time always show; in a narrow window **Trigger** and then **Duration** are hidden first. **View** turns any column back on, including **Triggered by**. Select a run to open its report |
+| Header | Name, type, description, schedule, next run, test count, alerts, job ID, and **Run**, **Edit**, **Delete** |
+| Summary | **Pass rate**, **Average duration**, **Last result** and **Runs, last 30 days** |
+| **Recent results** | One bar per finished run of the last 30 days (latest 100 at most), green for passed, red for failed or error. Click a bar to open the report |
+| **Tests in this job** | Tests in run order, each linking to its editor |
+| **Run history** | This job's runs with **Status** and **Trigger** filters. Select a run to open its report |
 
-Pass rate and average duration count finished runs of the last 30 days: passed, failed and error runs. Cancelled, blocked, queued and running runs are left out. **Runs, last 30 days** counts every run. Run history lists the latest 1,000 runs, the same limit as the **Runs** page.
+<Accordions>
+<Accordion title="Details" id="job-page-details">
 
-A job in another project, or one you cannot view, shows **Page Not Found**.
+- The Jobs list shows your 100 most recently created jobs. Older jobs stay reachable by direct link. **Last Run** updates when any run finishes, including scheduled runs.
+- Pass rate and average duration count passed, failed and error runs of the last 30 days. Cancelled, blocked, queued and running runs are left out. **Runs, last 30 days** counts every run.
+- Run history lists the latest 1,000 runs, the same limit as **Runs**. It shows as many rows per page as fit a desktop window (20 on smaller screens). In a narrow window **Trigger**, then **Duration**, hide first; **View** turns any column back on, including **Triggered by**.
+- A job in another project, or one you cannot view, shows **Page Not Found**.
+
+</Accordion>
+</Accordions>
 
 ## Execution limits
 
 | Job type | Limit |
 |---|---|
-| **Playwright job** | 60 minutes for the whole job. Each test also has its own 5-minute timeout |
+| **Playwright job** | 60 minutes for the whole job. Each test also has a 5-minute timeout |
 | **k6 performance job** | Exactly one test, 60 minutes per execution |
 
-k6 scripts are rejected when a literal `vus`, `maxVUs`, `preAllocatedVUs`, `startVUs`, or a VU stage target (top-level `stages` or `ramping-vus` scenarios) is above **1000**, or a literal duration is above 60 minutes.
+k6 scripts are rejected when a literal `vus`, `maxVUs`, `preAllocatedVUs`, `startVUs` or VU stage target (top-level `stages` or `ramping-vus` scenarios) is above **1000**, or a literal duration is above 60 minutes.
 
 ## Reference
 
 <Accordions>
 <Accordion title="Notification contents" id="notification-contents">
 
-Jobs send notifications through your configured alert channels:
-
-| Notification | When | Includes |
-|---|---|---|
-| **Failure** | A job fails | Job name and project, which tests failed, error summary, link to full report, execution duration |
-| **Success** (optional) | Enabled, and the job passes | Job name and project, all tests passed confirmation, execution duration, link to report |
-| **Timeout** | A job exceeds the maximum execution time | The job is automatically stopped, a timeout notification is sent, and partial results are saved |
-
+Every notification has the job name, project, duration and a report link. A failure adds the failed tests and an error summary. On a timeout the job is stopped and partial results are saved.
 
 </Accordion>
 <Accordion title="Deleting jobs" id="deleting-jobs">
 
-Deleting a job takes effect at once: the job disappears from lists, its schedule is removed, and it cannot start new runs. Queued executions are cancelled, and running ones are asked to stop; a run that is already executing may finish its current step before it stops (removal waits up to 30 minutes for it). Alerts it already sent stay in [alert history](/docs/app/communicate/alerts), marked as a deleted job. Its runs, reports and stored artifacts are then removed in the background in small batches, so a job with a long history does not slow the app down. There is no undo.
-
-If background removal hits an error (for example, storage is briefly unavailable), it is retried automatically with a growing delay.
+Deleting a job is immediate and cannot be undone. Its schedule is removed, queued runs are cancelled and running ones are asked to stop (a run mid-step may finish it; removal waits up to 30 minutes). Alerts already sent stay in [alert history](/docs/app/communicate/alerts), marked as a deleted job. Runs, reports and artifacts are removed in the background and retried on error.
 
 </Accordion>
 </Accordions>
+
+## Related
+
+<Cards>
+<Card title="Runs" href="/docs/app/automate/runs" description="Results, reports and analytics" />
+<Card title="CLI CI/CD" href="/docs/cli/ci-cd" description="Wait for results in your pipeline" />
+</Cards>

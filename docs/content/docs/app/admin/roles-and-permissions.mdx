@@ -4,11 +4,11 @@ description: Choose the right Supercheck role for each teammate, compare organiz
 icon: ShieldCheck
 ---
 
-Pick a role by the tasks a teammate needs, then check the matrix for exact permissions.
+Pick a role by what a teammate needs to do, then check the matrix for exact permissions.
 
 ## Role overview
 
-Members can view all active projects in their organization. **Project Admin** and **Project Editor** gain additional permissions only in assigned projects; their access to other projects stays read-only. Organization administrators manage all projects in their organization.
+Every member can view all active projects in their organization. **Project Admin** and **Project Editor** get extra permissions only in assigned projects and stay read-only elsewhere. **Org Owner** and **Org Admin** manage all projects.
 
 | Role | Level | Description |
 |------|-------|-------------|
@@ -48,8 +48,6 @@ flowchart LR
 
 ## Permission matrix
 
-Project Admin and Project Editor permissions apply only in assigned projects. Other active projects stay readable.
-
 ### Organization
 
 | Resource | Super Admin | Org Owner | Org Admin | Project Admin | Project Editor | Project Viewer |
@@ -74,7 +72,7 @@ Project Admin and Project Editor permissions apply only in assigned projects. Ot
 
 ### Project resources
 
-Super Admin, Org Owner, Org Admin and Project Admin share one column because their permissions match here.
+Super Admin, Org Owner and Org Admin match Project Admin here.
 
 | Resource | Action | Project Viewer | Project Editor | Project Admin and above |
 |----------|--------|:--------------:|:--------------:|:-----------------------:|
@@ -109,8 +107,6 @@ Super Admin, Org Owner, Org Admin and Project Admin share one column because the
 | **Configure and investigate live connectors** | ✓ | ✓ | ✓ | ✓ | — | — |
 | **Approve topology suggestions** | ✓ | ✓ | ✓ | ✓ | — | — |
 
-Project Editors can investigate stored evidence and manage incidents but cannot query or configure live connectors.
-
 ## Variables and secrets
 
 | Action | Super Admin | Org Owner | Org Admin | Project Admin | Project Editor | Project Viewer |
@@ -121,19 +117,17 @@ Project Editors can investigate stored evidence and manage incidents but cannot 
 | **View secret values** | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 
 <Callout type="warn">
-Project Editors can create and edit variables and reveal secret values in assigned projects, but cannot delete variables. Keep revealed values out of chat, logs and shared documents.
+Project Editors can reveal secret values in assigned projects. Keep revealed values out of chat, logs and shared documents.
 </Callout>
 
-A Super Admin can reveal secret values only in organizations they belong to. To see secrets in another organization, impersonate one of its members.
+A Super Admin can reveal secrets only in organizations they belong to, or by impersonating a member of another.
 
-## Super Admin and access scope
-
-Super Admin is a platform operator role. Customer accounts never have it.
+## Super Admin
 
 <Accordions>
 <Accordion title="System administration (Super Admin only)" id="system-administration">
 
-These permissions are exclusive to **Super Admin** users:
+Super Admin is a platform operator role that customer accounts never have. Only it can:
 
 | Capability | Description |
 |------------|-------------|
@@ -142,25 +136,6 @@ These permissions are exclusive to **Super Admin** users:
 | **View all organizations** | Access any organization's data |
 | **Queue monitoring** | View and manage job queues |
 | **System statistics** | View platform-wide metrics |
-
-</Accordion>
-<Accordion title="Access scope details" id="access-scope-details">
-
-### Organization-wide access
-
-The following roles can access **all projects** in their organization without explicit assignment:
-
-- **Super Admin** — All organizations, all projects
-- **Org Owner** — All projects in owned organizations
-- **Org Admin** — All projects in administered organizations
-- **Project Viewer** — Read-only access to all projects, so oversight and monitoring roles need no individual assignments
-
-### Assigned project permissions
-
-These roles have additional permissions in **assigned projects** and read-only access to other active projects:
-
-- **Project Admin** — Full control, but only for assigned projects
-- **Project Editor** — Create/edit permissions, but only for assigned projects
 
 </Accordion>
 </Accordions>

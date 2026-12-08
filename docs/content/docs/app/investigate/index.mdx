@@ -4,7 +4,7 @@ description: Open an incident, run a read-only AI SRE investigation, review cite
 icon: Siren
 ---
 
-Open an incident, run a read-only investigation and review cited findings. Apply fixes with your own tools, then confirm recovery with tests or monitors.
+Open an incident, run a read-only investigation, review cited findings, then confirm recovery with tests or monitors. You apply fixes with your own tools.
 
 <Cards className="grid-cols-1 sm:grid-cols-3">
 <Card icon={<ShieldCheck className="text-respond" />} title="Read-only">
@@ -55,7 +55,7 @@ sequenceDiagram
 
 ## Native evidence
 
-Supercheck reads stored summaries and artifact references from its own tests, monitors, runs and status pages.
+Supercheck reads stored summaries and artifact references from its own data.
 
 | Source | Examples |
 |---|---|
@@ -66,16 +66,16 @@ Supercheck reads stored summaries and artifact references from its own tests, mo
 | **Deploys** | [Recorded deploys](/docs/app/investigate/deployments) of the incident's services from the day before it, listed first |
 
 <Callout type="info">
-The agent reads bounded text evidence and artifact references. It does not watch videos or analyze screenshots; open those from the source run or monitor.
+The agent reads bounded text evidence and artifact references. It doesn't watch videos or analyze screenshots. Open those from the source run or monitor.
 </Callout>
 
 ## Service catalog
 
-Register your systems in **Services** for causal discovery, dependency tracking and connector scoping. Optional for stored-evidence investigations. See [AI SRE setup](/docs/app/admin/ai-sre-setup#services).
+Register systems in **Services** for causal discovery, dependency tracking and connector scoping. It's optional for stored-evidence investigations. See [AI SRE setup](/docs/app/admin/ai-sre-setup#services).
 
 ![Services Catalog](/screenshots/sre-services-catalog.webp)
 
-A service shows its health, incidents, alerts, deployments, linked resources and dependencies. **Activity** lists recent incidents; **Resources** and **Dependencies** list what is linked and what the service calls or is called by. Editors get edit and remove buttons on each row. If a service cannot be opened, the page says whether it was not found, you lack access, or loading failed.
+A service shows its health, incidents, alerts, deployments, linked resources and dependencies. Editors get edit and remove buttons on each row.
 
 ![Service detail](/screenshots/sre-service-detail.webp)
 

@@ -4,9 +4,9 @@ description: Configure services, read-only integrations, saved queries and Priva
 icon: Wrench
 ---
 
-Organization owners and admins configure AI SRE from **Settings → Organization**; only they can open this page. Project admins can still add connectors from the **AI SRE** step of [Project setup](/docs/app/project-setup) and read them through the API (`GET /api/sre/integrations`; connectors are created and changed in the app only). Responders start from **Respond → Incidents**; **Copilot** sits under **Respond**, and **Services** under **More**. Open **Setup guide** (under **More** on Integrations, or beside **Add service** and **Add query**) to review setup status.
+Organization owners and admins configure AI SRE from **Settings → Organization**. Project admins can add connectors from the **AI SRE** step of [Project setup](/docs/app/project-setup) and read them through the API. Responders start from **Respond → Incidents**. **Copilot** is under **Respond** and **Services** under **More**. Open **Setup guide** (under **More** on Integrations, or beside **Add service** and **Add query**) to check setup status.
 
-Connectors and Private Agents are optional; start with stored evidence.
+Connectors and Private Agents are optional. Start with stored evidence.
 
 <Cards className="grid-cols-1 sm:grid-cols-3">
 <Card icon={<Boxes className="text-type-cobalt" />} title="Services">
@@ -28,30 +28,43 @@ Providers inside your network
 
 ![Add a service](/screenshots/sre-add-service-dialog.webp)
 
-Set name, tier, **Status** (**Active** or **Deprecated**), environment, owner team, **Owner**, OpenTelemetry service name, **Slack channel**, repository URL, **Tags** and **Description**. **Owner** is one project editor or admin: an alert incident for the service is assigned to them, and they are emailed when someone else opens a SEV1 or SEV2 if the project's incident policy has **Email the service owners for SEV1 and SEV2** on. The list opens on **Active** services; archiving marks a service deprecated, and the **Status** filter shows it again (it can also list merged services). The **Incidents (30d)** column counts incidents opened in the last 30 days with the service as their primary service; a newly created service shows `-` until the list reloads. The detail page has three sections.
+Set name, tier, **Status** (**Active** or **Deprecated**), environment, owner team, **Owner**, OpenTelemetry service name, **Slack channel**, repository URL, **Tags** and **Description**.
+
+- **Owner** is one project editor or admin. Alert incidents for the service are assigned to them. They are emailed when someone else opens a SEV1 or SEV2 if the project's incident policy has **Email the service owners for SEV1 and SEV2** on.
+- The list opens on **Active** services. Archiving marks a service deprecated. The **Status** filter shows it again, and can also list merged services.
+- **Incidents (30d)** counts incidents from the last 30 days that have the service as primary service. A new service shows `-` until the list reloads.
+
+The detail page has three sections.
 
 | Section | Shows |
 |---|---|
-| **Activity** | Opens first. Recent incidents for the service, open and resolved |
-| **Resources** | Linked monitors, jobs, tests, k6 runs, and status components |
+| **Activity** | Opens first. Recent open and resolved incidents |
+| **Resources** | Linked monitors, jobs, tests, k6 runs and status components |
 | **Dependencies** | Service relationships. Expand **Suggested dependencies** to approve or reject discoveries and review past decisions |
 
-Beside the tabs, **Service health** shows the status with an explanation, counts of active incidents, firing alerts, linked resources and dependencies, and the service's owner, repository, Slack channel and tags. The health score appears when nothing is open or firing. **Recent alerts** and **Recent deployments** follow. Suggested relationships are not used as dependencies or for alert correlation until an authorized user approves them.
+**Service health** beside the tabs shows the status with an explanation, counts of active incidents, firing alerts, linked resources and dependencies, and the owner, repository, Slack channel and tags. The health score appears when nothing is open or firing. **Recent alerts** and **Recent deployments** follow. Suggested relationships aren't used as dependencies or for alert correlation until an authorized user approves them.
 
-To link a resource, open the service, then **Resources → Link resource**. Pick the **Resource type** (**Monitor**, **Job**, **Test**, **Status component** or **k6 run**), the **Resource**, and the **Relationship** (**Monitors service**, **Owned by service** or **Service depends on resource**), then **Link resource**. Alerts from a linked monitor or job open incidents on this service, so its owner is assigned and connectors scoped to it are searched.
+To link a resource, open the service, then **Resources → Link resource**. Pick the **Resource type** (**Monitor**, **Job**, **Test**, **Status component** or **k6 run**), the **Resource** and the **Relationship** (**Monitors service**, **Owned by service** or **Service depends on resource**), then select **Link resource**. Alerts from a linked monitor or job open incidents on this service, so its owner is assigned and connectors scoped to it are searched.
 
 ### Service map
 
-Choose **Map** beside **List** on the Services page (or open `/services?view=map`) to see active services and how they depend on each other. An arrow points from a service to the service it depends on. Only approved, active dependencies are drawn; pending or rejected suggestions and stale links are left out. A service with an open incident is outlined and shows its severity and number, in the same colours as incident badges: red for SEV1, amber for SEV2 and SEV3, grey for SEV4. On a phone the map opens on the service with the worst open incident (or the services nothing depends on); **Fit to view** shows the whole map. Select a service, or Tab to it and press Enter, to open it. Use the zoom and **Fit to view** buttons, or drag and pinch, to move around. The **List** view shows the same services as text. If no dependencies exist yet, the map links to a service's **Dependencies** tab (`/services/<id>?tab=dependencies`) to add one.
+Choose **Map** beside **List** to see active services and their dependencies. An arrow points from a service to the one it depends on.
+
+- Only approved, active dependencies are drawn. Pending, rejected and stale links are left out.
+- A service with an open incident is outlined with its severity and number: red for SEV1, amber for SEV2 and SEV3, grey for SEV4.
+- Select a service, or Tab to it and press Enter, to open it. Zoom, **Fit to view**, drag and pinch move around.
+- On a phone, the map opens on the service with the worst open incident, or the services nothing depends on.
+- With no dependencies yet, the map links to a service's **Dependencies** tab to add one.
 
 ## Integrations
 
-In **Settings → Organization → Integrations**, select **Add connector**, choose the **Connector type** and set its service scope. Use the narrowest credential and scope your queries need, and validate after setup. See [Connectors](/docs/app/investigate/connectors) for providers. Connectors are optional.
+In **Settings → Organization → Integrations**, select **Add connector**, choose the **Connector type** and set its service scope. Use the narrowest credential and scope your queries need, and validate after setup. See [Connectors](/docs/app/investigate/connectors) for providers.
 
 <Accordions>
 <Accordion title="Read integrations through the API" id="get-sre-integrations">
+`GET /api/sre/integrations` returns the project's read-only SRE connectors, setup options and notification-to-connector bindings. Connectors and bindings are created and changed in the app only.
 
-`GET /api/sre/integrations` returns the calling project's read-only SRE connectors, their setup options, and the notification-to-connector bindings in one call. Use a browser session, where the active project is used by default (send `x-project-id` to read another project you can access), or a CLI token, where the token's project is used. The endpoint needs `sre_connector:view`, which every project role has (Project Viewer and above).
+Authenticate with a browser session (the active project is used, or send `x-project-id` for another project you can access) or a CLI token (the token's project is used). It needs `sre_connector:view`, which every project role has.
 
 ```bash
 curl https://app.supercheck.io/api/sre/integrations \
@@ -74,84 +87,72 @@ curl https://app.supercheck.io/api/sre/integrations \
 | Field | Contents |
 |---|---|
 | `connectors` | Each connector's `id`, `name`, `type`, `status`, `riskLevel`, `executionMode` (`direct` or `private_agent`), `scopedServiceIds`, whether it has credentials, its query limits and its last validation result |
-| `setupOptions` | Active `services`, and the `privateAgents` that support connectors (with their status), that can be assigned to a connector |
+| `setupOptions` | Active `services` and the `privateAgents` (with status) that can be assigned to a connector |
 | `bindings` | Each binding's `integrationKey`, `correlationStrategy`, notification provider, external connector and bound services |
-| `bindingSetupOptions` | Enabled notification providers, bindable connectors and active services that can be used to create a binding |
+| `bindingSetupOptions` | Enabled notification providers, bindable connectors and active services for creating a binding |
 
-The endpoint is read-only: connectors and bindings are created and changed in the app.
+**Errors:**
 
-**Errors:** `401` for a missing or invalid credential, `403` when the session or token cannot use the project, `409` when a browser session sends `x-supercheck-project-id` for a project other than the one the request resolved to (the active project, or the `x-project-id` override), `500` with `{ "error": "Unable to authorize SRE API request" }` when authorization fails unexpectedly, and `500` with `{ "success": false, "error": "Failed to load integrations" }` for any other unexpected failure. When one lookup fails, the response is `500` with that lookup's error and the failed list empty.
-
+| Code | Cause |
+|---|---|
+| `401` | Missing or invalid credential |
+| `403` | The session or token can't use the project |
+| `409` | A browser session sends `x-supercheck-project-id` for a project other than the one the request resolved to (the active project, or the `x-project-id` override) |
+| `500` | `{ "error": "Unable to authorize SRE API request" }` when authorization fails unexpectedly. `{ "success": false, "error": "Failed to load integrations" }` for any other failure. When one lookup fails, the response is `500` with that lookup's error and the failed list empty |
 </Accordion>
 </Accordions>
 
 ## Saved queries (optional)
 
-Saved queries are named templates for read-only questions your team repeats, such as a service's 5xx rate over five minutes. You do not need one for stored evidence or live connector searches. In **Settings → Organization → Integrations**, choose **More → Saved queries**, then **Add query**.
+Saved queries are named templates for read-only questions your team repeats, such as a service's 5xx rate over five minutes. Stored evidence and live connector searches don't need one. In **Settings → Organization → Integrations**, choose **More → Saved queries**, then **Add query**.
 
 | Property | Behavior |
 |---|---|
-| **Connector** | Each query is tied to one enabled connector |
+| **Connector** | Each query is tied to one enabled connector. Names are unique per connector among active queries |
 | **Validation** | Parameters and allowlist are validated |
 | **Limits** | **Max rows** (100, up to 1,000), **Max bytes** (1 MB, up to 5 MB) and **Max seconds** (10, up to 30) cap each run. For logs, **Max rows** counts evidence items after [repeated lines are grouped](/docs/app/investigate/connectors#log-grouping), not raw lines |
 | **Query types** | Depend on the connector, such as PromQL, LogQL, TraceQL and HTTP GET |
-| **Disabling** | Prevents future executions. Evidence already collected stays |
+| **Disabling** | Stops future executions. Evidence already collected stays |
 
 ![Saved queries under Integrations](/screenshots/sre-integrations-saved-queries.webp)
 
-Query names must be unique per connector among active queries.
-
 <Accordions>
 <Accordion title="Parameter rules and connector settings" id="saved-query-rules">
-
-- A template must use at least one parameter, such as `$service`. A template with no parameter is refused.
-- A parameter that can be free text must sit inside quotes in the template, such as `{service="$service"}`.
-- Outside quotes, constrain it with an **enum**, an **allowlist** or a **pattern** that admits only plain tokens (letters, digits and similar; no spaces or query syntax). Over-broad patterns such as `.*` are rejected on save, and so is a pattern too slow to evaluate, such as one with nested quantifiers or overlapping alternatives. A stored pattern that is too slow rejects the value when the query runs.
+- A template needs at least one parameter, such as `$service`. A template with none is refused.
+- A parameter that can be free text must sit inside quotes, such as `{service="$service"}`.
+- Outside quotes, constrain it with an **enum**, an **allowlist** or a **pattern** that admits only plain tokens (letters, digits and similar, no spaces or query syntax). Over-broad patterns such as `.*` are rejected on save, and so is a pattern too slow to evaluate, such as one with nested quantifiers or overlapping alternatives. A stored pattern that is too slow rejects the value when the query runs.
 - `allowParens` works only on Azure Monitor connectors, in `metrics:` templates.
-- **Grafana** connectors need the service account token saved under `apiKey`, `api_key` or `secret`. Any other key name is rejected when you save.
-- A connector's **default time window** is 60 minutes unless you change it. A longer search is refused with a message naming the limit; raise the window or shorten the search.
-
+- **Grafana** connectors need the service account token saved under `apiKey`, `api_key` or `secret`. Other key names are rejected on save.
+- A connector's **default time window** is 60 minutes unless you change it. A longer search is refused with a message naming the limit. Raise the window or shorten the search.
 </Accordion>
 </Accordions>
 
 ## Private Agents
 
-Use a Private Agent when a provider is reachable only inside your network. You keep the Supercheck dashboard and run only the agent in your network; no inbound firewall access is required.
+Use a Private Agent when a provider is reachable only inside your network. You run only the agent there. No inbound firewall access is needed.
 
 <Steps>
 <Step>
-
 ### Register the agent
-
-In **Settings → Organization → Private Agents**, register it. Filter the list by status, scope or network; select a row for its version, last heartbeat and the connectors that use it.
-
+In **Settings → Organization → Private Agents**, register it. Filter the list by status, scope or network. Select a row for its version, last heartbeat and the connectors that use it.
 </Step>
 <Step>
-
 ### Run it
-
 [Run it with Docker Compose](/docs/app/deployment/private-agent) in your network until it shows **connected**.
-
 </Step>
 <Step>
-
 ### Add a connector
-
-Add a connector in **Integrations**, choose **Private Agent** and select the agent.
-
+In **Integrations**, add a connector, choose **Private Agent** and select the agent. Keep provider credentials in the connector's credential fields.
 </Step>
 <Step>
-
 ### Validate
-
 Validate the connector, then enable live sources in an investigation.
-
 </Step>
 </Steps>
 
-Keep provider credentials in the connector's credential fields.
-
-To remove an agent, choose **Delete agent** in its row menu. Deleting an agent that connectors still use is refused; delete those connectors or move them to another agent first. Deleting it also removes its credentials and job history, and evidence already collected in investigations stays.
+<Callout type="warn">
+**Delete agent** (row menu) also removes the agent's credentials and job history. It is refused while connectors still use the agent, so delete those connectors or move them first. Evidence already collected stays.
+</Callout>
 
 ## Setup order
 
@@ -175,15 +176,13 @@ flowchart TB
     class Need,Reach decision
 ```
 
-Optionally save a query for questions responders repeat, and validate each connector with live sources enabled before an incident.
+Optionally save a query for repeated questions, and validate each connector with live sources enabled before an incident.
 
 <Accordions>
 <Accordion title="Usage limit and stuck runs" id="usage-limit">
+Each organization has a daily AI usage limit shared by investigations, triage, evidence briefs and Copilot chat. It counts tokens reported by the AI provider and resets at 00:00 UTC. At the limit, new AI requests return a "daily AI usage limit" message and evidence briefs fall back to a plain summary.
 
-Each organization has a daily AI usage limit shared by investigations, triage, evidence briefs and Copilot chat. It counts tokens reported by the AI provider and resets at 00:00 UTC. When reached, new AI requests return a "daily AI usage limit" message and evidence briefs fall back to a plain summary.
-
-If an investigation stops reporting, wait five minutes, then start a new run. Failed runs are not charged and do not use the free-trial allowance.
-
+If an investigation stops reporting, wait five minutes, then start a new run. Failed runs aren't charged and don't use the free-trial allowance.
 </Accordion>
 </Accordions>
 
@@ -191,7 +190,7 @@ If an investigation stops reporting, wait five minutes, then start a new run. Fa
 
 | Task | Required permission |
 |---|---|
-| Manage integrations, saved queries, or Private Agents | Connector configure |
-| Edit service metadata, dependencies, or links | Service update |
+| Manage integrations, saved queries or Private Agents | Connector configure |
+| Edit service metadata, dependencies or links | Service update |
 | Approve topology suggestions | Service configure |
 | Create or investigate incidents | Matching incident permission |

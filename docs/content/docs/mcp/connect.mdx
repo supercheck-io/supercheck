@@ -4,14 +4,14 @@ description: Add the Supercheck MCP server to Claude, Cursor, VS Code and other 
 icon: Link
 ---
 
-Connect Claude, Cursor, VS Code or any MCP client to `https://app.supercheck.io/api/mcp`. You need access to the project you want to share.
+Connect Claude, Cursor, VS Code or any MCP client to `https://app.supercheck.io/api/mcp`. You need access to the project you share.
 
 ## Add the server
 
 <Tabs items={['Claude', 'Claude Code', 'Cursor', 'VS Code', 'Other clients']}>
 <Tab value="Claude">
 
-Open [Supercheck in the Claude connectors directory](https://claude.ai/directory/connectors/supercheck) and select **Connect**. This works in Claude on the web, desktop and mobile.
+Open [Supercheck in the Claude connectors directory](https://claude.ai/directory/connectors/supercheck) and select **Connect**. Works on web, desktop and mobile.
 
 </Tab>
 <Tab value="Claude Code">
@@ -25,7 +25,7 @@ Then run `/mcp` inside Claude Code, choose **supercheck**, and sign in.
 </Tab>
 <Tab value="Cursor">
 
-Add to `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (all projects):
+Add to `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (all):
 
 ```json
 {
@@ -58,7 +58,7 @@ ChatGPT and any client with remote MCP and OAuth: add a **custom connector** wit
 
 ## Approve the connection
 
-The first time a tool connects, your browser opens Supercheck.
+Your browser opens Supercheck the first time a tool connects.
 
 <Steps>
 <Step>
@@ -67,25 +67,25 @@ Sign in if you are not already.
 </Step>
 <Step>
 ### Check the app name
-An app that proves its identity with a Client ID Metadata Document shows the host that controls it. An app that registered itself shows an amber **Unverified app** warning, because anyone could have chosen its name. Continue only if you just started the connection.
+A verified app (Client ID Metadata Document) shows the host that controls it. A self-registered app shows an amber **Unverified app** warning, because anyone could have chosen its name. Continue only if you just started the connection.
 </Step>
 <Step>
 ### Choose one project
-The list shows only projects you can access. Each connection is tied to one project; connect again to share another.
+Each connection is tied to one project. Connect again to share another.
 </Step>
 <Step>
 ### Choose permissions
-Tick what the app may do. Each permission lists the tools it unlocks.
+Tick what the app may do. Each permission lists its tools.
 </Step>
 <Step>
 ### Approve
-Select **Approve**. The tool returns to your editor, connected.
+Select **Approve**.
 </Step>
 </Steps>
 
 ## Choosing permissions
 
-The approval screen always shows three permissions, whatever the app asked for:
+The approval screen always shows these three permissions, whatever the app asked for:
 
 | Permission | Scope | Lets the app | Starts |
 |---|---|---|---|
@@ -93,18 +93,18 @@ The approval screen always shows three permissions, whatever the app asked for:
 | **Manage incidents** | `mcp:incidents:write` | Declare, assign, acknowledge and resolve incidents, and schedule maintenance windows | Off |
 | **AI SRE** | `mcp:sre` | Start AI triage, investigations and evidence briefs. Investigations use investigation units | Off |
 
-- A new connection starts with Read only. The app gets only the boxes you tick, even if it asked for more. If the app asked for `offline_access`, it also gets refresh access so you stay connected; that is not a tool permission and has no box.
-- Reconnecting to a project the app already uses starts from what you granted before. Approving replaces it with what is ticked, so unticking a box removes that permission. Your most recent approval for an app and project wins. It changes only your own grant, never another member's.
+- A new connection starts with Read only. The app gets only the boxes you tick, even if it asked for more. `offline_access` adds refresh access so you stay connected; it is not a tool permission and has no box.
+- Reconnecting starts from your earlier grant. Approving replaces it with what is ticked, so unticking removes a permission. Your latest approval for an app and project wins, and changes only your own grant.
 - Your role still applies. A viewer who ticks **Manage incidents** still cannot resolve an incident.
-- Tools you did not grant still appear in the app. If your role allows the action, calling one returns `scope_required`; if it does not, the call returns `forbidden`, and reconnecting will not help. See [a tool returns scope_required](/docs/mcp/troubleshooting#mcp-t14).
+- Ungranted tools still appear in the app. Calling one returns `scope_required` if your role allows the action, otherwise `forbidden` (reconnecting will not help). See [a tool returns scope_required](/docs/mcp/troubleshooting#mcp-t14).
 
-To add a permission later, re-authenticate from the app (in Claude Code, `/mcp`, choose **supercheck**, then **Authenticate**) and tick it. If the app does not offer that, disconnect it under **Connected apps** and connect again.
+To add a permission later, re-authenticate (in Claude Code: `/mcp`, choose **supercheck**, **Authenticate**) and tick it. If the app cannot, disconnect it under **Connected apps** and connect again.
 
-Then try: "Use Supercheck to list the failed runs from today", "Which monitors are down right now?" or "Summarize the most recent incident and its root cause."
+Try: "Use Supercheck to list the failed runs from today", "Which monitors are down right now?" or "Summarize the most recent incident and its root cause."
 
 ## Manage or remove a connection
 
-Open **Connected apps** from the user menu (or press Cmd+K and type it). The same list is under **Account**, **Connected apps**. Each row shows the app, whether its publisher is verified, the project, the permissions you granted, when it connected and its last sign-in refresh. **Disconnect** removes access at once: the next call is refused, even with a recent token. Tool calls are recorded in the audit log with user, app, project and duration, never arguments or results.
+Open **Connected apps** from the user menu (or press Cmd+K and type it), or under **Account**. Each row shows the app, whether its publisher is verified, the project, your granted permissions, when it connected and its last sign-in refresh. **Disconnect** removes access at once, even with a recent token. Tool calls are audit-logged with user, app, project and duration, never arguments or results.
 
 ![Connected apps](/screenshots/connected-apps.webp)
 
@@ -113,9 +113,8 @@ Open **Connected apps** from the user menu (or press Cmd+K and type it). The sam
 
 Clients must use Streamable HTTP and send `Accept: application/json, text/event-stream` on POST requests.
 
-Clients that build the OAuth flow by hand should name the MCP server as the `resource` on the authorization request: `resource=https://app.supercheck.io/api/mcp`, the URL you connect to. Send it at most once with the other authorization parameters: in the query string for a GET request, or in the form body for a POST. Those are `response_type=code`, `client_id`, `redirect_uri`, `scope`, `state` and PKCE. An omitted `resource` means this MCP server; a repeated or different value returns `400 invalid_target`. The token exchange does not require `resource`, but if you send it there, or on a refresh, it must be the same value. MCP SDKs and connectors send it for you.
-
-A request with an `Origin` header (browsers always send one) must come from `https://app.supercheck.io`, or the server answers `403 invalid_request_origin`. Command-line and desktop clients usually send no `Origin`.
+- **OAuth by hand:** put `resource=https://app.supercheck.io/api/mcp` on the authorization request, once, with `response_type=code`, `client_id`, `redirect_uri`, `scope`, `state` and PKCE (query string for GET, form body for POST). An omitted `resource` means this server. A repeated or different value returns `400 invalid_target`. The token exchange and refresh do not need `resource`, but if sent it must match. MCP SDKs and connectors send it for you.
+- **Origin:** a request with an `Origin` header (browsers always send one) must come from `https://app.supercheck.io`, or the server answers `403 invalid_request_origin`. Command-line and desktop clients usually send none.
 
 </Accordion>
 </Accordions>

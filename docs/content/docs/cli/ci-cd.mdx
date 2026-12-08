@@ -3,20 +3,20 @@ title: CI/CD Integration
 description: Run the Supercheck CLI in GitHub Actions, GitLab CI and Docker pipelines to trigger jobs, wait for results, gate deployments and record deploys.
 ---
 
-Trigger jobs, wait for results and gate deployments from CI/CD.
+Trigger jobs, wait for results and gate deployments from your pipeline.
 
 <Brands names={["github-actions", "gitlab", "docker"]} labels={{ gitlab: "GitLab CI" }} />
 
 ## Secrets
 
-Set these in your CI/CD platform's secret store:
+Store these in your CI secret store:
 
 | Secret | Description |
 |---|---|
-| `SUPERCHECK_TRIGGER_KEY` | Job-specific trigger key (`sck_trigger_*`) for `supercheck job trigger` |
-| `SUPERCHECK_TOKEN` | CLI token (`sck_live_*`) for general API commands and `job trigger --wait` |
+| `SUPERCHECK_TRIGGER_KEY` | Trigger key (`sck_trigger_*`) for `job trigger` |
+| `SUPERCHECK_TOKEN` | CLI token (`sck_live_*`) for API commands and `job trigger --wait` |
 
-Pass the job ID as the `supercheck job trigger` argument; the CLI reads no job ID variable. Cloud needs no URL setting.
+Pass the job ID as the `job trigger` argument; the CLI reads no job ID variable. Cloud needs no URL setting.
 
 ## Pipelines
 
@@ -45,9 +45,7 @@ jobs:
       timeout: 300
 ```
 
-`SUPERCHECK_TOKEN` is needed only because of `wait: true`.
-
-Other inputs: `supercheck-url` (default: the URL in `supercheck.config.ts`, `https://app.supercheck.io` unless changed), `node-version` (default `24`) and `cli-version`.
+`SUPERCHECK_TOKEN` is needed only for `wait: true`. Other inputs: `supercheck-url` (default: the URL in `supercheck.config.ts`), `node-version` (default `24`) and `cli-version`.
 
 ### Manual setup
 
@@ -148,7 +146,7 @@ supercheck-deploy:
 </Tab>
 <Tab value="Docker">
 
-Set `SUPERCHECK_JOB_ID` and the tokens in your environment, then run the CLI in the Node.js image:
+Set `SUPERCHECK_JOB_ID` and the tokens, then run the CLI in the Node.js image:
 
 ```bash
 # Trigger a job
@@ -184,7 +182,7 @@ services:
 
 ## Record deploys
 
-`supercheck deploy` pushes your Supercheck configuration. To record a deploy of your own service, add `supercheck deployments record --service <name>` to the job that deploys it, so incidents and AI SRE investigations line up with releases. See [Deploy tracking](/docs/app/investigate/deployments) for GitHub Actions and GitLab examples.
+To line incidents and AI SRE investigations up with releases, add `supercheck deployments record --service <name>` to the job that deploys your service. Examples for GitHub Actions and GitLab: [Deploy tracking](/docs/app/investigate/deployments).
 
 ## Exit codes
 
@@ -198,7 +196,7 @@ services:
 | `5` | Timeout | Increase `--timeout` value |
 | `130` | Interrupted | Stream cancelled with Ctrl+C |
 
-Without a terminal, an operation that needs confirmation exits `3` with `CONFIRMATION_REQUIRED`. Review the JSON plan, then pass `--force` for an authorized write.
+Without a terminal, an operation that needs confirmation exits `3` with `CONFIRMATION_REQUIRED`. Review the JSON plan, then pass `--force`.
 
 <Accordions>
 <Accordion title="Handle exit codes in GitHub Actions" id="exit-code-handling">

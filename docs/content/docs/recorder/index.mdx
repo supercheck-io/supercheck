@@ -20,49 +20,54 @@ flowchart LR
 | Chrome | [Chrome Web Store](https://chromewebstore.google.com/detail/supercheck-recorder/gfmbcelfhhfmifdkccnbgdadibdfhioe) |
 | Edge | [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/supercheck-recorder/ngmlkgfgmdnfpddohcbfdgihennolnem) |
 
-It needs Chrome or Edge 114 or later (Manifest V3 side-panel support). Store builds update automatically. For air-gapped installs, see [Install without the stores](#install-without-the-stores).
+Needs Chrome or Edge 114 or later. Store builds update automatically. For managed or air-gapped browsers, see [Install without the stores](#install-without-the-stores).
 
 ## Connect Supercheck
 
-Install the extension in the browser profile you use for Supercheck, sign in, and open any page of `https://app.supercheck.io`. The extension connects automatically, with no API key or URL entry.
+Install the extension in the browser profile you use for Supercheck, sign in, and open any page of `https://app.supercheck.io`. It connects automatically, with no API key or URL to enter.
 
 ## Record a test
 
 <Steps>
 <Step>
 
-In a browser test in the Playground, select **Start Recording** in the recording banner for the page you want to test.
+### Start recording
+
+In a browser test in the Playground, select **Start Recording** in the recording banner for the page you want to test. Then click the Supercheck Recorder icon, or press `Shift+Alt+R`.
 
 </Step>
 <Step>
 
-Click the Supercheck Recorder icon, or press `Shift+Alt+R`.
+### Interact with the page
+
+The side panel shows the generated Playwright code to review or edit. Press `Shift+Alt+C` to inspect elements without recording actions.
 
 </Step>
 <Step>
 
-Interact with the page. The side panel shows the generated Playwright code to review or edit.
+### Send it to the Playground
+
+Select **Save** in the recorder. If the editor has unsaved changes, the Playground asks before replacing them.
 
 </Step>
 <Step>
 
-Select **Save** in the recorder to send the code to the Playground editor. If the editor has unsaved changes, the Playground asks before replacing them.
+### Save the test
 
-</Step>
-<Step>
-
-In the Playground, select **Save** (or **Update**) to persist the test to your project.
+In the Playground, select **Save** (or **Update**) to keep the test in your project.
 
 </Step>
 </Steps>
 
-Press `Shift+Alt+C` to inspect elements without recording actions.
-
 ## Permissions and data
 
-The extension requests debugger, tabs, storage, side-panel, scripting, and host access to all sites (`<all_urls>`, shown by the browser as reading and changing data on all websites) because a recording can start on any page. It uses them to record the selected tab and hand the code to the Playground. Recordings can capture text typed into forms, so review the code and avoid recording real secrets. The browser profile stores the connection details: disconnect before sharing the profile, and revoke the key in Supercheck if the profile or device is lost.
+The extension requests debugger, tabs, storage, side-panel, scripting and host access to all sites (`<all_urls>`, shown by the browser as reading and changing data on all websites), because a recording can start on any page. It uses them only to record the selected tab and hand the code to the Playground.
 
-The page API is injected only on the [Supercheck origin](#connect-supercheck). Other pages cannot use it, read the credential, or start a recording.
+<Callout type="warn">
+Recordings can capture text typed into forms. Review the code and avoid recording real secrets. The browser profile stores the connection details: disconnect before sharing the profile, and revoke the key in Supercheck if the profile or device is lost.
+</Callout>
+
+The page API is injected only on the [Supercheck origin](#connect-supercheck). Other pages cannot use it, read the credential or start a recording.
 
 ## Install without the stores
 
@@ -71,22 +76,23 @@ For enterprise and air-gapped environments, install the packaged extension from 
 <Steps>
 <Step>
 
-Download `supercheck-recorder-v<version>.zip` from [Recorder releases](https://github.com/supercheck-io/supercheck/releases?q=recorder-v).
+### Download
+
+Get `supercheck-recorder-v<version>.zip` from [Recorder releases](https://github.com/supercheck-io/supercheck/releases?q=recorder-v).
 
 </Step>
 <Step>
 
-Unzip it and open `chrome://extensions`.
+### Load it
+
+Unzip it, open `chrome://extensions`, enable **Developer mode**, select **Load unpacked** and choose the unzipped folder.
 
 </Step>
 <Step>
 
-Enable **Developer mode**, select **Load unpacked**, and choose the unzipped folder.
+### Pin it
 
-</Step>
-<Step>
-
-Pin the extension. Unpacked installs do not auto-update; repeat after each recorder release.
+Pin the extension. Unpacked installs do not auto-update, so repeat after each recorder release.
 
 </Step>
 </Steps>
@@ -107,3 +113,10 @@ Pin the extension. Unpacked installs do not auto-update; repeat after each recor
 
 </Accordion>
 </Accordions>
+
+## Related
+
+<Cards>
+<Card title="Playground" href="/docs/app/automate/playground" description="Run, enhance and save the recorded test" />
+<Card title="Browser test" href="/docs/app/automate/browser-test" description="Playwright actions and selectors" />
+</Cards>
