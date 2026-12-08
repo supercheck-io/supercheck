@@ -118,7 +118,7 @@ In **Alert Settings**, turn on alerts and pick your **Notification Channels**: e
 
 ## Read a failed check
 
-A failed synthetic check keeps a detailed report (passing checks do not). Open it from the report icon in the **Result** column of the check results table.
+A failed synthetic check keeps a detailed report once its upload succeeds (passing checks do not). Open it from the report icon in the **Result** column of the check results table.
 
 | Section | What it tells you |
 |---|---|
@@ -142,7 +142,7 @@ supercheck monitor create --name "Docs search journey" --type synthetic_test \
   --test-id <test-uuid> --interval-minutes 5
 ```
 
-A monitor created this way has no notification channels, but it still opens incidents (sev2) on failure. To manage it as code, run `supercheck pull` first: it writes the monitors into `supercheck.config.ts` and the tests into `_supercheck_/`. Then set `alertConfig` to choose channels or turn incidents off, preview the change with `supercheck diff`, and apply it with `supercheck deploy`. Editing the config file alone does not change the running monitor. A change to the search flow and the test that covers it then ship in the same pull request. See [Configuration](/docs/cli/configuration) and [Monitoring-as-Code](/docs/cli/commands#monitoring-as-code).
+A monitor created this way has no notification channels, but it still opens incidents (sev2) on failure. To manage it as code, run `supercheck pull` first: it writes the monitors into `supercheck.config.ts` and the tests into `_supercheck_/`. From then on, edit the pulled copy under `_supercheck_/playwright/`: `diff` and `deploy` read only files that match `testMatch`, so they ignore `./checks/search.pw.ts`. Then set `alertConfig` to choose channels or turn incidents off, preview the change with `supercheck diff`, and apply it with `supercheck deploy`. Editing the config file alone does not change the running monitor. A change to the search flow and the test that covers it then ship in the same pull request. See [Configuration](/docs/cli/configuration) and [Monitoring-as-Code](/docs/cli/commands#monitoring-as-code).
 
 ## Checklist
 

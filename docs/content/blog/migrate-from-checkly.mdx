@@ -168,7 +168,7 @@ When a monitor has matched the old check for a full release cycle, pause or dele
 
 ## Keep the monitors as code
 
-Once the monitors exist, `supercheck pull` writes them into `supercheck.config.ts` and writes each test to a new file whose name includes its ID. Check the pulled copy, then delete the file you created the test from, or the next `diff` proposes it as a new test. Edit the ID-named file from then on. From then on `supercheck diff` previews what changed and `supercheck deploy` applies it, so a monitor and the test it runs ship in the same pull request. Add `--verify` to run each created or updated browser test once after the deploy. See [Configuration](/docs/cli/configuration) and [Monitoring-as-Code](/docs/cli/commands#monitoring-as-code).
+Once the monitors exist, `supercheck pull` writes them into `supercheck.config.ts` and writes each test to a new file whose name includes its ID. Check the pulled copy. If the file you created the test from also matches `testMatch` (for example, a copy under `_supercheck_/playwright/`), delete it, or the next `diff` proposes it as a new test. Keep an original outside `testMatch` if other tools still use it. Either way, edit the ID-named file from then on, because `diff` and `deploy` read only files that match `testMatch`. From then on `supercheck diff` previews what changed and `supercheck deploy` applies it, so a monitor and the test it runs ship in the same pull request. Add `--verify` to run each created or updated browser test once after the deploy. See [Configuration](/docs/cli/configuration) and [Monitoring-as-Code](/docs/cli/commands#monitoring-as-code).
 
 ## Migration checklist
 
