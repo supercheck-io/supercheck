@@ -150,9 +150,12 @@ describe("evidence brief stored evidence", () => {
     mockUpdateWhere.mockImplementation((_condition: SQL) => Object.assign(Promise.resolve(undefined), {
       returning: () => (mockSet.mock.lastCall?.[0] as { status?: string }).status === "investigating" ? Promise.resolve([]) : mockCompleted(),
     }));
-    await runSreEvidenceBriefGeneration({ userId: "user-a", organizationId: "org-a", projectId: "project-a", incidentId: "incident-a", generateBrief });
-    expect(statusEvents()).toEqual([]);
-    mockUpdateWhere.mockImplementation((_condition: SQL) => Object.assign(Promise.resolve(undefined), { returning: () => mockCompleted() }));
+    try {
+      await runSreEvidenceBriefGeneration({ userId: "user-a", organizationId: "org-a", projectId: "project-a", incidentId: "incident-a", generateBrief });
+      expect(statusEvents()).toEqual([]);
+    } finally {
+      mockUpdateWhere.mockImplementation((_condition: SQL) => Object.assign(Promise.resolve(undefined), { returning: () => mockCompleted() }));
+    }
   });
 
   it("leaves a run the stale sweep already failed untouched: no status overwrite, timeline row or audit event", async () => {
