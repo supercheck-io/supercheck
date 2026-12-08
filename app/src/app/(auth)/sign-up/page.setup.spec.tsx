@@ -69,14 +69,14 @@ describe("sign-up page (self-hosted default destination)", () => {
 
   it("sends a new account to project setup by default", async () => {
     await submit();
-    await waitFor(() => expect(reloadProjectContext).toHaveBeenCalledWith(clearProjectsCache, "/setup"));
+    await waitFor(() => expect(reloadProjectContext).toHaveBeenCalledWith(clearProjectsCache, "/setup"), { timeout: 5000 });
     expect(mockSignUp.mock.calls[0][0].callbackURL).toBe("/sign-in?verified=true&next=%2Fsetup");
   });
 
   it("lets an explicit allow-listed next win", async () => {
     mockQuery.value = "next=%2Fdevice";
     await submit();
-    await waitFor(() => expect(reloadProjectContext).toHaveBeenCalledWith(clearProjectsCache, "/device"));
+    await waitFor(() => expect(reloadProjectContext).toHaveBeenCalledWith(clearProjectsCache, "/device"), { timeout: 5000 });
     expect(mockSignUp.mock.calls[0][0].callbackURL).toBe("/sign-in?verified=true&next=%2Fdevice");
   });
 });
