@@ -8,7 +8,12 @@ You need access to the project you want to share and a server with MCP turned on
 
 ## Add the server
 
-<Tabs items={['Claude Code', 'Cursor', 'VS Code', 'Other clients']}>
+<Tabs items={['Claude', 'Claude Code', 'Cursor', 'VS Code', 'Other clients']}>
+<Tab value="Claude">
+
+On Supercheck Cloud, open [Supercheck in the Claude connectors directory](https://claude.ai/directory/connectors/supercheck) and select **Connect**. This works in Claude on the web, desktop and mobile. The listing always connects to `https://app.supercheck.io/api/mcp`. For a self-hosted server, add a custom connector instead (see **Other clients**).
+
+</Tab>
 <Tab value="Claude Code">
 
 ```bash
@@ -46,7 +51,7 @@ Add to `.vscode/mcp.json`:
 </Tab>
 <Tab value="Other clients">
 
-Claude Desktop, ChatGPT and any client with remote MCP and OAuth: add a **custom connector** with `https://your-supercheck-host/api/mcp`. Stdio-only clients can bridge with `npx mcp-remote https://your-supercheck-host/api/mcp`.
+ChatGPT, Claude with a self-hosted server and any client with remote MCP and OAuth: add a **custom connector** with `https://your-supercheck-host/api/mcp`. Stdio-only clients can bridge with `npx mcp-remote https://your-supercheck-host/api/mcp`.
 
 </Tab>
 </Tabs>
