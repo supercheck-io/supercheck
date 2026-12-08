@@ -132,7 +132,7 @@ supercheck monitor create --name "Checkout journey" --type synthetic_test \
 
 Five minutes is the shortest interval a synthetic monitor accepts. Pick the same interval your old check used, or 5 minutes if it ran more often, so the comparison in the next step is fair. See [Synthetic monitor](/docs/app/monitor#synthetic-monitor).
 
-A monitor created from the CLI has no notification channels, but it still opens incidents (sev2) on failure, which can page people while you are still porting. Set `alertConfig` in `supercheck.config.ts` to choose channels or turn incidents off, and check the failure threshold.
+A monitor created from the CLI has no notification channels, but it still opens incidents (sev2) on failure, which can page people while you are still porting. Before the side-by-side run, edit the monitor in the app to choose channels or turn incidents off, and check the failure threshold. To do it as code instead, follow [Keep the monitors as code](#keep-the-monitors-as-code) and deploy the change first.
 
 </Step>
 <Step>
@@ -168,7 +168,7 @@ When a monitor has matched the old check for a full release cycle, pause or dele
 
 ## Keep the monitors as code
 
-Once the monitors exist, `supercheck pull` writes them into `supercheck.config.ts` along with the test files. From then on `supercheck diff` previews what changed and `supercheck deploy` applies it, so a monitor and the test it runs ship in the same pull request. Add `--verify` to run each created or updated browser test once after the deploy. See [Configuration](/docs/cli/configuration) and [Monitoring-as-Code](/docs/cli/commands#monitoring-as-code).
+Once the monitors exist, `supercheck pull` writes them into `supercheck.config.ts` and writes each test to a new file whose name includes its ID. Check the pulled copy, then delete the file you created the test from, or the next `diff` proposes it as a new test. Edit the ID-named file from then on. From then on `supercheck diff` previews what changed and `supercheck deploy` applies it, so a monitor and the test it runs ship in the same pull request. Add `--verify` to run each created or updated browser test once after the deploy. See [Configuration](/docs/cli/configuration) and [Monitoring-as-Code](/docs/cli/commands#monitoring-as-code).
 
 ## Migration checklist
 
