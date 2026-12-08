@@ -110,7 +110,7 @@ jobs:
           NEXT_PUBLIC_CHECKS_API_URL: https://tools-api.test
           NEXT_PUBLIC_TOOLS_TURNSTILE_SITE_KEY: test-site-key
           E2E_TOOLS: configured
-        run: npx next build && npx playwright test -c e2e/playwright.config.ts
+        run: npm run build && npx playwright test -c e2e/playwright.config.ts
 
       - name: Write summary
         if: ${{ !cancelled() }}
