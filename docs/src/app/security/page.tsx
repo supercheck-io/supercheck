@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 export default function SecurityPage() {
     return (
         <div className="min-h-screen bg-fd-background">
-            <JsonLd data={breadcrumbJsonLd([{ name: "Security", path: "/security" }])} />
+            <JsonLd data={breadcrumbJsonLd([{ name: "Home", path: "/" }, { name: "Security", path: "/security" }])} />
             <SiteHeader />
 
             <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 md:py-16">

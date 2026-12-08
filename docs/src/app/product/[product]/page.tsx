@@ -39,7 +39,7 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
 
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
-      <JsonLd data={breadcrumbJsonLd([{ name: product.name, path: `/product/${product.slug}` }])} />
+      <JsonLd data={breadcrumbJsonLd([{ name: "Home", path: "/" }, { name: product.name, path: `/product/${product.slug}` }])} />
       <SiteHeader />
 
       <main>

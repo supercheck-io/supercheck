@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 export default function ToolsHub() {
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
-      <JsonLd data={breadcrumbJsonLd([{ name: "Free tools", path: "/tools" }])} />
+      <JsonLd data={breadcrumbJsonLd([{ name: "Home", path: "/" }, { name: "Free tools", path: "/tools" }])} />
       <SiteHeader />
       <main>
         <section className="mx-auto max-w-6xl px-4 pt-16 pb-16 sm:px-6 md:pt-24">

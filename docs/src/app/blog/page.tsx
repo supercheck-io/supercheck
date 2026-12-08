@@ -15,7 +15,7 @@ export default function BlogIndex() {
   const posts = getBlogPosts().map(postSummary);
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
-      <JsonLd data={breadcrumbJsonLd([{ name: "Blog", path: "/blog" }])} />
+      <JsonLd data={breadcrumbJsonLd([{ name: "Home", path: "/" }, { name: "Blog", path: "/blog" }])} />
       <SiteHeader />
       <main className="mx-auto max-w-3xl px-4 pt-16 pb-24 sm:px-6 md:pt-24">
         <h1 className="text-balance text-4xl font-semibold tracking-tight sm:text-5xl">Blog</h1>

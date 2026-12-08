@@ -5,8 +5,8 @@
  * owner (auth.setup.ts signs in with the credentials the workflow maps to E2E_TEST_USER_*).
  * Each shot is named exactly like the image it replaces under docs/public/screenshots, so
  * copying the output folder over that folder shows up as in-place replacements in a PR.
- * Dark theme, real dates. A `.webp` file is a landing image: saved as a PNG master and
- * converted to 1600x969 WebP by the workflow.
+ * Dark theme, real dates. Every output is a `.webp`, saved as a PNG master and converted by the
+ * workflow: landing images (`site/` and the hero) to 1600x969, docs images to 1600px wide.
  *
  * Not covered: frames that route navigation cannot produce (alert, invite and Slack renders),
  * billed AI dialogs, and super-admin pages (a different identity).
@@ -15,9 +15,11 @@ import { test, expect, type Page } from '@playwright/test';
 import { assertStagingTarget, capture, DOCS_SIZE, LANDING_SIZE, lookupIds, open, SRE_SIZE, stagingHosts, useProject, visit, type Ids, type Output } from './lib';
 import { seedShowcase } from './seed';
 
+const isLanding = (file: string) => file.startsWith('site/') || file === 'supercheck-screenshot.webp';
+
 type Ctx = { page: Page; ids: Ids };
 type Shot = {
-  /** Output files relative to docs/public/screenshots; `.webp` ones are landing images. */
+  /** Output files relative to docs/public/screenshots; `site/` and the hero are landing images. */
   files: string[];
   /** Demo project to capture from. Storefront unless a second project helps. */
   project?: 'Storefront' | 'Checkout Platform';
@@ -182,7 +184,7 @@ test.describe('docs screenshots', () => {
         idsByProject.set(project, seed.then(() => lookupIds(page.request)));
       }
       await shot.go({ page, ids: await (idsByProject.get(project) as Promise<Ids>) });
-      const outputs: Output[] = shot.files.map((file) => ({ file, size: file.endsWith('.webp') ? LANDING_SIZE : shot.sre ? SRE_SIZE : DOCS_SIZE }));
+      const outputs: Output[] = shot.files.map((file) => ({ file, size: isLanding(file) ? LANDING_SIZE : shot.sre ? SRE_SIZE : DOCS_SIZE }));
       await capture(page, await stagingHosts(page.request, host), outputs);
     });
   }

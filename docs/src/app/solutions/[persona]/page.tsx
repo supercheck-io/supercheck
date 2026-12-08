@@ -49,7 +49,7 @@ export default async function SolutionPage({ params }: { params: Promise<{ perso
 
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
-      <JsonLd data={breadcrumbJsonLd([{ name: solution.role, path: `/solutions/${solution.slug}` }])} />
+      <JsonLd data={breadcrumbJsonLd([{ name: "Home", path: "/" }, { name: solution.role, path: `/solutions/${solution.slug}` }])} />
       <SiteHeader />
 
       <main>

@@ -62,7 +62,7 @@ export default function ChangelogPage() {
 
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-fd-background text-fd-foreground">
-      <JsonLd data={breadcrumbJsonLd([{ name: "Changelog", path: "/changelog" }])} />
+      <JsonLd data={breadcrumbJsonLd([{ name: "Home", path: "/" }, { name: "Changelog", path: "/changelog" }])} />
       <SiteHeader />
       <main className="mx-auto max-w-6xl px-4 pt-16 pb-24 sm:px-6 md:pt-24">
         <header className="max-w-3xl">
