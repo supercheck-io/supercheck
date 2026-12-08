@@ -223,7 +223,7 @@ describe("2026-10 webhook payloads through the real handlers", () => {
       const closedAt = new Date(Date.now() - hour);
       const canceled = status === "canceled";
       // Active: renewed, counters reset, 4 minutes of new usage. Canceled: the window ended with the period.
-      await mockDatabase.update(schema.organization).set({ subscriptionStatus: status as "active" | "canceled",
+      await mockDatabase.update(schema.organization).set({ subscriptionStatus: status as "active" | "canceled", subscriptionEndsAt: canceled ? closedAt : null,
         usagePeriodStart: canceled ? oldStart : closedAt, usagePeriodEnd: canceled ? closedAt : new Date(closedAt.getTime() + 30 * 24 * hour),
         playwrightMinutesUsed: 4 }).where(eq(schema.organization.id, orgId));
       const [late] = await mockDatabase.insert(schema.usageEvents).values({ organizationId: orgId, eventType: "playwright_execution",

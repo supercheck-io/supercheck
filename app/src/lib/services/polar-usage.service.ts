@@ -273,8 +273,10 @@ class PolarUsageService {
         // The window must hold the usage (a past-due window kept its start) or, for in-period usage, follow its period.
         const fits = start && (start <= createdAt || (inPeriod && start >= stampedEnd));
         if (!start || !end || !fits || end <= stampedEnd || createdAt >= end || end.getTime() <= Date.now()) {
-          // A canceled or ended subscription gets no renewal, so there is nothing to wait for: park it at once.
-          const renewalPossible = org?.subscriptionStatus !== "canceled" && org?.subscriptionStatus !== "none";
+          // An ended subscription gets no renewal, so there is nothing to wait for: park it at once. A scheduled cancel
+          // can still be undone before the period ends, so it parks at once only once that end has passed with it.
+          const endsWithPeriod = org?.subscriptionStatus === "canceled" && org.subscriptionEndsAt != null && org.subscriptionEndsAt <= stampedEnd;
+          const renewalPossible = org?.subscriptionStatus !== "none" && !endsWithPeriod;
           // The wait runs from when the usage was recorded (or its period closed): a renewal already a day late must not park new usage at once.
           throw new Error(renewalPossible && Date.now() - waitFrom.getTime() < RENEWAL_GRACE_MS ? RENEWAL_PENDING_USAGE_ERROR : CLOSED_USAGE_PERIOD_ERROR);
         }

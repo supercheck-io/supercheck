@@ -509,9 +509,14 @@ describe("PolarUsageService retry idempotency", () => {
     });
     it("parks late in-period usage at once when the subscription was canceled, as no renewal will come", async () => {
       const { updateSet } = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) },
-        { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: renewedAt, subscriptionStatus: "canceled" });
+        { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: renewedAt, subscriptionStatus: "canceled", subscriptionEndsAt: renewedAt });
       expect(global.fetch).not.toHaveBeenCalled();
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing period closed; manual reconciliation required" }));
+    });
+    it("still waits when a scheduled cancel ends after this period, as it can be undone and renew", async () => {
+      const { updateSet } = await run({ ...stale, createdAt: new Date(renewedAt.getTime() - 60_000) },
+        { usagePeriodStart: stale.billingPeriodStart, usagePeriodEnd: renewedAt, subscriptionStatus: "canceled", subscriptionEndsAt: null });
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Billing renewal not received yet; retrying" }));
     });
     it("does not send when a renewal moved the window after the read, so nothing was moved", async () => {
       const { updateSet } = await run(stale, next, [[], []]);
