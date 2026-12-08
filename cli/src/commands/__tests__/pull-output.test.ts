@@ -144,6 +144,17 @@ describe('pull output and local file effects', () => {
     expect(existsSync(resolve(cwd, 'package.json'))).toBe(false)
   })
 
+  it('labels each test with its real type in the dry-run preview', async () => {
+    resources['/api/tests'] = [
+      { id: '019a0000-0000-7000-8000-000000000011', title: 'Payments API', type: 'api' },
+      { id: '019a0000-0000-7000-8000-000000000012', title: 'Orders DB', type: 'database' },
+    ]
+    await pull('--dry-run')
+    expect(output()).toContain('Payments API (api)')
+    expect(output()).toContain('Orders DB (database)')
+    expect(output()).not.toContain('(playwright)')
+  })
+
   it('discloses dependency installation before confirmation', async () => {
     unlinkSync(resolve(cwd, 'package.json'))
     await expect(pull()).rejects.toThrow('ABORTED')

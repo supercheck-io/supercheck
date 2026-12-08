@@ -22,7 +22,7 @@ icon: ShieldCheck
 | Property | Value |
 |---|---|
 | Protocol | OAuth 2.1 with PKCE (S256) and resource indicators |
-| Scopes | `mcp:read` (always), optional `mcp:incidents:write` and `mcp:sre`, and `offline_access` for refresh. An optional tool works only while both your approval and the token carry its scope, and your role still allows the action |
+| Scopes | `mcp:read` (always), optional `mcp:incidents:write` and `mcp:sre`, and `offline_access` for refresh, which every connection gets. An optional tool works only while both your approval and the token carry its scope, and your role still allows the action |
 | Access token | 15 minutes |
 | Refresh token | 30 days, rotated on use. The previous token keeps working for 30 seconds, so a retry after a dropped response succeeds |
 | Client registration | Public clients only, at most 5 registrations per minute per IP address |

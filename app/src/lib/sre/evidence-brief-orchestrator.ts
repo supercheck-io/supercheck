@@ -493,7 +493,7 @@ export async function runSreEvidenceBriefGeneration(input: {
         );
 
       // Guarded: the incident may have been resolved while the brief was generating.
-      await tx
+      const movedToInvestigating = await tx
         .update(sreIncidents)
         .set({ status: "investigating" as const })
         .where(
@@ -503,7 +503,23 @@ export async function runSreEvidenceBriefGeneration(input: {
             eq(sreIncidents.projectId, input.projectId),
             eq(sreIncidents.status, "triggered"),
           ),
-        );
+        )
+        .returning({ id: sreIncidents.id });
+      // The Activity feed must explain every status change.
+      if (movedToInvestigating.length > 0) {
+        await tx.insert(sreIncidentTimelineEvents).values({
+          incidentId: input.incidentId,
+          eventType: "state_change",
+          eventData: {
+            state: "incident_updated",
+            previous: { status: "triggered" },
+            current: { status: "investigating" },
+            comment: "Status set to Investigating by the evidence brief",
+          },
+          actorType: "system",
+          createdAt: new Date(),
+        });
+      }
 
       await tx.insert(sreIncidentTimelineEvents).values({
         incidentId: input.incidentId,
