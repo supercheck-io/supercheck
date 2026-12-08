@@ -163,7 +163,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Tenant-scoped incident list, newest update first, at most 500 rows; `truncated` is true when more matched (narrow the filters). Each row includes statusLabel (the user-facing status: Triggered, Acknowledged, Investigating, Fixing, Monitoring or Resolved; status stays the stored value), assigneeUserId, acknowledgedAt, acknowledgedByUserId, commanderUserId, mitigatedAt, resolutionSummary, alertCount (the opening alert plus repeats while the incident stayed open) and lastAlertAt (when the latest alert fired)"
+            "description": "Tenant-scoped incident list, newest update first, at most 500 rows; `truncated` is true when more matched (narrow the filters). Each row includes statusLabel (the user-facing status: Triggered, Acknowledged, Investigating, Fixing, Monitoring or Resolved; status stays the stored value), assigneeUserId, acknowledgedAt, acknowledgedByUserId, commanderUserId, mitigatedAt, resolutionSummary, alertCount (the opening alert plus repeats while the incident stayed open), lastAlertAt (when the latest alert fired) and confidenceScore (0-1, or null)"
           },
           "400": {
             "description": "Invalid filters"
@@ -409,7 +409,10 @@
         ],
         "responses": {
           "200": {
-            "description": "Incident details including statusLabel (the user-facing status: Triggered, Acknowledged, Investigating, Fixing, Monitoring or Resolved; status stays the stored value), assigneeUserId, acknowledgedAt, acknowledgedByUserId, commanderUserId, mitigatedAt, resolutionSummary, alertCount (the opening alert plus repeats while the incident stayed open) and lastAlertAt (when the latest alert fired)"
+            "description": "Incident details including statusLabel (the user-facing status: Triggered, Acknowledged, Investigating, Fixing, Monitoring or Resolved; status stays the stored value), assigneeUserId, acknowledgedAt, acknowledgedByUserId, commanderUserId, mitigatedAt, resolutionSummary, alertCount (the opening alert plus repeats while the incident stayed open), lastAlertAt (when the latest alert fired) and confidenceScore (0-1, or null)"
+          },
+          "400": {
+            "description": "Invalid incident ID."
           },
           "404": {
             "description": "Incident not found in the active project"
@@ -550,6 +553,9 @@
         "responses": {
           "200": {
             "description": "Incident timeline, oldest first. For incidents with more than 500 events this is the newest 500."
+          },
+          "400": {
+            "description": "Invalid incident ID."
           },
           "404": {
             "description": "Incident not found in the active project"
@@ -1501,6 +1507,9 @@
           },
           "400": {
             "description": "The body is not a JSON object, or fails validation"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -1854,6 +1863,9 @@
           "200": {
             "description": "Service, latest health snapshot, and dependency edges"
           },
+          "400": {
+            "description": "Invalid service ID."
+          },
           "404": {
             "description": "Service not found in the active project"
           }
@@ -2135,6 +2147,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       },
@@ -2155,7 +2170,9 @@
                   "name": {
                     "type": "string",
                     "description": "Human-readable token name",
-                    "example": "CI/CD Pipeline"
+                    "example": "CI/CD Pipeline",
+                    "minLength": 1,
+                    "maxLength": 100
                   },
                   "expiresIn": {
                     "type": "integer",
@@ -2234,6 +2251,9 @@
           },
           "400": {
             "description": "The body is not a JSON object, or fails validation"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -2269,9 +2289,12 @@
                     "type": "boolean"
                   },
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
                   }
-                }
+                },
+                "minProperties": 1
               }
             }
           }
@@ -2318,6 +2341,12 @@
           },
           "400": {
             "description": "The body is not a JSON object, or fails validation"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "A CLI token with this name already exists, or re-enabling it would exceed the project's token limit."
           }
         }
       },
@@ -2408,6 +2437,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       },
@@ -2453,6 +2485,9 @@
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "409": {
+            "description": "A job with this name already exists in this project."
           }
         }
       },
@@ -2557,7 +2592,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The job changed since it was read; reload and retry"
+            "description": "The job changed since it was read, or another job has this name; reload and retry"
           },
           "500": {
             "description": "Server error"
@@ -2601,6 +2636,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -3079,8 +3117,14 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid job ID."
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -3109,7 +3153,9 @@
                   "expiresIn": {
                     "type": "integer",
                     "description": "Optional expiration duration in seconds",
-                    "example": 7776000
+                    "example": 7776000,
+                    "minimum": 60,
+                    "maximum": 31536000
                   }
                 },
                 "required": [
@@ -3180,6 +3226,12 @@
           },
           "400": {
             "description": "The body is not a JSON object, or fails validation"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "A trigger key with this name already exists for this job."
           }
         }
       }
@@ -3225,9 +3277,12 @@
                     "type": "boolean"
                   },
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
                   }
-                }
+                },
+                "minProperties": 1
               }
             }
           }
@@ -3262,6 +3317,12 @@
           },
           "400": {
             "description": "The body is not a JSON object, or fails validation"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The key's enabled state changed; reload it."
           }
         }
       },
@@ -3536,6 +3597,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -3576,6 +3640,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -3649,11 +3716,20 @@
               }
             }
           },
+          "400": {
+            "description": "The run is not queued, pending or running."
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "description": "The cancellation marker could not be stored; retry."
           }
         }
       }
@@ -3726,6 +3802,17 @@
               ]
             },
             "description": "Filter by priority. Any other value returns 400."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "flaky"
+              ]
+            },
+            "description": "Adds 30-day flaky-run counts (`flakyRuns`, `flakyWindowRuns`) to each test."
           }
         ],
         "responses": {
@@ -3865,6 +3952,9 @@
           },
           "413": {
             "description": "Request body or script too large"
+          },
+          "409": {
+            "description": "A test with this title already exists in this project."
           }
         }
       }
@@ -3902,6 +3992,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -4119,6 +4212,9 @@
           },
           "413": {
             "description": "Request body or script too large"
+          },
+          "409": {
+            "description": "A test with this title already exists in this project."
           }
         }
       }
@@ -4550,6 +4646,9 @@
           },
           "400": {
             "description": "`page` or `limit` is not a whole number of at least 1"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       },
@@ -4695,6 +4794,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -5074,6 +5176,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       },
@@ -5109,7 +5214,8 @@
                     "default": false
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 300
                   }
                 },
                 "required": [
@@ -5183,6 +5289,9 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           }
@@ -5211,13 +5320,15 @@
                   },
                   "value": {
                     "type": "string",
-                    "maxLength": 10000
+                    "maxLength": 10000,
+                    "minLength": 1
                   },
                   "isSecret": {
                     "type": "boolean"
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 300
                   }
                 }
               }
@@ -5299,6 +5410,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       },
@@ -5546,6 +5660,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       },
@@ -5595,6 +5712,11 @@
                         "description": "Webhook only. Names the paging service the channel is for. It does not fill the request: send `method`, `headers` and `bodyTemplate` too, or create the channel in the app, which fills them from the preset."
                       }
                     }
+                  },
+                  "isEnabled": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Unset stores true."
                   }
                 },
                 "required": [
@@ -5662,6 +5784,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -5737,6 +5862,9 @@
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "403": {
+            "description": "Your role cannot update notification providers."
           }
         }
       },
@@ -5750,6 +5878,9 @@
         "responses": {
           "200": {
             "description": "Provider deleted"
+          },
+          "400": {
+            "description": "The provider is still used by a monitor or job."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -5829,6 +5960,9 @@
           },
           "400": {
             "description": "The body is not a JSON object, or fails validation"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -6017,6 +6151,9 @@
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "404": {
+            "description": "The target monitor or job was not found."
           }
         }
       }
@@ -6103,6 +6240,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No active organization."
           },
           "500": {
             "description": "Failed to fetch audit logs"
@@ -6397,6 +6537,9 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid status page ID."
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -6440,6 +6583,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid status page ID."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -6636,6 +6782,9 @@
           },
           "503": {
             "description": "The upload limiter is unavailable; retry later"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -6671,6 +6820,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid status page ID."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -7453,6 +7605,9 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
@@ -7662,6 +7817,9 @@
           },
           "409": {
             "description": "The purge has already started (PURGE_STARTED) or the organization is not pending deletion."
+          },
+          "429": {
+            "description": "Too many attempts; retry later."
           }
         },
         "security": [
@@ -8185,6 +8343,9 @@
           },
           "500": {
             "description": "Internal server error"
+          },
+          "503": {
+            "description": "The session could not be verified; retry."
           }
         },
         "security": [
@@ -8950,6 +9111,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The invitation is no longer pending."
           },
           "500": {
             "description": "Internal server error"
@@ -11842,7 +12006,8 @@
                       "minimum": 0,
                       "maximum": 6
                     },
-                    "description": "Weekly: 0 = Sunday"
+                    "description": "Weekly: 0 = Sunday",
+                    "maxItems": 7
                   },
                   "monthDay": {
                     "type": "integer",
@@ -11863,10 +12028,13 @@
                           "items": {
                             "type": "string",
                             "format": "uuid"
-                          }
+                          },
+                          "minItems": 1,
+                          "maxItems": 100
                         }
                       }
-                    }
+                    },
+                    "maxItems": 10
                   },
                   "notifySubscribers": {
                     "type": "boolean",
@@ -12321,7 +12489,8 @@
                       "minimum": 0,
                       "maximum": 6
                     },
-                    "description": "Weekly: 0 = Sunday"
+                    "description": "Weekly: 0 = Sunday",
+                    "maxItems": 7
                   },
                   "monthDay": {
                     "type": "integer",
@@ -12945,7 +13114,8 @@
                 "properties": {
                   "byMinutes": {
                     "type": "integer",
-                    "minimum": 1
+                    "minimum": 1,
+                    "maximum": 10080
                   },
                   "until": {
                     "type": "string",
@@ -14175,6 +14345,20 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "flakyRuns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Present only with `include=flaky`; null when the counts could not be loaded."
+          },
+          "flakyWindowRuns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Present only with `include=flaky`; null when the counts could not be loaded."
           }
         }
       },
@@ -16601,7 +16785,6 @@
           "role": {
             "type": "string",
             "enum": [
-              "org_owner",
               "org_admin",
               "project_admin",
               "project_editor",
@@ -16613,7 +16796,8 @@
             "items": {
               "type": "string"
             },
-            "description": "Required for project_admin and project_editor. Must be active projects in the current organization."
+            "description": "Required for project_admin and project_editor. Must be active projects in the current organization.",
+            "maxItems": 50
           }
         }
       },
@@ -16626,7 +16810,6 @@
           "role": {
             "type": "string",
             "enum": [
-              "org_owner",
               "org_admin",
               "project_admin",
               "project_editor",
@@ -16637,7 +16820,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "maxItems": 50
           },
           "projectAssignments": {
             "type": "array",
