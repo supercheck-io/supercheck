@@ -6,6 +6,8 @@ export interface FreeTool {
   name: string;
   /** H1, matching the search query. */
   title: string;
+  /** Search result title; defaults to `<name>: free, no sign-up`. */
+  metaTitle?: string;
   metaDescription: string;
   intro: string;
   /** Hub card blurb. */
@@ -39,7 +41,8 @@ export const tools: FreeTool[] = [
     id: "uptime",
     name: "Website uptime checker",
     title: "Website uptime checker",
-    metaDescription: "Check if a website is up right now: status code, response time and every redirect, from Cloudflare's edge. Free, no sign-up.",
+    metaTitle: "Website uptime checker: is my site down",
+    metaDescription: "Is my website up or down? Check website status: one request from Cloudflare's edge shows the status code, response time and redirects. Free, no sign-up.",
     intro: "Is your site up right now? We load it once from Cloudflare's edge and show the status, response time and every redirect.",
     summary: "Is it up? Status, time and every redirect.",
     input: "url",
@@ -55,6 +58,8 @@ export const tools: FreeTool[] = [
     ctaBody: "A Supercheck monitor checks as often as every minute and tells you the moment it changes.",
     faq: [
       { question: "Why does my site show up here but down for my users?", answer: ONE_PLACE },
+      { question: "How do I check website status?", answer: "Enter the URL. We send one request and show the status code, response time and each redirect." },
+      { question: "What counts as up?", answer: "A final status from 200 to 299 counts as up, the same default a Supercheck website monitor uses." },
       PRIVACY_FAQ,
       OPT_OUT_FAQ,
     ],
@@ -89,7 +94,8 @@ export const tools: FreeTool[] = [
     id: "https",
     name: "HTTPS checker",
     title: "HTTPS checker",
-    metaDescription: "Check that HTTPS works, HTTP redirects to it, and how strong your HSTS header is, including preload status. Free, no sign-up.",
+    metaTitle: "HTTPS check with HSTS preload status",
+    metaDescription: "Check if a site uses HTTPS, that HTTP redirects to it, and how strong its HSTS header is, including preload status. Free, no sign-up.",
     intro: "Check that HTTPS works, that HTTP redirects to it, and how strong the HSTS header is.",
     summary: "Valid certificate, HTTP to HTTPS redirect, HSTS and preload.",
     input: "url",
@@ -109,6 +115,8 @@ export const tools: FreeTool[] = [
     ctaBody: "A website monitor with SSL checks alerts you 30 days before the certificate expires.",
     faq: [
       { question: "Why don't you show the certificate expiry date?", answer: "The checker runs on Cloudflare Workers, which can't read the server's certificate. We say so rather than guess." },
+      { question: "How do I check if my site uses HTTPS?", answer: "Enter your domain. We request the http:// and https:// version and report whether HTTPS works and whether HTTP redirects to it." },
+      { question: "What does the HSTS check show?", answer: "We read the Strict-Transport-Security header and show max-age, includeSubDomains and preload. We also look up whether the domain is on the HSTS preload list." },
       PRIVACY_FAQ,
       OPT_OUT_FAQ,
     ],
@@ -221,7 +229,8 @@ export const tools: FreeTool[] = [
     id: "domain",
     name: "Domain expiry checker",
     title: "Domain expiry checker",
-    metaDescription: "See when a domain's registration expires, from the registry's RDAP data. Free, no sign-up.",
+    metaTitle: "Check domain expiry date",
+    metaDescription: "Check when a domain expires, straight from registry RDAP data. Some registries publish no expiry date, and then we say so. Free, no sign-up.",
     intro: "See when a domain's registration expires, from the registry's RDAP data. Some registries don't publish it; we say so instead of guessing.",
     summary: "Expiry date and registrar from RDAP, where the registry publishes it.",
     input: "domain",
@@ -239,6 +248,8 @@ export const tools: FreeTool[] = [
     ctaBody: "Then an expired domain never goes unnoticed.",
     faq: [
       { question: "Why does my domain show not available?", answer: "Its registry doesn't publish registration data over RDAP. We only show dates a registry publishes." },
+      { question: "When does my domain expire?", answer: "The tool shows the expiry date the registry publishes over RDAP. If the registry leaves it out, we show not available, so check your registrar's dashboard instead." },
+      { question: "Where does the expiry date come from?", answer: "We find the registry's RDAP server from IANA's bootstrap list and ask it directly. We never scrape WHOIS or guess a date." },
       OPT_OUT_FAQ,
     ],
   },

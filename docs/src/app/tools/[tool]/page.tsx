@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ tool: str
   if (!tool) return {};
   // Canonical without the query, so ?url= share links are not duplicates.
   const url = `/tools/${tool.slug}`;
-  const title = `${tool.name}: free, no sign-up | Supercheck`;
+  const title = `${tool.metaTitle ?? `${tool.name}: free, no sign-up`} | Supercheck`;
   return {
     title: { absolute: title },
     description: tool.metaDescription,
