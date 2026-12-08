@@ -11,7 +11,7 @@ import { getMDXComponents } from "../../mdx-components";
 
 const title = "Changelog | Supercheck";
 const description =
-  "What changed in each Supercheck release.";
+  "New features, fixes and improvements in each Supercheck release: testing, monitoring, status pages, AI SRE, CLI and MCP.";
 
 export const metadata = pageMetadata({ title, description, path: "/changelog" });
 
