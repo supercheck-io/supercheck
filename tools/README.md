@@ -2,7 +2,7 @@
 
 The Cloudflare Worker behind the no-signup tools at `supercheck.io/tools`. It runs in its own Cloudflare account on the Workers Free plan, has no data bindings and holds no Supercheck secret. Nothing in `app/` or `worker/` calls it.
 
-One endpoint: `POST /v1/check` with a `text/plain` JSON body `{ tool, input, method?, token }`, where `token` is a Turnstile token. Every request passes, in order: kill switch, body cap (4 KB), origin allow-list, per-IP rate limits, URL policy, Turnstile, per-site rate limit, then the check itself with manual redirects, a DNS-over-HTTPS pre-check on every host and a 40-subrequest budget.
+One endpoint: `POST /v1/check` with a `text/plain` JSON body `{ tool, input, method?, token }`, where `token` is a Turnstile token. Every request passes, in order: kill switch, origin allow-list, per-IP rate limits, body cap (4 KB), URL policy, Turnstile, per-site rate limit, then the check itself with manual redirects, a DNS-over-HTTPS pre-check on every host and a 40-subrequest budget.
 
 ```bash
 npm ci
