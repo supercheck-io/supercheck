@@ -1,3 +1,4 @@
+import { safeErrorFields } from "@/lib/log-safe-error";
 import { EmailService } from "@/lib/email-service";
 import { renderExistingAccountEmail } from "@/lib/email-renderer";
 import { eq } from "drizzle-orm";
@@ -57,7 +58,7 @@ export async function sendExistingAccountNotice(
       text: content.text,
       html: content.html,
     });
-    if (!result.success) console.error("Failed to send existing-account email:", result.error);
+    if (!result.success) console.error("Failed to send existing-account email:", safeErrorFields(result.error));
   } catch (error) {
     console.error("Error sending existing-account email:", error);
   }

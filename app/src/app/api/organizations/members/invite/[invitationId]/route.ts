@@ -1,5 +1,6 @@
 import { isUuid } from "@/lib/uuid";
 import { NextRequest, NextResponse } from "next/server";
+import { safeErrorFields } from "@/lib/log-safe-error";
 import { db } from "@/utils/db";
 import { invitation, member, organization, projects, user as userTable } from "@/db/schema";
 import { buildInvitationProjectInfo } from "@/lib/invitation-project-info";
@@ -347,8 +348,8 @@ export async function POST(
 
     if (!emailResult.success) {
       console.error(
-        `Failed to resend invitation email to ${invite.email}:`,
-        emailResult.error
+        `Failed to resend invitation email for organization ${organizationId}:`,
+        safeErrorFields(emailResult.error)
       );
       return NextResponse.json(
         { error: "Failed to send invitation email" },

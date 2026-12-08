@@ -392,3 +392,39 @@ describe("validateMonitorConfiguration heartbeat (B6)", () => {
     })).toMatchObject({ success: false, details: "config.heartbeat is only supported on heartbeat monitors" });
   });
 });
+
+describe("headers and URL credentials", () => {
+  const http = (target: string, config: Record<string, unknown> = {}) =>
+    validateMonitorConfiguration({ type: "http_request", target, config, incomingConfig: config, incomingTarget: target });
+
+  it("accepts ordinary headers, including numbers and tabs", () => {
+    expect(http("https://example.com", { headers: { "X-Api-Version": "2", "X-Count": 5, Accept: "a,\tb" } })).toEqual({ success: true });
+  });
+  it.each([
+    [{ "X-Qa": "a\r\nX-Injected: 1" }],
+    [{ "X-Qa": "a\nb" }],
+    [{ "Bad Name": "x" }],
+    [{ "X-Qa": { nested: true } }],
+    [{ "X-Qa": "✓" }],
+  ])("rejects headers %p", (headers) => {
+    expect(http("https://example.com", { headers })).toMatchObject({ success: false, error: "Invalid monitor configuration" });
+  });
+  it("rejects a headers value that is not an object", () => {
+    expect(http("https://example.com", { headers: "X-Qa: 1" })).toMatchObject({ success: false });
+  });
+  it.each(["https://user:pass@example.com/", "http://user@example.com", "HTTP://u:@example.com", "https:user:pass@example.com", "https:/user@example.com", "https:\\\\user@example.com"])("rejects credentials in target %s", (target) => {
+    expect(http(target)).toMatchObject({ success: false, error: "Invalid monitor target" });
+  });
+});
+
+describe("stored legacy values do not block unrelated edits", () => {
+  it("accepts a pause of a monitor whose stored target has credentials and headers have legacy shapes", () => {
+    expect(validateMonitorConfiguration({
+      type: "http_request",
+      target: "https://user:pass@example.com/",
+      config: { headers: { X: null, "Bad Name": true } },
+      incomingConfig: undefined,
+      incomingTarget: undefined,
+    })).toEqual({ success: true });
+  });
+});

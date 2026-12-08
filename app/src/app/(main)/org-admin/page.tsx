@@ -1228,6 +1228,15 @@ function OrgAdminDashboardContent() {
                 if (data.success) {
                   invalidateMembers();
                   invalidateStats();
+                  const link = data.data?.inviteLink as string | undefined;
+                  if (data.data?.emailSent === false && link) {
+                    // The email failed, so the link is the only way to reach the invitee.
+                    toast.warning("The invitation email could not be sent. Copy the invite link and share it yourself.", {
+                      duration: Infinity,
+                      action: { label: "Copy link", onClick: () => { void navigator.clipboard.writeText(link).then(() => toast.success("Invite link copied")); } },
+                    });
+                    return { successMessage: "Invitation created" };
+                  }
                 } else {
                   throw new Error(data.error || "Failed to send invitation");
                 }

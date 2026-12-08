@@ -119,6 +119,20 @@ describe('smtp-transport', () => {
     expect(r).toMatchObject({ sentCount: 1, failedRecipients: ['a@x.io'] });
   });
 
+  it('never logs a recipient address, even when the server reply quotes it', async () => {
+    const sendMail = jest
+      .fn()
+      .mockRejectedValue(
+        new Error('550 5.1.1 <a@x.io>: Recipient address rejected'),
+      );
+    createTransport.mockReturnValue(transport(sendMail));
+    const warn = jest.fn();
+    await sendMailToRecipients(['a@x.io'], message, warn);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain('Recipient address rejected');
+    expect(warn.mock.calls[0][0]).not.toContain('a@x.io');
+  });
+
   it('names the sender Supercheck by default, and adds Reply-To only when configured', async () => {
     const sendMail = jest.fn().mockResolvedValue({});
     createTransport.mockReturnValue(transport(sendMail));

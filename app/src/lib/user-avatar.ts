@@ -1,20 +1,13 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
+import { PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { randomBytes } from "crypto";
+import { createS3Client } from "./s3-client";
 
 export const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
 
 // Reuses the status-page bucket (already provisioned in every deployment); avatars live under their own prefix.
 const BUCKET = process.env.S3_STATUS_BUCKET_NAME || "status-page-artifacts";
 
-const s3 = new S3Client({
-  region: process.env.AWS_REGION || "us-east-1",
-  endpoint: process.env.S3_ENDPOINT || "http://localhost:9000",
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID || "minioadmin",
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || "minioadmin",
-  },
-  forcePathStyle: true, // Required for MinIO/RustFS
-});
+const s3 = createS3Client();
 
 export type AvatarExt = "png" | "jpg" | "webp";
 export const AVATAR_CONTENT_TYPES: Record<AvatarExt, string> = {

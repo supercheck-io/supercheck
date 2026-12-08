@@ -1,0 +1,43 @@
+import { isSelfHostedEnvironment } from './runtime-mode';
+
+/** Same text as CLOUD_RUN_FAILURE_REASON in app/src/lib/run-failure-reason.ts, which the run page shows. */
+export const CLOUD_JOB_FAILURE_REASON =
+  'The run failed without producing a report. Try again; if it keeps failing, contact support.';
+
+// Messages the worker itself writes; none carries infrastructure detail. Matched exactly, never by substring.
+// They mirror the worker entries of APP_FAILURE_MESSAGES in app/src/lib/run-failure-reason.ts.
+const WORKER_FAILURE_MESSAGES = new Set([
+  'Cancellation requested by user', // RUN_CANCELLATION_MARKER
+  'No valid test scripts found to execute for this job.', // execution/services/execution.service.ts
+  'The job was deleted while this run was in progress.', // K6_JOB_DELETED_RESULT
+  'Execution timed out - marked as stalled by automatic recovery', // stalled-job-handler.service.ts
+  'Execution capacity was full and the run could not be confirmed as not started, so it was not retried', // EXECUTION_QUOTA_UNCONFIRMED_ERROR
+  'k6 execution timed out before completion.', // k6/processors/k6-execution.processor.ts
+  'Interrupted by worker restart', // WORKER_INTERRUPTED_ERROR
+  'Execution capacity stayed full for 30 minutes; the run was not started', // common/capacity-deferral.ts
+  'Organization execution capacity stayed occupied; the run was not started', // common/capacity-deferral.ts
+]);
+const WORKER_FAILURE_PATTERNS = [
+  /^Execution timed out after \d+ms$/,
+  // Keys only, never values (common/services/variable-resolver.service.ts).
+  /^Failed to securely resolve project variables(: (variable|secret) '[\w.-]+' could not be (resolved|decrypted)(; (variable|secret) '[\w.-]+' could not be (resolved|decrypted))*)?$/,
+];
+
+/**
+ * The run error as a job-failure alert may carry it. Raw execution errors can name internal infrastructure
+ * (addresses, cluster errors), so on Cloud anything the worker did not write itself becomes the generic reason
+ * the run page shows; self-hosted users get their own infrastructure's text.
+ */
+export function publicJobFailureReason(
+  errorMessage: string | null | undefined,
+): string | undefined {
+  if (!errorMessage) return undefined;
+  if (
+    isSelfHostedEnvironment() ||
+    WORKER_FAILURE_MESSAGES.has(errorMessage) ||
+    WORKER_FAILURE_PATTERNS.some((p) => p.test(errorMessage))
+  ) {
+    return errorMessage;
+  }
+  return CLOUD_JOB_FAILURE_REASON;
+}
