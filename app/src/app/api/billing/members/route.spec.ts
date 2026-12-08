@@ -28,10 +28,16 @@ jest.mock("drizzle-orm", () => ({
   and: (...conditions: unknown[]) => ({ and: conditions }),
 }));
 const mockOrgRow = jest.fn();
+const mockLockedRow = jest.fn();
+const mockRowLock = jest.fn();
 const mockWhere = jest.fn();
 const mockSet = jest.fn(() => ({ where: mockWhere }));
 const mockTx = {
-  select: () => ({ from: () => ({ where: () => ({ for: () => mockOrgRow() }) }) }),
+  // A plain read returns mockOrgRow; `.for(mode)` locks the row and returns mockLockedRow.
+  select: () => ({ from: () => ({ where: () => ({
+    then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => mockOrgRow().then(resolve, reject),
+    for: (mode: string) => { mockRowLock(mode); return mockLockedRow(); },
+  }) }) }),
   update: () => ({ set: mockSet }),
 };
 const mockLock = jest.fn();
@@ -72,6 +78,7 @@ describe("POST /api/billing/members", () => {
     (subscriptionService.getSubscriptionAccessStatus as jest.Mock).mockResolvedValue({ isActive: true, plan: "pro", status: "active" });
     (subscriptionService.getPlanLimits as jest.Mock).mockResolvedValue({ plan: "pro", maxTeamMembers: 25 });
     mockOrgRow.mockResolvedValue([{ subscriptionId: "sub_1", memberUnits: 25 }]);
+    mockLockedRow.mockImplementation(() => mockOrgRow());
     mockGet.mockResolvedValue({ id: "sub_1", units: 25, modified_at: "2026-11-01T00:00:00Z" });
     mockWhere.mockResolvedValue(undefined);
     mockLock.mockImplementation(async (_org: string, _resource: string, fn: (tx: unknown) => Promise<unknown>) => fn(mockTx));
@@ -97,6 +104,21 @@ describe("POST /api/billing/members", () => {
       organizationId: ORG, userId: "user-1", action: "billing_member_seats_updated",
       details: expect.objectContaining({ changes: { memberSeats: { before: 25, after: 28 } } }),
     }));
+  });
+
+  it("locks the organization row only after the provider calls, for the final write", async () => {
+    const order: string[] = [];
+    mockGet.mockImplementation(async () => { order.push("get"); return { id: "sub_1", units: 25, modified_at: "2026-11-01T00:00:00Z" }; });
+    mockUpdate.mockImplementation(async () => { order.push("update"); return { id: "sub_1", units: 28, modified_at: "2026-11-09T10:00:00Z" }; });
+    mockRowLock.mockImplementation((mode: string) => order.push(`lock:${mode}`));
+    expect((await post({ organizationId: ORG, totalMembers: 28 })).status).toBe(200);
+    expect(order).toEqual(["get", "update", "lock:update"]);
+  });
+
+  it("does not store seats for a subscription replaced during the provider calls", async () => {
+    mockLockedRow.mockResolvedValue([{ subscriptionId: "sub_2", memberUnits: null }]);
+    expect((await post({ organizationId: ORG, totalMembers: 28 })).status).toBe(200);
+    expect(mockSet).not.toHaveBeenCalled();
   });
 
   it("lowers seats down to the members in use, crediting the next invoice", async () => {
@@ -146,6 +168,13 @@ describe("POST /api/billing/members", () => {
     mockOrgRow.mockResolvedValue([{ subscriptionId: "sub_1", memberUnits: 25, polarWebhookTimestamp: new Date("2026-12-01T00:00:00Z") }]);
     expect((await post({ organizationId: ORG, totalMembers: 28 })).status).toBe(200);
     expect(mockSet).toHaveBeenCalledWith({ memberUnits: 28 });
+  });
+
+  it("keeps seats a newer webhook stored during the provider calls", async () => {
+    // The update returned version 2026-11-09, but a webhook for a later change (32 seats) landed first.
+    mockLockedRow.mockResolvedValue([{ subscriptionId: "sub_1", memberUnits: 32, polarWebhookTimestamp: new Date("2026-12-01T00:00:00Z") }]);
+    expect((await post({ organizationId: ORG, totalMembers: 28 })).status).toBe(200);
+    expect(mockSet).not.toHaveBeenCalled();
   });
 
   it("does not change the provider when the seats are unchanged, but repairs a stale local copy", async () => {

@@ -18,18 +18,21 @@ import { GET } from "./route";
 describe("GET /api/runs lists job runs only", () => {
   const wheres: SQL[] = [];
   const orderBys: unknown[][] = [];
+  const selections: Record<string, unknown>[] = [];
 
   beforeEach(() => {
     jest.clearAllMocks();
     wheres.length = 0;
     orderBys.length = 0;
+    selections.length = 0;
     jest.mocked(requireAuthContext).mockResolvedValue({
       organizationId: "org-1",
       project: { id: "project-1" },
     } as never);
     jest.mocked(checkPermissionWithContext).mockReturnValue(true);
     // Chainable query builder; resolves to `rows` at the end of either query.
-    jest.mocked(db.select).mockImplementation((() => {
+    jest.mocked(db.select).mockImplementation(((fields: Record<string, unknown>) => {
+      if (fields) selections.push(fields);
       const query: Record<string, unknown> = {};
       for (const method of ["from", "leftJoin", "offset"]) {
         query[method] = jest.fn(() => query);
@@ -83,6 +86,13 @@ describe("GET /api/runs lists job runs only", () => {
     const dialect = new PgDialect();
     expect(dialect.sqlToQuery(byTime).sql).toMatch(/coalesce\("runs"\."started_at", "runs"\."created_at"\) desc/);
     expect(dialect.sqlToQuery(byId).sql).toContain('"runs"."id" desc');
+  });
+
+  it("flags a run as cancelled only once it has ended as error, not while it is still stopping", async () => {
+    await GET(new NextRequest("http://localhost/api/runs"));
+    const cancelled = selections.find((fields) => "cancelled" in fields)?.cancelled as SQL;
+    const { sql } = new PgDialect().sqlToQuery(cancelled);
+    expect(sql).toContain(`"runs"."status" = 'error' AND "runs"."error_details" = $`);
   });
 
   describe("jobId filter", () => {

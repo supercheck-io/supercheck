@@ -93,12 +93,19 @@ function deadlineShiftMs(monitor: HeartbeatMonitorLike): number {
  */
 export function heartbeatDisplayState(monitor: HeartbeatMonitorLike, now: Date = new Date()): HeartbeatDisplayState {
   if (monitor.status === "paused" || monitor.enabled === false) return "paused";
-  if (monitor.status === "down") return "down";
   // The ping row is written at once, but the worker sweep moves the status a few seconds later: a ping
   // since create/resume already decides the state, so "Pending" never sits beside "Last ping: just now".
-  const lastPing = toMs(monitor.heartbeatState?.lastPingAt);
-  const pinged = monitor.status === "pending" && lastPing !== null && heartbeatLastAt(monitor) === lastPing;
-  if (pinged && monitor.heartbeatState?.lastPingKind === "fail") return "down";
+  const state = monitor.heartbeatState;
+  const lastPing = toMs(state?.lastPingAt);
+  // Down: a success ping the sweep has not judged yet (pingSeq ahead of evaluatedSeq) is what the sweep turns up.
+  const unjudged = lastPing !== null && (state?.pingSeq ?? 0) > (state?.evaluatedSeq ?? 0);
+  // The sweep turns an unjudged /fail into down at once, whatever the stored status (docs: "moves it to Down right away").
+  if (unjudged && state?.lastPingKind === "fail" && monitor.status !== "pending") return "down";
+  const recovered = monitor.status === "down" && unjudged;
+  if (monitor.status === "down" && !recovered) return "down";
+  const pinged =
+    recovered || (monitor.status === "pending" && lastPing !== null && heartbeatLastAt(monitor) === lastPing);
+  if (pinged && state?.lastPingKind === "fail") return "down";
   if (monitor.status !== "up" && !pinged) return "pending";
   const next = heartbeatNextExpectedAt(monitor);
   if (next && now.getTime() > next.getTime()) return "late";

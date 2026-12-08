@@ -303,11 +303,9 @@ export async function POST(req: NextRequest) {
     }
 
     // Matches the monitors.name varchar(255) column; longer values would fail the insert with a 500.
-    if (typeof rawData.name !== "string" || [...rawData.name].length > 255) {
-      return NextResponse.json(
-        { error: "Invalid name", details: "name must be 1-255 characters" },
-        { status: 400 },
-      );
+    const createNameError = monitorNameError(rawData.name);
+    if (createNameError) {
+      return NextResponse.json({ error: "Invalid name", details: createNameError }, { status: 400 });
     }
 
     if (rawData.frequencyMinutes !== undefined) {
@@ -407,6 +405,7 @@ export async function POST(req: NextRequest) {
       target: rawData.target,
       config: rawData.config,
       incomingConfig: rawData.config,
+      incomingTarget: rawData.target,
     });
     if (!configurationValidation.success) {
       return NextResponse.json(configurationValidation, { status: 400 });
@@ -808,6 +807,7 @@ export async function PUT(req: NextRequest) {
       target: updateData.target ?? monitorData[0].target,
       config: updateData.config ?? monitorData[0].config,
       incomingConfig: updateData.config,
+      incomingTarget: updateData.target,
     });
     if (!configurationValidation.success) {
       return NextResponse.json(configurationValidation, { status: 400 });

@@ -17,6 +17,8 @@ import { getS3FileContentFromUrl, getS3FileContent } from "@/lib/s3-proxy";
 import { requireAuthContext, authErrorStatus, AuthError } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { isUuid } from "@/lib/uuid";
+import { publicRunFailureReason } from "@/lib/run-failure-reason";
+import { runHasReport } from "@/lib/run-report";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 
 
@@ -250,7 +252,8 @@ export async function POST(request: NextRequest) {
         durationMs: run.durationMs,
         startedAt: run.startedAt?.toISOString() || null,
         completedAt: run.completedAt?.toISOString() || null,
-        errorDetails: run.errorDetails || null,
+        // On Cloud, infrastructure text from a run without a report never reaches the AI provider.
+        errorDetails: publicRunFailureReason(run.status, run.errorDetails, runHasReport(run.reportUrl)),
         logs: run.logs || null,
         testCount: null, // Not included in our select
       },

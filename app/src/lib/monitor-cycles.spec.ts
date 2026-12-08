@@ -37,6 +37,25 @@ describe("monitor cycle helpers", () => {
     expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("http_request", { timeoutSeconds: 9999, maxTimeoutSeconds: 1 }, {}))).toBe((300 + 600) * 1000);
   });
 
+  it("gives AI endpoint checks their 60 s default timeout plus the 5 s grace", () => {
+    const aiEndpoint = { model: "m" };
+    expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("http_request", { aiEndpoint }, {}))).toBe((300 + 2 * 65) * 1000);
+    expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("http_request", { aiEndpoint, timeoutSeconds: 120 }, {}))).toBe((300 + 2 * 125) * 1000);
+    // A synthetic monitor that kept an aiEndpoint field still runs its Playwright test.
+    expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("synthetic_test", { aiEndpoint }, {}))).toBe((300 + 600) * 1000);
+  });
+
+  it("gives MCP checks their timeout plus the 5 s grace", () => {
+    expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("mcp_server", {}, {}))).toBe((300 + 2 * 35) * 1000);
+    expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("mcp_server", { timeoutSeconds: 60 }, {}))).toBe((300 + 2 * 65) * 1000);
+  });
+
+  it("gives website checks with SSL the HTTP and SSL timeouts back to back", () => {
+    expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("website", { enableSslCheck: true }, {}))).toBe((300 + 2 * 40) * 1000);
+    expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("website", { enableSslCheck: true, timeoutSeconds: 300 }, {}))).toBe((300 + 2 * 600) * 1000);
+    expect(missingCycleDeadlineMs({}, monitorCheckTimeoutConfig("website", { timeoutSeconds: 20 }, {}))).toBe((300 + 2 * 20) * 1000);
+  });
+
   it("derives a stable, BullMQ-safe, per-key id", () => {
     const id = monitorCycleId("m-1", "repeat:hash:1700000000000");
     expect(id).toBe(monitorCycleId("m-1", "repeat:hash:1700000000000"));
