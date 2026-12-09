@@ -527,7 +527,14 @@ export class EnhancedValidationService {
       ];
 
       for (const [key, value] of Object.entries(headers)) {
-        if (typeof key !== 'string' || typeof value !== 'string') {
+        // The app stores numeric header values too; the HTTP client sends them as text.
+        if (
+          typeof key !== 'string' ||
+          !(
+            typeof value === 'string' ||
+            (typeof value === 'number' && Number.isFinite(value))
+          )
+        ) {
           return {
             valid: false,
             error: 'Header keys and values must be strings',
@@ -540,7 +547,7 @@ export class EnhancedValidationService {
         }
 
         // Validate header value length
-        if (value.length > 8192) {
+        if (String(value).length > 8192) {
           return {
             valid: false,
             error: `Header value too long: ${key}`,
@@ -549,7 +556,7 @@ export class EnhancedValidationService {
 
         // Check for control characters
         // eslint-disable-next-line no-control-regex
-        if (/[\u0000-\u001f\u007f]/.test(value)) {
+        if (/[\u0000-\u001f\u007f]/.test(String(value))) {
           return {
             valid: false,
             error: `Header contains control characters: ${key}`,

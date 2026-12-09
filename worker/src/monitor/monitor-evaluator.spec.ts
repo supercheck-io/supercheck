@@ -348,13 +348,18 @@ describe('MonitorEvaluator recovery alert retries', () => {
     recoveryThreshold: number,
     outcome: { delivered: boolean; suppressed?: boolean; reason?: string },
     upTo = 40,
+    // Set when the outage ended without sending a failure alert (a short blip).
+    priorFailureCount?: number,
   ) {
     let recoveriesRecorded = 0;
     const latest = {
       id: 'r1',
       consecutiveSuccessCount: 0,
       alertsSentForRecovery: 0,
-      details: { recoverySequence: true },
+      details: {
+        recoverySequence: true,
+        ...(priorFailureCount !== undefined ? { priorFailureCount } : {}),
+      },
     };
     const set = jest.fn((values: { alertsSentForRecovery?: number }) => {
       if (values.alertsSentForRecovery !== undefined) recoveriesRecorded++;
@@ -412,6 +417,7 @@ describe('MonitorEvaluator recovery alert retries', () => {
               alertsSentForFailure: 0,
               alertsSentForRecovery: recoveriesRecorded,
               recoverySequence: true,
+              ...(priorFailureCount !== undefined ? { priorFailureCount } : {}),
             }
           : undefined,
       });
@@ -444,17 +450,105 @@ describe('MonitorEvaluator recovery alert retries', () => {
     [false, 3],
     [true, 3],
   ])(
-    'treats a suppressed recovery as consumed (multi=%s, threshold %s)',
+    'consumes a maintenance-suppressed recovery when the outage sent no failure alert (multi=%s, threshold %s)',
     async (multi, threshold) => {
       const { attempted, recoveriesRecorded } = await recoveryAttempts(
         multi,
         threshold,
         { delivered: false, suppressed: true, reason: 'maintenance' },
+        40,
+        2,
       );
       expect(attempted).toEqual([threshold]);
       expect(recoveriesRecorded).toBeGreaterThan(0);
     },
   );
+
+  it.each([
+    [false, 1],
+    [true, 3],
+  ])(
+    'keeps a maintenance-suppressed recovery pending when the outage sent a failure alert (multi=%s, threshold %s)',
+    async (multi, threshold) => {
+      const { recoveriesRecorded } = await recoveryAttempts(multi, threshold, {
+        delivered: false,
+        suppressed: true,
+        reason: 'maintenance',
+      });
+      expect(recoveriesRecorded).toBe(0);
+    },
+  );
+
+  describe('a recovery held by maintenance', () => {
+    const key = '11111111-1111-4111-8111-111111111111';
+    async function evaluateAfterWindow(
+      heldMsAgo: number | null,
+      frequencyMinutes?: number,
+    ) {
+      const sendNotification = jest.fn(async () => ({ delivered: true }));
+      const evaluator = new MonitorEvaluator(
+        {
+          db: {
+            update: jest.fn(() => ({ set: () => ({ where: jest.fn() }) })),
+          },
+        } as never,
+        { sendNotification, signalRecovery: jest.fn() } as never,
+      );
+      jest
+        .spyOn(evaluator as never, 'persistAggregatedAlertState')
+        .mockResolvedValue(true as never);
+      await evaluator.evaluateAndSendAlert({
+        monitorId: 'm1',
+        monitor: {
+          frequencyMinutes,
+          alertConfig: {
+            enabled: true,
+            alertOnRecovery: true,
+            failureThreshold: 1,
+            recoveryThreshold: 1,
+          },
+          config: {},
+        } as never,
+        previousStatus: 'up',
+        currentStatus: 'up',
+        reason: 'up',
+        metadata: { locationResults: [{}, {}] },
+        preparedAlertState: {
+          consecutiveFailureCount: 0,
+          // Far past the check-count bound: a long window.
+          consecutiveSuccessCount: 500,
+          alertsSentForFailure: 0,
+          alertsSentForRecovery: 0,
+          recoverySequence: true,
+          outageKey: key,
+          ...(heldMsAgo === null
+            ? {}
+            : {
+                recoveryHeldAt: new Date(Date.now() - heldMsAgo).toISOString(),
+                recoveryHeldKey: key,
+              }),
+        },
+      });
+      return sendNotification;
+    }
+
+    it('is sent on the first up check after a long window', async () => {
+      expect(await evaluateAfterWindow(60 * 1000)).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps an hourly monitors hold past one hour (the next check is an hour later)', async () => {
+      expect(
+        await evaluateAfterWindow(70 * 60 * 1000, 60),
+      ).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops being retried an hour after the last held check', async () => {
+      expect(
+        await evaluateAfterWindow(2 * 60 * 60 * 1000),
+      ).not.toHaveBeenCalled();
+      expect(await evaluateAfterWindow(null)).not.toHaveBeenCalled();
+    });
+  });
 
   it.each([
     [false, 1],
@@ -1344,6 +1438,38 @@ describe('MonitorEvaluator.checkSslExpirationAlert', () => {
       false,
     );
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('sends no expired-certificate notice when the check is down and failure alerts cover it', async () => {
+    const alertService = {
+      sendSslExpirationNotification: jest.fn(async () => true),
+    };
+    const evaluator = new MonitorEvaluator(
+      { db: {} } as never,
+      alertService as never,
+    );
+    jest.spyOn(evaluator, 'getLastSslAlert').mockResolvedValue(null);
+    const check = (alertOnFailure: boolean) =>
+      evaluator.checkSslExpirationAlert(
+        {
+          monitorId: 'm1',
+          details: { sslCertificate: { valid: false, daysRemaining: -3 } },
+          isUp: false,
+        } as never,
+        {
+          alertConfig: {
+            enabled: true,
+            alertOnSslExpiration: true,
+            alertOnFailure,
+          },
+          config: { enableSslCheck: true },
+        } as never,
+      );
+    await check(true);
+    expect(alertService.sendSslExpirationNotification).not.toHaveBeenCalled();
+    // Without failure alerts nothing else tells the user: the expiry notice goes out.
+    await check(false);
+    expect(alertService.sendSslExpirationNotification).toHaveBeenCalledTimes(1);
   });
 
   it('stays quiet while the probe has failed for less than a day', async () => {

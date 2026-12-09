@@ -11466,7 +11466,6 @@ components:
             `config.timeoutSeconds` must not exceed this interval in seconds.
           default: 5
           minimum: 1
-          maximum: 44640
           example: 5
         enabled:
           type: boolean
@@ -11478,6 +11477,21 @@ components:
       required:
         - name
         - type
+      allOf:
+        - if:
+            properties:
+              type:
+                const: heartbeat
+            required:
+              - type
+          then:
+            properties:
+              frequencyMinutes:
+                maximum: 44640
+          else:
+            properties:
+              frequencyMinutes:
+                maximum: 1440
     MonitorUpdateRequest:
       type: object
       properties:

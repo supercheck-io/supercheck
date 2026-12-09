@@ -225,7 +225,7 @@ export async function repairMonitorSchedules(): Promise<{ repaired: number; fail
       try {
         // Re-read: an edit or pause since the list must win.
         const [monitor] = await db.select().from(monitorSchemaDb).where(eq(monitorSchemaDb.id, id));
-        if (!monitor || !monitor.enabled || monitor.status === 'paused' || monitor.type === 'heartbeat' || !monitor.frequencyMinutes) continue;
+        if (!monitor || monitor.deletingAt || !monitor.enabled || monitor.status === 'paused' || monitor.type === 'heartbeat' || !monitor.frequencyMinutes) continue;
         await scheduleFromRow(monitor, repeatables);
         repaired++;
       } catch (error) {
@@ -335,7 +335,7 @@ export async function initializeMonitorSchedulers(): Promise<{ success: boolean;
           // The list was read before the loop: a frequency/pause/delete edit since then must win,
           // so schedule from the current row, never the listed one.
           const [monitor] = await db.select().from(monitorSchemaDb).where(eq(monitorSchemaDb.id, listed.id));
-          if (!monitor || !monitor.enabled || monitor.status === 'paused' || monitor.type === 'heartbeat' || !monitor.frequencyMinutes) continue;
+          if (!monitor || monitor.deletingAt || !monitor.enabled || monitor.status === 'paused' || monitor.type === 'heartbeat' || !monitor.frequencyMinutes) continue;
           if (monitor.frequencyMinutes > 0) {
             try {
             

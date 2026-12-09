@@ -141,6 +141,16 @@ describe("GET /api/monitors/[id]/results validation", () => {
     expect(mockRequireAuthContext).not.toHaveBeenCalled();
   });
 
+  it("rejects a page that reaches past the result window before any data access", async () => {
+    const response = await GET(
+      new NextRequest("http://localhost/api/monitors/monitor-1/results?page=101&limit=100"),
+      routeContext
+    );
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toContain("page * limit");
+    expect(mockRequireAuthContext).not.toHaveBeenCalled();
+  });
+
   it("rejects out-of-range timezone offsets", async () => {
     const request = new NextRequest(
       "http://localhost/api/monitors/monitor-1/results?date=2026-06-16&timezoneOffset=9999"

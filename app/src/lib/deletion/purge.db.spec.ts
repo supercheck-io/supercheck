@@ -359,6 +359,24 @@ describe("monitor deletion", () => {
     expect(mockUnscheduleMonitor).toHaveBeenCalled();
   });
 
+  it("removes the maintenance window targets that point at the purged monitor, and only those", async () => {
+    const mine = await seedMonitor(3);
+    const other = await seedMonitor(3, mine);
+    const [window] = await mockDatabase.insert(schema.maintenanceWindows).values({
+      organizationId: mine.orgId, projectId: mine.projectId, title: "Deploy", scope: "monitors", recurrence: "once",
+      timezone: "UTC", localStartTime: "00:00", durationMinutes: 60, startsOn: "2026-01-01",
+      occurrenceStartsAt: new Date(Date.now() + 3_600_000), occurrenceEndsAt: new Date(Date.now() + 7_200_000),
+    }).returning();
+    await mockDatabase.insert(schema.maintenanceWindowTargets).values([
+      { windowId: window.id, targetType: "monitor", targetId: mine.monitorId },
+      { windowId: window.id, targetType: "monitor", targetId: other.monitorId },
+    ]);
+    await requestMonitorDeletion(scope(mine));
+    expect((await drive(mine.monitorId)).state).toBe("completed");
+    expect(await count("maintenance_window_targets", "target_id", mine.monitorId)).toBe(0);
+    expect(await count("maintenance_window_targets", "target_id", other.monitorId)).toBe(1);
+  });
+
   it("keeps the alert history of a deleted monitor and job, detached from them and still in their project", async () => {
     const mine = await seedMonitor(3);
     const job = await seedJob(2, { orgId: mine.orgId, projectId: mine.projectId });

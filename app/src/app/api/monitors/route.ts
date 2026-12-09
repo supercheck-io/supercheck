@@ -28,14 +28,15 @@ import {
   subscriptionService,
   SubscriptionAccessDeniedError,
 } from "@/lib/services/subscription-service";
-import { getProjectAvailableLocationCodes } from "@/lib/location-registry";
 import {
+  findLocationsOutsideProject,
   findUnsupportedMonitorLocations,
   unsupportedMonitorLocationsMessage,
 } from "@/lib/monitor-location-routing";
 import type { LocationConfig } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
 import { channelsOptional } from "@/lib/incident-settings";
+import { monitorWritableSchema } from "@/lib/monitor-writable-schema";
 import { validateMonitorConfiguration } from "@/lib/monitor-validation";
 import { monitorSecretNames, validateMonitorSecretRefs } from "@/lib/monitor-secret-refs";
 import { validateMonitorTargetAddress } from "@/lib/monitor-target-policy";
@@ -443,18 +444,13 @@ export async function POST(req: NextRequest) {
     // A new monitor has no worker state; a client must not forge it (e.g. a stored certificate).
     const finalConfig = preserveWorkerConfigKeys(null, rawData.config || {});
 
-    // Validate locationConfig.locations against enabled locations in DB
-    if (finalConfig.locationConfig?.locations?.length > 0) {
-      const enabledCodes = await getProjectAvailableLocationCodes(project.id);
-      const invalidLocations = (
-        finalConfig.locationConfig.locations as string[]
-      ).filter((loc: string) => !enabledCodes.includes(loc));
-      if (invalidLocations.length > 0) {
-        return NextResponse.json(
-          { error: `Invalid location codes: ${invalidLocations.join(", ")}` },
-          { status: 400 },
-        );
-      }
+    // Codes outside the project's available locations (a disabled config is inert, as on update).
+    const invalidLocations = await findLocationsOutsideProject(finalConfig.locationConfig, project.id);
+    if (invalidLocations.length > 0) {
+      return NextResponse.json(
+        { error: `Invalid location codes: ${invalidLocations.join(", ")}` },
+        { status: 400 },
+      );
     }
 
     const unsupportedCreate = await findUnsupportedMonitorLocations(
@@ -727,6 +723,12 @@ export async function PUT(req: NextRequest) {
     if (!isUuid(id)) {
       return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
     }
+    // Same field rules as PUT /api/monitors/[id] (enabled boolean, description string, ...). Validation only:
+    // the handler below keeps working on the raw fields it always did.
+    const writable = monitorWritableSchema.safeParse(updateData);
+    if (!writable.success) {
+      return NextResponse.json({ error: "Invalid input", details: writable.error.format() }, { status: 400 });
+    }
 
     // Verify monitor belongs to current project context
     const monitorData = await db
@@ -893,18 +895,12 @@ export async function PUT(req: NextRequest) {
     }
 
     // Use the monitor service to update the monitor
-    // Validate locationConfig.locations against enabled locations in DB
-    if (updateData.config?.locationConfig?.locations?.length > 0) {
-      const enabledCodes = await getProjectAvailableLocationCodes(project.id);
-      const invalidLocations = (
-        updateData.config.locationConfig.locations as string[]
-      ).filter((loc: string) => !enabledCodes.includes(loc));
-      if (invalidLocations.length > 0) {
-        return NextResponse.json(
-          { error: `Invalid location codes: ${invalidLocations.join(", ")}` },
-          { status: 400 },
-        );
-      }
+    const invalidLocations = await findLocationsOutsideProject(updateData.config?.locationConfig, project.id);
+    if (invalidLocations.length > 0) {
+      return NextResponse.json(
+        { error: `Invalid location codes: ${invalidLocations.join(", ")}` },
+        { status: 400 },
+      );
     }
 
     if (updateData.config || updateData.type) {

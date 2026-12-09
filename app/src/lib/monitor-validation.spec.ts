@@ -67,6 +67,20 @@ describe("location policy and unsupported assertions", () => {
   it.each([0, -1, 101, 50.5, "50"])("rejects locationConfig.threshold %p (c17)", (threshold) => {
     expect(site(locations({ threshold })).success).toBe(false);
   });
+  it.each([
+    ["a string", "eu-central"],
+    ["an object", { a: 1 }],
+    ["non-string entries", ["eu-central", 5]],
+    ["an empty code", [""]],
+    ["a code over 64 characters", ["x".repeat(65)]],
+    ["more than 50 entries", Array.from({ length: 51 }, (_, i) => `r${i}`)],
+  ])("rejects locationConfig.locations that is %s", (_label, value) => {
+    expect(site(locations({ locations: value }))).toMatchObject({ success: false, error: "Invalid monitor configuration" });
+  });
+  it("accepts a list of 50 codes and an omitted list", () => {
+    expect(site(locations({ locations: Array.from({ length: 50 }, (_, i) => `r${i}`) }))).toEqual({ success: true });
+    expect(site({ locationConfig: { enabled: true } })).toEqual({ success: true });
+  });
   it("rejects an unknown strategy (c17)", () => {
     expect(site(locations({ strategy: "most" })).success).toBe(false);
   });
@@ -408,6 +422,19 @@ describe("headers and URL credentials", () => {
     [{ "X-Qa": "✓" }],
   ])("rejects headers %p", (headers) => {
     expect(http("https://example.com", { headers })).toMatchObject({ success: false, error: "Invalid monitor configuration" });
+  });
+  it("rejects a headers array", () => {
+    expect(http("https://example.com", { headers: ["X-Qa: 1"] })).toMatchObject({ success: false });
+  });
+  it("rejects an oversized header value, name or total, with the field named", () => {
+    expect(http("https://example.com", { headers: { "X-Big": "a".repeat(8193) } })).toMatchObject({
+      success: false,
+      details: expect.stringContaining("config.headers.X-Big"),
+    });
+    expect(http("https://example.com", { headers: { ["X".repeat(257)]: "1" } })).toMatchObject({ success: false });
+    const many = Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`X-H${i}`, "a".repeat(5000)]));
+    expect(http("https://example.com", { headers: many })).toMatchObject({ success: false, details: expect.stringContaining("in total") });
+    expect(http("https://example.com", { headers: { "X-Ok": "a".repeat(8192) } })).toEqual({ success: true });
   });
   it("rejects a headers value that is not an object", () => {
     expect(http("https://example.com", { headers: "X-Qa: 1" })).toMatchObject({ success: false });

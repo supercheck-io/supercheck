@@ -87,6 +87,25 @@ const AI_PRESET_INTERVAL = "300";
 const AI_PRESET_FAILURE_THRESHOLD = 2;
 
 // Define presets for Expected Status Codes
+function ipv6Parses(target: string): boolean {
+  try {
+    new URL(`http://[${target}]/`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The server's rule: an MCP server is reached over https, or http when the deployment allows internal targets. */
+export function mcpTargetNeedsHttps(type: unknown, target: unknown, allowInternal: boolean): boolean {
+  if (type !== "mcp_server" || allowInternal) return false;
+  try {
+    return new URL(String(target ?? "").trim()).protocol === "http:";
+  } catch {
+    return false; // the schema reports an unparsable target
+  }
+}
+
 /** Parsed like the form's URL validation, so what validates as https shows the SSL section. */
 function isHttpsTarget(target: unknown): boolean {
   try {
@@ -136,8 +155,9 @@ export const formSchema = z
   .object({
     name: z
       .string()
-      .min(3, "Title must be at least 3 characters")
-      .max(100, "Title must be 100 characters or less"),
+      // Same limits as the API: 1-255 characters.
+      .refine((value) => value.trim().length >= 1, "Name is required")
+      .refine((value) => [...value].length <= 255, "Name must be 255 characters or less"),
     target: z.string().optional(),
     type: z.enum(
       ["http_request", "website", "ping_host", "port_check", "synthetic_test", "heartbeat", "mcp_server"],
@@ -173,7 +193,7 @@ export const formSchema = z
         if (!val || val.trim() === "") return true;
         try {
           const parsed = JSON.parse(val);
-          return typeof parsed === "object" && parsed !== null;
+          return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
         } catch {
           return false;
         }
@@ -332,7 +352,9 @@ export const formSchema = z
           const ipRegex =
             /^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
 
-          if (!hostnameRegex.test(target) && !ipRegex.test(target)) {
+          // A bare IPv6 literal, as the server accepts it (bracketed forms are not dialled).
+          const isIpv6 = target.includes(":") && /^[0-9a-fA-F:.]+$/.test(target) && ipv6Parses(target);
+          if (!hostnameRegex.test(target) && !ipRegex.test(target) && !isIpv6) {
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
               message: "Target must be a valid hostname or IP address",
@@ -601,7 +623,8 @@ export function MonitorForm({
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const { maxMonitorNotificationChannels } = useAppConfig();
+  const { maxMonitorNotificationChannels, config: appConfig } = useAppConfig();
+  const allowInternalMonitorTargets = appConfig?.monitors?.allowInternalTargets ?? false;
 
   // Check if multiple locations are available — hide location settings when only one
   const { locations: dynamicLocations, isLoading: locationsLoading } =
@@ -719,8 +742,7 @@ export function MonitorForm({
     return creationDefaultValues;
   }, [currentMonitorType, initialData, fromTestId, prefill, aiEndpoint]);
 
-  const form = useForm<FormValues>({
-    resolver: (async (values, ctx, opts) => {
+  const baseResolver = (async (values, ctx, opts) => {
       let result = await (zodResolver(formSchema) as Resolver<FormValues>)(values, ctx, opts);
       // The AI preset hides the plain request fields and never sends them, so their errors must not block saving.
       const aiPresetActive = values.type === "http_request" && values.preset === "ai_endpoint";
@@ -759,6 +781,16 @@ export function MonitorForm({
         } as ReturnType<Resolver<FormValues>> extends Promise<infer R> ? R : never;
       }
       return result;
+  }) as Resolver<FormValues>;
+
+  const form = useForm<FormValues>({
+    resolver: (async (values, ctx, opts) => {
+      const checked = await baseResolver(values, ctx, opts);
+      if (!mcpTargetNeedsHttps(values.type, values.target, allowInternalMonitorTargets)) return checked;
+      return {
+        values: {},
+        errors: { ...checked.errors, target: { type: "custom", message: "Target must be a valid HTTPS URL" } },
+      } as typeof checked;
     }) as Resolver<FormValues>,
     mode: "onSubmit", // Only validate on submit, not on every change
     defaultValues: {
@@ -1271,7 +1303,8 @@ export function MonitorForm({
               : "An unknown error occurred",
         }
       );
-    } finally {
+      // Only a failure re-enables the buttons: after a save the page navigates away, and a second click
+      // before it does would create the monitor twice.
       setIsSubmitting(false);
     }
   }

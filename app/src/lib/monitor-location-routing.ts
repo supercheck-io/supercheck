@@ -59,8 +59,11 @@ export async function resolveMonitorLocations(
     return resolveDefaultMonitorLocations(projectId, options);
   }
 
-  const configuredLocations = locationConfig.locations;
-  if (!configuredLocations || configuredLocations.length === 0) {
+  // Stored data may predate validation: anything but a list of codes counts as no selection.
+  const configuredLocations = Array.isArray(locationConfig.locations)
+    ? locationConfig.locations.filter((code): code is string => typeof code === "string")
+    : [];
+  if (configuredLocations.length === 0) {
     return resolveDefaultMonitorLocations(projectId, options);
   }
 
@@ -162,7 +165,7 @@ export async function findLocationsOutsideProject(
   // code with enabled:false), so a code that later becomes unavailable must not
   // block unrelated edits. It is re-resolved to the project's defaults at runtime.
   if (!locationConfig?.enabled) return [];
-  const selected = locationConfig.locations ?? [];
+  const selected = Array.isArray(locationConfig.locations) ? locationConfig.locations : [];
   if (selected.length === 0) return [];
   const allowed = new Set(await getProjectAvailableLocationCodes(projectId));
   return selected.filter((code) => !allowed.has(code));

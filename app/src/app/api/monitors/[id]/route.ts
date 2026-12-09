@@ -21,6 +21,7 @@ import {
 } from "@/db/schema";
 import { MonitorType, MonitorStatus, WRITABLE_MONITOR_STATUS_VALUES } from "@/db/schema/types";
 import { z } from "zod";
+import { monitorWritableSchema } from "@/lib/monitor-writable-schema";
 import { eq, desc, and } from "drizzle-orm";
 import {
   scheduleMonitor,
@@ -177,17 +178,6 @@ export async function GET(
     );
   }
 }
-
-// Allowlist: createUpdateSchema accepts every column, including organizationId, projectId and scheduledJobId.
-const monitorWritableSchema = monitorsUpdateSchema.pick({
-  name: true,
-  description: true,
-  type: true,
-  target: true,
-  frequencyMinutes: true,
-  enabled: true,
-  config: true,
-}).extend({ status: z.enum(WRITABLE_MONITOR_STATUS_VALUES).optional() });
 
 export async function PUT(
   request: NextRequest,

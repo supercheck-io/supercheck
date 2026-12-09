@@ -37,6 +37,9 @@ type MonitorResult = z.infer<typeof monitorResultsSelectSchema>;
 /** First failure alert plus two reminders per failure sequence. */
 const MAX_FAILURE_ALERTS = 3;
 
+/** A recovery held back by maintenance stays due this long after the last held check (time, not check count). */
+const RECOVERY_HOLD_RETRY_MS = 60 * 60 * 1000;
+
 export type AggregatedAlertState = {
   consecutiveFailureCount: number;
   consecutiveSuccessCount: number;
@@ -65,6 +68,12 @@ export type AggregatedAlertState = {
    * Absent on state written before claims existed or by an older worker: such alerts are sent unclaimed.
    */
   outageKey?: string;
+  /**
+   * Set when a maintenance window held back the recovery alert of an outage that had sent a failure alert:
+   * the recovery stays due (retried each check) for RECOVERY_HOLD_RETRY_MS after the last held check.
+   */
+  recoveryHeldAt?: string;
+  recoveryHeldKey?: string;
 };
 
 /**
@@ -210,6 +219,14 @@ export class MonitorEvaluator {
       UUID_PATTERN.test(rawAlertState.outageKey)
         ? { outageKey: rawAlertState.outageKey }
         : {}),
+      ...(typeof rawAlertState?.recoveryHeldAt === 'string'
+        ? {
+            recoveryHeldAt: rawAlertState.recoveryHeldAt,
+            ...(typeof rawAlertState.recoveryHeldKey === 'string'
+              ? { recoveryHeldKey: rawAlertState.recoveryHeldKey }
+              : {}),
+          }
+        : {}),
     };
   }
 
@@ -315,6 +332,15 @@ export class MonitorEvaluator {
       previousState.outageKey
         ? { outageKey: previousState.outageKey }
         : {}),
+      // A held recovery stays pending across the following up cycles.
+      ...(continuingRecoverySequence && previousState.recoveryHeldAt
+        ? {
+            recoveryHeldAt: previousState.recoveryHeldAt,
+            ...(previousState.recoveryHeldKey
+              ? { recoveryHeldKey: previousState.recoveryHeldKey }
+              : {}),
+          }
+        : {}),
     };
   }
 
@@ -373,6 +399,25 @@ export class MonitorEvaluator {
         `Failed to persist aggregated alert state for monitor ${monitorId}: ${getErrorMessage(error)}`,
       );
       return false;
+    }
+  }
+
+  private async persistSingleLocationRecoveryHold(
+    monitorId: string,
+    heldAt: string,
+    outageKey: string | undefined,
+  ): Promise<void> {
+    try {
+      await this.dbService.db
+        .update(schema.monitors)
+        .set({
+          config: sql`jsonb_set(coalesce(${schema.monitors.config}, '{}'::jsonb), '{aggregatedAlertState}', (coalesce(${schema.monitors.config}->'aggregatedAlertState', '{}'::jsonb) - 'recoveryHeldKey') || jsonb_build_object('recoveryHeldAt', ${heldAt}::text) || ${JSON.stringify(outageKey ? { recoveryHeldKey: outageKey } : {})}::jsonb)`,
+        })
+        .where(eq(schema.monitors.id, monitorId));
+    } catch (error) {
+      this.logger.error(
+        `Failed to persist held recovery for monitor ${monitorId}: ${getErrorMessage(error)}`,
+      );
     }
   }
 
@@ -473,7 +518,8 @@ export class MonitorEvaluator {
             (await isMonitorInMaintenance(
               this.dbService.db,
               monitorId,
-              new Date(),
+              // The observation time, as the cycle paths use: a delayed evaluation must not judge by now.
+              options.observedAt ?? new Date(),
             )),
         );
     } else {
@@ -506,6 +552,20 @@ export class MonitorEvaluator {
     const alertsSentForRecovery = isMultiLocationEvaluation
       ? (aggregatedAlertState?.alertsSentForRecovery ?? 0)
       : (latestResult?.alertsSentForRecovery ?? 0);
+
+    // The key of the outage this alert belongs to: from the counters' own state (aggregated state, or the
+    // result row for a single location). Without one the alert is sent unclaimed, as before claims existed.
+    const storedOutageKey = (
+      latestResult?.details as { outageKey?: unknown } | null | undefined
+    )?.outageKey;
+    const outageKey = isMultiLocationEvaluation
+      ? aggregatedAlertState?.outageKey
+      : typeof storedOutageKey === 'string' &&
+          UUID_PATTERN.test(storedOutageKey)
+        ? storedOutageKey
+        : undefined;
+    // The recovery of an outage that sent a failure alert (not recorded as a short or maintenance-only blip).
+    let alertedOutageRecovery = false;
 
     // Determine alert type and whether thresholds are met
     let shouldSendAlert = false;
@@ -619,11 +679,36 @@ export class MonitorEvaluator {
             ((monitorAlertConfig?.failureThreshold as number) || 1)
         );
 
+      alertedOutageRecovery =
+        !maintenanceOnly &&
+        typeof priorFailureCount !== 'number' &&
+        !(
+          isMultiLocationEvaluation && aggregatedAlertState?.failureCountUnknown
+        );
+      const heldState = isMultiLocationEvaluation
+        ? aggregatedAlertState
+        : this.readAggregatedAlertState(monitorConfig);
+      const heldAtMs = heldState?.recoveryHeldAt
+        ? Date.parse(heldState.recoveryHeldAt)
+        : NaN;
+      // The hold outlasts one check interval, so a monitor that checks hourly or daily still sees it after a window.
+      const holdMs = Math.max(
+        RECOVERY_HOLD_RETRY_MS,
+        2 * 60_000 * (Number(monitor?.frequencyMinutes) || 0),
+      );
+      const recoveryHeldRecently =
+        Boolean(outageKey) &&
+        Number.isFinite(heldAtMs) &&
+        Date.now() - heldAtMs < holdMs &&
+        heldState?.recoveryHeldKey === outageKey;
+
       const recoveryDue =
         consecutiveSuccessCount >= recoveryThreshold &&
-        // Bounded like the failure path, so an undeliverable recovery is not retried forever.
-        consecutiveSuccessCount <
-          recoveryThreshold + Math.max(5, recoveryThreshold * 2) &&
+        // Bounded like the failure path, so an undeliverable recovery is not retried forever. A recovery
+        // held by maintenance is bounded by time instead: the window can outlast any check count.
+        (recoveryHeldRecently ||
+          consecutiveSuccessCount <
+            recoveryThreshold + Math.max(5, recoveryThreshold * 2)) &&
         outageReachedThreshold &&
         // Nothing to notify without alerts: the recovery signal above already resolves the incident.
         !incidentOnly &&
@@ -658,17 +743,6 @@ export class MonitorEvaluator {
       return { alertSent: false };
     }
 
-    // The key of the outage this alert belongs to: from the counters' own state (aggregated state, or the
-    // result row for a single location). Without one the alert is sent unclaimed, as before claims existed.
-    const storedOutageKey = (
-      latestResult?.details as { outageKey?: unknown } | null | undefined
-    )?.outageKey;
-    const outageKey = isMultiLocationEvaluation
-      ? aggregatedAlertState?.outageKey
-      : typeof storedOutageKey === 'string' &&
-          UUID_PATTERN.test(storedOutageKey)
-        ? storedOutageKey
-        : undefined;
     const claim =
       outageKey && !incidentOnly
         ? {
@@ -731,10 +805,30 @@ export class MonitorEvaluator {
 
       // Only a maintenance-suppressed recovery is consumed; anything else (no providers) retries within
       // the bounded window, as a suppressed failure does.
-      const suppressed =
+      const maintenanceSuppressed =
         notification?.suppressed === true &&
         alertType === 'recovery' &&
         (notification as { reason?: string }).reason === 'maintenance';
+      // A recovery whose outage sent a failure alert is not consumed: the up notification goes out on the
+      // first up check after the window. One whose outage sent nothing has no alert to follow up.
+      if (maintenanceSuppressed && alertedOutageRecovery) {
+        const heldAt = new Date().toISOString();
+        if (isMultiLocationEvaluation && aggregatedAlertState) {
+          await this.persistAggregatedAlertState(monitorId, {
+            ...aggregatedAlertState,
+            recoveryHeldAt: heldAt,
+            ...(outageKey ? { recoveryHeldKey: outageKey } : {}),
+          });
+        } else {
+          await this.persistSingleLocationRecoveryHold(
+            monitorId,
+            heldAt,
+            outageKey,
+          );
+        }
+        return { alertSent: false };
+      }
+      const suppressed = maintenanceSuppressed;
       // The incident was opened or updated and no channel exists: count it as sent so reminders keep their cadence.
       const incidentSignalled =
         notification?.suppressed === true &&
@@ -1213,7 +1307,12 @@ export class MonitorEvaluator {
         ) {
           shouldAlert = true;
           alertReason = `SSL certificate expires in ${daysUntilExpiration} days`;
-        } else if (daysUntilExpiration <= 0) {
+        } else if (
+          daysUntilExpiration <= 0 &&
+          !(!resultData.isUp && monitor?.alertConfig?.alertOnFailure)
+        ) {
+          // An expired certificate fails the check (down), which already alerts as down when failure alerts
+          // are on: only without them does the notice still add information.
           shouldAlert = true;
           alertReason = 'SSL certificate has expired';
         }

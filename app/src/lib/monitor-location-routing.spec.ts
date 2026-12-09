@@ -66,6 +66,20 @@ describe("monitor-location-routing", () => {
     expect(result).toEqual(["eu-central"]);
   });
 
+  it.each([["a string", "eu-central"], ["an object", { a: 1 }], ["null", null]])(
+    "treats stored locations that are %s as the defaults instead of throwing",
+    async (_label, locations) => {
+      const result = await resolveMonitorLocations(
+        { enabled: true, locations, threshold: 50, strategy: "majority" } as never,
+        "project-1"
+      );
+      expect(result).toEqual(["us-east"]);
+      await expect(
+        findLocationsOutsideProject({ enabled: true, locations } as never, "project-1")
+      ).resolves.toEqual([]);
+    }
+  );
+
   it("throws when explicit monitor locations are no longer valid", async () => {
     locationRegistry.getProjectAvailableLocationCodes.mockResolvedValue([]);
 

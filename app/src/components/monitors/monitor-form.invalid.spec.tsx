@@ -17,7 +17,7 @@ jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ maxMonitorNo
 jest.mock("@/hooks/use-locations", () => ({ useAvailableLocations: () => ({ locations: [], isLoading: false }) }));
 jest.mock("@/hooks/use-tests", () => ({ useTest: () => ({ data: undefined }) }));
 
-import { MonitorForm } from "./monitor-form";
+import { MonitorForm, formSchema, mcpTargetNeedsHttps } from "./monitor-form";
 
 describe("monitor form invalid submit", () => {
   beforeEach(() => {
@@ -42,7 +42,7 @@ describe("monitor form invalid submit", () => {
     render(<MonitorForm hideAlerts monitorType="http_request" />);
     fireEvent.click(screen.getByRole("button", { name: /Next/ }));
 
-    expect(await screen.findByText(/Title must be at least 3 characters/)).toBeInTheDocument();
+    expect(await screen.findByText(/Name is required/)).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
   });
 
@@ -54,5 +54,41 @@ describe("monitor form invalid submit", () => {
     fireEvent.change(screen.getByLabelText("Expect a ping every"), { target: { value: "0" } });
     fireEvent.click(screen.getByRole("button", { name: /Next/ }));
     expect(await screen.findByText("Enter a whole number from 1 minute to 31 days")).toBeInTheDocument();
+  });
+});
+
+describe("form rules match the server", () => {
+  const base = { name: "API", type: "ping_host", target: "example.com", interval: "300" };
+  const errorPaths = (input: Record<string, unknown>) => {
+    const r = formSchema.safeParse({ ...base, ...input });
+    return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
+  };
+
+  it("accepts names of 1 to 255 characters and rejects blank or longer ones", () => {
+    expect(errorPaths({ name: "x" })).not.toContain("name");
+    expect(errorPaths({ name: "x".repeat(255) })).not.toContain("name");
+    expect(errorPaths({ name: "x".repeat(256) })).toContain("name");
+    expect(errorPaths({ name: "   " })).toContain("name");
+  });
+
+  it("rejects a headers array but accepts an object", () => {
+    expect(errorPaths({ type: "http_request", target: "https://a.example", httpConfig_headers: '["a"]' })).toContain("httpConfig_headers");
+    expect(errorPaths({ type: "http_request", target: "https://a.example", httpConfig_headers: '{"X-A":"1"}' })).not.toContain("httpConfig_headers");
+  });
+
+  it.each(["2001:db8::1", "::1", "fe80::1"])("accepts the IPv6 target %s for ping and port checks", (target) => {
+    expect(errorPaths({ target })).not.toContain("target");
+    expect(errorPaths({ type: "port_check", target, portConfig_port: 80, portConfig_protocol: "tcp" })).not.toContain("target");
+  });
+
+  it.each(["2001:db8::zz", "1:2:3", "[::1]"])("still rejects the invalid target %s", (target) => {
+    expect(errorPaths({ target })).toContain("target");
+  });
+
+  it("requires https for an MCP server unless internal targets are allowed", () => {
+    expect(mcpTargetNeedsHttps("mcp_server", "http://mcp.example.com/mcp", false)).toBe(true);
+    expect(mcpTargetNeedsHttps("mcp_server", "https://mcp.example.com/mcp", false)).toBe(false);
+    expect(mcpTargetNeedsHttps("mcp_server", "http://mcp.internal/mcp", true)).toBe(false);
+    expect(mcpTargetNeedsHttps("http_request", "http://example.com", false)).toBe(false);
   });
 });
