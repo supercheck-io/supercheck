@@ -387,7 +387,7 @@ describe('single Playwright execution outcome', () => {
     const secret = 'sk-live-0123456789abcdef';
     const message = `${'x'.repeat(190)} ${secret} tail`;
     const service = Object.create(ExecutionService.prototype) as unknown as {
-      firstPlaywrightFailure: (dir: string) => Promise<string | null>;
+      playwrightFailures: (dir: string) => Promise<string[]>;
       redactSecretsFromText: (
         text: string,
         secrets: Record<string, string>,
@@ -413,11 +413,43 @@ describe('single Playwright execution outcome', () => {
         ],
       }),
     });
-    const reason = await service.firstPlaywrightFailure('/tmp/reports');
+    const [reason] = await service.playwrightFailures('/tmp/reports');
     expect(reason).toBe(`login: ${message}`);
     expect(
-      service.redactSecretsFromText(reason!, { TOKEN: secret }),
+      service.redactSecretsFromText(reason, { TOKEN: secret }),
     ).not.toContain(secret.slice(0, 8));
+  });
+
+  it('names up to three failing tests, once each, in report order', async () => {
+    const spec = (title: string, projects = 1) => ({
+      title,
+      tests: Array.from({ length: projects }, () => ({
+        status: 'unexpected',
+        results: [
+          { status: 'failed', error: { message: `Error: ${title} broke` } },
+        ],
+      })),
+    });
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      playwrightFailures: (dir: string) => Promise<string[]>;
+    };
+    Object.assign(service, {
+      loadPlaywrightReport: async () => ({
+        suites: [
+          {
+            title: 'a.spec.ts',
+            specs: ['one', 'two', 'three', 'four'].map((t, i) =>
+              spec(t, i ? 1 : 2),
+            ),
+          },
+        ],
+      }),
+    });
+    await expect(service.playwrightFailures('/tmp/reports')).resolves.toEqual([
+      'one: Error: one broke',
+      'two: Error: two broke',
+      'three: Error: three broke',
+    ]);
   });
 
   it('names the first failing test and its error from results.json, without ANSI codes', async () => {
