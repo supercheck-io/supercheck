@@ -1144,6 +1144,9 @@ export function MonitorDetailClient({
                 </h1>
                 <div className={isHeartbeat ? "flex flex-wrap items-center gap-x-2 gap-y-1" : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 lg:flex-nowrap"}>
                   {heartbeat && <HeartbeatStateBadge state={heartbeat.state} />}
+                  {heartbeat && (heartbeat.state === "up" || heartbeat.state === "down") && statusHint && (
+                    <span className="text-sm text-muted-foreground" data-testid="heartbeat-status-hint">{statusHint}</span>
+                  )}
                   {/* Needs the project context, which the notification view has none of. */}
                   {!isNotificationView && <MaintenanceStatus monitorId={monitor.id} />}
                   <div
@@ -1442,21 +1445,13 @@ export function MonitorDetailClient({
                   tooltip="Exit code sent with the last ping"
                 />
               )}
-              {tracksRunDuration ? (
+              {tracksRunDuration && (
                 <MetricStat
                   icon={<Timer className="h-4 w-4 text-monitor" />}
                   label="Last run"
                   valueTestId="heartbeat-stat-duration"
                   value={runningSince ? (hydrated ? formatRunningFor(runningSince, clockNow) : null) : lastRunDuration}
                   tooltip={runningSince ? `Started ${formatStampInZone(runningSince, heartbeatZone)}` : undefined}
-                />
-              ) : (
-                <MetricStat
-                  icon={<XCircle className="h-4 w-4 text-failure" />}
-                  label="Failed (24h)"
-                  valueTestId="heartbeat-stat-failed"
-                  value={monitorStats ? `${monitorStats.period24h.totalChecks - monitorStats.period24h.upChecks} of ${monitorStats.period24h.totalChecks}` : null}
-                  tooltip={monitorStats ? "Missed or failed pings out of all pings recorded in the last 24 hours" : undefined}
                 />
               )}
             </MetricGroup>
@@ -1470,6 +1465,20 @@ export function MonitorDetailClient({
                 icon={<TrendingUp className="h-4 w-4 text-success" />}
                 label="Last 30 days"
                 value={naToNull(calculatedMetrics.uptime30d)}
+              />
+              <MetricStat
+                icon={<XCircle className="h-4 w-4 text-failure" />}
+                label="Failed (24h)"
+                valueTestId="heartbeat-stat-failed"
+                value={monitorStats ? `${monitorStats.period24h.totalChecks - monitorStats.period24h.upChecks} of ${monitorStats.period24h.totalChecks}` : null}
+                tooltip={monitorStats ? "Missed or failed pings out of all pings recorded in the last 24 hours" : undefined}
+              />
+              <MetricStat
+                icon={<XCircle className="h-4 w-4 text-failure" />}
+                label="Failed (30d)"
+                valueTestId="heartbeat-stat-failed-30d"
+                value={monitorStats ? `${monitorStats.period30d.totalChecks - monitorStats.period30d.upChecks} of ${monitorStats.period30d.totalChecks}` : null}
+                tooltip={monitorStats ? "Missed or failed pings out of all pings recorded in the last 30 days" : undefined}
               />
             </MetricGroup>
           </div>

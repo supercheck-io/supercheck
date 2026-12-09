@@ -559,7 +559,7 @@ describe("heartbeat monitor detail", () => {
     expect(screen.getByTestId("heartbeat-stat-failed")).toHaveTextContent("—");
   });
 
-  it("shows failed runs instead of a run duration and hides the duration column until the job calls /start", () => {
+  it("shows failed runs for 24h and 30d and hides the duration until the job calls /start", () => {
     mockStats = { period24h: { totalChecks: 15, upChecks: 2, uptimePercentage: 13.33, avgResponseTimeMs: null, p95ResponseTimeMs: null }, period30d: { totalChecks: 15, upChecks: 2, uptimePercentage: 13.33, avgResponseTimeMs: null, p95ResponseTimeMs: null } };
     const plain = { ...runRow, responseTimeMs: null };
     try {
@@ -569,19 +569,26 @@ describe("heartbeat monitor detail", () => {
     }
     expect(screen.queryByText("Last run")).toBeNull();
     expect(screen.getByTestId("heartbeat-stat-failed")).toHaveTextContent("13 of 15");
+    expect(screen.getByTestId("heartbeat-stat-failed-30d")).toHaveTextContent("13 of 15");
     expect(screen.queryByRole("columnheader", { name: "Run duration" })).toBeNull();
   });
 
-  it("shows the duration stat and column once the job has called /start", () => {
+  it("shows the duration stat and column, alongside the failed counts, once the job has called /start", () => {
     render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged({ lastStartAt: new Date(Date.now() - 120_000).toISOString() }))} />);
     expect(screen.getByText("Last run")).toBeInTheDocument();
-    expect(screen.queryByTestId("heartbeat-stat-failed")).toBeNull();
+    expect(screen.getByTestId("heartbeat-stat-failed")).toBeInTheDocument();
   });
 
   it("shows the last real run's duration when the newest row is a missed run", () => {
     const missed = { ...runRow, id: "r0", isUp: false, responseTimeMs: null, details: { heartbeat: { kind: "missed" } } };
     render(<MonitorDetailClient monitor={heartbeatMonitor("down", pinged(), [missed, runRow])} />);
     expect(screen.getByTestId("heartbeat-stat-duration")).toHaveTextContent("4 min 08 s");
+  });
+
+  it("shows how long a heartbeat has been down, next to its badge", () => {
+    const changed = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    render(<MonitorDetailClient monitor={{ ...(heartbeatMonitor("down", pinged()) as object), lastStatusChangeAt: changed } as never} />);
+    expect(screen.getByTestId("heartbeat-status-hint")).toHaveTextContent(/^since /);
   });
 
   it("does not show a run in progress for a /start older than one interval plus grace", () => {
