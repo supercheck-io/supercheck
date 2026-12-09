@@ -8,6 +8,7 @@ import { monitors, MonitoringLocation } from "@/db/schema";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { HISTORY_RANGES, monitorAggregationService, RAW_GAP_LOOKBACK_MS, validTimeZone } from "@/lib/monitor-aggregation-service";
+import { listMonitorMaintenanceSpans } from "@/lib/maintenance/monitor-spans";
 import { getAggregateRetentionDays } from "@/lib/monitor-result-retention";
 import { createLogger } from "@/lib/logger/index";
 
@@ -26,6 +27,7 @@ const DAY_MS = 86_400_000;
  * - buckets: see MonitorAggregationService.getHistory (24h from raw rows, 7d and 30d from hourly aggregates).
  * - summary: getWindowMetrics over hourly aggregates, the bars' source; p95 is exact from raw rows on 24h and from
  *   the daily histograms on 7d and 30d.
+ * - maintenance: [{ start, end }] ms spans of maintenance windows covering the monitor inside the range.
  * - retainedFrom: where kept history starts when retention cut the range (raw rows on 24h, the organization's
  *   aggregate window on 7d and 30d, read from its effective plan_limits row); null when the whole range is kept.
  */
@@ -76,7 +78,7 @@ export async function GET(
     const purgedBefore = range === "24h" ? monitor.rawPurgedBefore : null;
     const windowStart = purgedBefore && purgedBefore > rangeStart ? purgedBefore : rangeStart;
     const location = locationFilter as MonitoringLocation | null;
-    const [history, window, p95, aggregateDays] = await Promise.all([
+    const [history, window, p95, aggregateDays, maintenance] = await Promise.all([
       monitorAggregationService.getHistory(id, range, now, {
         intervalMinutes: monitor.frequencyMinutes,
         location,
@@ -92,6 +94,8 @@ export async function GET(
         ? monitorAggregationService.getRawP95(id, windowStart, location)
         : monitorAggregationService.getWindowMetrics(id, "daily", windowStart, now, location).then((w) => w.p95ResponseMs),
       range === "24h" ? undefined : getAggregateRetentionDays(monitor.organizationId),
+      // Maintenance windows over the range, shaded on both charts.
+      listMonitorMaintenanceSpans({ organizationId: monitor.organizationId, projectId: monitor.projectId, monitorId: id }, rangeStart.getTime(), now.getTime()),
     ]);
 
     const keptFrom =
@@ -108,6 +112,7 @@ export async function GET(
         from: history.from,
         to: now.getTime(),
         buckets: history.buckets,
+        maintenance,
         summary: {
           totalChecks: window.totalChecks,
           upChecks: window.successfulChecks,

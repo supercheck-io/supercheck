@@ -16,6 +16,7 @@ jest.mock("@/utils/db", () => ({
     return mockDatabase;
   },
 }));
+import { listMonitorMaintenanceSpans } from "./maintenance/monitor-spans";
 import { monitorAggregationService, RAW_GAP_LOOKBACK_MS, type HistoryRange } from "./monitor-aggregation-service";
 import type { MonitoringLocation } from "@/db/schema/types";
 
@@ -351,4 +352,27 @@ it("puts every hourly aggregate in its own bucket in a +05:30 zone on 7d", async
   expect(settled.length).toBeGreaterThan(70);
   // Two checks an hour: every two hour bucket holds exactly four, with no hour borrowed from its neighbour.
   expect(settled.every((b) => b.total === 4 && b.t % HOUR === 0)).toBe(true);
+});
+
+it("lists maintenance spans of this monitor only: its project's windows, expanded for a daily series, none from another project or monitor", async () => {
+  const [row] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
+  const existing = { organizationId: row.organizationId!, projectId: row.projectId! };
+  const [otherProject] = await mockDatabase.insert(schema.projects).values({ organizationId: existing.organizationId, name: "Other" }).returning();
+  const otherMonitorId = await addMonitor("Spans", 10);
+  const base = { organizationId: existing.organizationId, timezone: "UTC", localStartTime: "03:00", durationMinutes: 60, startsOn: "2020-01-01" };
+  const [series] = await mockDatabase.insert(schema.maintenanceWindows).values({ ...base, projectId: existing.projectId, title: "Nightly", scope: "monitors", recurrence: "daily" }).returning();
+  await mockDatabase.insert(schema.maintenanceWindowTargets).values({ windowId: series.id, targetType: "monitor", targetId: monitorId });
+  // Targets another monitor (04:00), and a project-wide window of another project (10:00): neither may shade this monitor.
+  const [elsewhere] = await mockDatabase.insert(schema.maintenanceWindows).values({ ...base, projectId: existing.projectId, title: "Other monitor", scope: "monitors", recurrence: "daily", localStartTime: "04:00" }).returning();
+  await mockDatabase.insert(schema.maintenanceWindowTargets).values({ windowId: elsewhere.id, targetType: "monitor", targetId: otherMonitorId });
+  await mockDatabase.insert(schema.maintenanceWindows).values({ ...base, projectId: otherProject.id, title: "Foreign", scope: "project", recurrence: "daily", localStartTime: "10:00" });
+
+  const to = Date.now();
+  const from = to - 3 * 24 * HOUR;
+  const spans = await listMonitorMaintenanceSpans({ organizationId: existing.organizationId, projectId: existing.projectId, monitorId }, from, to);
+  // One 03:00-04:00 UTC hour a day: three or four of them in the last three days (the clipped edges may be partial).
+  expect(spans.length).toBeGreaterThanOrEqual(3);
+  expect(spans.length).toBeLessThanOrEqual(4);
+  expect(spans.every((s) => s.start >= from && s.end <= to && s.end - s.start <= HOUR)).toBe(true);
+  expect(spans.every((s) => new Date(s.start).getUTCHours() === 3 || s.start === from)).toBe(true);
 });

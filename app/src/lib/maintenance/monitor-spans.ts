@@ -1,0 +1,83 @@
+import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
+
+import { maintenanceWindows } from "@/db/schema";
+import { db } from "@/utils/db";
+import { occurrenceAtOrAfter, type WindowSchedule } from "./occurrence";
+
+export type MaintenanceSpan = { start: number; end: number };
+
+const MAX_WINDOWS = 100;
+const MAX_OCCURRENCES_PER_WINDOW = 400;
+const isoDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** Sorted spans with overlaps joined, so two windows over the same hour draw one band. */
+export function mergeSpans(spans: MaintenanceSpan[]): MaintenanceSpan[] {
+  const merged: MaintenanceSpan[] = [];
+  for (const span of [...spans].sort((a, b) => a.start - b.start)) {
+    const last = merged[merged.length - 1];
+    if (last && span.start <= last.end) last.end = Math.max(last.end, span.end);
+    else merged.push({ ...span });
+  }
+  return merged;
+}
+
+/**
+ * When maintenance covered one monitor inside [from, to] (ms), for the detail page charts. Windows keep only their
+ * current occurrence, so a recurring window's earlier occurrences are expanded from its schedule. Cancelled windows are
+ * left out. The caller has already checked that the monitor belongs to this organization and project; the query is
+ * scoped to both again, so a window of another project never shows.
+ */
+export async function listMonitorMaintenanceSpans(
+  scope: { organizationId: string; projectId: string; monitorId: string },
+  from: number,
+  to: number,
+): Promise<MaintenanceSpan[]> {
+  const rows = await db
+    .select()
+    .from(maintenanceWindows)
+    .where(
+      and(
+        eq(maintenanceWindows.organizationId, scope.organizationId),
+        eq(maintenanceWindows.projectId, scope.projectId),
+        isNull(maintenanceWindows.cancelledAt),
+        lte(maintenanceWindows.startsOn, isoDate(to)),
+        or(isNull(maintenanceWindows.endsOn), gte(maintenanceWindows.endsOn, isoDate(from - 8 * 86_400_000))),
+        // Windows that cover the monitor: project scope, the monitor itself, or a service it is mapped to.
+        sql`(${maintenanceWindows.scope} = 'project' OR EXISTS (
+          SELECT 1 FROM maintenance_window_targets t WHERE t.window_id = ${maintenanceWindows.id} AND (
+            (t.target_type = 'monitor' AND t.target_id = ${scope.monitorId}::uuid)
+            OR (t.target_type = 'service' AND EXISTS (SELECT 1 FROM sre_service_resources r WHERE r.service_id = t.target_id AND r.resource_type = 'monitor' AND r.resource_id = ${scope.monitorId}::uuid))
+          )))`,
+      ),
+    )
+    .limit(MAX_WINDOWS);
+
+  const spans: MaintenanceSpan[] = [];
+  const add = (start: number, end: number) => {
+    if (end > from && start < to) spans.push({ start: Math.max(start, from), end: Math.min(end, to) });
+  };
+  for (const row of rows) {
+    if (row.recurrence === "once") {
+      if (row.occurrenceStartsAt && row.occurrenceEndsAt) add(row.occurrenceStartsAt.getTime(), row.occurrenceEndsAt.getTime());
+      continue;
+    }
+    const schedule: WindowSchedule = {
+      recurrence: row.recurrence,
+      timezone: row.timezone,
+      localStartTime: row.localStartTime.slice(0, 5),
+      durationMinutes: row.durationMinutes,
+      startsOn: row.startsOn,
+      endsOn: row.endsOn,
+      weekdays: row.weekdays,
+      monthDay: row.monthDay,
+    };
+    let cursor = new Date(from);
+    for (let i = 0; i < MAX_OCCURRENCES_PER_WINDOW; i++) {
+      const occurrence = occurrenceAtOrAfter(schedule, cursor);
+      if (!occurrence || occurrence.startsAt.getTime() >= to) break;
+      add(occurrence.startsAt.getTime(), occurrence.endsAt.getTime());
+      cursor = occurrence.endsAt;
+    }
+  }
+  return mergeSpans(spans);
+}
