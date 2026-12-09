@@ -250,16 +250,18 @@ class QueueEventHub extends EventEmitter {
 
     eventHubLogger.info({}, "Refreshing queue event sources for updated locations");
 
-    // Close existing QueueEvents without setting closing flag
-    await this.closeQueueEvents();
-
-    // Clear meta cache — stale entries won't match new queue layout
-    this.runMetaCache.clear();
-
-    // Allow re-initialization
-    this.initialized = false;
-    this.readyPromise = this.initialize().catch((error) => {
+    // One promise covers close and rebuild, assigned before any await: a subscriber arriving meanwhile joins it
+    // through start() instead of creating a second set of sources.
+    this.readyPromise = (async () => {
+      await this.closeQueueEvents();
+      // Stale entries won't match the new queue layout
+      this.runMetaCache.clear();
+      this.initialized = false;
+      await this.initialize();
+    })().catch((error) => {
       eventHubLogger.error({ err: error }, "Failed to refresh queue event sources");
+      this.readyPromise = null; // Let the next ready() retry
+      this.initialized = false;
       throw error;
     });
 

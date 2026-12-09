@@ -192,6 +192,21 @@ describe("queue event hub refresh", () => {
     expect(clients().filter((client) => !client.closed)).toHaveLength(4);
   });
 
+  it("lets a subscriber arriving during a refresh join it without duplicate sources", async () => {
+    const hub = getQueueEventHub();
+    await hub.ready();
+    const first = clients()[0];
+    const closing = deferred<void>();
+    first.close.mockImplementation(async () => { await closing.promise; first.closed = true; });
+    const refreshing = invalidateQueueEventHub();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    hub.subscribe(jest.fn()); // arrives while old sources are still closing
+    closing.resolve(undefined);
+    await refreshing;
+    await hub.ready();
+    expectOneSourcePerQueue();
+  });
+
   it("does not create an unused hub during invalidation", async () => {
     await invalidateQueueEventHub();
     expect(mockGetQueues).not.toHaveBeenCalled();
