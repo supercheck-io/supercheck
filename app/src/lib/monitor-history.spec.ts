@@ -24,11 +24,16 @@ describe("pickBucketMs", () => {
     expect(HISTORY_RANGES["30d"] / pickBucketMs("30d", 1)).toBe(120);
   });
 
-  it("never goes narrower than the check interval, so a sparse monitor has no false gaps", () => {
-    expect(pickBucketMs("24h", 60)).toBe(60 * MIN);
+  it("is strictly wider than the check interval, so jitter never leaves an empty bucket", () => {
+    expect(pickBucketMs("24h", 15)).toBe(30 * MIN);
+    expect(pickBucketMs("24h", 30)).toBe(60 * MIN);
+    expect(pickBucketMs("24h", 60)).toBe(120 * MIN);
+    expect(pickBucketMs("7d", 120)).toBe(180 * MIN);
     expect(pickBucketMs("24h", 20)).toBe(30 * MIN);
     expect(pickBucketMs("7d", 240)).toBe(360 * MIN);
+    // Past the top rung the widest bar is used.
     expect(pickBucketMs("30d", 5000)).toBe(1440 * MIN);
+    expect(pickBucketMs("24h", 1440)).toBe(1440 * MIN);
     expect(pickBucketMs("24h", null)).toBe(15 * MIN);
   });
 

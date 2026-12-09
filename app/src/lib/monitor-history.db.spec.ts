@@ -140,9 +140,11 @@ it("covers the range with contiguous buckets, empty (not down) through the pause
     expect(buckets[0].t + bucketMs).toBeGreaterThan(from);
     expect(buckets[buckets.length - 1].t + bucketMs).toBeGreaterThan(at.getTime());
     buckets.forEach((b, i) => i > 0 && expect(b.t - buckets[i - 1].t).toBe(bucketMs));
-    // In +05:30 the same buckets start at local midnight multiples, half past a UTC hour.
+    // In +05:30 the 24h buckets start at local midnight multiples, half past a UTC hour; hourly aggregates (7d, 30d) cannot
+    // be split, so their buckets move back to the UTC hour.
     const local = await monitorAggregationService.getHistory(monitorId, range, at, { intervalMinutes: 10, timeZone: "Asia/Kolkata" });
-    if (bucketMs >= HOUR) expect(local.buckets.every((b) => ((b.t + 330 * MIN) % bucketMs) === 0)).toBe(true);
+    if (range === "24h") expect(local.buckets.every((b) => ((b.t + 330 * MIN) % bucketMs) === 0)).toBe(true);
+    else expect(local.buckets.every((b) => b.t % HOUR === 0)).toBe(true);
     for (const b of buckets) {
       expect(b.up).toBeLessThanOrEqual(b.total);
       // A bucket of maintenance-only checks counts none but keeps their response times, as the aggregates do.
@@ -301,4 +303,52 @@ it("reads raw rows only for the last 48 hours of a 7d range when hourly aggregat
   expect(recent.length).toBeGreaterThan(15);
   expect(recent.every((b) => b.total === 12)).toBe(true);
   expect(history.buckets.filter((b) => b.t >= history.from + HOUR && b.t + history.bucketMs <= stalled - HOUR).every((b) => b.total > 0)).toBe(true);
+});
+
+async function addMonitor(name: string, frequencyMinutes: number) {
+  const [existing] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
+  const [created] = await mockDatabase
+    .insert(schema.monitors)
+    .values({ organizationId: existing.organizationId, projectId: existing.projectId, name, type: "http_request", target: "https://example.com", status: "up", frequencyMinutes })
+    .returning();
+  return created.id;
+}
+
+it("leaves no empty bucket for a 30 minute monitor whose checks jitter", async () => {
+  const id = await addMonitor("Jittered", 30);
+  const rows: (typeof schema.monitorResults.$inferInsert)[] = [];
+  // Every 30 minutes, each check up to 4 minutes early or late.
+  const first = Math.floor((now - 26 * HOUR) / (30 * MIN)) * 30 * MIN;
+  for (let t = first, i = 0; t <= now - 15 * MIN; t += 30 * MIN, i++) {
+    const jitter = ((i * 7) % 9 - 4) * MIN;
+    rows.push({ monitorId: id, checkedAt: new Date(t + jitter), location: "a" as MonitoringLocation, status: "up", isUp: true, responseTimeMs: 100, executionGroupId: randomUUID() });
+  }
+  await mockDatabase.insert(schema.monitorResults).values(rows);
+  const at = new Date();
+  const history = await monitorAggregationService.getHistory(id, "24h", at, { intervalMinutes: 30 });
+  expect(history.bucketMs).toBe(HOUR);
+  const settled = history.buckets.filter((b) => b.t >= history.from + HOUR && b.t + history.bucketMs <= at.getTime() - HOUR);
+  expect(settled.length).toBeGreaterThan(15);
+  expect(settled.every((b) => b.total >= 1)).toBe(true);
+});
+
+it("puts every hourly aggregate in its own bucket in a +05:30 zone on 7d", async () => {
+  const id = await addMonitor("Kolkata", 30);
+  const rows: (typeof schema.monitorResults.$inferInsert)[] = [];
+  const start = Math.floor((now - 8 * 24 * HOUR) / HOUR) * HOUR;
+  for (let t = start; t <= now - 2 * HOUR; t += 30 * MIN) {
+    rows.push({ monitorId: id, checkedAt: new Date(t), location: "a" as MonitoringLocation, status: "up", isUp: true, responseTimeMs: 100, executionGroupId: randomUUID() });
+  }
+  await mockDatabase.insert(schema.monitorResults).values(rows);
+  const aggregate = (monitorAggregationService as unknown as {
+    aggregateMonitor: (id: string, period: "hourly", from: Date, to: Date) => Promise<unknown>;
+  }).aggregateMonitor.bind(monitorAggregationService);
+  await aggregate(id, "hourly", new Date(start), new Date(Math.floor(now / HOUR) * HOUR));
+  const at = new Date();
+  const history = await monitorAggregationService.getHistory(id, "7d", at, { intervalMinutes: 30, timeZone: "Asia/Kolkata" });
+  expect(history.bucketMs).toBe(120 * MIN);
+  const settled = history.buckets.filter((b) => b.t >= history.from + history.bucketMs && b.t + history.bucketMs <= at.getTime() - 3 * HOUR);
+  expect(settled.length).toBeGreaterThan(70);
+  // Two checks an hour: every two hour bucket holds exactly four, with no hour borrowed from its neighbour.
+  expect(settled.every((b) => b.total === 4 && b.t % HOUR === 0)).toBe(true);
 });

@@ -635,12 +635,13 @@ const BUCKET_LADDER = [15, 30, 60, 120, 180, 360, 720, 1440].map((m) => m * MIN)
 const RANGE_MIN_BUCKET: Record<HistoryRange, number> = { "24h": 15 * MIN, "7d": 120 * MIN, "30d": 360 * MIN };
 
 /**
- * Bucket width of a range: about 100 bars, and never narrower than the check interval, so a sparse monitor does
- * not show every other bucket as empty. Widths from an hour up divide a day, so hourly aggregates roll up whole.
+ * Bucket width of a range: about 100 bars, and strictly wider than the check interval, so a bucket expects at least
+ * two checks and check jitter never leaves a bucket empty (a 30 minute monitor gets hourly bars). Widths from an hour
+ * up divide a day, so hourly aggregates roll up whole. Past the top rung (a daily monitor) the widest bar is used.
  */
 export function pickBucketMs(range: HistoryRange, intervalMinutes?: number | null): number {
-  const need = Math.max(RANGE_MIN_BUCKET[range], (intervalMinutes ?? 0) * MIN);
-  return BUCKET_LADDER.find((width) => width >= need) ?? BUCKET_LADDER[BUCKET_LADDER.length - 1];
+  const interval = (intervalMinutes ?? 0) * MIN;
+  return BUCKET_LADDER.find((width) => width >= RANGE_MIN_BUCKET[range] && width > interval) ?? BUCKET_LADDER[BUCKET_LADDER.length - 1];
 }
 
 /**
@@ -1430,7 +1431,9 @@ export class MonitorAggregationService {
     const nowMs = now.getTime();
     const from = nowMs - HISTORY_RANGES[range];
     const end = nowMs + 1;
-    const starts = localBucketStarts(from, end, bucketMs, options.timeZone ?? "UTC");
+    // Hourly aggregates (7d, 30d) cannot be split, so in a part-hour zone (India +5:30, Nepal +5:45) each local edge
+    // moves back to the UTC hour it falls in: every bucket then holds exactly the hours it is labelled with.
+    const starts = localBucketStarts(from, end, bucketMs, options.timeZone ?? "UTC").map((t) => (range === "24h" ? t : Math.floor(t / HOUR_MS) * HOUR_MS));
     // Start of the bucket holding t (the last start <= t).
     const bucketOf = (t: number) => {
       let lo = 0;
@@ -1460,9 +1463,6 @@ export class MonitorAggregationService {
         ? await this.loadAggregateRows(monitorId, "hourly", new Date(first), new Date(last), location)
         : [];
       const covered = new Set<number>();
-      // shortcut: an hourly aggregate goes whole to the bucket its hour starts in. In zones offset by a part hour
-      // (India +5:30, Nepal +5:45) local edges split UTC hours, so up to 45 min of checks at each edge sit one bucket
-      // early; totals stay exact. Read raw rows for the split hours if per-bucket precision there matters.
       for (const row of aggregates) {
         covered.add(row.periodStart.getTime());
         const e = entry(row.periodStart.getTime());
