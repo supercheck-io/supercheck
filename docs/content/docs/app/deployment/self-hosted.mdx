@@ -107,7 +107,7 @@ This takes about 10 minutes. Re-running is safe: it keeps your `.env` and secret
 
 Open the URL the installer prints: `https://<your-domain>`, or `http://localhost:3000` for a local install (from your laptop: `ssh -L 3000:localhost:3000 <user>@<server>`). The HTTPS certificate can take a minute on first visit.
 
-A local install accepts sign-in only from `http://localhost:3000`. To serve it on another hostname or IP, set `NEXT_PUBLIC_APP_URL`, `APP_URL` and `BETTER_AUTH_URL` in `.env` to that URL, then run `sudo docker compose up -d --force-recreate app worker`. For a public HTTPS install, use `--domain`.
+A local install accepts sign-in only from the URL the installer prints (`http://localhost:3000` unless you set `APP_HOST_PORT`). To serve it on another hostname or IP, set `NEXT_PUBLIC_APP_URL`, `APP_URL` and `BETTER_AUTH_URL` in `.env` to that URL, then run `sudo docker compose up -d --force-recreate app worker`. For a public HTTPS install, use `--domain`.
 
 </Step>
 </Steps>

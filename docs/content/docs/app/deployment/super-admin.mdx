@@ -92,8 +92,8 @@ An enabled location always runs HTTP, SSL, ping, port, MCP and AI endpoint monit
 
 - **Synthetic monitors** need **Browser execution**. Locations without it stay visible but disabled in the monitor form.
 - **k6 tests** need **Performance tests**. `global` runs on any eligible k6 worker.
-- **Playwright tests and CI jobs** have no location of their own and run on any worker.
-- Turning a capability off stops new executions shortly afterwards; running executions finish. For k6, the worker must already include `k6` in `WORKER_QUEUES`, otherwise add that queue role and restart the worker first.
+- **Playwright tests and CI jobs** have no location of their own. They need at least one location with **Browser execution** that the project may use.
+- Turning a capability off stops new executions shortly afterwards; running executions finish. Turning **Performance tests** off also stops that location's k6 workers, so k6 runs already queued there wait until it is back on: let them finish first. For k6, the worker must already include `k6` in `WORKER_QUEUES`, otherwise add that queue role and restart the worker first.
 
 `WORKER_QUEUES` sets which queues a worker consumes; see [Multi-server deployment](/docs/app/deployment/multi-server#choosing-what-each-worker-runs).
 
