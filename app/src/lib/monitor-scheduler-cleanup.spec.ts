@@ -1,9 +1,14 @@
 /** @jest-environment node */
-const redis = { ping: jest.fn(), set: jest.fn(), eval: jest.fn() };
+const redis = { ping: jest.fn(), set: jest.fn(), eval: jest.fn(), zrange: jest.fn(), zscore: jest.fn(), hget: jest.fn(), exists: jest.fn() };
 const queue = {
-  getRepeatableJobs: jest.fn(),
+  getJobSchedulers: jest.fn(),
+  upsertJobScheduler: jest.fn(),
+  removeJobScheduler: jest.fn(),
+  removeRepeatable: jest.fn(),
   removeRepeatableByKey: jest.fn(),
-  add: jest.fn(),
+  remove: jest.fn(),
+  keys: { delayed: "q:delayed", repeat: "q:repeat" },
+  toKey: (key: string) => `q:${key}`,
   client: Promise.resolve(redis),
 };
 const selects: unknown[][] = [];
@@ -17,7 +22,7 @@ jest.mock("@/utils/db", () => ({
         where: () => {
           events.push("select");
           const rows = Promise.resolve(selects.shift() ?? []);
-          return Object.assign(rows, { orderBy: () => rows });
+          return Object.assign(rows, { orderBy: () => rows, limit: () => rows });
         },
       }),
     }),
@@ -26,14 +31,23 @@ jest.mock("@/utils/db", () => ({
 }));
 jest.mock("./queue", () => ({ getQueues: async () => ({ monitorSchedulerQueue: queue }) }));
 
-import { initializeMonitorSchedulers, repairMonitorSchedules, startMonitorScheduleRepair } from "./monitor-scheduler";
+import { initializeMonitorSchedulers, monitorOffsetMs, repairMonitorSchedules, startMonitorScheduleRepair } from "./monitor-scheduler";
 
 const A = "11111111-1111-1111-1111-111111111111";
 const B = "22222222-2222-2222-2222-222222222222";
 const C = "33333333-3333-3333-3333-333333333333";
 const D = "44444444-4444-4444-4444-444444444444";
-const activeRow = (id: string, frequencyMinutes = 1) => ({ id, projectId: "p", type: "http_request", target: "t", config: {}, frequencyMinutes, enabled: true, status: "up" });
-const repeatable = (id: string, minutes = 1, key = `key:${id}`) => ({ name: `scheduled-monitor-${id}`, key, every: String(minutes * 60_000), pattern: null });
+const E = "55555555-5555-5555-5555-555555555555";
+const activeRow = (id: string, frequencyMinutes = 1) => ({ id, projectId: "p", type: "http_request", target: "t", config: {}, frequencyMinutes, enabled: true, status: "up", deletingAt: null, scheduledJobId: id });
+const orphanRow = (id: string, over: Record<string, unknown> = {}) => ({ id, enabled: true, status: "up", scheduledJobId: id, type: "http_request", frequencyMinutes: 1, deletingAt: null, ...over });
+/** A current job scheduler as BullMQ returns it. */
+const scheduler = (id: string, minutes = 1, over: Record<string, unknown> = {}) => {
+  const every = minutes * 60_000;
+  return { key: `scheduled-monitor-${id}`, name: `scheduled-monitor-${id}`, every, offset: monitorOffsetMs(id, every), next: Date.now() + 10_000, ...over };
+};
+/** A legacy repeatable of the previous release: md5 key, same job name. */
+const legacy = (id: string, minutes = 1, key = `md5:${id}`) => ({ key, name: `scheduled-monitor-${id}`, every: minutes * 60_000, next: Date.now() + 10_000 });
+const upserted = () => queue.upsertJobScheduler.mock.calls.map(([id]) => id).sort();
 
 beforeEach(() => {
   jest.resetAllMocks();
@@ -42,53 +56,63 @@ beforeEach(() => {
   events.length = 0;
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
+  jest.spyOn(console, "warn").mockImplementation(() => {});
   redis.ping.mockResolvedValue("PONG");
   redis.set.mockResolvedValue("OK");
   redis.eval.mockResolvedValue(1);
+  redis.zrange.mockResolvedValue([]);
+  redis.zscore.mockResolvedValue(null);
+  redis.hget.mockResolvedValue(null);
+  redis.exists.mockResolvedValue(0);
+  queue.getJobSchedulers.mockResolvedValue([]);
+  queue.removeJobScheduler.mockResolvedValue(true);
   queue.removeRepeatableByKey.mockResolvedValue(true);
-queue.getRepeatableJobs.mockResolvedValue([]);
+  queue.removeRepeatable.mockResolvedValue(false);
+  queue.remove.mockResolvedValue(1);
 });
 
-describe("orphaned repeatable cleanup", () => {
-  it("keeps a repeatable for an enabled monitor whose scheduledJobId is not written yet", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([repeatable(A)]);
-    selects.push([{ id: A, enabled: true, status: "up", scheduledJobId: null, type: "http_request", frequencyMinutes: 1 }]);
+describe("orphaned schedule cleanup", () => {
+  it("keeps the scheduler of an enabled monitor whose scheduledJobId is not written yet", async () => {
+    queue.getJobSchedulers.mockResolvedValue([scheduler(A)]);
+    selects.push([orphanRow(A, { scheduledJobId: null })]);
     await initializeMonitorSchedulers();
-    expect(queue.removeRepeatableByKey).not.toHaveBeenCalled();
+    expect(queue.removeJobScheduler).not.toHaveBeenCalled();
   });
 
-  it("removes repeatables for deleted, disabled and differently scheduled monitors only", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([repeatable(A), repeatable(B), repeatable(C), repeatable(D)]);
+  it("removes schedulers of deleted, deleting, disabled and differently scheduled monitors only", async () => {
+    queue.getJobSchedulers.mockResolvedValue([scheduler(A), scheduler(B), scheduler(C), scheduler(D), scheduler(E)]);
     selects.push([
-      { id: A, enabled: true, status: "up", scheduledJobId: A, type: "http_request", frequencyMinutes: 1 }, // same id: keep
-      { id: B, enabled: false, status: "up", scheduledJobId: B, type: "http_request", frequencyMinutes: 1 }, // disabled
-      { id: C, enabled: true, status: "up", scheduledJobId: "other", type: "http_request", frequencyMinutes: 1 }, // different id
+      orphanRow(A), // same id: keep
+      orphanRow(B, { enabled: false }),
+      orphanRow(C, { scheduledJobId: "other" }),
+      orphanRow(E, { deletingAt: new Date() }),
       // D has no row: deleted
     ]);
     await initializeMonitorSchedulers();
-    expect(queue.removeRepeatableByKey.mock.calls.map(([key]) => key).sort()).toEqual(
-      [`key:${B}`, `key:${C}`, `key:${D}`].sort(),
+    expect(queue.removeJobScheduler.mock.calls.map(([key]) => key).sort()).toEqual(
+      [B, C, D, E].map((id) => `scheduled-monitor-${id}`).sort(),
     );
   });
 
-  it("removes the repeatable of a paused monitor", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([repeatable(A)]);
-    selects.push([{ id: A, enabled: true, status: "paused", scheduledJobId: A }]);
+  it("removes the scheduler of a paused monitor and a stray heartbeat schedule", async () => {
+    queue.getJobSchedulers.mockResolvedValue([scheduler(A), scheduler(B)]);
+    selects.push([orphanRow(A, { status: "paused" }), orphanRow(B, { type: "heartbeat" })]);
     await initializeMonitorSchedulers();
-    expect(queue.removeRepeatableByKey).toHaveBeenCalledWith(`key:${A}`);
+    expect(queue.removeJobScheduler.mock.calls.map(([key]) => key).sort()).toEqual([`scheduled-monitor-${A}`, `scheduled-monitor-${B}`]);
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
   });
 
   it("re-adds a monitor resumed between the cleanup read and its removal: the active read runs after removal", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([repeatable(A)]);
-    queue.removeRepeatableByKey.mockImplementation(async () => void events.push("remove"));
-    queue.add.mockImplementation(async () => void events.push("add"));
+    queue.getJobSchedulers.mockResolvedValue([scheduler(A)]);
+    queue.removeJobScheduler.mockImplementation(async () => void events.push("remove"));
+    queue.upsertJobScheduler.mockImplementation(async () => void events.push("upsert"));
     selects.push(
-      [{ id: A, enabled: true, status: "paused", scheduledJobId: A }], // cleanup saw it paused
+      [orphanRow(A, { status: "paused" })], // cleanup saw it paused
       [activeRow(A)], // resume committed
       [activeRow(A)], // per-monitor re-read
     );
     await initializeMonitorSchedulers();
-    expect(events).toEqual(["select", "remove", "select", "select", "add"]);
+    expect(events).toEqual(["select", "remove", "select", "select", "upsert"]);
   });
 
   it("releases its tokenised lock with compare-and-delete, also when no monitor is active", async () => {
@@ -99,70 +123,113 @@ describe("orphaned repeatable cleanup", () => {
     expect(redis.set).toHaveBeenCalledWith(key, token, "EX", 120, "NX");
   });
 
-  it("leaves repeatables whose name is not a monitor schedule alone and skips the lookup when none exist", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([{ name: "something-else", key: "k" }]);
+  it("leaves schedules whose name is not a monitor schedule alone and skips the lookup when none exist", async () => {
+    queue.getJobSchedulers.mockResolvedValue([{ name: "something-else", key: "k" }]);
     await initializeMonitorSchedulers();
     expect(events).toEqual(["select"]); // only the active-monitor query
+    expect(queue.removeJobScheduler).not.toHaveBeenCalled();
     expect(queue.removeRepeatableByKey).not.toHaveBeenCalled();
   });
 
   it("does not touch the queue when another replica holds the init lock", async () => {
     redis.set.mockResolvedValue(null);
     await expect(initializeMonitorSchedulers()).resolves.toEqual({ success: true, scheduled: 0, failed: 0 });
-    expect(queue.getRepeatableJobs).not.toHaveBeenCalled();
-    expect(queue.removeRepeatableByKey).not.toHaveBeenCalled();
+    expect(queue.getJobSchedulers).not.toHaveBeenCalled();
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
   });
 
-  it("takes the lock before reading repeatables, and a cleanup failure does not block init", async () => {
-    queue.getRepeatableJobs.mockImplementation(async () => {
-      events.push("getRepeatableJobs");
+  it("takes the lock before scanning, and a failed scan still schedules every active monitor", async () => {
+    queue.getJobSchedulers.mockImplementation(async () => {
+      events.push("scan");
       throw new Error("redis down");
     });
     redis.set.mockImplementation(async () => {
       events.push("lock");
       return "OK";
     });
-    await expect(initializeMonitorSchedulers()).resolves.toMatchObject({ success: true });
-    expect(events.slice(0, 2)).toEqual(["lock", "getRepeatableJobs"]);
-    expect(events).toContain("select"); // init continued to the active-monitor query
+    selects.push([activeRow(A)], [activeRow(A)]);
+    await expect(initializeMonitorSchedulers()).resolves.toMatchObject({ success: true, scheduled: 1 });
+    expect(events.slice(0, 2)).toEqual(["lock", "scan"]);
+    expect(upserted()).toEqual([`scheduled-monitor-${A}`]);
   });
 
-  it("removes duplicate and stale-cadence repeatables of an enabled monitor, keeping one at its current cadence", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([repeatable(A, 1), repeatable(A, 5, "key:A-old"), repeatable(A, 1, "key:A-dup")]);
-    selects.push([{ id: A, enabled: true, status: "up", scheduledJobId: A, type: "http_request", frequencyMinutes: 1 }]);
+  it("chunks the monitor lookup of a large fleet", async () => {
+    const ids = Array.from({ length: 1001 }, (_, n) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`);
+    queue.getJobSchedulers.mockResolvedValue(ids.map((id) => scheduler(id)));
+    selects.push(ids.slice(0, 1000).map((id) => orphanRow(id)), [orphanRow(ids[1000])]);
     await initializeMonitorSchedulers();
-    expect(queue.removeRepeatableByKey.mock.calls.map(([key]) => key).sort()).toEqual(["key:A-dup", "key:A-old"]);
+    expect(events.slice(0, 3)).toEqual(["select", "select", "select"]); // two chunks, then the active list
+    expect(queue.removeJobScheduler).not.toHaveBeenCalled();
+  });
+});
+
+describe("migration from legacy repeatables", () => {
+  it("upserts the scheduler of an active monitor that only has a legacy repeatable, then removes the legacy one", async () => {
+    queue.getJobSchedulers.mockResolvedValue([legacy(A, 5)]);
+    queue.upsertJobScheduler.mockImplementation(async () => void events.push("upsert"));
+    queue.removeRepeatableByKey.mockImplementation(async () => void events.push("remove-legacy"));
+    selects.push([orphanRow(A)], [activeRow(A)], [activeRow(A)]);
+    await expect(initializeMonitorSchedulers()).resolves.toEqual({ success: true, scheduled: 1, failed: 0 });
+    const [id, repeat, template] = queue.upsertJobScheduler.mock.calls[0];
+    expect(id).toBe(`scheduled-monitor-${A}`);
+    expect(repeat).toEqual({ every: 60_000, offset: monitorOffsetMs(A, 60_000) });
+    expect(template).toMatchObject({ name: `scheduled-monitor-${A}`, opts: { removeOnComplete: true, removeOnFail: 100 } });
+    expect(events.filter((e) => e !== "select")).toEqual(["upsert", "remove-legacy"]); // never unscheduled in between
+    expect(queue.removeRepeatableByKey).toHaveBeenCalledWith(`md5:${A}`);
   });
 
-  it("keeps a lone stale-cadence or pattern repeatable so a dying init cannot leave the monitor unscheduled", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([repeatable(A, 5), { ...repeatable(B, 1), every: null, pattern: "*/1 * * * *" }]);
-    selects.push([
-      { id: A, enabled: true, status: "up", scheduledJobId: A, type: "http_request", frequencyMinutes: 1 },
-      { id: B, enabled: true, status: "up", scheduledJobId: B, type: "http_request", frequencyMinutes: 1 },
-    ]);
+  it("removes a legacy repeatable next to an existing scheduler in the cleanup, and one of a paused monitor", async () => {
+    queue.getJobSchedulers.mockResolvedValue([scheduler(A), legacy(A, 5), legacy(B)]);
+    selects.push([orphanRow(A), orphanRow(B, { status: "paused" })], [activeRow(A)]);
     await initializeMonitorSchedulers();
-    expect(queue.removeRepeatableByKey).not.toHaveBeenCalled();
+    expect(queue.removeRepeatableByKey.mock.calls.map(([key]) => key).sort()).toEqual([`md5:${A}`, `md5:${B}`]);
+    expect(queue.removeJobScheduler).not.toHaveBeenCalled();
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled(); // A's scheduler is current
+  });
+});
+
+describe("init skips schedules that are already correct", () => {
+  it("leaves a current scheduler alone without a re-read", async () => {
+    queue.getJobSchedulers.mockResolvedValue([scheduler(A), scheduler(B, 5, { offset: 1 })]);
+    selects.push([orphanRow(A), orphanRow(B, { frequencyMinutes: 1, type: "synthetic_test" })], [activeRow(A), { ...activeRow(B), type: "synthetic_test" }]);
+    // B is a synthetic monitor below the floor: 5 min is its cadence, but its offset is wrong.
+    selects.push([{ ...activeRow(B), type: "synthetic_test" }]);
+    await initializeMonitorSchedulers();
+    expect(upserted()).toEqual([`scheduled-monitor-${B}`]);
+    expect(queue.upsertJobScheduler.mock.calls[0][1].every).toBe(5 * 60_000);
   });
 
-  it("treats a pattern repeatable as a mismatch once a correct-cadence one exists", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([{ ...repeatable(A, 1, "key:A-cron"), every: null, pattern: "*/1 * * * *" }, repeatable(A, 1)]);
-    selects.push([{ id: A, enabled: true, status: "up", scheduledJobId: A, type: "http_request", frequencyMinutes: 1 }]);
+  it("re-upserts a scheduler whose next tick is past due or whose cadence changed", async () => {
+    queue.getJobSchedulers.mockResolvedValue([scheduler(A, 1, { next: Date.now() - 6 * 60_000 }), scheduler(B, 5), scheduler(C, 1, { next: Date.now() - 60_000 })]);
+    selects.push([orphanRow(A), orphanRow(B), orphanRow(C)], [activeRow(A), activeRow(B, 1), activeRow(C)], [activeRow(A)], [activeRow(B, 1)]);
     await initializeMonitorSchedulers();
-    expect(queue.removeRepeatableByKey.mock.calls).toEqual([["key:A-cron"]]);
+    expect(upserted()).toEqual([`scheduled-monitor-${A}`, `scheduled-monitor-${B}`]); // C is only a minute late
   });
 
-  it("matches BullMQ's string `every` against the cadence in milliseconds", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([{ ...repeatable(A, 1), every: "60000" }, repeatable(A, 1, "key:A-dup")]);
-    selects.push([{ id: A, enabled: true, status: "up", scheduledJobId: A, type: "http_request", frequencyMinutes: 1 }]);
+  it("leaves a past-due scheduler whose tick is still waiting (the scheduler worker is behind, not lost)", async () => {
+    const next = Date.now() - 10 * 60_000;
+    queue.getJobSchedulers.mockResolvedValue([scheduler(A, 1, { next })]);
+    redis.exists.mockImplementation(async (key: string) => (key === `q:repeat:scheduled-monitor-${A}:${next}` ? 1 : 0));
+    selects.push([orphanRow(A)], [activeRow(A)]);
     await initializeMonitorSchedulers();
-    expect(queue.removeRepeatableByKey.mock.calls).toEqual([["key:A-dup"]]);
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
+  });
+});
+
+describe("orphaned delayed ticks", () => {
+  it("removes a delayed scheduler tick whose schedule is gone and keeps a live schedule's retry", async () => {
+    redis.zrange.mockResolvedValueOnce([`repeat:scheduled-monitor-${A}:100`, `repeat:scheduled-monitor-${B}:200`, "plain-job"]);
+    redis.zscore.mockImplementation(async (_key: string, member: string) => (member === `scheduled-monitor-${B}` ? "300" : null));
+    await initializeMonitorSchedulers();
+    expect(queue.remove.mock.calls).toEqual([[`repeat:scheduled-monitor-${A}:100`]]);
   });
 
-  it("applies the synthetic frequency floor when judging the cadence", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([repeatable(A, 5)]);
-    selects.push([{ id: A, enabled: true, status: "up", scheduledJobId: A, type: "synthetic_test", frequencyMinutes: 1 }]);
+  it("checks a tick's stored repeat key, not its id", async () => {
+    redis.zrange.mockResolvedValueOnce(["repeat:hashed:100"]);
+    redis.hget.mockResolvedValue("name:id::tz:every");
+    redis.zscore.mockImplementation(async (_key: string, member: string) => (member === "name:id::tz:every" ? "100" : null));
     await initializeMonitorSchedulers();
-    expect(queue.removeRepeatableByKey).not.toHaveBeenCalled();
+    expect(queue.remove).not.toHaveBeenCalled();
   });
 });
 
@@ -170,22 +237,22 @@ describe("init sync against concurrent edits", () => {
   it("schedules from the current row when the frequency changed after the active list was read", async () => {
     selects.push([activeRow(A, 1)], [activeRow(A, 15)]);
     await initializeMonitorSchedulers();
-    expect(queue.add).toHaveBeenCalledTimes(1);
-    expect(queue.add.mock.calls[0][2].repeat.every).toBe(15 * 60_000);
+    expect(queue.upsertJobScheduler).toHaveBeenCalledTimes(1);
+    expect(queue.upsertJobScheduler.mock.calls[0][1].every).toBe(15 * 60_000);
   });
 
-  it("does not schedule a monitor paused, disabled or deleted after the list was read", async () => {
-    selects.push([activeRow(A), activeRow(B), activeRow(C)], [{ ...activeRow(A), status: "paused" }], [{ ...activeRow(B), enabled: false }], []);
+  it("does not schedule a monitor paused, disabled or being deleted after the list was read", async () => {
+    selects.push([activeRow(A), activeRow(B), activeRow(C)], [{ ...activeRow(A), status: "paused" }], [{ ...activeRow(B), enabled: false }], [{ ...activeRow(C), deletingAt: new Date() }]);
     await initializeMonitorSchedulers();
-    expect(queue.add).not.toHaveBeenCalled();
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
   });
 
   it("renews the init lock during a long sync and stops when it was lost", async () => {
     jest.useFakeTimers({ now: 0 });
     try {
-      selects.push([activeRow(A), activeRow(B)], [activeRow(A)], [activeRow(B)]);
-      queue.add.mockImplementation(async () => void jest.setSystemTime(Date.now() + 40_000));
-      await initializeMonitorSchedulers();
+      selects.push([activeRow(A), activeRow(B), activeRow(C)], [activeRow(A)], [activeRow(B)], [activeRow(C)]);
+      queue.upsertJobScheduler.mockImplementation(async () => void jest.setSystemTime(Date.now() + 31_000));
+      await expect(initializeMonitorSchedulers()).resolves.toMatchObject({ scheduled: 3 });
       const renewal = redis.eval.mock.calls.find(([script]) => String(script).includes("expire"));
       expect(renewal?.slice(2, 3)).toEqual(["monitor:scheduler:init:lock"]);
       expect(renewal?.[4]).toBe(120);
@@ -193,15 +260,13 @@ describe("init sync against concurrent edits", () => {
       jest.resetAllMocks();
       redis.ping.mockResolvedValue("PONG");
       redis.set.mockResolvedValue("OK");
-      redis.eval.mockResolvedValue(0); // lock lost
-      queue.removeRepeatableByKey.mockResolvedValue(true);
-      jest.spyOn(console, "warn").mockImplementation(() => {});
-      selects.push([activeRow(A), activeRow(B)], [activeRow(A)], [activeRow(B)]);
-      queue.getRepeatableJobs.mockResolvedValue([]);
-      queue.add.mockImplementation(async () => void jest.setSystemTime(Date.now() + 40_000));
-      const result = await initializeMonitorSchedulers();
-      expect(queue.add).toHaveBeenCalledTimes(1);
-      expect(result).toEqual({ success: false, scheduled: 1, failed: 1 });
+      redis.eval.mockResolvedValue(0);
+      redis.zrange.mockResolvedValue([]);
+      queue.getJobSchedulers.mockResolvedValue([]);
+      selects.push([activeRow(A), activeRow(B)], [activeRow(A)]);
+      queue.upsertJobScheduler.mockImplementation(async () => void jest.setSystemTime(Date.now() + 31_000));
+      await expect(initializeMonitorSchedulers()).resolves.toEqual({ success: false, scheduled: 1, failed: 1 });
+      expect(queue.upsertJobScheduler).toHaveBeenCalledTimes(1);
     } finally {
       jest.useRealTimers();
     }
@@ -211,8 +276,8 @@ describe("init sync against concurrent edits", () => {
     jest.useFakeTimers({ now: 0 });
     try {
       selects.push([activeRow(A), activeRow(B)], [activeRow(A)]);
-      queue.add.mockImplementation(async () => void jest.setSystemTime(Date.now() + 40_000));
-      redis.eval.mockRejectedValueOnce(new Error("redis down")); // the renewal
+      queue.upsertJobScheduler.mockImplementation(async () => void jest.setSystemTime(Date.now() + 31_000));
+      redis.eval.mockRejectedValueOnce(new Error("redis down")); // renewal
       redis.eval.mockResolvedValue(1);
       const pending = initializeMonitorSchedulers();
       await jest.advanceTimersByTimeAsync(10_000);
@@ -225,81 +290,51 @@ describe("init sync against concurrent edits", () => {
 });
 
 describe("periodic repair sweep", () => {
-  it("reschedules enabled monitors with no scheduledJobId or no repeatable, and leaves healthy ones alone", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([repeatable(A)]);
+  it("reschedules enabled monitors with no scheduledJobId or no scheduler, and leaves healthy ones alone", async () => {
+    queue.getJobSchedulers.mockResolvedValue([scheduler(A)]);
     selects.push(
-      [{ ...activeRow(A), scheduledJobId: A }], // orphan check: A keeps its repeatable
-      [{ id: A, scheduledJobId: A }, { id: B, scheduledJobId: null }, { id: C, scheduledJobId: C }], // active list
+      [orphanRow(A)], // orphan check: A keeps its scheduler
+      [activeRow(A), { ...activeRow(B), scheduledJobId: null }, activeRow(C)], // active list
       [activeRow(B)], // re-read of B (null scheduledJobId)
-      [activeRow(C)], // re-read of C (repeatable lost)
+      [activeRow(C)], // re-read of C (scheduler lost)
     );
     await expect(repairMonitorSchedules()).resolves.toEqual({ repaired: 2, failed: 0 });
-    expect(queue.add.mock.calls.map(([name]) => name).sort()).toEqual([`scheduled-monitor-${B}`, `scheduled-monitor-${C}`]);
+    expect(upserted()).toEqual([`scheduled-monitor-${B}`, `scheduled-monitor-${C}`]);
     expect(updates).toHaveLength(2);
-  });
-
-  it("removes an extra stale-cadence repeatable inside the sweep", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([repeatable(A, 1, "key:current"), repeatable(A, 5, "key:stale")]);
-    selects.push([{ ...activeRow(A), scheduledJobId: A }], [{ id: A, scheduledJobId: A }]);
-    await expect(repairMonitorSchedules()).resolves.toEqual({ repaired: 0, failed: 0 });
-    expect(queue.removeRepeatableByKey).toHaveBeenCalledTimes(1);
-    expect(queue.removeRepeatableByKey).toHaveBeenCalledWith("key:stale");
+    expect(queue.getJobSchedulers).toHaveBeenCalledTimes(1); // one scan per sweep, none per monitor
   });
 
   it("skips a monitor paused between the list and the re-read, and counts a failing one without stopping", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([]);
-    queue.add.mockRejectedValueOnce(new Error("redis down"));
-    selects.push(
-      [{ id: A, scheduledJobId: null }, { id: B, scheduledJobId: null }, { id: C, scheduledJobId: null }],
-      [activeRow(A)], // fails
-      [{ ...activeRow(B), status: "paused" }], // skipped
-      [activeRow(C)],
-    );
+    queue.upsertJobScheduler.mockRejectedValueOnce(new Error("redis blip"));
+    selects.push([activeRow(A), activeRow(B), activeRow(C)], [activeRow(A)], [{ ...activeRow(B), status: "paused" }], [activeRow(C)]);
     await expect(repairMonitorSchedules()).resolves.toEqual({ repaired: 1, failed: 1 });
   });
 
-  it("does nothing while init or another sweep holds the lock", async () => {
+  it("skips and does not touch the queue while another holder has the lock", async () => {
     redis.set.mockResolvedValue(null);
     await expect(repairMonitorSchedules()).resolves.toEqual({ repaired: 0, failed: 0, skipped: true });
-    expect(queue.getRepeatableJobs).not.toHaveBeenCalled();
+    expect(queue.getJobSchedulers).not.toHaveBeenCalled();
   });
 
   it("repairs at most one bounded batch per sweep and releases the lock", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([]);
     const ids = Array.from({ length: 150 }, (_, n) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`);
-    selects.push(ids.map((id) => ({ id, scheduledJobId: null })), ...ids.slice(0, 100).map((id) => [activeRow(id)]));
+    selects.push(ids.map((id) => ({ ...activeRow(id), scheduledJobId: null })), ...ids.slice(0, 100).map((id) => [activeRow(id)]));
     await expect(repairMonitorSchedules()).resolves.toEqual({ repaired: 100, failed: 0 });
     expect(redis.eval).toHaveBeenCalledTimes(1);
   });
 
-  it("does not call getRepeatableJobs again per repaired monitor", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([]);
-    selects.push([{ id: A, scheduledJobId: null }, { id: B, scheduledJobId: null }], [activeRow(A)], [activeRow(B)]);
-    await repairMonitorSchedules();
-    expect(queue.getRepeatableJobs).toHaveBeenCalledTimes(1);
-  });
-
-  it("skips a monitor whose frequency became 0 by the re-read (the list query itself filters frequency > 0)", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([]);
-    selects.push([{ id: A, scheduledJobId: null }], [{ ...activeRow(A), frequencyMinutes: 0 }]);
+  it("skips a monitor whose frequency became 0, or that was deleted, by the re-read", async () => {
+    selects.push([{ ...activeRow(A), scheduledJobId: null }, { ...activeRow(B), scheduledJobId: null }], [{ ...activeRow(A), frequencyMinutes: 0 }], []);
     await expect(repairMonitorSchedules()).resolves.toEqual({ repaired: 0, failed: 0 });
-    expect(queue.add).not.toHaveBeenCalled();
-  });
-
-  it("skips a monitor deleted between the list and the re-read", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([]);
-    selects.push([{ id: A, scheduledJobId: null }], []);
-    await expect(repairMonitorSchedules()).resolves.toEqual({ repaired: 0, failed: 0 });
-    expect(queue.add).not.toHaveBeenCalled();
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
   });
 
   it("stops the batch once the time budget is spent and says how many were left", async () => {
     jest.useFakeTimers({ now: 0 });
     try {
       const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-      queue.getRepeatableJobs.mockResolvedValue([]);
-      queue.add.mockImplementation(async () => void jest.setSystemTime(Date.now() + 30_000));
-      selects.push([A, B, C].map((id) => ({ id, scheduledJobId: null })), [activeRow(A)], [activeRow(B)], [activeRow(C)]);
+      queue.upsertJobScheduler.mockImplementation(async () => void jest.setSystemTime(Date.now() + 30_000));
+      selects.push([A, B, C].map((id) => ({ ...activeRow(id), scheduledJobId: null })), [activeRow(A)], [activeRow(B)], [activeRow(C)]);
       await expect(repairMonitorSchedules()).resolves.toEqual({ repaired: 2, failed: 0 });
       expect(warn).toHaveBeenCalledWith(expect.stringContaining("1 monitor(s) left"));
     } finally {
@@ -308,56 +343,36 @@ describe("periodic repair sweep", () => {
   });
 
   it("rotates past rows that keep failing so they cannot starve the rest", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([]);
     const ids = Array.from({ length: 101 }, (_, n) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`);
-    queue.add.mockRejectedValue(new Error("always fails"));
-    selects.push(ids.map((id) => ({ id, scheduledJobId: null })), ...ids.slice(0, 100).map((id) => [activeRow(id)]));
-    await repairMonitorSchedules(); // 100 fail; cursor now at ids[99]
-    queue.add.mockReset();
-    selects.push(ids.map((id) => ({ id, scheduledJobId: null })), [activeRow(ids[100])]);
+    queue.upsertJobScheduler.mockRejectedValue(new Error("always fails"));
+    selects.push(ids.map((id) => ({ ...activeRow(id), scheduledJobId: null })), ...ids.slice(0, 100).map((id) => [activeRow(id)]));
+    await expect(repairMonitorSchedules()).resolves.toEqual({ repaired: 0, failed: 100 });
+    queue.upsertJobScheduler.mockReset();
+    selects.push(ids.map((id) => ({ ...activeRow(id), scheduledJobId: null })), [activeRow(ids[100])]);
     await expect(repairMonitorSchedules()).resolves.toMatchObject({ repaired: 1 });
-    expect(queue.add.mock.calls[0][0]).toBe(`scheduled-monitor-${ids[100]}`);
+    expect(queue.upsertJobScheduler.mock.calls[0][0]).toBe(`scheduled-monitor-${ids[100]}`);
   });
 
-  it("starts the repair timer only once", () => {
+  it("starts only one timer per process", () => {
     jest.useFakeTimers();
+    const g = globalThis as { __monitorRepairTimer?: ReturnType<typeof setInterval> };
+    delete g.__monitorRepairTimer;
     try {
-      const g = globalThis as { __monitorRepairTimer?: unknown };
-      delete g.__monitorRepairTimer;
       startMonitorScheduleRepair();
       const first = g.__monitorRepairTimer;
       startMonitorScheduleRepair();
       expect(g.__monitorRepairTimer).toBe(first);
       expect(jest.getTimerCount()).toBe(1);
-      clearInterval(first as ReturnType<typeof setInterval>);
-      delete g.__monitorRepairTimer;
     } finally {
+      clearInterval(g.__monitorRepairTimer);
+      delete g.__monitorRepairTimer;
       jest.useRealTimers();
     }
   });
-});
 
-describe("heartbeat monitors are never scheduled (B9)", () => {
-  const heartbeatRow = (id: string) => ({ ...activeRow(id, 60), type: "heartbeat", target: "" });
-
-  it("init cleanup removes a stray heartbeat repeatable", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([repeatable(A, 60)]);
-    selects.push([{ id: A, enabled: true, status: "up", scheduledJobId: null, type: "heartbeat", frequencyMinutes: 60 }]);
-    await initializeMonitorSchedulers();
-    expect(queue.removeRepeatableByKey).toHaveBeenCalledWith(`key:${A}`);
-    expect(queue.add).not.toHaveBeenCalled();
-  });
-
-  it("init does not schedule a heartbeat row", async () => {
-    selects.push([heartbeatRow(A)], [heartbeatRow(A)]);
-    await initializeMonitorSchedulers();
-    expect(queue.add).not.toHaveBeenCalled();
-  });
-
-  it("the repair sweep does not schedule a heartbeat row", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([]);
-    selects.push([{ id: A, scheduledJobId: null }], [heartbeatRow(A)]);
+  it("does not schedule a heartbeat row", async () => {
+    selects.push([{ ...activeRow(A), scheduledJobId: null }], [{ ...activeRow(A), type: "heartbeat" }]);
     await expect(repairMonitorSchedules()).resolves.toEqual({ repaired: 0, failed: 0 });
-    expect(queue.add).not.toHaveBeenCalled();
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
   });
 });

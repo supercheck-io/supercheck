@@ -76,20 +76,36 @@ export async function processScheduledMonitor(
     where: eq(monitors.id, monitorId),
     columns: { config: true, target: true, type: true, projectId: true, organizationId: true, frequencyMinutes: true, enabled: true, status: true, deletingAt: true },
   });
+  // A tick of a legacy repeatable (the release before job schedulers) has an md5 repeat key, not the scheduler id.
+  const legacyTick = !!job.repeatJobKey && job.repeatJobKey !== `scheduled-monitor-${monitorId}`;
   if (!monitor || monitor.enabled === false || monitor.status === 'paused' || monitor.deletingAt || monitor.type === 'heartbeat') {
     // A deleted monitor still firing means the schedule delete after commit failed, so remove this job's
-    // own repeatable schedule. Best effort: a later firing retries. Paused monitors are left alone: resume
-    // re-adds the same repeat key, so removing here could race a resume and unschedule a live monitor.
-    // A heartbeat is never scheduled (the worker sweep evaluates its pings), so a stray repeatable goes too.
-    if ((!monitor || monitor.deletingAt || monitor.type === 'heartbeat') && job.repeatJobKey) {
+    // own schedule. Best effort: a later firing retries. A paused monitor's scheduler is left alone: resume
+    // upserts the same id, so removing here could race a resume and unschedule a live monitor. A legacy
+    // repeatable is never re-created by resume, so it always goes.
+    // A heartbeat is never scheduled (the worker sweep evaluates its pings), so a stray schedule goes too.
+    if ((!monitor || monitor.deletingAt || monitor.type === 'heartbeat' || legacyTick) && job.repeatJobKey) {
       try {
         const { monitorSchedulerQueue } = await getQueues();
-        await monitorSchedulerQueue.removeRepeatableByKey(job.repeatJobKey);
+        await monitorSchedulerQueue.removeRepeatableByKey(job.repeatJobKey); // handles scheduler ids and legacy keys
       } catch (error) {
         logger.warn({ err: error, monitorId }, 'Unable to remove stale monitor schedule');
       }
     }
     return { success: false };
+  }
+  // Mid-rollout a replica of the previous release can add a legacy repeatable next to the scheduler. Both would fire,
+  // and their ticks have different ids, so the legacy one removes itself once the scheduler exists.
+  if (legacyTick) {
+    try {
+      const { monitorSchedulerQueue } = await getQueues();
+      if (await monitorSchedulerQueue.getJobScheduler(`scheduled-monitor-${monitorId}`)) {
+        await monitorSchedulerQueue.removeRepeatableByKey(job.repeatJobKey!);
+        return { success: false };
+      }
+    } catch (error) {
+      logger.warn({ err: error, monitorId }, 'Unable to check for a duplicate legacy monitor schedule');
+    }
   }
   // Pending organization deletion: read-only means no new checks (fresh read, it admits work). The schedule itself is left to
   // quiescing so a tick that raced a cancellation cannot strip the schedule the cancellation restored.

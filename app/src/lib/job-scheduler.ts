@@ -1,7 +1,7 @@
 import { liveJob, notInPendingOrganization } from "@/lib/deletion/visibility";
 import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
 import { checkedTick } from "@/lib/sentry-lazy";
-import { Job, type RepeatableJob } from "bullmq";
+import type { Job, Queue } from "bullmq";
 import { randomUUID } from "crypto";
 import type { Redis } from "ioredis";
 import { db } from "@/utils/db";
@@ -15,10 +15,14 @@ import {
   type DataLifecycleService,
 } from "./data-lifecycle-service";
 import {
-  addJobRepeatable,
+  JOB_SCHEDULE_TZ,
+  jobSchedulerId,
   processScheduledJob,
+  removeLegacyJobRepeatable,
+  upsertJobSchedule,
   type ScheduledJobData,
 } from "./scheduler/job-scheduler";
+import { isLegacyEntry, listSchedulerEntries, lostSchedulerKeys, removeLegacyEntry, removeOrphanDelayedRepeats, type SchedulerEntry } from "./scheduler/scheduler-entries";
 
 interface ScheduleOptions {
   name: string;
@@ -29,14 +33,12 @@ interface ScheduleOptions {
   retryLimit?: number;
 }
 
+const JOB_SCHEDULER_NAME = /^scheduled-job-([0-9a-f-]+)$/;
+
 /**
- * Creates or updates a job scheduler using BullMQ
+ * Creates or updates the job's scheduler (an atomic upsert under its deterministic id; no queue scan).
  */
-export async function scheduleJob(
-  options: ScheduleOptions,
-  // Init passes the repeatables, fetched once, instead of rescanning them per job.
-  prefetched?: RepeatableJob[]
-): Promise<string> {
+export async function scheduleJob(options: ScheduleOptions): Promise<string> {
   try {
     // Fail fast instead of hanging in the offline queue when Redis is down; callers catch.
     await assertExecutionQueueReady();
@@ -44,8 +46,7 @@ export async function scheduleJob(
     // Get queues from central management
     const { jobSchedulerQueue } = await getQueues();
 
-    // Generate a unique name for this scheduled job
-    const schedulerJobName = `scheduled-job-${options.jobId}`;
+    const schedulerId = jobSchedulerId(options.jobId);
 
     // First, get job information to access projectId
     const jobData = await db
@@ -62,27 +63,14 @@ export async function scheduleJob(
     // A job being deleted must never get a schedule back (reconcile and update paths call this).
     if (job.deletingAt) throw new Error(`Job ${options.jobId} is being deleted`);
 
-    // IMPORTANT: Only store identifiers in the repeatable payload.
+    // IMPORTANT: Only store identifiers in the scheduler template.
     // Test scripts and variables are fetched at trigger time by processScheduledJob
     // to ensure executions always use the latest test content and variable values.
-
-    // Clean up ALL existing repeatable jobs for this job ID, using
-    // .filter() so accumulated schedules cannot cause multiple triggers.
-    const repeatableJobs = prefetched ?? (await jobSchedulerQueue.getRepeatableJobs());
-    const existingJobs = repeatableJobs.filter(
-      (job) =>
-        job.id === options.jobId ||
-        job.key.includes(options.jobId) ||
-        job.name === schedulerJobName
-    );
-    await Promise.all(
-      existingJobs.map(job => jobSchedulerQueue.removeRepeatableByKey(job.key))
-    );
-
-    // All new schedules go to job-scheduler; the processor branches on the DB jobType.
-    await addJobRepeatable(
+    const tz = options.timezone || JOB_SCHEDULE_TZ;
+    // All schedules go to job-scheduler; the processor branches on the DB jobType.
+    await upsertJobSchedule(
       jobSchedulerQueue,
-      schedulerJobName,
+      schedulerId,
       {
         // Minimal identifier payload — scripts/variables are resolved at trigger time
         jobId: options.jobId,
@@ -92,8 +80,11 @@ export async function scheduleJob(
         organizationId: job.organizationId!,
       },
       options.cron,
-      options.timezone || "UTC"
+      tz
     );
+    // A replica of the previous release may still have added the legacy repeatable for this cron (other crons are
+    // removed by the repair sweep, and a legacy tick that sees this scheduler removes itself).
+    await removeLegacyJobRepeatable(jobSchedulerQueue, schedulerId, options.cron, tz);
 
     // Update the job's nextRunAt field in the database
     let nextRunAt = null;
@@ -105,7 +96,7 @@ export async function scheduleJob(
       console.error(`Failed to calculate next run date: ${error}`);
     }
 
-    // Best-effort: the repeatable is live, so a failed display write must not report the schedule as failed.
+    // Best-effort: the scheduler is live, so a failed display write must not report the schedule as failed.
     if (nextRunAt) {
       await db
         .update(jobs)
@@ -114,10 +105,6 @@ export async function scheduleJob(
         .catch((error) => console.error("Failed to store nextRunAt for job", options.jobId, error));
     }
 
-    // WORKER LOGIC IS NOW IN A DEDICATED WORKER SERVICE
-    // await ensureSchedulerWorker();
-
-    // Job scheduler created
     return options.jobId;
   } catch (error) {
     console.error(`Failed to schedule job:`, error);
@@ -140,7 +127,7 @@ export async function handleScheduledJobTrigger(job: Job) {
 }
 
 /**
- * Deletes a job scheduler
+ * Deletes a job scheduler (and its next delayed tick). Returns whether one was found.
  */
 export async function deleteScheduledJob(
   schedulerId: string,
@@ -152,23 +139,7 @@ export async function deleteScheduledJob(
     await assertExecutionQueueReady();
 
     const { jobSchedulerQueue } = await getQueues();
-
-    const schedulerJobName = `scheduled-job-${schedulerId}`;
-
-    const repeatableJobs = await jobSchedulerQueue.getRepeatableJobs();
-    const jobsToRemove = repeatableJobs.filter(
-      (job) =>
-        job.id === schedulerId ||
-        job.key.includes(schedulerId) ||
-        job.name === schedulerJobName ||
-        job.key.includes(schedulerJobName)
-    );
-
-    await Promise.all(
-      jobsToRemove.map(async (job) => jobSchedulerQueue.removeRepeatableByKey(job.key))
-    );
-
-    return jobsToRemove.length > 0;
+    return await jobSchedulerQueue.removeJobScheduler(jobSchedulerId(schedulerId));
   } catch (error) {
     console.error(`Failed to delete scheduled job:`, error);
     if (options.throwOnError) throw error; // lets a BullMQ worker retry instead of reporting success
@@ -176,15 +147,118 @@ export async function deleteScheduledJob(
   }
 }
 
+/** Live cron jobs: the ones that should have a scheduler. */
+const scheduledJobsWhere = () =>
+  and(isNotNull(jobs.cronSchedule), liveJob(), notInPendingOrganization(jobs.organizationId), notInDeletedProject(jobs.projectId));
+
+/** Whether the job's own scheduler already fires on its current cron and is not stuck past due. */
+const schedulerIsCurrent = (entry: SchedulerEntry | undefined, cron: string, lost: Set<string>) =>
+  !!entry && entry.pattern === cron && (entry.tz ?? JOB_SCHEDULE_TZ) === JOB_SCHEDULE_TZ && !lost.has(entry.key);
+
+type JobScheduleRow = { id: string; name: string; cron: string | null; scheduledJobId: string | null };
+
 /**
- * Initializes job schedulers for all jobs with cron schedules
- * Called on application startup.
+ * One pass over the scheduler queue, shared by init (no batch limit, keeps its lock) and the periodic repair:
+ * removes orphaned and legacy schedules, then (re)schedules live cron jobs whose scheduler is missing, on a stale
+ * cron, unrecorded (scheduledJobId differs) or past due. A job whose scheduler is already current is skipped, so a
+ * restart does not rewrite every schedule.
+ */
+async function syncJobSchedules(
+  queue: Queue,
+  options: { batch?: number; budgetMs?: number; keepLock?: () => boolean; cursor?: string },
+): Promise<{ initialized: number; failed: number; lockLost: boolean; cursor: string }> {
+  // Scan first, then read the rows: a schedule in the scan was added after its row committed, so the read sees it.
+  // On a failed scan every live job is upserted, which is idempotent (what each start did before).
+  let entries = await listSchedulerEntries(queue).catch((error: unknown) => {
+    console.error("[JobScheduler] Failed to read job schedules:", error);
+    return [] as SchedulerEntry[];
+  });
+  const candidates: JobScheduleRow[] = await db
+    .select({ id: jobs.id, name: jobs.name, cron: jobs.cronSchedule, scheduledJobId: jobs.scheduledJobId })
+    .from(jobs)
+    .where(scheduledJobsWhere())
+    .orderBy(jobs.id);
+  try {
+    entries = await removeOrphanedJobSchedules(queue, entries, new Set(candidates.map((job) => job.id)));
+  } catch (cleanupError) {
+    console.error("[JobScheduler] Failed to clean up orphaned job schedules:", cleanupError);
+  }
+  const current = new Map<string, SchedulerEntry>();
+  const legacyByJob = new Map<string, SchedulerEntry[]>();
+  for (const entry of entries) {
+    const jobId = entry.name?.match(JOB_SCHEDULER_NAME)?.[1];
+    if (!jobId) continue;
+    if (isLegacyEntry(entry)) legacyByJob.set(jobId, [...(legacyByJob.get(jobId) ?? []), entry]);
+    else current.set(jobId, entry);
+  }
+
+  const lost = await lostSchedulerKeys(queue, entries).catch(() => new Set<string>());
+  const needsRepair = candidates.filter((job) => !!job.cron && (job.scheduledJobId !== job.id || legacyByJob.has(job.id) || !schedulerIsCurrent(current.get(job.id), job.cron, lost)));
+  const cursor = options.cursor ?? "";
+  const at = needsRepair.findIndex((job) => job.id > cursor);
+  const todo = (at < 0 ? needsRepair : [...needsRepair.slice(at), ...needsRepair.slice(0, at)]).slice(0, options.batch ?? needsRepair.length);
+
+  let initialized = 0;
+  let failed = 0;
+  let lastId = cursor;
+  const startedAt = Date.now();
+  for (const [index, job] of todo.entries()) {
+    if (options.budgetMs && Date.now() - startedAt >= options.budgetMs) break; // the repair lock TTL is 60s: stop well inside it
+    if (options.keepLock && !options.keepLock()) {
+      const unprocessed = todo.length - index;
+      console.error(`[JobScheduler] Init lock lost mid-sync; stopping with ${unprocessed} job(s) unscheduled so a newer sync owns the queue`);
+      return { initialized, failed: failed + unprocessed, lockLost: true, cursor: lastId };
+    }
+    lastId = job.id;
+    try {
+      // Re-read the row: an edit since the snapshot already scheduled its own cron, and must win.
+      const [fresh] = await db.select({ cron: jobs.cronSchedule, deletingAt: jobs.deletingAt }).from(jobs).where(eq(jobs.id, job.id));
+      if (!fresh?.cron || fresh.cron !== job.cron || fresh.deletingAt) continue;
+      const schedulerId = await scheduleJob({ name: job.name, cron: fresh.cron, jobId: job.id, retryLimit: 3 });
+      // Migrated: the legacy repeatables of this job (any cron) go now that its scheduler exists.
+      await Promise.all((legacyByJob.get(job.id) ?? []).map((entry) => removeLegacyEntry(queue, entry)));
+      await db.update(jobs).set({ scheduledJobId: schedulerId, nextRunAt: getNextRunDate(fresh.cron) }).where(eq(jobs.id, job.id));
+      initialized++;
+    } catch (error) {
+      console.error(`[JobScheduler] Failed to schedule job ${job.id}:`, error);
+      failed++;
+    }
+  }
+  try {
+    const orphans = await removeOrphanDelayedRepeats(queue);
+    if (orphans > 0) console.log(`[JobScheduler] Removed ${orphans} delayed tick(s) of removed schedules`);
+  } catch (error) {
+    console.error("[JobScheduler] Failed to remove orphaned delayed ticks:", error);
+  }
+  return { initialized, failed, lockLost: false, cursor: lastId };
+}
+
+/**
+ * Removes schedules of jobs that are not live cron jobs, and legacy repeatables of a job that already has its
+ * scheduler or should not run. A legacy repeatable of a live job without a scheduler stays until the sync has
+ * scheduled it (a job scheduled by a replica of the previous release mid-rollout must not be left unscheduled).
+ * `entries` must be scanned before `live` is read. Returns the entries that remain.
+ */
+async function removeOrphanedJobSchedules(queue: Queue, entries: SchedulerEntry[], live: Set<string>): Promise<SchedulerEntry[]> {
+  const hasScheduler = new Set(entries.filter((entry) => !isLegacyEntry(entry)).map((entry) => entry.name?.match(JOB_SCHEDULER_NAME)?.[1]));
+  const orphaned = entries.filter((entry) => {
+    const jobId = entry.name?.match(JOB_SCHEDULER_NAME)?.[1];
+    if (!jobId || !live.has(jobId)) return true;
+    return isLegacyEntry(entry) && hasScheduler.has(jobId);
+  });
+  await Promise.all(orphaned.map((entry) => (isLegacyEntry(entry) ? removeLegacyEntry(queue, entry) : queue.removeJobScheduler(entry.key))));
+  return entries.filter((entry) => !orphaned.includes(entry));
+}
+
+/**
+ * Initializes job schedulers for all jobs with cron schedules: migrates legacy repeatables to job schedulers and
+ * adds what is missing. Called on application startup.
  * Uses a distributed lock to prevent race conditions in clustered environments.
  */
 export async function initializeJobSchedulers() {
   const maxRetries = 3;
   const baseRetryDelay = 2000; // 2 seconds, doubles each attempt
-  const LOCK_KEY = 'job:scheduler:init:lock';
+  const LOCK_KEY = JOB_INIT_LOCK_KEY;
   const LOCK_TTL_SECONDS = 120; // 2 minutes, extended by the heartbeat below while the sync runs
   const LOCK_RENEW_MS = 30_000;
 
@@ -200,12 +274,12 @@ export async function initializeJobSchedulers() {
       const lockToken = `${process.pid}:${randomUUID()}`;
       const lockResult = await redisClient.set(LOCK_KEY, lockToken, 'EX', LOCK_TTL_SECONDS, 'NX');
       const lockAcquired = !!lockResult;
-      
+
       if (!lockAcquired) {
         console.log('[JobScheduler] Another instance is initializing schedulers, skipping...');
         return { success: true, initialized: 0, failed: 0 };
       }
-      
+
       console.log('[JobScheduler] Lock acquired, initializing schedulers...');
 
       // Heartbeat: keep the lease alive for the whole sync (cleanup, migration, scheduling, writes),
@@ -224,105 +298,11 @@ export async function initializeJobSchedulers() {
 
       // Use try-finally to ensure lock is always released
       try {
-        // Under the lock so concurrent instances cannot remove each other's fresh repeatables.
-        await cleanupJobScheduler();
-
-        const jobsWithSchedules = await db
-          .select()
-          .from(jobs)
-          .where(and(isNotNull(jobs.cronSchedule), liveJob(), notInPendingOrganization(jobs.organizationId), notInDeletedProject(jobs.projectId)));
-
-        if (jobsWithSchedules.length === 0) {
-          return { success: true, initialized: 0, failed: 0 };
-        }
-
-        let initializedCount = 0;
-        let failedCount = 0;
-        
-        // OPTIMIZED: Collect updates and batch them at the end
-        const schedulerUpdates: { id: string; scheduledJobId: string; nextRunAt: Date | null }[] = [];
-
-        const { jobSchedulerQueue } = await getQueues();
-        const prefetched = await jobSchedulerQueue.getRepeatableJobs();
-
-        for (const [index, job] of jobsWithSchedules.entries()) {
-          if (lockLost) {
-            const unprocessed = jobsWithSchedules.length - index;
-            console.error(`[JobScheduler] Init lock lost mid-sync; stopping with ${unprocessed} job(s) unscheduled so a newer sync owns the queue`);
-            failedCount += unprocessed;
-            break;
-          }
-          if (!job.cronSchedule) continue;
-
-          try {
-            const schedulerId = await scheduleJob({
-              name: job.name,
-              cron: job.cronSchedule,
-              jobId: job.id,
-              retryLimit: 3,
-            }, prefetched);
-
-            // Collect updates instead of executing immediately
-            if (!job.scheduledJobId || job.scheduledJobId !== schedulerId) {
-              let nextRunAt = null;
-
-              try {
-                if (job.cronSchedule) {
-                  nextRunAt = getNextRunDate(job.cronSchedule);
-                }
-              } catch (error) {
-                console.error(`Failed to calculate next run date: ${error}`);
-              }
-
-              schedulerUpdates.push({
-                id: job.id,
-                scheduledJobId: schedulerId,
-                nextRunAt,
-              });
-            }
-
-            initializedCount++;
-          } catch (error) {
-            console.error(
-              `Failed to initialize scheduler for job ${job.id}:`,
-              error
-            );
-            failedCount++;
-          }
-        }
-        
-        // OPTIMIZED: Batch execute all updates in chunks to prevent connection pool exhaustion
-        if (schedulerUpdates.length > 0) {
-          console.log(`[JobScheduler] Batching ${schedulerUpdates.length} scheduler updates...`);
-          
-          // Chunk the concurrent updates to avoid overwhelming the connection pool
-          const CHUNK_SIZE = 10;
-          for (let i = 0; i < schedulerUpdates.length; i += CHUNK_SIZE) {
-            const chunk = schedulerUpdates.slice(i, i + CHUNK_SIZE);
-            
-            await Promise.all(
-              chunk.map(update =>
-                db
-                  .update(jobs)
-                  .set({
-                    scheduledJobId: update.scheduledJobId,
-                    nextRunAt: update.nextRunAt,
-                  })
-                  .where(eq(jobs.id, update.id))
-              )
-            );
-          }
-          console.log(`[JobScheduler] Completed ${schedulerUpdates.length} scheduler updates`);
-        }
-
-        // Consider initialization successful if at least some jobs were scheduled
-        // or if there were no jobs to schedule
-        const success = !lockLost && (initializedCount > 0 || (initializedCount === 0 && failedCount === 0));
-        return {
-          success,
-          initialized: initializedCount,
-          failed: failedCount,
-        };
+        // Orphan cleanup runs inside the sync, under the lock, so concurrent instances cannot remove each other's fresh schedules.
+        const result = await syncJobSchedules(jobSchedulerQueue, { keepLock: () => !lockLost });
+        // Successful if at least some jobs were scheduled, or nothing failed.
+        const success = !result.lockLost && (result.initialized > 0 || result.failed === 0);
+        return { success, initialized: result.initialized, failed: result.failed };
       } finally {
         clearInterval(heartbeat);
         // Always release the lock after we're done (success or error)
@@ -357,61 +337,15 @@ export async function initializeJobSchedulers() {
 
 
 /**
- * Cleanup function to close all queues and workers
- * Should be called when shutting down the application
+ * Removes orphaned job schedules (jobs no longer live cron jobs) and migrated legacy repeatables.
+ * Init does this itself; kept for callers that only want the cleanup. Returns false on an unexpected failure.
  */
 export async function cleanupJobScheduler() {
   try {
-    // Cleaning up job scheduler
-
-    // Clean up orphaned repeatable jobs in Redis
-    try {
-      // Cleaning up orphaned entries
-      const { jobSchedulerQueue } = await getQueues();
-      const repeatableJobs = await jobSchedulerQueue.getRepeatableJobs();
-
-      // Get all jobs with schedules from the database
-      const jobsWithSchedules = await db
-        .select({ id: jobs.id, scheduledJobId: jobs.scheduledJobId })
-        .from(jobs)
-        .where(and(isNotNull(jobs.scheduledJobId), liveJob(), notInPendingOrganization(jobs.organizationId), notInDeletedProject(jobs.projectId)));
-
-      const validJobIds = new Set(
-        jobsWithSchedules.map(
-          (job: { id: string; scheduledJobId: string | null }) => job.id
-        )
-      );
-      const validSchedulerIds = new Set(
-        jobsWithSchedules
-          .map(
-            (job: { id: string; scheduledJobId: string | null }) =>
-              job.scheduledJobId
-          )
-          .filter(Boolean)
-      );
-
-      // Find orphaned jobs (jobs in Redis that don't have a valid jobId or schedulerId in the database)
-      const orphanedJobs = repeatableJobs.filter((job) => {
-        const jobIdMatch = job.name?.match(/scheduled-job-([0-9a-f-]+)/);
-        const jobId = jobIdMatch ? jobIdMatch[1] : null;
-
-        return (
-          (!jobId || !validJobIds.has(jobId)) &&
-          (!job.id || !validSchedulerIds.has(job.id as string))
-        );
-      });
-      await Promise.all(
-        orphanedJobs.map((job) => jobSchedulerQueue.removeRepeatableByKey(job.key))
-      );
-
-      // The queue is managed centrally, so we don't close it here.
-      // await schedulerQueue.close();
-    } catch (redisError) {
-      console.error("Error cleaning up Redis entries:", redisError);
-      // Continue with initialization even if cleanup fails
-    }
-
-    // Job scheduler cleanup complete
+    const { jobSchedulerQueue } = await getQueues();
+    const entries = await listSchedulerEntries(jobSchedulerQueue);
+    const live = await db.select({ id: jobs.id }).from(jobs).where(scheduledJobsWhere());
+    await removeOrphanedJobSchedules(jobSchedulerQueue, entries, new Set(live.map((job) => job.id)));
     return true;
   } catch (error) {
     console.error("Failed to cleanup job scheduler:", error);
@@ -427,9 +361,10 @@ const JOB_INIT_LOCK_KEY = 'job:scheduler:init:lock'; // the repair backs off whi
 let jobRepairCursor = ''; // last id handled, kept in memory so rows that keep failing cannot starve the rest
 
 /**
- * Periodic repair: schedules live cron jobs whose repeatable is missing (a restore or a cancelled organization deletion
- * that failed to reschedule, or a cleanup that raced a cancel). Init only runs at startup, so without this a lost
- * schedule stays lost until the next restart. Only adds what is missing, at most JOB_REPAIR_BATCH jobs per sweep.
+ * Periodic repair: schedules live cron jobs whose scheduler is missing, stale or past due (a restore or a cancelled
+ * organization deletion that failed to reschedule, a cleanup that raced a cancel, a lost tick), and removes orphaned
+ * and legacy schedules. Init only runs at startup, so without this a lost schedule stays lost until the next restart.
+ * At most JOB_REPAIR_BATCH jobs per sweep.
  */
 export async function repairJobSchedules(): Promise<{ repaired: number; failed: number; skipped?: boolean }> {
   const { jobSchedulerQueue } = await getQueues();
@@ -438,33 +373,10 @@ export async function repairJobSchedules(): Promise<{ repaired: number; failed: 
   if (await redisClient.exists(JOB_INIT_LOCK_KEY)) return { repaired: 0, failed: 0, skipped: true };
   if (!(await redisClient.set(JOB_REPAIR_LOCK_KEY, lockToken, 'EX', 60, 'NX'))) return { repaired: 0, failed: 0, skipped: true };
   try {
-    const scheduled = new Set((await jobSchedulerQueue.getRepeatableJobs()).map((job) => job.name?.match(/^scheduled-job-([0-9a-f-]+)$/)?.[1]));
-    const candidates = await db.select({ id: jobs.id, name: jobs.name, cron: jobs.cronSchedule }).from(jobs)
-      .where(and(isNotNull(jobs.cronSchedule), liveJob(), notInPendingOrganization(jobs.organizationId), notInDeletedProject(jobs.projectId)))
-      .orderBy(jobs.id);
-    const needsRepair = candidates.filter((job) => !scheduled.has(job.id));
-    const at = needsRepair.findIndex((job) => job.id > jobRepairCursor);
-    const missing = (at < 0 ? needsRepair : [...needsRepair.slice(at), ...needsRepair.slice(0, at)]).slice(0, JOB_REPAIR_BATCH);
-    let repaired = 0;
-    let failed = 0;
-    const startedAt = Date.now();
-    for (const job of missing) {
-      if (Date.now() - startedAt >= JOB_REPAIR_BUDGET_MS) break; // the lock TTL is 60s: stop well inside it
-      jobRepairCursor = job.id;
-      try {
-        // Re-read the row and the repeatables: an edit since the snapshot already scheduled its own cron, and must win.
-        const [fresh] = await db.select({ cron: jobs.cronSchedule }).from(jobs).where(eq(jobs.id, job.id));
-        if (!fresh?.cron || fresh.cron !== job.cron) continue;
-        const schedulerId = await scheduleJob({ name: job.name, cron: fresh.cron, jobId: job.id, retryLimit: 3 });
-        await db.update(jobs).set({ scheduledJobId: schedulerId, nextRunAt: getNextRunDate(fresh.cron) }).where(eq(jobs.id, job.id));
-        repaired++;
-      } catch (error) {
-        console.error(`[JobScheduler] Repair failed for job ${job.id}:`, error);
-        failed++;
-      }
-    }
-    if (repaired > 0 || failed > 0) console.log(`[JobScheduler] Repair sweep rescheduled ${repaired} job(s), ${failed} failed`);
-    return { repaired, failed };
+    const result = await syncJobSchedules(jobSchedulerQueue, { batch: JOB_REPAIR_BATCH, budgetMs: JOB_REPAIR_BUDGET_MS, cursor: jobRepairCursor });
+    jobRepairCursor = result.cursor;
+    if (result.initialized > 0 || result.failed > 0) console.log(`[JobScheduler] Repair sweep rescheduled ${result.initialized} job(s), ${result.failed} failed`);
+    return { repaired: result.initialized, failed: result.failed };
   } finally {
     await redisClient
       .eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, JOB_REPAIR_LOCK_KEY, lockToken)
