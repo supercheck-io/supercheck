@@ -65,7 +65,7 @@ test.describe.serial('posts CRUD', () => {
 
 - Sandboxed TypeScript and JavaScript execution.
 - Approved packages: Playwright, Axios, Zod, date-fns, Faker and supported database drivers.
-- `getVariable()` and `getSecret()` read variables and secrets. `readFile()` and `getFile()` read uploaded files.
+- `getVariable()` and `getSecret()` read variables and secrets. `readFile()` returns an uploaded file's contents; `getFile()` returns its local path.
 
 <Callout>
 Tests can reach public hosts over TCP. Private-network destinations are blocked. The filesystem is read-only except `/tmp`.

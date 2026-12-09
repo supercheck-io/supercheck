@@ -303,7 +303,7 @@ export function SiteHeader() {
           </a>
           <a
             href={SIGN_UP_URL}
-            className={`${focusRing} hidden rounded-md bg-fd-foreground px-3 py-1.5 text-sm font-medium text-fd-background transition-opacity hover:opacity-85 lg:inline-flex`}
+            className={`${focusRing} hidden rounded-md bg-fd-foreground px-3 py-1.5 text-sm font-medium text-fd-background transition-opacity hover:opacity-85 md:inline-flex`}
           >
             Start free
           </a>

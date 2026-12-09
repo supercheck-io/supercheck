@@ -151,7 +151,7 @@ The **SSL Check** toggle needs an `https://` target. A new monitor lets you turn
 
 | Situation | What happens |
 |---|---|
-| Certificate is valid | Read every 24 hours; every 6 hours near the warning window; hourly inside it |
+| Certificate is valid | Read every 24 hours by default; every 6 hours near the warning window; hourly inside it |
 | Expired, not yet valid, untrusted or wrong hostname | Check is **down**; re-read on every check until fixed |
 | Certificate can't be read (timeout, reset) | Check stays up and retries; if the site stays up, an SSL alert is sent after 24 hours |
 | Certificate renewed after an SSL warning | One **SSL certificate renewed** notice on the next successful read |
@@ -418,7 +418,7 @@ Also available through `supercheck maintenance`, `/api/maintenance-windows` and 
 - With **Notify subscribers**, subscribers get notices at creation, start and end, and a reminder 24 hours and 1 hour before each start. A reminder is skipped if that time had already passed when the maintenance was posted. Each also appears in the maintenance's updates.
 - Change the notice choice later with `notifySubscribers` on `PATCH /api/maintenance-windows/{id}`, or from the status page's **Edit** dialog.
 - A window on a status page keeps its repeat setting. To change it, cancel the window and schedule a new one.
-- A posted window must be cancelled before it can be deleted. A status-page maintenance follows the window: it ends, moves or is resolved as cancelled. Deleting a completed or cancelled window also resolves its open status-page post.
+- A scheduled window that is posted must be cancelled before it can be deleted. A status-page maintenance follows the window: it ends, moves or is resolved as cancelled. Deleting a completed or cancelled window also resolves its open status-page post.
 
 **Alert edge cases**
 

@@ -176,7 +176,7 @@ export function SiteFooter({
 
                 <div className="mt-12 flex flex-col justify-between gap-4 border-t border-fd-border pt-8 text-sm text-fd-muted-foreground md:flex-row md:items-center">
                     <p>{copyright}</p>
-                    <ul className="flex items-center gap-6">
+                    <ul className="flex flex-wrap items-center gap-x-6 gap-y-3">
                         <li>
                             <Link href="/privacy" className="hover:text-fd-foreground transition-colors">
                                 Privacy
