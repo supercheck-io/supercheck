@@ -328,7 +328,7 @@ SELECT project_id, count(*) FROM jobs WHERE deleting_at IS NULL GROUP BY project
 
 Upgrading from a release before 1.6.0, including MinIO installs before 1.4.0? Follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first.
 
-Upgrading to 1.8.0: the first start applies five migrations. One builds an index without locking its table, so it can take a little longer on a large database. Another keeps alert history when its monitor or job is deleted: each alert is now owned by its project, and the upgrade's backup lets you go back. Upgrade the main server before remote workers. `supercheck deployments` needs CLI 0.8.0 or later.
+Upgrading to 1.8.0: the first start applies five migrations. One builds an index without locking its table, so it can take a little longer on a large database. Another keeps alert history when its monitor or job is deleted: each alert is now owned by its project. To be able to go back, run `sudo bash backup.sh` before upgrading; to roll back, restore that backup with `backup.sh --restore` onto an installation of the previous release. The database dump the upgrade takes on its own is not enough to restore. Upgrade the main server before remote workers. `supercheck deployments` needs CLI 0.8.0 or later.
 
 <Callout type="warn">
 Never run `docker compose down -v`: it deletes the database and stored reports. Upgrading to 1.7.0 or later turns data retention on: the first cleanup deletes run results, job runs, alert history and telemetry older than the fixed retention windows, so back up first if you need that history.
