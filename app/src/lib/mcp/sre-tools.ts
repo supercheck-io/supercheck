@@ -152,6 +152,8 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       return { id: result.incident.id, incidentNumber: result.incident.incidentNumber, ...(result.warning ? { warning: result.warning } : {}) };
     });
   const windowWrite = { resource: "monitor", action: "update", scope: MCP_INCIDENTS_WRITE_SCOPE } as const;
+  // Ending, cancelling or rescheduling a window cannot be undone, so clients should confirm first.
+  const windowChange = { ...windowWrite, destructive: true } as const;
   const windowActor = () => ({ userId: ctx.userId, organizationId: ctx.organizationId, orgPendingDeletion: ctx.orgPendingDeletion, project: { id: ctx.projectId, userRole: ctx.role } });
   const windowOut = (result: { ok: true; window: { id: string; state: string; occurrenceStartsAt: Date | null; occurrenceEndsAt: Date | null }; overlapsWith?: Array<{ id: string; title: string }> } | { ok: false; code: string; error: string }) => {
     if (!result.ok) throw new McpToolFailure(result.code, result.error);
@@ -180,13 +182,13 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       monthDay: z.number().int().nullish().describe("Monthly: 1-28, or -1 for the last day"),
     },
     async ({ serviceIds, monitorIds, ...input }) => windowOut(await createMaintenanceWindow(windowActor(), { ...input, targets: { serviceIds, monitorIds }, statusPages: [] }, "mcp") as never));
-  tool("end_maintenance_window", "End an active maintenance window now. Alerts resume at once." + UNTRUSTED, windowWrite, { id: idArg },
+  tool("end_maintenance_window", "End an active maintenance window now. Alerts resume at once." + UNTRUSTED, windowChange, { id: idArg },
     async ({ id }) => windowOut(await endMaintenanceWindow(windowActor(), id, "mcp")));
   tool("extend_maintenance_window", "Extend an active maintenance window by some minutes." + UNTRUSTED, windowWrite, { id: idArg, byMinutes: z.number().int().min(1).max(10080) },
     async ({ id, byMinutes }) => windowOut(await extendMaintenanceWindow(windowActor(), id, { byMinutes }, "mcp")));
-  tool("cancel_maintenance_window", "Cancel a scheduled maintenance window, or the rest of a recurring one." + UNTRUSTED, windowWrite, { id: idArg },
+  tool("cancel_maintenance_window", "Cancel a scheduled maintenance window, or the rest of a recurring one." + UNTRUSTED, windowChange, { id: idArg },
     async ({ id }) => windowOut(await cancelMaintenanceWindow(windowActor(), id, "mcp")));
-  tool("update_maintenance_window", "Edit a scheduled or recurring maintenance window: title, scope, targets or schedule. Pass only the fields to change; edits apply to future occurrences. An active one-off window cannot be rescheduled: end or extend it instead. Refused for a window on a status page." + UNTRUSTED, windowWrite,
+  tool("update_maintenance_window", "Edit a scheduled or recurring maintenance window: title, scope, targets or schedule. Pass only the fields to change; edits apply to future occurrences. An active one-off window cannot be rescheduled: end or extend it instead. Refused for a window on a status page." + UNTRUSTED, windowChange,
     {
       id: idArg,
       title: z.string().trim().min(1).max(200).optional(),
