@@ -85,6 +85,12 @@ describe("GET /api/runs lists job runs only", () => {
     }
   });
 
+  it("accepts an explicit plus sign on page and limit", async () => {
+    const response = await GET(new NextRequest("http://localhost/api/runs?page=%2B2&limit=%2B5"));
+    expect(response.status).toBe(200);
+    expect((await response.json()).pagination).toMatchObject({ page: 2, limit: 5 });
+  });
+
   it.each(["abc", "-5", "0", "5x", "1.5"])("returns 400 for limit=%s", async (limit) => {
     const response = await GET(new NextRequest(`http://localhost/api/runs?limit=${limit}`));
     expect(response.status).toBe(400);

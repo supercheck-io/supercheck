@@ -44,7 +44,7 @@ describe('buildLocationConfig', () => {
     expect(buildLocationConfig({ location: ['a'] }, 'update')).toEqual({ enabled: true, locations: ['a'] })
     expect(buildLocationConfig({}, 'update')).toBeUndefined()
   })
-  it.each([[{ location: [' , '] }, '--location needs at least one'], [{ location: ['a'], locationStrategy: 'some' }, '--location-strategy must be one of'], [{ locationStrategy: 'all' }, '--location-strategy needs --location']])('refuses %j', (options, message) => {
+  it.each([[{ location: [' , '] }, '--location needs at least one'], [{ location: ['a'], locationStrategy: 'some' }, '--location-strategy must be one of'], [{ location: ['a'], locationStrategy: 'constructor' }, '--location-strategy must be one of'], [{ locationStrategy: 'all' }, '--location-strategy needs --location']])('refuses %j', (options, message) => {
     expect(() => buildLocationConfig(options, 'create')).toThrow(configError(message))
   })
 })

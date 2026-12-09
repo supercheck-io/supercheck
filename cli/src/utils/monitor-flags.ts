@@ -42,7 +42,7 @@ export function parseRequestHeaders(values: string[]): Record<string, string> {
   return headers
 }
 
-function validateExpectedStatus(value: string): string {
+export function validateExpectedStatus(value: string): string {
   const parts = value.split(',').map((part) => part.trim())
   const ok = parts.every((part) => {
     const range = /^([1-5]\d\d)\s*-\s*([1-5]\d\d)$/.exec(part)
@@ -88,12 +88,12 @@ export function buildRequestConfig(options: MonitorFlagOptions, type: string | u
   }
   if (options.sslCheck !== undefined) {
     config.enableSslCheck = options.sslCheck
-    if (options.sslCheck && targetUrl !== undefined && !/^https:/i.test(targetUrl)) fail('--ssl-check needs an https:// --url: only an https target has a certificate.')
   }
   if (options.sslWarningDays !== undefined) {
     config.sslDaysUntilExpirationWarning = parseIntStrict(options.sslWarningDays, '--ssl-warning-days', { min: 1, max: 365 })
     if (options.sslCheck === undefined) config.enableSslCheck = true
   }
+  if (config.enableSslCheck === true && targetUrl !== undefined && !/^https:/i.test(targetUrl)) fail('SSL checks need an https:// --url: only an https target has a certificate.')
   return config
 }
 

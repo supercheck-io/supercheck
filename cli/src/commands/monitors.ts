@@ -287,7 +287,7 @@ type LocationOptions = { location?: string[]; locationStrategy?: string }
 export function buildLocationConfig(options: LocationOptions, mode: 'create' | 'update'): Record<string, unknown> | undefined {
   if (options.location === undefined && options.locationStrategy === undefined) return undefined
   const strategy = options.locationStrategy === undefined ? undefined : options.locationStrategy.trim().toLowerCase()
-  if (strategy !== undefined && !(strategy in LOCATION_THRESHOLDS)) {
+  if (strategy !== undefined && !Object.hasOwn(LOCATION_THRESHOLDS, strategy)) {
     throw new CLIError(`--location-strategy must be one of: ${Object.keys(LOCATION_THRESHOLDS).join(', ')}.`, ExitCode.ConfigError)
   }
   const codes = options.location === undefined ? undefined : [...new Set(options.location.flatMap((value) => value.split(',')).map((code) => code.trim()).filter(Boolean))]
@@ -535,7 +535,7 @@ export function replacementPatch(previous: Record<string, unknown>, next: Record
   return patch
 }
 
-type ExistingMonitor = { type?: string; config?: { aiEndpoint?: Record<string, unknown>; mcp?: { auth?: { type?: string }; toolCall?: { name?: string; arguments?: Record<string, unknown> } } } }
+type ExistingMonitor = { type?: string; target?: string; config?: { aiEndpoint?: Record<string, unknown>; mcp?: { auth?: { type?: string }; toolCall?: { name?: string; arguments?: Record<string, unknown> } } } }
 const UPDATE_CHECK_FLAGS = ['model', 'secret', 'keyHeader', 'prompt', 'expect', 'maxTokens', 'firstTokenTimeout', 'warnFirstTokenMs', 'warnTokens', 'header', 'protocol', 'requireTool', 'callTool', 'callArgs', 'slowMs'] as const
 type UpdateCheckOptions = { [K in (typeof UPDATE_CHECK_FLAGS)[number]]?: K extends 'requireTool' ? string[] : string }
 
@@ -721,7 +721,7 @@ monitorCommand
       }
     }
     if (existing) Object.assign(config, buildCheckConfigPatch(options, existing))
-    const requestConfig = buildRequestConfig(options, existing?.type, { aiPreset: existing?.config?.aiEndpoint !== undefined })
+    const requestConfig = buildRequestConfig(options, existing?.type, { aiPreset: existing?.config?.aiEndpoint !== undefined, targetUrl: options.url ?? existing?.target })
     Object.assign(config, requestConfig)
     const alertConfig = buildAlertConfig(options, 'update', existing?.type)
     if (alertConfig) body.alertConfig = alertConfig

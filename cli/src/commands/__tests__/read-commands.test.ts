@@ -821,14 +821,18 @@ describe('read-only and operational commands', () => {
         { type: 'monitor', name: 'Bad URL', definition: { type: 'website', target: 'ftp://example.com' } },
         { type: 'monitor', name: 'Slow', definition: { type: 'ping_host', target: 'example.com', frequencyMinutes: 1, config: { timeoutSeconds: 120, locationConfig: { strategy: 'most' } } } },
         { type: 'monitor', name: 'Port', definition: { type: 'port_check', target: 'example.com', config: { port: 70000 } } },
+        { type: 'monitor', name: 'Status', definition: { type: 'http_request', target: 'https://example.com', config: { expectedStatusCodes: '300-200' } } },
+        { type: 'monitor', name: 'Named', definition: { type: 'http_request', target: 'https://example.com', config: { expectedStatusCodes: '' }, alertConfig: { notificationProviders: ['Slack'] } } },
       ])
-      await expect(validateCommand.parseAsync(['node', 'validate'])).rejects.toMatchObject({ exitCode: ExitCode.ConfigError, message: expect.stringContaining('4 monitor problem(s)') })
+      await expect(validateCommand.parseAsync(['node', 'validate'])).rejects.toMatchObject({ exitCode: ExitCode.ConfigError, message: expect.stringContaining('5 monitor problem(s)') })
       const shown = mockError.mock.calls.map((call) => String(call[0])).join('\n')
       expect(shown).toContain('monitor/Bad URL: target must be a valid HTTP(S) URL')
       expect(shown).toContain('monitor/Slow: config.timeoutSeconds (120s) must not exceed the check interval (60s)')
       expect(shown).toContain('monitor/Slow: config.locationConfig.strategy must be all, majority or any')
       expect(shown).toContain('monitor/Port: config.port must be an integer from 1 to 65535')
+      expect(shown).toContain('monitor/Status: config.expectedStatusCodes must be codes')
       expect(shown).not.toContain('monitor/Good')
+      expect(shown).not.toContain('monitor/Named')
       expect(mockValidateScripts).not.toHaveBeenCalled()
 
       mockBuildLocalResources.mockReturnValueOnce([

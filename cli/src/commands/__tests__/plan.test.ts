@@ -15,8 +15,9 @@ describe('readPlan', () => {
     expect(out).not.toHaveProperty('action')
   })
 
-  it('drops a reason that only repeats the state or status', async () => {
-    expect(await readPlan(clientFor({ isActive: true, status: 'active', reason: 'active' }))).toMatchObject({ reason: null })
+  it('keeps the API reason as is, so JSON consumers see it', async () => {
+    expect(await readPlan(clientFor({ isActive: true, status: 'active', reason: 'active' }))).toMatchObject({ reason: 'active' })
+    expect(await readPlan(clientFor({ isActive: true, status: 'past_due', reason: 'past_due' }))).toMatchObject({ state: 'active', status: 'past_due', reason: 'past_due' })
     expect(await readPlan(clientFor({ isActive: false, status: 'canceled', reason: 'subscription_ended' }))).toMatchObject({ reason: 'subscription_ended' })
   })
 })

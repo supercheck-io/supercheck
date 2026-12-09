@@ -1,4 +1,4 @@
-import { parseRequestHeaders } from './monitor-flags.js'
+import { parseRequestHeaders, validateExpectedStatus } from './monitor-flags.js'
 
 type Definition = Record<string, unknown>
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS']
@@ -44,6 +44,10 @@ export function monitorDefinitionProblems(def: Definition): string[] {
       try { parseRequestHeaders(Object.entries(config.headers).map(([key, value]) => `${key}: ${String(value)}`)) } catch (error) { problems.push(`config.headers: ${(error as Error).message.replace(/^.*?: /, '')}`) }
     }
   }
+  if (config.expectedStatusCodes !== undefined && config.expectedStatusCodes !== '') {
+    if (typeof config.expectedStatusCodes !== 'string') problems.push('config.expectedStatusCodes must be text such as "200-299,301,4xx"')
+    else { try { validateExpectedStatus(config.expectedStatusCodes) } catch { problems.push('config.expectedStatusCodes must be codes, ranges or wildcards such as "200-299,301,4xx"') } }
+  }
   const days = config.sslDaysUntilExpirationWarning
   if (days !== undefined && (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 365)) problems.push('config.sslDaysUntilExpirationWarning must be an integer from 1 to 365')
   const location = config.locationConfig
@@ -57,6 +61,6 @@ export function monitorDefinitionProblems(def: Definition): string[] {
     const value = alert[key]
     if (value !== undefined && (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 100)) problems.push(`alertConfig.${key} must be an integer from 1 to 100`)
   }
-  if (Array.isArray(alert.notificationProviders) && alert.notificationProviders.some((id) => typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id))) problems.push('alertConfig.notificationProviders must be notification provider IDs (UUIDs)')
+  if (Array.isArray(alert.notificationProviders) && alert.notificationProviders.some((id) => typeof id !== 'string' || !id.trim())) problems.push('alertConfig.notificationProviders must be provider IDs or the names of providers in this config')
   return problems
 }

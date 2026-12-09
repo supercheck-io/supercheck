@@ -413,7 +413,8 @@ export function monitorNameError(name: unknown): string | null {
   // Names reach alert emails, webhooks and chat messages, where a line break could forge extra lines or headers.
   if (/[\x00-\x1f\x7f\u0085\u2028\u2029]/.test(name)) return "name must not contain control characters or line breaks";
   // The sanitizer would silently delete these (tags with their content, event handlers, javascript:, ${...}); refuse instead.
-  return sanitizeString(name) !== name.trim() ? "name must not contain HTML tags, scripts, event handlers or ${...} expressions" : null;
+  // on...= is only an event handler inside a tag, so plain names such as "onboarding=ok" stay valid.
+  return sanitizeString(name, { eventHandlers: name.includes("<") }) !== name.trim() ? "name must not contain HTML tags, scripts, event handlers or ${...} expressions" : null;
 }
 
 /** Synthetic checks run a full browser test, so plans and the form advertise a 5-minute floor. */

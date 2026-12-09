@@ -1,7 +1,7 @@
 import { Command } from 'commander'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import type { ApiClient } from '../api/client.js'
-import { outputDetail } from '../output/formatter.js'
+import { getOutputFormat, outputDetail } from '../output/formatter.js'
 import { ApiRequestError } from '../utils/errors.js'
 
 interface SubscriptionStatus {
@@ -18,13 +18,11 @@ export async function readPlan(client: Pick<ApiClient, 'get'> = createAuthentica
   try {
     const { data } = await client.get<SubscriptionStatus>('/api/subscription/status')
     const state = data.isActive === true ? 'active' : data.isActive === false ? 'inactive' : 'unknown'
-    const repeated = (value: string | null | undefined) => value === state || value === data.status
     return {
       state,
       plan: data.plan ?? null,
       status: data.status ?? null,
-      // A reason that only repeats the state or status adds nothing.
-      reason: repeated(data.reason) ? null : data.reason ?? null,
+      reason: data.reason ?? null,
       subscriptionEndsAt: data.subscriptionEndsAt ?? null,
       note: 'Local authoring and offline test runs never require a plan. Cloud deploy and execution are enforced by the server on each request.',
       ...(data.isActive === false ? { action: 'A person must choose a plan in the dashboard billing page; API keys cannot purchase a plan.' } : {}),
@@ -39,4 +37,9 @@ export async function readPlan(client: Pick<ApiClient, 'get'> = createAuthentica
 
 export const planCommand = new Command('plan')
   .description('Show the subscription state for the current project\'s organization')
-  .action(async () => outputDetail(await readPlan()))
+  .action(async () => {
+    const plan = await readPlan()
+    // A reason that only repeats the state or status adds nothing in a table; JSON keeps the API value.
+    const repeats = plan.reason === plan.state || plan.reason === plan.status
+    outputDetail(getOutputFormat() !== 'json' && repeats ? { ...plan, reason: null } : plan)
+  })

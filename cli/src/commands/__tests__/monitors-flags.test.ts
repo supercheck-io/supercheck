@@ -69,6 +69,8 @@ describe('request flags', () => {
     expect(buildRequestConfig({ sslWarningDays: '30' }, 'website')).toEqual({ enableSslCheck: true, sslDaysUntilExpirationWarning: 30 })
     expect(buildRequestConfig({ sslCheck: false }, 'website')).toEqual({ enableSslCheck: false })
     expect(() => buildRequestConfig({ sslCheck: true }, 'website', { targetUrl: 'http://a.test' })).toThrow(configError('https://'))
+    expect(() => buildRequestConfig({ sslWarningDays: '14' }, 'website', { targetUrl: 'http://a.test' })).toThrow(configError('https://'))
+    expect(buildRequestConfig({ sslCheck: false }, 'website', { targetUrl: 'http://a.test' })).toEqual({ enableSslCheck: false })
     expect(() => buildRequestConfig({ sslWarningDays: '0' }, 'website')).toThrow(configError('--ssl-warning-days'))
     expect(() => buildRequestConfig({ sslWarningDays: '366' }, 'website')).toThrow(configError('--ssl-warning-days'))
     expect(() => buildRequestConfig({ sslCheck: true }, 'http_request')).toThrow(configError('only to website'))
@@ -111,6 +113,8 @@ describe('monitor create and update with the flags', () => {
   it('update patches only what was given, after checking the monitor type', async () => {
     await run('update', ID, '--no-alerts', '--ssl-warning-days', '10', '--request-header', 'X-B: 2')
     expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${ID}`, { alertConfig: { enabled: false }, config: { enableSslCheck: true, sslDaysUntilExpirationWarning: 10, headers: { 'X-B': '2' } } })
+    mockGet.mockResolvedValue({ data: { type: 'website', target: 'http://plain.test', config: {} } })
+    await expect(run('update', ID, '--ssl-check')).rejects.toThrow(configError('https://'))
     mockGet.mockResolvedValue({ data: { type: 'port_check', config: {} } })
     await expect(run('update', ID, '--ssl-check')).rejects.toThrow(configError('only to website'))
   })

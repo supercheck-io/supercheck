@@ -419,7 +419,7 @@ A monitor created without `alertConfig` (this command, the API, or a config file
 | `--slow-ms` | No | — | `mcp_server`: warn when a check is slower than this for 3 checks in a row (100-60000) |
 | `--dry-run` | No | — | Preview what would be sent without creating |
 
-**Locations.** Pass `--location <code>` once per location, or a comma list (`--location eu-central,us-east`), and `--location-strategy all|majority|any` (default `majority`). On update, `--location` replaces the list; `--location-strategy` alone changes the rule of a monitor that already has locations. The codes are checked against `supercheck locations` before anything is sent. Heartbeat monitors take no location. The same settings in `supercheck.config.ts`:
+**Locations.** Pass `--location <code>` once per location, or a comma list (`--location eu-central,us-east`), and `--location-strategy all|majority|any` (default `majority`). On update, `--location` replaces the list; `--location-strategy` alone changes the rule of a monitor that already has locations. Find the codes with `supercheck locations` (they are the locations enabled for your project). The codes are checked against that list before anything is sent; if the list cannot be loaded, or with `--dry-run`, the check is skipped and the server validates them when you save. Heartbeat monitors take no location. The same settings in `supercheck.config.ts`:
 
 ```ts
 config: {
