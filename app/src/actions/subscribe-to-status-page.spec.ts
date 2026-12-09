@@ -42,7 +42,8 @@ jest.mock("@/lib/incident-notifications/webhook-verification", () => ({
   sendWebhookChallenge: jest.fn(async () => ({ verified: true })),
 }));
 
-import { eq } from "drizzle-orm";
+import { eq, type SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { db } from "@/utils/db";
 import { hashVerificationToken } from "@/lib/subscriber-tokens";
 import { statusPageSubscribers } from "@/db/schema";
@@ -203,10 +204,15 @@ describe("public subscribe hardening", () => {
     subscribeToStatusPage({ statusPageId: pageId, subscriptionMode: "email", email: "a@example.com", subscribeToAllComponents: true, subscribeToAllIncidents: false });
 
   // A rollback must be scoped to the token this request sent, so a newer request's row is never overwritten.
-  const expectRollbackScopedToSentToken = () => {
+  const expectRollbackScopedToSentToken = (write: "update" | "delete") => {
     const { verificationUrl } = jest.mocked(renderStatusPageVerificationEmail).mock.calls.at(-1)![0] as { verificationUrl: string };
-    const sentToken = verificationUrl.split("/").pop()!;
-    expect(eq).toHaveBeenCalledWith(statusPageSubscribers.verificationTokenHash, hashVerificationToken(sentToken));
+    const sentHash = hashVerificationToken(verificationUrl.split("/").pop()!);
+    expect(eq).toHaveBeenCalledWith(statusPageSubscribers.verificationTokenHash, sentHash);
+    // The rollback's WHERE itself must require both the row id and the sent token (AND, not OR).
+    const builder = write === "update" ? set.mock.results.at(-1)!.value : (mockDb.delete as jest.Mock).mock.results.at(-1)!.value;
+    const where = new PgDialect().sqlToQuery(builder.where.mock.calls.at(-1)[0] as SQL);
+    expect(where.sql).toMatch(/\("status_page_subscribers"\."id" = \$\d+ and "status_page_subscribers"\."verification_token_hash" = \$\d+\)/);
+    expect(where.params).toContain(sentHash);
   };
 
   it("does not rotate the token of a pending email subscriber again within the cooldown", async () => {
@@ -240,7 +246,7 @@ describe("public subscribe hardening", () => {
     });
     const deleted = (mockDb.delete as jest.Mock).mock.calls.at(-1)?.[0];
     expect(deleted).toBe(statusPageSubscribers);
-    expectRollbackScopedToSentToken();
+    expectRollbackScopedToSentToken("delete");
   });
 
   it("keeps an unsubscribed row's purge date when reactivating fails to send the email", async () => {
@@ -251,7 +257,7 @@ describe("public subscribe hardening", () => {
 
     expect((await email()).success).toBe(false);
     expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", purgeAt, verifiedAt }));
-    expectRollbackScopedToSentToken();
+    expectRollbackScopedToSentToken("update");
   });
 
   it("puts a pending row back when the resent verification email fails, so the cooldown does not block a retry", async () => {
@@ -263,7 +269,7 @@ describe("public subscribe hardening", () => {
 
     expect(result.success).toBe(false);
     expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", updatedAt: before }));
-    expectRollbackScopedToSentToken();
+    expectRollbackScopedToSentToken("update");
   });
 
   it("names the status page in the verification email, not its headline (the welcome email uses the name too)", async () => {
