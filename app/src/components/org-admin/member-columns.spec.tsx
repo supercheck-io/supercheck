@@ -1,8 +1,27 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { createMemberColumns, type OrgMember } from "./member-columns";
 
-jest.mock("@/components/members/MemberAccessDialog", () => ({ MemberAccessDialog: () => null }));
+type DialogProps = {
+  open?: boolean;
+  isLoading?: boolean;
+  member?: { email: string };
+  onSubmit?: (data: { role: string; selectedProjects: string[]; email: string }) => Promise<{ successMessage?: string } | void>;
+};
+jest.mock("@/components/members/MemberAccessDialog", () => ({
+  MemberAccessDialog: (props: DialogProps) => {
+    if (!props.open || !props.onSubmit) return null;
+    return React.createElement(
+      "button",
+      {
+        type: "button",
+        disabled: props.isLoading,
+        onClick: () => void props.onSubmit!({ role: "project_editor", selectedProjects: [], email: "u2@x.io" }),
+      },
+      props.isLoading ? "Updating..." : "Update Access",
+    );
+  },
+}));
 
 const member = (id: string, role: OrgMember["role"]) =>
   ({ type: "member", id, name: `N-${id}`, email: `${id}@x.io`, role, image: null, joinedAt: new Date().toISOString(), projects: [] }) as unknown as OrgMember;
@@ -32,5 +51,32 @@ describe("member actions cell", () => {
   it("lets an org_owner act on org_admin rows", () => {
     renderActions(member("u2", "org_admin"), "u1", "org_owner");
     expect(screen.getByLabelText("Open actions for N-u2")).toBeTruthy();
+  });
+
+  it("disables Update Access while the member update is in flight", async () => {
+    let resolvePut: (value: unknown) => void = () => {};
+    const json = (body: unknown) => ({
+      ok: true,
+      headers: { get: () => "application/json" },
+      json: async () => body,
+    });
+    global.fetch = jest.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/projects") return Promise.resolve(json({ success: true, data: [] }));
+      if (url.startsWith("/api/projects/members/")) return Promise.resolve(json({ success: true, projects: [] }));
+      return new Promise((resolve) => { resolvePut = resolve; });
+    }) as unknown as typeof fetch;
+
+    renderActions(member("u2", "project_editor"), "u1", "org_admin");
+    const trigger = screen.getByLabelText("Open actions for N-u2");
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Edit access/ }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Update Access" }));
+    expect(await screen.findByRole("button", { name: "Updating..." })).toBeDisabled();
+
+    resolvePut(json({ success: true, message: "ok" }));
+    await screen.findByRole("button", { name: "Update Access" });
   });
 });

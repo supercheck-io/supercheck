@@ -708,6 +708,10 @@ async function handleEmailSubscription(
 
   if (!emailResult.success) {
     console.error("Email sending failed");
+    // Drop the unverified row we just inserted, so a retry is not held by the resend cooldown.
+    await db
+      .delete(statusPageSubscribers)
+      .where(eq(statusPageSubscribers.id, subscriber.id));
     return {
       success: false,
       message: "Failed to send verification email. Please try again later or contact support.",

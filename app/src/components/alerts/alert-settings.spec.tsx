@@ -207,6 +207,19 @@ describe("AlertSettings channel checkbox (SC-407)", () => {
   });
 });
 
+describe("AlertSettings SSL expiration alerts", () => {
+  it("shows the always-on SSL alert as checked and disabled while SSL checks are on", () => {
+    const onChange = jest.fn();
+    render(<AlertSettings value={base} monitorType="website" sslCheckEnabled onChange={onChange} />);
+    const checkbox = screen.getByRole("checkbox", { name: "Alert on SSL certificate expiration" });
+    expect(checkbox).toBeChecked();
+    expect(checkbox).toBeDisabled();
+    expect(screen.getByText("Always on while SSL checks are on.")).toBeInTheDocument();
+    fireEvent.click(checkbox);
+    expect(onChange).not.toHaveBeenCalledWith(expect.objectContaining({ alertOnSslExpiration: false }));
+  });
+});
+
 describe("AlertSettings warnings group (B24)", () => {
   it("lists the heartbeat warning kinds with the caption and help text", () => {
     render(<AlertSettings value={base} monitorType="heartbeat" />);

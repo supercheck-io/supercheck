@@ -31,6 +31,7 @@ import {
   getSreIncidentAnalyticsQueryKey,
   getSreIncidentDetailQueryKey,
   getSreIncidentsQueryKey,
+  getSreIncidentTimelineQueryKey,
 } from "@/lib/sre/query-keys";
 import {
   Select,
@@ -174,6 +175,9 @@ export function EditSreIncidentDialog({
         }),
         queryClient.invalidateQueries({
           queryKey: getSreIncidentAnalyticsQueryKey(projectId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: getSreIncidentTimelineQueryKey(projectId, incident.id),
         }),
       ]);
     });

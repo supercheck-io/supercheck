@@ -1,4 +1,5 @@
-jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: () => ({ sendEmail: jest.fn(async () => ({ success: true })) }) } }));
+const mockSendEmail = jest.fn(async () => ({ success: true }));
+jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: () => ({ sendEmail: mockSendEmail }) } }));
 jest.mock("@/lib/email-renderer", () => ({ renderStatusPageVerificationEmail: jest.fn(async () => ({ subject: "s", text: "t", html: "h" })) }));
 jest.mock("@/lib/status-page-subscription-rate-limit", () => ({ allowStatusPageSubscription: jest.fn(async () => true) }));
 jest.mock("next/headers", () => ({ headers: jest.fn(async () => new Headers()) }));
@@ -37,6 +38,7 @@ jest.mock("@/lib/incident-notifications/webhook-verification", () => ({
 }));
 
 import { db } from "@/utils/db";
+import { statusPageSubscribers } from "@/db/schema";
 import { deliverSlackText } from "@/lib/slack-delivery.service";
 import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
 import { subscribeToStatusPage } from "./subscribe-to-status-page";
@@ -205,6 +207,25 @@ describe("public subscribe hardening", () => {
     row({ mode: "email", email: "a@example.com", updatedAt: new Date(Date.now() - 10 * 60_000) });
     expect((await email()).success).toBe(true);
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ verificationTokenHash: expect.any(String) }));
+  });
+
+  it("removes a newly inserted row when the verification email fails, so an immediate retry is allowed", async () => {
+    (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(null);
+    (mockDb.insert as jest.Mock).mockReturnValue({
+      values: jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue([{ id: "00000000-0000-4000-8000-000000000999" }]) }),
+    });
+    const where = jest.fn().mockResolvedValue(undefined);
+    (mockDb.delete as jest.Mock).mockReturnValue({ where });
+    mockSendEmail.mockResolvedValueOnce({ success: false });
+
+    const result = await email();
+
+    expect(result).toEqual({
+      success: false,
+      message: "Failed to send verification email. Please try again later or contact support.",
+    });
+    const deleted = (mockDb.delete as jest.Mock).mock.calls.at(-1)?.[0];
+    expect(deleted).toBe(statusPageSubscribers);
   });
 
   it("names the status page in the verification email, not its headline (the welcome email uses the name too)", async () => {

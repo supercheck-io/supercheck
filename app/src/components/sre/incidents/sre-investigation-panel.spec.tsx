@@ -85,7 +85,10 @@ describe("SreInvestigationPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "may still be running",
     );
-    await waitFor(() => expect(mockInvalidateQueries).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mockInvalidateQueries).toHaveBeenCalledTimes(3));
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["sre", "incident-timeline", "project-1", "incident-1"],
+    });
   });
 
   it("sends one request for a double click", async () => {

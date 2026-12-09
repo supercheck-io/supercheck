@@ -20,6 +20,7 @@ import { useProjectContext } from "@/hooks/use-project-context";
 import {
   getSreIncidentDetailQueryKey,
   getSreIncidentsQueryKey,
+  getSreIncidentTimelineQueryKey,
 } from "@/lib/sre/query-keys";
 
 type SreInvestigationPanelProps = {
@@ -136,6 +137,9 @@ export function SreInvestigationPanel({
           }),
           queryClient.invalidateQueries({
             queryKey: getSreIncidentsQueryKey(projectId),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: getSreIncidentTimelineQueryKey(projectId, incidentId),
           }),
         ]);
       }

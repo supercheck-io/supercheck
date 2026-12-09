@@ -370,20 +370,22 @@ export function AlertSettings({
                     </div>
                     {/* Only show SSL alerts for website monitors with SSL checking enabled */}
                     {monitorType === "website" && sslCheckEnabled && (
-                      <div className="flex items-center space-x-2">
-                        <Checkbox
-                          id="alert-ssl"
-                          checked={config.alertOnSslExpiration || false}
-                          onCheckedChange={(checked) =>
-                            updateConfig({
-                              alertOnSslExpiration: checked as boolean,
-                            })
-                          }
-                          className="data-[state=checked]:bg-blue-500 data-[state=checked]:border-blue-500  :border-blue-500 data-[state=checked]:text-white"
-                        />
-                        <Label htmlFor="alert-ssl" className="text-sm">
-                          Alert on SSL certificate expiration
-                        </Label>
+                      <div className="space-y-1">
+                        <div className="flex items-center space-x-2">
+                          <Checkbox
+                            id="alert-ssl"
+                            checked
+                            disabled
+                            aria-describedby="alert-ssl-help"
+                            className="data-[state=checked]:bg-blue-500 data-[state=checked]:border-blue-500  :border-blue-500 data-[state=checked]:text-white"
+                          />
+                          <Label htmlFor="alert-ssl" className="text-sm">
+                            Alert on SSL certificate expiration
+                          </Label>
+                        </div>
+                        <p id="alert-ssl-help" className="text-xs text-muted-foreground">
+                          Always on while SSL checks are on.
+                        </p>
                       </div>
                     )}
                   </>
