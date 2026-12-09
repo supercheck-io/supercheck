@@ -100,7 +100,7 @@ export async function removeOrphanDelayedRepeats(queue: Queue): Promise<number> 
         }
       } catch (error) {
         // BullMQ refuses (-8) a tick that became a live scheduler's current one since the read: keep it, go on.
-        console.warn(`[Scheduler] Kept delayed tick ${id}:`, error instanceof Error ? error.message : error);
+        console.warn('[Scheduler] Kept delayed tick %s:', id, error instanceof Error ? error.message : error);
       }
     }
     if (ids.length < DELAYED_PAGE) break;

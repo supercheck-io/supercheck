@@ -86,7 +86,7 @@ export async function scheduleJob(options: ScheduleOptions): Promise<string> {
     // removed by the repair sweep, and a legacy tick that sees this scheduler removes itself).
     // Best effort: the scheduler is live, so a failure here must not report the schedule as failed.
     await removeLegacyJobRepeatable(jobSchedulerQueue, schedulerId, options.cron, tz)
-      .catch((error: unknown) => console.warn(`[JobScheduler] Could not remove a legacy repeatable of ${options.jobId}:`, error));
+      .catch((error: unknown) => console.warn('[JobScheduler] Could not remove a legacy repeatable of job %s:', options.jobId, error));
 
     // Update the job's nextRunAt field in the database
     let nextRunAt = null;
@@ -222,7 +222,7 @@ async function syncJobSchedules(
       await db.update(jobs).set({ scheduledJobId: schedulerId, nextRunAt: getNextRunDate(fresh.cron) }).where(eq(jobs.id, job.id));
       initialized++;
     } catch (error) {
-      console.error(`[JobScheduler] Failed to schedule job ${job.id}:`, error);
+      console.error('[JobScheduler] Failed to schedule job %s:', job.id, error);
       failed++;
     }
   }

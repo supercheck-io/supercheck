@@ -93,7 +93,7 @@ async function upsertMonitorSchedule(options: ScheduleMonitorOptions, signal?: A
     // are removed by the repair sweep, and a legacy tick that sees this scheduler removes itself).
     // Best effort: the scheduler is live, so a failure here must not report the schedule as failed.
     await removeLegacyMonitorRepeatable(monitorSchedulerQueue, options.monitorId, everyMs)
-      .catch((error: unknown) => console.warn(`[MonitorScheduler] Could not remove a legacy repeatable of ${options.monitorId}:`, error));
+      .catch((error: unknown) => console.warn('[MonitorScheduler] Could not remove a legacy repeatable of monitor %s:', options.monitorId, error));
 
     return options.monitorId;
   }
@@ -224,7 +224,7 @@ async function syncMonitorSchedules(
       await Promise.all((legacyByMonitor.get(id) ?? []).map((entry) => removeLegacyEntry(queue, entry)));
       scheduled++;
     } catch (error) {
-      console.error(`[MonitorScheduler] Failed to schedule monitor ${id}:`, error);
+      console.error('[MonitorScheduler] Failed to schedule monitor %s:', id, error);
       failed++;
     }
   }
