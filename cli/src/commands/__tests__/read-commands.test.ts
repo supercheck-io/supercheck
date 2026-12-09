@@ -814,6 +814,30 @@ describe('read-only and operational commands', () => {
       expect(mockWarn).not.toHaveBeenCalledWith(expect.stringContaining('Job "Ok"'))
     })
 
+    it('validates monitors offline and reports every problem, even with no test files', async () => {
+      mockLoadConfig.mockResolvedValue({ config, configPath: '/repo/supercheck.config.ts' })
+      mockBuildLocalResources.mockReturnValueOnce([
+        { type: 'monitor', name: 'Good', definition: { type: 'http_request', target: 'https://example.com', frequencyMinutes: 5, config: { method: 'GET', timeoutSeconds: 30, expectedStatusCodes: '200-299' } } },
+        { type: 'monitor', name: 'Bad URL', definition: { type: 'website', target: 'ftp://example.com' } },
+        { type: 'monitor', name: 'Slow', definition: { type: 'ping_host', target: 'example.com', frequencyMinutes: 1, config: { timeoutSeconds: 120, locationConfig: { strategy: 'most' } } } },
+        { type: 'monitor', name: 'Port', definition: { type: 'port_check', target: 'example.com', config: { port: 70000 } } },
+      ])
+      await expect(validateCommand.parseAsync(['node', 'validate'])).rejects.toMatchObject({ exitCode: ExitCode.ConfigError, message: expect.stringContaining('4 monitor problem(s)') })
+      const shown = mockError.mock.calls.map((call) => String(call[0])).join('\n')
+      expect(shown).toContain('monitor/Bad URL: target must be a valid HTTP(S) URL')
+      expect(shown).toContain('monitor/Slow: config.timeoutSeconds (120s) must not exceed the check interval (60s)')
+      expect(shown).toContain('monitor/Slow: config.locationConfig.strategy must be all, majority or any')
+      expect(shown).toContain('monitor/Port: config.port must be an integer from 1 to 65535')
+      expect(shown).not.toContain('monitor/Good')
+      expect(mockValidateScripts).not.toHaveBeenCalled()
+
+      mockBuildLocalResources.mockReturnValueOnce([
+        { type: 'monitor', name: 'Good', definition: { type: 'http_request', target: 'https://example.com', frequencyMinutes: 5 } },
+      ])
+      await validateCommand.parseAsync(['node', 'validate'])
+      expect(mockInfo).toHaveBeenCalledWith(expect.stringContaining('1 monitor(s) valid'))
+    })
+
     it('rejects a status page with duplicate component names before any network call', async () => {
       mockLoadConfig.mockResolvedValueOnce({ config, configPath: '/repo/supercheck.config.ts' })
       mockBuildLocalResources.mockReturnValueOnce([

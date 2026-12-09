@@ -220,7 +220,7 @@ Edits only the `organization` and `project` values and the default API URL writt
 |---|---|---|
 | `supercheck init` | Create `supercheck.config.ts` and the `_supercheck_/` folder | `--force`, `--skip-install`, `--skip-examples`, `--pm <manager>` (`npm`, `pnpm`, `yarn`, `bun`) |
 | `supercheck config validate` | Validate the configuration file schema | `--offline` |
-| `supercheck validate` | Validate local test scripts with the same rules as the Playground | — |
+| `supercheck validate` | Validate local test scripts with the same rules as the Playground, and check the monitors in the config offline: target, timeout against interval, status codes, headers, locations and alert thresholds. Every problem is listed, and the command exits `3` if there is one | `--config` |
 | `supercheck config print` | Print the resolved configuration with environment variables expanded | `--offline` |
 
 `--offline` validates or prints a local-only config without API credentials. Both modes need an existing config file; `--offline` skips cloud project identity checks. `config print` redacts sensitive provider values, including webhook URLs and config headers.
@@ -363,7 +363,7 @@ Extracting requirements from an uploaded document (PDF, DOCX, Markdown or TXT) w
 | `monitor results <monitor-id>` | Recent check results | `--page` (1), `--limit` (20) |
 | `monitor stats <monitor-id>` | Performance statistics | — |
 | `monitor create` | Create a monitor | `--name` (required), `--url`, `--type`, and the options in [the flag table](#supercheck-monitor-create) |
-| `monitor update <monitor-id>` | Update a monitor | `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--cron`, `--timezone`, `--timeout`, `--method`, `--active`, AI endpoint and MCP monitor options, `--dry-run` |
+| `monitor update <monitor-id>` | Update a monitor | `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--cron`, `--timezone`, `--timeout`, `--method`, `--active`, `--location`, the request, SSL and alert flags, AI endpoint and MCP monitor options, `--dry-run` |
 | `monitor delete <monitor-id>` | Delete with confirmation | `--force` |
 | `monitor heartbeat-url <monitor-id>` | Show a heartbeat monitor's ping URL, or replace it | `--rotate`, `--force` |
 | `heartbeat ping <url>` | Send one ping from a cron job or script; no login needed | `--start`, `--fail`, `--exit-code` (CLI 0.7.0 or later) |
@@ -419,7 +419,7 @@ A monitor created without `alertConfig` (this command, the API, or a config file
 | `--slow-ms` | No | — | `mcp_server`: warn when a check is slower than this for 3 checks in a row (100-60000) |
 | `--dry-run` | No | — | Preview what would be sent without creating |
 
-**Locations.** There is no location flag. To check a monitor from several locations, set `config.locationConfig` in `supercheck.config.ts` and run `supercheck deploy`:
+**Locations.** Pass `--location <code>` once per location, or a comma list (`--location eu-central,us-east`), and `--location-strategy all|majority|any` (default `majority`). On update, `--location` replaces the list; `--location-strategy` alone changes the rule of a monitor that already has locations. The codes are checked against `supercheck locations` before anything is sent. Heartbeat monitors take no location. The same settings in `supercheck.config.ts`:
 
 ```ts
 config: {
@@ -432,7 +432,24 @@ config: {
 },
 ```
 
-Use the codes of the locations enabled for your project, as listed under **Locations** in the monitor form. `supercheck monitor get <monitor-id>` shows the saved value.
+`supercheck monitor get <monitor-id>` shows the saved value.
+
+**Request, SSL and alert flags.** They write the same `config` and `alertConfig` fields as `supercheck.config.ts`, and are checked before anything is sent (exit `3` with the reason).
+
+| Flag | Applies to | Description |
+|---|---|---|
+| `--ssl-check` / `--no-ssl-check` | `website` | Check the SSL certificate. Needs an `https://` URL |
+| `--ssl-warning-days <days>` | `website` | Warn this many days before the certificate expires (1-365). Turns the check on |
+| `--ssl-alert` / `--no-ssl-alert` | all but heartbeat | Alert when the certificate is about to expire (needs the SSL check and alerts on) |
+| `--request-header "Name: value"` | `http_request`, `website` | Request header. Repeat for several. On update, the given headers are added or replaced |
+| `--body <text>` / `--body-file <path>` | `http_request` | Request body (up to 512 KiB) |
+| `--expected-status <codes>` | `http_request`, `website` | Status codes that count as up, such as `200-299,301,4xx` |
+| `--keyword <text>` / `--keyword-absent <text>` | `http_request`, `website` | The response body must contain, or must not contain, this text |
+| `--alerts` / `--no-alerts` | all | Turn alerts on or off |
+| `--failure-threshold <n>` / `--recovery-threshold <n>` | all but heartbeat | Failed checks in a row before alerting, and passing checks before recovery (1-100) |
+| `--notify <provider-id>` | all | Notification provider to alert (see `supercheck notification list`). Repeat or comma-separate. On create it turns alerts on; on update it replaces the list |
+| `--incident` / `--no-incident` | all | Open, or do not open, an incident when the monitor alerts |
+| `--incident-severity <sev>` | all | `sev1`, `sev2`, `sev3` or `sev4` |
 
 `monitor update` accepts `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--timeout`, `--method`, `--active` (`true` or `false`) and `--dry-run`. Only the options you pass change, and an option that does not fit the monitor is refused. Type-specific options:
 

@@ -73,10 +73,16 @@ describe("GET /api/runs lists job runs only", () => {
     expect(db.select).not.toHaveBeenCalled();
   });
 
-  it("falls back to page 1 for a non-numeric page instead of a 500", async () => {
-    const response = await GET(new NextRequest("http://localhost/api/runs?page=abc&limit=5"));
-    expect(response.status).toBe(200);
-    expect((await response.json()).pagination).toMatchObject({ page: 1, limit: 5 });
+  it.each(["abc", "0", "-1", "2x"])("returns 400 for page=%s", async (page) => {
+    expect((await GET(new NextRequest(`http://localhost/api/runs?page=${page}&limit=5`))).status).toBe(400);
+  });
+
+  it("treats a missing or empty page as page 1", async () => {
+    for (const url of ["http://localhost/api/runs?limit=5", "http://localhost/api/runs?page=&limit=5"]) {
+      const response = await GET(new NextRequest(url));
+      expect(response.status).toBe(200);
+      expect((await response.json()).pagination).toMatchObject({ page: 1, limit: 5 });
+    }
   });
 
   it.each(["abc", "-5", "0", "5x", "1.5"])("returns 400 for limit=%s", async (limit) => {

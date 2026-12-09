@@ -335,12 +335,27 @@ describe("MCP tools", () => {
     expect(res.structuredContent.incidents).toMatchObject([{ incidentNumber: 12, number: 12, updatedAt: when.toISOString() }]);
     const order = new PgDialect().sqlToQuery(([...(calls as [string, unknown[]][])].reverse().find(([m]) => m === "orderBy")![1][0]) as SQL);
     expect(order.sql).toContain("updated_at");
-    queue.push([{ id: id(1) }], []);
-    await handlers.get("list_incidents")!({ limit: 5, cursor: id(1) });
-    expect(lastWhere().sql).toContain('"sre_incidents" "cursor_incident"');
-    queue.push([]);
-    expect(await handlers.get("list_incidents")!({ limit: 5, cursor: id(9) })).toMatchObject({ isError: true, structuredContent: { code: "invalid" } });
   });
+
+  it("list_incidents pages by an opaque (updatedAt, id) cursor, so an edit between pages cannot repeat or skip", async () => {
+    const when = new Date("2026-12-01T10:00:00Z");
+    const row = (n: number) => ({ id: id(n), incidentNumber: n, number: n, title: "T", severity: "sev1", status: "triggered", primaryServiceId: null, primaryServiceName: null, createdAt: when, updatedAt: when, cursorKey: "2026-12-01 10:00:00.123456+00", resolvedAt: null, acknowledgedAt: null, mitigatedAt: null });
+    queue.push([row(1), row(2)]);
+    const first = await handlers.get("list_incidents")!({ limit: 1 });
+    const next = (first.structuredContent as { nextCursor: string }).nextCursor;
+    expect(JSON.parse(Buffer.from(next, "base64url").toString())).toEqual(["2026-12-01 10:00:00.123456+00", id(1)]);
+    expect(JSON.stringify(first.structuredContent)).not.toContain("cursorKey");
+    queue.push([]);
+    await handlers.get("list_incidents")!({ limit: 1, cursor: next });
+    expect(lastWhere().sql).toContain("::timestamptz");
+    expect(lastWhere().params).toEqual(expect.arrayContaining(["2026-12-01 10:00:00.123456+00", id(1)]));
+  });
+
+  it.each([id(1), "not-a-cursor", Buffer.from(JSON.stringify(["x'; drop table", id(1)])).toString("base64url"), Buffer.from(JSON.stringify(["2026-12-01 10:00:00+00", "nope"])).toString("base64url")])("list_incidents refuses the cursor %s cleanly", async (cursor) => {
+    const res = await handlers.get("list_incidents")!({ limit: 5, cursor });
+    expect(res).toMatchObject({ isError: true, structuredContent: { code: "invalid" } });
+  });
+
 
   it("list_tests returns name next to title", async () => {
     queue.push([{ id: id(1), title: "Login", type: "browser", priority: "high", updatedAt: new Date("2026-12-01T10:00:00Z") }]);

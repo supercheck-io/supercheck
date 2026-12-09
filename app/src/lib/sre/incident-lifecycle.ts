@@ -1082,7 +1082,10 @@ export async function reopenRecentlyAutoResolved(
       status: "triggered",
       resolvedAt: null,
       mitigatedAt: null,
-      // resolutionSummary is kept: the detail page labels it as the previous resolution while the incident is open.
+      // The closed period's resolution and root cause must not show on the open incident (same as a manual reopen).
+      resolutionSummary: null,
+      rootCauseSummary: null,
+      confidenceScore: null,
       // A returning failure needs a fresh acknowledgement (and stays auto-resolvable).
       acknowledgedAt: null,
       acknowledgedByUserId: null,

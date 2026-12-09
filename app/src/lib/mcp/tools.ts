@@ -106,6 +106,20 @@ function num(value: string | number | null | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+// list_incidents is ordered by (updatedAt, id), so its cursor carries that position (not just an id): an edit between pages
+// cannot move the cursor row and repeat or skip others. The timestamp is Postgres's own text, which round-trips to the microsecond.
+const INCIDENT_CURSOR_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}(:\d{2})?)?$/;
+const encodeIncidentCursor = (key: string, id: string) => Buffer.from(JSON.stringify([key, id])).toString("base64url");
+function decodeIncidentCursor(raw: string): { key: string; id: string } {
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+    if (Array.isArray(parsed) && parsed.length === 2 && typeof parsed[0] === "string" && typeof parsed[1] === "string" && INCIDENT_CURSOR_TIME.test(parsed[0]) && z.string().guid().safeParse(parsed[1]).success) {
+      return { key: parsed[0], id: parsed[1].toLowerCase() };
+    }
+  } catch { /* fall through */ }
+  throw new McpToolFailure("invalid", "The cursor is not valid. Use the nextCursor of a previous list_incidents call, or list again without a cursor.");
+}
+
 function paged<T extends { id: string }>(rows: T[], limit: number) {
   const items = rows.slice(0, limit);
   return { items, nextCursor: rows.length > limit ? items[items.length - 1].id : null };
@@ -401,26 +415,22 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   // statusLabel is the status the app shows (six values); `status` stays the stored value used by the filter.
   const lifecycleDto = (i: LifecycleRow) => ({ statusLabel: getDisplayStatus(i.status, i.acknowledgedAt).label, acknowledgedAt: iso(i.acknowledgedAt), mitigatedAt: iso(i.mitigatedAt) });
 
-  tool("list_incidents", "List incidents, most recently updated first. `incidentNumber` is the number REST and the CLI use (`number` is a deprecated copy). `assignee` is `me`, `unassigned` or a user id." + UNTRUSTED, "sre_incident", { ...page, status: z.enum(INCIDENT_STATUSES).optional(), severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).optional(), assignee: z.union([z.literal("me"), z.literal("unassigned"), z.string().guid()]).optional(), number: z.number().int().positive().max(2147483647).optional().describe("incident number, only when the user wrote #12, INC-12 or \"incident 12\"; digits inside a title are not a number"), search: searchArg("title"), since }, async ({ limit, cursor, status, severity, assignee, number, search, since: from }) => {
-    // Ordered by last update like REST and the UI; the cursor stays the last incident id, resolved to its (updatedAt, id) position.
-    const cur = alias(sreIncidents, "cursor_incident");
-    // A deleted cursor incident would end the list silently; say so instead.
-    if (cursor && !(await db.select({ id: sreIncidents.id }).from(sreIncidents).where(scope(sreIncidents, [eq(sreIncidents.id, cursor)])).limit(1)).length) {
-      throw new McpToolFailure("invalid", "The cursor incident no longer exists. List again without a cursor.");
-    }
-    const after = cursor
-      ? sql`(${sreIncidents.updatedAt}, ${sreIncidents.id}) < (select ${cur.updatedAt}, ${cur.id} from "sre_incidents" "cursor_incident" where ${cur.id} = ${cursor} and ${cur.organizationId} = ${ctx.organizationId} and ${cur.projectId} = ${ctx.projectId})`
-      : undefined;
+  tool("list_incidents", "List incidents, most recently updated first. `incidentNumber` is the number REST and the CLI use (`number` is a deprecated copy). `assignee` is `me`, `unassigned` or a user id." + UNTRUSTED, "sre_incident", { ...page, cursor: z.string().max(300).optional().describe("nextCursor of the previous page"), status: z.enum(INCIDENT_STATUSES).optional(), severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).optional(), assignee: z.union([z.literal("me"), z.literal("unassigned"), z.string().guid()]).optional(), number: z.number().int().positive().max(2147483647).optional().describe("incident number, only when the user wrote #12, INC-12 or \"incident 12\"; digits inside a title are not a number"), search: searchArg("title"), since }, async ({ limit, cursor, status, severity, assignee, number, search, since: from }) => {
+    // Ordered by last update like REST and the UI, paged by an opaque (updatedAt, id) cursor.
+    const position = cursor ? decodeIncidentCursor(cursor) : null;
+    const after = position ? sql`(${sreIncidents.updatedAt}, ${sreIncidents.id}) < (${position.key}::timestamptz, ${position.id}::uuid)` : undefined;
     const assigneeFilter = assignee === "unassigned" ? isNull(sreIncidents.assigneeUserId) : assignee ? eq(sreIncidents.assigneeUserId, assignee === "me" ? ctx.userId : assignee) : undefined;
     const rows = await db
-      .select({ id: sreIncidents.id, incidentNumber: sreIncidents.incidentNumber, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, primaryServiceId: sreIncidents.primaryServiceId, primaryServiceName: sreServices.name, createdAt: sreIncidents.createdAt, updatedAt: sreIncidents.updatedAt, resolvedAt: sreIncidents.resolvedAt, ...incidentLifecycle })
+      .select({ id: sreIncidents.id, incidentNumber: sreIncidents.incidentNumber, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, primaryServiceId: sreIncidents.primaryServiceId, primaryServiceName: sreServices.name, createdAt: sreIncidents.createdAt, updatedAt: sreIncidents.updatedAt, cursorKey: sql<string>`${sreIncidents.updatedAt}::text`, resolvedAt: sreIncidents.resolvedAt, ...incidentLifecycle })
       .from(sreIncidents)
       .leftJoin(sreServices, and(eq(sreIncidents.primaryServiceId, sreServices.id), eq(sreServices.organizationId, ctx.organizationId), eq(sreServices.projectId, ctx.projectId)))
       .where(scope(sreIncidents, [after, status === "open" ? ne(sreIncidents.status, "resolved") : status ? eq(sreIncidents.status, status) : undefined, severity ? eq(sreIncidents.severity, severity) : undefined, assigneeFilter, number ? eq(sreIncidents.incidentNumber, number) : undefined, search ? ilike(sreIncidents.title, likePattern(search)) : undefined, from ? gte(sreIncidents.createdAt, new Date(from)) : undefined]))
       .orderBy(desc(sreIncidents.updatedAt), desc(sreIncidents.id))
       .limit(limit + 1);
-    const { items, nextCursor } = paged(rows, limit);
-    return { incidents: items.map((i) => ({ ...i, ...lifecycleDto(i), title: safeText(i.title, 500), primaryServiceName: safeText(i.primaryServiceName, 255), createdAt: iso(i.createdAt), updatedAt: iso(i.updatedAt), resolvedAt: iso(i.resolvedAt) })), nextCursor };
+    const { items } = paged(rows, limit);
+    const last = items[items.length - 1];
+    const nextCursor = rows.length > limit && last ? encodeIncidentCursor(last.cursorKey, last.id) : null;
+    return { incidents: items.map(({ cursorKey: _key, ...i }) => ({ ...i, ...lifecycleDto(i), title: safeText(i.title, 500), primaryServiceName: safeText(i.primaryServiceName, 255), createdAt: iso(i.createdAt), updatedAt: iso(i.updatedAt), resolvedAt: iso(i.resolvedAt) })), nextCursor };
   });
 
   tool("get_incident", "Get one incident with its root-cause summary, post-mortem sections (null until written), assignment, acknowledgement, resolution summary and number of alerts (the opening alert plus repeats while it stayed open) and when the latest one fired." + UNTRUSTED, "sre_incident", { id: idArg }, async ({ id }) => {
@@ -433,7 +443,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     if (!i) throw new NotFoundError("Incident not found or access denied");
     const { postmortem, ...rest } = i;
     return { incident: { ...rest, ...lifecycleDto(i),
-      postmortem: postmortem ? { sections: Object.fromEntries(Object.entries(postmortem.sections).map(([k, v]) => [k, safeText(v) ?? ""])), generatedAt: postmortem.generatedAt ?? null, updatedAt: postmortem.updatedAt ?? null } : null, lastAlertAt: iso(i.lastAlertAt), title: safeText(i.title, 500), primaryServiceName: safeText(i.primaryServiceName, 255), rootCauseSummary: safeText(storedRootCause(i.rootCauseSummary)), // A reopened incident keeps its previous resolution in the database; only a resolved one reports it.
+      postmortem: postmortem ? { sections: Object.fromEntries(Object.entries(postmortem.sections).map(([k, v]) => [k, safeText(v) ?? ""])), generatedAt: postmortem.generatedAt ?? null, updatedAt: postmortem.updatedAt ?? null } : null, lastAlertAt: iso(i.lastAlertAt), title: safeText(i.title, 500), primaryServiceName: safeText(i.primaryServiceName, 255), rootCauseSummary: safeText(storedRootCause(i.rootCauseSummary)), // A reopen clears the resolution; the guard also hides one on an open incident that predates that.
       resolutionSummary: i.status === "resolved" ? safeText(i.resolutionSummary) : null, createdAt: iso(i.createdAt), updatedAt: iso(i.updatedAt), resolvedAt: iso(i.resolvedAt) } };
   });
 

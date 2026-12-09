@@ -32,7 +32,9 @@ export async function GET(request: NextRequest) {
       const parsed = Number.parseInt(value ?? "", 10);
       return Number.isSafeInteger(parsed) ? parsed : fallback;
     };
-    const page = safeInt(searchParams.get('page'), 1);
+    const pageParam = searchParams.get('page');
+    // A non-integer page is a bad request, like a non-integer limit.
+    const page = pageParam === null || pageParam === '' ? 1 : /^-?\d+$/.test(pageParam) ? safeInt(pageParam, 1) : 0;
     const limitParam = searchParams.get('limit');
     const jobId = searchParams.get('jobId');
     // An empty ?jobId= means no filter, like a missing one. A malformed id is a bad request, not a missing job.
