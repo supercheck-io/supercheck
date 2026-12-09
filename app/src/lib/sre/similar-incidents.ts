@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, ne, or, sql } from "drizzle-orm";
 
 import {
   sreAlertEvents,
@@ -247,6 +247,11 @@ export async function findOpenSimilarIncidents(
         eq(sreIncidents.projectId, scope.projectId),
         ne(sreIncidents.status, "resolved"),
         ne(sreIncidents.id, scope.incidentId),
+        // Match before the limit, so newer unrelated incidents cannot hide a duplicate. Tokens are [a-z0-9] only.
+        or(
+          scope.primaryServiceId ? eq(sreIncidents.primaryServiceId, scope.primaryServiceId) : undefined,
+          ...tokens.map((token) => ilike(sreIncidents.title, `%${token}%`)),
+        ),
       ),
     )
     .orderBy(desc(sreIncidents.createdAt))

@@ -549,13 +549,11 @@ describe('single Playwright execution outcome', () => {
         resolveWorkerDir: async () => '/worker',
         resolveBrowsersPath: async () => undefined,
       },
-      executeCommandSafely: jest
-        .fn()
-        .mockResolvedValue({
-          success: false,
-          stdout: '2 failed\n',
-          stderr: '',
-        }),
+      executeCommandSafely: jest.fn().mockResolvedValue({
+        success: false,
+        stdout: '2 failed\n',
+        stderr: '',
+      }),
       loadPlaywrightReport: async () => ({
         suites: [
           {

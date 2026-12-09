@@ -134,7 +134,7 @@ describe("findOpenSimilarIncidents", () => {
     expect(found.map((i) => i.incidentNumber)).toEqual([47, 40]);
     const sql = new PgDialect().sqlToQuery(whereClauses[0] as never);
     expect(sql.sql).toContain("<>");
-    expect(sql.params).toEqual(expect.arrayContaining([ORG, PROJECT, "resolved", CURRENT]));
+    expect(sql.params).toEqual(expect.arrayContaining([ORG, PROJECT, "resolved", CURRENT, SERVICE, "%checkout%", "%returning%"]));
   });
   it("skips the query when there is nothing to match on", async () => {
     await expect(findOpenSimilarIncidents({ ...scope, title: "the 404", primaryServiceId: null })).resolves.toEqual([]);
