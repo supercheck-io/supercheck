@@ -1,6 +1,6 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals'
 import { Readable } from 'node:stream'
-import { mkdir, mkdtemp, readFile, stat, symlink, truncate, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, stat, symlink, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -391,7 +391,7 @@ describe('var command', () => {
       expect((await stat(out)).mode & 0o777).toBe(0o600)
     })
 
-    it('refuses to write through a symlink even with --force', async () => {
+    it('replaces a symlink with --force instead of writing through it', async () => {
       const dir = await mkdtemp(join(tmpdir(), 'var-'))
       const target = join(dir, 'target.txt')
       const link = join(dir, 'link.txt')
@@ -399,8 +399,11 @@ describe('var command', () => {
       await symlink(target, link)
       mockGet.mockResolvedValueOnce({ data: variables }).mockResolvedValueOnce({ data: { project: { id: 'proj-1' } } })
       mockGetBytes.mockResolvedValue({ data: 'new' })
-      await expect(varCommand.parseAsync(['node', 'var', 'download', 'UPLOAD', '--out', link, '--force'])).rejects.toThrow('symbolic link')
+      await varCommand.parseAsync(['node', 'var', 'download', 'UPLOAD', '--out', link, '--force'])
       expect(await readFile(target, 'utf-8')).toBe('keep')
+      expect((await lstat(link)).isSymbolicLink()).toBe(false)
+      expect(await readFile(link, 'utf-8')).toBe('new')
+      expect((await stat(link)).mode & 0o777).toBe(0o600)
     })
 
     it('prints downloaded bytes to stdout without --out', async () => {

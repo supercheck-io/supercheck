@@ -256,7 +256,7 @@ export async function saveSrePostmortem(
 ): Promise<SrePostmortemActionResult> {
   try {
     const parsed = saveSchema.safeParse(input);
-    if (!parsed.success) return { success: false, error: "Each section must be 4000 characters or fewer" };
+    if (!parsed.success) return { success: false, error: "Sections must use the known section names, each 4000 characters or fewer, and expectedUpdatedAt must be an ISO timestamp or null" };
     const auth = await guard();
     if (!auth) return { success: false, error: "Insufficient permissions to edit a post-mortem" };
 

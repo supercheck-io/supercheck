@@ -6,6 +6,8 @@ describe("safeTarget", () => {
     expect(safeTarget("git@github.com:acme/private-repo.git")).toBe("github.com");
     expect(safeTarget("db.internal:5432")).toBe("db.internal:5432");
     expect(safeTarget("[2001:db8::1]:443")).toBe("[2001:db8::1]:443");
+    expect(safeTarget("2001:db8::1")).toBe("2001:db8::1");
+    expect(safeTarget("::1")).toBe("::1");
   });
   it("keeps only scheme and host of http(s) URLs", () => {
     expect(safeTarget("https://u:pw@example.com/hooks/SECRET?token=abc")).toBe("https://example.com");

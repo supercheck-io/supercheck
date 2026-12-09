@@ -53,7 +53,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const read = await readJsonBody(request, 64 * 1024, { rejectNul: true });
     if (read instanceof NextResponse) return read;
     const parsedBody = putSchema.safeParse(read.body);
-    if (!parsedBody.success) return NextResponse.json({ error: "Sections are required and each must be 4000 characters or fewer" }, { status: 400 });
+    if (!parsedBody.success) return NextResponse.json({ error: "Sections are required. Sections must use the known section names, each 4000 characters or fewer, and expectedUpdatedAt must be an ISO timestamp or null" }, { status: 400 });
     const limited = await requireSreIncidentUpdateRateLimit(auth.context.userId, parsedId.data);
     if (limited) return limited;
 
