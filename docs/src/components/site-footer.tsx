@@ -1,7 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { textLink } from "./landing/buttons";
-import { DEMO_URL, GITHUB_URL, UPDATES_FORM_URL, developersMenu, solutionsMenu } from "../lib/site-nav";
+import { DEMO_URL, GITHUB_URL, UPDATES_FORM_URL, YOUTUBE_URL, developersMenu, solutionsMenu } from "../lib/site-nav";
 import { tools } from "../lib/tools";
 
 function GithubIcon({ className }: { className?: string }) {
@@ -79,7 +79,7 @@ const sections = [
             { name: "GitHub", href: GITHUB_URL },
             { name: "Discussions", href: `${GITHUB_URL}/discussions` },
             { name: "Issues", href: `${GITHUB_URL}/issues` },
-            { name: "YouTube", href: "https://www.youtube.com/@supercheckhq" },
+            { name: "YouTube", href: YOUTUBE_URL },
         ],
     },
 ];
@@ -87,7 +87,7 @@ const sections = [
 const socialLinks = [
     {
         icon: <YoutubeIcon className="size-5" />,
-        href: "https://www.youtube.com/@supercheckhq",
+        href: YOUTUBE_URL,
         label: "YouTube"
     },
     {

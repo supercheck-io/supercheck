@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 
 export const GITHUB_URL = "https://github.com/supercheck-io/supercheck";
+export const YOUTUBE_URL = "https://www.youtube.com/@supercheckhq";
 export const SIGN_IN_URL = "https://app.supercheck.io/sign-in";
 // Cloud accounts are created through GitHub or Google on the sign-in page; intent=start words it as a trial.
 export const SIGN_UP_URL = `${SIGN_IN_URL}?intent=start`;
