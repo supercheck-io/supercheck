@@ -118,8 +118,6 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
   const changing = { ...write, destructive: true } as const;
   // These email participants and post to the project's notification channels.
   const notifying = { ...changing, openWorld: true } as const;
-  // Replaces every post-mortem section; a section left out is saved empty.
-  const overwriting = { ...write, destructive: true } as const;
 
   async function lifecycle<T extends { ok: boolean }>(incidentId: string, run: () => Promise<T>) {
     const limit = await checkSreIncidentUpdateRateLimit(ctx.userId, incidentId);
@@ -153,9 +151,8 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!result.ok) throw new McpToolFailure(result.code === "forbidden" ? "forbidden" : result.code, result.error);
       return { id: result.incident.id, incidentNumber: result.incident.incidentNumber, ...(result.warning ? { warning: result.warning } : {}) };
     });
-  const windowWrite = { resource: "monitor", action: "update", scope: MCP_INCIDENTS_WRITE_SCOPE } as const;
-  // Changing a window's timing or schedule overwrites it; only creating one is additive.
-  const windowChange = { ...windowWrite, destructive: true } as const;
+  // Creating a window mutes alerts and incidents for what it covers, so every window tool is destructive too.
+  const windowWrite = { resource: "monitor", action: "update", scope: MCP_INCIDENTS_WRITE_SCOPE, destructive: true } as const;
   const windowActor = () => ({ userId: ctx.userId, organizationId: ctx.organizationId, orgPendingDeletion: ctx.orgPendingDeletion, project: { id: ctx.projectId, userRole: ctx.role } });
   const windowOut = (result: { ok: true; window: { id: string; state: string; occurrenceStartsAt: Date | null; occurrenceEndsAt: Date | null }; overlapsWith?: Array<{ id: string; title: string }> } | { ok: false; code: string; error: string }) => {
     if (!result.ok) throw new McpToolFailure(result.code, result.error);
@@ -184,13 +181,13 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       monthDay: z.number().int().nullish().describe("Monthly: 1-28, or -1 for the last day"),
     },
     async ({ serviceIds, monitorIds, ...input }) => windowOut(await createMaintenanceWindow(windowActor(), { ...input, targets: { serviceIds, monitorIds }, statusPages: [] }, "mcp") as never));
-  tool("end_maintenance_window", "End an active maintenance window now. Alerts resume at once." + UNTRUSTED, windowChange, { id: idArg },
+  tool("end_maintenance_window", "End an active maintenance window now. Alerts resume at once." + UNTRUSTED, windowWrite, { id: idArg },
     async ({ id }) => windowOut(await endMaintenanceWindow(windowActor(), id, "mcp")));
-  tool("extend_maintenance_window", "Extend an active maintenance window by some minutes." + UNTRUSTED, windowChange, { id: idArg, byMinutes: z.number().int().min(1).max(10080) },
+  tool("extend_maintenance_window", "Extend an active maintenance window by some minutes." + UNTRUSTED, windowWrite, { id: idArg, byMinutes: z.number().int().min(1).max(10080) },
     async ({ id, byMinutes }) => windowOut(await extendMaintenanceWindow(windowActor(), id, { byMinutes }, "mcp")));
-  tool("cancel_maintenance_window", "Cancel a scheduled maintenance window, or the rest of a recurring one." + UNTRUSTED, windowChange, { id: idArg },
+  tool("cancel_maintenance_window", "Cancel a scheduled maintenance window, or the rest of a recurring one." + UNTRUSTED, windowWrite, { id: idArg },
     async ({ id }) => windowOut(await cancelMaintenanceWindow(windowActor(), id, "mcp")));
-  tool("update_maintenance_window", "Edit a scheduled or recurring maintenance window: title, scope, targets or schedule. Pass only the fields to change; edits apply to future occurrences. An active one-off window cannot be rescheduled: end or extend it instead. Refused for a window on a status page." + UNTRUSTED, windowChange,
+  tool("update_maintenance_window", "Edit a scheduled or recurring maintenance window: title, scope, targets or schedule. Pass only the fields to change; edits apply to future occurrences. An active one-off window cannot be rescheduled: end or extend it instead. Refused for a window on a status page." + UNTRUSTED, windowWrite,
     {
       id: idArg,
       title: z.string().trim().min(1).max(200).optional(),
@@ -259,7 +256,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!result.success) throw new McpToolFailure(result.notFound ? "not_found" : result.stale || result.conflict ? "conflict" : "invalid", result.error);
       return { incidentNumber: result.incident.incidentNumber, changed: result.changed !== false };
     });
-  tool("save_incident_postmortem", "Save the post-mortem sections of a resolved incident. A section left out is saved empty, so pass every section you want to keep. Pass expectedUpdatedAt (the post-mortem updatedAt you read, null if there was none) to reject the save with a conflict when someone changed it since; without it the save overwrites." + UNTRUSTED, overwriting,
+  tool("save_incident_postmortem", "Save the post-mortem sections of a resolved incident. A section left out is saved empty, so pass every section you want to keep. Pass expectedUpdatedAt (the post-mortem updatedAt you read, null if there was none) to reject the save with a conflict when someone changed it since; without it the save overwrites." + UNTRUSTED, changing,
     { id: idArg, sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema },
     async ({ id, sections, expectedUpdatedAt }) => {
       const limit = await checkSreIncidentUpdateRateLimit(ctx.userId, id);
@@ -275,9 +272,9 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
     ({ id, resolutionSummary }) => lifecycle(id, () => resolveIncident(actor, id, resolutionSummary)));
 
   const sre = { resource: "sre_incident", action: "investigate", scope: MCP_SRE_SCOPE } as const;
-  // Findings are sent to notification channels, and investigations can query live connectors.
   // Each run overwrites incident fields (root-cause headline, status or triage pointer): destructive.
   const sreStart = { ...sre, destructive: true } as const;
+  // Triage and investigation findings are sent to notification channels, and investigations can query live connectors.
   const sreNotifying = { ...sreStart, openWorld: true } as const;
   tool("triage_incident", "Start AI triage of an incident. " + POLL + UNTRUSTED, sreNotifying, { incidentId: idArg }, async ({ incidentId }) => {
     await startGate(ctx, "triage", incidentId);
