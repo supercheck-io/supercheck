@@ -56,10 +56,11 @@ export default function PrivacyPage() {
 
                         <h3 className="mb-3 mt-6 text-xl font-medium">Product Updates</h3>
                         <p className="mb-4">
-                            If you sign up for product updates on our website, we collect only your email address and
-                            use it to send occasional news about Supercheck, such as launches and new plans. You confirm
-                            the signup by email first, every message has an unsubscribe link, and unsubscribing removes
-                            you from the list. This list is separate from your account.
+                            If you sign up for product updates through the form linked from our website, our email list
+                            provider collects your email address for us, and we use it only to send occasional news
+                            about Supercheck, such as launches and new plans. You confirm the signup by email first,
+                            every message has an unsubscribe link, and unsubscribing removes you from the list. This
+                            list is separate from your account.
                         </p>
 
                         <h3 className="mb-3 mt-6 text-xl font-medium">Billing Information</h3>

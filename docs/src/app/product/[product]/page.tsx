@@ -44,7 +44,7 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
 
       <main>
         <section className="mx-auto max-w-6xl px-4 pt-16 pb-16 sm:px-6 md:pt-24 md:pb-20">
-          <p className="text-sm font-medium text-fd-primary">{product.eyebrow}</p>
+          <p className="text-sm font-medium text-fd-muted-foreground">{product.eyebrow}</p>
           <h1 className="mt-3 max-w-4xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:leading-[1.08]">
             {product.title}
           </h1>

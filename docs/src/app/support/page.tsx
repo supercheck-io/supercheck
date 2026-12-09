@@ -56,6 +56,12 @@ export default function SupportPage() {
                         </p>
                     </section>
                 </div>
+                <nav aria-label="Legal and pricing" className="mt-12 flex flex-wrap gap-x-6 gap-y-3 border-t border-fd-border pt-6 text-sm text-fd-muted-foreground">
+                    <Link href="/terms" className="hover:text-fd-foreground hover:underline">Terms of Service</Link>
+                    <Link href="/privacy" className="hover:text-fd-foreground hover:underline">Privacy Policy</Link>
+                    <Link href="/security" className="hover:text-fd-foreground hover:underline">Security</Link>
+                    <Link href="/pricing" className="hover:text-fd-foreground hover:underline">Cloud pricing</Link>
+                </nav>
             </main>
         </div>
     );

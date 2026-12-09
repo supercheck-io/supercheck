@@ -161,7 +161,7 @@ const runOptions = [
     link: { href: "/security", label: "How runs are isolated" },
   },
   {
-    title: "Nothing to install",
+    title: "No server to run",
     body: "Supercheck Cloud runs, updates and backs up the platform. Start with a 30-day free trial, no card required.",
     link: { href: "/pricing", label: "See Cloud plans" },
   },

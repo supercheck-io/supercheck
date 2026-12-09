@@ -34,7 +34,7 @@ export const products: Product[] = [
       "Check HTTP endpoints, websites, SSL certificates, hosts and ports on a schedule, and send alerts to Slack, Teams, email and more.",
     title: "Know when a site, API or port stops responding",
     intro:
-      "Run HTTP, website, ping and port monitors on a schedule with check intervals down to one minute. Alerts go to the channels your team already uses, and each monitor keeps its response time and uptime history.",
+      "Run HTTP, website, ping and port monitors on a schedule with check intervals down to one minute on paid plans. Alerts go to the channels your team already uses, and each monitor keeps its response time and uptime history.",
     guide: { href: "/docs/app/monitor", label: "Read the monitor guide" },
     capabilities: [
       {

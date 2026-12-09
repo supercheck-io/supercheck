@@ -27,6 +27,7 @@ const sources = {
   'blog index': read('../src/app/blog/page.tsx'),
   'blog post page': read('../src/app/blog/[slug]/page.tsx'),
   'changelog page': read('../src/app/changelog/page.tsx'),
+  'support page': read('../src/app/support/page.tsx'),
 };
 const blogDir = new URL('../content/blog/', import.meta.url);
 const blogPosts = readdirSync(blogDir).filter((f) => f.endsWith('.mdx'));

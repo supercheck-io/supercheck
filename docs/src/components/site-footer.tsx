@@ -133,7 +133,7 @@ export function SiteFooter({
                             <div>
                                 <h3 className="mb-2 text-sm font-semibold text-fd-foreground">Product updates</h3>
                                 <p className="text-sm text-fd-muted-foreground leading-relaxed">
-                                    Email when there&apos;s real news. No newsletter.
+                                    Email only when there&apos;s real news.
                                 </p>
                                 <a
                                     href={UPDATES_FORM_URL}
@@ -142,6 +142,7 @@ export function SiteFooter({
                                     className={`${textLink} mt-2`}
                                 >
                                     Sign up for updates
+                                    <span className="sr-only"> (opens in a new tab)</span>
                                 </a>
                             </div>
                         )}

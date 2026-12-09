@@ -277,7 +277,6 @@ export const comparisons: Comparison[] = [
     ],
     chooseSupercheck: [
       "You want Playwright tests that also run as scheduled jobs and from CI, not only as monitors",
-      "You want browser checks more often than every 5 minutes",
       "You want k6 load testing and requirements coverage in the same tool",
     ],
     chooseVendor: [

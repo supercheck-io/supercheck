@@ -135,7 +135,7 @@ claude mcp add --transport http supercheck \\
       "Uptime and synthetic monitoring, alert routing, status pages and read-only AI incident investigation on Supercheck Cloud.",
     title: "Uptime, alerts and incident evidence in one place",
     intro:
-      "Check sites, APIs and hosts every minute. Send alerts where your team already works, keep users informed on a status page, and investigate incidents with the evidence in front of you.",
+      "Check sites, APIs and hosts as often as every minute on paid plans. Send alerts where your team already works, keep users informed on a status page, and investigate incidents with the evidence in front of you.",
     guide: { href: "/docs/app/monitor", label: "Read the monitoring guide" },
     problems: [
       {
@@ -154,7 +154,7 @@ claude mcp add --transport http supercheck \\
     steps: [
       {
         title: "Monitor as often as every minute",
-        body: "Run HTTP, website, ping and port monitors with check intervals down to one minute. Supercheck Cloud checks from Europe.",
+        body: "Run HTTP, website, ping and port monitors with check intervals down to one minute on paid plans. Supercheck Cloud checks from Europe.",
         bullets: [
           "Website monitors track SSL certificate expiry",
           "Failure and recovery thresholds from 1 to 5 consecutive checks",

@@ -32,7 +32,8 @@ export const SIGN_UP_URL = `${SIGN_IN_URL}?intent=start`;
 export const DEMO_URL = process.env.NEXT_PUBLIC_DEMO_URL || "https://demo.supercheck.dev";
 // Hosted signup form for the product-updates email list (any provider with double opt-in).
 // Unset means the signup links and box are hidden.
-export const UPDATES_FORM_URL = process.env.NEXT_PUBLIC_UPDATES_FORM_URL ?? "";
+const updatesFormUrl = (process.env.NEXT_PUBLIC_UPDATES_FORM_URL ?? "").trim();
+export const UPDATES_FORM_URL = updatesFormUrl.startsWith("https://") ? updatesFormUrl : "";
 
 export interface NavItem {
   title: string;

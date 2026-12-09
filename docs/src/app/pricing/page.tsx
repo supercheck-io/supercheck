@@ -171,7 +171,7 @@ const trial = catalog.trial;
 const faqs = [
     {
         question: 'Can I try Supercheck before I pay?',
-        answer: `Yes. Every new organization starts with a ${catalog.trial.durationDays}-day free trial, no card required. You can also click through the live demo without signing up.`,
+        answer: `Yes. Eligible new Cloud accounts get a ${catalog.trial.durationDays}-day free trial, no card required. You can also click through the live demo without signing up.`,
     },
     ...trialFaqs(),
     ...SHARED_PRICING_FAQS,
@@ -450,7 +450,7 @@ export default function PricingPage() {
                         {UPDATES_FORM_URL && (
                             <p className="mt-3 text-fd-muted-foreground">
                                 Want to hear about new plans and features?{' '}
-                                <a href={UPDATES_FORM_URL} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-fd-foreground">Get email updates</a>
+                                <a href={UPDATES_FORM_URL} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-fd-foreground">Get email updates<span className="sr-only"> (opens in a new tab)</span></a>
                                 , only when there&apos;s real news.
                             </p>
                         )}

@@ -71,7 +71,7 @@ Work on any command, before or after the subcommand.
 - List commands print a JSON array. Add `--envelope` for pagination metadata.
 - Local test and job runs emit bounded NDJSON `local.result` records.
 - Fatal errors go to stderr as JSON with `error`, `exitCode`, and API `status` and `details` when available.
-- Redacted by default: notification webhook URLs, Discord and Teams webhook credentials, provider config headers. Monitor target URLs stay visible and credential headers are masked. Use `--show-secrets` only where the output is handled securely.
+- Redacted by default: credential fields, as listed in [Authentication](/docs/cli/authentication). Monitor target URLs stay visible. Use `--show-secrets` only where the output is handled securely.
 - Creating a trigger key needs `--show-secrets` to show its one-time value. Without it the command fails before sending the request.
 
 </Accordion>

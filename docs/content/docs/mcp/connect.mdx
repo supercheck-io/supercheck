@@ -1,17 +1,25 @@
 ---
 title: Connect an AI tool
-description: Add the Supercheck MCP server to Claude, Cursor, VS Code and other MCP clients.
+description: Add the Supercheck MCP server to Claude, ChatGPT, Cursor, VS Code and other MCP clients.
 icon: Link
 ---
 
-Connect Claude, Cursor, VS Code or any MCP client to `https://app.supercheck.io/api/mcp`. You need access to the project you share.
+Connect Claude, ChatGPT, Cursor, VS Code or any MCP client to `https://app.supercheck.io/api/mcp`. You need access to the project you share.
 
 ## Add the server
 
-<Tabs items={['Claude', 'Claude Code', 'Cursor', 'VS Code', 'Other clients']}>
+<Tabs items={['Claude', 'ChatGPT', 'Claude Code', 'Cursor', 'VS Code', 'Other clients']}>
 <Tab value="Claude">
 
 Open [Supercheck in the Claude connectors directory](https://claude.ai/directory/connectors/supercheck) and select **Connect**. Works on web, desktop and mobile.
+
+</Tab>
+<Tab value="ChatGPT">
+
+1. Open [ChatGPT Plugins](https://chatgpt.com/plugins), select **+**, then **Add custom MCP server**.
+2. Name it `Supercheck`, enter the server URL `https://app.supercheck.io/api/mcp`, and choose **OAuth** for authentication.
+3. Review the warning, select **I understand and want to continue**, then **Create plugin**.
+4. Install the plugin, start a new chat, type `@` and pick **Supercheck**. ChatGPT opens Supercheck so you can approve the connection.
 
 </Tab>
 <Tab value="Claude Code">
@@ -51,7 +59,7 @@ Add to `.vscode/mcp.json`:
 </Tab>
 <Tab value="Other clients">
 
-ChatGPT and any client with remote MCP and OAuth: add a **custom connector** with `https://app.supercheck.io/api/mcp`. Stdio-only clients can bridge with `npx mcp-remote https://app.supercheck.io/api/mcp`.
+Any client with remote MCP and OAuth: add a **custom connector** with `https://app.supercheck.io/api/mcp`. Stdio-only clients can bridge with `npx mcp-remote https://app.supercheck.io/api/mcp`.
 
 </Tab>
 </Tabs>

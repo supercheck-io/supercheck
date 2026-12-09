@@ -16,7 +16,7 @@ export default function TermsPage() {
 
             <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 md:py-16">
                 <h1 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">Terms of Service</h1>
-                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-10-16">October 16, 2026</time></p>
+                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-09">December 9, 2026</time></p>
 
                 <div className="leading-7">
                     <section className="mb-10">
@@ -89,8 +89,7 @@ export default function TermsPage() {
                     <section className="mb-10">
                         <h2 className="text-2xl font-semibold mb-4">6. Cloud Subscription Plans</h2>
                         <p className="mb-4">
-                            When Supercheck Cloud launches, paid plans will include specific usage limits and features
-                            shown on the <Link href="/pricing" className="text-fd-primary hover:underline">pricing page</Link>.
+                            Paid plans include the usage limits and features shown on the <Link href="/pricing" className="text-fd-primary hover:underline">pricing page</Link>.
                             Subscription terms include:
                         </p>
                         <ul className="mb-4 list-disc space-y-2 pl-6">

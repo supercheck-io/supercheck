@@ -18,7 +18,7 @@ export default function SecurityPage() {
 
             <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 md:py-16">
                 <h1 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">Security</h1>
-                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-11-17">November 17, 2026</time></p>
+                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-09">December 9, 2026</time></p>
 
                 <div className="leading-7">
                     <section className="mb-10">
@@ -68,7 +68,8 @@ export default function SecurityPage() {
                         <h2 className="text-2xl font-semibold mb-4">5. Isolated test runs (Cloud)</h2>
                         <p className="mb-4">
                             On Supercheck Cloud, test runs execute in short-lived pods sandboxed with gVisor, and a
-                            network policy restricts their outbound traffic.
+                            network policy restricts their outbound traffic: runs reach public addresses, but not private
+                            networks, mail ports (25, 465, 587, 2525) or the cluster&apos;s control ports.
                         </p>
                     </section>
 
