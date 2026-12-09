@@ -29,6 +29,7 @@ export const GITHUB_URL = "https://github.com/supercheck-io/supercheck";
 export const YOUTUBE_URL = "https://www.youtube.com/@supercheckhq";
 export const LINKEDIN_URL = "https://www.linkedin.com/company/supercheckhq";
 export const X_URL = "https://x.com/supercheckhq";
+export const BLUESKY_URL = "https://bsky.app/profile/supercheck.io";
 export const SIGN_IN_URL = "https://app.supercheck.io/sign-in";
 // Cloud accounts are created through GitHub or Google on the sign-in page; intent=start words it as a trial.
 export const SIGN_UP_URL = `${SIGN_IN_URL}?intent=start`;

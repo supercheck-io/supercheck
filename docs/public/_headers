@@ -44,3 +44,8 @@ https://supercheck.pages.dev/*
 
 https://:preview.supercheck.pages.dev/*
   X-Robots-Tag: noindex
+
+# Bluesky handle verification for @supercheck.io
+/.well-known/atproto-did
+  Content-Type: text/plain; charset=utf-8
+  Access-Control-Allow-Origin: *
