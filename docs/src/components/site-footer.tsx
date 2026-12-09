@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
-import { DEMO_URL, GITHUB_URL, developersMenu, solutionsMenu } from "../lib/site-nav";
+import { textLink } from "./landing/buttons";
+import { DEMO_URL, GITHUB_URL, UPDATES_FORM_URL, developersMenu, solutionsMenu } from "../lib/site-nav";
 import { tools } from "../lib/tools";
 
 function GithubIcon({ className }: { className?: string }) {
@@ -128,6 +129,22 @@ export function SiteFooter({
                                 {description}
                             </p>
                         </div>
+                        {UPDATES_FORM_URL && (
+                            <div>
+                                <h3 className="mb-2 text-sm font-semibold text-fd-foreground">Product updates</h3>
+                                <p className="text-sm text-fd-muted-foreground leading-relaxed">
+                                    Email when there&apos;s real news. No newsletter.
+                                </p>
+                                <a
+                                    href={UPDATES_FORM_URL}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={`${textLink} mt-2`}
+                                >
+                                    Sign up for updates
+                                </a>
+                            </div>
+                        )}
 
                     </div>
 

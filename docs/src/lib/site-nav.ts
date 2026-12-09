@@ -30,6 +30,9 @@ export const SIGN_IN_URL = "https://app.supercheck.io/sign-in";
 // Cloud accounts are created through GitHub or Google on the sign-in page; intent=start words it as a trial.
 export const SIGN_UP_URL = `${SIGN_IN_URL}?intent=start`;
 export const DEMO_URL = process.env.NEXT_PUBLIC_DEMO_URL || "https://demo.supercheck.dev";
+// Hosted signup form for the product-updates email list (any provider with double opt-in).
+// Unset means the signup links and box are hidden.
+export const UPDATES_FORM_URL = process.env.NEXT_PUBLIC_UPDATES_FORM_URL ?? "";
 
 export interface NavItem {
   title: string;

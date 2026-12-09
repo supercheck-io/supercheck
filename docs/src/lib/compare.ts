@@ -124,6 +124,7 @@ export const comparisons: Comparison[] = [
   },
   {
     slug: "datadog",
+    guide: { href: "/blog/playwright-synthetic-monitoring", label: "Read the Playwright synthetic monitoring guide" },
     vendorKey: "datadog",
     name: "Datadog",
     metaTitle: "Supercheck vs Datadog Synthetics",
@@ -156,6 +157,7 @@ export const comparisons: Comparison[] = [
   },
   {
     slug: "better-stack",
+    guide: { href: "/blog/playwright-synthetic-monitoring", label: "Read the Playwright synthetic monitoring guide" },
     vendorKey: "betterstack",
     name: "Better Stack",
     metaTitle: "Supercheck vs Better Stack",
@@ -193,6 +195,7 @@ export const comparisons: Comparison[] = [
   },
   {
     slug: "uptime-kuma",
+    guide: { href: "/blog/self-hosted-uptime-monitoring-and-status-pages", label: "Read the self-hosted uptime monitoring guide" },
     name: "Uptime Kuma",
     metaTitle: "Supercheck vs Uptime Kuma",
     metaDescription:
@@ -243,6 +246,7 @@ export const comparisons: Comparison[] = [
   },
   {
     slug: "oneuptime",
+    guide: { href: "/blog/playwright-synthetic-monitoring", label: "Read the Playwright synthetic monitoring guide" },
     name: "OneUptime",
     metaTitle: "Supercheck vs OneUptime",
     metaDescription:
@@ -292,6 +296,7 @@ export const comparisons: Comparison[] = [
   },
   {
     slug: "grafana-cloud-k6",
+    guide: { href: "/blog/scheduled-k6-load-tests", label: "Read the scheduled k6 load tests guide" },
     name: "Grafana Cloud k6",
     metaTitle: "Supercheck vs Grafana Cloud k6",
     metaDescription:
@@ -341,6 +346,7 @@ export const comparisons: Comparison[] = [
   },
   {
     slug: "uptimerobot",
+    guide: { href: "/blog/playwright-synthetic-monitoring", label: "Read the Playwright synthetic monitoring guide" },
     name: "UptimeRobot",
     metaTitle: "Supercheck vs UptimeRobot",
     metaDescription:

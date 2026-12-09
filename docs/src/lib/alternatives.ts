@@ -132,6 +132,7 @@ export const alternatives: AlternativesPage[] = [
   },
   {
     slug: "uptime-kuma",
+    guide: { href: "/blog/self-hosted-uptime-monitoring-and-status-pages", label: "Read the self-hosted uptime monitoring guide" },
     name: "Uptime Kuma",
     asOf: COMPETITOR_AS_OF,
     metaTitle: "Uptime Kuma alternatives, incl. hosted",
@@ -218,6 +219,7 @@ export const alternatives: AlternativesPage[] = [
   },
   {
     slug: "better-stack",
+    guide: { href: "/blog/playwright-synthetic-monitoring", label: "Read the Playwright synthetic monitoring guide" },
     name: "Better Stack",
     asOf: COMPETITOR_AS_OF,
     metaTitle: "Better Stack alternatives, incl. open source",
@@ -287,6 +289,7 @@ export const alternatives: AlternativesPage[] = [
   },
   {
     slug: "datadog-synthetics",
+    guide: { href: "/blog/playwright-synthetic-monitoring", label: "Read the Playwright synthetic monitoring guide" },
     name: "Datadog Synthetics",
     asOf: COMPETITOR_AS_OF,
     metaTitle: "Datadog Synthetics alternatives",
@@ -356,6 +359,7 @@ export const alternatives: AlternativesPage[] = [
   },
   {
     slug: "uptimerobot",
+    guide: { href: "/blog/playwright-synthetic-monitoring", label: "Read the Playwright synthetic monitoring guide" },
     name: "UptimeRobot",
     asOf: COMPETITOR_AS_OF,
     metaTitle: "UptimeRobot alternatives",
@@ -425,6 +429,7 @@ export const alternatives: AlternativesPage[] = [
   },
   {
     slug: "statuspage",
+    guide: { href: "/blog/self-hosted-uptime-monitoring-and-status-pages", label: "Read the self-hosted status pages guide" },
     name: "Atlassian Statuspage",
     asOf: COMPETITOR_AS_OF,
     metaTitle: "Atlassian Statuspage alternatives",
@@ -518,6 +523,7 @@ export const alternatives: AlternativesPage[] = [
   },
   {
     slug: "pingdom",
+    guide: { href: "/blog/playwright-synthetic-monitoring", label: "Read the Playwright synthetic monitoring guide" },
     name: "Pingdom",
     asOf: COMPETITOR_AS_OF,
     metaTitle: "Pingdom alternatives, incl. open source",

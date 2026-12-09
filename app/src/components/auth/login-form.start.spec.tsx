@@ -23,6 +23,12 @@ describe("LoginForm on Cloud", () => {
     expect(screen.queryByText("Start your free trial")).not.toBeInTheDocument();
   });
 
+  it("shows the terms and privacy line to new Cloud accounts", () => {
+    render(<LoginForm {...base} startTrial />);
+    expect(screen.getByRole("link", { name: "Terms of Service" })).toHaveAttribute("href", "https://supercheck.io/terms");
+    expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "https://supercheck.io/privacy");
+  });
+
   it("lets an invitation win over Start free", () => {
     render(<LoginForm {...base} startTrial inviteToken="tok" inviteData={{ organizationName: "Acme", role: "project_viewer" }} />);
     expect(screen.getByText("Welcome to Acme")).toBeInTheDocument();

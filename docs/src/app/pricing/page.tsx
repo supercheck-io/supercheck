@@ -8,7 +8,7 @@ import { SiteHeader } from '../../lib/layout.shared';
 import { SiteFooter } from '../../components/site-footer';
 import { primaryButton, secondaryButton } from '../../components/landing/ui';
 import { VendorComparison } from '../../components/pricing/vendor-comparison';
-import { SIGN_UP_URL } from '../../lib/site-nav';
+import { SIGN_UP_URL, UPDATES_FORM_URL } from '../../lib/site-nav';
 
 const CONTACT_EMAIL = 'hello@supercheck.io';
 const DEMO_URL = process.env.NEXT_PUBLIC_DEMO_URL || 'https://demo.supercheck.dev';
@@ -447,6 +447,13 @@ export default function PricingPage() {
                             {' '}or try the{' '}
                             <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-fd-foreground">live demo</a>.
                         </p>
+                        {UPDATES_FORM_URL && (
+                            <p className="mt-3 text-fd-muted-foreground">
+                                Want to hear about new plans and features?{' '}
+                                <a href={UPDATES_FORM_URL} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-fd-foreground">Get email updates</a>
+                                , only when there&apos;s real news.
+                            </p>
+                        )}
                     </div>
                     <div className="rounded-xl border border-fd-border">
                         {faqs.map((faq) => (

@@ -54,6 +54,14 @@ export default function PrivacyPage() {
                             <li>Incident reports, investigation conversations, and evidence from connectors you configure</li>
                         </ul>
 
+                        <h3 className="mb-3 mt-6 text-xl font-medium">Product Updates</h3>
+                        <p className="mb-4">
+                            If you sign up for product updates on our website, we collect only your email address and
+                            use it to send occasional news about Supercheck, such as launches and new plans. You confirm
+                            the signup by email first, every message has an unsubscribe link, and unsubscribing removes
+                            you from the list. This list is separate from your account.
+                        </p>
+
                         <h3 className="mb-3 mt-6 text-xl font-medium">Billing Information</h3>
                         <p className="mb-4">
                             For cloud-hosted paid plans, payment information is processed by our payment provider.
@@ -108,6 +116,7 @@ export default function PrivacyPage() {
                                 run, incident and service details from the project you chose. That provider handles the data
                                 under its own terms. Disconnect an assistant at any time under Connected apps.</li>
                             <li><strong>Payment processor:</strong> For subscription billing</li>
+                            <li><strong>Email list provider:</strong> Stores the email addresses of people who sign up for product updates and sends those updates</li>
                             <li><strong>Notification services:</strong> Email, Slack, Discord, Telegram, Microsoft Teams, and webhooks for alerts you configure</li>
                             <li><strong>Support tools:</strong> Account details and support conversations when support chat is enabled</li>
                             <li><strong>Error and performance monitoring:</strong> Sentry receives diagnostic data from the

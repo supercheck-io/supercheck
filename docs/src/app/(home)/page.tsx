@@ -167,8 +167,8 @@ const runOptions = [
   },
   {
     title: "Open source",
-    body: "The core is open source under AGPLv3, so your team can read the code behind every check.",
-    link: { href: "https://github.com/supercheck-io/supercheck", label: "View on GitHub" },
+    body: "The core is open source under AGPLv3, so your team can read the code behind every check, or run it on your own servers.",
+    link: { href: "/docs/app/deployment/self-hosted", label: "Self-host Supercheck" },
   },
 ];
 

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { SiteHeader } from "../../../components/site-header";
 import { SiteFooter } from "../../../components/site-footer";
+import { UpdatesSignup } from "../../../components/updates-signup";
 import { JsonLd } from "../../../components/json-ld";
 import { primaryButton, secondaryButton } from "../../../components/landing/buttons";
 import { blog, getBlogPosts, postSummary } from "../../../lib/source";
@@ -27,6 +28,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     path: post.url,
     type: "article",
     publishedTime: post.data.date.toISOString(),
+    blogFeed: true,
   });
 }
 
@@ -144,6 +146,8 @@ export default async function BlogPost({ params }: { params: Promise<{ slug: str
             </a>
           </div>
         </section>
+
+        <UpdatesSignup className="mt-8 max-w-3xl" />
 
         {more.length > 0 && (
           <section aria-labelledby="more-heading" className="mt-20">
