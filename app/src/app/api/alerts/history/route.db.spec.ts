@@ -99,7 +99,7 @@ describe("alert history of a deleted target", () => {
     expect(await history(a.orgId, b.projectId)).toEqual([]);
   });
 
-  it("names a channel only when it belongs to the caller's organization", async () => {
+  it("names a channel only when it belongs to the caller's project", async () => {
     const a = await seed();
     const b = await seed();
     const channel = (orgId: string, projectId: string, type: string) =>
@@ -110,8 +110,12 @@ describe("alert history of a deleted target", () => {
     const [foreignRow] = await b.insert({ monitorId: b.monitorId, provider: foreign.id });
     const rows = (await history(b.orgId, b.projectId)) as unknown as Array<{ id: string; notificationProvider: string }>;
     expect(rows.find((r) => r.id === ownRow.id)?.notificationProvider).toBe("webhook");
-    // Another organization's channel is never resolved: it reads like a deleted one.
+    // Another organization's or project's channel is never resolved: it reads like a deleted one.
     expect(rows.find((r) => r.id === foreignRow.id)?.notificationProvider).toBe("Deleted channel");
+    const [sibling] = await mockDatabase.insert(schema.projects).values({ organizationId: b.orgId, name: "Sibling" }).returning();
+    const [siblingChannel] = await channel(b.orgId, sibling.id, "teams");
+    const [siblingRow] = await b.insert({ monitorId: b.monitorId, provider: siblingChannel.id });
+    expect((await history(b.orgId, b.projectId) as unknown as typeof rows).find((r) => r.id === siblingRow.id)?.notificationProvider).toBe("Deleted channel");
   });
 
   it("deleting the project removes its alert history, including rows of already deleted targets", async () => {

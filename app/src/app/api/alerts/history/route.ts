@@ -2,8 +2,8 @@ import { readJsonBody } from "@/lib/http/read-capped-json";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { NextResponse, NextRequest } from "next/server";
 import { db } from "@/utils/db";
-import { alertHistory, jobs, monitors, type AlertDeliveryMetadata } from "@/db/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { alertHistory, jobs, monitors, notificationProviders, type AlertDeliveryMetadata } from "@/db/schema";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
 import { checkPermissionWithContext } from '@/lib/rbac/middleware';
 import { requireAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
@@ -105,8 +105,9 @@ export async function GET(request: NextRequest) {
         INNER JOIN projects p ON p.id = ah.project_id
         LEFT JOIN monitors m ON m.id = ah.monitor_id
         LEFT JOIN jobs j ON j.id = ah.job_id
-        -- provider is free text from the writer: only resolve channels of this organization.
+        -- Only resolve channels of this project (or org-wide ones): older rows may hold any id.
         LEFT JOIN notification_providers np ON np.id::text = ah.provider AND np.organization_id = p.organization_id
+          AND (np.project_id = p.id OR np.project_id IS NULL)
         WHERE p.organization_id = ${context.organizationId}
           AND ah.project_id = ${context.project.id}
         ORDER BY ah.sent_at DESC, id DESC
@@ -355,6 +356,21 @@ export async function POST(request: NextRequest) {
       .limit(1);
     if (!source) {
       return NextResponse.json({ error: `${body.targetType} not found` }, { status: 404 });
+    }
+    // provider is the id of the channel that delivered the alert; it must be one of this project's channels.
+    const [channel] = isUuid(body.provider)
+      ? await dbInstance
+          .select({ id: notificationProviders.id })
+          .from(notificationProviders)
+          .where(and(
+            eq(notificationProviders.id, body.provider),
+            eq(notificationProviders.organizationId, projectContext.organizationId),
+            or(eq(notificationProviders.projectId, projectContext.project.id), isNull(notificationProviders.projectId)),
+          ))
+          .limit(1)
+      : [];
+    if (!channel) {
+      return NextResponse.json({ error: "Notification channel not found" }, { status: 404 });
     }
 
     // Insert new alert history entry
