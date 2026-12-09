@@ -95,7 +95,11 @@ export async function GET(
         : monitorAggregationService.getWindowMetrics(id, "daily", windowStart, now, location).then((w) => w.p95ResponseMs),
       range === "24h" ? undefined : getAggregateRetentionDays(monitor.organizationId),
       // Maintenance windows over the range, shaded on both charts.
-      listMonitorMaintenanceSpans({ organizationId: monitor.organizationId, projectId: monitor.projectId, monitorId: id }, rangeStart.getTime(), now.getTime()),
+      // Decorative: a failure here must not hide the history, so it logs and returns no spans.
+      listMonitorMaintenanceSpans({ organizationId: monitor.organizationId, projectId: monitor.projectId, monitorId: id }, rangeStart.getTime(), now.getTime()).catch((error) => {
+        logger.error({ err: error, monitorId: id }, "Error reading maintenance spans for monitor history");
+        return [];
+      }),
     ]);
 
     const keptFrom =

@@ -42,6 +42,8 @@ interface ResponseTimeBarChartProps {
   title?: string;
   /** Range of bucketed data, which sets the x ticks: every 3 hours on 24h, every 12 hours on 7d, every day on 30d. */
   range?: "24h" | "7d" | "30d";
+  /** End of the x axis (ms, now): the newest bucket starts before it, and maintenance inside that bucket is shaded up to it. */
+  until?: number;
   /** Maintenance spans (ms) shaded behind the line. */
   maintenance?: { start: number; end: number }[];
   /** Line under the title. */
@@ -137,6 +139,7 @@ export function ResponseTimeBarChart({
   showFirstToken = false,
   title = "Response time",
   range,
+  until,
   maintenance,
   description,
   empty,
@@ -193,7 +196,7 @@ export function ResponseTimeBarChart({
   const axis = niceAxis(Math.max(...times, ...points.map((p) => p.firstToken ?? 0)));
   const timed = points.length > 1 && points.every((p) => typeof p.t === "number");
   const domainFrom = timed ? points[0].t! : 0;
-  const domainTo = timed ? points[points.length - 1].t! : 0;
+  const domainTo = timed ? Math.max(points[points.length - 1].t!, until ?? 0) : 0;
   const xTicks = timed && range ? timeTicks(range, domainFrom, domainTo) : undefined;
   // Checks that failed inside a bucket: a red marker on the line, or on the axis when no check in it was up.
   const marked = points.map((p) => ({ ...p, marker: p.total !== undefined && p.up !== undefined && p.up < p.total ? (p.time ?? 0) : null }));

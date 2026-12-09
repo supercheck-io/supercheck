@@ -1687,6 +1687,7 @@ export function MonitorDetailClient({
                 data={showRange ? rangeCharts?.response ?? [] : responseTimeData}
                 title={metricTitle}
                 range={showRange && history ? history.range : undefined}
+                until={showRange ? history?.to : undefined}
                 maintenance={showRange ? history?.maintenance : undefined}
                 description={
                   !showRange

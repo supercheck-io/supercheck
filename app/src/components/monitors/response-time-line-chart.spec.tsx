@@ -116,6 +116,13 @@ describe("response chart axes", () => {
     expect(screen.getByText(/Red dots: periods with failed checks\. Shaded: maintenance\./)).toBeInTheDocument();
   });
 
+  it("shades maintenance inside the newest bucket when the axis runs to now", () => {
+    const t0 = new Date(2026, 11, 3, 0).getTime();
+    const data = [{ name: "a", t: t0, time: 10, total: 2, up: 2 }, { name: "b", t: t0 + 3_600_000, time: 12, total: 2, up: 2 }];
+    render(<ResponseTimeBarChart data={data} range="24h" until={t0 + 7_200_000} maintenance={[{ start: t0 + 4_000_000, end: t0 + 5_000_000 }]} />);
+    expect(screen.getByText(/Shaded: maintenance\./)).toBeInTheDocument();
+  });
+
   it("does not mention failures or maintenance when there are none", () => {
     const t0 = new Date(2026, 11, 3, 0).getTime();
     render(<ResponseTimeBarChart data={[{ name: "a", t: t0, time: 10, total: 2, up: 2 }, { name: "b", t: t0 + 3_600_000, time: 12, total: 2, up: 2 }]} range="24h" />);

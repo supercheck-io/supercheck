@@ -101,6 +101,13 @@ describe("GET /api/monitors/[id]/history", () => {
     expect(to - from).toBe(7 * 86_400_000);
   });
 
+  it("still returns the history, without spans, when the maintenance read fails", async () => {
+    listMonitorMaintenanceSpans.mockRejectedValueOnce(new Error("db down"));
+    const response = await call();
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.maintenance).toEqual([]);
+  });
+
   it("reports purged raw history inside the 24h range", async () => {
     const purged = new Date(Date.now() - 3_600_000);
     db.query.monitors.findFirst.mockResolvedValue({ ...monitor, rawPurgedBefore: purged });
