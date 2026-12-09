@@ -35,6 +35,7 @@ serviceCommand.command('health <id>').description('Get the latest service health
 })
 
 serviceCommand.command('dependencies <id>').description('List upstream and downstream dependencies').action(async (id: string) => {
+  id = id.toLowerCase() // ids come back lowercase; an uppercase argument would label every edge "related"
   const { data } = await getService(id)
   output((data.dependencies as Record<string, unknown>[]) ?? [], { columns: [
     {

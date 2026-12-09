@@ -18,13 +18,12 @@ import { requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import {
   generatePostmortemDraft,
-  postmortemSectionsSchema,
   postmortemTimeline,
   TIMELINE_GAP_EVENT,
   toStoredPostmortem,
   type PostmortemContext,
 } from "@/lib/sre/postmortem";
-import { expectedUpdatedAtSchema } from "@/lib/sre/postmortem-format";
+import { expectedUpdatedAtSchema, postmortemSaveSectionsSchema } from "@/lib/sre/postmortem-format";
 import { POSTMORTEM_STALE_ERROR, postmortemAtToken, postmortemUnchanged, savePostmortem } from "@/lib/sre/postmortem-save";
 import { checkSrePostmortemRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { isNoEvidenceBrief, storedRootCause, withoutNoEvidenceNotice } from "@/lib/sre/evidence-brief-summary";
@@ -41,7 +40,7 @@ const HEAD_EVENTS = 50;
 const TAIL_EVENTS = 150;
 
 const generateSchema = z.object({ incidentId: z.string().guid(), expectedUpdatedAt: expectedUpdatedAtSchema });
-const saveSchema = z.object({ incidentId: z.string().guid(), sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema });
+const saveSchema = z.object({ incidentId: z.string().guid(), sections: postmortemSaveSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema });
 
 export type SrePostmortemActionResult =
   | { success: true; postmortem: ReturnType<typeof toStoredPostmortem>; source?: "ai" | "template" }

@@ -1,5 +1,5 @@
 import { Command } from 'commander'
-import { chmod, readFile, stat, writeFile } from 'node:fs/promises'
+import { chmod, lstat, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import { logger } from '../utils/logger.js'
@@ -224,6 +224,10 @@ varCommand
     )
     if (options.out) {
       // The content may be a secret: create the file owner-only (POSIX mode; Windows ignores it) and refuse to replace (or follow a symlink at) an existing path.
+      // --force replaces a file, never a symlink: writing through one would overwrite whatever it points at.
+      if (options.force && (await lstat(options.out).catch(() => null))?.isSymbolicLink()) {
+        throw new CLIError(`${options.out} is a symbolic link. Choose a regular file path.`, ExitCode.ConfigError)
+      }
       await writeFile(options.out, content, { mode: 0o600, flag: options.force ? 'w' : 'wx' }).catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'EEXIST') throw new CLIError(`${options.out} already exists. Use --force to overwrite it.`, ExitCode.ConfigError)
         throw new CLIError(`Cannot write ${options.out}: ${error.code ?? error.message}`, ExitCode.ConfigError)

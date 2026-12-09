@@ -76,5 +76,7 @@ export function safeTarget(target: string): string {
     // fall through: host[:port] style targets (ping, port checks)
   }
   const hostPort = target.replace(/^.*@/, "").split(/[/?#\s]/)[0];
-  return safeText(hostPort, 256) ?? "";
+  // scp-style git remotes (`git@github.com:acme/repo.git`) put the path after a colon: keep the host only.
+  const host = hostPort.startsWith("[") ? hostPort : hostPort.replace(/:(?!\d+$).*$/, "");
+  return safeText(host, 256) ?? "";
 }

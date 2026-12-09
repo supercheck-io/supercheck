@@ -1,6 +1,6 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals'
 import { Readable } from 'node:stream'
-import { mkdir, mkdtemp, readFile, stat, truncate, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, stat, symlink, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -389,6 +389,18 @@ describe('var command', () => {
       await varCommand.parseAsync(['node', 'var', 'download', 'UPLOAD', '--out', out, '--force'])
       expect(await readFile(out, 'utf-8')).toBe('new')
       expect((await stat(out)).mode & 0o777).toBe(0o600)
+    })
+
+    it('refuses to write through a symlink even with --force', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'var-'))
+      const target = join(dir, 'target.txt')
+      const link = join(dir, 'link.txt')
+      await writeFile(target, 'keep')
+      await symlink(target, link)
+      mockGet.mockResolvedValueOnce({ data: variables }).mockResolvedValueOnce({ data: { project: { id: 'proj-1' } } })
+      mockGetBytes.mockResolvedValue({ data: 'new' })
+      await expect(varCommand.parseAsync(['node', 'var', 'download', 'UPLOAD', '--out', link, '--force'])).rejects.toThrow('symbolic link')
+      expect(await readFile(target, 'utf-8')).toBe('keep')
     })
 
     it('prints downloaded bytes to stdout without --out', async () => {

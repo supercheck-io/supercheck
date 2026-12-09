@@ -5,7 +5,7 @@ import { z } from "zod";
 import { sreIncidents } from "@/db/schema";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 import { createLogger } from "@/lib/logger/index";
-import { expectedUpdatedAtSchema, postmortemSectionsSchema, postmortemToMarkdown } from "@/lib/sre/postmortem-format";
+import { expectedUpdatedAtSchema, postmortemSaveSectionsSchema, postmortemToMarkdown } from "@/lib/sre/postmortem-format";
 import { savePostmortem } from "@/lib/sre/postmortem-save";
 import { db } from "@/utils/db";
 import { requireSreApiPermissions, requireSreIncidentUpdateRateLimit, requireSreSameOriginRequest } from "../../../_auth";
@@ -13,7 +13,7 @@ import { requireSreApiPermissions, requireSreIncidentUpdateRateLimit, requireSre
 const logger = createLogger({ module: "sre-incident-postmortem-api" }) as { error: (data: unknown, message?: string) => void };
 
 const idSchema = z.string().guid();
-const putSchema = z.object({ sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema });
+const putSchema = z.object({ sections: postmortemSaveSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema });
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireSreApiPermissions([{ resource: "sre_incident", action: "view" }]);

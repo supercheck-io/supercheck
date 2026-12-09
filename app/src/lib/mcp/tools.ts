@@ -321,6 +321,10 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     async ({ limit, cursor, status, jobId, since: from, until: to }) => {
     // Run ids are random v4 uuids, so order by createdAt; the cursor stays the last run id and is resolved to its (createdAt, id) position.
     const cur = alias(runs, "cursor_run");
+    // A deleted cursor run would make the predicate NULL and end the list silently; say so instead.
+    if (cursor && !(await db.select({ id: runs.id }).from(runs).where(and(eq(runs.id, cursor), eq(runs.projectId, ctx.projectId))).limit(1)).length) {
+      throw new McpToolFailure("invalid", "The cursor run no longer exists. List again without a cursor.");
+    }
     const after = cursor
       ? sql`(${runs.createdAt}, ${runs.id}) < (select ${cur.createdAt}, ${cur.id} from "runs" "cursor_run" where ${cur.id} = ${cursor} and ${cur.projectId} = ${ctx.projectId})`
       : undefined;

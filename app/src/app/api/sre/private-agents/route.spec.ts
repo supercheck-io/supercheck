@@ -33,8 +33,10 @@ describe("GET /api/sre/private-agents", () => {
     expect(list).toHaveBeenCalledWith(ctx);
   });
 
-  it("maps a failed result to 403", async () => {
-    list.mockResolvedValue({ success: false, error: "no" });
+  it("maps a permission refusal to 403 and any other failure to 500", async () => {
+    list.mockResolvedValue({ success: false, error: "Insufficient permissions to view Private Agents" });
     expect((await GET()).status).toBe(403);
+    list.mockResolvedValue({ success: false, error: "Failed to fetch Private Agents" });
+    expect((await GET()).status).toBe(500);
   });
 });
