@@ -70,6 +70,8 @@ const mockWindows = { createMaintenanceWindow: jest.fn(), endMaintenanceWindow: 
 jest.mock("@/lib/maintenance/windows", () => new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mockWindows as Record<string, jest.Mock>)[k]?.(...a) }));
 const createManualIncident = jest.fn();
 const updateIncidentResources = jest.fn();
+const findOpenSimilarIncidents = jest.fn().mockResolvedValue([]);
+jest.mock("@/lib/sre/similar-incidents", () => ({ findOpenSimilarIncidents: (...a: unknown[]) => findOpenSimilarIncidents(...a) }));
 jest.mock("@/lib/sre/manual-incident", () => ({ createManualIncident: (...a: unknown[]) => createManualIncident(...a), updateIncidentResources: (...a: unknown[]) => updateIncidentResources(...a) }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: (...a: unknown[]) => permission(...a), resolveProjectPermissionContext: jest.fn() }));
 
@@ -362,6 +364,18 @@ describe("create_incident", () => {
       { title: "Checkout down", severity: "sev2", affected: { serviceIds: [], monitorIds: [id] }, statusPage: null },
       "mcp",
     );
+  });
+  it("names open incidents that look like the same outage, and still creates the new one", async () => {
+    createManualIncident.mockResolvedValue({ ok: true, incident: { id, incidentNumber: 48, title: "Checkout API returning 404" } });
+    findOpenSimilarIncidents.mockResolvedValueOnce([{ id: "i47", incidentNumber: 47, title: "Checkout API returning 404", status: "acknowledged" }]);
+    const out = await tools().get("create_incident")!.run({ title: "Checkout API returning 404", affectedServiceIds: [], affectedMonitorIds: [] });
+    expect(out).toMatchObject({ id, incidentNumber: 48, similarOpen: [{ id: "i47", incidentNumber: 47, status: "acknowledged" }] });
+    expect(findOpenSimilarIncidents).toHaveBeenCalledWith({ organizationId: "o", projectId: "p", incidentId: id, title: "Checkout API returning 404", primaryServiceId: null });
+  });
+  it("still returns the new incident when the similar lookup fails", async () => {
+    createManualIncident.mockResolvedValue({ ok: true, incident: { id, incidentNumber: 9, title: "t" } });
+    findOpenSimilarIncidents.mockRejectedValueOnce(new Error("db"));
+    await expect(tools().get("create_incident")!.run({ title: "t", affectedServiceIds: [], affectedMonitorIds: [] })).resolves.toEqual({ id, incidentNumber: 9 });
   });
   it.each(["rate_limited", "not_found", "invalid", "forbidden", "subscription_required"])("passes a %s core result through as a tool failure", async (code) => {
     createManualIncident.mockResolvedValue({ ok: false, code, error: "nope" });

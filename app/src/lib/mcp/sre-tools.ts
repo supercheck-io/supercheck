@@ -7,6 +7,7 @@ import { sreBillingErrorMessage } from "@/lib/sre/billing-error-messages";
 import { checkSreDailyTokenLimit } from "@/lib/sre/sre-daily-token-limit";
 import { checkSreEvidenceBriefRateLimit, checkSreIncidentUpdateRateLimit, checkSreInvestigationRateLimit, checkSreTriageRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { createManualIncident, updateIncidentResources } from "@/lib/sre/manual-incident";
+import { findOpenSimilarIncidents } from "@/lib/sre/similar-incidents";
 import { cancelMaintenanceWindow, createMaintenanceWindow, deleteMaintenanceWindow, endMaintenanceWindow, extendMaintenanceWindow, updateMaintenanceWindow } from "@/lib/maintenance/windows";
 import { acknowledgeIncident, addIncidentUpdate, assignIncident, MAX_INCIDENT_UPDATE_LENGTH, MAX_RESOLUTION_SUMMARY_LENGTH, resolveIncident } from "@/lib/sre/incident-lifecycle";
 import { editIncident, INCIDENT_EDIT_STATUSES, INCIDENT_SEVERITIES } from "@/lib/sre/incident-edit";
@@ -149,7 +150,18 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
         "mcp",
       );
       if (!result.ok) throw new McpToolFailure(result.code === "forbidden" ? "forbidden" : result.code, result.error);
-      return { id: result.incident.id, incidentNumber: result.incident.incidentNumber, ...(result.warning ? { warning: result.warning } : {}) };
+      // Repeated prompts or retries can declare the same outage twice: name the open incidents that look alike.
+      const similarOpen = await findOpenSimilarIncidents({
+        organizationId: ctx.organizationId, projectId: ctx.projectId, incidentId: result.incident.id,
+        title: input.title, primaryServiceId: input.primaryServiceId ?? null,
+      }).catch((error) => { logger.error({ err: error }, "MCP similar-incident lookup failed"); return []; });
+      return {
+        id: result.incident.id, incidentNumber: result.incident.incidentNumber, ...(result.warning ? { warning: result.warning } : {}),
+        ...(similarOpen.length ? {
+          similarOpen: similarOpen.map((i) => ({ id: i.id, incidentNumber: i.incidentNumber, title: safeText(i.title, 200), status: i.status })),
+          note: "Other open incidents look like the same outage. Ask the user whether this one is a duplicate before working on it.",
+        } : {}),
+      };
     });
   // Creating a window mutes alerts and incidents for what it covers, so every window tool is destructive too.
   const windowWrite = { resource: "monitor", action: "update", scope: MCP_INCIDENTS_WRITE_SCOPE, destructive: true } as const;
