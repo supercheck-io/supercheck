@@ -1,22 +1,26 @@
 "use client";
 
 import * as React from "react";
-import { Line, LineChart, CartesianGrid, XAxis, YAxis, ResponsiveContainer, Tooltip } from "recharts";
+import { addDays, addHours, format, startOfDay, startOfHour } from "date-fns";
+import { Line, LineChart, CartesianGrid, ReferenceArea, XAxis, YAxis, ResponsiveContainer, Tooltip } from "recharts";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChartConfig, ChartContainer } from "@/components/ui/chart";
+import { formatResponseTime } from "@/lib/format-response-time";
 
 const chartConfig = {
   time: {
-    label: "Response Time (ms)",
+    label: "Response time",
     color: "var(--chart-2)",
   },
 } satisfies ChartConfig;
 
 export interface ResponseTimeChartDataPoint {
   name: string;
+  /** Bucket start (ms). When every point has it the x axis is a time scale with its own ticks (see `range`). */
+  t?: number;
   time: number | null; // null (no response, or no checks in the bucket) leaves a gap
   firstToken?: number | null; // AI endpoint preset only
   fullDate?: string;
@@ -34,8 +38,12 @@ interface ResponseTimeBarChartProps {
   data: ResponseTimeChartDataPoint[];
   /** AI endpoint preset: draw a dashed first-token series beside the total time. */
   showFirstToken?: boolean;
-  /** Card title; a heartbeat calls it "Run duration". */
+  /** Card title: what is measured, by monitor type ("Latency", "Connect time", "Run duration"). */
   title?: string;
+  /** Range of bucketed data, which sets the x ticks: every 3 hours on 24h, every 12 hours on 7d, every day on 30d. */
+  range?: "24h" | "7d" | "30d";
+  /** Maintenance spans (ms) shaded behind the line. */
+  maintenance?: { start: number; end: number }[];
   /** Line under the title. */
   description?: string;
   /** Replaces the default empty-state copy (a heartbeat has no duration until /start is called). */
@@ -47,6 +55,29 @@ interface ResponseTimeBarChartProps {
   stale?: boolean;
   error?: string | null;
   onRetry?: () => void;
+}
+
+/** Axis from 0 to a round top, with up to 5 even steps (1, 2, 2.5, 5 or 10 times a power of ten). */
+export function niceAxis(max: number): { top: number; ticks: number[] } {
+  const raw = Math.max(max, 1) / 5;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((candidate) => candidate >= raw) ?? 10 * power;
+  const count = Math.ceil(Math.max(max, 1) / step);
+  return { top: count * step, ticks: Array.from({ length: count + 1 }, (_, i) => Math.round(i * step * 1000) / 1000) };
+}
+
+const TICK_FORMAT = { "24h": "HH:mm", "7d": "EEE HH:mm", "30d": "MMM d" } as const;
+
+/** Local wall-clock ticks inside [first, last]: 3-hourly (24h), 12-hourly (7d) or daily (30d), so a label never repeats. */
+export function timeTicks(range: "24h" | "7d" | "30d", first: number, last: number): number[] {
+  const ticks: number[] = [];
+  const step = range === "24h" ? 3 : 12;
+  let cursor = range === "30d" ? startOfDay(first) : startOfHour(first);
+  while (cursor.getTime() < first || (range !== "30d" && cursor.getHours() % step !== 0)) {
+    cursor = range === "30d" ? addDays(cursor, 1) : addHours(cursor, 1);
+  }
+  for (; cursor.getTime() <= last; cursor = range === "30d" ? addDays(cursor, 1) : addHours(cursor, step)) ticks.push(cursor.getTime());
+  return ticks;
 }
 
 const Row = ({ label, children }: { label: string; children: React.ReactNode }) => (
@@ -75,8 +106,8 @@ export const ResponseTimeTooltip = ({ active, payload, label }: { active?: boole
             <span className={data.isUp ? "text-success" : "text-failure"}>{data.isUp ? "Up" : "Down"}</span>
           </Row>
         )}
-        <Row label={bucket ? "Average" : "Response"}>{data.time !== null ? `${data.time} ms` : bucket && data.up ? "No latency recorded" : bucket && data.total ? "No up checks" : "N/A"}</Row>
-        {typeof data.firstToken === "number" && <Row label="First token">{Math.round(data.firstToken)} ms</Row>}
+        <Row label={bucket ? "Average" : "Response"}>{data.time !== null ? formatResponseTime(data.time) : bucket && data.up ? "No latency recorded" : bucket && data.total ? "No up checks" : "N/A"}</Row>
+        {typeof data.firstToken === "number" && <Row label="First token">{formatResponseTime(Math.round(data.firstToken))}</Row>}
         {bucket && <Row label="Checks up">{data.total ? `${data.up} of ${data.total}` : "None"}</Row>}
       </div>
     </div>
@@ -104,7 +135,9 @@ function Frame({ title, description, headerActions, keepCaption = false, childre
 export function ResponseTimeBarChart({
   data,
   showFirstToken = false,
-  title = "Response Time",
+  title = "Response time",
+  range,
+  maintenance,
   description,
   empty,
   headerActions,
@@ -118,7 +151,7 @@ export function ResponseTimeBarChart({
     [data],
   );
   const times = points.map((p) => p.time).filter((t): t is number => t !== null);
-  const caption = description ?? "Response times in milliseconds.";
+  const caption = description ?? "Response times of the latest checks.";
 
   if (error && times.length === 0) {
     return (
@@ -156,43 +189,73 @@ export function ResponseTimeBarChart({
     );
   }
 
-  const minValue = Math.min(...times);
-  const maxValue = Math.max(...times);
-  const padding = Math.max(10, (maxValue - minValue) * 0.1);
-  // Start from 0 only when the fastest response is close to it.
-  const yAxisDomain = [minValue < 20 ? 0 : Math.max(0, minValue - padding), maxValue + padding];
-  // A point with gaps on both sides draws no line segment, so it gets a dot; short series dot every point, and a
-  // failed run (heartbeat) always keeps its red dot.
+  // Always from 0, so the height of the line is the size of the response; the top is a round number.
+  const axis = niceAxis(Math.max(...times, ...points.map((p) => p.firstToken ?? 0)));
+  const timed = points.length > 1 && points.every((p) => typeof p.t === "number");
+  const domainFrom = timed ? points[0].t! : 0;
+  const domainTo = timed ? points[points.length - 1].t! : 0;
+  const xTicks = timed && range ? timeTicks(range, domainFrom, domainTo) : undefined;
+  // Checks that failed inside a bucket: a red marker on the line, or on the axis when no check in it was up.
+  const marked = points.map((p) => ({ ...p, marker: p.total !== undefined && p.up !== undefined && p.up < p.total ? (p.time ?? 0) : null }));
+  const hasMarkers = marked.some((p) => p.marker !== null);
+  const bands = timed ? (maintenance ?? []).map((m) => ({ x1: Math.max(m.start, domainFrom), x2: Math.min(m.end, domainTo) })).filter((m) => m.x2 > m.x1) : [];
+  const notes = [hasMarkers ? "Red dots: periods with failed checks." : "", bands.length ? "Shaded: maintenance." : ""].filter(Boolean).join(" ");
+  // A point with gaps on both sides draws no line segment, so it gets a dot; a short series of single checks dots every
+  // point, and a failed run (heartbeat) always keeps its red dot.
   const dotted = (i: number) =>
-    points.length <= 40 || points[i]?.isUp === false || ((points[i - 1]?.time ?? null) === null && (points[i + 1]?.time ?? null) === null);
+    (points.length <= 40 && points[i]?.total === undefined) || points[i]?.isUp === false || ((points[i - 1]?.time ?? null) === null && (points[i + 1]?.time ?? null) === null);
 
   return (
-    <Frame title={title} description={showFirstToken ? `${caption} Solid: total time. Dashed: first token.` : caption} headerActions={headerActions} keepCaption={showFirstToken}>
+    <Frame title={title} description={`${caption}${showFirstToken ? " Solid: total time. Dashed: first token." : ""}${notes ? ` ${notes}` : ""}`} headerActions={headerActions} keepCaption={showFirstToken}>
       <CardContent className="min-h-0 flex-1 p-3 pl-0 pr-8">
         {/* A fixed height on mobile; on desktop the chart takes the height left in its column. */}
         <ChartContainer config={chartConfig} className={`h-[310px] w-full transition-opacity lg:h-full ${stale ? "opacity-60" : ""}`} aria-busy={stale || undefined}>
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={points} margin={{ left: 5, right: 5, top: 5, bottom: 5 }}>
+            <LineChart data={marked} margin={{ left: 5, right: 5, top: 5, bottom: 5 }}>
               <CartesianGrid strokeDasharray="2 2" stroke="var(--border)" opacity={0.4} vertical={false} />
-              <XAxis
-                dataKey="name"
-                tickLine={false}
-                axisLine
-                tickMargin={8}
-                minTickGap={30}
-                tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
-                interval="preserveStartEnd"
-                stroke="var(--border)"
-              />
+              {timed && range ? (
+                <XAxis
+                  dataKey="t"
+                  type="number"
+                  scale="time"
+                  domain={[domainFrom, domainTo]}
+                  ticks={xTicks}
+                  tickFormatter={(value: number) => format(new Date(value), TICK_FORMAT[range])}
+                  tickLine={false}
+                  axisLine
+                  tickMargin={8}
+                  minTickGap={16}
+                  tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
+                  interval="preserveStartEnd"
+                  stroke="var(--border)"
+                />
+              ) : (
+                <XAxis
+                  dataKey="name"
+                  tickLine={false}
+                  axisLine
+                  tickMargin={8}
+                  minTickGap={30}
+                  tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
+                  interval="preserveStartEnd"
+                  stroke="var(--border)"
+                />
+              )}
               <YAxis
                 tickLine={false}
                 axisLine
                 tickMargin={8}
+                width={56}
                 tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
-                domain={yAxisDomain}
-                tickFormatter={(value) => `${Math.round(value)}ms`}
+                domain={[0, axis.top]}
+                ticks={axis.ticks}
+                tickFormatter={(value: number) => formatResponseTime(value)}
                 stroke="var(--border)"
               />
+              {bands.map((band) => (
+                // Purple is the maintenance colour (DESIGN.md).
+                <ReferenceArea key={band.x1} x1={band.x1} x2={band.x2} ifOverflow="hidden" fill="var(--type-purple)" fillOpacity={0.14} stroke="none" />
+              ))}
               {/* filterNull false: a bucket without a response time still gets a tooltip that says why. */}
               <Tooltip filterNull={false} content={<ResponseTimeTooltip />} cursor={{ stroke: "var(--primary)", strokeWidth: 1, opacity: 0.3, strokeDasharray: "3 3" }} />
               {showFirstToken && (
@@ -243,6 +306,21 @@ export function ResponseTimeBarChart({
                 }}
                 activeDot={{ r: 4, stroke: "var(--chart-2)", strokeWidth: 2, fill: "var(--background)" }}
               />
+              {hasMarkers && (
+                <Line
+                  dataKey="marker"
+                  stroke="none"
+                  isAnimationActive={false}
+                  connectNulls={false}
+                  activeDot={false}
+                  legendType="none"
+                  dot={(props: { cx?: number; cy?: number; index?: number; payload?: { marker: number | null } }) => {
+                    const { cx, cy, index = 0, payload } = props;
+                    if (typeof cx !== "number" || typeof cy !== "number" || payload?.marker == null) return <circle key={`m-${index}`} r={0} />;
+                    return <circle key={`m-${index}`} cx={cx} cy={cy} r={4} fill="var(--failure)" stroke="var(--background)" strokeWidth={1.5} data-testid="failed-marker" />;
+                  }}
+                />
+              )}
             </LineChart>
           </ResponsiveContainer>
         </ChartContainer>

@@ -48,15 +48,19 @@ let locationFilterProps: { availableLocations: string[] } | null = null;
 jest.mock("@/hooks/use-monitor-details", () => ({
   MONITOR_RESULTS_KEY: ["monitor-results"],
   MONITOR_STATS_KEY: ["monitor-stats"],
+  MONITOR_HISTORY_KEY: ["monitor-history"],
   useMonitorStats: () => ({ stats: mockStats }),
-  useMonitorResults: () => ({ results: mockResults, pagination: mockPagination, isFetching: mockFetching, isPlaceholderData: mockPlaceholder }),
+  useMonitorResults: () => ({ results: mockResults, pagination: mockPagination, isFetching: mockFetching, isPlaceholderData: mockPlaceholder, error: mockResultsError, refetch: mockRefetch }),
   useMonitorPermissions: () => ({ canEdit: true, canDelete: true, canToggle: true, isLoading: false }),
   useMonitorHistory: (...args: unknown[]) => {
     historyArgs = args;
-    return { history: mockHistory, isLoading: false, isPlaceholderData: mockHistoryStale, error: null, refetch: jest.fn() };
+    return { history: mockHistory, isLoading: false, isPlaceholderData: mockHistoryStale, error: mockHistoryError, refetch: jest.fn() };
   },
 }));
 let mockHistory: unknown = undefined;
+let mockHistoryError: Error | null = null;
+let mockResultsError: Error | null = null;
+const mockRefetch = jest.fn();
 let mockHistoryStale = false;
 let historyArgs: unknown[] = [];
 jest.mock("@/components/shared/report-viewer", () => ({ ReportViewer: () => null }));
@@ -292,7 +296,7 @@ it("does not append + to the exact paginated result count", async () => {
   mockPagination = { total: 25 };
   try {
     render(<MonitorDetailClient monitor={monitor} />);
-    expect(await screen.findByText("Showing 1 of 25 recent checks.")).toBeInTheDocument();
+    expect(await screen.findByText("Showing 1 of 25 checks")).toBeInTheDocument();
   } finally {
     mockResults = [];
     mockPagination = null;
@@ -607,11 +611,25 @@ describe("heartbeat monitor detail", () => {
     }
   });
 
-  it("does not reload a monitor that is not a heartbeat on a timer", () => {
+  it("reloads another monitor's summary, stats and charts every 30 s too, so Last checked stays current", () => {
     jest.useFakeTimers();
     try {
       mockRefresh.mockClear();
+      invalidateQueries.mockClear();
       render(<MonitorDetailClient monitor={monitor} />);
+      act(() => { jest.advanceTimersByTime(30_000); });
+      expect(mockRefresh).toHaveBeenCalled();
+      expect(invalidateQueries.mock.calls.map((c) => c[0].queryKey[0])).toEqual(expect.arrayContaining(["monitor-results", "monitor-stats", "monitor-history"]));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("does not reload the notification view on a timer", () => {
+    jest.useFakeTimers();
+    try {
+      mockRefresh.mockClear();
+      render(<MonitorDetailClient monitor={monitor} isNotificationView />);
       act(() => { jest.advanceTimersByTime(60_000); });
       expect(mockRefresh).not.toHaveBeenCalled();
     } finally {
@@ -770,6 +788,7 @@ describe("time range", () => {
     expect(screen.getByText("Last 24 hours")).toBeInTheDocument();
     expect(screen.queryByText("Last 30 days")).toBeNull();
     expect(screen.getByTestId("range-stat-uptime")).toHaveTextContent("98.95%");
+    expect(screen.getByTestId("range-stat-failed")).toHaveTextContent("1 of 96");
     expect(screen.getByText("240 ms")).toBeInTheDocument();
     expect(screen.getByText("1.50 s")).toBeInTheDocument();
     expect(historyArgs).toEqual(["m1", "24h", "all", true]);
@@ -805,6 +824,83 @@ describe("time range", () => {
     render(<MonitorDetailClient monitor={{ ...(monitor as object), createdAt: new Date(start + bucketMs).toISOString() } as never} initialRange="7d" />);
     expect(availabilityProps?.data.map((point) => point.outside)).toEqual(["created", "retention", undefined, undefined, undefined]);
     expect(screen.getByText(/are no longer kept/)).toBeInTheDocument();
+  });
+
+  it("puts the range switch above the stats row, not in the availability card header", () => {
+    mockHistory = history();
+    render(<MonitorDetailClient monitor={monitor} />);
+    const bar = screen.getByTestId("monitor-range-bar");
+    expect(within(bar).getByRole("group", { name: "Time range" })).toBeInTheDocument();
+    expect(screen.getAllByRole("group", { name: "Time range" })).toHaveLength(1);
+    // The stats row follows the bar.
+    expect(bar.nextElementSibling).toContainElement(screen.getByTestId("range-stat-uptime"));
+  });
+
+  it("names the latest check's location in the response time tooltip when several locations run", async () => {
+    const multi = { ...(monitor as object), config: { locationConfig: { enabled: true, locations: ["eu-central", "us-east"] } }, recentResults: [{ id: "r1", monitorId: "m1", checkedAt: new Date().toISOString(), isUp: true, status: "up", responseTimeMs: 90, location: "eu-central" }] } as never;
+    mockHistory = history();
+    render(<MonitorDetailClient monitor={multi} />);
+    fireEvent.focus(screen.getByText("90 ms"));
+    expect((await screen.findAllByText(/Latest check from/)).length).toBeGreaterThan(0);
+  });
+
+  it("shows a dash with an explanation for the range stats when the range fails to load", () => {
+    mockHistory = undefined;
+    mockHistoryError = new Error("boom");
+    try {
+      render(<MonitorDetailClient monitor={monitor} />);
+      expect(screen.getByTestId("range-stat-uptime")).toHaveTextContent("—");
+      fireEvent.focus(screen.getByTestId("range-stat-uptime").querySelector("span[tabindex]")!);
+      expect(screen.getAllByText(/Couldn't load the totals/).length).toBeGreaterThan(0);
+    } finally {
+      mockHistoryError = null;
+    }
+  });
+
+  it("hides the range group and switch in the notification view", () => {
+    render(<MonitorDetailClient monitor={monitor} isNotificationView />);
+    expect(screen.queryByTestId("range-stat-uptime")).toBeNull();
+    expect(screen.queryByTestId("monitor-range-bar")).toBeNull();
+  });
+
+  it("shows how long it has been up, or since when it is down, and when it was last checked", () => {
+    const base = { ...(monitor as object), lastCheckedAt: new Date(Date.now() - 20_000).toISOString() };
+    const { unmount } = render(<MonitorDetailClient monitor={{ ...base, status: "up", lastStatusChangeAt: new Date(Date.now() - (3 * 24 + 4) * 3_600_000).toISOString() } as never} />);
+    expect(screen.getByTestId("monitor-stat-status-hint")).toHaveTextContent("for 3d 4h");
+    expect(screen.getByText("Last checked")).toBeInTheDocument();
+    expect(screen.getByTestId("monitor-stat-last-checked")).toHaveTextContent(/\d+s ago/);
+    unmount();
+    render(<MonitorDetailClient monitor={{ ...base, status: "down", lastStatusChangeAt: new Date().toISOString() } as never} />);
+    expect(screen.getByTestId("monitor-stat-status-hint")).toHaveTextContent(/^since \d{2}:\d{2}$/);
+  });
+
+  it("titles the response chart by what the monitor type measures", () => {
+    const titles: Record<string, string> = { http_request: "Response time", website: "Response time", ping_host: "Latency", port_check: "Connect time", synthetic_test: "Run duration", mcp_server: "Response time" };
+    for (const [type, title] of Object.entries(titles)) {
+      const { unmount } = render(<MonitorDetailClient monitor={{ ...(monitor as object), type } as never} />);
+      expect((chartProps as unknown as { title?: string })?.title).toBe(title);
+      unmount();
+    }
+  });
+
+  it("passes the maintenance spans of the range to both charts", () => {
+    mockHistory = history({ maintenance: [{ start: 1, end: 2 }] });
+    render(<MonitorDetailClient monitor={monitor} />);
+    expect((chartProps as unknown as { maintenance?: unknown })?.maintenance).toEqual([{ start: 1, end: 2 }]);
+    expect((availabilityProps as unknown as { maintenance?: unknown })?.maintenance).toEqual([{ start: 1, end: 2 }]);
+  });
+
+  it("offers a retry on the check results table when loading fails", () => {
+    mockResults = [];
+    mockResultsError = new Error("x");
+    mockRefetch.mockClear();
+    try {
+      render(<MonitorDetailClient monitor={monitor} />);
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(mockRefetch).toHaveBeenCalled();
+    } finally {
+      mockResultsError = null;
+    }
   });
 
   it("keeps the notification view on the latest checks, without the range switch", () => {

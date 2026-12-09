@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { format } from "date-fns";
-import { Bar, BarChart, XAxis, YAxis, ResponsiveContainer, Cell, Tooltip } from "recharts";
+import { Bar, BarChart, ReferenceArea, XAxis, YAxis, ResponsiveContainer, Cell, Tooltip } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -53,6 +53,8 @@ interface AvailabilityBarChartProps {
   /** Label under the first bar (the last one reads "Now"). Defaults to the first bar's time. */
   startLabel?: string;
   headerActions?: React.ReactNode;
+  /** Maintenance spans (ms) shaded behind the bars of the buckets they overlap. */
+  maintenance?: { start: number; end: number }[];
   /** Muted note under the chart, inside the card. */
   footer?: React.ReactNode;
   /** Fill the parent's height (the bars grow) instead of the fixed chart height. */
@@ -142,6 +144,7 @@ export function AvailabilityBarChart({
   description,
   startLabel,
   headerActions,
+  maintenance,
   footer,
   fill = false,
   loading = false,
@@ -165,6 +168,11 @@ export function AvailabilityBarChart({
     [data],
   );
   const present = new Set(rows.map((row) => row.state));
+  // Bars the spans touch: from the first bucket that ends after a span starts to the last that starts before it ends.
+  const bands = (maintenance ?? []).flatMap((span) => {
+    const hit = rows.filter((row) => row.end !== undefined && row.end > span.start && row.t < span.end);
+    return hit.length ? [{ x1: hit[0].key, x2: hit[hit.length - 1].key }] : [];
+  });
   const hasChecks = rows.some((row) => row.total > 0);
   // Resolved from the current rows, so a refresh updates a tooltip the pointer is still over.
   const hovered = tooltip ? rows.find((row) => row.key === tooltip.key) : undefined;
@@ -242,6 +250,10 @@ export function AvailabilityBarChart({
               <XAxis dataKey="key" type="category" hide />
               <YAxis type="number" hide domain={[0, 1]} />
               <Tooltip cursor={false} content={() => null} />
+              {bands.map((band) => (
+                // Purple is the maintenance colour (DESIGN.md); the bars keep their status fill on top.
+                <ReferenceArea key={band.x1} x1={band.x1} x2={band.x2} fill="var(--type-purple)" fillOpacity={0.16} stroke="none" ifOverflow="visible" />
+              ))}
               <Bar dataKey="value" radius={1} isAnimationActive={false}>
                 {rows.map((row) => (
                   <Cell
@@ -270,6 +282,12 @@ export function AvailabilityBarChart({
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 pb-3 text-[11px] text-muted-foreground">
           <span className="tabular-nums">{startLabel ?? (hydrated ? format(new Date(rows[0].t), "MMM d, HH:mm") : "")}</span>
           <ul className="order-last flex w-full flex-wrap items-center gap-x-3 gap-y-1 sm:order-none sm:w-auto" aria-label="Legend">
+            {bands.length > 0 && (
+              <li className="flex items-center gap-1">
+                <span className="inline-block h-2 w-2 rounded-[2px] bg-type-purple/30" />
+                Maintenance
+              </li>
+            )}
             {(["up", "partial", "down", "none"] as const)
               .filter((state) => present.has(state))
               .map((state) => (

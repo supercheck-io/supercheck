@@ -111,6 +111,7 @@ import {
   useMonitorPermissions,
   useMonitorHistory,
   type MonitorHistoryRange,
+  MONITOR_HISTORY_KEY,
   MONITOR_RESULTS_KEY,
   MONITOR_STATS_KEY,
 } from "@/hooks/use-monitor-details";
@@ -122,6 +123,7 @@ import { HeartbeatPingUrlPanel } from "./heartbeat-ping-url-panel";
 import { HeartbeatPingHistory, heartbeatResultKind } from "./heartbeat-ping-history";
 import { HeartbeatStateBadge } from "./heartbeat-state-badge";
 import { useFitPanelRows } from "./use-fit-panel-rows";
+import { formatCheckedAgo, formatSince, formatSpan } from "./monitor-detail-format";
 import { formatHeartbeatMinutes, formatPingAgo, formatPingDue, formatStampInZone, formatRunningFor, formatRunDuration } from "./heartbeat-format";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { rawCutoff } from "@/lib/raw-cutoff";
@@ -227,10 +229,13 @@ function MetricStat({
   testId,
   valueTestId,
   tooltip,
+  hint,
 }: {
   icon: React.ReactNode;
   label: string;
   value: string | null;
+  /** Small muted line under the value ("for 3d 4h"). */
+  hint?: string;
   testId?: string;
   /** On the value alone, for assertions on its exact text. */
   valueTestId?: string;
@@ -256,7 +261,22 @@ function MetricStat({
           text
         )}
       </div>
+      {hint && <div className="truncate text-xs text-muted-foreground" data-testid={valueTestId ? `${valueTestId}-hint` : undefined}>{hint}</div>}
     </div>
+  );
+}
+
+/** A small icon with a keyboard-reachable tooltip, for the alert indicators in the header. */
+function IconHint({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span tabIndex={0} role="img" aria-label={label} className="inline-flex rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {children}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -318,7 +338,7 @@ function AiEndpointButton({ requestedModel, latest, pending }: { requestedModel?
         />
         <div className="space-y-3 p-3">
           <div className="grid grid-cols-2 gap-3 rounded-md border bg-muted/30 p-3 sm:grid-cols-[1fr_1fr_1.4fr]">
-            <DetailStat icon={Zap} iconClass="text-sky-500" label="First token" testId="ai-stat-first-token"
+            <DetailStat icon={Zap} iconClass="text-monitor" label="First token" testId="ai-stat-first-token"
               value={typeof latest?.firstTokenMs === "number" ? formatResponseTime(latest.firstTokenMs) : null} />
             <DetailStat icon={Coins} iconClass="text-ai" label="Tokens per call" testId="ai-stat-tokens" value={naToNull(formatTokens(latest))} />
             <DetailStat icon={ArrowRightLeft} iconClass="text-muted-foreground" label="Prompt / completion" testId="ai-stat-token-split"
@@ -686,20 +706,21 @@ export function MonitorDetailClient({
     clockNow - startedAt.getTime() <= ((monitor.frequencyMinutes ?? 0) + (heartbeat?.graceMinutes ?? 0)) * 60_000
       ? startedAt
       : null;
-  // The summary comes from the server render; a heartbeat's status changes within ~30 s of a ping or failure,
-  // so keep reloading an open page (a run in progress included) so the badge never stays stale.
+  // The summary comes from the server render; a heartbeat's status changes within ~30 s of a ping or failure, and
+  // "Last checked" counts from the server's last check, so keep reloading an open page so neither goes stale.
   useEffect(() => {
-    if (!isHeartbeat) return;
+    if (isNotificationView) return;
     // A hidden tab skips the server render; the next tick after it is shown catches up.
-    // The ping table and stats come from React Query, which router.refresh() does not reload.
+    // The ping table, stats and charts come from React Query, which router.refresh() does not reload.
     const id = window.setInterval(() => {
       if (document.hidden) return;
       router.refresh();
       void queryClient.invalidateQueries({ queryKey: [...MONITOR_RESULTS_KEY, monitor.id] });
       void queryClient.invalidateQueries({ queryKey: [...MONITOR_STATS_KEY, monitor.id] });
+      if (!isHeartbeat) void queryClient.invalidateQueries({ queryKey: [...MONITOR_HISTORY_KEY, monitor.id] });
     }, 30_000);
     return () => window.clearInterval(id);
-  }, [isHeartbeat, router, queryClient, monitor.id]);
+  }, [isHeartbeat, isNotificationView, router, queryClient, monitor.id]);
   // Never pinged: stays pending and never alerts, so there is no deadline to show
   // Cron schedules default to UTC (as the header says); interval monitors have no zone.
   const heartbeatZone = heartbeat?.timezone || (heartbeat?.cron ? "UTC" : null);
@@ -707,11 +728,29 @@ export function MonitorDetailClient({
   const nextPingAt = heartbeat && !neverPinged && heartbeat.nextExpectedAt ? new Date(heartbeat.nextExpectedAt) : null;
   const showHeartbeatSetup = isHeartbeat && !isNotificationView;
   const [heartbeatChart, setHeartbeatChart] = useState<"availability" | "duration">("availability");
+  // "Last checked 20s ago" counts seconds, so other monitors tick faster than a heartbeat's minutes.
   useEffect(() => {
-    if (!isHeartbeat) return;
-    const id = window.setInterval(() => setClockNow(Date.now()), 30_000);
+    const id = window.setInterval(() => setClockNow(Date.now()), isHeartbeat ? 30_000 : 10_000);
     return () => window.clearInterval(id);
   }, [isHeartbeat]);
+  // Wall-clock text waits for hydration (the server's clock is behind the browser's, #418).
+  const lastChangeAt = selectedLocation === "all" ? toValidDate(monitor.lastStatusChangeAt) : null;
+  const statusHint =
+    hydrated && lastChangeAt && (currentActualStatus === "up" || currentActualStatus === "down")
+      ? currentActualStatus === "up"
+        ? `for ${formatSpan(clockNow - lastChangeAt.getTime())}`
+        : `since ${formatSince(lastChangeAt, clockNow)}`
+      : undefined;
+  const lastCheckAt = toValidDate(monitor.lastCheckedAt) ?? toValidDate(latestResult?.checkedAt);
+  // Where this monitor measures: Playwright and agent checks time a run, ping a round trip, port a TCP connect.
+  const metricTitle =
+    monitor.type === "synthetic_test" ? "Run duration" : monitor.type === "ping_host" ? "Latency" : monitor.type === "port_check" ? "Connect time" : "Response time";
+  // With several locations the latest check is one location's: say which.
+  const latestLocation = latestResult?.location ? getMetadataForLocation(latestResult.location) : undefined;
+  const respTimeTooltip =
+    selectedLocation === "all" && availableLocations.length > 1 && latestResult && hydrated
+      ? `Latest check${latestLocation?.name || latestResult.location ? ` from ${latestLocation?.name ?? latestResult.location}` : ""}, ${formatDateTime(latestResult.checkedAt)}`
+      : undefined;
   
   // AI endpoint preset: extra stats from the latest check; a plain HTTP monitor shows none of this
   const aiEndpoint = monitor.config?.aiEndpoint as { model?: string } | undefined;
@@ -788,6 +827,7 @@ export function MonitorDetailClient({
     const label = history.range === "24h" ? "HH:mm" : history.range === "7d" ? "MMM d, HH:mm" : "MMM d";
     const response = history.buckets.map((b, i) => ({
       name: format(new Date(b.t), label),
+      t: b.t,
       fullDate: formatPointTime({ t: b.t, end: endOf(i) }),
       time: b.avgMs,
       firstToken: b.firstTokenMs ?? null,
@@ -809,6 +849,7 @@ export function MonitorDetailClient({
   // The notification view can show a monitor of another project, which /history (scoped to the active project)
   // refuses: it keeps the server-rendered latest checks, without the range switch.
   const showRange = !isNotificationView;
+  const rangeErrorTip = historyErrorText && !rangeSummary ? "Couldn't load the totals for this range. Reload the page or switch the range to try again." : undefined;
 
   // Extract SSL certificate info for website monitors
   const sslCertificateInfo = useMemo(() => {
@@ -965,7 +1006,7 @@ export function MonitorDetailClient({
       ? "No checks on this day"
       : "No check results available";
   const emptyDescription = resultsError
-    ? "Refresh the page to try again."
+    ? "Something went wrong while loading the checks."
     : failuresOnly
     ? selectedDate
       ? `No failed checks on ${format(selectedDate, "MMMM d, yyyy")}.`
@@ -1173,53 +1214,38 @@ export function MonitorDetailClient({
               {/* Alert Status Indicators */}
               <div className="flex items-center gap-1 ml-1 mr-1">
                 {/* Main Alert Status */}
-                <div className="relative group mr-1">
-                  <div
-                    className={`flex items-center justify-center h-10 w-10 rounded-full ${monitor.alertConfig?.enabled
-                      ? "bg-success/10"
-                      : "bg-gray-100 dark:bg-gray-700/30"
-                      }`}
-                  >
-                    {monitor.alertConfig?.enabled ? (
-                      <Bell className="h-5 w-5 text-success" />
-                    ) : (
-                      <BellOff className="h-5 w-5 text-gray-600 dark:text-gray-400" />
-                    )}
-                  </div>
-                  <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs text-white bg-gray-900 rounded opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap z-10">
-                    {monitor.alertConfig?.enabled
-                      ? "Alerts enabled"
-                      : "Alerts disabled"}
-                  </div>
+                <div className="mr-1">
+                  <IconHint label={monitor.alertConfig?.enabled ? "Alerts enabled" : "Alerts disabled"}>
+                    <span
+                      className={`flex items-center justify-center h-10 w-10 rounded-full ${monitor.alertConfig?.enabled ? "bg-success/10" : "bg-muted"}`}
+                    >
+                      {monitor.alertConfig?.enabled ? (
+                        <Bell className="h-5 w-5 text-success" />
+                      ) : (
+                        <BellOff className="h-5 w-5 text-muted-foreground" />
+                      )}
+                    </span>
+                  </IconHint>
                 </div>
 
                 {monitor.alertConfig?.enabled && (
                   <div className="flex items-center space-x-2 text-xs text-muted-foreground">
                     {monitor.alertConfig.alertOnFailure && (
-                      <div className="relative group">
+                      <IconHint label="Monitor failure alert">
                         <XCircle className="h-4 w-4 text-failure" />
-                        <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs text-white bg-gray-900 rounded opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap z-10">
-                          Monitor failure alert
-                        </div>
-                      </div>
+                      </IconHint>
                     )}
                     {monitor.alertConfig.alertOnRecovery && (
-                      <div className="relative group">
+                      <IconHint label="Monitor recovery alert">
                         <CheckCircle className="h-4 w-4 text-success" />
-                        <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs text-white bg-gray-900 rounded opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap z-10">
-                          Monitor recovery alert
-                        </div>
-                      </div>
+                      </IconHint>
                     )}
                     {monitor.alertConfig.alertOnSslExpiration &&
                       monitor.type === "website" &&
                       monitor.config?.enableSslCheck && (
-                        <div className="relative group">
-                          <Shield className="h-4 w-4 text-blue-600 dark:text-blue-500" />
-                          <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs text-white bg-gray-900 rounded opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap z-10">
-                            SSL expiration alert
-                          </div>
-                        </div>
+                        <IconHint label="SSL expiration alert">
+                          <Shield className="h-4 w-4 text-monitor" />
+                        </IconHint>
                       )}
                   </div>
                 )}
@@ -1389,19 +1415,25 @@ export function MonitorDetailClient({
             </div>
           </div>
 
-          {/* Metric groups: current state, last 24 hours, last 30 days; a heartbeat shows its pings and uptime. */}
+          {/* Time range of the charts and the range totals (not for a heartbeat, which keeps its latest pings, or the notification view). */}
+          {showRange && !isHeartbeat && (
+            <div className="mt-4 flex justify-end" data-testid="monitor-range-bar">
+              <MonitorRangeSwitch value={range} onChange={changeRange} />
+            </div>
+          )}
+          {/* Metric groups: the current state and the selected range's totals; a heartbeat shows its pings and uptime. */}
           {heartbeat ? (
           <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-3" data-testid="heartbeat-overview">
             <MetricGroup title="Pings">
               <MetricStat
-                icon={<Clock className="h-4 w-4 text-purple-500" />}
+                icon={<Clock className="h-4 w-4 text-monitor" />}
                 label="Last ping"
                 valueTestId="heartbeat-stat-last-ping"
                 value={heartbeat.lastPingAt ? (hydrated ? formatPingAgo(new Date(heartbeat.lastPingAt), clockNow) : null) : "No pings yet"}
                 tooltip={heartbeat.lastPingAt ? formatStampInZone(new Date(heartbeat.lastPingAt), heartbeatZone) : undefined}
               />
               <MetricStat
-                icon={<CalendarClock className="h-4 w-4 text-blue-500" />}
+                icon={<CalendarClock className="h-4 w-4 text-monitor" />}
                 label="Next ping"
                 valueTestId="heartbeat-stat-next"
                 value={heartbeat.state === "paused" ? "Paused" : nextPingAt && hydrated ? formatPingDue(nextPingAt, clockNow) : null}
@@ -1418,7 +1450,7 @@ export function MonitorDetailClient({
               )}
               {tracksRunDuration ? (
                 <MetricStat
-                  icon={<Timer className="h-4 w-4 text-sky-500" />}
+                  icon={<Timer className="h-4 w-4 text-monitor" />}
                   label="Last run"
                   valueTestId="heartbeat-stat-duration"
                   value={runningSince ? (hydrated ? formatRunningFor(runningSince, clockNow) : null) : lastRunDuration}
@@ -1448,11 +1480,13 @@ export function MonitorDetailClient({
             </MetricGroup>
           </div>
           ) : !isHeartbeat && (
-          <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-3 lg:[&>div>.grid]:gap-2">
+          <div className={`${showRange ? "mt-2" : "mt-4"} grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-3 lg:[&>div>.grid]:gap-2`}>
             <MetricGroup title="Current">
               <MetricStat
                 icon={<StatusHeaderIcon status={currentActualStatus} />}
                 label="Status"
+                valueTestId="monitor-stat-status"
+                hint={statusHint}
                 value={
                   statusInfo?.label ??
                   (currentActualStatus
@@ -1462,39 +1496,58 @@ export function MonitorDetailClient({
                 }
               />
               <MetricStat
-                icon={<Clock className="h-4 w-4 text-purple-500" />}
+                icon={<Clock className="h-4 w-4 text-monitor" />}
                 label="Interval"
                 value={
                   monitor.frequencyMinutes ? `${monitor.frequencyMinutes}m` : null
                 }
               />
               <MetricStat
-                icon={<Activity className="h-4 w-4 text-blue-500" />}
+                icon={<Activity className="h-4 w-4 text-monitor" />}
                 label="Resp Time"
                 value={currentResponseTime === "N/A" ? null : currentResponseTime}
+                tooltip={respTimeTooltip}
+              />
+              <MetricStat
+                icon={<CalendarClock className="h-4 w-4 text-monitor" />}
+                label="Last checked"
+                valueTestId="monitor-stat-last-checked"
+                value={hydrated && lastCheckAt ? formatCheckedAgo(lastCheckAt, clockNow) : null}
+                tooltip={hydrated && lastCheckAt ? formatTimestamp(lastCheckAt, { seconds: true }) : undefined}
               />
             </MetricGroup>
 
-            {/* Follows the range switch, from the same response as the charts (the totals of the range). */}
-            <MetricGroup title={rangeInfo.label}>
-              <MetricStat
-                icon={<TrendingUp className="h-4 w-4 text-success" />}
-                label="Uptime"
-                valueTestId="range-stat-uptime"
-                value={rangeSummary?.uptimePercentage != null ? formatUptime(rangeSummary.uptimePercentage) : null}
-                tooltip={rangeSummary?.totalChecks ? `${rangeSummary.upChecks} of ${rangeSummary.totalChecks} checks up` : undefined}
-              />
-              <MetricStat
-                icon={<Zap className="h-4 w-4 text-sky-500" />}
-                label="Avg Resp"
-                value={rangeSummary?.avgResponseTimeMs != null ? formatResponseTime(rangeSummary.avgResponseTimeMs) : null}
-              />
-              <MetricStat
-                icon={<ChartNoAxesCombined className="h-4 w-4 text-orange-500" />}
-                label="P95 Resp"
-                value={rangeSummary?.p95ResponseTimeMs != null ? formatResponseTime(rangeSummary.p95ResponseTimeMs) : null}
-              />
-            </MetricGroup>
+            {/* Follows the range switch, from the same response as the charts (the totals of the range). Not shown in the notification view: that monitor may be in another project, which the history read refuses. */}
+            {showRange && (
+              <MetricGroup title={rangeInfo.label}>
+                <MetricStat
+                  icon={<TrendingUp className="h-4 w-4 text-success" />}
+                  label="Uptime"
+                  valueTestId="range-stat-uptime"
+                  value={rangeSummary?.uptimePercentage != null ? formatUptime(rangeSummary.uptimePercentage) : null}
+                  tooltip={rangeErrorTip ?? (rangeSummary?.totalChecks ? `${rangeSummary.upChecks} of ${rangeSummary.totalChecks} checks up` : undefined)}
+                />
+                <MetricStat
+                  icon={<XCircle className="h-4 w-4 text-failure" />}
+                  label="Failed"
+                  valueTestId="range-stat-failed"
+                  value={rangeSummary ? `${(rangeSummary.totalChecks - rangeSummary.upChecks).toLocaleString("en-US")} of ${rangeSummary.totalChecks.toLocaleString("en-US")}` : null}
+                  tooltip={rangeErrorTip ?? (rangeSummary ? "Failed checks out of all checks in this range" : undefined)}
+                />
+                <MetricStat
+                  icon={<Zap className="h-4 w-4 text-monitor" />}
+                  label="Avg Resp"
+                  value={rangeSummary?.avgResponseTimeMs != null ? formatResponseTime(rangeSummary.avgResponseTimeMs) : null}
+                  tooltip={rangeErrorTip}
+                />
+                <MetricStat
+                  icon={<ChartNoAxesCombined className="h-4 w-4 text-monitor" />}
+                  label="P95 Resp"
+                  value={rangeSummary?.p95ResponseTimeMs != null ? formatResponseTime(rangeSummary.p95ResponseTimeMs) : null}
+                  tooltip={rangeErrorTip}
+                />
+              </MetricGroup>
+            )}
           </div>
           )}
         </div>
@@ -1517,7 +1570,7 @@ export function MonitorDetailClient({
                   <ResponseTimeBarChart
                     data={responseTimeData}
                     title="Run duration"
-                    description={`Latest ${responseTimeData.length} runs, in milliseconds.`}
+                    description={`Latest ${responseTimeData.length} runs.`}
                     headerActions={heartbeatChartToggle}
                     empty={{
                       description: "Time between a /start ping and the ping that finishes the run.",
@@ -1594,6 +1647,7 @@ export function MonitorDetailClient({
                     : rangeCharts ? `Uptime ${rangeCharts.per}, ${shownRangeInfo.label.toLowerCase()}` : undefined
                 }
                 startLabel={showRange ? `${shownRangeInfo.short} ago` : undefined}
+                maintenance={showRange ? history?.maintenance : undefined}
                 fill={fitResults}
                 loading={showRange && historyLoading}
                 stale={showRange && historyStale}
@@ -1623,7 +1677,6 @@ export function MonitorDetailClient({
                         />
                       )}
                       {locationFilter}
-                      {showRange && <MonitorRangeSwitch value={range} onChange={changeRange} />}
                   </div>
                 }
               />
@@ -1632,11 +1685,14 @@ export function MonitorDetailClient({
             <div className={fitResults ? "min-h-[10.5rem] flex-1" : "h-[400px]"}>
               <ResponseTimeBarChart
                 data={showRange ? rangeCharts?.response ?? [] : responseTimeData}
+                title={metricTitle}
+                range={showRange && history ? history.range : undefined}
+                maintenance={showRange ? history?.maintenance : undefined}
                 description={
                   !showRange
-                    ? `Latest ${responseTimeData.length} checks, in milliseconds.`
+                    ? `Latest ${responseTimeData.length} checks.`
                     : rangeCharts
-                      ? `Average of up checks ${rangeCharts.per}, in milliseconds.${aiEndpoint && range !== "24h" ? " First token is charted on 24h only." : ""}`
+                      ? `Average of up checks ${rangeCharts.per}.${aiEndpoint && range !== "24h" ? " First token is charted on 24h only." : ""}`
                       : undefined
                 }
                 showFirstToken={Boolean(aiEndpoint) && (!showRange || range === "24h")}
@@ -1662,11 +1718,11 @@ export function MonitorDetailClient({
                 {showResultsSkeleton
                   ? "Loading checks…"
                   : selectedDate
-                  ? `Showing ${currentResultsCount} of ${totalResultsCount} ${checksNoun} for ${format(
+                  ? `Showing ${currentResultsCount.toLocaleString("en-US")} of ${totalResultsCount.toLocaleString("en-US")} ${checksNoun} for ${format(
                     selectedDate,
                     "MMMM d, yyyy"
                   )}`
-                  : `Showing ${currentResultsCount} of ${totalResultsCount} recent ${checksNoun}.`}
+                  : `Showing ${currentResultsCount.toLocaleString("en-US")} of ${totalResultsCount.toLocaleString("en-US")} ${checksNoun}`}
               </CardDescription>
             </CardHeader>
             <CardContent ref={resultsPanelRef} className="p-0 flex-1 flex min-h-0 flex-col">
@@ -1962,6 +2018,11 @@ export function MonitorDetailClient({
                                 <p className="text-sm text-muted-foreground mt-1">
                                   {emptyDescription}
                                 </p>
+                                {resultsError && (
+                                  <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => void refetchResults()}>
+                                    Retry
+                                  </Button>
+                                )}
                               </div>
                             </div>
                           </td>
