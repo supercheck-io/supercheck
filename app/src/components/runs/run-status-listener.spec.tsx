@@ -70,6 +70,19 @@ describe("RunStatusListener reconnects after a stream error", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps backing off when a reconnect opens and drops without a message", () => {
+    render(<RunStatusListener runId="run-1" status="running" />);
+    act(() => latest().onerror?.(new Event("error")));
+    act(() => jest.advanceTimersByTime(2000));
+    act(() => latest().onopen?.());
+    act(() => latest().onerror?.(new Event("error")));
+    const count = MockEventSource.instances.length;
+    act(() => jest.advanceTimersByTime(2000));
+    expect(MockEventSource.instances).toHaveLength(count);
+    act(() => jest.advanceTimersByTime(2000));
+    expect(MockEventSource.instances).toHaveLength(count + 1);
+  });
+
   it("stops reconnecting once the run reaches a terminal status", () => {
     render(<RunStatusListener runId="run-1" status="running" />);
     act(() => latest().onerror?.(new Event("error")));

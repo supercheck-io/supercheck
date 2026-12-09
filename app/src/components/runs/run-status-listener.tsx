@@ -78,10 +78,9 @@ export function RunStatusListener({
       const eventSource = new EventSource(`/api/job-status/events`);
       eventSourceRef.current = eventSource;
 
-      // A successful connection starts the backoff over.
+      // The stream sends no current state, so a run that finished while we were away is only seen on refresh.
+      // The backoff resets only on a real message, so a stream that opens and drops at once cannot refresh in a loop.
       eventSource.onopen = () => {
-        retryDelayMs = 2000;
-        // The stream sends no current state, so a run that finished while we were away is only seen on refresh.
         if (hasReconnected) router.refresh();
       };
 
@@ -89,6 +88,7 @@ export function RunStatusListener({
       hasShownToastRef.current = false;
 
       eventSource.onmessage = (event) => {
+      retryDelayMs = 2000;
       try {
         const data = JSON.parse(event.data);
 
