@@ -1415,12 +1415,6 @@ export function MonitorDetailClient({
             </div>
           </div>
 
-          {/* Time range of the charts and the range totals (not for a heartbeat, which keeps its latest pings, or the notification view). */}
-          {showRange && !isHeartbeat && (
-            <div className="mt-4 flex justify-end" data-testid="monitor-range-bar">
-              <MonitorRangeSwitch value={range} onChange={changeRange} />
-            </div>
-          )}
           {/* Metric groups: the current state and the selected range's totals; a heartbeat shows its pings and uptime. */}
           {heartbeat ? (
           <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-3" data-testid="heartbeat-overview">
@@ -1677,6 +1671,7 @@ export function MonitorDetailClient({
                         />
                       )}
                       {locationFilter}
+                      {showRange && <MonitorRangeSwitch value={range} onChange={changeRange} />}
                   </div>
                 }
               />

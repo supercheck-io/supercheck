@@ -826,14 +826,12 @@ describe("time range", () => {
     expect(screen.getByText(/are no longer kept/)).toBeInTheDocument();
   });
 
-  it("puts the range switch above the stats row, not in the availability card header", () => {
+  it("puts the range switch in the availability card header", () => {
     mockHistory = history();
     render(<MonitorDetailClient monitor={monitor} />);
-    const bar = screen.getByTestId("monitor-range-bar");
-    expect(within(bar).getByRole("group", { name: "Time range" })).toBeInTheDocument();
     expect(screen.getAllByRole("group", { name: "Time range" })).toHaveLength(1);
-    // The stats row follows the bar.
-    expect(bar.nextElementSibling).toContainElement(screen.getByTestId("range-stat-uptime"));
+    const header = render(<>{(availabilityProps as { headerActions?: React.ReactNode } | null)?.headerActions}</>);
+    expect(within(header.container).getByRole("group", { name: "Time range" })).toBeInTheDocument();
   });
 
   it("names the latest check's location in the response time tooltip when several locations run", async () => {
@@ -860,7 +858,7 @@ describe("time range", () => {
   it("hides the range group and switch in the notification view", () => {
     render(<MonitorDetailClient monitor={monitor} isNotificationView />);
     expect(screen.queryByTestId("range-stat-uptime")).toBeNull();
-    expect(screen.queryByTestId("monitor-range-bar")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Time range" })).toBeNull();
   });
 
   it("shows how long it has been up, or since when it is down, and when it was last checked", () => {
