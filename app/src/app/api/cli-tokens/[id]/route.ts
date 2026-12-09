@@ -136,6 +136,7 @@ export async function PATCH(
         if (dup) return "name_conflict" as const;
       }
       // Disabling a token disables what it minted. The tree is locked first, so a mint in flight cannot leave a live child.
+      if (enabled === false) await lockProjectForKeyIssuance(tx, context.project.id);
       const children = enabled === false ? await lockKeyTree(tx, tokenId) : [];
       const [row] = await tx.update(apikey).set(updateData).where(eq(apikey.id, tokenId)).returning();
       if (children.length) {
@@ -243,6 +244,8 @@ export async function DELETE(
 
     // Revoking a token also revokes every token minted with it; the tree is locked so none is added meanwhile.
     const cascaded = await db.transaction(async (tx) => {
+      // Same project lock as minting and the other tree locks, so two revokes of nested tokens cannot deadlock.
+      await lockProjectForKeyIssuance(tx, context.project.id);
       const children = await lockKeyTree(tx, tokenId);
       await tx.delete(apikey).where(inArray(apikey.id, [tokenId, ...children]));
       return children;

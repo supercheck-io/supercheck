@@ -8,7 +8,7 @@ jest.mock("drizzle-orm", () => ({
   inArray: (_column: unknown, ids: unknown) => ({ ids }),
 }));
 const childId = "44444444-4444-4444-8444-444444444444";
-jest.mock("@/lib/auth/cli-key-service", () => ({ lockKeyTree: async () => ["44444444-4444-4444-8444-444444444444"] }));
+jest.mock("@/lib/auth/cli-key-service", () => ({ lockProjectForKeyIssuance: async () => undefined, lockKeyTree: async () => ["44444444-4444-4444-8444-444444444444"] }));
 jest.mock("@/db/schema", () => ({ apikey: { id: "apikey-id" } }));
 const mockAudit = jest.fn();
 const tx = {

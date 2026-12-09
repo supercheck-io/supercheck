@@ -154,6 +154,14 @@ describe("POST /api/sre/deployments", () => {
     expect(rows.map((r) => [r.environment, r.status])).toEqual([["staging", "succeeded"]]);
   });
 
+  it("a start call without environment is production even when another environment has that ref in progress", async () => {
+    const sourceRef = `run-${randomUUID()}`;
+    await record({ service: "checkout-api", environment: "staging", status: "in_progress", sourceRef });
+    await record({ service: "checkout-api", status: "in_progress", sourceRef });
+    const rows = await mockDatabase.select().from(schema.sreServiceDeployments).where(eq(schema.sreServiceDeployments.sourceRef, sourceRef));
+    expect(rows.map((r) => r.environment).sort()).toEqual(["production", "staging"]);
+  });
+
   it("a finish call without environment is production when several deploys with that ref are in progress", async () => {
     const sourceRef = `run-${randomUUID()}`;
     await record({ service: "checkout-api", environment: "staging", status: "in_progress", sourceRef });

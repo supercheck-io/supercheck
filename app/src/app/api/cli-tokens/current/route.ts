@@ -4,7 +4,7 @@ import { apikey } from "@/db/schema";
 import { inArray } from "drizzle-orm";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
-import { lockKeyTree } from "@/lib/auth/cli-key-service";
+import { lockKeyTree, lockProjectForKeyIssuance } from "@/lib/auth/cli-key-service";
 import { createLogger } from "@/lib/logger/pino-config";
 
 const logger = createLogger({ module: "cli-tokens" });
@@ -28,6 +28,7 @@ export async function DELETE() {
 
     const tokenId = context.cliTokenId;
     const cascaded = await db.transaction(async (tx) => {
+      await lockProjectForKeyIssuance(tx, context.project.id);
       const children = await lockKeyTree(tx, tokenId);
       await tx.delete(apikey).where(inArray(apikey.id, [tokenId, ...children]));
       return children;

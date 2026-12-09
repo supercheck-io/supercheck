@@ -135,10 +135,10 @@ export async function recordDeployment(scope: Scope, raw: z.output<typeof record
   const service = await findService(scope, raw.service);
   if (!service) return { ok: false, code: "not_found", error: `Service "${raw.service}" was not found in this project` };
 
-  // A call that omits the environment (a finish call from a direct API caller) continues the one in-progress deploy
+  // A finish call that omits the environment (from a direct API caller) continues the one in-progress deploy
   // with this reference; with none or several to choose from, it is a production deploy.
   let environment = raw.environment;
-  if (!environment && raw.sourceRef) {
+  if (!environment && raw.sourceRef && raw.status !== "in_progress") {
     const open = await db
       .select({ environment: sreServiceDeployments.environment })
       .from(sreServiceDeployments)
