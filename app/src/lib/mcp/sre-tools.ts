@@ -14,7 +14,7 @@ import { expectedUpdatedAtSchema, postmortemSectionsSchema } from "@/lib/sre/pos
 import { savePostmortem } from "@/lib/sre/postmortem-save";
 import { investigationGuidanceSchema } from "@/lib/sre/feedback-note";
 import { generateEvidenceBrief } from "@/lib/sre/evidence-brief-generator";
-import { runSreEvidenceBriefGeneration } from "@/lib/sre/evidence-brief-orchestrator";
+import { admitSreEvidenceBrief, completeSreEvidenceBrief } from "@/lib/sre/evidence-brief-orchestrator";
 import { isSreEnabled } from "@/sre/lib/feature-gates";
 import { completeSreIncidentInvestigation, startSreIncidentInvestigation } from "@/sre/lib/investigation-runner";
 import { runSreIncidentTriage } from "@/sre/lib/triage-runner";
@@ -298,11 +298,15 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
     });
   tool("generate_incident_brief", "Generate an AI evidence brief for an incident. Needs a paid plan. " + POLL + UNTRUSTED, sreStart, { incidentId: idArg }, async ({ incidentId }) => {
     await startGate(ctx, "brief", incidentId);
-    after(() => runSreEvidenceBriefGeneration({ ...actor, incidentId, generateBrief: generateEvidenceBrief }).then((r) => {
+    // Admit before accepting, so the organization run cap or an active brief is reported to the caller; only generation is detached.
+    const input = { ...actor, incidentId, generateBrief: generateEvidenceBrief };
+    const admission = await admitSreEvidenceBrief(input);
+    if (!admission.success) throw new McpToolFailure(admission.error.startsWith("Incident not found") ? "not_found" : "conflict", admission.error);
+    after(() => completeSreEvidenceBrief(input, admission.admitted).then((r) => {
       if (!r.success) return logger.error({ incidentId }, "MCP evidence brief did not complete");
       revalidatePath("/incidents");
       revalidatePath(`/incidents/${incidentId}`);
     }, (error) => logger.error({ err: error, incidentId }, "MCP evidence brief failed")));
-    return { accepted: true, incidentId, next: POLL };
+    return { accepted: true, incidentId, investigationRunId: admission.admitted.run.id, next: POLL };
   });
 }

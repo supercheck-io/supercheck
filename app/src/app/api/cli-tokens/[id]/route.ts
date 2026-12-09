@@ -36,7 +36,8 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id: tokenId } = await params;
+    // UUIDs are stored lower-case; token lineage compares text, so use that form for every comparison.
+    const tokenId = (await params).id.toLowerCase();
     const context = await requireAuthContext();
     const originError = requireSessionSameOrigin(request, context.isCliAuth);
     if (originError) return originError;
@@ -127,6 +128,11 @@ export async function PATCH(
         lockedName = current.name;
         if (enabled === true) {
           if (current.enabled !== true && current.ownerId !== context.userId) return "forbidden" as const;
+          // Repeated on the locked row: the unlocked read above can be stale if the token was disabled meanwhile.
+          if (
+            current.enabled !== true && context.isCliAuth &&
+            !(context.cliTokenId && (await descendantKeyIds(tx, context.cliTokenId)).includes(tokenId))
+          ) return "cli_forbidden" as const;
           if (current.enabled === false && (await countUsableCliKeys(tx, context.project.id)) >= MAX_CLI_TOKENS_PER_PROJECT) return null;
         }
       }
@@ -147,6 +153,12 @@ export async function PATCH(
     });
     if (updated === "gone") {
       return NextResponse.json({ error: "CLI token not found" }, { status: 404 });
+    }
+    if (updated === "cli_forbidden") {
+      return NextResponse.json(
+        { error: "A CLI token can only re-enable tokens it created. Re-enable this token from the dashboard." },
+        { status: 403 }
+      );
     }
     if (updated === "forbidden") {
       return NextResponse.json({ error: "Only the token's owner can re-enable it" }, { status: 403 });
@@ -214,7 +226,8 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id: tokenId } = await params;
+    // UUIDs are stored lower-case; token lineage compares text, so use that form for every comparison.
+    const tokenId = (await params).id.toLowerCase();
     const context = await requireAuthContext();
     const originError = requireSessionSameOrigin(request, context.isCliAuth);
     if (originError) return originError;

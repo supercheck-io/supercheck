@@ -25,7 +25,10 @@ jest.mock("@/lib/sre/sre-rate-limiter", () => ({
 jest.mock("@/lib/sre/incident-lifecycle", () => ({ MAX_RESOLUTION_SUMMARY_LENGTH: 2000, assignIncident: jest.fn(), acknowledgeIncident: jest.fn(), resolveIncident: jest.fn() }));
 jest.mock("@/lib/sre/feedback-note", () => ({ investigationGuidanceSchema: jest.requireActual("zod").z.string().max(200) }));
 jest.mock("@/lib/sre/evidence-brief-generator", () => ({ generateEvidenceBrief: jest.fn() }));
-jest.mock("@/lib/sre/evidence-brief-orchestrator", () => ({ runSreEvidenceBriefGeneration: jest.fn() }));
+jest.mock("@/lib/sre/evidence-brief-orchestrator", () => ({
+  admitSreEvidenceBrief: jest.fn().mockResolvedValue({ success: true, admitted: { run: { id: "brief-run" }, collection: {}, startedAt: 0 } }),
+  completeSreEvidenceBrief: jest.fn().mockResolvedValue({ success: true }),
+}));
 jest.mock("@/sre/lib/feature-gates", () => ({ isSreEnabled: () => true }));
 jest.mock("@/sre/lib/investigation-runner", () => ({ startSreIncidentInvestigation: jest.fn(), completeSreIncidentInvestigation: jest.fn() }));
 jest.mock("@/sre/lib/triage-runner", () => ({ runSreIncidentTriage: jest.fn() }));

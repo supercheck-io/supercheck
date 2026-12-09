@@ -157,7 +157,7 @@ export function issueCliApiKeyAtomically(
 export async function descendantKeyIds(tx: Pick<typeof db, "execute">, rootId: string): Promise<string[]> {
   const rows = await tx.execute<{ id: string }>(sql`
     WITH RECURSIVE tree(id) AS (
-      SELECT id::text FROM ${apikey} WHERE metadata->>'parentKeyId' = ${rootId}
+      SELECT id::text FROM ${apikey} WHERE metadata->>'parentKeyId' = ${rootId.toLowerCase()}
       UNION
       SELECT k.id::text FROM ${apikey} k JOIN tree ON k.metadata->>'parentKeyId' = tree.id
     ) SELECT id FROM tree`);

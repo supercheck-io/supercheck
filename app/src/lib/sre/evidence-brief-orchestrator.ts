@@ -303,13 +303,24 @@ export async function persistNativeEvidence(input: {
   return { collection, rows, createdCount };
 }
 
-export async function runSreEvidenceBriefGeneration(input: {
+type BriefInput = {
   userId: string;
   organizationId: string;
   projectId: string;
   incidentId: string;
   generateBrief: EvidenceBriefGenerator;
-}): Promise<RunSreEvidenceBriefGenerationResult> {
+};
+
+export type AdmittedEvidenceBrief = {
+  collection: NativeEvidenceCollection;
+  run: typeof sreInvestigationRuns.$inferSelect;
+  startedAt: number;
+};
+
+/** Collects the evidence and takes the run slot (organization cap, one active run per incident); nothing is generated yet. */
+export async function admitSreEvidenceBrief(
+  input: Omit<BriefInput, "generateBrief">,
+): Promise<{ success: true; admitted: AdmittedEvidenceBrief } | { success: false; error: string }> {
   const startedAt = Date.now();
 
   const collection = await collectNativeEvidence({
@@ -361,6 +372,15 @@ export async function runSreEvidenceBriefGeneration(input: {
     throw error;
   }
   if (!run) throw new Error("Evidence brief run was not created");
+  return { success: true, admitted: { collection, run, startedAt } };
+}
+
+/** Generates the brief for a run that was admitted. */
+export async function completeSreEvidenceBrief(
+  input: BriefInput,
+  { collection, run, startedAt }: AdmittedEvidenceBrief,
+): Promise<RunSreEvidenceBriefGenerationResult> {
+  const modelId = run.modelId;
 
   try {
     const { rows: evidenceRows } = await persistNativeEvidence({
@@ -639,4 +659,10 @@ export async function runSreEvidenceBriefGeneration(input: {
 
     return { success: false, error: "Failed to generate evidence brief" };
   }
+}
+
+export async function runSreEvidenceBriefGeneration(input: BriefInput): Promise<RunSreEvidenceBriefGenerationResult> {
+  const admission = await admitSreEvidenceBrief(input);
+  if (!admission.success) return admission;
+  return completeSreEvidenceBrief(input, admission.admitted);
 }

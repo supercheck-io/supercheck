@@ -68,6 +68,8 @@ it("finds every key minted, directly or through other minted keys, and nothing e
 
   expect((await descendantKeyIds(mockDatabase, root)).sort()).toEqual([child, grandchild].sort());
   expect(await descendantKeyIds(mockDatabase, child)).toEqual([grandchild]);
+  // An upper-case spelling of the same UUID finds the same tree.
+  expect((await descendantKeyIds(mockDatabase, root.toUpperCase())).sort()).toEqual([child, grandchild].sort());
   expect(await descendantKeyIds(mockDatabase, unrelated)).toEqual([]);
 });
 

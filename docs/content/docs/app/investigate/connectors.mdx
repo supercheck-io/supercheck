@@ -124,7 +124,7 @@ Tick the tools investigations may call and save. Nothing is callable until allow
 | Control | Behavior |
 |---|---|
 | **Allowlist** | Only tools you ticked can be called. Later changes on the server do not widen access |
-| **Server hints** | Annotations such as read-only or destructive are shown for reference. They never authorize a call. A tool the server does not mark read-only shows a warning, and automatic investigations never call it |
+| **Server hints** | Annotations such as read-only or destructive are shown for reference. They never authorize a call. A tool the server does not mark read-only shows a warning. Automatic investigations call a tool only when its saved hint, from allowlisting or the last discovery, marks it read-only, and a server change reaches them after **Discover tools** runs again |
 | **Arguments** | Unknown arguments are rejected. Tools whose schema uses unsupported JSON Schema keywords cannot be allowlisted |
 | **Output** | Text and JSON only. Images, resources, and binary content are dropped. Output is redacted and truncated |
 | **Audit** | Each call, including rejected ones, appears in the investigation tool trace and the connector audit log with the tool name, and results are stored as evidence |

@@ -53,8 +53,12 @@ jest.mock("@/lib/sre/incident-lifecycle", () => ({
 }));
 jest.mock("@/lib/sre/feedback-note", () => ({ investigationGuidanceSchema: jest.requireActual("zod").z.string().max(200) }));
 jest.mock("@/lib/sre/evidence-brief-generator", () => ({ generateEvidenceBrief: jest.fn() }));
-const runSreEvidenceBriefGeneration = jest.fn();
-jest.mock("@/lib/sre/evidence-brief-orchestrator", () => ({ runSreEvidenceBriefGeneration: (...a: unknown[]) => runSreEvidenceBriefGeneration(...a) }));
+const runSreEvidenceBriefGeneration = jest.fn(); // admission
+const completeSreEvidenceBrief = jest.fn();
+jest.mock("@/lib/sre/evidence-brief-orchestrator", () => ({
+  admitSreEvidenceBrief: (...a: unknown[]) => runSreEvidenceBriefGeneration(...a),
+  completeSreEvidenceBrief: (...a: unknown[]) => completeSreEvidenceBrief(...a),
+}));
 let sreEnabled = true;
 jest.mock("@/sre/lib/feature-gates", () => ({ isSreEnabled: () => sreEnabled }));
 const startSreIncidentInvestigation = jest.fn();
@@ -99,6 +103,8 @@ beforeEach(() => {
   sreEnabled = true;
   permission.mockReturnValue(true);
   requireSreSubscription.mockResolvedValue(null);
+  runSreEvidenceBriefGeneration.mockReset().mockResolvedValue({ success: true, admitted: { run: { id: "brief-run" }, collection: {}, startedAt: 0 } });
+  completeSreEvidenceBrief.mockReset().mockResolvedValue({ success: true });
   assertCanStartSreInvestigation.mockResolvedValue(undefined);
   withSreTriageAdmission.mockResolvedValue(null);
   checkSreDailyTokenLimit.mockResolvedValue(allow);
@@ -232,6 +238,18 @@ describe("AI SRE tools", () => {
     expect(limiters.triage).not.toHaveBeenCalled();
     expect(limiters.brief).not.toHaveBeenCalled();
     expect(afterCallbacks).toHaveLength(0);
+  });
+  it("a brief refused at admission (organization run cap, active brief) is reported to the caller, not accepted", async () => {
+    found();
+    runSreEvidenceBriefGeneration.mockResolvedValue({ success: false, error: "Too many AI runs are in progress in this organization (limit 10). Try again when one finishes." });
+    await expect(tools().get("generate_incident_brief")!.run({ incidentId: id })).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("Too many AI runs") });
+    expect(afterCallbacks).toHaveLength(0);
+    expect(completeSreEvidenceBrief).not.toHaveBeenCalled();
+  });
+  it("an admitted brief returns its run id and generates in the background", async () => {
+    found();
+    await expect(tools().get("generate_incident_brief")!.run({ incidentId: id })).resolves.toMatchObject({ accepted: true, investigationRunId: "brief-run" });
+    expect(afterCallbacks).toHaveLength(1);
   });
   it("briefs need a plan, not a trial", async () => {
     found();
