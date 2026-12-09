@@ -35,6 +35,10 @@ describe("monitorNameError", () => {
   });
   it("allows an omitted name and rejects a blank, non-string or over-long one", () => {
     expect(monitorNameError(undefined)).toBeNull();
+    for (const bad of ["My <script>alert(1)</script>monitor", "<img src=x onerror=alert(1)>", "go javascript:void", "a ${b} c"]) {
+      expect(monitorNameError(bad)).toBe("name must not contain HTML tags, scripts or ${...} expressions");
+    }
+    for (const fine of ["R&D checks", "API (v2) - prod", "a < b and c > d", "Ünïcode ✓"]) expect(monitorNameError(fine)).toBeNull();
     expect(monitorNameError("API")).toBeNull();
     for (const bad of ["", "   ", null, 5, "x".repeat(256)]) {
       expect(monitorNameError(bad)).toBe("name must be 1-255 characters");
@@ -106,7 +110,12 @@ describe("timeoutFrequencyError", () => {
 });
 
 describe("sanitizeMonitorFields", () => {
-  it("cleans name, target and customMessage the same way for any caller, and never touches credentials", () => {
+  it("trims the name but never rewrites it (monitorNameError rejects what the sanitizer would strip)", () => {
+    const body: Record<string, unknown> = { name: "  My monitor  " };
+    sanitizeMonitorFields(body);
+    expect(body.name).toBe("My monitor");
+  });
+  it("cleans target and customMessage the same way for any caller, and never touches credentials", () => {
     const auth = { type: "basic", username: "ab${x}", password: "p<b>w", token: "t$" };
     const body: Record<string, unknown> = {
       name: "My <script>alert(1)</script>monitor",
@@ -115,7 +124,6 @@ describe("sanitizeMonitorFields", () => {
       alertConfig: { customMessage: "hi <script>x</script>" },
     };
     sanitizeMonitorFields(body);
-    expect(body.name).not.toContain("<script>");
     expect(body.target).toBe("https://example.com/x");
     expect((body.alertConfig as { customMessage: string }).customMessage).not.toContain("<script>");
     expect((body.config as { auth: unknown }).auth).toEqual({ type: "basic", username: "ab${x}", password: "p<b>w", token: "t$" });

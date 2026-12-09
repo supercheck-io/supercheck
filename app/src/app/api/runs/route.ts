@@ -44,7 +44,8 @@ export async function GET(request: NextRequest) {
     // If no limit specified, fetch all data (for client-side filtering)
     // If limit specified, use pagination (max 1000 for safety)
     const fetchAll = !limitParam;
-    const limit = fetchAll ? 1000 : Math.min(safeInt(limitParam, 10), 1000);
+    // A non-integer limit is a bad request (like ?limit=-5), not a silent fallback.
+    const limit = fetchAll ? 1000 : Math.min(/^-?\d+$/.test(limitParam) ? safeInt(limitParam, 10) : 0, 1000);
 
     // Validate pagination parameters
     if (page < 1 || limit < 1) {

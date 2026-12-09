@@ -14,4 +14,9 @@ describe('readPlan', () => {
     expect(out.state).toBe('unknown')
     expect(out).not.toHaveProperty('action')
   })
+
+  it('drops a reason that only repeats the state or status', async () => {
+    expect(await readPlan(clientFor({ isActive: true, status: 'active', reason: 'active' }))).toMatchObject({ reason: null })
+    expect(await readPlan(clientFor({ isActive: false, status: 'canceled', reason: 'subscription_ended' }))).toMatchObject({ reason: 'subscription_ended' })
+  })
 })

@@ -328,6 +328,30 @@ describe("MCP tools", () => {
     expect(res).toMatchObject({ isError: true, structuredContent: { code: "invalid" } });
   });
 
+  it("list_incidents returns incidentNumber (and the deprecated number) and updatedAt, ordered by updatedAt", async () => {
+    const when = new Date("2026-12-01T10:00:00Z");
+    queue.push([{ id: id(1), incidentNumber: 12, number: 12, title: "T", severity: "sev1", status: "triggered", primaryServiceId: null, primaryServiceName: null, createdAt: when, updatedAt: when, resolvedAt: null, acknowledgedAt: null, mitigatedAt: null }]);
+    const res = await handlers.get("list_incidents")!({ limit: 5 });
+    expect(res.structuredContent.incidents).toMatchObject([{ incidentNumber: 12, number: 12, updatedAt: when.toISOString() }]);
+    const order = new PgDialect().sqlToQuery(([...(calls as [string, unknown[]][])].reverse().find(([m]) => m === "orderBy")![1][0]) as SQL);
+    expect(order.sql).toContain("updated_at");
+    queue.push([]);
+    await handlers.get("list_incidents")!({ limit: 5, cursor: id(1) });
+    expect(lastWhere().sql).toContain('"sre_incidents" "cursor_incident"');
+  });
+
+  it("list_tests returns name next to title", async () => {
+    queue.push([{ id: id(1), title: "Login", type: "browser", priority: "high", updatedAt: new Date("2026-12-01T10:00:00Z") }]);
+    const res = await handlers.get("list_tests")!({ limit: 5 });
+    expect(res.structuredContent.tests).toMatchObject([{ title: "Login", name: "Login" }]);
+  });
+
+  it("list_monitors returns alert thresholds and the SSL alert flag", async () => {
+    queue.push([{ id: id(1), name: "M", type: "website", target: "https://x.test", status: "up", lastCheckAt: null, alertConfig: { failureThreshold: 3, recoveryThreshold: 2, alertOnSslExpiration: true } }, { id: id(2), name: "N", type: "ping_host", target: "x.test", status: "up", lastCheckAt: null, alertConfig: null }]);
+    const res = await handlers.get("list_monitors")!({ limit: 5 });
+    expect(res.structuredContent.monitors).toMatchObject([{ failureThreshold: 3, recoveryThreshold: 2, alertOnSslExpiration: true }, { failureThreshold: null, recoveryThreshold: null, alertOnSslExpiration: false }]);
+  });
+
   it("list_incidents filters by severity and list_tests by type, priority and search", async () => {
     queue.push([]);
     await handlers.get("list_incidents")!({ limit: 5, severity: "sev1" });

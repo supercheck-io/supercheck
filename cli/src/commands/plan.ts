@@ -17,11 +17,14 @@ interface SubscriptionStatus {
 export async function readPlan(client: Pick<ApiClient, 'get'> = createAuthenticatedClient()): Promise<Record<string, unknown>> {
   try {
     const { data } = await client.get<SubscriptionStatus>('/api/subscription/status')
+    const state = data.isActive === true ? 'active' : data.isActive === false ? 'inactive' : 'unknown'
+    const repeated = (value: string | null | undefined) => value === state || value === data.status
     return {
-      state: data.isActive === true ? 'active' : data.isActive === false ? 'inactive' : 'unknown',
+      state,
       plan: data.plan ?? null,
       status: data.status ?? null,
-      reason: data.reason ?? null,
+      // A reason that only repeats the state or status adds nothing.
+      reason: repeated(data.reason) ? null : data.reason ?? null,
       subscriptionEndsAt: data.subscriptionEndsAt ?? null,
       note: 'Local authoring and offline test runs never require a plan. Cloud deploy and execution are enforced by the server on each request.',
       ...(data.isActive === false ? { action: 'A person must choose a plan in the dashboard billing page; API keys cannot purchase a plan.' } : {}),

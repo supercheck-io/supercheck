@@ -427,7 +427,8 @@ monitorCommand
         aiEndpoint,
       } : {
         timeoutSeconds: parseIntStrict(options.timeout ?? '30', '--timeout', { min: 1, max: 300 }),
-        method,
+        // Only HTTP checks have a method; ping, port and synthetic configs stay free of it.
+        ...(monitorType === 'http_request' || monitorType === 'website' ? { method } : {}),
         ...(monitorType === 'synthetic_test' ? { testId: options.testId } : {}),
         ...(monitorType === 'port_check' ? { port: parseIntStrict(options.port!, '--port', { min: 1, max: 65535 }), protocol: portProtocol } : {}),
       },

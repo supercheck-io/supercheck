@@ -401,7 +401,7 @@ A monitor created without `alertConfig` (this command, the API, or a config file
 | `--cron` | Heartbeat, instead of `--every` | — | 5-field cron schedule for the expected pings, such as `0 2 * * *`. The interval is derived from the schedule |
 | `--timezone` | No | `UTC` | IANA time zone for `--cron`, such as `Europe/Berlin`. Needs `--cron`. On update, `--cron ""` or any interval flag on a cron heartbeat switches it back to an interval |
 | `--timeout` | No | `30` (`60` with the preset) | Request timeout in seconds (1-300; 5-120 with the preset; 5-60 for MCP monitors). Must not exceed `--interval-minutes` × 60. On update, only a change that widens an existing excess is refused |
-| `--method` | No | `GET` | `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`. Only `POST` is accepted with `--preset`; other methods are refused |
+| `--method` | No | `GET` (HTTP and website monitors only) | `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`. Only `POST` is accepted with `--preset`; other methods are refused |
 | `--preset` | No | — | `ai-endpoint`: check an OpenAI-compatible chat-completions endpoint (`http_request` only) |
 | `--model` | With `--preset` | — | Model name to request |
 | `--secret` | No | — | Name of the project secret that holds the API key (preset) or the MCP login (`mcp_server`); omit to send none. Never pass the value |
@@ -418,6 +418,21 @@ A monitor created without `alertConfig` (this command, the API, or a config file
 | `--call-args` | No | — | `mcp_server`: JSON object of arguments for `--call-tool` |
 | `--slow-ms` | No | — | `mcp_server`: warn when a check is slower than this for 3 checks in a row (100-60000) |
 | `--dry-run` | No | — | Preview what would be sent without creating |
+
+**Locations.** There is no location flag. To check a monitor from several locations, set `config.locationConfig` in `supercheck.config.ts` and run `supercheck deploy`:
+
+```ts
+config: {
+  locationConfig: {
+    enabled: true,
+    locations: ['worker-main', 'worker-extra'],
+    strategy: 'majority', // 'all', 'majority' or 'any', like Aggregation Strategy in the app
+    threshold: 50,        // percent of locations that must be up: 100 for 'all', 50 for 'majority', 1 for 'any'
+  },
+},
+```
+
+Use the codes of the locations enabled for your project, as listed under **Locations** in the monitor form. `supercheck monitor get <monitor-id>` shows the saved value.
 
 `monitor update` accepts `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--timeout`, `--method`, `--active` (`true` or `false`) and `--dry-run`. Only the options you pass change, and an option that does not fit the monitor is refused. Type-specific options:
 
@@ -564,7 +579,7 @@ AI SRE commands use the active project from the CLI token and follow your role's
 | `incident unassign <ref>` | Clear the assignee (or commander) | `--commander` |
 | `incident ack <ref>` | Acknowledge an incident | — |
 | `incident note <ref> "<text>"` | Add a note to the timeline (up to 2000 characters; never posts to a status page) | — |
-| `incident status <ref> <status>` | Change the status: `triggered`, `investigating`, `identified`, `recommendations_ready`, `user_applying_fix` or `verifying`. Use `resolve` to resolve | — |
+| `incident status <ref> <status>` | Change the status: `triggered`, `investigating`, `identified`, `recommendations_ready`, `user_applying_fix` or `verifying`. Use `resolve` to resolve. Setting a resolved incident to any of these reopens it and clears its resolution summary, root cause and confidence | — |
 | `incident resolve <ref>` | Resolve with a required summary | `--summary` (`--comment` is an alias), `--force` |
 | `sre triage <ref>` | Classify an incident | — |
 | `sre investigate <ref>` | Start an asynchronous deep investigation | `--live-connectors` |

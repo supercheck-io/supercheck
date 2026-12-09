@@ -138,6 +138,22 @@ describe('monitor create rejects inputs the server always rejects', () => {
   })
 })
 
+describe('monitor create config.method', () => {
+  it('sends a method only for HTTP and website monitors', async () => {
+    format('json')
+    const payload = async (...args: string[]) => {
+      stdout.length = 0
+      reset(monitorCommand)
+      await run('create', '--name', 'N', '--dry-run', ...args)
+      return json().payload.config as Record<string, unknown>
+    }
+    expect(await payload('--url', 'https://example.com')).toHaveProperty('method', 'GET')
+    expect(await payload('--url', 'https://example.com', '--type', 'website')).toHaveProperty('method', 'GET')
+    expect(await payload('--url', 'example.com', '--type', 'ping_host')).not.toHaveProperty('method')
+    expect(await payload('--url', 'example.com', '--type', 'port_check', '--port', '443')).not.toHaveProperty('method')
+  })
+})
+
 describe('monitor create --type heartbeat with --cron', () => {
   it('sends the cron and time zone, with a fallback interval when --every is omitted', async () => {
     mockPost.mockResolvedValue({ data: { id: MONITOR_ID, heartbeat: {}, pingUrl: PING_URL } })

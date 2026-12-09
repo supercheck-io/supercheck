@@ -73,10 +73,15 @@ describe("GET /api/runs lists job runs only", () => {
     expect(db.select).not.toHaveBeenCalled();
   });
 
-  it("falls back to defaults for a non-numeric page or limit instead of a 500", async () => {
-    const response = await GET(new NextRequest("http://localhost/api/runs?page=abc&limit=xyz"));
+  it("falls back to page 1 for a non-numeric page instead of a 500", async () => {
+    const response = await GET(new NextRequest("http://localhost/api/runs?page=abc&limit=5"));
     expect(response.status).toBe(200);
-    expect((await response.json()).pagination).toMatchObject({ page: 1, limit: 10 });
+    expect((await response.json()).pagination).toMatchObject({ page: 1, limit: 5 });
+  });
+
+  it.each(["abc", "-5", "0", "5x", "1.5"])("returns 400 for limit=%s", async (limit) => {
+    const response = await GET(new NextRequest(`http://localhost/api/runs?limit=${limit}`));
+    expect(response.status).toBe(400);
   });
 
   it("orders by start time with createdAt for queued runs, then id", async () => {
