@@ -545,6 +545,22 @@ async function handleEmailSubscription(
 
       if (!emailResult.success) {
         console.error("Email sending failed");
+        // Put the row back (unless a newer request rotated it), so a retry is not held by the resend cooldown.
+        await db
+          .update(statusPageSubscribers)
+          .set({
+            verificationTokenHash: existingSubscriber.verificationTokenHash,
+            verificationToken: existingSubscriber.verificationToken,
+            verifiedAt: existingSubscriber.verifiedAt,
+            purgeAt: existingSubscriber.purgeAt,
+            updatedAt: existingSubscriber.updatedAt,
+          })
+          .where(
+            and(
+              eq(statusPageSubscribers.id, existingSubscriber.id),
+              eq(statusPageSubscribers.verificationTokenHash, hashVerificationToken(newVerificationToken)),
+            ),
+          );
         return {
           success: false,
           message: "Failed to send verification email. Please try again later or contact support.",
@@ -622,6 +638,20 @@ async function handleEmailSubscription(
 
       if (!emailResult.success) {
         console.error("Email sending failed");
+        // Put the row back (unless a newer request rotated it), so a retry is not held by the resend cooldown.
+        await db
+          .update(statusPageSubscribers)
+          .set({
+            verificationTokenHash: existingSubscriber.verificationTokenHash,
+            verificationToken: existingSubscriber.verificationToken,
+            updatedAt: existingSubscriber.updatedAt,
+          })
+          .where(
+            and(
+              eq(statusPageSubscribers.id, existingSubscriber.id),
+              eq(statusPageSubscribers.verificationTokenHash, hashVerificationToken(newVerificationToken)),
+            ),
+          );
         return {
           success: false,
           message: "Failed to send verification email. Please try again later or contact support.",
@@ -711,7 +741,12 @@ async function handleEmailSubscription(
     // Drop the unverified row we just inserted, so a retry is not held by the resend cooldown.
     await db
       .delete(statusPageSubscribers)
-      .where(eq(statusPageSubscribers.id, subscriber.id));
+      .where(
+        and(
+          eq(statusPageSubscribers.id, subscriber.id),
+          eq(statusPageSubscribers.verificationTokenHash, hashVerificationToken(verificationToken)),
+        ),
+      );
     return {
       success: false,
       message: "Failed to send verification email. Please try again later or contact support.",

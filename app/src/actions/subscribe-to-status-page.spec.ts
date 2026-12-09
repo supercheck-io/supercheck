@@ -228,6 +228,27 @@ describe("public subscribe hardening", () => {
     expect(deleted).toBe(statusPageSubscribers);
   });
 
+  it("keeps an unsubscribed row's purge date when reactivating fails to send the email", async () => {
+    const purgeAt = new Date(Date.now() + 86_400_000);
+    const verifiedAt = new Date(Date.now() - 86_400_000);
+    row({ mode: "email", email: "a@example.com", purgeAt, verifiedAt, verificationTokenHash: "old-hash" });
+    mockSendEmail.mockResolvedValueOnce({ success: false });
+
+    expect((await email()).success).toBe(false);
+    expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", purgeAt, verifiedAt }));
+  });
+
+  it("puts a pending row back when the resent verification email fails, so the cooldown does not block a retry", async () => {
+    const before = new Date(Date.now() - 10 * 60_000);
+    row({ mode: "email", email: "a@example.com", updatedAt: before, verificationTokenHash: "old-hash" });
+    mockSendEmail.mockResolvedValueOnce({ success: false });
+
+    const result = await email();
+
+    expect(result.success).toBe(false);
+    expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", updatedAt: before }));
+  });
+
   it("names the status page in the verification email, not its headline (the welcome email uses the name too)", async () => {
     (mockDb.query.statusPages.findFirst as unknown as jest.Mock).mockResolvedValue({
       id: pageId, status: "published", allowPageSubscribers: true, allowIncidentSubscribers: false,
