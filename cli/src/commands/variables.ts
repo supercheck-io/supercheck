@@ -168,6 +168,9 @@ function assertVariableKey(key: string): void {
   if (!VARIABLE_KEY.test(key)) {
     throw new CLIError('Variable key must be 4–20 characters: an uppercase letter, then uppercase letters, digits or underscores.', ExitCode.ConfigError)
   }
+  if (key.startsWith('SUPERCHECK_') || ['PATH', 'HOME', 'USER', 'NODE_ENV', 'PORT'].includes(key)) {
+    throw new CLIError(`${key} is reserved. Keys cannot start with SUPERCHECK_ or be PATH, HOME, USER, NODE_ENV or PORT.`, ExitCode.ConfigError)
+  }
 }
 const FILE_VARIABLE_EXTENSIONS = new Set(['.csv', '.json', '.txt', '.tsv', '.xml', '.yaml', '.yml'])
 const MAX_FILE_VARIABLE_BYTES = 5 * 1024 * 1024

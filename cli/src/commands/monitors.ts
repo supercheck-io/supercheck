@@ -347,6 +347,7 @@ monitorCommand
     if (monitorType === 'heartbeat') {
       if (options.url !== undefined) throw new CLIError('--url is not used by heartbeat monitors; your job calls the ping URL instead.', ExitCode.ConfigError)
       if (!options.every && !options.cron) throw new CLIError('--every or --cron is required for heartbeat monitors (e.g. --every 1h).', ExitCode.ConfigError)
+      if (options.every && options.cron) throw new CLIError('Use either --cron or an interval (--every), not both.', ExitCode.ConfigError)
       if (options.timezone !== undefined && !options.cron) throw new CLIError('--timezone needs --cron.', ExitCode.ConfigError)
       buildAiEndpointPreset(options, monitorType)
       buildMcpConfig(options, monitorType)
@@ -355,7 +356,6 @@ monitorCommand
         name: options.name,
         target: '',
         type: monitorType,
-        // With --cron the interval is only the fallback before the first ping; the server validates the schedule.
         frequencyMinutes: options.every ? parseDurationMinutes(options.every, '--every', HEARTBEAT_MAX_INTERVAL_MINUTES) : 60,
         config: graceMinutes !== undefined || options.cron
           ? { heartbeat: { ...(graceMinutes !== undefined ? { graceMinutes } : {}), ...(options.cron ? { cron: options.cron, ...(options.timezone ? { timezone: options.timezone } : {}) } : {}) } }

@@ -208,6 +208,8 @@ describe('var command', () => {
   it.each([
     ['too short key', ['AB', 'value'], 'Variable key must be 4–20 characters: an uppercase letter, then uppercase letters, digits or underscores.'],
     ['too long key', ['A'.repeat(21), 'value'], 'Variable key must be 4–20 characters: an uppercase letter, then uppercase letters, digits or underscores.'],
+    ['reserved prefix', ['SUPERCHECK_X', 'value'], 'SUPERCHECK_X is reserved. Keys cannot start with SUPERCHECK_ or be PATH, HOME, USER, NODE_ENV or PORT.'],
+    ['reserved name', ['PATH', 'value'], 'PATH is reserved. Keys cannot start with SUPERCHECK_ or be PATH, HOME, USER, NODE_ENV or PORT.'],
   ])('rejects a %s before calling the API', async (_label, argv, message) => {
     await expect(varCommand.parseAsync(['node', 'var', 'set', ...argv])).rejects.toMatchObject({
       exitCode: ExitCode.ConfigError,
@@ -280,7 +282,7 @@ describe('var command', () => {
       await expect(
         varCommand.parseAsync(['node', 'var', 'set', 'NEW_KEY', '--value-stdin']),
       ).rejects.toMatchObject({
-        exitCode: ExitCode.GeneralError,
+        exitCode: ExitCode.ConfigError,
         message: 'Stdin input exceeds 1 MB limit.',
       })
       expect(mockGet).not.toHaveBeenCalled()
