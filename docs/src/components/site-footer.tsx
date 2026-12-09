@@ -1,7 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { textLink } from "./landing/buttons";
-import { DEMO_URL, GITHUB_URL, UPDATES_FORM_URL, YOUTUBE_URL, developersMenu, solutionsMenu } from "../lib/site-nav";
+import { DEMO_URL, GITHUB_URL, LINKEDIN_URL, UPDATES_FORM_URL, YOUTUBE_URL, developersMenu, solutionsMenu } from "../lib/site-nav";
 import { tools } from "../lib/tools";
 
 function GithubIcon({ className }: { className?: string }) {
@@ -80,6 +80,7 @@ const sections = [
             { name: "Discussions", href: `${GITHUB_URL}/discussions` },
             { name: "Issues", href: `${GITHUB_URL}/issues` },
             { name: "YouTube", href: YOUTUBE_URL },
+            { name: "LinkedIn", href: LINKEDIN_URL },
         ],
     },
 ];

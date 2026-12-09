@@ -9,7 +9,7 @@ import { CheckList, IconChip, Screenshot, SectionHeading, SolutionCards, primary
 import { SiteFooter } from "../../components/site-footer";
 import { toolGroups } from "../../components/landing/tool-logos";
 import { ToolsBand } from "../../components/tools/tools-band";
-import { DEMO_URL, GITHUB_URL, SIGN_UP_URL, YOUTUBE_URL } from "../../lib/site-nav";
+import { DEMO_URL, GITHUB_URL, LINKEDIN_URL, SIGN_UP_URL, YOUTUBE_URL } from "../../lib/site-nav";
 import { OG_IMAGE, versioned } from "../../lib/assets";
 
 const TITLE = "Supercheck: open-source testing, monitoring and AI SRE";
@@ -34,7 +34,7 @@ const jsonLd = {
       name: "Supercheck",
       url: "https://supercheck.io",
       logo: "https://supercheck.io/supercheck-logo.png",
-      sameAs: [GITHUB_URL, YOUTUBE_URL],
+      sameAs: [GITHUB_URL, YOUTUBE_URL, LINKEDIN_URL],
     },
     {
       "@type": "WebSite",
