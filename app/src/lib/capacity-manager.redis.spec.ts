@@ -2,8 +2,9 @@
 import { randomUUID } from "node:crypto";
 import Redis from "ioredis";
 jest.mock("@/utils/db", () => ({ db: { update: jest.fn() } }));
+let mockLimits = { runningCapacity: 1, queuedCapacity: 10 };
 jest.mock("./middleware/plan-enforcement", () => ({
-  checkCapacityLimits: async () => ({ runningCapacity: 1, queuedCapacity: 10 }),
+  checkCapacityLimits: async () => mockLimits,
 }));
 jest.mock("./execution/execution-policy", () => ({
   getExecutionPolicy: jest.fn(),
@@ -239,5 +240,102 @@ suite("promotion ownership (real Redis)", () => {
       expect(await manager.setRunningCounter(2, queued.organizationId, 0)).toBe("applied");
       expect(await redis.get(keys[0])).toBe("2");
     });
+  });
+});
+
+suite("reserveSlot (real Redis)", () => {
+  let redis: Redis;
+  let manager: CapacityManager;
+  let org: string;
+  beforeAll(async () => {
+    redis = new Redis(process.env.TEST_REDIS_URL!, { lazyConnect: true, maxRetriesPerRequest: 0 });
+    await redis.connect();
+    setCapacityLogger({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() });
+  });
+  afterAll(async () => {
+    await redis?.quit();
+  });
+  beforeEach(() => {
+    org = randomUUID();
+    mockLimits = { runningCapacity: 1, queuedCapacity: 10 };
+    manager = new CapacityManager(redis);
+  });
+  const running = async () => Number((await redis.get(`capacity:running:${org}`)) ?? 0);
+
+  it("admits into a free running slot even when the queued capacity is 0", async () => {
+    mockLimits = { runningCapacity: 1, queuedCapacity: 0 };
+    expect(await manager.reserveSlot(org, randomUUID())).toBe(1);
+    // now the slot is taken and nothing may wait
+    expect(await manager.reserveSlot(org, randomUUID())).toBe(0);
+    expect(await running()).toBe(1);
+  });
+
+  it("queues when running is full and the queue has room, and rejects when both are full", async () => {
+    mockLimits = { runningCapacity: 1, queuedCapacity: 1 };
+    expect(await manager.reserveSlot(org, randomUUID())).toBe(1);
+    const waiting = randomUUID();
+    expect(await manager.reserveSlot(org, waiting, 5)).toBe(2);
+    expect(await redis.zscore(`capacity:queued:${org}`, waiting)).toBe("5");
+    expect(await manager.reserveSlot(org, randomUUID())).toBe(0);
+    expect(await redis.sismember("capacity:queued-orgs", org)).toBe(1);
+  });
+
+  it("does not queue a reservation that has no job id", async () => {
+    expect(await manager.reserveSlot(org, undefined)).toBe(1);
+    expect(await manager.reserveSlot(org, undefined)).toBe(0);
+  });
+
+  it("returns the same outcome for a retried reserve of one run, taking one slot", async () => {
+    mockLimits = { runningCapacity: 2, queuedCapacity: 10 };
+    const run = randomUUID();
+    expect(await manager.reserveSlot(org, run)).toBe(1);
+    expect(await manager.reserveSlot(org, run)).toBe(1);
+    expect(await running()).toBe(1);
+  });
+
+  it("keeps a queued outcome idempotent and does not requeue it", async () => {
+    await manager.reserveSlot(org, randomUUID());
+    const run = randomUUID();
+    expect(await manager.reserveSlot(org, run, 7)).toBe(2);
+    expect(await manager.reserveSlot(org, run, 9)).toBe(2);
+    expect(await redis.zcard(`capacity:queued:${org}`)).toBe(1);
+    expect(await redis.zscore(`capacity:queued:${org}`, run)).toBe("7");
+  });
+
+  it("lets the same run reserve again after its slot was released", async () => {
+    const run = randomUUID();
+    expect(await manager.reserveSlot(org, run)).toBe(1);
+    await manager.releaseRunningSlot(org, run);
+    expect(await running()).toBe(0);
+    expect(await manager.reserveSlot(org, run)).toBe(1);
+    expect(await running()).toBe(1);
+  });
+
+  it("drops an organization from the queued index only once its queue is empty", async () => {
+    await manager.reserveSlot(org, randomUUID());
+    const waiting = randomUUID();
+    await manager.reserveSlot(org, waiting, 1);
+    const prune = () =>
+      redis.eval(
+        "if redis.call('ZCARD', KEYS[1]) == 0 then redis.call('SREM', KEYS[2], ARGV[1]) end return 0",
+        2, `capacity:queued:${org}`, "capacity:queued-orgs", org,
+      );
+    await prune();
+    expect(await redis.sismember("capacity:queued-orgs", org)).toBe(1);
+    await redis.zrem(`capacity:queued:${org}`, waiting);
+    await prune();
+    expect(await redis.sismember("capacity:queued-orgs", org)).toBe(0);
+  });
+
+  it("discovers an organization queued by a replica that predates the index through the legacy scan", async () => {
+    await redis.zadd(`capacity:queued:${org}`, 1, randomUUID());
+    const seen: string[] = [];
+    const limitsSpy = jest.spyOn(manager as never, "processOrganizationQueue" as never).mockImplementation((async (id: string) => {
+      seen.push(id);
+    }) as never);
+    await manager.processQueuedJobs();
+    limitsSpy.mockRestore();
+    expect(seen).toContain(org);
+    expect(await redis.sismember("capacity:queued-orgs", org)).toBe(1);
   });
 });
