@@ -116,6 +116,9 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
   const write = { resource: "sre_incident", action: "update", scope: MCP_INCIDENTS_WRITE_SCOPE } as const;
   // These can email participants and post to the project's notification channels.
   const notifying = { ...write, openWorld: true } as const;
+  // OpenAI's guideline: only additive writes are non-destructive. Status, assignee and field changes overwrite state.
+  const changing = { ...write, destructive: true } as const;
+  const notifyingChange = { ...notifying, destructive: true } as const;
   // Replaces every post-mortem section; a section left out is saved empty.
   const overwriting = { ...write, destructive: true } as const;
 
@@ -127,7 +130,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
     return { incidentNumber: result.incident.incidentNumber, changed: result.changed };
   }
 
-  tool("assign_incident", "Assign an incident, or set its commander. Pass assigneeUserId null to unassign. The assignee must be someone who can act on the incident." + UNTRUSTED, notifying,
+  tool("assign_incident", "Assign an incident, or set its commander. Pass assigneeUserId null to unassign. The assignee must be someone who can act on the incident." + UNTRUSTED, notifyingChange,
     { id: idArg, assigneeUserId: idArg.nullable(), role: z.enum(["assignee", "commander"]).default("assignee") },
     ({ id, assigneeUserId, role }) => lifecycle(id, () => assignIncident(actor, id, assigneeUserId, role)));
   tool("create_incident", "Declare an incident by hand, for an outage no monitor caught (for example a user report). Sends the project's incident notifications. Optionally list affected services and monitors: their next alerts join this incident. It never posts to a public status page." + UNTRUSTED,
@@ -152,7 +155,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       return { id: result.incident.id, incidentNumber: result.incident.incidentNumber, ...(result.warning ? { warning: result.warning } : {}) };
     });
   const windowWrite = { resource: "monitor", action: "update", scope: MCP_INCIDENTS_WRITE_SCOPE } as const;
-  // Ending, cancelling or rescheduling a window cannot be undone, so clients should confirm first.
+  // Changing a window's timing or schedule overwrites it; only creating one is additive.
   const windowChange = { ...windowWrite, destructive: true } as const;
   const windowActor = () => ({ userId: ctx.userId, organizationId: ctx.organizationId, orgPendingDeletion: ctx.orgPendingDeletion, project: { id: ctx.projectId, userRole: ctx.role } });
   const windowOut = (result: { ok: true; window: { id: string; state: string; occurrenceStartsAt: Date | null; occurrenceEndsAt: Date | null }; overlapsWith?: Array<{ id: string; title: string }> } | { ok: false; code: string; error: string }) => {
@@ -184,7 +187,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
     async ({ serviceIds, monitorIds, ...input }) => windowOut(await createMaintenanceWindow(windowActor(), { ...input, targets: { serviceIds, monitorIds }, statusPages: [] }, "mcp") as never));
   tool("end_maintenance_window", "End an active maintenance window now. Alerts resume at once." + UNTRUSTED, windowChange, { id: idArg },
     async ({ id }) => windowOut(await endMaintenanceWindow(windowActor(), id, "mcp")));
-  tool("extend_maintenance_window", "Extend an active maintenance window by some minutes." + UNTRUSTED, windowWrite, { id: idArg, byMinutes: z.number().int().min(1).max(10080) },
+  tool("extend_maintenance_window", "Extend an active maintenance window by some minutes." + UNTRUSTED, windowChange, { id: idArg, byMinutes: z.number().int().min(1).max(10080) },
     async ({ id, byMinutes }) => windowOut(await extendMaintenanceWindow(windowActor(), id, { byMinutes }, "mcp")));
   tool("cancel_maintenance_window", "Cancel a scheduled maintenance window, or the rest of a recurring one." + UNTRUSTED, windowChange, { id: idArg },
     async ({ id }) => windowOut(await cancelMaintenanceWindow(windowActor(), id, "mcp")));
@@ -217,7 +220,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!result.ok) throw new McpToolFailure(result.code, result.error);
       return { id, deleted: true };
     });
-  tool("update_incident_resources", "Add or remove the services and monitors an incident affects. Their next alerts join this incident." + UNTRUSTED, write,
+  tool("update_incident_resources", "Add or remove the services and monitors an incident affects. Their next alerts join this incident." + UNTRUSTED, changing,
     {
       id: idArg,
       addServiceIds: z.array(idArg).max(50).default([]),
@@ -241,7 +244,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       const result = await addIncidentUpdate(actor, id, text);
       return result.ok ? { ...result, changed: true } : result;
     }));
-  tool("update_incident", "Change an incident's status, title, severity or primary service. Pass only the fields to change. To resolve, use resolve_incident." + UNTRUSTED, notifying,
+  tool("update_incident", "Change an incident's status, title, severity or primary service. Pass only the fields to change. To resolve, use resolve_incident." + UNTRUSTED, notifyingChange,
     {
       id: idArg,
       status: z.enum(INCIDENT_EDIT_STATUSES).optional(),
@@ -266,15 +269,17 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!result.ok) throw new McpToolFailure(result.code, result.error);
       return { id, saved: true };
     });
-  tool("acknowledge_incident", "Acknowledge an incident. Claims it for you if it is unassigned." + UNTRUSTED, notifying, { id: idArg },
+  tool("acknowledge_incident", "Acknowledge an incident. Claims it for you if it is unassigned." + UNTRUSTED, notifyingChange, { id: idArg },
     ({ id }) => lifecycle(id, () => acknowledgeIncident(actor, id)));
-  tool("resolve_incident", "Resolve an incident with a resolution summary." + UNTRUSTED, notifying,
+  tool("resolve_incident", "Resolve an incident with a resolution summary." + UNTRUSTED, notifyingChange,
     { id: idArg, resolutionSummary: z.string().trim().min(1).max(MAX_RESOLUTION_SUMMARY_LENGTH) },
     ({ id, resolutionSummary }) => lifecycle(id, () => resolveIncident(actor, id, resolutionSummary)));
 
   const sre = { resource: "sre_incident", action: "investigate", scope: MCP_SRE_SCOPE } as const;
   // Findings are sent to notification channels, and investigations can query live connectors.
-  const sreNotifying = { ...sre, openWorld: true } as const;
+  // Each start spends plan allowance or paid overage, and a brief replaces the previous one: destructive.
+  const sreStart = { ...sre, destructive: true } as const;
+  const sreNotifying = { ...sreStart, openWorld: true } as const;
   tool("triage_incident", "Start AI triage of an incident. " + POLL + UNTRUSTED, sreNotifying, { incidentId: idArg }, async ({ incidentId }) => {
     await startGate(ctx, "triage", incidentId);
     // Detached: triage can outlive the request. The run row is created inside, so it shows up in list_investigations.
@@ -295,7 +300,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       }, (error) => logger.error({ err: error, incidentId, investigationRunId: started.investigationRunId }, "MCP investigation failed")));
       return { accepted: true, investigationRunId: started.investigationRunId, next: POLL };
     });
-  tool("generate_incident_brief", "Generate an AI evidence brief for an incident. Needs a paid plan. " + POLL + UNTRUSTED, sre, { incidentId: idArg }, async ({ incidentId }) => {
+  tool("generate_incident_brief", "Generate an AI evidence brief for an incident. Needs a paid plan. " + POLL + UNTRUSTED, sreStart, { incidentId: idArg }, async ({ incidentId }) => {
     await startGate(ctx, "brief", incidentId);
     after(() => runSreEvidenceBriefGeneration({ ...actor, incidentId, generateBrief: generateEvidenceBrief }).then((r) => {
       if (!r.success) return logger.error({ incidentId }, "MCP evidence brief did not complete");

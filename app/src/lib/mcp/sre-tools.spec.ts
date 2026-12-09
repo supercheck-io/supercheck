@@ -430,13 +430,13 @@ describe("maintenance window get, update and delete", () => {
     return handlers;
   }
 
-  it("marks deletes, overwrites and irreversible maintenance changes as destructive, and every tool that can notify as open-world", () => {
-    const annotations = new Map<string, { destructiveHint: boolean; openWorldHint: boolean }>();
-    registerMcpTools({ registerTool: (n: string, c: { annotations: { destructiveHint: boolean; openWorldHint: boolean } }) => annotations.set(n, c.annotations) } as unknown as McpServer, { ...base, scopes: ["mcp:read", "mcp:incidents:write", "mcp:sre"] });
-    const destructive = ["delete_maintenance_window", "end_maintenance_window", "cancel_maintenance_window", "update_maintenance_window", "save_incident_postmortem"];
+  it("marks every write except the additive ones as destructive (OpenAI plugin guideline 6.3), and every tool that can notify as open-world", () => {
+    const annotations = new Map<string, { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean }>();
+    registerMcpTools({ registerTool: (n: string, c: { annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean } }) => annotations.set(n, c.annotations) } as unknown as McpServer, { ...base, scopes: ["mcp:read", "mcp:incidents:write", "mcp:sre"] });
+    const additive = ["create_incident", "add_incident_note", "create_maintenance_window"];
     const openWorld = ["create_incident", "assign_incident", "acknowledge_incident", "resolve_incident", "add_incident_note", "update_incident", "triage_incident", "investigate_incident"];
     for (const [name, a] of annotations) {
-      expect([name, a.destructiveHint]).toEqual([name, destructive.includes(name)]);
+      expect([name, a.destructiveHint]).toEqual([name, !a.readOnlyHint && !additive.includes(name)]);
       expect([name, a.openWorldHint]).toEqual([name, openWorld.includes(name)]);
     }
     expect(annotations.size).toBeGreaterThanOrEqual(44);
