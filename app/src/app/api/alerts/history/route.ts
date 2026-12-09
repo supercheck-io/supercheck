@@ -105,7 +105,8 @@ export async function GET(request: NextRequest) {
         INNER JOIN projects p ON p.id = ah.project_id
         LEFT JOIN monitors m ON m.id = ah.monitor_id
         LEFT JOIN jobs j ON j.id = ah.job_id
-        LEFT JOIN notification_providers np ON np.id::text = ah.provider
+        -- provider is free text from the writer: only resolve channels of this organization.
+        LEFT JOIN notification_providers np ON np.id::text = ah.provider AND np.organization_id = p.organization_id
         WHERE p.organization_id = ${context.organizationId}
           AND ah.project_id = ${context.project.id}
         ORDER BY ah.sent_at DESC, id DESC
