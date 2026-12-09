@@ -116,6 +116,15 @@ describe("SreInvestigationPanel", () => {
     await screen.findByRole("button", { name: "Run investigation" });
   });
 
+  it("refreshes Activity once the polled investigation stops running", () => {
+    const base = { incidentId: "incident-2", hasPrimaryService: true, serviceMappingHref: "/x", canInvestigate: true };
+    const run = (status: "running" | "completed") => ({ id: "run-1", status, summary: null, completedAt: null });
+    const { rerender } = render(<SreInvestigationPanel {...base} latestInvestigation={run("running")} />);
+    mockInvalidateQueries.mockClear();
+    rerender(<SreInvestigationPanel {...base} latestInvestigation={run("completed")} />);
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: expect.arrayContaining(["incident-2"]) });
+  });
+
   it("disables another run when the server reports an active investigation", () => {
     render(
       <SreInvestigationPanel

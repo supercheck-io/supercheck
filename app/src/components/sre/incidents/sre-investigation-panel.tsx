@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, SearchCheck, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
@@ -71,6 +71,15 @@ export function SreInvestigationPanel({
   const startedRef = useRef(false);
   const investigationRunning =
     isInvestigating || latestInvestigation?.status === "running";
+  // The POST returns before the run writes its result, so refresh Activity when the polled run stops running.
+  const lastStatusRef = useRef(latestInvestigation?.status);
+  useEffect(() => {
+    const status = latestInvestigation?.status;
+    if (lastStatusRef.current === "running" && status && status !== "running") {
+      void queryClient.invalidateQueries({ queryKey: getSreIncidentTimelineQueryKey(projectId, incidentId) });
+    }
+    lastStatusRef.current = status;
+  }, [latestInvestigation?.status, queryClient, projectId, incidentId]);
   const [investigationError, setInvestigationError] = useState<string | null>(
     null,
   );
