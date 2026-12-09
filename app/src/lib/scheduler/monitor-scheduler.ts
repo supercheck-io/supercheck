@@ -24,6 +24,7 @@ import {
 } from '@/lib/monitor-location-routing';
 
 import { recordSchedulingFailure } from '@/lib/monitor-scheduling-failure';
+import { legacyTickIsDuplicate } from './scheduler-entries';
 import { NoLiveWorkersError } from '@/lib/no-live-workers-error';
 import {
   abortMonitorCycle,
@@ -95,13 +96,14 @@ export async function processScheduledMonitor(
     return { success: false };
   }
   // Mid-rollout a replica of the previous release can add a legacy repeatable next to the scheduler. Both would fire,
-  // and their ticks have different ids, so the legacy one removes itself once the scheduler exists.
+  // and their ticks have different ids, so the legacy one removes itself once the scheduler exists, and skips its
+  // check when the scheduler covers its slot.
   if (legacyTick) {
     try {
       const { monitorSchedulerQueue } = await getQueues();
       if (await monitorSchedulerQueue.getJobScheduler(`scheduled-monitor-${monitorId}`)) {
         await monitorSchedulerQueue.removeRepeatableByKey(job.repeatJobKey!);
-        return { success: false };
+        if (await legacyTickIsDuplicate(monitorSchedulerQueue, `scheduled-monitor-${monitorId}`, job)) return { success: false };
       }
     } catch (error) {
       logger.warn({ err: error, monitorId }, 'Unable to check for a duplicate legacy monitor schedule');

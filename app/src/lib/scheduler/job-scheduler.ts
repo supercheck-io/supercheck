@@ -28,6 +28,7 @@ import {
 import { polarUsageService } from '@/lib/services/polar-usage.service';
 import { getSafeExecutionQueueErrorDetails } from '@/lib/execution-api-responses';
 import { isDeletingError } from '@/lib/deletion/errors';
+import { legacyTickIsDuplicate } from './scheduler-entries';
 
 const logger = queueLogger;
 
@@ -123,7 +124,7 @@ async function removeOrphanedSchedule(jobId: string, reason: string, tick: Job):
 /**
  * Mid-rollout a replica of the previous release can add a legacy repeatable next to the job's scheduler. Both would
  * fire, and their ticks have different ids (tick dedupe cannot see it), so the legacy one removes itself once the
- * scheduler exists. Returns true when this tick is such a duplicate. Best effort: on error the tick runs.
+ * scheduler exists. Returns true when the scheduler covers this tick's slot. Best effort: on error the tick runs.
  */
 async function dropDuplicateLegacyTick(jobId: string, tick: Job): Promise<boolean> {
   if (!tick.repeatJobKey || tick.repeatJobKey === jobSchedulerId(jobId)) return false;
@@ -131,8 +132,10 @@ async function dropDuplicateLegacyTick(jobId: string, tick: Job): Promise<boolea
     const { jobSchedulerQueue } = await getQueues();
     if (!(await jobSchedulerQueue.getJobScheduler(jobSchedulerId(jobId)))) return false;
     await jobSchedulerQueue.removeRepeatableByKey(tick.repeatJobKey);
-    logger.warn({ jobId }, 'Removed a legacy repeatable that duplicated the job scheduler');
-    return true;
+    // A tick whose slot came before the scheduler's first fire (it waited behind a backlog) is not covered: it runs.
+    const duplicate = await legacyTickIsDuplicate(jobSchedulerQueue, jobSchedulerId(jobId), tick);
+    logger.warn({ jobId, duplicate }, 'Removed a legacy repeatable next to the job scheduler');
+    return duplicate;
   } catch (error) {
     logger.warn({ jobId, error }, 'Unable to check for a duplicate legacy job schedule');
     return false;

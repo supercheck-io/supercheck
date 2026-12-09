@@ -164,13 +164,26 @@ describe("monitor-scheduler", () => {
 
   it("a legacy tick next to the monitor's scheduler removes itself and does not run", async () => {
     const removeRepeatableByKey = jest.fn().mockResolvedValue(true);
-    const getJobScheduler = jest.fn().mockResolvedValue({ key: "scheduled-monitor-monitor-1" });
+    const getJobScheduler = jest.fn().mockResolvedValue({ key: "scheduled-monitor-monitor-1", iterationCount: 3, next: Date.now() + 60_000 });
     (getQueues as jest.Mock).mockResolvedValue({ monitorSchedulerQueue: { removeRepeatableByKey, getJobScheduler } });
-    const job = { data: { monitorId: "monitor-1", type: "website", target: "https://example.com" }, repeatJobKey: "md5-key" };
+    const job = { data: { monitorId: "monitor-1", type: "website", target: "https://example.com" }, repeatJobKey: "md5-key", timestamp: Date.now(), opts: { delay: 0 } };
     await expect(processScheduledMonitor(job as never)).resolves.toEqual({ success: false });
     expect(getJobScheduler).toHaveBeenCalledWith("scheduled-monitor-monitor-1");
     expect(removeRepeatableByKey).toHaveBeenCalledWith("md5-key");
     expect(enqueueMonitorLocationJobs).not.toHaveBeenCalled();
+  });
+
+  it("a legacy tick whose slot came before the new scheduler's first fire still runs once, and drops its repeatable", async () => {
+    const removeRepeatableByKey = jest.fn().mockResolvedValue(true);
+    const getJobScheduler = jest.fn().mockResolvedValue({ key: "scheduled-monitor-monitor-1", iterationCount: 1, next: Date.now() + 60_000 });
+    (getQueues as jest.Mock).mockResolvedValue({ monitorSchedulerQueue: { removeRepeatableByKey, getJobScheduler }, monitorExecutionQueue: { "eu-central": {} } });
+    mockResolveMonitorLocations.mockResolvedValue(["eu-central"]);
+    (partitionMonitorLocationsByAvailability as jest.Mock).mockResolvedValue({ enqueuedLocations: ["eu-central"], skippedLocations: [] });
+    (enqueueMonitorLocationJobs as jest.Mock).mockResolvedValue("group");
+    const job = { data: { monitorId: "monitor-1", type: "website", target: "https://example.com" }, repeatJobKey: "md5-key", timestamp: Date.now() - 120_000, opts: { delay: 0 } };
+    await processScheduledMonitor(job as never);
+    expect(removeRepeatableByKey).toHaveBeenCalledWith("md5-key");
+    expect(enqueueMonitorLocationJobs).toHaveBeenCalled();
   });
 
   it("a legacy tick of a monitor not yet migrated runs normally", async () => {

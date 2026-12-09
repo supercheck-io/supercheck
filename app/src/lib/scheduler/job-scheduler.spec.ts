@@ -564,7 +564,7 @@ describe("scheduled job bookkeeping", () => {
 
 describe("legacy repeatables during the job scheduler rollout", () => {
   const schedulerQueue = { getJobScheduler: jest.fn(), removeRepeatableByKey: jest.fn() };
-  const legacyTick = { ...scheduledJob, id: "repeat:md5:1", repeatJobKey: "md5" } as unknown as Parameters<typeof processScheduledJob>[0];
+  const legacyTick = { ...scheduledJob, id: "repeat:md5:1", repeatJobKey: "md5", timestamp: Date.now(), opts: { delay: 0 } } as unknown as Parameters<typeof processScheduledJob>[0];
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -573,12 +573,22 @@ describe("legacy repeatables during the job scheduler rollout", () => {
   });
 
   it("a legacy tick next to the job's scheduler removes itself and creates no run", async () => {
-    schedulerQueue.getJobScheduler.mockResolvedValue({ key: "scheduled-job-job-1" });
+    schedulerQueue.getJobScheduler.mockResolvedValue({ key: "scheduled-job-job-1", iterationCount: 2, next: Date.now() + 60_000 });
     (db.select as jest.Mock).mockReturnValueOnce(selectRows([{ id: "job-1", projectId: "project-1", organizationId: "org-1", cronSchedule: "*/5 * * * *" }]));
     await expect(processScheduledJob(legacyTick)).resolves.toEqual({ success: true });
     expect(schedulerQueue.getJobScheduler).toHaveBeenCalledWith("scheduled-job-job-1");
     expect(schedulerQueue.removeRepeatableByKey).toHaveBeenCalledWith("md5");
     expect(db.select).toHaveBeenCalledTimes(1);
+  });
+
+  it("a legacy tick whose slot came before the new scheduler's first fire is not treated as a duplicate", async () => {
+    schedulerQueue.getJobScheduler.mockResolvedValue({ key: "scheduled-job-job-1", iterationCount: 1, next: Date.now() + 3_600_000 });
+    (db.select as jest.Mock)
+      .mockReturnValueOnce(selectRows([{ id: "job-1", projectId: "project-1", organizationId: "org-1", cronSchedule: null }]))
+      .mockReturnValueOnce(selectRows([{ status: "active" }]));
+    await processScheduledJob(legacyTick);
+    expect(schedulerQueue.removeRepeatableByKey).toHaveBeenCalledWith("md5");
+    expect(deleteScheduledJob).toHaveBeenCalled(); // went on past the duplicate check (here: cron cleared)
   });
 
   it("a scheduler tick never looks for a legacy duplicate", async () => {

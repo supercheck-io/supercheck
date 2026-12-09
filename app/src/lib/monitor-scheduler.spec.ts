@@ -13,6 +13,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   mockDeleting.mockResolvedValue([]);
   queue.removeJobScheduler.mockResolvedValue(true);
+  queue.removeRepeatable.mockResolvedValue(false);
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "warn").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
@@ -56,6 +57,11 @@ describe("aborted (timed-out) callers do not mutate the queue", () => {
     );
     expect(queue.removeRepeatable).toHaveBeenCalledWith("scheduled-monitor-m", { every: 300_000 }, "scheduled-monitor-m");
     expect(queue.upsertJobScheduler.mock.invocationCallOrder[0]).toBeLessThan(queue.removeRepeatable.mock.invocationCallOrder[0]);
+  });
+
+  it("keeps the live scheduler when removing a legacy repeatable fails afterwards", async () => {
+    queue.removeRepeatable.mockRejectedValue(new Error("blip"));
+    await expect(scheduleMonitor(opts)).resolves.toBe("m");
   });
 
   it("applies the synthetic frequency floor", async () => {

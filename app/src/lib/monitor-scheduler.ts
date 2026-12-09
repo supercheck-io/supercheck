@@ -29,7 +29,9 @@ function effectiveFrequencyMinutes(type: string, frequencyMinutes: number): numb
 /**
  * Stable per-monitor start offset in (0, every) so monitors of one frequency do not all fire on the same second.
  * The job scheduler fires on the k*every+offset series, first at the next slot strictly after now. It only aligns a
- * positive offset (0 would fire at once), so 0 maps to 1 ms. The series is the one the legacy repeatables used.
+ * positive offset (0 would fire at once), so 0 maps to 1 ms. Legacy repeatables used the offset only for their first
+ * fire and then fired on epoch boundaries, so migrating one shifts that monitor's checks once (one interval shorter or
+ * longer, under two intervals).
  */
 export function monitorOffsetMs(monitorId: string, everyMs: number): number {
   return createHash("sha1").update(monitorId).digest().readUInt32BE(0) % everyMs || 1;
@@ -89,7 +91,9 @@ async function upsertMonitorSchedule(options: ScheduleMonitorOptions, signal?: A
     );
     // A replica of the previous release may still have added the legacy repeatable at this cadence (other cadences
     // are removed by the repair sweep, and a legacy tick that sees this scheduler removes itself).
-    await removeLegacyMonitorRepeatable(monitorSchedulerQueue, options.monitorId, everyMs);
+    // Best effort: the scheduler is live, so a failure here must not report the schedule as failed.
+    await removeLegacyMonitorRepeatable(monitorSchedulerQueue, options.monitorId, everyMs)
+      .catch((error: unknown) => console.warn(`[MonitorScheduler] Could not remove a legacy repeatable of ${options.monitorId}:`, error));
 
     return options.monitorId;
   }

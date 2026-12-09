@@ -84,7 +84,9 @@ export async function scheduleJob(options: ScheduleOptions): Promise<string> {
     );
     // A replica of the previous release may still have added the legacy repeatable for this cron (other crons are
     // removed by the repair sweep, and a legacy tick that sees this scheduler removes itself).
-    await removeLegacyJobRepeatable(jobSchedulerQueue, schedulerId, options.cron, tz);
+    // Best effort: the scheduler is live, so a failure here must not report the schedule as failed.
+    await removeLegacyJobRepeatable(jobSchedulerQueue, schedulerId, options.cron, tz)
+      .catch((error: unknown) => console.warn(`[JobScheduler] Could not remove a legacy repeatable of ${options.jobId}:`, error));
 
     // Update the job's nextRunAt field in the database
     let nextRunAt = null;

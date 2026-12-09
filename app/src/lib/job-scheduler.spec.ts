@@ -13,6 +13,7 @@ const queue = {
   removeRepeatable: jest.fn(),
   removeRepeatableByKey: jest.fn(),
   remove: jest.fn(),
+  getJobState: jest.fn(),
   keys: { delayed: "q:delayed", repeat: "q:repeat" },
   toKey: (key: string) => `q:${key}`,
   client: Promise.resolve(redis),
@@ -86,6 +87,7 @@ beforeEach(() => {
   redis.set.mockResolvedValue("OK");
   redis.eval.mockResolvedValue(1);
   redis.exists.mockResolvedValue(0);
+  queue.getJobState.mockResolvedValue("unknown");
   redis.zrange.mockResolvedValue([]);
   redis.zscore.mockResolvedValue(null);
   redis.hget.mockResolvedValue(null);
@@ -129,6 +131,13 @@ describe("scheduleJob", () => {
     await expect(scheduleJob({ name: "x", cron: CRON, jobId: "a" })).rejects.toThrow("not ready");
     expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
   });
+});
+
+it("keeps the live scheduler when removing a legacy repeatable fails afterwards", async () => {
+  selects.push([jobRow("a")]);
+  queue.removeRepeatable.mockRejectedValue(new Error("blip"));
+  await expect(scheduleJob({ name: "Job a", cron: CRON, jobId: "a" })).resolves.toBe("a");
+  expect(updates).toEqual([{ nextRunAt: new Date("2026-01-01T00:00:00Z") }]);
 });
 
 describe("deleteScheduledJob", () => {
@@ -189,10 +198,19 @@ describe("initializeJobSchedulers", () => {
   it("leaves a past-due scheduler whose tick is still waiting, so a backlog never drops a cron run", async () => {
     const next = Date.now() - 10 * 60_000;
     queue.getJobSchedulers.mockResolvedValue([scheduler("a", { next })]);
-    redis.exists.mockImplementation(async (key: string) => (key === `q:repeat:scheduled-job-a:${next}` ? 1 : 0));
+    queue.getJobState.mockImplementation(async (id: string) => (id === `repeat:scheduled-job-a:${next}` ? "delayed" : "unknown"));
     selects.push([listed("a")]);
     await initializeJobSchedulers();
     expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
+  });
+
+  it("reschedules a past-due scheduler whose tick is gone or kept as completed", async () => {
+    const next = Date.now() - 10 * 60_000;
+    queue.getJobSchedulers.mockResolvedValue([scheduler("a", { next }), scheduler("b", { next })]);
+    queue.getJobState.mockImplementation(async (id: string) => (id.includes("scheduled-job-b") ? "completed" : "unknown"));
+    selects.push([listed("a"), listed("b")], fresh(), [jobRow("a")], fresh(), [jobRow("b")]);
+    await initializeJobSchedulers();
+    expect(upserted()).toEqual(["scheduled-job-a", "scheduled-job-b"]);
   });
 
   it("reschedules a scheduler on a stale cron or an unrecorded scheduledJobId", async () => {

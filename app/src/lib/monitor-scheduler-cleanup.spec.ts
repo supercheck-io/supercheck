@@ -7,6 +7,7 @@ const queue = {
   removeRepeatable: jest.fn(),
   removeRepeatableByKey: jest.fn(),
   remove: jest.fn(),
+  getJobState: jest.fn(),
   keys: { delayed: "q:delayed", repeat: "q:repeat" },
   toKey: (key: string) => `q:${key}`,
   client: Promise.resolve(redis),
@@ -64,6 +65,7 @@ beforeEach(() => {
   redis.zscore.mockResolvedValue(null);
   redis.hget.mockResolvedValue(null);
   redis.exists.mockResolvedValue(0);
+  queue.getJobState.mockResolvedValue("unknown");
   queue.getJobSchedulers.mockResolvedValue([]);
   queue.removeJobScheduler.mockResolvedValue(true);
   queue.removeRepeatableByKey.mockResolvedValue(true);
@@ -209,10 +211,19 @@ describe("init skips schedules that are already correct", () => {
   it("leaves a past-due scheduler whose tick is still waiting (the scheduler worker is behind, not lost)", async () => {
     const next = Date.now() - 10 * 60_000;
     queue.getJobSchedulers.mockResolvedValue([scheduler(A, 1, { next })]);
-    redis.exists.mockImplementation(async (key: string) => (key === `q:repeat:scheduled-monitor-${A}:${next}` ? 1 : 0));
+    queue.getJobState.mockImplementation(async (id: string) => (id === `repeat:scheduled-monitor-${A}:${next}` ? "waiting" : "unknown"));
     selects.push([orphanRow(A)], [activeRow(A)]);
     await initializeMonitorSchedulers();
     expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
+  });
+
+  it("treats a past-due scheduler whose tick was kept as failed as lost (the next tick was never created)", async () => {
+    const next = Date.now() - 10 * 60_000;
+    queue.getJobSchedulers.mockResolvedValue([scheduler(A, 1, { next })]);
+    queue.getJobState.mockResolvedValue("failed");
+    selects.push([orphanRow(A)], [activeRow(A)], [activeRow(A)]);
+    await initializeMonitorSchedulers();
+    expect(upserted()).toEqual([`scheduled-monitor-${A}`]);
   });
 });
 
@@ -222,6 +233,13 @@ describe("orphaned delayed ticks", () => {
     redis.zscore.mockImplementation(async (_key: string, member: string) => (member === `scheduled-monitor-${B}` ? "300" : null));
     await initializeMonitorSchedulers();
     expect(queue.remove.mock.calls).toEqual([[`repeat:scheduled-monitor-${A}:100`]]);
+  });
+
+  it("keeps going when BullMQ refuses to remove one tick (it became a live scheduler's current tick)", async () => {
+    redis.zrange.mockResolvedValueOnce([`repeat:scheduled-monitor-${A}:100`, `repeat:scheduled-monitor-${B}:200`]);
+    queue.remove.mockRejectedValueOnce(new Error("-8")).mockResolvedValueOnce(1);
+    await initializeMonitorSchedulers();
+    expect(queue.remove).toHaveBeenCalledTimes(2);
   });
 
   it("checks a tick's stored repeat key, not its id", async () => {
@@ -262,6 +280,7 @@ describe("init sync against concurrent edits", () => {
       redis.set.mockResolvedValue("OK");
       redis.eval.mockResolvedValue(0);
       redis.zrange.mockResolvedValue([]);
+      queue.removeRepeatable.mockResolvedValue(false);
       queue.getJobSchedulers.mockResolvedValue([]);
       selects.push([activeRow(A), activeRow(B)], [activeRow(A)]);
       queue.upsertJobScheduler.mockImplementation(async () => void jest.setSystemTime(Date.now() + 31_000));
