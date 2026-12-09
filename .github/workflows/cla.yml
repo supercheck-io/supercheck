@@ -35,5 +35,5 @@ jobs:
           # Signatures live on an unprotected branch so the bot can commit them.
           branch: cla-signatures
           path-to-signatures: signatures/cla.json
-          allowlist: krish-kant,claude,*[bot]
+          allowlist: krish-kant,*[bot]
           lock-pullrequest-aftermerge: false
