@@ -245,11 +245,12 @@ export function ResponseTimeBarChart({
                 tickLine={false}
                 axisLine
                 tickMargin={8}
-                width={56}
+                width={64}
                 tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
                 domain={[0, axis.top]}
                 ticks={axis.ticks}
-                tickFormatter={(value: number) => formatResponseTime(value)}
+                // Non-breaking space: a narrow axis would otherwise wrap "800 ms" onto two lines.
+                tickFormatter={(value: number) => formatResponseTime(value).replace(/\.?0+ s$/, " s").replace(" ", "\u00a0")}
                 stroke="var(--border)"
               />
               {bands.map((band) => (

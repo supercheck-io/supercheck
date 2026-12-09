@@ -169,10 +169,20 @@ export function AvailabilityBarChart({
   );
   const present = new Set(rows.map((row) => row.state));
   // Bars the spans touch: from the first bucket that ends after a span starts to the last that starts before it ends.
-  const bands = (maintenance ?? []).flatMap((span) => {
-    const hit = rows.filter((row) => row.end !== undefined && row.end > span.start && row.t < span.end);
-    return hit.length ? [{ x1: hit[0].key, x2: hit[hit.length - 1].key }] : [];
-  });
+  const bands = (() => {
+    const ranges = (maintenance ?? []).flatMap((span) => {
+      const hit = rows.map((row, i) => (row.end !== undefined && row.end > span.start && row.t < span.end ? i : -1)).filter((i) => i >= 0);
+      return hit.length ? [[hit[0], hit[hit.length - 1]] as [number, number]] : [];
+    });
+    // Two spans in one bar (or touching bars) are one band: no duplicate keys, no double shading.
+    const merged: [number, number][] = [];
+    for (const range of ranges.sort((a, b) => a[0] - b[0])) {
+      const last = merged[merged.length - 1];
+      if (last && range[0] <= last[1] + 1) last[1] = Math.max(last[1], range[1]);
+      else merged.push([...range]);
+    }
+    return merged.map(([a, b]) => ({ x1: rows[a].key, x2: rows[b].key }));
+  })();
   const hasChecks = rows.some((row) => row.total > 0);
   // Resolved from the current rows, so a refresh updates a tooltip the pointer is still over.
   const hovered = tooltip ? rows.find((row) => row.key === tooltip.key) : undefined;
@@ -248,7 +258,8 @@ export function AvailabilityBarChart({
               onMouseLeave={() => setTooltip(null)}
             >
               <XAxis dataKey="key" type="category" hide />
-              <YAxis type="number" hide domain={[0, 1]} />
+              {/* Headroom above the bars, where a maintenance band shows. */}
+              <YAxis type="number" hide domain={[0, bands.length ? 1.18 : 1]} />
               <Tooltip cursor={false} content={() => null} />
               {bands.map((band) => (
                 // Purple is the maintenance colour (DESIGN.md); the bars keep their status fill on top.

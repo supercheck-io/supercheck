@@ -40,7 +40,8 @@ export async function listMonitorMaintenanceSpans(
         eq(maintenanceWindows.organizationId, scope.organizationId),
         eq(maintenanceWindows.projectId, scope.projectId),
         isNull(maintenanceWindows.cancelledAt),
-        lte(maintenanceWindows.startsOn, isoDate(to)),
+        // A day of slack: startsOn is a local date, and a zone ahead of UTC can be a day ahead of it.
+        lte(maintenanceWindows.startsOn, isoDate(to + 86_400_000)),
         or(isNull(maintenanceWindows.endsOn), gte(maintenanceWindows.endsOn, isoDate(from - 8 * 86_400_000))),
         // Windows that cover the monitor: project scope, the monitor itself, or a service it is mapped to.
         sql`(${maintenanceWindows.scope} = 'project' OR EXISTS (
@@ -50,6 +51,7 @@ export async function listMonitorMaintenanceSpans(
           )))`,
       ),
     )
+    .orderBy(maintenanceWindows.id)
     .limit(MAX_WINDOWS);
 
   const spans: MaintenanceSpan[] = [];
@@ -71,7 +73,8 @@ export async function listMonitorMaintenanceSpans(
       weekdays: row.weekdays,
       monthDay: row.monthDay,
     };
-    let cursor = new Date(from);
+    // Never before the window existed: a window created today with an old startsOn did not cover past outages.
+    let cursor = new Date(Math.max(from, row.createdAt.getTime()));
     for (let i = 0; i < MAX_OCCURRENCES_PER_WINDOW; i++) {
       const occurrence = occurrenceAtOrAfter(schedule, cursor);
       if (!occurrence || occurrence.startsAt.getTime() >= to) break;
