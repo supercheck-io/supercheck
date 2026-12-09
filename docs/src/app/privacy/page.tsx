@@ -17,7 +17,7 @@ export default function PrivacyPage() {
 
             <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 md:py-16">
                 <h1 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">Privacy Policy</h1>
-                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-11-21">November 21, 2026</time></p>
+                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-09">December 9, 2026</time></p>
 
                 <div className="leading-7">
                     <section className="mb-10">
@@ -114,6 +114,11 @@ export default function PrivacyPage() {
                                 error occurs in the web app, it may also receive a short recording of the screen with all
                                 text and form inputs masked and images blocked. We do not send request contents,
                                 cookies, test scripts, or run output. Scrubbing is automated and best effort.</li>
+                            <li><strong>AI assistants you connect:</strong> When you connect an AI assistant such as ChatGPT
+                                or Claude to Supercheck through MCP, the assistant's provider receives the results of the
+                                tools you or the assistant call, under that provider's own privacy policy. The assistant
+                                sees only the project you approved, and you can disconnect it at any time under
+                                Connected apps in the user menu.</li>
                         </ul>
                         <p className="mb-4">
                             We do not sell your personal information to third parties.

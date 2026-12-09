@@ -25,6 +25,9 @@ This release adds deploy tracking.
 - **Confirmation errors.** `maintenance delete`, `incident resolve` and `upgrade` without `--force` (or `--yes`) in a non-interactive session now fail with `CONFIRMATION_REQUIRED` and the command to re-run, like other commands.
 - **Output streams.** `whoami` and `doctor` print to stdout, and `health --url` checks the URL before connecting.
 - **Cancelled runs.** Run lists and filters report cancelled runs consistently.
+- **Heartbeat status in JSON.** `monitor list --json` and `monitor get --json` report a heartbeat's live state, as the table does, instead of a status that lagged until the next check.
+- **Pull preview types.** `pull --dry-run` shows each test's real type instead of always `playwright`.
+- **`init` next steps.** A signed-in user is no longer told to run `supercheck login`.
 
 ## [0.7.0] - 2026-12-05
 

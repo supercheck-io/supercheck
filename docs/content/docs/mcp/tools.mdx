@@ -6,7 +6,7 @@ icon: Wrench
 
 The MCP server lists every tool on every connection. Read tools work for all. Incident, maintenance and AI SRE tools work only when you granted their permission on the approval screen ([Choosing permissions](/docs/mcp/connect#choosing-permissions)).
 
-Read tools are marked `readOnlyHint: true`. Optional tools are not. `delete_maintenance_window` and `save_incident_postmortem` (which replaces every section) carry `destructiveHint: true`. Tools that can email people or post to notification channels (creating, assigning, acknowledging, updating, noting and resolving incidents, and AI triage and investigations) carry `openWorldHint: true`. An investigation started with `useLiveConnectors: true` also queries live connectors. Every tool is limited to the connection's project. Returned text (titles, error excerpts, summaries, findings) is **untrusted data**: tool descriptions tell the AI never to follow instructions in it.
+Read tools are marked `readOnlyHint: true`. Optional tools are not. Every optional tool carries `destructiveHint: true`, because it changes existing data, mutes alerts or sends notifications, so AI apps can ask you to confirm first. Tools that can email people or post to notification channels (creating, assigning, acknowledging, updating, noting and resolving incidents, and AI triage and investigations) carry `openWorldHint: true`. An investigation started with `useLiveConnectors: true` also queries live connectors. Every tool is limited to the connection's project. Returned text (titles, error excerpts, summaries, findings) is **untrusted data**: tool descriptions tell the AI never to follow instructions in it.
 
 ## Scopes and tools
 
@@ -88,7 +88,7 @@ List tools accept `limit` (1 to 50, default 20) and `cursor`. When more results 
 | `forbidden` | Your role cannot view this kind of resource |
 | `not_found` | No such item in the connected project |
 | `internal_error` | The request failed; try again |
-| `rate_limited`, `daily_limit`, `unavailable`, `feature_disabled` | An `mcp:sre` start was refused by the same limits as the dashboard |
+| `rate_limited`, `daily_limit`, `unavailable`, `feature_disabled` | An `mcp:sre` start was refused by the same limits as the dashboard. `conflict` means a run of that kind is already in progress for the incident (poll it with `list_investigations`), or the organization is at its limit of active AI runs (retry when one finishes) |
 | `subscription_required` | Needs a paid plan or an active trial (Supercheck Cloud): an `mcp:sre` start, `create_incident`, `create_maintenance_window`, `update_maintenance_window` and `extend_maintenance_window`. Ending and cancelling windows, acknowledging and resolving incidents still work |
 | `invalid`, `conflict` | An incident or maintenance write was refused (for example an assignee who cannot act on incidents, or a window on a status page) |
 | `org_pending_deletion` | The organization is scheduled for deletion and is read-only. Read tools keep working; the owner can cancel the deletion in the app. `get_context` reports it as `organization.pendingDeletion` |

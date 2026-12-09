@@ -37,11 +37,17 @@ export function outputWithPingUrl(data: Record<string, unknown>, pingUrl: unknow
   logger.output(`\nPing URL (keep it secret; it is shown only now):\n${pingUrl}`, { redact: false })
 }
 
+/** A heartbeat's live state (late included); the stored status lags until the sweep runs. */
+function liveMonitorStatus(row: Record<string, unknown>): unknown {
+  const heartbeat = row.heartbeat as Record<string, unknown> | undefined
+  return row.type === 'heartbeat' && heartbeat ? heartbeat.state ?? row.status : row.status
+}
+
 /** Table view of a heartbeat row: its own state (late included), interval with grace, and last ping. */
 function heartbeatRow(row: Record<string, unknown>): Record<string, unknown> {
   const heartbeat = row.heartbeat as Record<string, unknown> | undefined
   if (row.type !== 'heartbeat' || !heartbeat) return row
-  return { ...row, status: heartbeat.state ?? row.status, frequencyMinutes: `${heartbeat.cron ? `cron ${heartbeat.cron}` : row.frequencyMinutes} (grace ${heartbeat.graceMinutes ?? '-'})`, lastPingAt: heartbeat.lastPingAt }
+  return { ...row, status: liveMonitorStatus(row), frequencyMinutes: `${heartbeat.cron ? `cron ${heartbeat.cron}` : row.frequencyMinutes} (grace ${heartbeat.graceMinutes ?? '-'})`, lastPingAt: heartbeat.lastPingAt }
 }
 const VALID_HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'] as const
 
@@ -122,7 +128,7 @@ monitorCommand
       ),
     )
 
-    const rows = getOutputFormat() === 'table' ? data.data.map(heartbeatRow) : data.data
+    const rows = getOutputFormat() === 'table' ? data.data.map(heartbeatRow) : data.data.map((row) => ({ ...row, status: liveMonitorStatus(row) }))
     output(rows, {
       columns: [
         { key: 'id', header: 'ID' },
@@ -146,11 +152,9 @@ monitorCommand
       'Fetching monitor details',
       () => client.get<Record<string, unknown>>(`/api/monitors/${encodeURIComponent(id)}`),
     )
-    if (getOutputFormat() === 'table') {
-      const detail = { ...data }
-      delete detail.scheduledJobId
-      outputDetail(detail)
-    } else outputDetail(data)
+    const live: Record<string, unknown> = { ...data, status: liveMonitorStatus(data) }
+    if (getOutputFormat() === 'table') delete live.scheduledJobId
+    outputDetail(live)
   })
 
 monitorCommand

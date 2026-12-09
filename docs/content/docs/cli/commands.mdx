@@ -90,7 +90,7 @@ Delete commands (`job`, `test`, `monitor`, `run`, `requirement`, `var`, `tag`, `
 | `1` | General error | Test failed, monitor down |
 | `2` | Authentication error | Invalid or expired token |
 | `3` | Configuration error | Missing config, invalid schema |
-| `4` | Network or API error | API unreachable, 5xx |
+| `4` | Network or API error | API unreachable, 5xx, or a not-found resource (HTTP 404, `NOT_FOUND`) |
 | `5` | Timeout | Operation exceeded timeout, stream idle timeout |
 | `130` | Interrupted | Ctrl+C during a stream |
 
@@ -106,7 +106,7 @@ A missing required flag is a usage error from the CLI parser: it exits `1` and n
 |---|---|---|
 | `supercheck skills [topic]` | Print the offline workflow index or a focused guide: `onboarding`, `authoring`, `local`, `sync`, `configure`, `execute`, `ci`, `ship`, `safety`, `investigate`. Bundled with the CLI version; no credentials | — |
 | `supercheck skills install` | Write a `.agents/skills/supercheck/SKILL.md` pointer. Existing files are kept unless `--force` | `--path <directory>`, `--force` |
-| `supercheck capabilities` | Report CLI version, local capabilities and whether credentials are present | `--online` |
+| `supercheck capabilities` | Report CLI version, local capabilities (including status page mutations) and whether credentials are present | `--online` |
 | `supercheck schema config` | Describe the installed configuration schema without loading repository code; the full structure with `--json` | `--json` |
 
 `--online` verifies the API context with one request. It does not prove that every server feature is available or that the token may perform every operation.
@@ -131,7 +131,7 @@ JSON errors on stderr carry a stable `code` to branch on, plus `retryable` and s
 | `VALIDATION_FAILED` | The request was rejected as invalid |
 | `CONFIG_INVALID` | The local config, flags or environment failed validation, such as an unknown service name (exit `3`) |
 | `INVALID_ARGUMENT` | The CLI parser rejected a flag or argument, such as a missing required one (exit `1`) |
-| `NOT_FOUND` | The resource does not exist or is outside the credential's project |
+| `NOT_FOUND` | The resource does not exist or is outside the credential's project (HTTP 404, exit `4`) |
 | `CONFLICT` | The write collided with an existing resource, such as a duplicate tag name |
 | `CONFIRMATION_REQUIRED` | A write needs `--force` |
 | `PAYMENT_REQUIRED` | The server answered 402 without a recognised reason; run `supercheck plan` |
@@ -277,7 +277,7 @@ If waiting fails, resume with `supercheck run wait <run-id>`. It does not trigge
 | `run stream <run-id>` | Watch live console output | `--idle-timeout` (60, min 10) |
 | `run cancel <run-id>` | Cancel a running execution | Exits `4` when the stop signal could not be sent; the run may still be executing, so retry |
 | `run delete <run-id>` | Delete a run and its stored artifacts (active runs are refused) | `--force` |
-| `dashboard` | Project dashboard metrics (monitors, jobs, runs, queue) | — |
+| `dashboard` | Project dashboard metrics: queue, monitors, jobs (with their runs), tests, k6 and system | — |
 
 `run stream` returns a nonzero exit code for failed, cancelled, blocked or missing runs. Ctrl-C cancels the client stream. `--idle-timeout` is the number of seconds without data before it times out.
 
@@ -551,7 +551,7 @@ AI SRE commands use the active project from the CLI token and follow your role's
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `incident list` | List incidents (status label, assignee and acknowledgement shown) | `--status`, `--severity`, `--assignee me\|unassigned\|<user-id>` |
+| `incident list` | List incidents (status label, assignee user ID and acknowledgement shown) | `--status`, `--severity`, `--assignee me\|unassigned\|<user-id>` |
 | `incident get <ref>` | Get an incident | — |
 | `incident timeline <ref>` | Incident timeline; reminders, escalations and failed pages are one line each | — |
 | `incident create` (alias `declare`) | Declare an incident by hand | `--title` (required), `--severity`, `--service`, `--affected-service`, `--monitor`, `--summary`, `--commander`, `--status-page`, `--component`, `--impact` (`none`, `minor`, `major`, `critical`; default `minor`), `--message`, `--notify` (the last three need `--status-page`) |
@@ -572,6 +572,8 @@ AI SRE commands use the active project from the CLI token and follow your role's
 | `sre ask "<question>"` | Ask Copilot (read-only) | `--incident <ref>`, `--live-connectors`, `--idle-timeout` |
 | `sre status <runId>` | Show one triage or investigation run's status; it does not wait | — |
 | `service list/get/health/dependencies` | Read-only service catalog; needs `sre_service:view` | — |
+
+Post-mortem drafts are generated in the dashboard with **Generate post-mortem draft**; the CLI reads and saves sections.
 
 `<ref>` is the number shown by `incident list` or a UUID. Numbers resolve within the CLI token's project and are not row positions. Use `incident list --json` to see UUIDs. Manual triage and investigations need a configured AI provider. On Supercheck Cloud they also need a paid plan and a valid billing customer; the free trial covers them. `503 feature_disabled` means an operator turned the feature off.
 
@@ -658,7 +660,7 @@ Copilot is read-only. Use an incident your token can access, and add `--live-con
 | `deployments record` | Record a deploy of a service. In GitHub Actions and GitLab CI the commit, author, run link and run reference are filled in | `--service` (required), `--env`, `--release`, `--commit`, `--message`, `--author`, `--url`, `--status`, `--ref`, `--started-at`, `--finished-at` |
 | `deployments list` | List recorded deploys, newest first | `--service`, `--env`, `--since`, `--limit` |
 
-`record` needs `sre_service:update`; `list` needs `sre_service:view`. Both need CLI 0.8.0 or later and Supercheck 1.8.0 or later; an older server reports that it is too old. See [Deploy tracking](/docs/app/investigate/deployments).
+`record` needs `sre_service:update`; `list` needs `sre_service:view`. `--service` must name an active service in the project's [service catalog](/docs/app/admin/ai-sre-setup#services); services are created in the dashboard. Both need CLI 0.8.0 or later and Supercheck 1.8.0 or later; an older server reports that it is too old. See [Deploy tracking](/docs/app/investigate/deployments).
 
 ## Monitoring-as-Code
 
