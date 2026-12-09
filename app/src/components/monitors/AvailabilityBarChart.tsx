@@ -53,6 +53,8 @@ interface AvailabilityBarChartProps {
   /** Label under the first bar (the last one reads "Now"). Defaults to the first bar's time. */
   startLabel?: string;
   headerActions?: React.ReactNode;
+  /** Info icon beside the title, explaining what the chart shows. */
+  titleInfo?: React.ReactNode;
   /** Maintenance spans (ms) shaded behind the bars of the buckets they overlap. */
   maintenance?: { start: number; end: number }[];
   /** Muted note under the chart, inside the card. */
@@ -144,6 +146,7 @@ export function AvailabilityBarChart({
   description,
   startLabel,
   headerActions,
+  titleInfo,
   maintenance,
   footer,
   fill = false,
@@ -205,7 +208,10 @@ export function AvailabilityBarChart({
   const header = (
     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 p-4 pb-2">
       <div className="min-w-0">
-        <CardTitle className="mb-1 whitespace-nowrap text-base font-semibold">Availability Overview</CardTitle>
+        <div className="mb-1 flex items-center gap-1">
+          <CardTitle className="whitespace-nowrap text-base font-semibold">Availability Overview</CardTitle>
+          {titleInfo}
+        </div>
         {/* Short windows drop the caption so the bars keep their height. */}
         {description && (
           <CardDescription className="[@media(min-width:1024px)_and_(max-height:760px)]:hidden">{description}</CardDescription>

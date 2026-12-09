@@ -120,6 +120,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { formatUptime, getResumeStatus, invalidateMonitorCaches, invalidateDeletedMonitorCaches } from "./monitor-actions";
 import { useLocationMetadata } from "@/hooks/use-locations";
 import { HeartbeatPingUrlPanel } from "./heartbeat-ping-url-panel";
+import { InfoPopover } from "@/components/ui/info-popover";
 import { HeartbeatPingHistory, heartbeatResultKind } from "./heartbeat-ping-history";
 import { HeartbeatStateBadge } from "./heartbeat-state-badge";
 import { useFitPanelRows } from "./use-fit-panel-rows";
@@ -618,6 +619,9 @@ export function MonitorDetailClient({
         ? monitor.recentResults
         : monitor.recentResults.filter((r) => r.location === selectedLocation);
 
+    // Labels need the day once the points span more than a day (a daily heartbeat always runs at the same time).
+    const times = filteredResults.map((r) => new Date(r.checkedAt).getTime());
+    const nameFormat = Math.max(...times) - Math.min(...times) > 24 * 3_600_000 ? "MMM d" : "HH:mm";
     const chartData = filteredResults
       .map((r) => {
         const date =
@@ -629,7 +633,7 @@ export function MonitorDetailClient({
             : undefined;
 
         return {
-          name: format(date, "HH:mm"), // Show only time (HH:MM) for cleaner x-axis
+          name: format(date, nameFormat),
           time: r.responseTimeMs ?? null, // null leaves a gap for failed checks instead of plotting 0 ms
           firstToken: typeof aiDetails(r)?.firstTokenMs === "number" ? Math.round(aiDetails(r)!.firstTokenMs as number) : null,
           fullDate: format(date, "MMM dd, HH:mm"), // Keep full date for tooltips
@@ -727,7 +731,6 @@ export function MonitorDetailClient({
   const neverPinged = Boolean(heartbeat && !heartbeat.lastPingAt);
   const nextPingAt = heartbeat && !neverPinged && heartbeat.nextExpectedAt ? new Date(heartbeat.nextExpectedAt) : null;
   const showHeartbeatSetup = isHeartbeat && !isNotificationView;
-  const [heartbeatChart, setHeartbeatChart] = useState<"availability" | "duration">("availability");
   // "Last checked 20s ago" counts seconds, so other monitors tick faster than a heartbeat's minutes.
   useEffect(() => {
     const id = window.setInterval(() => setClockNow(Date.now()), isHeartbeat ? 30_000 : 10_000);
@@ -745,6 +748,39 @@ export function MonitorDetailClient({
   // Where this monitor measures: Playwright and agent checks time a run, ping a round trip, port a TCP connect.
   const metricTitle =
     monitor.type === "synthetic_test" ? "Run duration" : monitor.type === "ping_host" ? "Latency" : monitor.type === "port_check" ? "Connect time" : "Response time";
+  // What each chart shows, by monitor type, for the info icon beside its title.
+  const metricInfo: Record<string, string> = {
+    http_request: "Time from sending the request to receiving the full response.",
+    website: "Time from sending the request to receiving the full page.",
+    ping_host: "Round-trip time of the ping to the host.",
+    port_check: "Time to open a TCP connection to the port.",
+    synthetic_test: "How long each test run took from start to finish.",
+    mcp_server: "Time for the MCP server to answer the check.",
+  };
+  const availabilityInfo = (
+    <InfoPopover
+      label="About availability"
+      title="Availability overview"
+      description={isHeartbeat ? "One bar per expected ping, oldest on the left." : "One bar per time slot, oldest on the left."}
+      bullets={
+        isHeartbeat
+          ? ["Green: the ping arrived on time.", "Red: the run was missed or reported a failure."]
+          : ["Green: every check passed.", "Amber: some checks failed.", "Red: every check failed.", "Grey: no checks ran.", "Shaded bands are maintenance windows."]
+      }
+    />
+  );
+  const metricChartInfo = (
+    <InfoPopover
+      label={`About ${isHeartbeat ? "run duration" : metricTitle.toLowerCase()}`}
+      title={isHeartbeat ? "Run duration" : metricTitle}
+      description={isHeartbeat ? "Time between the /start ping and the ping that finishes the run." : (metricInfo[monitor.type] ?? "How long each check took.")}
+      bullets={isHeartbeat ? undefined : [
+        "Each point is the average for its time slot.",
+        "Red dots mark slots with failed checks.",
+        ...(monitor.config?.aiEndpoint ? ["The second line is the time to the first token."] : []),
+      ]}
+    />
+  );
   // With several locations the latest check is one location's: say which.
   const latestLocation = latestResult?.location ? getMetadataForLocation(latestResult.location) : undefined;
   const respTimeTooltip =
@@ -930,24 +966,6 @@ export function MonitorDetailClient({
       subject: sslCert.subject,
     };
   }, [monitor.type, monitor.recentResults, monitor.config, monitor.target, monitor.url, hydrated]);
-
-  const heartbeatChartToggle = (
-    <div role="group" aria-label="Heartbeat chart" className="flex items-center gap-1 rounded-md bg-muted p-0.5">
-      {(["availability", "duration"] as const).map((chart) => (
-        <Button
-          key={chart}
-          type="button"
-          size="sm"
-          variant={heartbeatChart === chart ? "outline" : "ghost"}
-          className="h-7 px-2 text-xs"
-          aria-pressed={heartbeatChart === chart}
-          onClick={() => setHeartbeatChart(chart)}
-        >
-          {chart === "availability" ? "Availability" : "Run duration"}
-        </Button>
-      ))}
-    </div>
-  );
 
   const locationFilter =
     availableLocations.length > 1 ? (
@@ -1558,8 +1576,8 @@ export function MonitorDetailClient({
         {isHeartbeat ? (
           // Desktop: setup and availability on the left, ping history on the right, both filling the window height.
           <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,min(46%,38rem))] lg:grid-rows-[minmax(22rem,1fr)]" data-testid="heartbeat-layout">
-            {/* The row takes the window height like the other layouts (use-fit-panel-rows needs a height that does not depend on its rows); the setup and chart column scrolls inside it instead of growing it. */}
-            <div className="flex min-h-0 min-w-0 flex-col gap-4 lg:overflow-y-auto lg:px-px">
+            {/* The row takes the window height like the other layouts (use-fit-panel-rows needs a height that does not depend on its rows); the two charts share what the ping URL card leaves. */}
+            <div className="flex min-h-0 min-w-0 flex-col gap-4">
               {showHeartbeatSetup && (
                 <HeartbeatPingUrlPanel
                   monitorId={monitor.id}
@@ -1567,43 +1585,38 @@ export function MonitorDetailClient({
                   pending={heartbeat?.state === "pending"}
                 />
               )}
-              {/* One chart slot: availability, or run duration once the job calls /start (a toggle switches). */}
-              <div className={fitResults ? "flex min-h-[12rem] flex-1 flex-col" : "h-[400px]"}>
-                {hasRunDurations && heartbeatChart === "duration" ? (
+              {/* Stacked like the other monitors: availability, then run duration once the job calls /start. */}
+              <div className={fitResults ? "flex min-h-[8rem] flex-1 flex-col" : "shrink-0"}>
+                <AvailabilityBarChart
+                  titleInfo={availabilityInfo}
+                  data={availabilityTimelineData}
+                  description={`Latest ${availabilityTimelineData.length} pings`}
+                  fill={fitResults}
+                  headerActions={locationFilter ?? undefined}
+                  footer={
+                    hasRunDurations ? undefined : (
+                      <span data-testid="heartbeat-run-duration-hint">
+                        Call <span className="font-mono">/start</span> when the job begins to record how long it runs.
+                      </span>
+                    )
+                  }
+                />
+              </div>
+              {hasRunDurations && (
+                <div className={fitResults ? "flex min-h-[8rem] flex-1 flex-col" : "h-[400px]"}>
                   <ResponseTimeBarChart
+                    titleInfo={metricChartInfo}
                     data={responseTimeData}
                     title="Run duration"
                     description={`Latest ${responseTimeData.length} runs.`}
-                    headerActions={heartbeatChartToggle}
                     empty={{
                       description: "Time between a /start ping and the ping that finishes the run.",
                       heading: "No run durations yet",
                       hint: "Call /start when the job begins to record how long it runs.",
                     }}
                   />
-                ) : (
-                  <AvailabilityBarChart
-                    data={availabilityTimelineData}
-                    description={`Latest ${availabilityTimelineData.length} pings`}
-                    fill={fitResults}
-                    headerActions={
-                      hasRunDurations || locationFilter ? (
-                        <div className="flex items-center gap-2">
-                          {locationFilter}
-                          {hasRunDurations && heartbeatChartToggle}
-                        </div>
-                      ) : undefined
-                    }
-                    footer={
-                      hasRunDurations ? undefined : (
-                        <span data-testid="heartbeat-run-duration-hint">
-                          Call <span className="font-mono">/start</span> when the job begins to record how long it runs.
-                        </span>
-                      )
-                    }
-                  />
-                )}
-              </div>
+                </div>
+              )}
             </div>
             <FitPanel fit={fitResults} minHeight="lg:min-h-[12rem]">
               <HeartbeatPingHistory
@@ -1643,6 +1656,7 @@ export function MonitorDetailClient({
           <div className="flex min-h-0 min-w-0 flex-col gap-4">
             <div className="shrink-0">
               <AvailabilityBarChart
+                titleInfo={availabilityInfo}
                 data={showRange ? rangeCharts?.availability ?? [] : availabilityTimelineData}
                 description={
                   !showRange
@@ -1688,6 +1702,7 @@ export function MonitorDetailClient({
 
             <div className={fitResults ? "min-h-[10.5rem] flex-1" : "h-[400px]"}>
               <ResponseTimeBarChart
+                titleInfo={metricChartInfo}
                 data={showRange ? rangeCharts?.response ?? [] : responseTimeData}
                 title={metricTitle}
                 range={showRange && history ? history.range : undefined}
@@ -1714,9 +1729,15 @@ export function MonitorDetailClient({
           <Card className="shadow-sm flex h-full flex-col overflow-hidden">
             <CardHeader className="flex-shrink-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <CardTitle className="text-lg font-semibold flex items-center">
-                  Recent Check Results
-                </CardTitle>
+                <div className="flex items-center gap-1">
+                  <CardTitle className="text-lg font-semibold">Recent Check Results</CardTitle>
+                  <InfoPopover
+                    label="About recent check results"
+                    title="Recent check results"
+                    description="Every check this monitor ran, newest first, with where it ran from and how long it took."
+                    bullets={["Turn on Failures only to see just the failed checks.", "Filter by date to jump to one day."]}
+                  />
+                </div>
                 {resultsFilters}
               </div>
               <CardDescription>

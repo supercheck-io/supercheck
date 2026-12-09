@@ -532,18 +532,15 @@ describe("heartbeat monitor detail", () => {
     expect(screen.getByTestId("heartbeat-stat-duration")).toHaveTextContent("4 min 08 s");
   });
 
-  it("offers the run duration chart beside availability only when durations exist, else shows a one-line hint", () => {
+  it("stacks the run duration chart under availability only when durations exist, else shows a one-line hint", () => {
     const { unmount } = render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged())} />);
     expect(chartProps).toBeNull();
-    expect(screen.queryByRole("button", { name: "Run duration" })).toBeNull();
     expect(screen.getByTestId("heartbeat-run-duration-hint")).toBeInTheDocument();
     unmount();
     render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged(), [runRow])} />);
     expect(screen.queryByTestId("heartbeat-run-duration-hint")).toBeNull();
-    expect(chartProps).toBeNull();
-    const tab = screen.getByRole("button", { name: "Run duration" });
-    fireEvent.click(tab);
     expect(chartProps).toMatchObject({ title: "Run duration" });
+    expect(availabilityProps).not.toBeNull();
   });
 
   it("shows Paused instead of a deadline while paused", () => {

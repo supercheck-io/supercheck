@@ -52,6 +52,8 @@ interface ResponseTimeBarChartProps {
   empty?: { description?: string; heading: string; hint: string };
   /** Controls at the right of the card header. */
   headerActions?: React.ReactNode;
+  /** Info icon beside the title, explaining what the chart shows. */
+  titleInfo?: React.ReactNode;
   loading?: boolean;
   /** Older data shown while the next range loads. */
   stale?: boolean;
@@ -116,12 +118,15 @@ export const ResponseTimeTooltip = ({ active, payload, label }: { active?: boole
   );
 };
 
-function Frame({ title, description, headerActions, keepCaption = false, children }: { title: string; description?: React.ReactNode; headerActions?: React.ReactNode; keepCaption?: boolean; children: React.ReactNode }) {
+function Frame({ title, titleInfo, description, headerActions, keepCaption = false, children }: { title: string; titleInfo?: React.ReactNode; description?: React.ReactNode; headerActions?: React.ReactNode; keepCaption?: boolean; children: React.ReactNode }) {
   return (
     <Card className="flex h-full min-h-[335px] flex-col shadow-sm lg:min-h-0">
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 p-4 pb-2">
         <div className="min-w-0">
-          <CardTitle className="text-base font-semibold">{title}</CardTitle>
+          <div className="flex items-center gap-1">
+            <CardTitle className="text-base font-semibold">{title}</CardTitle>
+            {titleInfo}
+          </div>
           {/* Short windows drop the caption so the line keeps its height, unless it also explains the dashed line. */}
           {description && (
             <CardDescription className={`text-sm ${keepCaption ? "" : "[@media(min-width:1024px)_and_(max-height:760px)]:hidden"}`}>{description}</CardDescription>
@@ -144,6 +149,7 @@ export function ResponseTimeBarChart({
   description,
   empty,
   headerActions,
+  titleInfo,
   loading = false,
   stale = false,
   error,
@@ -158,7 +164,7 @@ export function ResponseTimeBarChart({
 
   if (error && times.length === 0) {
     return (
-      <Frame title={title} description={caption} headerActions={headerActions}>
+      <Frame title={title} titleInfo={titleInfo} description={caption} headerActions={headerActions}>
         <CardContent className="flex flex-1 flex-col items-center justify-center gap-2 text-center" role="alert">
           <p className="text-sm text-muted-foreground">{error}</p>
           {onRetry && (
@@ -172,7 +178,7 @@ export function ResponseTimeBarChart({
   }
   if (loading && points.length === 0) {
     return (
-      <Frame title={title} description={caption} headerActions={headerActions}>
+      <Frame title={title} titleInfo={titleInfo} description={caption} headerActions={headerActions}>
         <CardContent className="flex-1 p-4 pt-0">
           <Skeleton className="h-[280px] w-full lg:h-full" role="status" aria-label="Loading response times" />
         </CardContent>
@@ -181,7 +187,7 @@ export function ResponseTimeBarChart({
   }
   if (times.length === 0) {
     return (
-      <Frame title={title} description={empty?.description ?? caption} headerActions={headerActions}>
+      <Frame title={title} titleInfo={titleInfo} description={empty?.description ?? caption} headerActions={headerActions}>
         <CardContent className="flex flex-1 items-center justify-center">
           <div className="py-6 text-center">
             <p className="font-medium text-muted-foreground">{empty?.heading ?? "No response data"}</p>
@@ -209,7 +215,7 @@ export function ResponseTimeBarChart({
     (points.length <= 40 && points[i]?.total === undefined) || points[i]?.isUp === false || ((points[i - 1]?.time ?? null) === null && (points[i + 1]?.time ?? null) === null);
 
   return (
-    <Frame title={title} description={`${caption}${showFirstToken ? " Solid: total time. Dashed: first token." : ""}${notes ? ` ${notes}` : ""}`} headerActions={headerActions} keepCaption={showFirstToken}>
+    <Frame title={title} titleInfo={titleInfo} description={`${caption}${showFirstToken ? " Solid: total time. Dashed: first token." : ""}${notes ? ` ${notes}` : ""}`} headerActions={headerActions} keepCaption={showFirstToken}>
       <CardContent className="min-h-0 flex-1 p-3 pl-0 pr-8">
         {/* A fixed height on mobile; on desktop the chart takes the height left in its column. */}
         <ChartContainer config={chartConfig} className={`h-[310px] w-full transition-opacity lg:h-full ${stale ? "opacity-60" : ""}`} aria-busy={stale || undefined}>
