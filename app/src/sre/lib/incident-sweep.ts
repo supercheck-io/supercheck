@@ -31,8 +31,9 @@ const RECOVERY_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 // Only recent incidents are re-triaged: a late-enabled gate must not spend AI credits on old ones.
 const RETRIAGE_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 
-// Alerts older than the grace are past the worker's own enqueue retries; older than the window are left alone.
-const MISSED_ALERT_GRACE_MS = 10 * 60 * 1000;
+// Alerts older than the grace are past the worker's own enqueue retries (seconds); older than the window are left
+// alone. Short on purpose: a worker that cannot reach the queue (monitor-control) relies on this sweep for every alert.
+const MISSED_ALERT_GRACE_MS = 60 * 1000;
 const MISSED_ALERT_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 // Per project, so one noisy project cannot crowd out the rest.
 const MISSED_ALERT_PER_PROJECT = 10;
