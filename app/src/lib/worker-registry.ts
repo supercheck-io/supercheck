@@ -61,13 +61,13 @@ export async function getActiveWorkers(): Promise<ActiveWorker[]> {
   return inflightScan;
 }
 
-async function listHeartbeatIds(redis: Redis): Promise<string[]> {
+async function listHeartbeatIds(redis: Redis, forceLegacy = false): Promise<string[]> {
   const now = Date.now();
   const indexed = await redis.zrangebyscore(HEARTBEAT_INDEX_KEY, now, "+inf");
   await redis.zremrangebyscore(HEARTBEAT_INDEX_KEY, "-inf", `(${now}`);
 
   const legacyAge = legacyScan ? now - legacyScan.at : -1;
-  if (indexed.length === 0 || legacyAge < 0 || legacyAge >= LEGACY_SCAN_INTERVAL_MS) {
+  if (forceLegacy || indexed.length === 0 || legacyAge < 0 || legacyAge >= LEGACY_SCAN_INTERVAL_MS) {
     const ids: string[] = [];
     let cursor = "0";
     do {
@@ -86,11 +86,11 @@ async function listHeartbeatIds(redis: Redis): Promise<string[]> {
   return [...new Set([...indexed, ...(legacyScan?.ids ?? [])])];
 }
 
-async function scanActiveWorkers(): Promise<ActiveWorker[]> {
+async function scanActiveWorkers(forceLegacy = false): Promise<ActiveWorker[]> {
   const redis = await getRedisConnection();
   const workers: ActiveWorker[] = [];
 
-  const ids = await listHeartbeatIds(redis);
+  const ids = await listHeartbeatIds(redis, forceLegacy);
   if (ids.length === 0) return workers;
 
   // A listed id whose key already expired reads null and is skipped.
@@ -140,7 +140,9 @@ export async function queuesMissingCapability(
   queueNames: readonly string[],
   capability: string
 ): Promise<string[]> {
-  const workers = await getActiveWorkers();
+  // Uncached with a fresh legacy SCAN: an old worker that has not written the index must never be missed here
+  // (it lacks the capability). Only agent-test enqueues call this, so the extra SCAN is rare.
+  const workers = await scanActiveWorkers(true);
   return queueNames.filter((queue) => {
     const consumers = workers.filter((w) => w.queues.includes(queue));
     return consumers.some((w) => !w.capabilities.includes(capability));

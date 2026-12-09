@@ -185,9 +185,19 @@ describe("worker-registry helpers", () => {
         ),
       });
       const { queuesMissingCapability } = await loadWithRedis(redis);
+      redis.scan.mockResolvedValue(["0", []]);
       await expect(
         queuesMissingCapability(["playwright-global", "monitor-eu", "monitor-us", "monitor-ap"], "agent-test")
       ).resolves.toEqual(["monitor-us"]);
     });
+  });
+
+  it("queuesMissingCapability finds an old worker the index does not list, even right after a scan", async () => {
+    const old = JSON.stringify({ location: "eu", queues: ["q-old"] });
+    const redis = fakeRedis({ indexed: ["new"], values: { [`${PREFIX}new`]: hb, [`${PREFIX}old`]: old } });
+    const { getActiveWorkers, queuesMissingCapability } = await loadWithRedis(redis);
+    await getActiveWorkers(); // primes the legacy-scan cache with nothing
+    redis.scan.mockResolvedValue(["0", [`${PREFIX}old`]]);
+    await expect(queuesMissingCapability(["q-old"], "agent-test")).resolves.toEqual(["q-old"]);
   });
 });
