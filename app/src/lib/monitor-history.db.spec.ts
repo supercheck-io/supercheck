@@ -395,3 +395,28 @@ it("leaves out cancelled windows, shows project-wide and once windows, and never
   const after = await listMonitorMaintenanceSpans(scope, from, to);
   expect(after.filter((s) => new Date(s.start).getUTCHours() === 9 && s.start < to - 12 * HOUR)).toEqual([]);
 });
+
+it("uses a recurring window's stored occurrence times, starts a clipped occurrence at creation, and is not crowded out by old one-off windows", async () => {
+  const [row] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
+  const projectId = row.projectId!;
+  const organizationId = row.organizationId!;
+  const scope = { organizationId, projectId, monitorId };
+  const to = Date.now();
+  const from = to - 3 * 24 * HOUR;
+  const base = { organizationId, projectId, timezone: "UTC", durationMinutes: 60, startsOn: "2020-01-01", scope: "project" as const };
+  // 110 finished one-off windows from last year: none overlaps the range, so none may take a slot.
+  await mockDatabase.insert(schema.maintenanceWindows).values(
+    Array.from({ length: 110 }, (_, i) => ({ ...base, title: `Old ${i}`, recurrence: "once" as const, localStartTime: "01:00", occurrenceStartsAt: new Date(to - 300 * 24 * HOUR - i * HOUR), occurrenceEndsAt: new Date(to - 300 * 24 * HOUR - i * HOUR + 30 * MIN), completedAt: new Date() })),
+  );
+  // A daily 22:00 window whose current occurrence was ended after 20 minutes, created 90 minutes into its first rebuilt occurrence.
+  const midnight = Math.floor(to / (24 * HOUR)) * 24 * HOUR;
+  const storedStart = midnight - 2 * HOUR; // 22:00 yesterday
+  await mockDatabase.insert(schema.maintenanceWindows).values({
+    ...base, title: "Ended early", recurrence: "daily", localStartTime: "22:00",
+    occurrenceStartsAt: new Date(storedStart), occurrenceEndsAt: new Date(storedStart + 20 * MIN), createdAt: new Date(from - HOUR),
+  });
+  const spans = await listMonitorMaintenanceSpans(scope, from, to);
+  expect(spans).toContainEqual({ start: storedStart, end: storedStart + 20 * MIN });
+  // The rebuilt 22:00-23:00 of that day is replaced by the real 20 minutes.
+  expect(spans.some((s) => s.start === storedStart && s.end === storedStart + HOUR)).toBe(false);
+});

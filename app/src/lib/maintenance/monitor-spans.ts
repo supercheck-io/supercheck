@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 
 import { maintenanceWindows } from "@/db/schema";
 import { db } from "@/utils/db";
@@ -43,6 +43,11 @@ export async function listMonitorMaintenanceSpans(
         // A day of slack: startsOn is a local date, and a zone ahead of UTC can be a day ahead of it.
         lte(maintenanceWindows.startsOn, isoDate(to + 86_400_000)),
         or(isNull(maintenanceWindows.endsOn), gte(maintenanceWindows.endsOn, isoDate(from - 8 * 86_400_000))),
+        // A one-off window counts only when it overlaps the range, so old finished ones never fill the limit.
+        or(
+          ne(maintenanceWindows.recurrence, "once"),
+          and(lt(maintenanceWindows.occurrenceStartsAt, new Date(to)), gt(maintenanceWindows.occurrenceEndsAt, new Date(from))),
+        ),
         // Windows that cover the monitor: project scope, the monitor itself, or a service it is mapped to.
         sql`(${maintenanceWindows.scope} = 'project' OR EXISTS (
           SELECT 1 FROM maintenance_window_targets t WHERE t.window_id = ${maintenanceWindows.id} AND (
@@ -51,7 +56,7 @@ export async function listMonitorMaintenanceSpans(
           )))`,
       ),
     )
-    .orderBy(maintenanceWindows.id)
+    .orderBy(desc(maintenanceWindows.id))
     .limit(MAX_WINDOWS);
 
   const spans: MaintenanceSpan[] = [];
@@ -74,12 +79,19 @@ export async function listMonitorMaintenanceSpans(
       monthDay: row.monthDay,
     };
     // Never before the window existed: a window created today with an old startsOn did not cover past outages.
-    let cursor = new Date(Math.max(from, row.createdAt.getTime()));
+    const floor = Math.max(from, row.createdAt.getTime());
+    // The stored occurrence has the real times (ended or extended early included): it replaces the rebuilt one.
+    const stored = row.occurrenceStartsAt && row.occurrenceEndsAt ? { start: row.occurrenceStartsAt.getTime(), end: row.occurrenceEndsAt.getTime() } : null;
+    if (stored && stored.end > floor) spans.push({ start: Math.max(stored.start, floor), end: Math.min(stored.end, to) });
+    // shortcut: earlier occurrences are rebuilt from the current schedule (none are stored), so a schedule edit moves them; keep a history table if that matters.
+    let cursor = new Date(floor);
     for (let i = 0; i < MAX_OCCURRENCES_PER_WINDOW; i++) {
       const occurrence = occurrenceAtOrAfter(schedule, cursor);
       if (!occurrence || occurrence.startsAt.getTime() >= to) break;
-      add(occurrence.startsAt.getTime(), occurrence.endsAt.getTime());
       cursor = occurrence.endsAt;
+      if (stored && occurrence.startsAt.getTime() < stored.end && occurrence.endsAt.getTime() > stored.start) continue;
+      const start = Math.max(occurrence.startsAt.getTime(), floor);
+      if (occurrence.endsAt.getTime() > start && start < to) spans.push({ start, end: Math.min(occurrence.endsAt.getTime(), to) });
     }
   }
   return mergeSpans(spans);
