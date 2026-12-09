@@ -380,7 +380,6 @@ export async function completeSreEvidenceBrief(
   input: BriefInput,
   { collection, run, startedAt }: AdmittedEvidenceBrief,
 ): Promise<RunSreEvidenceBriefGenerationResult> {
-  const modelId = run.modelId;
 
   try {
     const { rows: evidenceRows } = await persistNativeEvidence({

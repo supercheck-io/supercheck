@@ -223,7 +223,7 @@ export function McpToolsDialog({ connector, open, onOpenChange }: McpToolsDialog
                         </span>
                       )}
                       {!blocked && !tool.readOnlyHint && !tool.destructiveHint && (
-                        <span className="block text-xs text-amber-700 dark:text-amber-300">
+                        <span className="block text-xs text-warning">
                           This server does not mark the tool read-only, so it may change data. Automatic runs never call it;
                           the AI can call it in a run someone starts, so allow only tools you are happy for it to call.
                         </span>
