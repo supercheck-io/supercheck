@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemberColumns, type OrgMember } from "./member-columns";
 
 type DialogProps = {
@@ -16,7 +16,8 @@ jest.mock("@/components/members/MemberAccessDialog", () => ({
       {
         type: "button",
         disabled: props.isLoading,
-        onClick: () => void props.onSubmit!({ role: "project_editor", selectedProjects: [], email: "u2@x.io" }),
+        // The real dialog catches a failed submit and shows the error.
+        onClick: () => void props.onSubmit!({ role: "project_editor", selectedProjects: [], email: "u2@x.io" }).catch(() => {}),
       },
       props.isLoading ? "Updating..." : "Update Access",
     );
@@ -78,5 +79,31 @@ describe("member actions cell", () => {
 
     resolvePut(json({ success: true, message: "ok" }));
     await screen.findByRole("button", { name: "Update Access" });
+  });
+
+  it.each([
+    ["success: false", () => Promise.resolve({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ success: false, error: "nope" }) })],
+    ["a rejected fetch", () => Promise.reject(new Error("network"))],
+  ])("re-enables Update Access after %s so the user can retry", async (_label, put) => {
+    const json = (body: unknown) => ({ ok: true, headers: { get: () => "application/json" }, json: async () => body });
+    const putMock = jest.fn(put);
+    global.fetch = jest.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/projects") return Promise.resolve(json({ success: true, data: [] }));
+      if (url.startsWith("/api/projects/members/")) return Promise.resolve(json({ success: true, projects: [] }));
+      return putMock();
+    }) as unknown as typeof fetch;
+
+    renderActions(member("u2", "project_editor"), "u1", "org_admin");
+    const trigger = screen.getByLabelText("Open actions for N-u2");
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Edit access/ }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Update Access" }));
+    const button = await screen.findByRole("button", { name: "Update Access" });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await waitFor(() => expect(putMock).toHaveBeenCalledTimes(2));
   });
 });

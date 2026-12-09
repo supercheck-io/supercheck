@@ -198,6 +198,13 @@ export function AlertSettings({
     }
   }, [monitorType, sslCheckEnabled, config.alertOnSslExpiration, updateConfig]);
 
+  // The SSL alert box is locked on, so a stored false must reach the parent too (local config already says true).
+  useEffect(() => {
+    if (monitorType === "website" && sslCheckEnabled && value && !value.alertOnSslExpiration) {
+      onChange?.({ ...config, alertOnSslExpiration: true });
+    }
+  }, [monitorType, sslCheckEnabled, value, config, onChange]);
+
   // Validate config whenever it changes - using stable reference to avoid loops
   useEffect(() => {
     const errors: { notificationProviders?: string; alertTypes?: string } = {};

@@ -33,11 +33,18 @@ jest.mock("@/lib/slack-delivery.service", () => ({
   deliverSlackText: jest.fn(async () => ({ success: true })),
 }));
 
+jest.mock("drizzle-orm", () => {
+  const actual = jest.requireActual("drizzle-orm");
+  return { ...actual, eq: jest.fn(actual.eq) };
+});
+
 jest.mock("@/lib/incident-notifications/webhook-verification", () => ({
   sendWebhookChallenge: jest.fn(async () => ({ verified: true })),
 }));
 
+import { eq } from "drizzle-orm";
 import { db } from "@/utils/db";
+import { hashVerificationToken } from "@/lib/subscriber-tokens";
 import { statusPageSubscribers } from "@/db/schema";
 import { deliverSlackText } from "@/lib/slack-delivery.service";
 import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
@@ -195,6 +202,13 @@ describe("public subscribe hardening", () => {
   const email = () =>
     subscribeToStatusPage({ statusPageId: pageId, subscriptionMode: "email", email: "a@example.com", subscribeToAllComponents: true, subscribeToAllIncidents: false });
 
+  // A rollback must be scoped to the token this request sent, so a newer request's row is never overwritten.
+  const expectRollbackScopedToSentToken = () => {
+    const { verificationUrl } = jest.mocked(renderStatusPageVerificationEmail).mock.calls.at(-1)![0] as { verificationUrl: string };
+    const sentToken = verificationUrl.split("/").pop()!;
+    expect(eq).toHaveBeenCalledWith(statusPageSubscribers.verificationTokenHash, hashVerificationToken(sentToken));
+  };
+
   it("does not rotate the token of a pending email subscriber again within the cooldown", async () => {
     row({ mode: "email", email: "a@example.com", updatedAt: new Date() });
     claimedRows = []; // the atomic UPDATE ... WHERE updated_at < cutoff matched nothing
@@ -226,6 +240,7 @@ describe("public subscribe hardening", () => {
     });
     const deleted = (mockDb.delete as jest.Mock).mock.calls.at(-1)?.[0];
     expect(deleted).toBe(statusPageSubscribers);
+    expectRollbackScopedToSentToken();
   });
 
   it("keeps an unsubscribed row's purge date when reactivating fails to send the email", async () => {
@@ -236,6 +251,7 @@ describe("public subscribe hardening", () => {
 
     expect((await email()).success).toBe(false);
     expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", purgeAt, verifiedAt }));
+    expectRollbackScopedToSentToken();
   });
 
   it("puts a pending row back when the resent verification email fails, so the cooldown does not block a retry", async () => {
@@ -247,6 +263,7 @@ describe("public subscribe hardening", () => {
 
     expect(result.success).toBe(false);
     expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", updatedAt: before }));
+    expectRollbackScopedToSentToken();
   });
 
   it("names the status page in the verification email, not its headline (the welcome email uses the name too)", async () => {

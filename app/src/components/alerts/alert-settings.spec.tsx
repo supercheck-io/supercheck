@@ -218,6 +218,18 @@ describe("AlertSettings SSL expiration alerts", () => {
     fireEvent.click(checkbox);
     expect(onChange).not.toHaveBeenCalledWith(expect.objectContaining({ alertOnSslExpiration: false }));
   });
+
+  it("saves a stored false as true on mount, since the box cannot be changed", () => {
+    const onChange = jest.fn();
+    render(<AlertSettings value={{ ...base, alertOnSslExpiration: false }} monitorType="website" sslCheckEnabled onChange={onChange} />);
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ alertOnSslExpiration: true }));
+  });
+
+  it("leaves a stored false alone on monitors that are not websites", () => {
+    const onChange = jest.fn();
+    render(<AlertSettings value={{ ...base, alertOnSslExpiration: false }} monitorType="http_request" sslCheckEnabled onChange={onChange} />);
+    expect(onChange).not.toHaveBeenCalledWith(expect.objectContaining({ alertOnSslExpiration: true }));
+  });
 });
 
 describe("AlertSettings warnings group (B24)", () => {
