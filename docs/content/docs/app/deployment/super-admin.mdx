@@ -1,12 +1,12 @@
 ---
 title: Super Admin
-description: Run system-wide administration on a self-hosted Supercheck install. Manage organizations, users, queues and locations, impersonate or ban users.
+description: Run system-wide administration on a self-hosted Supercheck install. Manage organizations, users and locations, impersonate or ban users.
 icon: ShieldCheck
 ---
 
 <Callout type="warn">Super Admin exists only on self-hosted installs. Supercheck Cloud users never see it.</Callout>
 
-Super Admin provides platform-level management for self-hosted deployments: users, organizations, queues, locations and system health.
+Super Admin provides platform-level management for self-hosted deployments: users, organizations, locations and system health.
 
 ## Enable Super Admin
 
@@ -16,7 +16,7 @@ Run the bootstrap script inside the app container with the admin's email. The us
 sudo docker compose exec app node scripts/bootstrap-admin.js admin@yourdomain.com
 ```
 
-Without an argument the script reads `SUPER_ADMIN_EMAIL`. The app container also runs it on every start, so a `SUPER_ADMIN_EMAIL` passed into the container promotes that user at startup. Pass the variable into the container; setting it only in your host shell or `.env` does not forward it through the shipped Compose files.
+Without an argument the script reads `SUPER_ADMIN_EMAIL`. Pass the variable into the container; setting it only in your host shell or `.env` does not forward it through the shipped Compose files.
 
 ```bash
 sudo docker compose exec -e SUPER_ADMIN_EMAIL=admin@yourdomain.com \
@@ -29,7 +29,7 @@ To revoke the role:
 sudo docker compose exec app node scripts/revoke-admin.js admin@yourdomain.com
 ```
 
-Revoking sets the user's system role back to `project_viewer` and invalidates their sessions. Organization memberships and project assignments are managed separately.
+Revoking resets the user's system role and invalidates their sessions; organization memberships stay as they are.
 
 ## Overview
 
@@ -45,20 +45,20 @@ View and manage every organization, with member counts, project counts and statu
 
 ## Deletions
 
-The **Deletions** tab lists organizations pending deletion, then background purges in progress.
+The **Deletions** tab lists organizations pending deletion, then purges in progress.
 
 - **Purge now** skips the grace window for one organization, such as for a legal erasure request. Enter a reason of at least 10 characters and type the organization ID. The purge is audited with your reason and cannot be undone. Organization owners cannot do this.
-- The purge table shows purges of organizations, projects, jobs and monitors that are queued, running or failed, with phase and last error. **Retry** gives a failed job a fresh set of attempts.
+- **Retry** gives a failed purge a fresh set of attempts.
 
 ## Users
 
-View users with their organization memberships and account status. The list shows up to 20,000 users, newest first; a notice appears when there are more than 20,000 users.
+View users with their organization memberships and account status. The list shows up to 20,000 users, newest first.
 
 ![Users](/screenshots/super-admin-users.webp)
 
 ## Queues
 
-Monitor queues for test execution, monitoring and background jobs: health, pending jobs and processing status. Queue controls can retry, promote or delete jobs and affect live work, so use them carefully. Admitted jobs retained for a disabled location stay visible and are labelled disabled.
+Monitor queues for test execution, monitoring and background jobs. Queue controls affect live work, so use them carefully.
 
 ![BullMQ Queues](/screenshots/super-admin-bullmq-queues.webp)
 
@@ -80,24 +80,20 @@ Fill in the fields below and select **Create Location**.
 | **Code** | Yes | Must match the worker's `WORKER_LOCATION` (such as `worker-pool`). Lowercase, 2–50 characters, letters, digits and hyphens only, no consecutive hyphens. Reserved codes (`global`, `all`, `default`, `none`, `any`, `local`, `job-scheduler`, `scheduler`) are blocked |
 | **Name** | Yes | Display name, such as "Worker Pool" |
 | **Region** | No | Descriptive label for administrators |
-| **Flag** | No | Emoji flag for the UI |
-| **Latitude**, **Longitude** | No | Coordinates for map visualization |
 | **Default location** | No | Makes it the default k6 job execution location |
-| **Sort Order** | No | Position in location lists |
-| **Browser execution (Playwright)** | No | Allows synthetic (Playwright) monitors in this location. Off for new locations created in the dashboard |
-| **Performance tests (k6)** | No | Allows k6 tests pinned to this location. Off for new locations created in the dashboard |
-| **Enabled** | No | Makes the location available for new checks and runs. On by default; turn it off to stage a region before anyone can select it. A disabled location cannot be the default |
+| **Browser execution (Playwright)** | No | Allows synthetic (Playwright) monitors in this location. Off for new locations |
+| **Performance tests (k6)** | No | Allows k6 tests pinned to this location. Off for new locations |
+| **Enabled** | No | Makes the location available for new checks and runs. On by default. A disabled location cannot be the default |
 
 <Accordions>
 <Accordion title="Workload capabilities" id="workload-capabilities">
 
 An enabled location always runs HTTP, SSL, ping, port, MCP and AI endpoint monitors. Browser (Playwright) and k6 workloads are opt-in per location:
 
-- **Synthetic monitors** need **Browser execution**. In the monitor form, locations without it stay visible but disabled ("Browser checks are not available in this region."), and a monitor with such a location selected cannot be saved until you deselect it.
+- **Synthetic monitors** need **Browser execution**. Locations without it stay visible but disabled in the monitor form.
 - **k6 tests** need **Performance tests**. `global` runs on any eligible k6 worker.
-- **Playwright tests and CI jobs** have no location of their own. A project is rejected only when every location it may use is probe-only.
-- Turning a capability off stops new executions shortly afterwards. Running executions finish and results are kept. Drain queued work first for a routine change: turning **Performance tests** off also stops that location's k6 workers, so k6 runs already queued there wait until it is turned back on.
-- Turning a capability on takes effect without a release. For k6, the worker must already include `k6` in `WORKER_QUEUES`; otherwise add that queue role and restart the worker before enabling **Performance tests**. An eligible consumer starts after the worker refreshes its location configuration.
+- **Playwright tests and CI jobs** have no location of their own and run on any worker.
+- Turning a capability off stops new executions shortly afterwards; running executions finish. For k6, the worker must already include `k6` in `WORKER_QUEUES`, otherwise add that queue role and restart the worker first.
 
 `WORKER_QUEUES` sets which queues a worker consumes; see [Multi-server deployment](/docs/app/deployment/multi-server#choosing-what-each-worker-runs).
 
@@ -110,7 +106,7 @@ An enabled location always runs HTTP, SSL, ping, port, MCP and AI endpoint monit
 | **Offline** | Enabled, but no workers connected |
 | **Disabled** | Unavailable for new checks and runs |
 
-A location becomes **Active** when it is enabled and a matching worker connects. Deploy a worker with the matching `WORKER_LOCATION` to bring it online; until the location is created, the worker appears in the **Unregistered worker locations** alert, which confirms it is reaching Redis. A disabled location never shows as Active and its workers do not consume its queues. See [Self-hosted deployment](/docs/app/deployment/self-hosted) for setup.
+A location becomes **Active** when it is enabled and a matching worker connects. Deploy a worker with the matching `WORKER_LOCATION` to bring it online. See [Self-hosted deployment](/docs/app/deployment/self-hosted) for setup.
 
 Only one location can be the default for k6 **job** executions; choosing a new default clears the previous one. Organization admins can restrict which locations a project may use.
 
@@ -136,7 +132,7 @@ Select **Impersonate User** to confirm.
 
 ![Impersonate User Dialog](/screenshots/super-admin-impersonate-user.webp)
 
-A banner at the bottom shows "Impersonating" with the user's email; select **Stop** to return to your admin session. You see the platform as the user does. These are refused while impersonating: creating CLI tokens, trigger keys and recorder keys; approving a CLI device login; connecting or disconnecting MCP apps; registering or rotating Private Agents; checkout, the billing portal, billing settings and seat changes; deleting or purging organizations, cancelling an organization deletion, deleting or restoring projects and deleting users; starting another impersonation; confirming Copilot actions; changing the profile, credentials, sessions, linked accounts and two-factor settings; revealing secret values or heartbeat ping URLs; and using secrets in monitors. Secret names and metadata still list; refused reveals are audited.
+A banner at the bottom shows "Impersonating" with the user's email; select **Stop** to return to your admin session. You see the platform as the user does. Changing accounts, credentials, two-factor settings and billing, and deleting organizations or users, are refused while impersonating. Secret reveals are refused and audited.
 
 ![Impersonation Banner](/screenshots/super-admin-impersonation-banner.webp)
 
@@ -164,7 +160,7 @@ Banning is reversible: the user cannot sign in until unbanned, and their data is
 
 ### Reset two-factor authentication
 
-Use this when a user has lost both their authenticator app and their backup codes. Verify the request first, for example by replying to the user's account email, because a reset removes a protection from the account.
+Use this when a user has lost both their authenticator app and their backup codes. Verify the request first, because a reset removes a protection from the account.
 
 <Steps>
 <Step>
@@ -175,7 +171,7 @@ Select **Reset two-factor**, then **Reset two-factor** again to confirm.
 </Step>
 </Steps>
 
-The reset removes the user's authenticator and backup codes and trusted devices, signs them out everywhere, revokes their CLI tokens and connected apps, records the reset in the audit log and emails the user. The email is best effort, so also tell the user yourself through your support channel. You can't reset your own 2FA here or while impersonating; turn your own off from **Account → Security**.
+The reset removes the user's authenticator, backup codes and trusted devices, signs them out everywhere, revokes their CLI tokens and connected apps, records the reset in the audit log and emails the user. Tell the user yourself too, because the email is best effort. You can't reset your own 2FA here; turn your own off from **Account → Security**.
 
 ## Security controls
 
