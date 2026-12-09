@@ -175,7 +175,7 @@ describe("sweepSreIncidents", () => {
         [{ id: "inc-1", organizationId: "org-1", projectId: "proj-1" }],
         [{ origin: "auto", status: "failed", startedAt: new Date(0), errorCode: "stale_run" }],
       );
-      expect(await sweepSreIncidents(now)).toEqual({ failedStale: 0, reconciled: 1, retriaged: 1, requeued: 0 });
+      expect(await sweepSreIncidents(now)).toEqual({ failedStale: 0, reconciled: 1, retriaged: 1, requeued: 0, signalled: 0 });
     } finally {
       spy.mockRestore();
     }
@@ -199,15 +199,15 @@ describe("sweepSreIncidents", () => {
       { origin: "auto", status: "failed", startedAt: new Date(0), errorCode: "stale_run" },
     ]);
     mockRecoveredSince.mockResolvedValue(recoveredAt);
-    expect(await sweepSreIncidents(now)).toEqual({ failedStale: 0, reconciled: 1, retriaged: 1, requeued: 0 });
+    expect(await sweepSreIncidents(now)).toEqual({ failedStale: 0, reconciled: 1, retriaged: 1, requeued: 0, signalled: 0 });
   });
 
   it("fails stale runs of any origin first, and a failing stale sweep does not starve the other branches", async () => {
     mockFailStaleRuns.mockResolvedValueOnce(2);
-    expect(await sweepSreIncidents(now)).toEqual({ failedStale: 2, reconciled: 0, retriaged: 0, requeued: 0 });
+    expect(await sweepSreIncidents(now)).toEqual({ failedStale: 2, reconciled: 0, retriaged: 0, requeued: 0, signalled: 0 });
     mockFailStaleRuns.mockRejectedValueOnce(new Error("db down"));
     mockResults.push([monitorRow()], []);
     mockRecoveredSince.mockResolvedValue(recoveredAt);
-    expect(await sweepSreIncidents(now)).toEqual({ failedStale: 0, reconciled: 1, retriaged: 0, requeued: 0 });
+    expect(await sweepSreIncidents(now)).toEqual({ failedStale: 0, reconciled: 1, retriaged: 0, requeued: 0, signalled: 0 });
   });
 });

@@ -1,7 +1,7 @@
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
-import { and, eq, gte, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull, ne, sql } from "drizzle-orm";
 
-import { alertHistory, jobs, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
+import { alertHistory, jobs, monitorResults, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
 import { recoverableTrigger } from "@/lib/sre/incident-lifecycle";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
@@ -11,7 +11,8 @@ import {
   startAutomaticIncidentTriage,
 } from "@/sre/lib/background-alert-triage";
 import { STALE_RUN_AFTER_MS, failStaleSreInvestigationRunsForIncident, failStaleSreRuns } from "@/sre/lib/stale-run-recovery";
-import { enqueueSreAlertTriageJob } from "@/sre/lib/background-alert-triage-queue";
+import { enqueueSreAlertTriageJob, enqueueSreSourceFailure } from "@/sre/lib/background-alert-triage-queue";
+import { isMonitorInMaintenance } from "@/lib/maintenance/predicate";
 import { db } from "@/utils/db";
 
 const logger = createLogger({ module: "sre-incident-sweep" }) as {
@@ -73,7 +74,11 @@ export async function sweepSreIncidents(now = new Date()) {
       logger.error({ error }, "Missed alert requeue failed");
       return 0;
     });
-    return { failedStale, reconciled, retriaged, requeued };
+    const signalled = await openUnsignalledFailures(now, Date.now() + TICK_BUDGET_MS / 2).catch((error) => {
+      logger.error({ error }, "Unsignalled failure sweep failed");
+      return 0;
+    });
+    return { failedStale, reconciled, retriaged, requeued, signalled };
   });
 }
 
@@ -324,6 +329,82 @@ export async function requeueMissedAlerts(now = new Date(), deadline = Infinity)
     } catch (error) {
       // Redis is still down: the rest would fail the same way; the next tick retries.
       logger.error({ error }, "Missed alert requeue stopped");
+      break;
+    }
+  }
+  return count;
+}
+
+/**
+ * Opens the incident of a monitor whose failure the worker counted as alerted (its first alert window is used) but that
+ * has no incident for the current outage. Monitor cycles close in a process with no queue access, so this is how
+ * their failures (with or without channels) reach incidents; it also recovers a lost worker enqueue. The worker counts
+ * a failure only once it is past the threshold, outside maintenance and with failure alerts or incidents on, so no
+ * threshold logic is repeated here. firedAt is the latest check: the same job id as the worker's own signal for it.
+ */
+export async function openUnsignalledFailures(now = new Date(), deadline = Infinity): Promise<number> {
+  // Mirrors the worker's isMultiLocationEvaluation from config: multi-location counters live on the monitor,
+  // single-location ones on its latest result row.
+  const locations = sql`${monitors.config}->'locationConfig'->'locations'`;
+  const multiLocation = sql`(${monitors.config}->'locationConfig'->>'enabled' = 'true'
+    and jsonb_typeof(${locations}) = 'array'
+    and (select count(distinct l) from jsonb_array_elements_text(case when jsonb_typeof(${locations}) = 'array' then ${locations} else '[]'::jsonb end) l) > 1)`;
+  const aggregated = sql`${monitors.config}->'aggregatedAlertState'`;
+  const candidates = await db
+    .select({ id: monitors.id, lastCheckAt: monitors.lastCheckAt })
+    .from(monitors)
+    .where(
+      and(
+        eq(monitors.status, "down"),
+        eq(monitors.enabled, true),
+        liveMonitor(),
+        isNotNull(monitors.lastCheckAt),
+        gte(monitors.lastStatusChangeAt, new Date(now.getTime() - RECOVERY_MAX_AGE_MS)),
+        // incidentsEnabled (app/src/lib/incident-settings.ts): on by default with alerts, opt-in without.
+        sql`case when ${monitors.alertConfig}->>'enabled' = 'true'
+          then ${monitors.alertConfig}->>'incidentEnabled' is distinct from 'false'
+          else ${monitors.alertConfig}->>'incidentEnabled' = 'true' end`,
+        sql`case when ${multiLocation}
+          then case when jsonb_typeof(${aggregated}->'alertsSentForFailure') = 'number'
+              and jsonb_typeof(${aggregated}->'consecutiveFailureCount') = 'number'
+            then (${aggregated}->>'alertsSentForFailure')::numeric >= 1
+              and (${aggregated}->>'consecutiveFailureCount')::numeric > 0
+            else false end
+          else coalesce((select r.alerts_sent_for_failure from ${monitorResults} r
+            where r.monitor_id = ${monitors.id} order by r.checked_at desc limit 1), 0) >= 1 end`,
+        // Covered: an incident of this monitor that took an alert since the outage began (open or already resolved by a person).
+        sql`not exists (
+          select 1 from ${sreIncidentAlerts} ia
+          join ${sreIncidents} i on i.id = ia.incident_id
+          join ${sreAlertEvents} e on e.id = ia.alert_event_id
+          where i.organization_id = ${monitors.organizationId}
+            and i.project_id = ${monitors.projectId}
+            and e.source_type = 'monitor'
+            and e.source_id = ${monitors.id}
+            and coalesce(i.last_alert_at, i.created_at) >= ${monitors.lastStatusChangeAt})`,
+      ),
+    )
+    .orderBy(sql`random()`)
+    .limit(BATCH);
+
+  let count = 0;
+  for (const monitor of candidates) {
+    if (Date.now() > deadline) break;
+    if (!monitor.lastCheckAt) continue;
+    try {
+      // Muted at the processor too; skipping here keeps a monitor in maintenance from queueing a job every tick.
+      if (await isMonitorInMaintenance(monitor.id, monitor.lastCheckAt)) continue;
+      const job = await enqueueSreSourceFailure({
+        sourceType: "monitor",
+        sourceId: monitor.id,
+        type: "monitor_failure",
+        message: "Monitor is down",
+        firedAt: monitor.lastCheckAt.toISOString(),
+      });
+      if (job) count++;
+    } catch (error) {
+      // Redis is down: the rest would fail the same way; the next tick retries.
+      logger.error({ error, sourceId: monitor.id }, "Unsignalled failure enqueue stopped");
       break;
     }
   }
