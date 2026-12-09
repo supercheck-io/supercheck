@@ -114,11 +114,10 @@ const POLL = "Poll with list_investigations (incidentId) and get_investigation; 
 export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void {
   const actor = { organizationId: ctx.organizationId, projectId: ctx.projectId, userId: ctx.userId };
   const write = { resource: "sre_incident", action: "update", scope: MCP_INCIDENTS_WRITE_SCOPE } as const;
-  // These can email participants and post to the project's notification channels.
-  const notifying = { ...write, openWorld: true } as const;
-  // OpenAI's guideline: only additive writes are non-destructive. Status, assignee and field changes overwrite state.
+  // OpenAI plugin guideline 6.3: only additive writes are non-destructive. Overwrites, status changes and sends that cannot be unsent are destructive.
   const changing = { ...write, destructive: true } as const;
-  const notifyingChange = { ...notifying, destructive: true } as const;
+  // These email participants and post to the project's notification channels.
+  const notifying = { ...changing, openWorld: true } as const;
   // Replaces every post-mortem section; a section left out is saved empty.
   const overwriting = { ...write, destructive: true } as const;
 
@@ -130,11 +129,11 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
     return { incidentNumber: result.incident.incidentNumber, changed: result.changed };
   }
 
-  tool("assign_incident", "Assign an incident, or set its commander. Pass assigneeUserId null to unassign. The assignee must be someone who can act on the incident." + UNTRUSTED, notifyingChange,
+  tool("assign_incident", "Assign an incident, or set its commander. Pass assigneeUserId null to unassign. The assignee must be someone who can act on the incident." + UNTRUSTED, notifying,
     { id: idArg, assigneeUserId: idArg.nullable(), role: z.enum(["assignee", "commander"]).default("assignee") },
     ({ id, assigneeUserId, role }) => lifecycle(id, () => assignIncident(actor, id, assigneeUserId, role)));
   tool("create_incident", "Declare an incident by hand, for an outage no monitor caught (for example a user report). Sends the project's incident notifications. Optionally list affected services and monitors: their next alerts join this incident. It never posts to a public status page." + UNTRUSTED,
-    { resource: "sre_incident", action: "create", scope: MCP_INCIDENTS_WRITE_SCOPE, openWorld: true },
+    { resource: "sre_incident", action: "create", scope: MCP_INCIDENTS_WRITE_SCOPE, openWorld: true, destructive: true },
     {
       title: z.string().trim().min(1).max(500),
       severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).default("sev3"),
@@ -244,7 +243,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       const result = await addIncidentUpdate(actor, id, text);
       return result.ok ? { ...result, changed: true } : result;
     }));
-  tool("update_incident", "Change an incident's status, title, severity or primary service. Pass only the fields to change. To resolve, use resolve_incident." + UNTRUSTED, notifyingChange,
+  tool("update_incident", "Change an incident's status, title, severity or primary service. Pass only the fields to change. To resolve, use resolve_incident." + UNTRUSTED, notifying,
     {
       id: idArg,
       status: z.enum(INCIDENT_EDIT_STATUSES).optional(),
@@ -269,15 +268,15 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!result.ok) throw new McpToolFailure(result.code, result.error);
       return { id, saved: true };
     });
-  tool("acknowledge_incident", "Acknowledge an incident. Claims it for you if it is unassigned." + UNTRUSTED, notifyingChange, { id: idArg },
+  tool("acknowledge_incident", "Acknowledge an incident. Claims it for you if it is unassigned." + UNTRUSTED, notifying, { id: idArg },
     ({ id }) => lifecycle(id, () => acknowledgeIncident(actor, id)));
-  tool("resolve_incident", "Resolve an incident with a resolution summary." + UNTRUSTED, notifyingChange,
+  tool("resolve_incident", "Resolve an incident with a resolution summary." + UNTRUSTED, notifying,
     { id: idArg, resolutionSummary: z.string().trim().min(1).max(MAX_RESOLUTION_SUMMARY_LENGTH) },
     ({ id, resolutionSummary }) => lifecycle(id, () => resolveIncident(actor, id, resolutionSummary)));
 
   const sre = { resource: "sre_incident", action: "investigate", scope: MCP_SRE_SCOPE } as const;
   // Findings are sent to notification channels, and investigations can query live connectors.
-  // Each start spends plan allowance or paid overage, and a brief replaces the previous one: destructive.
+  // Each run overwrites incident fields (root-cause headline, status or triage pointer): destructive.
   const sreStart = { ...sre, destructive: true } as const;
   const sreNotifying = { ...sreStart, openWorld: true } as const;
   tool("triage_incident", "Start AI triage of an incident. " + POLL + UNTRUSTED, sreNotifying, { incidentId: idArg }, async ({ incidentId }) => {

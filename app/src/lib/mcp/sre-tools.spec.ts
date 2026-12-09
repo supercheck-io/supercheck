@@ -75,6 +75,7 @@ jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: (...a: u
 
 import { SreInvestigationBillingError as FakeBillingError } from "@/lib/sre/investigation-billing";
 import { registerMcpTools } from "./tools";
+import { MCP_PERMISSIONS } from "./config";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerSreTools, type ToolRegistrar } from "./sre-tools";
 import type { McpCallContext } from "./context";
@@ -430,13 +431,15 @@ describe("maintenance window get, update and delete", () => {
     return handlers;
   }
 
-  it("marks every write except the additive ones as destructive (OpenAI plugin guideline 6.3), and every tool that can notify as open-world", () => {
+  it("marks every write except the purely additive one as destructive (OpenAI plugin guideline 6.3), and every tool that can notify as open-world", () => {
     const annotations = new Map<string, { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean }>();
     registerMcpTools({ registerTool: (n: string, c: { annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean } }) => annotations.set(n, c.annotations) } as unknown as McpServer, { ...base, scopes: ["mcp:read", "mcp:incidents:write", "mcp:sre"] });
-    const additive = ["create_incident", "add_incident_note", "create_maintenance_window"];
+    const writes = new Set<string>(MCP_PERMISSIONS.filter((p) => p.scope !== "mcp:read").flatMap((p) => [...p.tools]));
+    const additive = ["create_maintenance_window"];
     const openWorld = ["create_incident", "assign_incident", "acknowledge_incident", "resolve_incident", "add_incident_note", "update_incident", "triage_incident", "investigate_incident"];
     for (const [name, a] of annotations) {
-      expect([name, a.destructiveHint]).toEqual([name, !a.readOnlyHint && !additive.includes(name)]);
+      expect([name, a.readOnlyHint]).toEqual([name, !writes.has(name)]);
+      expect([name, a.destructiveHint]).toEqual([name, writes.has(name) && !additive.includes(name)]);
       expect([name, a.openWorldHint]).toEqual([name, openWorld.includes(name)]);
     }
     expect(annotations.size).toBeGreaterThanOrEqual(44);
