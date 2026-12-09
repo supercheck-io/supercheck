@@ -37,14 +37,24 @@ export function CopyCommand() {
 const OVERVIEW_VIDEO_ID = "TI6K537E2aE";
 
 /** Hero screenshot that swaps in place for the YouTube player on click, so nothing from YouTube loads until then. */
-export function HeroVideo({ children }: { children: React.ReactNode }) {
+export function HeroVideo({
+  children,
+  videoId = OVERVIEW_VIDEO_ID,
+  title = "Supercheck overview video",
+  label = "Watch the overview · 3 min",
+}: {
+  children: React.ReactNode;
+  videoId?: string;
+  title?: string;
+  label?: string;
+}) {
   const [playing, setPlaying] = useState(false);
 
   if (playing) {
     return (
       <iframe
-        src={`https://www.youtube-nocookie.com/embed/${OVERVIEW_VIDEO_ID}?autoplay=1&rel=0&modestbranding=1`}
-        title="Supercheck overview video"
+        src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1`}
+        title={title}
         allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
         allowFullScreen
         referrerPolicy="strict-origin-when-cross-origin"
@@ -57,7 +67,7 @@ export function HeroVideo({ children }: { children: React.ReactNode }) {
     <button
       type="button"
       onClick={() => setPlaying(true)}
-      aria-label="Watch the overview · 3 min video"
+      aria-label={`${label} video`}
       className="group absolute inset-0 size-full cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-fd-primary"
     >
       {children}
@@ -69,7 +79,7 @@ export function HeroVideo({ children }: { children: React.ReactNode }) {
         <span className="flex size-10 items-center justify-center rounded-full bg-fd-foreground text-fd-background">
           <Play className="ml-0.5 size-4 fill-current" />
         </span>
-        Watch the overview · 3 min
+        {label}
       </span>
     </button>
   );
