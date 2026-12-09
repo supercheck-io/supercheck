@@ -8,6 +8,7 @@ jest.mock("@/lib/mcp/discovery", () => ({
 
 import * as authorizationServer from "./oauth-authorization-server/api/auth/route";
 import * as protectedResource from "./oauth-protected-resource/api/mcp/route";
+import * as openaiChallenge from "./openai-apps-challenge/route";
 
 describe("well-known discovery routes", () => {
   it("publish each document at the path RFC 8414 and RFC 9728 derive from the issuer and the resource", () => {
@@ -26,5 +27,12 @@ describe("well-known discovery routes", () => {
   it("are never cached or prerendered, since they depend on the flag and the request", () => {
     expect(authorizationServer.dynamic).toBe("force-dynamic");
     expect(protectedResource.dynamic).toBe("force-dynamic");
+  });
+
+  it("serve the OpenAI domain challenge as the bare token in plain text", async () => {
+    const res = openaiChallenge.GET();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^text\/plain/);
+    expect(await res.text()).toBe(openaiChallenge.OPENAI_APPS_CHALLENGE);
   });
 });

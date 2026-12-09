@@ -537,7 +537,7 @@ describe("MCP tools", () => {
     queue.push([{ id: id(5), title: "t", type: "browser" }]);
     queue.push([{ name: "a" }, { name: "b" }]);
     const res = await handlers.get("get_requirement")!({ id: id(1) });
-    expect(res.structuredContent.requirement).toMatchObject({ tags: ["a", "b"], externalUrl: "https://jira.example.com", coverage: { status: "covered", linkedTestCount: 1 }, tests: [{ id: id(5), title: "t", type: "browser" }] });
+    expect(res.structuredContent.requirement).toMatchObject({ tags: ["a", "b"], externalUrl: "https://jira.example.com/browse/J-1", coverage: { status: "covered", linkedTestCount: 1 }, tests: [{ id: id(5), title: "t", type: "browser" }] });
     expect(JSON.stringify(res)).not.toContain("token=Z");
     expect(JSON.stringify(res)).not.toContain("stale-legacy");
   });
