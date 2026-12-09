@@ -71,7 +71,7 @@ The CLI falls back to exponential backoff for non-numeric or negative values.
 | `1` | General error | Test failed, validation error |
 | `2` | Authentication error | Invalid token, expired token |
 | `3` | Configuration error | Missing config, invalid schema |
-| `4` | Network / API error | API unreachable, or any API error response other than 401 (such as 404, 409 or 5xx); `whoami` and `login --token` exit `2` on 403 |
+| `4` | Network / API error | API unreachable, or any API error response other than 401 (such as 404, 409 or 5xx); `whoami`, `login --token` and `link` exit `2` on 403 |
 | `5` | Timeout | Operation exceeded `--timeout` |
 | `130` | Interrupted | Cancelled with Ctrl-C |
 
