@@ -2337,9 +2337,9 @@ export class MonitorService {
 
       // Addresses disagree (some timed out, others refused or unreachable): no address accepted, judged like a timeout.
       const noAddressAccepted =
-        codes.length > 0 &&
-        codes.every((code) => NO_CONNECT_CODES.has(code)) &&
-        !errorCode;
+        !errorCode &&
+        codes.includes('ETIMEDOUT') &&
+        codes.every((code) => NO_CONNECT_CODES.has(code));
       if (isTimeoutError(error) || noAddressAccepted) {
         // A filtered port drops the SYN, but so does a powered-off host: only pass if the host answers elsewhere.
         const hostAlive = aliveProbe ? await aliveProbe : false;

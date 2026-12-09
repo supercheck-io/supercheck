@@ -37,6 +37,10 @@ const MISSED_ALERT_GRACE_MS = 10 * 60 * 1000;
 const MISSED_ALERT_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 // Per project, so one noisy project cannot crowd out the rest.
 const MISSED_ALERT_PER_PROJECT = 10;
+// Unsignalled failures: the wait before the sweep signals a check itself, and how often an open incident of a continuing
+// outage is refreshed (one repeat alert) so the recovery reconcile, which only looks back RECOVERY_MAX_AGE_MS, still sees it.
+const SIGNAL_GRACE_MS = 30_000;
+const INCIDENT_REFRESH_MS = 24 * 60 * 60 * 1000;
 const MISSED_ALERT_TYPES = ["monitor_failure", "job_failed", "job_timeout", "ssl_expiring"];
 
 type AlertConfig = { autoResolveIncident?: boolean; recoveryThreshold?: number } | null;
@@ -343,12 +347,27 @@ export async function requeueMissedAlerts(now = new Date(), deadline = Infinity)
  * threshold logic is repeated here. firedAt is the latest check: the same job id as the worker's own signal for it.
  */
 export async function openUnsignalledFailures(now = new Date(), deadline = Infinity): Promise<number> {
-  // Mirrors the worker's isMultiLocationEvaluation from config: multi-location counters live on the monitor,
-  // single-location ones on its latest result row.
+  // Mirrors the worker's isMultiLocationEvaluation (several configured locations, or a cycle with results from several
+  // regions, as default regions give): multi-location counters live on the monitor, single-location ones on the latest row.
   const locations = sql`${monitors.config}->'locationConfig'->'locations'`;
-  const multiLocation = sql`(${monitors.config}->'locationConfig'->>'enabled' = 'true'
+  const multiLocation = sql`((${monitors.config}->'locationConfig'->>'enabled' = 'true'
     and jsonb_typeof(${locations}) = 'array'
-    and (select count(distinct l) from jsonb_array_elements_text(case when jsonb_typeof(${locations}) = 'array' then ${locations} else '[]'::jsonb end) l) > 1)`;
+    and (select count(distinct l) from jsonb_array_elements_text(case when jsonb_typeof(${locations}) = 'array' then ${locations} else '[]'::jsonb end) l) > 1)
+    or (select count(distinct g.location) from ${monitorResults} g
+      where g.monitor_id = ${monitors.id}
+        and g.execution_group_id = (select r.execution_group_id from ${monitorResults} r
+          where r.monitor_id = ${monitors.id} order by r.checked_at desc limit 1)) > 1)`;
+  // Incidents of this monitor that took an alert since the current outage began.
+  const outageIncidents = sql`select 1 from ${sreIncidentAlerts} ia
+    join ${sreIncidents} i on i.id = ia.incident_id
+    join ${sreAlertEvents} e on e.id = ia.alert_event_id
+    where i.organization_id = ${monitors.organizationId}
+      and i.project_id = ${monitors.projectId}
+      and e.project_id = ${monitors.projectId}
+      and e.source_type = 'monitor'
+      and e.source_id = ${monitors.id}
+      and coalesce(i.last_alert_at, i.created_at) >= ${monitors.lastStatusChangeAt}`;
+  const refreshBefore = new Date(now.getTime() - INCIDENT_REFRESH_MS).toISOString();
   const aggregated = sql`${monitors.config}->'aggregatedAlertState'`;
   const candidates = await db
     .select({ id: monitors.id, lastCheckAt: monitors.lastCheckAt })
@@ -359,7 +378,11 @@ export async function openUnsignalledFailures(now = new Date(), deadline = Infin
         eq(monitors.enabled, true),
         liveMonitor(),
         isNotNull(monitors.lastCheckAt),
-        gte(monitors.lastStatusChangeAt, new Date(now.getTime() - RECOVERY_MAX_AGE_MS)),
+        // Leaves the regional worker time to deliver its own signal for the same check first.
+        sql`${monitors.lastCheckAt} < ${new Date(now.getTime() - SIGNAL_GRACE_MS).toISOString()}::timestamptz`,
+        // A recent outage, or one whose open incident needs its daily refresh (below). Older outages are never backfilled.
+        sql`(${monitors.lastStatusChangeAt} >= ${new Date(now.getTime() - RECOVERY_MAX_AGE_MS).toISOString()}::timestamptz
+          or exists (${outageIncidents} and i.status <> 'resolved'))`,
         // incidentsEnabled (app/src/lib/incident-settings.ts): on by default with alerts, opt-in without.
         sql`case when ${monitors.alertConfig}->>'enabled' = 'true'
           then ${monitors.alertConfig}->>'incidentEnabled' is distinct from 'false'
@@ -372,16 +395,11 @@ export async function openUnsignalledFailures(now = new Date(), deadline = Infin
             else false end
           else coalesce((select r.alerts_sent_for_failure from ${monitorResults} r
             where r.monitor_id = ${monitors.id} order by r.checked_at desc limit 1), 0) >= 1 end`,
-        // Covered: an incident of this monitor that took an alert since the outage began (open or already resolved by a person).
-        sql`not exists (
-          select 1 from ${sreIncidentAlerts} ia
-          join ${sreIncidents} i on i.id = ia.incident_id
-          join ${sreAlertEvents} e on e.id = ia.alert_event_id
-          where i.organization_id = ${monitors.organizationId}
-            and i.project_id = ${monitors.projectId}
-            and e.source_type = 'monitor'
-            and e.source_id = ${monitors.id}
-            and coalesce(i.last_alert_at, i.created_at) >= ${monitors.lastStatusChangeAt})`,
+        // Covered: an incident of this outage that a person resolved, or an open one alerted within the refresh interval.
+        // The daily refresh keeps a long outage's incident inside the recovery reconcile's window, since no other signal
+        // reaches it from the control plane.
+        sql`not exists (${outageIncidents}
+          and (i.status = 'resolved' or coalesce(i.last_alert_at, i.created_at) >= ${refreshBefore}::timestamptz))`,
       ),
     )
     .orderBy(sql`random()`)

@@ -405,6 +405,58 @@ describe("unsignalled monitor failures", () => {
     expect(await sweepAndProcess()).toBe(0);
   });
 
+  it("reads the aggregated state when default regions ran the cycle, without a location config", async () => {
+    const t = await tenant();
+    const checkedAt = await failing(t, { alertsSent: 0, config: { aggregatedAlertState: { alertsSentForFailure: 1, consecutiveFailureCount: 2 } } });
+    // The same cycle also reported from a second region: the worker evaluated it as multi-location.
+    const [latest] = await mockDatabase.select().from(schema.monitorResults).where(eq(schema.monitorResults.monitorId, t.monitorId));
+    await mockDatabase.update(schema.monitorResults).set({ executionGroupId: "cycle-1", location: "eu-central" }).where(eq(schema.monitorResults.id, latest.id));
+    await mockDatabase.insert(schema.monitorResults).values({ monitorId: t.monitorId, checkedAt: new Date(checkedAt.getTime() - 1000), status: "down", isUp: false, location: "us-east", executionGroupId: "cycle-1" });
+    expect(await sweepAndProcess()).toBe(1);
+    expect(await monitorIncidents(t)).toHaveLength(1);
+  });
+
+  it("leaves a check from the last 30 seconds to the worker's own signal", async () => {
+    const t = await tenant();
+    await failing(t);
+    await mockDatabase.update(schema.monitors).set({ lastCheckAt: new Date() }).where(eq(schema.monitors.id, t.monitorId));
+    expect(await sweepAndProcess()).toBe(0);
+  });
+
+  it("does not count an incident of an earlier outage, nor reopen one a person resolved during this outage", async () => {
+    const earlier = await tenant();
+    await incident(earlier, { alertMinutesAgo: 60, status: "resolved" });
+    await failing(earlier, { downMinutesAgo: 10 });
+    expect(await sweepAndProcess()).toBe(1);
+
+    const closedByPerson = await tenant();
+    await failing(closedByPerson, { downMinutesAgo: 30 });
+    await incident(closedByPerson, { alertMinutesAgo: 20, status: "resolved" });
+    expect(await sweepAndProcess()).toBe(0);
+  });
+
+  it("refreshes the open incident of an outage older than the recovery window once a day, so recovery still resolves it", async () => {
+    const t = await tenant();
+    await failing(t, { downMinutesAgo: 3 * 24 * 60 });
+    const id = await incident(t, { alertMinutesAgo: 3 * 24 * 60 - 5, createdMinutesAgo: 3 * 24 * 60 - 5 });
+    expect(await sweepAndProcess()).toBe(1);
+    const [refreshed] = await mockDatabase.select().from(schema.sreIncidents).where(eq(schema.sreIncidents.id, id));
+    expect(refreshed.alertCount).toBe(2);
+    expect(refreshed.lastAlertAt!.getTime()).toBeGreaterThan(minutesAgo(5).getTime());
+    // Refreshed today: nothing more until tomorrow.
+    expect(await sweepAndProcess()).toBe(0);
+    await setMonitor(t, "up", 0.5);
+    await mockDatabase.insert(schema.monitorResults).values({ monitorId: t.monitorId, status: "up", isUp: true, consecutiveSuccessCount: 1 });
+    expect(await reconcileRecoveries()).toBe(1);
+    expect((await statusOf(id))[id]).toBe("resolved");
+  });
+
+  it("never backfills an outage older than the recovery window that has no open incident", async () => {
+    const t = await tenant();
+    await failing(t, { downMinutesAgo: 3 * 24 * 60 });
+    expect(await sweepAndProcess()).toBe(0);
+  });
+
   it("is idempotent with the worker's own signal for the same check", async () => {
     const t = await tenant();
     const checkedAt = await failing(t);
