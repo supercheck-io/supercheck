@@ -7,7 +7,7 @@ import { z } from "zod";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { MAX_CLI_TOKENS_PER_PROJECT, countUsableCliKeys, descendantKeyIds, lockProjectForKeyIssuance } from "@/lib/auth/cli-key-service";
+import { MAX_CLI_TOKENS_PER_PROJECT, countUsableCliKeys, descendantKeyIds, lockKeyTree, lockProjectForKeyIssuance } from "@/lib/auth/cli-key-service";
 import { createLogger } from "@/lib/logger/pino-config";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
@@ -114,6 +114,7 @@ export async function PATCH(
     if (enabled !== undefined) updateData.enabled = enabled;
     if (name !== undefined) updateData.name = name;
 
+    const cascaded: string[] = [];
     // Re-enabling must respect the same per-project cap as issuance (serialised by the same lock).
     const updated = await db.transaction(async (tx) => {
       if (enabled === true || name !== undefined) await lockProjectForKeyIssuance(tx, context.project.id);
@@ -134,11 +135,12 @@ export async function PATCH(
         const [dup] = await tx.select({ id: apikey.id }).from(apikey).where(and(eq(apikey.projectId, context.project.id), isNull(apikey.jobId), eq(apikey.name, name), ne(apikey.id, tokenId))).limit(1);
         if (dup) return "name_conflict" as const;
       }
+      // Disabling a token disables what it minted. The tree is locked first, so a mint in flight cannot leave a live child.
+      const children = enabled === false ? await lockKeyTree(tx, tokenId) : [];
       const [row] = await tx.update(apikey).set(updateData).where(eq(apikey.id, tokenId)).returning();
-      // Disabling a token disables what it minted.
-      if (enabled === false) {
-        const children = await descendantKeyIds(tx, tokenId);
-        if (children.length) await tx.update(apikey).set({ enabled: false, updatedAt: new Date() }).where(inArray(apikey.id, children));
+      if (children.length) {
+        await tx.update(apikey).set({ enabled: false, updatedAt: new Date() }).where(inArray(apikey.id, children));
+        cascaded.push(...children);
       }
       return row;
     });
@@ -167,6 +169,18 @@ export async function PATCH(
       metadata: { enabled, name },
       success: true,
     });
+
+    for (const childId of cascaded) {
+      await logAuditEvent({
+        userId: context.userId,
+        organizationId: context.organizationId,
+        action: "cli_token_updated",
+        resource: "api_key",
+        resourceId: childId,
+        metadata: { enabled: false, cascadedFrom: tokenId },
+        success: true,
+      });
+    }
 
     return NextResponse.json({
       success: true,
@@ -227,8 +241,23 @@ export async function DELETE(
       return NextResponse.json({ error: "CLI token not found" }, { status: 404 });
     }
 
-    // Revoking a token also revokes every token minted with it.
-    await db.delete(apikey).where(inArray(apikey.id, [tokenId, ...(await descendantKeyIds(db, tokenId))]));
+    // Revoking a token also revokes every token minted with it; the tree is locked so none is added meanwhile.
+    const cascaded = await db.transaction(async (tx) => {
+      const children = await lockKeyTree(tx, tokenId);
+      await tx.delete(apikey).where(inArray(apikey.id, [tokenId, ...children]));
+      return children;
+    });
+    for (const childId of cascaded) {
+      await logAuditEvent({
+        userId: context.userId,
+        organizationId: context.organizationId,
+        action: "cli_token_revoked",
+        resource: "api_key",
+        resourceId: childId,
+        metadata: { projectId: context.project.id, cascadedFrom: tokenId },
+        success: true,
+      });
+    }
 
     await logAuditEvent({
       userId: context.userId,

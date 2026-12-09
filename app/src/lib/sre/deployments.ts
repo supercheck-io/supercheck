@@ -33,7 +33,7 @@ const environmentName = z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9._-]+
 export const recordDeploymentSchema = z
   .object({
     service: serviceName,
-    environment: environmentName.default("production"),
+    environment: environmentName.optional(),
     version: plainLine(128).optional(),
     commitSha: z.string().trim().regex(/^[0-9a-fA-F]{7,40}$/, "Use a 7 to 40 character commit SHA").transform((v) => v.toLowerCase()).optional(),
     commitMessage: z.string().max(2000).refine((v) => !CONTROL_EXCEPT_WHITESPACE.test(v), "Remove control characters").optional(),
@@ -135,6 +135,19 @@ export async function recordDeployment(scope: Scope, raw: z.output<typeof record
   const service = await findService(scope, raw.service);
   if (!service) return { ok: false, code: "not_found", error: `Service "${raw.service}" was not found in this project` };
 
+  // A call that omits the environment (a finish call from a direct API caller) continues the one in-progress deploy
+  // with this reference; with none or several to choose from, it is a production deploy.
+  let environment = raw.environment;
+  if (!environment && raw.sourceRef) {
+    const open = await db
+      .select({ environment: sreServiceDeployments.environment })
+      .from(sreServiceDeployments)
+      .where(and(eq(sreServiceDeployments.serviceId, service.id), eq(sreServiceDeployments.sourceRef, raw.sourceRef), eq(sreServiceDeployments.status, "in_progress")))
+      .limit(2);
+    if (open.length === 1) environment = open[0].environment;
+  }
+  environment ??= "production";
+
   const now = new Date();
   // Defaults: a deploy without times started now (or when it finished); a final one without a finish time ends now,
   // never before it started.
@@ -152,7 +165,7 @@ export async function recordDeployment(scope: Scope, raw: z.output<typeof record
     prUrl: raw.url ?? null,
     source: raw.source,
     sourceRef: raw.sourceRef ?? null,
-    environment: raw.environment,
+    environment,
     version: raw.version ?? null,
     status: raw.status,
   };

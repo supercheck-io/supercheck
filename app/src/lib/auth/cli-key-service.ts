@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { apikey } from "@/db/schema";
 import { clampExpiry } from "@/lib/auth/cli-token-expiry";
@@ -102,10 +102,8 @@ export async function issueCliApiKey(
     .limit(1);
   if (existing) return { ok: false, reason: "name_conflict" };
 
-  // A token revoked or disabled while this mint was in flight must not leave a live child behind.
-  if (input.parentKeyId) {
-    const [parent] = await tx.select({ enabled: apikey.enabled }).from(apikey).where(eq(apikey.id, input.parentKeyId)).limit(1).for("share");
-    if (!parent?.enabled) return { ok: false, reason: "parent_expired" };
+  if (input.parentKeyId && !(await lockParentKeyShared(tx, input.parentKeyId))) {
+    return { ok: false, reason: "parent_expired" };
   }
 
   const plaintext = generateCliToken(false); // sck_live_*
@@ -164,4 +162,31 @@ export async function descendantKeyIds(tx: Pick<typeof db, "execute">, rootId: s
       SELECT k.id::text FROM ${apikey} k JOIN tree ON k.metadata->>'parentKeyId' = tree.id
     ) SELECT id FROM tree`);
   return Array.from(rows, (r) => r.id);
+}
+
+/**
+ * Called by a mint inside its transaction: share-locks the minting token's row until the mint commits and reports
+ * whether it is still enabled. A revoke or disable takes the same row FOR UPDATE (lockKeyTree), so the two serialise:
+ * either the child commits first and the revoke sees it, or the revoke commits first and the mint is refused.
+ */
+export async function lockParentKeyShared(tx: Pick<typeof db, "select">, parentId: string): Promise<boolean> {
+  const [parent] = await tx.select({ enabled: apikey.enabled }).from(apikey).where(eq(apikey.id, parentId)).limit(1).for("share");
+  return parent?.enabled === true;
+}
+
+/**
+ * Locks a token and everything minted under it (FOR UPDATE), waiting for mints in flight, and returns the descendant
+ * ids as they stand after the locks. Call it inside the transaction that revokes or disables the token.
+ */
+export async function lockKeyTree(tx: Pick<typeof db, "select" | "execute">, rootId: string): Promise<string[]> {
+  await tx.select({ id: apikey.id }).from(apikey).where(eq(apikey.id, rootId)).for("update");
+  const locked = new Set<string>();
+  for (;;) {
+    const all = await descendantKeyIds(tx, rootId);
+    const fresh = all.filter((id) => !locked.has(id));
+    if (fresh.length === 0) return all;
+    // A mint under one of these holds a share lock on it, so this waits for that mint; the next pass then sees its row.
+    await tx.select({ id: apikey.id }).from(apikey).where(inArray(apikey.id, fresh)).for("update");
+    for (const id of fresh) locked.add(id);
+  }
 }

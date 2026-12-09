@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import path from "node:path";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import * as schema from "@/db/schema";
 
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
@@ -16,7 +16,7 @@ jest.mock("@/utils/db", () => ({
   },
 }));
 
-import { descendantKeyIds, issueCliApiKeyAtomically } from "./cli-key-service";
+import { descendantKeyIds, issueCliApiKey, issueCliApiKeyAtomically, lockKeyTree } from "./cli-key-service";
 
 const execFileAsync = promisify(execFile);
 const dbName = `cli_key_tree_${randomUUID().replaceAll("-", "")}`;
@@ -69,4 +69,76 @@ it("finds every key minted, directly or through other minted keys, and nothing e
   expect((await descendantKeyIds(mockDatabase, root)).sort()).toEqual([child, grandchild].sort());
   expect(await descendantKeyIds(mockDatabase, child)).toEqual([grandchild]);
   expect(await descendantKeyIds(mockDatabase, unrelated)).toEqual([]);
+});
+
+describe("mint and revoke serialise on the parent", () => {
+  const setup = async () => {
+    const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org", createdAt: new Date() }).returning();
+    const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
+    const [owner] = await mockDatabase.insert(schema.user).values({ name: "O", email: `${randomUUID()}@example.com` }).returning();
+    const base = { userId: owner.id, organizationId: org.id, projectId: project.id };
+    const root = await issueCliApiKeyAtomically({ ...base, name: "root" });
+    if (!root.ok) throw new Error(root.reason);
+    const revoke = (id: string) =>
+      mockDatabase.transaction(async (tx) => {
+        const children = await lockKeyTree(tx, id);
+        await tx.delete(schema.apikey).where(inArray(schema.apikey.id, [id, ...children]));
+        return children;
+      });
+    return { base, rootId: root.key.id, revoke };
+  };
+  const exists = async (id: string) => (await mockDatabase.select({ id: schema.apikey.id }).from(schema.apikey).where(eq(schema.apikey.id, id))).length === 1;
+
+  it("a mint that is in flight when the parent is revoked is revoked with it", async () => {
+    const { base, rootId, revoke } = await setup();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let minted!: string;
+    const mintStarted = new Promise<void>((resolve) => {
+      void mockDatabase.transaction(async (tx) => {
+        const issued = await issueCliApiKey(tx, { ...base, name: "child", parentKeyId: rootId });
+        if (!issued.ok) throw new Error(issued.reason);
+        minted = issued.key.id;
+        resolve();
+        await gate; // the child is inserted but not yet committed
+      });
+    });
+    await mintStarted;
+    const revoking = revoke(rootId); // waits for the mint to commit
+    await new Promise((r) => setTimeout(r, 300));
+    release();
+    expect(await revoking).toEqual([minted]);
+    expect(await exists(minted)).toBe(false);
+    expect(await exists(rootId)).toBe(false);
+  });
+
+  it("a mint that starts while the parent is being revoked is refused", async () => {
+    const { base, rootId, revoke } = await setup();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const lockHeld = new Promise<void>((resolve) => (locked = resolve));
+    const revoking = mockDatabase.transaction(async (tx) => {
+      await lockKeyTree(tx, rootId);
+      locked();
+      await gate;
+      await tx.delete(schema.apikey).where(eq(schema.apikey.id, rootId));
+    });
+    await lockHeld;
+    const minting = issueCliApiKeyAtomically({ ...base, name: "late", parentKeyId: rootId });
+    await new Promise((r) => setTimeout(r, 300));
+    release();
+    await revoking;
+    expect(await minting).toEqual({ ok: false, reason: "parent_expired" });
+    expect(await revoke(rootId)).toEqual([]);
+  });
+
+  it("many concurrent mints against a revoke never leave a live child", async () => {
+    const { base, rootId, revoke } = await setup();
+    const mints = Array.from({ length: 8 }, (_, i) => issueCliApiKeyAtomically({ ...base, name: `c${i}`, parentKeyId: rootId }));
+    const revoked = revoke(rootId);
+    await Promise.allSettled([...mints, revoked]);
+    expect(await descendantKeyIds(mockDatabase, rootId)).toEqual([]);
+    expect(await exists(rootId)).toBe(false);
+  });
 });

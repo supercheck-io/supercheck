@@ -136,6 +136,18 @@ describe("executeMcpToolCall", () => {
     expect(queue).not.toHaveBeenCalled();
   });
 
+  it("marks the queued job automatic so the lease re-checks the read-only rule", async () => {
+    wait.mockResolvedValue({ state: "queued", job: null });
+    const entry = (connector.config as { mcp: { allowlist: Record<string, unknown>[] } }).mcp.allowlist[0];
+    const readOnly = { ...connector, config: { ...connector.config, mcp: { discovered: [], allowlist: [{ ...entry, readOnlyHint: true }] } } } as typeof connector;
+    await executeMcpToolCall({
+      scope: { ...scope, automatic: true }, connector: readOnly, scopedServiceIds: [], serviceId,
+      call: { connectorId: connector.id, tool: "get_errors", arguments: {}, maxSeconds: 5 },
+      collectEvidence: jest.fn(async () => []), summarize: ((r: unknown) => r) as never,
+    }).catch(() => undefined);
+    expect(queue).toHaveBeenCalledWith(expect.objectContaining({ operation: expect.objectContaining({ kind: "call_tool", automatic: true }) }));
+  });
+
   it("honours the connector rate limit", async () => {
     rate.mockResolvedValue({ allowed: false, remaining: 0 });
     await expect(run().promise).rejects.toThrow("rate limit");

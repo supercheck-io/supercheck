@@ -187,6 +187,7 @@ export async function executeMcpToolCall(input: {
       tool: resolved.tool.name,
       arguments: resolved.arguments,
       inputSchema: resolved.tool.inputSchema,
+      ...(scope.automatic ? { automatic: true as const } : {}),
     },
     budget,
     authorizedBy: "agent",

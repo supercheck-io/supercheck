@@ -267,14 +267,14 @@ export async function POST(request: NextRequest) {
       // The stored URL is query-redacted and the key is gone: the agent could only dial a broken endpoint.
       return failLeased("mcp_endpoint_missing");
     }
-    const mcpOperation = (leasedJob.jobSpec?.filters as { mcp?: { kind?: string; tool?: string; arguments?: Record<string, unknown> } } | undefined)?.mcp;
+    const mcpOperation = (leasedJob.jobSpec?.filters as { mcp?: { kind?: string; tool?: string; arguments?: Record<string, unknown>; automatic?: boolean } } | undefined)?.mcp;
     if (isMcp && mcpOperation?.kind === "call_tool" && leasedJob.connectorId) {
       // Re-check against the connector as it is now: the tool may have been removed or flagged destructive since queueing.
       const connector = await db.query.externalConnectors.findFirst({
         where: eq(externalConnectors.id, leasedJob.connectorId),
         columns: { config: true },
       });
-      if (!connector || !resolveMcpToolCall(connector.config, mcpOperation.tool ?? "", mcpOperation.arguments ?? {}).ok) {
+      if (!connector || !resolveMcpToolCall(connector.config, mcpOperation.tool ?? "", mcpOperation.arguments ?? {}, { automatic: mcpOperation.automatic === true }).ok) {
         return failLeased("mcp_tool_not_allowed");
       }
     }

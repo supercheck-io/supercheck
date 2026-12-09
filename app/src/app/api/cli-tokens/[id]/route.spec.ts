@@ -28,12 +28,15 @@ jest.mock("@/lib/auth-context", () => ({
   isAuthError: () => false,
 }));
 const mockDescendants = jest.fn();
+const mockLockTree = jest.fn();
+const mockAudit = jest.fn();
 jest.mock("@/lib/auth/cli-key-service", () => ({
   ...jest.requireActual("@/lib/auth/cli-key-service"),
   descendantKeyIds: (...a: unknown[]) => mockDescendants(...a),
+  lockKeyTree: (...a: unknown[]) => mockLockTree(...a),
 }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => true }));
-jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => mockAudit(...a) }));
 jest.mock("@/lib/logger/pino-config", () => ({
   createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
 }));
@@ -58,6 +61,9 @@ beforeEach(() => {
   dupRow = undefined;
   mockRequireAuth.mockResolvedValue({ userId: "u1", organizationId: "o1", project: { id: "p1" }, isCliAuth: true, cliTokenId: "caller" });
   mockDescendants.mockResolvedValue([tokenId]);
+  mockLockTree.mockReset();
+  mockLockTree.mockResolvedValue([]);
+  mockAudit.mockReset();
 });
 
 describe("PATCH /api/cli-tokens/[id]", () => {
@@ -79,9 +85,12 @@ describe("PATCH /api/cli-tokens/[id]", () => {
 
   it("disables the tokens a token minted when it is disabled", async () => {
     tokenRows = [{ id: tokenId, projectId: "p1", jobId: null, ownerId: "u1", enabled: true }];
-    mockDescendants.mockResolvedValue(["child"]);
+    mockLockTree.mockResolvedValue(["child"]);
     expect((await patch({ enabled: false })).status).toBe(200);
     expect(updates.filter((u) => u.enabled === false)).toHaveLength(2);
+    // The tree is locked in the transaction, and each affected token gets its own audit record.
+    expect(mockLockTree).toHaveBeenCalledWith(expect.anything(), tokenId);
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ resourceId: "child", metadata: { enabled: false, cascadedFrom: tokenId } }));
   });
 
   it("lets the owner re-enable their token", async () => {
