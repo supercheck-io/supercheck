@@ -197,7 +197,13 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
           if (error instanceof McpScopeRequiredError) {
             const result = fail("scope_required", `This connection was not granted the ${error.scope} scope. ${MCP_HOW_TO_ENABLE}`, { requiredScope: error.scope, howToEnable: MCP_HOW_TO_ENABLE });
             // ChatGPT shows its reconnect prompt only when a tool error carries a WWW-Authenticate challenge.
-            return { ...result, _meta: { "mcp/www_authenticate": [scopeChallenge(MCP_READ_SCOPE, error.scope)] } };
+            let challenge: string | undefined;
+            try {
+              challenge = scopeChallenge(MCP_READ_SCOPE, error.scope);
+            } catch {
+              // No public URL configured (in-app callers): plain scope_required.
+            }
+            return challenge ? { ...result, _meta: { "mcp/www_authenticate": [challenge] } } : result;
           }
           if (error instanceof McpAccessDeniedError) return fail("forbidden", "You cannot do this in this project");
           if (error instanceof McpToolFailure) return fail(error.code, error.message);

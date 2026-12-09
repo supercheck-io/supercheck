@@ -53,10 +53,6 @@ export function safeJson(value: unknown, max = MAX_FIELD_CHARS): string {
   return text.length > max ? `${text.slice(0, max)}… [truncated]` : text;
 }
 
-/**
- * A monitor target reduced to scheme and host. Credentials, path and query are dropped: webhook-style
- * URLs often carry their secret in the path. Anything that is not a plain http(s) URL gets host only.
- */
 /** A link to an external tracker (Jira, GitHub): origin and path only. Credentials, query and fragment are dropped. */
 export function safeExternalUrl(value: string): string | null {
   try {
@@ -68,6 +64,10 @@ export function safeExternalUrl(value: string): string | null {
   return null;
 }
 
+/**
+ * A monitor target reduced to scheme and host. Credentials, path and query are dropped: webhook-style
+ * URLs often carry their secret in the path. Anything that is not a plain http(s) URL gets host only.
+ */
 export function safeTarget(target: string): string {
   try {
     const url = new URL(target);
