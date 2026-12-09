@@ -521,6 +521,62 @@ describe('single Playwright execution outcome', () => {
     expect(result.error).not.toContain('\u001b');
   });
 
+  it('lists several failing tests when more than one failed', async () => {
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      executePlaywrightDirectly: (
+        ...args: unknown[]
+      ) => Promise<{ error: string | null }>;
+    };
+    const failing = (title: string) => ({
+      title,
+      tests: [
+        {
+          status: 'unexpected',
+          results: [
+            { status: 'failed', error: { message: `Error: ${title}` } },
+          ],
+        },
+      ],
+    });
+    Object.assign(service, {
+      logger: {
+        log: jest.fn(),
+        debug: jest.fn(),
+        warn: jest.fn(),
+        error: jest.fn(),
+      },
+      containerExecutorService: {
+        resolveWorkerDir: async () => '/worker',
+        resolveBrowsersPath: async () => undefined,
+      },
+      executeCommandSafely: jest
+        .fn()
+        .mockResolvedValue({
+          success: false,
+          stdout: '2 failed\n',
+          stderr: '',
+        }),
+      loadPlaywrightReport: async () => ({
+        suites: [
+          {
+            title: 'a.spec.ts',
+            specs: [failing('login'), failing('checkout')],
+          },
+        ],
+      }),
+    });
+    const result = await service.executePlaywrightDirectly(
+      { scriptContent: 'test()', fileName: 'a.spec.ts' },
+      '/tmp/reports',
+      false,
+      undefined,
+      'run-1',
+    );
+    expect(result.error).toBe(
+      '2 failed. Failures: login: Error: login; checkout: Error: checkout. See the report for details.',
+    );
+  });
+
   it.each([
     ['2 failed\n', '2 failed. See the report for details.'],
     ['no summary', 'Script execution failed. See the report for details.'],

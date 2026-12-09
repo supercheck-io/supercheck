@@ -1839,10 +1839,9 @@ export class ExecutionService implements OnModuleDestroy {
   }
 
   /**
-   * "<test title>: <first line of its error>" for the first failing test in results.json, or null when the report is
-   * missing or names none. ANSI codes are removed; callers redact project secrets from it.
+   * Up to `limit` failing tests in results.json as "<test title>: <first line of its error>", one per spec, in report
+   * order; [] when the report is missing or names none. ANSI codes are removed; callers redact project secrets from it.
    */
-  /** Names up to `limit` failing tests as "title: first error line", in report order. */
   private async playwrightFailures(
     extractedReportsDir: string,
     limit = 3,
