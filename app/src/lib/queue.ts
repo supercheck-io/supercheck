@@ -265,8 +265,6 @@ export const RUNNING_CAPACITY_LIMIT_KEY = "supercheck:capacity:running";
 export const QUEUE_CAPACITY_LIMIT_KEY = "supercheck:capacity:queued";
 
 // Terminal job retention; BullMQ owns Redis key lifetimes.
-export const REDIS_JOB_KEY_TTL = 7 * 24 * 60 * 60; // 7 days for job data (completed/failed jobs)
-export const REDIS_CLEANUP_BATCH_SIZE = 100; // Process keys in smaller batches to reduce memory pressure
 
 /** Redis pub/sub channel that wakes every app replica and regional worker. */
 export const QUEUE_REFRESH_CHANNEL = "supercheck:queue-refresh";
@@ -295,7 +293,6 @@ type QueueSingleton = {
   monitorSchedulerQueue: Queue | null;
   dataLifecycleCleanupQueue: Queue | null;
   dataLifecycleUrgentQueue: Queue | null;
-  monitorExecutionEvents: Record<string, QueueEvents> | null;
   executionQueueEvents: QueueEvents[];
   initPromise: Promise<void> | null;
   refreshPromise: Promise<void> | null;
@@ -325,7 +322,6 @@ function createQueueSingleton(): QueueSingleton {
     monitorSchedulerQueue: null,
     dataLifecycleCleanupQueue: null,
     dataLifecycleUrgentQueue: null,
-    monitorExecutionEvents: null,
     executionQueueEvents: [],
     initPromise: null,
     refreshPromise: null,
@@ -587,15 +583,6 @@ export async function getQueues(): Promise<{
         );
         queueState.dataLifecycleUrgentQueue = new Queue(DATA_LIFECYCLE_URGENT_QUEUE, queueSettings);
 
-        // Monitor Execution Events - Dynamic regional (no global)
-        const monitorEvents: Record<string, QueueEvents> = {};
-        for (const loc of locationCodes) {
-          monitorEvents[loc] = watchConsumer(new QueueEvents(monitorQueueName(loc), {
-            connection: buildRedisOptions({ lazyConnect: false }),
-          }));
-        }
-        queueState.monitorExecutionEvents = monitorEvents;
-
         // Create QueueEvents for execution queues
         const playwrightEvents: Record<string, QueueEvents> = {};
         playwrightEvents["global"] = new QueueEvents(PLAYWRIGHT_QUEUE, {
@@ -625,12 +612,6 @@ export async function getQueues(): Promise<{
             queueLogger.error(
               { err: error, region: loc },
               `Monitor Queue (${loc}) Error`
-            )
-          );
-          queueState.monitorExecutionEvents[loc].on("error", (error: Error) =>
-            queueLogger.error(
-              { err: error, region: loc },
-              `Monitor Events (${loc}) Error`
             )
           );
         }
@@ -729,7 +710,6 @@ export async function getQueues(): Promise<{
     Object.keys(queueState.playwrightQueues).length !== 1 || // Single GLOBAL queue
     Object.keys(queueState.k6Queues).length === 0 || // Dynamic location queues + global
     !queueState.monitorExecution || // Must be initialized (can be empty if no locations)
-    !queueState.monitorExecutionEvents || // Must be initialized (can be empty if no locations)
     !queueState.jobSchedulerQueue ||
     !queueState.monitorSchedulerQueue ||
     !queueState.dataLifecycleCleanupQueue ||
@@ -789,8 +769,10 @@ async function setupQueueCleanup(
   queueState.cleanupSetupComplete = true;
 
   try {
-    // Run initial cleanup on startup to clear any existing orphaned keys
-    await performQueueCleanup(connection);
+    // Initial cleanup in the background: a keyspace scan must not delay queue initialisation
+    void performQueueCleanup(connection).catch((error) =>
+      queueLogger.error({ err: error }, "Initial queue cleanup failed")
+    );
 
     // Run initial capacity reconciliation
     try {
@@ -890,29 +872,13 @@ async function performQueueCleanup(connection: Redis): Promise<void> {
     })),
   ];
 
-  for (const { name, queue } of queuesToClean) {
-    if (queue) {
-      // Cleaning up queue
-      await cleanupOrphanedKeys(connection, name); // Repair legacy TTLs; BullMQ owns job retention
-
-      // Clean completed and failed jobs older than REDIS_JOB_KEY_TTL from the queue itself
-      await queue.clean(
-        REDIS_JOB_KEY_TTL * 1000,
-        REDIS_CLEANUP_BATCH_SIZE,
-        "completed"
-      );
-      await queue.clean(
-        REDIS_JOB_KEY_TTL * 1000,
-        REDIS_CLEANUP_BATCH_SIZE,
-        "failed"
-      );
-
-      // Trim events to prevent Redis memory issues
-      await queue.trimEvents(1000); // Keep last 1000 events
-      // Finished cleaning queue
-    }
+  const live = queuesToClean.flatMap(({ name, queue }) => (queue ? [{ name, queue }] : []));
+  // One keyspace scan per pass for all queues
+  await cleanupOrphanedKeys(connection, new Set(live.map(({ name }) => name)));
+  for (const { queue } of live) {
+    // BullMQ's removeOnComplete/removeOnFail own job retention; only trim the event stream
+    await queue.trimEvents(1000); // Keep last 1000 events
   }
-  // Finished queue cleanup
 }
 
 /**
@@ -920,7 +886,7 @@ async function performQueueCleanup(connection: Redis): Promise<void> {
  */
 async function cleanupOrphanedKeys(
   connection: Redis,
-  queueName: string
+  queueNames: Set<string>
 ): Promise<void> {
   try {
     // Get keys in batches using scan instead of keys command
@@ -929,9 +895,9 @@ async function cleanupOrphanedKeys(
       const [nextCursor, keys] = await connection.scan(
         cursor,
         "MATCH",
-        `bull:${queueName}:*`,
+        "bull:*",
         "COUNT",
-        "100"
+        "500"
       );
 
       cursor = nextCursor;
@@ -940,7 +906,9 @@ async function cleanupOrphanedKeys(
       const durable: string[] = [];
       const candidates: string[] = [];
       for (const key of keys) {
-        const suffix = key.slice(`bull:${queueName}:`.length);
+        const sep = key.indexOf(":", 5);
+        if (sep < 0 || !queueNames.has(key.slice(5, sep))) continue;
+        const suffix = key.slice(sep + 1);
         if (suffix === 'limiter' || suffix === 'stalled-check' ||
             suffix.startsWith('de:') || suffix.endsWith(':lock')) continue;
         if (/^(id|wait|active|paused|delayed|prioritized|waiting-children|completed|failed|stalled|repeat|meta|events|pc|marker)$/.test(suffix) ||
@@ -969,10 +937,7 @@ async function cleanupOrphanedKeys(
       }
     } while (cursor !== "0");
   } catch (error) {
-    queueLogger.error(
-      { err: error, queueName },
-      `Error cleaning up orphaned keys for ${queueName}`
-    );
+    queueLogger.error({ err: error }, "Error cleaning up orphaned queue keys");
   }
 }
 
@@ -1431,7 +1396,6 @@ async function refreshRegionalQueues(locationCodes: string[]): Promise<void> {
   const enabled = new Set(locationCodes);
   const k6Events: Record<string, QueueEvents> = {};
   const monitorQueues = queueState.monitorExecution!;
-  const monitorEvents = queueState.monitorExecutionEvents!;
 
   for (const code of locationCodes) {
     delete queueState.retiredK6At[code];
@@ -1451,9 +1415,6 @@ async function refreshRegionalQueues(locationCodes: string[]): Promise<void> {
       const queue = new Queue(monitorQueueName(code), queueSettings);
       queue.on("error", (err) => queueLogger.error({ err, code }, "Monitor queue error"));
       monitorQueues[code] = queue;
-      const events = watchConsumer(new QueueEvents(monitorQueueName(code), { connection: buildRedisOptions({ lazyConnect: false }) }));
-      events.on("error", (err) => queueLogger.error({ err, code }, "Monitor events error"));
-      monitorEvents[code] = events;
     }
   }
 
@@ -1474,9 +1435,8 @@ async function refreshRegionalQueues(locationCodes: string[]): Promise<void> {
   }
   for (const [code, queue] of Object.entries(monitorQueues)) {
     if (enabled.has(code)) continue;
-    toClose.push(queue, monitorEvents[code]);
+    toClose.push(queue);
     delete monitorQueues[code];
-    delete monitorEvents[code];
   }
   await Promise.all(toClose.map((client) => client.close().catch((err) => {
     queueLogger.warn({ err, queue: client.name }, "Error closing disabled regional client");
@@ -1749,13 +1709,6 @@ export async function closeQueue(): Promise<void> {
   if (queueState.dataLifecycleUrgentQueue) promises.push(queueState.dataLifecycleUrgentQueue.close());
   if (queueState.redisClient) promises.push(queueState.redisClient.quit());
 
-  // Close all regional monitor events
-  if (queueState.monitorExecutionEvents) {
-    for (const events of Object.values(queueState.monitorExecutionEvents)) {
-      promises.push(events.close());
-    }
-  }
-
   for (const events of queueState.executionQueueEvents) {
     promises.push(events.close());
   }
@@ -1783,7 +1736,6 @@ export async function closeQueue(): Promise<void> {
     queueState.initPromise = null;
     queueState.refreshGeneration += 1;
     queueState.refreshPromise = null;
-    queueState.monitorExecutionEvents = null;
     queueState.executionQueueEvents = [];
     queueState.cleanupSetupComplete = false;
     queueState.locationSignature = null;

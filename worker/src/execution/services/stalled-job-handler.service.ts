@@ -522,6 +522,9 @@ export class StalledJobHandlerService implements OnModuleInit, OnModuleDestroy {
         let queue = this.queues.get(queueName);
         if (!queue) {
           queue = new Queue(queueName, { connection: this.redisClient });
+          queue.on('error', (error) =>
+            this.logger.warn(`Queue ${queueName} error: ${String(error)}`),
+          );
           this.queues.set(queueName, queue);
         }
         const bullJob = await queue.getJob(runId);

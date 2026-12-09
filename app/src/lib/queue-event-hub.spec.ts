@@ -142,6 +142,7 @@ describe("queue event hub refresh", () => {
       return client;
     });
     const hub = getQueueEventHub();
+    void hub.ready();
     for (let i = 0; i < 20; i++) await Promise.resolve();
     const initial = clients();
     expect(initial).toHaveLength(4);
@@ -156,6 +157,39 @@ describe("queue event hub refresh", () => {
     expect(mockQueueEvents).toHaveBeenCalledTimes(8);
     for (const client of initial) expect(client.close).toHaveBeenCalledTimes(1);
     expectOneSourcePerQueue();
+  });
+
+  it("creates QueueEvents only on demand and closes them when the last subscriber leaves", async () => {
+    const hub = getQueueEventHub();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(mockQueueEvents).not.toHaveBeenCalled();
+    await invalidateQueueEventHub(); // No listeners: nothing to rebuild
+    expect(mockQueueEvents).not.toHaveBeenCalled();
+
+    await hub.ready();
+    const first = hub.subscribe(jest.fn());
+    const second = hub.subscribe(jest.fn());
+    first();
+    first(); // Idempotent
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expectOneSourcePerQueue();
+    second();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(clients().every((client) => client.closed)).toBe(true);
+
+    await hub.ready(); // Next subscriber starts fresh sources
+    expect(clients().filter((client) => !client.closed)).toHaveLength(4);
+  });
+
+  it("restarts sources when a subscriber arrives after an idle stop", async () => {
+    const hub = getQueueEventHub();
+    await hub.ready();
+    hub.subscribe(jest.fn())();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(clients().every((client) => client.closed)).toBe(true);
+    hub.subscribe(jest.fn()); // ready() was awaited before the stop
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(clients().filter((client) => !client.closed)).toHaveLength(4);
   });
 
   it("does not create an unused hub during invalidation", async () => {

@@ -149,7 +149,15 @@ function createConfig(values: Record<string, string> = {}): ConfigService {
 }
 
 describe('QueueAlertingService', () => {
-  let queueInstances: Map<string, { name: string; close: jest.Mock }>;
+  let queueInstances: Map<
+    string,
+    { name: string; close: jest.Mock; on: jest.Mock }
+  >;
+  let duplicates: Array<{
+    on: jest.Mock;
+    quit: jest.Mock;
+    disconnect: jest.Mock;
+  }>;
   let redisClient: Record<string, jest.Mock>;
   let fetchMock: jest.Mock;
   const originalFetch = global.fetch;
@@ -161,17 +169,27 @@ describe('QueueAlertingService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     queueInstances = new Map();
+    duplicates = [];
     redisClient = {
       on: jest.fn(),
       ping: jest.fn().mockResolvedValue('PONG'),
       scan: jest.fn().mockResolvedValue(['0', []]),
       quit: jest.fn().mockResolvedValue('OK'),
-      duplicate: jest.fn().mockReturnValue({}),
+      duplicate: jest.fn(() => {
+        const connection = {
+          on: jest.fn(),
+          quit: jest.fn().mockResolvedValue('OK'),
+          disconnect: jest.fn(),
+        };
+        duplicates.push(connection);
+        return connection;
+      }),
     };
     RedisMock.mockImplementation(() => redisClient);
     QueueMock.mockImplementation((name: string) => {
       const instance = {
         name,
+        on: jest.fn(),
         getJobCounts: jest.fn().mockResolvedValue({}),
         isPaused: jest.fn().mockResolvedValue(false),
         getJobs: jest.fn().mockResolvedValue([]),
@@ -1127,6 +1145,23 @@ describe('QueueAlertingService', () => {
 
       for (const close of closeCalls) expect(close).toHaveBeenCalled();
       expect(service['queues'].size).toBe(0);
+    });
+
+    it('quits the duplicated connection of every queue, including ones that disappear', async () => {
+      const service = createService();
+      await service.onModuleInit();
+      expect(duplicates.length).toBeGreaterThan(0);
+      const [first] = duplicates;
+      expect(first.on).toHaveBeenCalledWith('error', expect.any(Function));
+      const [firstName] = [...service['queues'].keys()];
+      service['discoverQueueNames'] = jest.fn().mockResolvedValue([]);
+      await service['syncQueues']();
+      expect(first.quit).toHaveBeenCalledTimes(1);
+      expect(service['queues'].has(firstName)).toBe(false);
+
+      await service.onModuleDestroy();
+      for (const connection of duplicates)
+        expect(connection.quit).toHaveBeenCalledTimes(1);
     });
 
     it('skips a tick that is already running instead of overlapping health checks', async () => {

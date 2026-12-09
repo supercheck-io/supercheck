@@ -146,7 +146,7 @@ export async function withRunCallback<T>(
   });
 }
 
-/** Register before sending, retain forever: even an ACK can hide an uncertain SDK retry. */
+/** Register before sending, retain (the app drops tombstones 7 days after the run is deleted): even an ACK can hide an uncertain SDK retry. */
 export function writeRunArtifact<T>(
   bucket: string,
   key: string,
