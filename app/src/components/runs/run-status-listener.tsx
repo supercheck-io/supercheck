@@ -54,8 +54,18 @@ export function RunStatusListener({
     }
 
     // Do not show loading toast - handled by JobContext
+    let retryDelayMs = 2000;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let isDisposed = false;
+    let hasReachedTerminal = false;
+    let hasReconnected = false;
+
     // Clean up function
     const cleanupSSE = () => {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
         eventSourceRef.current = null;
@@ -64,14 +74,21 @@ export function RunStatusListener({
 
     // Establish SSE connection to global job status events
     // This listens for status updates for this specific runId
+    const connect = () => {
+      const eventSource = new EventSource(`/api/job-status/events`);
+      eventSourceRef.current = eventSource;
 
-    const eventSource = new EventSource(`/api/job-status/events`);
-    eventSourceRef.current = eventSource;
+      // A successful connection starts the backoff over.
+      eventSource.onopen = () => {
+        retryDelayMs = 2000;
+        // The stream sends no current state, so a run that finished while we were away is only seen on refresh.
+        if (hasReconnected) router.refresh();
+      };
 
-    // Reset toast flag on new connection
-    hasShownToastRef.current = false;
+      // Reset toast flag on new connection
+      hasShownToastRef.current = false;
 
-    eventSource.onmessage = (event) => {
+      eventSource.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
 
@@ -102,6 +119,7 @@ export function RunStatusListener({
 
           // Mark as shown to prevent duplicates
           hasShownToastRef.current = true;
+          hasReachedTerminal = true;
 
           // No toast notifications here - handled by JobContext
 
@@ -116,18 +134,40 @@ export function RunStatusListener({
       }
     };
 
-    eventSource.onerror = (error) => {
-      console.error(`[RunStatusListener] SSE error:`, error);
-      // Dismiss the loading toast on error
-      if (loadingToastIdRef.current) {
-        toast.dismiss(loadingToastIdRef.current);
-        loadingToastIdRef.current = null;
-      }
-      cleanupSSE();
+      eventSource.onerror = (error) => {
+        console.error(`[RunStatusListener] SSE error:`, error);
+        if (isDisposed || hasReachedTerminal) return;
+
+        // Dismiss the loading toast on error
+        if (loadingToastIdRef.current) {
+          toast.dismiss(loadingToastIdRef.current);
+          loadingToastIdRef.current = null;
+        }
+
+        // EventSource retries on its own only while open; close it so a
+        // reconnecting stream survives a network blip with our own backoff.
+        eventSource.close();
+        if (eventSourceRef.current === eventSource) {
+          eventSourceRef.current = null;
+        }
+
+        if (reconnectTimer) return;
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
+          if (!isDisposed && !hasReachedTerminal) {
+            hasReconnected = true;
+            connect();
+          }
+        }, retryDelayMs);
+        retryDelayMs = Math.min(retryDelayMs * 2, 30000);
+      };
     };
+
+    connect();
 
     // Clean up on unmount
     return () => {
+      isDisposed = true;
       // Dismiss the loading toast when unmounting
       if (loadingToastIdRef.current) {
         toast.dismiss(loadingToastIdRef.current);

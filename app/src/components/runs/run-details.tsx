@@ -158,6 +158,8 @@ export function RunDetails({
     const statusLower = status.toLowerCase();
 
     switch (statusLower) {
+      case "queued":
+        return "queued";
       case "running":
         return "running";
       case "passed":

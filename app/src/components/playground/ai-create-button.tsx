@@ -207,6 +207,17 @@ export function AICreateButton({
               description: "Please log in to use AI create feature.",
             });
             return;
+          case 402:
+            toast.error("Subscription required", {
+              description: "An active subscription is required to use AI create.",
+            });
+            return;
+          case 403:
+            toast.error("Permission required", {
+              description:
+                result.message || "You do not have permission to create tests.",
+            });
+            return;
           case 429:
             toast.error("Rate limit exceeded", {
               description:

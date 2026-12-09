@@ -216,6 +216,14 @@ describe("RunDetails cancel run", () => {
     );
   });
 
+  it("shows a queued run as Queued, not Running", async () => {
+    mockFetch("project_admin", { ok: true, body: { success: true } });
+    renderRun("queued");
+
+    expect(await screen.findByText("Queued")).toBeInTheDocument();
+    expect(screen.queryByText("Running")).not.toBeInTheDocument();
+  });
+
   it("keeps the viewer's own load errors for a failed run that has a report", async () => {
     mockFetch("project_admin", { ok: true, body: { success: true } });
     render(
