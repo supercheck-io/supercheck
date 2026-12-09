@@ -37,7 +37,7 @@ function removePatternIteratively(input: string, pattern: RegExp): string {
 }
 
 // Event handler patterns (covers all on* attributes)
-const EVENT_HANDLER_PATTERN = /\s*on\w+\s*=\s*(?:["'][^"']*["']|[^\s>]+)/gi;
+const EVENT_HANDLER_PATTERN = /\s*\bon\w+\s*=\s*(?:["'][^"']*["']|[^\s>]+)/gi;
 
 // Dangerous protocols
 const DANGEROUS_PROTOCOLS = [

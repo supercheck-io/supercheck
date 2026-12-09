@@ -404,6 +404,10 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   tool("list_incidents", "List incidents, most recently updated first. `incidentNumber` is the number REST and the CLI use (`number` is a deprecated copy). `assignee` is `me`, `unassigned` or a user id." + UNTRUSTED, "sre_incident", { ...page, status: z.enum(INCIDENT_STATUSES).optional(), severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).optional(), assignee: z.union([z.literal("me"), z.literal("unassigned"), z.string().guid()]).optional(), number: z.number().int().positive().max(2147483647).optional().describe("incident number, only when the user wrote #12, INC-12 or \"incident 12\"; digits inside a title are not a number"), search: searchArg("title"), since }, async ({ limit, cursor, status, severity, assignee, number, search, since: from }) => {
     // Ordered by last update like REST and the UI; the cursor stays the last incident id, resolved to its (updatedAt, id) position.
     const cur = alias(sreIncidents, "cursor_incident");
+    // A deleted cursor incident would end the list silently; say so instead.
+    if (cursor && !(await db.select({ id: sreIncidents.id }).from(sreIncidents).where(scope(sreIncidents, [eq(sreIncidents.id, cursor)])).limit(1)).length) {
+      throw new McpToolFailure("invalid", "The cursor incident no longer exists. List again without a cursor.");
+    }
     const after = cursor
       ? sql`(${sreIncidents.updatedAt}, ${sreIncidents.id}) < (select ${cur.updatedAt}, ${cur.id} from "sre_incidents" "cursor_incident" where ${cur.id} = ${cursor} and ${cur.organizationId} = ${ctx.organizationId} and ${cur.projectId} = ${ctx.projectId})`
       : undefined;

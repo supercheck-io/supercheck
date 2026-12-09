@@ -335,9 +335,11 @@ describe("MCP tools", () => {
     expect(res.structuredContent.incidents).toMatchObject([{ incidentNumber: 12, number: 12, updatedAt: when.toISOString() }]);
     const order = new PgDialect().sqlToQuery(([...(calls as [string, unknown[]][])].reverse().find(([m]) => m === "orderBy")![1][0]) as SQL);
     expect(order.sql).toContain("updated_at");
-    queue.push([]);
+    queue.push([{ id: id(1) }], []);
     await handlers.get("list_incidents")!({ limit: 5, cursor: id(1) });
     expect(lastWhere().sql).toContain('"sre_incidents" "cursor_incident"');
+    queue.push([]);
+    expect(await handlers.get("list_incidents")!({ limit: 5, cursor: id(9) })).toMatchObject({ isError: true, structuredContent: { code: "invalid" } });
   });
 
   it("list_tests returns name next to title", async () => {

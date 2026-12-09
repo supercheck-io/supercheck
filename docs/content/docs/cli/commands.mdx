@@ -425,7 +425,7 @@ A monitor created without `alertConfig` (this command, the API, or a config file
 config: {
   locationConfig: {
     enabled: true,
-    locations: ['worker-main', 'worker-extra'],
+    locations: ['<location-code>', '<other-location-code>'],
     strategy: 'majority', // 'all', 'majority' or 'any', like Aggregation Strategy in the app
     threshold: 50,        // percent of locations that must be up: 100 for 'all', 50 for 'majority', 1 for 'any'
   },

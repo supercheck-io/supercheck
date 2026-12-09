@@ -36,9 +36,9 @@ describe("monitorNameError", () => {
   it("allows an omitted name and rejects a blank, non-string or over-long one", () => {
     expect(monitorNameError(undefined)).toBeNull();
     for (const bad of ["My <script>alert(1)</script>monitor", "<img src=x onerror=alert(1)>", "go javascript:void", "a ${b} c"]) {
-      expect(monitorNameError(bad)).toBe("name must not contain HTML tags, scripts or ${...} expressions");
+      expect(monitorNameError(bad)).toBe("name must not contain HTML tags, scripts, event handlers or ${...} expressions");
     }
-    for (const fine of ["R&D checks", "API (v2) - prod", "a < b and c > d", "Ünïcode ✓"]) expect(monitorNameError(fine)).toBeNull();
+    for (const fine of ["R&D checks", "API (v2) - prod", "a < b and c > d", "Ünïcode ✓", "API response=200", "condition=ok"]) expect(monitorNameError(fine)).toBeNull();
     expect(monitorNameError("API")).toBeNull();
     for (const bad of ["", "   ", null, 5, "x".repeat(256)]) {
       expect(monitorNameError(bad)).toBe("name must be 1-255 characters");
