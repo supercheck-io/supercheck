@@ -22,6 +22,8 @@ export interface IssueCliKeyInput {
   expiresInSeconds?: number | null;
   /** Hard upper bound for the key's expiry, e.g. the CLI token that is minting it. */
   notAfter?: Date | null;
+  /** Id of the CLI token minting this key: the key is revoked and disabled together with it. */
+  parentKeyId?: string | null;
 }
 
 export type IssueCliKeyResult =
@@ -100,6 +102,12 @@ export async function issueCliApiKey(
     .limit(1);
   if (existing) return { ok: false, reason: "name_conflict" };
 
+  // A token revoked or disabled while this mint was in flight must not leave a live child behind.
+  if (input.parentKeyId) {
+    const [parent] = await tx.select({ enabled: apikey.enabled }).from(apikey).where(eq(apikey.id, input.parentKeyId)).limit(1).for("share");
+    if (!parent?.enabled) return { ok: false, reason: "parent_expired" };
+  }
+
   const plaintext = generateCliToken(false); // sck_live_*
   const start = getApiKeyPrefix(plaintext);
   const now = new Date();
@@ -130,6 +138,7 @@ export async function issueCliApiKey(
     metadata: {
       tokenType: "cli_live",
       organizationId: input.organizationId,
+      ...(input.parentKeyId ? { parentKeyId: input.parentKeyId } : {}),
     },
   });
 
@@ -144,4 +153,15 @@ export function issueCliApiKeyAtomically(
   input: IssueCliKeyInput,
 ): Promise<IssueCliKeyResult> {
   return db.transaction((tx) => issueCliApiKey(tx, input));
+}
+
+/** Ids of every key minted, directly or through other minted keys, by `rootId` (not including `rootId`). */
+export async function descendantKeyIds(tx: Pick<typeof db, "execute">, rootId: string): Promise<string[]> {
+  const rows = await tx.execute<{ id: string }>(sql`
+    WITH RECURSIVE tree(id) AS (
+      SELECT id::text FROM ${apikey} WHERE metadata->>'parentKeyId' = ${rootId}
+      UNION
+      SELECT k.id::text FROM ${apikey} k JOIN tree ON k.metadata->>'parentKeyId' = tree.id
+    ) SELECT id FROM tree`);
+  return Array.from(rows, (r) => r.id);
 }

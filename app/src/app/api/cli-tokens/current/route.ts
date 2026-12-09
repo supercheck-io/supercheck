@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { apikey } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
+import { descendantKeyIds } from "@/lib/auth/cli-key-service";
 import { createLogger } from "@/lib/logger/pino-config";
 
 const logger = createLogger({ module: "cli-tokens" });
@@ -26,7 +27,7 @@ export async function DELETE() {
     }
 
     const tokenId = context.cliTokenId;
-    await db.delete(apikey).where(eq(apikey.id, tokenId));
+    await db.delete(apikey).where(inArray(apikey.id, [tokenId, ...(await descendantKeyIds(db, tokenId))]));
 
     await logAuditEvent({
       userId: context.userId,

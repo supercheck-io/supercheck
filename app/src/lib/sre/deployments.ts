@@ -127,8 +127,9 @@ export type RecordDeploymentResult =
 
 /**
  * Records a deploy of a service in the caller's project. With a `sourceRef`, a repeat call updates the same deploy
- * (CI posts "started" then "finished"); status only moves from in progress to a final state, and the environment of
- * the first call is kept. A `sourceRef` names one deploy: reusing it for a later release updates the old row.
+ * (CI posts "started" then "finished"); status only moves from in progress to a final state. A `sourceRef` names one
+ * deploy per environment: the same ref in another environment is a separate deploy, and reusing it for a later
+ * release in the same environment updates the old row.
  */
 export async function recordDeployment(scope: Scope, raw: z.output<typeof recordDeploymentSchema>): Promise<RecordDeploymentResult> {
   const service = await findService(scope, raw.service);
@@ -167,7 +168,7 @@ export async function recordDeployment(scope: Scope, raw: z.output<typeof record
     .insert(t)
     .values(values)
     .onConflictDoUpdate({
-      target: [t.serviceId, t.sourceRef],
+      target: [t.serviceId, t.sourceRef, t.environment],
       targetWhere: sql`source_ref IS NOT NULL`,
       set: {
         status: sql`excluded.status`,
@@ -190,7 +191,7 @@ export async function recordDeployment(scope: Scope, raw: z.output<typeof record
   const [existing] = await db
     .select({ id: t.id, status: t.status })
     .from(t)
-    .where(and(eq(t.serviceId, service.id), eq(t.sourceRef, values.sourceRef)))
+    .where(and(eq(t.serviceId, service.id), eq(t.sourceRef, values.sourceRef), eq(t.environment, values.environment)))
     .limit(1);
   // Retention can remove the row between the skipped update and this read; record it again rather than fail.
   if (!existing) return recordDeployment(scope, raw);

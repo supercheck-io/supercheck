@@ -5,8 +5,10 @@ const deletes: unknown[] = [];
 const mockRequireAuth = jest.fn();
 
 jest.mock("drizzle-orm", () => ({
-  eq: (_column: unknown, value: unknown) => ({ id: value }),
+  inArray: (_column: unknown, ids: unknown) => ({ ids }),
 }));
+const childId = "44444444-4444-4444-8444-444444444444";
+jest.mock("@/lib/auth/cli-key-service", () => ({ descendantKeyIds: async () => ["44444444-4444-4444-8444-444444444444"] }));
 jest.mock("@/db/schema", () => ({ apikey: { id: "apikey-id" } }));
 jest.mock("@/utils/db", () => ({
   db: {
@@ -48,7 +50,7 @@ describe("DELETE /api/cli-tokens/current", () => {
   it("revokes the key used to authenticate the request", async () => {
     const response = await DELETE();
     expect(response.status).toBe(200);
-    expect(deletes).toEqual([{ id: tokenId }]);
+    expect(deletes).toEqual([{ ids: [tokenId, childId] }]); // the token and what it minted
   });
 
   it("cannot target another key, whatever the request asks for", async () => {
@@ -59,7 +61,7 @@ describe("DELETE /api/cli-tokens/current", () => {
       body: JSON.stringify({ id: otherId }),
     });
     expect((await remove(request)).status).toBe(200);
-    expect(deletes).toEqual([{ id: tokenId }]);
+    expect(deletes).toEqual([{ ids: [tokenId, childId] }]); // the token and what it minted
   });
 
   it("returns 401 without revoking anything when unauthenticated", async () => {

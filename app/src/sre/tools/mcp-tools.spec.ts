@@ -62,12 +62,12 @@ const scope = {
 };
 const serviceId = "018f0000-0000-7000-8000-000000000003";
 
-function run(call: Partial<{ tool: string; arguments: Record<string, unknown> }> = {}) {
+function run(call: Partial<{ tool: string; arguments: Record<string, unknown> }> = {}, runScope: typeof scope & { automatic?: boolean } = scope) {
   const collectEvidence = jest.fn(async (args: { resultSummary: Record<string, unknown> | null }) =>
     ((args.resultSummary?.evidence as unknown[] | undefined) ?? []).map((_, i) => ({ id: `ev-${i}` })),
   );
   const promise = executeMcpToolCall({
-    scope,
+    scope: runScope,
     connector,
     scopedServiceIds: [],
     serviceId,
@@ -103,6 +103,12 @@ describe("executeMcpToolCall", () => {
       toolName: "agent.mcp.call_tool.rejected",
       status: "error",
     });
+  });
+
+  it("refuses a tool not marked read-only in an automatic run before queueing it, and still allows it in other runs", async () => {
+    await expect(run({}, { ...scope, automatic: true }).promise).rejects.toThrow("not marked read-only");
+    expect(queue).not.toHaveBeenCalled();
+    expect(db.insert.mock.results[0].value.values.mock.calls[0][0]).toMatchObject({ toolName: "agent.mcp.call_tool.rejected", status: "error" });
   });
 
   it("rejects arguments outside the schema and oversized arguments", async () => {

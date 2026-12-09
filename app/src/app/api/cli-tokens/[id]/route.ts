@@ -2,12 +2,12 @@ import { isUuid } from "@/lib/uuid";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { apikey } from "@/db/schema";
-import { eq, and, isNull, ne } from "drizzle-orm";
+import { eq, and, inArray, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { MAX_CLI_TOKENS_PER_PROJECT, countUsableCliKeys, lockProjectForKeyIssuance } from "@/lib/auth/cli-key-service";
+import { MAX_CLI_TOKENS_PER_PROJECT, countUsableCliKeys, descendantKeyIds, lockProjectForKeyIssuance } from "@/lib/auth/cli-key-service";
 import { createLogger } from "@/lib/logger/pino-config";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
@@ -98,6 +98,18 @@ export async function PATCH(
       return NextResponse.json({ error: "Only the token's owner can re-enable it" }, { status: 403 });
     }
 
+    // A CLI token may only re-enable tokens it minted (revoked with it anyway), so a leaked token cannot revive
+    // the owner's other disabled tokens. Re-enabling anything else needs the dashboard.
+    if (
+      enabled === true && tokenRecord[0].enabled !== true && context.isCliAuth &&
+      !(context.cliTokenId && (await descendantKeyIds(db, context.cliTokenId)).includes(tokenId))
+    ) {
+      return NextResponse.json(
+        { error: "A CLI token can only re-enable tokens it created. Re-enable this token from the dashboard." },
+        { status: 403 }
+      );
+    }
+
     const updateData: Record<string, unknown> = { updatedAt: new Date() };
     if (enabled !== undefined) updateData.enabled = enabled;
     if (name !== undefined) updateData.name = name;
@@ -123,6 +135,11 @@ export async function PATCH(
         if (dup) return "name_conflict" as const;
       }
       const [row] = await tx.update(apikey).set(updateData).where(eq(apikey.id, tokenId)).returning();
+      // Disabling a token disables what it minted.
+      if (enabled === false) {
+        const children = await descendantKeyIds(tx, tokenId);
+        if (children.length) await tx.update(apikey).set({ enabled: false, updatedAt: new Date() }).where(inArray(apikey.id, children));
+      }
       return row;
     });
     if (updated === "gone") {
@@ -210,7 +227,8 @@ export async function DELETE(
       return NextResponse.json({ error: "CLI token not found" }, { status: 404 });
     }
 
-    await db.delete(apikey).where(eq(apikey.id, tokenId));
+    // Revoking a token also revokes every token minted with it.
+    await db.delete(apikey).where(inArray(apikey.id, [tokenId, ...(await descendantKeyIds(db, tokenId))]));
 
     await logAuditEvent({
       userId: context.userId,
