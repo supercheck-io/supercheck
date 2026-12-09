@@ -377,18 +377,6 @@ export class MonitorService {
               shouldCheckSsl = true; // Default to checking SSL if frequency logic fails
             }
 
-            // Under a few seconds left the probe would time out on a healthy site: skip this run, record nothing,
-            // and it retries on the next check.
-            const sslBudgetLeftMs =
-              checkTimeoutSeconds(
-                jobData.config.timeoutSeconds,
-                TIMEOUTS_SECONDS.HTTP_REQUEST_DEFAULT,
-              ) *
-                1000 -
-              (Date.now() - websiteStartedAt);
-            if (shouldCheckSsl && sslBudgetLeftMs < 3000) {
-              shouldCheckSsl = false;
-            }
             if (shouldCheckSsl) {
               try {
                 // The probe shares the check's time budget, so a slow site cannot take twice the timeout.
@@ -398,7 +386,7 @@ export class MonitorService {
                     TIMEOUTS_SECONDS.HTTP_REQUEST_DEFAULT,
                   ) * 1000;
                 const remainingSeconds =
-                  Math.max(3000, budgetMs - (Date.now() - websiteStartedAt)) /
+                  Math.max(1000, budgetMs - (Date.now() - websiteStartedAt)) /
                   1000;
                 const sslResult = await this.executeSslCheck(jobData.target, {
                   sslDaysUntilExpirationWarning:

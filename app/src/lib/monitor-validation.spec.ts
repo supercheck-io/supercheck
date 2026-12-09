@@ -60,6 +60,18 @@ describe("validateMonitorConfiguration", () => {
   });
 });
 
+describe("stored legacy locations", () => {
+  const legacy = { locationConfig: { enabled: true, locations: "eu-central" } };
+  const run = (incoming: object) =>
+    validateMonitorConfiguration({ type: "website", target: "https://example.com", config: { ...legacy, ...incoming }, incomingConfig: incoming });
+  it("does not block a write that leaves locations alone", () => {
+    expect(run({ timeoutSeconds: 30 })).toEqual({ success: true });
+  });
+  it("still rejects a bad list the client sends", () => {
+    expect(run({ locationConfig: { locations: "eu-central" } })).toMatchObject({ success: false });
+  });
+});
+
 describe("location policy and unsupported assertions", () => {
   const site = (config: object) => validateMonitorConfiguration({ type: "website", target: "https://example.com", config, incomingConfig: config });
   const locations = (extra: object) => ({ locationConfig: { enabled: true, locations: ["eu-central"], threshold: 50, strategy: "majority", ...extra } });
@@ -435,6 +447,10 @@ describe("headers and URL credentials", () => {
     const many = Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`X-H${i}`, "a".repeat(5000)]));
     expect(http("https://example.com", { headers: many })).toMatchObject({ success: false, details: expect.stringContaining("in total") });
     expect(http("https://example.com", { headers: { "X-Ok": "a".repeat(8192) } })).toEqual({ success: true });
+  });
+  it("counts numeric header values toward the total size", () => {
+    const numeric = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`X-${String(i).padStart(3, "0")}${"a".repeat(200)}`, 1]));
+    expect(http("https://example.com", { headers: numeric })).toMatchObject({ success: false, details: expect.stringContaining("in total") });
   });
   it("rejects a headers value that is not an object", () => {
     expect(http("https://example.com", { headers: "X-Qa: 1" })).toMatchObject({ success: false });

@@ -97,11 +97,12 @@ function isValidStatusCodes(value: unknown): boolean {
 const MAX_LOCATION_CODES = 50;
 const MAX_LOCATION_CODE_LENGTH = 64;
 
-function validateLocationPolicy(config: Record<string, unknown>): MonitorValidationResult {
+function validateLocationPolicy(config: Record<string, unknown>, checkLocations: boolean): MonitorValidationResult {
   const location = config.locationConfig;
   if (!isRecord(location)) return { success: true };
   const { threshold, strategy, locations } = location;
-  if (locations !== undefined && locations !== null) {
+  // Stored legacy values must not block a pause or rename, so only a list the client sent is checked.
+  if (checkLocations && locations !== undefined && locations !== null) {
     if (
       !Array.isArray(locations) ||
       locations.length > MAX_LOCATION_CODES ||
@@ -302,6 +303,9 @@ function validateHeaders(headers: unknown): MonitorValidationResult {
     }
     if (typeof value === "number" && Number.isFinite(value)) {
       totalBytes += key.length + String(value).length;
+      if (totalBytes > MAX_HEADERS_TOTAL_LENGTH) {
+        return invalid("Invalid monitor configuration", `config.headers must be at most ${MAX_HEADERS_TOTAL_LENGTH} characters in total (names and values)`);
+      }
       continue;
     }
     // Sizes are characters = bytes: values are limited to U+00FF below. The worker refuses a value over 8 KB.
@@ -377,7 +381,12 @@ export function validateMonitorConfiguration({
     return invalid("Invalid monitor configuration", `config.${unevaluated} is not supported: no check evaluates it`);
   }
 
-  const locationResult = validateLocationPolicy(monitorConfig);
+  const sentLocations =
+    incomingConfig === undefined ||
+    (isRecord(incomingConfig) &&
+      isRecord(incomingConfig.locationConfig) &&
+      incomingConfig.locationConfig.locations !== undefined);
+  const locationResult = validateLocationPolicy(monitorConfig, sentLocations);
   if (!locationResult.success) return locationResult;
 
   if (monitorType === "heartbeat") {
