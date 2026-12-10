@@ -1428,7 +1428,7 @@ export async function failRunsOnUnservedQueues(
   const { getActiveWorkerQueueNames } = await import('./worker-registry');
   let served: Set<string>;
   try {
-    served = await getActiveWorkerQueueNames();
+    served = await getActiveWorkerQueueNames(true); // fresh: acting on a queue's absence
   } catch (error) {
     // Cannot tell: never fail work on a guess.
     logger.warn({ err: error }, "Could not read worker heartbeats; skipping unserved-queue sweep");
@@ -1478,8 +1478,13 @@ export async function failRunsOnUnservedQueues(
             inArray(runs.status, ['queued', 'running']),
             or(isNull(runs.errorDetails), ne(runs.errorDetails, RUN_CANCELLATION_MARKER)),
             sql`${runs.metadata}->>'executionClaimedAt' IS NULL`,
-          )).returning({ id: runs.id });
-          if (updated?.length) failedRuns++;
+          )).returning({ id: runs.id, jobId: runs.jobId });
+          if (updated?.length) {
+            failedRuns++;
+            // The parent job shows running until its status is recomputed (a worker outage means no repair runs).
+            const { syncJobStatusFromRuns } = await import('./job-status-sync');
+            if (updated[0].jobId) await syncJobStatusFromRuns(db, updated[0].jobId);
+          }
         } catch (error) {
           logger.error({ err: error, jobId: id, queue: queue.name }, "Removed a job from an unserved queue but could not finish failing its run");
         } finally {

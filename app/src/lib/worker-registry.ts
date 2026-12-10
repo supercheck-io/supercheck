@@ -117,8 +117,9 @@ async function scanActiveWorkers(forceLegacy = false): Promise<ActiveWorker[]> {
   return workers;
 }
 
-export async function getActiveWorkerQueueNames(): Promise<Set<string>> {
-  const workers = await getActiveWorkers();
+/** `fresh` skips the cache and rescans legacy heartbeat keys, for decisions made on a queue's absence. */
+export async function getActiveWorkerQueueNames(fresh = false): Promise<Set<string>> {
+  const workers = fresh ? await scanActiveWorkers(true) : await getActiveWorkers();
   const queueNames = new Set<string>();
 
   for (const worker of workers) {

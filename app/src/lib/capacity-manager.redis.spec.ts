@@ -337,5 +337,7 @@ suite("reserveSlot (real Redis)", () => {
     limitsSpy.mockRestore();
     expect(seen).toContain(org);
     expect(await redis.sismember("capacity:queued-orgs", org)).toBe(1);
+    await redis.del(`capacity:queued:${org}`);
+    await redis.srem("capacity:queued-orgs", org);
   });
 });

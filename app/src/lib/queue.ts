@@ -216,9 +216,9 @@ export function monitorQueueName(locationCode: string): string {
  * Delegates to worker-registry to avoid duplicating the Redis scan logic.
  * Uses lazy import to avoid circular dependency at module-evaluation time.
  */
-async function getActiveWorkerQueueNamesFromRegistry(): Promise<Set<string>> {
+async function getActiveWorkerQueueNamesFromRegistry(fresh = false): Promise<Set<string>> {
   const { getActiveWorkerQueueNames } = await import("@/lib/worker-registry");
-  return getActiveWorkerQueueNames();
+  return getActiveWorkerQueueNames(fresh);
 }
 
 async function assertK6QueueAvailable(location: string): Promise<void> {
@@ -235,6 +235,10 @@ async function assertK6QueueAvailable(location: string): Promise<void> {
 
   const queueName = location === "global" ? K6_GLOBAL_QUEUE : k6QueueName(location);
 
+  // A legacy-only worker that just started may not be in the cached view yet: look again before rejecting.
+  if (!activeQueueNames.has(queueName)) {
+    activeQueueNames = await getActiveWorkerQueueNamesFromRegistry(true).catch(() => activeQueueNames);
+  }
   if (!activeQueueNames.has(queueName)) {
     throw new ExecutionQueueError(
       "queue_unavailable",

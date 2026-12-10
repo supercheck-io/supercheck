@@ -24,6 +24,8 @@ const mockActiveQueueNames = jest.fn();
 jest.mock('./worker-registry', () => ({
   getActiveWorkerQueueNames: () => mockActiveQueueNames(),
 }));
+const syncJobStatus = jest.fn().mockResolvedValue(undefined);
+jest.mock('./job-status-sync', () => ({ syncJobStatusFromRuns: (...a: unknown[]) => syncJobStatus(...a) }));
 
 // Mock queue module (for getRedisConnection needed by getCapacityManager)
 jest.mock('./queue', () => ({
@@ -1295,6 +1297,10 @@ describe('Reconciliation without hydrating jobs', () => {
     mockRedisGet.mockResolvedValue('0');
     await reconcileCapacityCounters(queues, true);
     expect(mockLogger.warn).not.toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'global' }), expect.anything());
+    // A first pass only records a drift; a second confirms it, so a vanished job counted as 'global' would write here.
+    mockRedisEval.mockClear();
+    await reconcileCapacityCounters(queues, true);
+    expect(mockRedisEval).not.toHaveBeenCalled();
   });
 
   it('reads the Redis counters before it reads BullMQ', async () => {
@@ -1401,7 +1407,7 @@ describe('Unserved-queue sweep', () => {
 
   it('waits for a second pass before touching a queue with no worker', async () => {
     const job = makeJob();
-    where.mockReturnValue({ returning: jest.fn().mockResolvedValue([{ id: 'run-1' }]) });
+    where.mockReturnValue({ returning: jest.fn().mockResolvedValue([{ id: 'run-1', jobId: 'parent-job' }]) });
     const queue = makeQueue('k6-nowhere-1', { j1: job });
     expect(await failRunsOnUnservedQueues([queue])).toBe(0);
     expect(job.remove).not.toHaveBeenCalled();
@@ -1409,6 +1415,7 @@ describe('Unserved-queue sweep', () => {
     expect(job.remove).toHaveBeenCalledTimes(1);
     expect(where).toHaveBeenCalledTimes(1);
     expect(release).toHaveBeenCalledWith('org-1', 'j1');
+    expect(syncJobStatus).toHaveBeenCalledWith(expect.anything(), 'parent-job');
   });
 
   it('never touches a queue a worker still heartbeats for', async () => {
@@ -1462,7 +1469,7 @@ describe('Unserved-queue sweep', () => {
   });
 
   it('still releases the slot, exactly through the idempotent release path, when the run update fails', async () => {
-    where.mockRejectedValue(new Error('db down'));
+    where.mockReturnValue({ returning: jest.fn().mockRejectedValue(new Error('db down')) });
     const job = makeJob();
     const queue = makeQueue('k6-nowhere-5', { j1: job });
     await failRunsOnUnservedQueues([queue]);
