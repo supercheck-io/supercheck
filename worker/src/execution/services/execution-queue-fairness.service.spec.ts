@@ -168,6 +168,34 @@ describe('lifecycle', () => {
     expect(service['cursor']).toBe('7');
   });
 
+  it('reads k6 queues from the index and runs the legacy SCAN only once a minute', async () => {
+    const { service, redis } = setup();
+    redis.zrangebyscore.mockResolvedValue(['k6-ap']);
+    for (let i = 0; i < 12; i++) await service['tick']();
+    expect(queues.map((queue) => queue.name)).toEqual(
+      expect.arrayContaining(['k6-ap']),
+    );
+    expect(redis.zrangebyscore).toHaveBeenCalledWith(
+      'supercheck:k6-queue-index',
+      expect.any(Number),
+      '+inf',
+    );
+    // first tick scans, the next eleven do not
+    expect(redis.scan).toHaveBeenCalledTimes(1);
+    await service['tick']();
+    expect(redis.scan).toHaveBeenCalledTimes(2);
+  });
+
+  it('unions indexed queues with those found by the legacy SCAN', async () => {
+    const { service, redis } = setup();
+    redis.zrangebyscore.mockResolvedValue(['k6-ap']);
+    redis.scan.mockResolvedValue(['0', ['bull:k6-old:meta']]);
+    await service['tick']();
+    expect(queues.map((queue) => queue.name)).toEqual(
+      expect.arrayContaining(['k6-ap', 'k6-old']),
+    );
+  });
+
   it('never overlaps ticks and survives Redis errors', async () => {
     const { service, redis } = setup();
     redis.scan.mockRejectedValue(new Error('redis down'));

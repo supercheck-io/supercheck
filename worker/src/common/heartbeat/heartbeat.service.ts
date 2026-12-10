@@ -13,6 +13,14 @@ import { PLAYWRIGHT_QUEUE } from '../../execution/constants';
 import { getServiceVersion } from '../version';
 
 const HEARTBEAT_PREFIX = 'supercheck:worker-heartbeat:';
+// Maintained indexes so readers never SCAN the keyspace. Mirrored in the app
+// (app/src/lib/worker-registry.ts) and in ExecutionQueueFairnessService.
+// shortcut: readers still run a rare legacy SCAN for pods that predate these
+// indexes; remove that fallback (and nothing here) after the release that ships
+// the indexes has fully rolled out.
+export const HEARTBEAT_INDEX_KEY = 'supercheck:worker-heartbeat-index'; // ZSET id -> expiry ms
+export const K6_QUEUE_INDEX_KEY = 'supercheck:k6-queue-index'; // ZSET queue -> last seen ms
+const K6_QUEUE_INDEX_TTL_SECONDS = 3600;
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const HEARTBEAT_TTL_SECONDS = 60;
 
@@ -60,6 +68,7 @@ export class HeartbeatService implements OnModuleInit, OnModuleDestroy {
   private redis: Redis | null = null;
   private intervalRef: ReturnType<typeof setInterval> | null = null;
   private readonly heartbeatKey: string;
+  private readonly heartbeatId: string;
   private readonly location: string;
   private readonly startedAt = new Date().toISOString();
   private readonly capabilities = workerCapabilities();
@@ -72,7 +81,8 @@ export class HeartbeatService implements OnModuleInit, OnModuleDestroy {
     this.location = this.configService
       .get<string>('WORKER_LOCATION', 'local')
       .toLowerCase();
-    this.heartbeatKey = `${HEARTBEAT_PREFIX}${hostname()}-${process.pid}`;
+    this.heartbeatId = `${hostname()}-${process.pid}`;
+    this.heartbeatKey = `${HEARTBEAT_PREFIX}${this.heartbeatId}`;
   }
 
   async onModuleInit(): Promise<void> {
@@ -117,6 +127,7 @@ export class HeartbeatService implements OnModuleInit, OnModuleDestroy {
     if (this.redis && this.redis.status !== 'end') {
       try {
         await this.redis.del(this.heartbeatKey);
+        await this.redis.zrem(HEARTBEAT_INDEX_KEY, this.heartbeatId);
         this.logger.log('Heartbeat key removed on shutdown');
       } catch {
         // Best-effort cleanup
@@ -149,6 +160,31 @@ export class HeartbeatService implements OnModuleInit, OnModuleDestroy {
     return Array.from(this.queues);
   }
 
+  /** Index writes are best-effort: the heartbeat key stays the source of truth and readers fall back to it. */
+  private async updateIndexes(): Promise<void> {
+    if (!this.redis) return;
+    const now = Date.now();
+    const pipeline = this.redis.pipeline();
+    pipeline.zadd(
+      HEARTBEAT_INDEX_KEY,
+      now + HEARTBEAT_TTL_SECONDS * 1000,
+      this.heartbeatId,
+    );
+    pipeline.zremrangebyscore(HEARTBEAT_INDEX_KEY, '-inf', `(${now}`);
+    pipeline.expire(HEARTBEAT_INDEX_KEY, HEARTBEAT_TTL_SECONDS * 2);
+    for (const queue of this.queues) {
+      if (queue.startsWith('k6-'))
+        pipeline.zadd(K6_QUEUE_INDEX_KEY, now, queue);
+    }
+    pipeline.zremrangebyscore(
+      K6_QUEUE_INDEX_KEY,
+      '-inf',
+      `(${now - K6_QUEUE_INDEX_TTL_SECONDS * 1000}`,
+    );
+    pipeline.expire(K6_QUEUE_INDEX_KEY, K6_QUEUE_INDEX_TTL_SECONDS * 2);
+    await pipeline.exec();
+  }
+
   private async sendHeartbeat(): Promise<void> {
     if (!this.redis || this.redis.status === 'end') return;
 
@@ -171,6 +207,7 @@ export class HeartbeatService implements OnModuleInit, OnModuleDestroy {
         'EX',
         HEARTBEAT_TTL_SECONDS,
       );
+      await this.updateIndexes();
     } catch (err) {
       this.logger.warn(
         `Heartbeat send failed: ${err instanceof Error ? err.message : String(err)}`,
