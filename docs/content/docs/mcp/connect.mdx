@@ -6,6 +6,8 @@ icon: Link
 
 Connect Claude, Cursor, VS Code or any MCP client to `https://app.supercheck.io/api/mcp`. You need access to the project you want to share.
 
+<DemoVideo id="vFDTPEQ3Yzw" title="Connect Supercheck to ChatGPT and Claude" label="Watch the demo · 2 min" poster="/videos/mcp-demo-poster.webp" />
+
 ## Add the server
 
 <Tabs items={['Claude', 'Claude Code', 'Cursor', 'VS Code', 'Other clients']}>
@@ -51,7 +53,7 @@ Add to `.vscode/mcp.json`:
 </Tab>
 <Tab value="Other clients">
 
-ChatGPT and any client with remote MCP and OAuth: add a **custom connector** with `https://app.supercheck.io/api/mcp`. Stdio-only clients can bridge with `npx mcp-remote https://app.supercheck.io/api/mcp`.
+ChatGPT and any client with remote MCP and OAuth: add a **custom connector** with `https://app.supercheck.io/api/mcp`. Supercheck isn't listed in ChatGPT's app directory yet (coming soon). Until then, add it as a custom connector as shown. Stdio-only clients can bridge with `npx mcp-remote https://app.supercheck.io/api/mcp`.
 
 </Tab>
 </Tabs>
