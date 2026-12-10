@@ -451,6 +451,16 @@ describe("unsignalled monitor failures", () => {
     expect((await statusOf(id))[id]).toBe("resolved");
   });
 
+  it("still refreshes an open incident when an earlier incident of the same outage was resolved by a person", async () => {
+    const t = await tenant();
+    await failing(t, { downMinutesAgo: 3 * 24 * 60 });
+    await incident(t, { alertMinutesAgo: 3 * 24 * 60 - 5, createdMinutesAgo: 3 * 24 * 60 - 5, status: "resolved" });
+    const open = await incident(t, { alertMinutesAgo: 2 * 24 * 60, createdMinutesAgo: 2 * 24 * 60 });
+    expect(await sweepAndProcess()).toBe(1);
+    const [refreshed] = await mockDatabase.select().from(schema.sreIncidents).where(eq(schema.sreIncidents.id, open));
+    expect(refreshed.lastAlertAt!.getTime()).toBeGreaterThan(minutesAgo(5).getTime());
+  });
+
   it("never backfills an outage older than the recovery window that has no open incident", async () => {
     const t = await tenant();
     await failing(t, { downMinutesAgo: 3 * 24 * 60 });

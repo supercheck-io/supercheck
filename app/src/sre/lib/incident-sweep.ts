@@ -401,11 +401,12 @@ export async function openUnsignalledFailures(now = new Date(), deadline = Infin
             else false end
           else coalesce((select r.alerts_sent_for_failure from ${monitorResults} r
             where r.monitor_id = ${monitors.id} order by r.checked_at desc limit 1), 0) >= 1 end`,
-        // Covered: an incident of this outage that a person resolved, or an open one alerted within the refresh interval.
-        // The daily refresh keeps a long outage's incident inside the recovery reconcile's window, since no other signal
-        // reaches it from the control plane.
+        // Covered: an open incident of this outage alerted within the refresh interval, or one a person resolved while no
+        // later incident of the outage is open (that later one still needs its refresh). The daily refresh keeps a long
+        // outage's incident inside the recovery reconcile's window, since no other signal reaches it from the control plane.
         sql`not exists (${outageIncidents}
-          and (i.status = 'resolved' or coalesce(i.last_alert_at, i.created_at) >= ${refreshBefore}::timestamptz))`,
+          and i.status <> 'resolved' and coalesce(i.last_alert_at, i.created_at) >= ${refreshBefore}::timestamptz)`,
+        sql`(exists (${outageIncidents} and i.status <> 'resolved') or not exists (${outageIncidents} and i.status = 'resolved'))`,
       ),
     )
     .orderBy(sql`random()`)
