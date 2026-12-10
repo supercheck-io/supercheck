@@ -53,6 +53,8 @@ import {
   LocationSelectionDialog,
   PerformanceLocation,
 } from "./location-selection-dialog";
+import { getSoleK6Location } from "./performance-locations";
+import { InfoPopover } from "@/components/ui/info-popover";
 import { TemplateDialog } from "./template-dialog";
 import { useAvailableLocations } from "@/hooks/use-locations";
 import type { TestPriority, TestType } from "@/db/schema/types";
@@ -212,7 +214,11 @@ const Playground: React.FC<PlaygroundProps> = ({
 
   // Fetch dynamic locations to determine if location dialog should be shown
   const { locations: dynamicLocations, hasRestrictions, isLoading: locationsLoading } = useAvailableLocations();
-  const hasMultipleLocations = dynamicLocations.length > 1;
+  const soleK6Location = getSoleK6Location(dynamicLocations);
+  const soleK6Code = soleK6Location?.code;
+  // One k6-capable location: no picker, runs are pinned there. Several (or none, with
+  // locations listed): keep the dialog.
+  const hasMultipleLocations = !soleK6Location && dynamicLocations.length > 1;
   const defaultAvailableLocation = (
     dynamicLocations.find((location) => location.supportsK6 !== false) ?? dynamicLocations[0]
   )?.code;
@@ -641,6 +647,7 @@ const Playground: React.FC<PlaygroundProps> = ({
         location:
           resolvedType === "performance"
             ? ((initialTestData.location as PerformanceLocation) ??
+              soleK6Code ??
               (hasRestrictions ? (defaultAvailableLocation ?? "global") : "global"))
             : null,
       });
@@ -654,6 +661,7 @@ const Playground: React.FC<PlaygroundProps> = ({
         //   to preserve the broadest execution behavior.
         const resolvedLocation: PerformanceLocation =
           (initialTestData.location as PerformanceLocation) ??
+          soleK6Code ??
           (hasRestrictions ? (defaultAvailableLocation ?? "global") : "global");
         setPerformanceLocation(resolvedLocation);
         setTestCase((prev) => ({
@@ -662,7 +670,7 @@ const Playground: React.FC<PlaygroundProps> = ({
         }));
       }
     }
-  }, [defaultAvailableLocation, hasRestrictions, initialTestData]);
+  }, [defaultAvailableLocation, hasRestrictions, initialTestData, soleK6Code]);
 
   useEffect(() => {
     if (!defaultAvailableLocation || !hasRestrictions) {
@@ -681,6 +689,14 @@ const Playground: React.FC<PlaygroundProps> = ({
       }));
     }
   }, [defaultAvailableLocation, hasRestrictions, performanceLocation]);
+
+  // With one k6-capable location, pin the test there instead of "global" so saved tests
+  // and runs stay comparable.
+  useEffect(() => {
+    if (!isPerformanceMode || !soleK6Code || performanceLocation === soleK6Code) return;
+    setPerformanceLocation(soleK6Code);
+    setTestCase((prev) => ({ ...prev, location: soleK6Code }));
+  }, [isPerformanceMode, soleK6Code, performanceLocation]);
 
   // Force Monaco editor to initialize on client side even with script params
   useEffect(() => {
@@ -1503,6 +1519,17 @@ const Playground: React.FC<PlaygroundProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
+                    {isPerformanceMode && soleK6Location && (
+                      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                        {soleK6Location.flag && <span aria-hidden>{soleK6Location.flag}</span>}
+                        <span>Runs in {soleK6Location.name}</span>
+                        <InfoPopover
+                          label="About the run location"
+                          title="One run location"
+                          description="Performance tests run from one location, so results can be compared run to run."
+                        />
+                      </div>
+                    )}
                     <div className="relative">
                       {/* Run Button - always visible */}
                       <Button
