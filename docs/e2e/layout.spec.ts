@@ -44,7 +44,7 @@ test("home: canonical and accessible names for the search and video buttons", as
   const canonical = await page.locator('link[rel="canonical"]').getAttribute("href");
   expect(canonical && new URL(canonical).pathname).toBe("/");
   await expect(page.getByRole("button", { name: "Search docs" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Watch the overview · 3 min video" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Watch the overview · 2 min video" })).toBeVisible();
 });
 
 test("without an API URL the tool pages show the methodology and a Supercheck link, no form", async ({ page }) => {
