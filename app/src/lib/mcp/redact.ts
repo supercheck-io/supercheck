@@ -1,3 +1,4 @@
+import { isIPv6 } from "node:net";
 import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 
 const MAX_FIELD_CHARS = 4 * 1024;
@@ -76,5 +77,7 @@ export function safeTarget(target: string): string {
     // fall through: host[:port] style targets (ping, port checks)
   }
   const hostPort = target.replace(/^.*@/, "").split(/[/?#\s]/)[0];
-  return safeText(hostPort, 256) ?? "";
+  // scp-style git remotes (`git@github.com:acme/repo.git`) put the path after a colon: keep the host only.
+  const host = hostPort.startsWith("[") || isIPv6(hostPort) ? hostPort : hostPort.replace(/:(?!\d+$).*$/, "");
+  return safeText(host, 256) ?? "";
 }

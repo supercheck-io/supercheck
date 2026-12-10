@@ -302,13 +302,17 @@ export async function persistNativeEvidence(input: {
   return { collection, rows, createdCount };
 }
 
-export async function runSreEvidenceBriefGeneration(input: {
-  userId: string;
-  organizationId: string;
-  projectId: string;
-  incidentId: string;
-  generateBrief: EvidenceBriefGenerator;
-}): Promise<RunSreEvidenceBriefGenerationResult> {
+type BriefScope = { userId: string; organizationId: string; projectId: string; incidentId: string };
+
+export type StartedSreEvidenceBrief = {
+  success: true;
+  run: typeof sreInvestigationRuns.$inferSelect;
+  collection: NonNullable<Awaited<ReturnType<typeof collectNativeEvidence>>>;
+  startedAt: number;
+};
+
+/** Collects the evidence and takes the incident's one active-run slot; the caller finishes with completeSreEvidenceBrief. */
+export async function startSreEvidenceBrief(input: BriefScope): Promise<StartedSreEvidenceBrief | { success: false; error: string; conflict?: true }> {
   const startedAt = Date.now();
 
   const collection = await collectNativeEvidence({
@@ -353,6 +357,7 @@ export async function runSreEvidenceBriefGeneration(input: {
     if (isActiveIncidentRunConflict(error)) {
       return {
         success: false,
+        conflict: true,
         error:
           "An evidence brief is already being generated for this incident. Try again when it finishes.",
       };
@@ -360,7 +365,14 @@ export async function runSreEvidenceBriefGeneration(input: {
     throw error;
   }
   if (!run) throw new Error("Evidence brief run was not created");
+  return { success: true, run, collection, startedAt };
+}
 
+export async function completeSreEvidenceBrief(
+  started: StartedSreEvidenceBrief,
+  input: BriefScope & { generateBrief: EvidenceBriefGenerator },
+): Promise<RunSreEvidenceBriefGenerationResult> {
+  const { run, collection, startedAt } = started;
   try {
     const { rows: evidenceRows } = await persistNativeEvidence({
       organizationId: input.organizationId,
@@ -638,4 +650,9 @@ export async function runSreEvidenceBriefGeneration(input: {
 
     return { success: false, error: "Failed to generate evidence brief" };
   }
+}
+
+export async function runSreEvidenceBriefGeneration(input: BriefScope & { generateBrief: EvidenceBriefGenerator }): Promise<RunSreEvidenceBriefGenerationResult> {
+  const started = await startSreEvidenceBrief(input);
+  return started.success ? completeSreEvidenceBrief(started, input) : started;
 }

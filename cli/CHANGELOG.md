@@ -8,7 +8,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ## [0.8.0] - 2026-12-07
 
-This release adds deploy tracking.
+This release adds deploy tracking and monitor flags.
 
 ### Upgrade notes
 
@@ -17,11 +17,15 @@ This release adds deploy tracking.
 ### Added
 
 - **Deploy tracking.** `deployments record` records a deploy of a service, filling in the commit, author, run link and run reference in GitHub Actions and GitLab CI. `deployments list` lists recorded deploys. Needs a server with deploy tracking.
+- **Monitor flags.** `monitor create` and `monitor update` take `--location` and `--location-strategy`, website SSL flags (`--ssl-check`, `--ssl-warning-days`, `--ssl-alert`), `--request-header`, `--body`, `--body-file`, `--expected-status`, `--keyword`, `--keyword-absent`, and alert flags (`--alerts`, `--failure-threshold`, `--recovery-threshold`, `--notify`, `--incident`, `--incident-severity`).
+- **`validate` checks monitors.** `supercheck validate` also checks the monitors in the config offline and lists every problem.
 
 ### Fixed
 
 - **Script validation messages.** `validate`, `test validate`, `deploy` and `job` commands show the server's explanation of a script error instead of a generic request failure.
 - **Monitor create help.** `monitor create --help` states the default incident and alert settings.
+- **Monitor method.** `monitor create` no longer adds `method` to ping, port and synthetic monitors.
+- **`plan` output.** `plan` no longer shows the reason as a status or repeats the status.
 - **Confirmation errors.** `maintenance delete`, `incident resolve` and `upgrade` without `--force` (or `--yes`) in a non-interactive session now fail with `CONFIRMATION_REQUIRED` and the command to re-run, like other commands.
 - **Output streams.** `whoami` and `doctor` print to stdout, and `health --url` checks the URL before connecting.
 - **Cancelled runs.** Run lists and filters report cancelled runs consistently.

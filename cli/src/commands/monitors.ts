@@ -8,6 +8,7 @@ import { parseBooleanStrict, parseIntStrict } from '../utils/number.js'
 import { withSpinner } from '../utils/spinner.js'
 import { CLIError, ExitCode } from '../utils/errors.js'
 import { z } from 'zod'
+import { buildAlertConfig, buildRequestConfig, type MonitorFlagOptions } from '../utils/monitor-flags.js'
 
 const HEARTBEAT_MAX_INTERVAL_MINUTES = 44640
 const HEARTBEAT_MAX_GRACE_MINUTES = 1440
@@ -274,6 +275,45 @@ export function buildAiEndpointPreset(options: { preset?: string; model?: string
 const MCP_ONLY = ['header', 'requireTool', 'callTool', 'callArgs', 'slowMs'] as const
 const collect = (value: string, previous: string[] = []) => [...previous, value]
 
+// Same percentages as Aggregation Strategy in the app: every location up, more than half, or at least one.
+const LOCATION_THRESHOLDS = { all: 100, majority: 50, any: 1 } as const
+/** True when any request, SSL or alert flag was given, so `monitor update` loads the monitor to check them against its type. */
+const MONITOR_FLAG_KEYS = ['sslCheck', 'sslWarningDays', 'sslAlert', 'requestHeader', 'body', 'bodyFile', 'expectedStatus', 'keyword', 'keywordAbsent', 'alerts', 'failureThreshold', 'recoveryThreshold', 'notify', 'incident', 'incidentSeverity'] as const satisfies readonly (keyof MonitorFlagOptions)[]
+const usesMonitorFlags = (options: MonitorFlagOptions) => MONITOR_FLAG_KEYS.some((key) => options[key] !== undefined)
+
+type LocationOptions = { location?: string[]; locationStrategy?: string }
+
+/** --location (repeatable or comma list) and --location-strategy as the monitor's `config.locationConfig`. */
+export function buildLocationConfig(options: LocationOptions, mode: 'create' | 'update'): Record<string, unknown> | undefined {
+  if (options.location === undefined && options.locationStrategy === undefined) return undefined
+  const strategy = options.locationStrategy === undefined ? undefined : options.locationStrategy.trim().toLowerCase()
+  if (strategy !== undefined && !Object.hasOwn(LOCATION_THRESHOLDS, strategy)) {
+    throw new CLIError(`--location-strategy must be one of: ${Object.keys(LOCATION_THRESHOLDS).join(', ')}.`, ExitCode.ConfigError)
+  }
+  const codes = options.location === undefined ? undefined : [...new Set(options.location.flatMap((value) => value.split(',')).map((code) => code.trim()).filter(Boolean))]
+  if (codes !== undefined && codes.length === 0) throw new CLIError('--location needs at least one location code. Run `supercheck locations` to list them.', ExitCode.ConfigError)
+  if (codes === undefined && mode === 'create') throw new CLIError('--location-strategy needs --location.', ExitCode.ConfigError)
+  const chosen = strategy as keyof typeof LOCATION_THRESHOLDS | undefined
+  return {
+    ...(codes ? { enabled: true, locations: codes } : {}),
+    ...(chosen || mode === 'create' ? { strategy: chosen ?? 'majority', threshold: LOCATION_THRESHOLDS[chosen ?? 'majority'] } : {}),
+  }
+}
+
+/** The server refuses unknown codes too; checking here names the valid ones. A failed lookup defers to the server. */
+async function assertKnownLocations(client: ReturnType<typeof createAuthenticatedClient>, locationConfig: Record<string, unknown> | undefined): Promise<void> {
+  const codes = locationConfig?.locations
+  if (!Array.isArray(codes)) return
+  let known: string[]
+  try {
+    const { data } = await client.get<{ locations?: Array<{ code?: string }>; data?: Array<{ code?: string }> }>('/api/locations')
+    known = (data.locations ?? data.data ?? []).map((location) => location.code).filter((code): code is string => typeof code === 'string')
+  } catch { return }
+  if (known.length === 0) return
+  const unknown = (codes as string[]).filter((code) => !known.includes(code))
+  if (unknown.length > 0) throw new CLIError(`Unknown location code${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}. Available: ${known.join(', ')}.`, ExitCode.ConfigError)
+}
+
 interface McpOptions { secret?: string; header?: string; protocol?: string; requireTool?: string[]; callTool?: string; callArgs?: string; expect?: string; slowMs?: string }
 
 /** `--type mcp_server`: login comes from a project secret (name only); `--header` switches bearer to a custom header. */
@@ -338,15 +378,41 @@ monitorCommand
   .option('--call-tool <name>', 'Call this tool on every check; pick a read-only one (mcp_server)')
   .option('--call-args <json>', 'JSON object of arguments for --call-tool (mcp_server)')
   .option('--slow-ms <ms>', 'Warn when a check is slower than this for 3 checks in a row, 100-60000 ms (mcp_server)')
+  .option('--location <code>', 'Check from this location; repeat or comma-separate for several (see `supercheck locations`)', collect)
+  .option('--location-strategy <strategy>', 'With several locations, when the monitor is up: all, majority (default) or any')
+  .option('--ssl-check', 'Website: check the SSL certificate (https URL only)')
+  .option('--no-ssl-check', 'Website: turn the SSL certificate check off')
+  .option('--ssl-warning-days <days>', 'Website: warn this many days before the certificate expires (1-365; turns the check on)')
+  .option('--ssl-alert', 'Alert when the certificate is about to expire (needs the SSL check and alerts on)')
+  .option('--no-ssl-alert', 'Do not alert on certificate expiry')
+  .option('--request-header <header>', 'Request header as "Name: value"; repeat for several (http_request, website)', collect)
+  .option('--body <text>', 'Request body (http_request)')
+  .option('--body-file <path>', 'Read the request body from a file (http_request)')
+  .option('--expected-status <codes>', 'Status codes that count as up, e.g. "200-299,301,4xx" (http_request, website)')
+  .option('--keyword <text>', 'The response body must contain this text (http_request, website)')
+  .option('--keyword-absent <text>', 'The response body must not contain this text (http_request, website)')
+  .option('--alerts', 'Turn alerts on')
+  .option('--no-alerts', 'Turn alerts off')
+  .option('--failure-threshold <n>', 'Failed checks in a row before alerting (1-100)')
+  .option('--recovery-threshold <n>', 'Passing checks in a row before recovery (1-100)')
+  .option('--notify <provider-id>', 'Notification provider ID to alert (turns alerts on); repeat or comma-separate', collect)
+  .option('--incident', 'Open an incident when this monitor alerts')
+  .option('--no-incident', 'Do not open incidents for this monitor')
+  .option('--incident-severity <severity>', 'Incident severity: sev1, sev2, sev3 or sev4')
   .option('--dry-run', 'Show what would be sent without creating')
-  .action(async (options: { name: string; url?: string; type: string; intervalMinutes: string; interval?: string; timeout?: string; method?: string; testId?: string; port?: string; protocol?: string; dryRun?: boolean; preset?: string; model?: string; secret?: string; keyHeader?: string; prompt?: string; expect?: string; maxTokens?: string; firstTokenTimeout?: string; warnFirstTokenMs?: string; warnTokens?: string; header?: string; requireTool?: string[]; callTool?: string; callArgs?: string; slowMs?: string; every?: string; grace?: string; cron?: string; timezone?: string }) => {
+  .action(async (options: MonitorFlagOptions & { location?: string[]; locationStrategy?: string; name: string; url?: string; type: string; intervalMinutes: string; interval?: string; timeout?: string; method?: string; testId?: string; port?: string; protocol?: string; dryRun?: boolean; preset?: string; model?: string; secret?: string; keyHeader?: string; prompt?: string; expect?: string; maxTokens?: string; firstTokenTimeout?: string; warnFirstTokenMs?: string; warnTokens?: string; header?: string; requireTool?: string[]; callTool?: string; callArgs?: string; slowMs?: string; every?: string; grace?: string; cron?: string; timezone?: string }) => {
     // The server rejects a missing or blank name with a 400.
     if (!options.name.trim()) throw new CLIError('--name must not be empty.', ExitCode.ConfigError)
     const client = createAuthenticatedClient()
     const monitorType = normalizeMonitorType(options.type)
+    const locationConfig = buildLocationConfig(options, 'create')
+    const requestConfig = buildRequestConfig(options, monitorType, { aiPreset: options.preset !== undefined, targetUrl: options.url })
+    const alertConfig = buildAlertConfig(options, 'create', monitorType)
     if (monitorType === 'heartbeat') {
+      if (locationConfig) throw new CLIError('--location does not apply to heartbeat monitors: your job pings from wherever it runs.', ExitCode.ConfigError)
       if (options.url !== undefined) throw new CLIError('--url is not used by heartbeat monitors; your job calls the ping URL instead.', ExitCode.ConfigError)
       if (!options.every && !options.cron) throw new CLIError('--every or --cron is required for heartbeat monitors (e.g. --every 1h).', ExitCode.ConfigError)
+      if (options.every && options.cron) throw new CLIError('Use either --cron or an interval (--every), not both.', ExitCode.ConfigError)
       if (options.timezone !== undefined && !options.cron) throw new CLIError('--timezone needs --cron.', ExitCode.ConfigError)
       buildAiEndpointPreset(options, monitorType)
       buildMcpConfig(options, monitorType)
@@ -355,12 +421,12 @@ monitorCommand
         name: options.name,
         target: '',
         type: monitorType,
-        // With --cron the interval is only the fallback before the first ping; the server validates the schedule.
         frequencyMinutes: options.every ? parseDurationMinutes(options.every, '--every', HEARTBEAT_MAX_INTERVAL_MINUTES) : 60,
         config: graceMinutes !== undefined || options.cron
           ? { heartbeat: { ...(graceMinutes !== undefined ? { graceMinutes } : {}), ...(options.cron ? { cron: options.cron, ...(options.timezone ? { timezone: options.timezone } : {}) } : {}) } }
           : {},
       }
+      if (alertConfig) body.alertConfig = alertConfig
       if (options.dryRun) {
         logger.header('Dry run — monitor create payload:')
         outputDetail({ dryRun: true, payload: body })
@@ -427,14 +493,19 @@ monitorCommand
         aiEndpoint,
       } : {
         timeoutSeconds: parseIntStrict(options.timeout ?? '30', '--timeout', { min: 1, max: 300 }),
-        method,
+        // Only HTTP checks have a method; ping, port and synthetic configs stay free of it.
+        ...(monitorType === 'http_request' || monitorType === 'website' ? { method } : {}),
+        ...requestConfig,
         ...(monitorType === 'synthetic_test' ? { testId: options.testId } : {}),
         ...(monitorType === 'port_check' ? { port: parseIntStrict(options.port!, '--port', { min: 1, max: 65535 }), protocol: portProtocol } : {}),
       },
     }
 
+    if (locationConfig) (body.config as Record<string, unknown>).locationConfig = locationConfig
+    if (alertConfig) body.alertConfig = alertConfig
     assertTimeoutWithinInterval((body.config as Record<string, unknown>).timeoutSeconds, frequencyMinutes)
 
+    if (!options.dryRun) await assertKnownLocations(client, locationConfig)
     if (options.dryRun) {
       logger.header('Dry run — monitor create payload:')
       outputDetail({ dryRun: true, payload: body })
@@ -464,7 +535,7 @@ export function replacementPatch(previous: Record<string, unknown>, next: Record
   return patch
 }
 
-type ExistingMonitor = { type?: string; config?: { aiEndpoint?: Record<string, unknown>; mcp?: { auth?: { type?: string }; toolCall?: { name?: string; arguments?: Record<string, unknown> } } } }
+type ExistingMonitor = { type?: string; target?: string; config?: { aiEndpoint?: Record<string, unknown>; mcp?: { auth?: { type?: string }; toolCall?: { name?: string; arguments?: Record<string, unknown> } } } }
 const UPDATE_CHECK_FLAGS = ['model', 'secret', 'keyHeader', 'prompt', 'expect', 'maxTokens', 'firstTokenTimeout', 'warnFirstTokenMs', 'warnTokens', 'header', 'protocol', 'requireTool', 'callTool', 'callArgs', 'slowMs'] as const
 type UpdateCheckOptions = { [K in (typeof UPDATE_CHECK_FLAGS)[number]]?: K extends 'requireTool' ? string[] : string }
 
@@ -566,14 +637,35 @@ monitorCommand
   .option('--call-tool <name>', 'Call this tool on every check; pick a read-only one (mcp_server)')
   .option('--call-args <json>', 'JSON object of arguments for the tool call, replaces the previous ones (mcp_server)')
   .option('--slow-ms <ms>', 'Warn when a check is slower than this for 3 checks in a row, 100-60000 ms (mcp_server)')
+  .option('--location <code>', 'Check from these locations (replaces the list); repeat or comma-separate for several', collect)
+  .option('--location-strategy <strategy>', 'With several locations, when the monitor is up: all, majority or any')
+  .option('--ssl-check', 'Website: check the SSL certificate (https URL only)')
+  .option('--no-ssl-check', 'Website: turn the SSL certificate check off')
+  .option('--ssl-warning-days <days>', 'Website: warn this many days before the certificate expires (1-365; turns the check on)')
+  .option('--ssl-alert', 'Alert when the certificate is about to expire (needs the SSL check and alerts on)')
+  .option('--no-ssl-alert', 'Do not alert on certificate expiry')
+  .option('--request-header <header>', 'Request header as "Name: value"; repeat for several (http_request, website) (adds or replaces these; others stay)', collect)
+  .option('--body <text>', 'Request body (http_request)')
+  .option('--body-file <path>', 'Read the request body from a file (http_request)')
+  .option('--expected-status <codes>', 'Status codes that count as up, e.g. "200-299,301,4xx" (http_request, website)')
+  .option('--keyword <text>', 'The response body must contain this text (http_request, website)')
+  .option('--keyword-absent <text>', 'The response body must not contain this text (http_request, website)')
+  .option('--alerts', 'Turn alerts on')
+  .option('--no-alerts', 'Turn alerts off')
+  .option('--failure-threshold <n>', 'Failed checks in a row before alerting (1-100)')
+  .option('--recovery-threshold <n>', 'Passing checks in a row before recovery (1-100)')
+  .option('--notify <provider-id>', 'Notification provider ID to alert (replaces the list); repeat or comma-separate', collect)
+  .option('--incident', 'Open an incident when this monitor alerts')
+  .option('--no-incident', 'Do not open incidents for this monitor')
+  .option('--incident-severity <severity>', 'Incident severity: sev1, sev2, sev3 or sev4')
   .option('--dry-run', 'Show what would be sent without updating')
-  .action(async (id: string, options: { name?: string; url?: string; intervalMinutes?: string; interval?: string; every?: string; grace?: string; cron?: string; timezone?: string; timeout?: string; method?: string; active?: string; dryRun?: boolean } & UpdateCheckOptions) => {
+  .action(async (id: string, options: MonitorFlagOptions & { location?: string[]; locationStrategy?: string; name?: string; url?: string; intervalMinutes?: string; interval?: string; every?: string; grace?: string; cron?: string; timezone?: string; timeout?: string; method?: string; active?: string; dryRun?: boolean } & UpdateCheckOptions) => {
     if (options.name !== undefined && !options.name.trim()) throw new CLIError('--name must not be empty.', ExitCode.ConfigError)
     const client = createAuthenticatedClient()
 
     const body: Record<string, unknown> = {}
     if (options.name !== undefined) body.name = options.name
-    const needsExisting = options.url !== undefined || options.timeout !== undefined || options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined || options.grace !== undefined || options.cron !== undefined || options.timezone !== undefined || UPDATE_CHECK_FLAGS.some((key) => options[key] !== undefined)
+    const needsExisting = options.url !== undefined || options.timeout !== undefined || options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined || options.grace !== undefined || options.cron !== undefined || options.timezone !== undefined || options.location !== undefined || options.locationStrategy !== undefined || usesMonitorFlags(options) || UPDATE_CHECK_FLAGS.some((key) => options[key] !== undefined)
     const existing = needsExisting
       ? (await client.get<ExistingMonitor>(`/api/monitors/${encodeURIComponent(id)}`)).data
       : undefined
@@ -629,10 +721,22 @@ monitorCommand
       }
     }
     if (existing) Object.assign(config, buildCheckConfigPatch(options, existing))
+    const requestConfig = buildRequestConfig(options, existing?.type, { aiPreset: existing?.config?.aiEndpoint !== undefined, targetUrl: options.url ?? existing?.target })
+    Object.assign(config, requestConfig)
+    const alertConfig = buildAlertConfig(options, 'update', existing?.type)
+    if (alertConfig) body.alertConfig = alertConfig
+    const locationConfig = buildLocationConfig(options, 'update')
+    if (locationConfig) {
+      if (existing?.type === 'heartbeat') throw new CLIError('--location does not apply to heartbeat monitors.', ExitCode.ConfigError)
+      const storedLocations = (existing?.config as { locationConfig?: { locations?: unknown[] } } | undefined)?.locationConfig?.locations
+      if (!locationConfig.locations && !(Array.isArray(storedLocations) && storedLocations.length > 0)) throw new CLIError('--location-strategy needs --location: this monitor has no locations yet.', ExitCode.ConfigError)
+      config.locationConfig = locationConfig
+      if (!options.dryRun) await assertKnownLocations(client, locationConfig)
+    }
     if (Object.keys(config).length > 0) body.config = config
 
     if (Object.keys(body).length === 0) {
-      throw new CLIError('No fields to update. Use --name, --url, --interval-minutes, --every, --grace, --timeout, --method, --active, or an AI endpoint or MCP monitor option.', ExitCode.ConfigError)
+      throw new CLIError('No fields to update. Use --name, --url, --interval-minutes, --every, --grace, --timeout, --method, --active, --location, a request, SSL or alert flag, or an AI endpoint or MCP monitor option.', ExitCode.ConfigError)
     }
 
     if (options.dryRun) {
