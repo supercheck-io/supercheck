@@ -31,6 +31,17 @@ export function RunStatusListener({
     onStatusUpdateRef.current = onStatusUpdate;
   }, [onStatusUpdate]);
 
+  // Refreshes after a terminal event. They outlive a non-final status change (a stale refresh can report
+  // "running" after the final event), and stop on a final status, a different run or unmount.
+  const terminalTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => {
+    const timers = terminalTimersRef.current;
+    return () => {
+      timers.forEach(clearTimeout);
+      timers.length = 0;
+    };
+  }, [runId]);
+
   useEffect(() => {
     // Clean up any existing loading toast when unmounting
     return () => {
@@ -50,6 +61,8 @@ export function RunStatusListener({
 	      status === "error" ||
 	      status === "blocked"
     ) {
+      terminalTimersRef.current.forEach(clearTimeout);
+      terminalTimersRef.current.length = 0;
       // Dismiss any existing loading toast
       if (loadingToastIdRef.current) {
         toast.dismiss(loadingToastIdRef.current);
@@ -66,8 +79,6 @@ export function RunStatusListener({
     let hasReachedTerminal = false;
     let hasReconnected = false;
     let openedAt = 0;
-    // Refreshes after a terminal event; cleared with the listener so none fires after it unmounts.
-    const terminalTimers: ReturnType<typeof setTimeout>[] = [];
 
     // Clean up function
     const cleanupSSE = () => {
@@ -137,9 +148,11 @@ export function RunStatusListener({
           cleanupSSE();
 
           // Refresh page data to show updated statuses. A refresh can still return the old status (a lagging read),
-          // which leaves this listener closed on a stale page, so try a few more times; a refresh that shows the
-          // final status re-runs the effect, whose cleanup cancels the rest.
-          for (const delay of [500, 3000, 10000]) terminalTimers.push(setTimeout(() => router.refresh(), delay));
+          // which leaves this listener closed on a stale page, so try a few more times until the page shows the
+          // final status.
+          for (const delay of [500, 3000, 10000]) {
+            terminalTimersRef.current.push(setTimeout(() => router.refresh(), delay));
+          }
         }
       } catch (error) {
         console.error(`[RunStatusListener] Error parsing message:`, error);
@@ -188,7 +201,6 @@ export function RunStatusListener({
         loadingToastIdRef.current = null;
       }
       cleanupSSE();
-      terminalTimers.forEach(clearTimeout);
     };
   }, [runId, status, router]);
 

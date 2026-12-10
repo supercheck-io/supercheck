@@ -156,6 +156,26 @@ describe("RunStatusListener reconnects after a stream error", () => {
     expect(refresh).toHaveBeenCalledTimes(3);
   });
 
+  it("keeps the terminal refreshes when a stale refresh shows a non-final status", () => {
+    refresh.mockClear();
+    const { rerender, unmount } = render(<RunStatusListener runId="run-1" status="queued" />);
+    act(() => latest().onmessage?.({ data: JSON.stringify({ runId: "run-1", status: "passed" }) } as MessageEvent));
+    rerender(<RunStatusListener runId="run-1" status="running" />);
+    act(() => jest.advanceTimersByTime(60000));
+    expect(refresh).toHaveBeenCalledTimes(3);
+    unmount();
+  });
+
+  it("stops the terminal refreshes for a different run", () => {
+    refresh.mockClear();
+    const { rerender, unmount } = render(<RunStatusListener runId="run-1" status="running" />);
+    act(() => latest().onmessage?.({ data: JSON.stringify({ runId: "run-1", status: "passed" }) } as MessageEvent));
+    rerender(<RunStatusListener runId="run-2" status="running" />);
+    act(() => jest.advanceTimersByTime(60000));
+    expect(refresh).not.toHaveBeenCalled();
+    unmount();
+  });
+
   it("stops the terminal refreshes once the page shows the final status or unmounts", () => {
     refresh.mockClear();
     const { rerender, unmount } = render(<RunStatusListener runId="run-1" status="running" />);
