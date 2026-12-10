@@ -34,7 +34,7 @@ import { useFitPagination } from "@/hooks/use-fit-page-size";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import { cn } from "@/lib/utils";
-import { fillColumnClass } from "@/components/ui/table-fill";
+import { fillColumnClass, fillColumnStyle } from "@/components/ui/table-fill";
 import { NotificationChannel } from "./notification-channels-schema";
 
 // Define a more specific meta type
@@ -213,7 +213,8 @@ export function NotificationChannelsDataTable<TData, TValue>({
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => {
                   return (
-                    <TableHead key={header.id} className={fillColumnClass(header.column)}>
+                    <TableHead key={header.id} className={fillColumnClass(header.column)}
+                      style={fillColumnStyle(header)}>
                       {header.isPlaceholder
                         ? null
                         : flexRender(
@@ -254,7 +255,8 @@ export function NotificationChannelsDataTable<TData, TValue>({
                 >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell 
-                      key={cell.id}
+                      key={cell.id} 
+                      style={fillColumnStyle(cell)}
                       className={cn(
                         "py-2.5",
                         fillColumnClass(cell.column),

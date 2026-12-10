@@ -53,7 +53,7 @@ function ValueCell({ value, isSecret, isVisible, decryptedValue }: { value?: str
   return (
     <TruncatedTextWithTooltip
       text={displayValue}
-      className="font-mono text-xs bg-muted px-2 py-1 rounded"
+      className="inline-block align-middle font-mono text-xs bg-muted px-2 py-1 rounded"
       maxWidth="200px"
     />
   );
@@ -261,7 +261,7 @@ export const columns: ColumnDef<Variable>[] = [
       const key = row.getValue("key") as string;
       return (
         <div className="flex min-w-0 items-center">
-          <code className="min-w-0 truncate font-mono font-semibold text-xs bg-muted px-2 py-1 rounded">
+          <code className="min-w-0 truncate font-mono font-semibold text-xs bg-muted px-2 py-1 rounded" title={key}>
             {key}
           </code>
           <CopyButton 

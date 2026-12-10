@@ -32,7 +32,7 @@ import { useFitPagination } from "@/hooks/use-fit-page-size";
 import { DataTableToolbar } from "./data-table-toolbar";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import { cn } from "@/lib/utils";
-import { fillColumnClass } from "@/components/ui/table-fill";
+import { fillColumnClass, fillColumnStyle } from "@/components/ui/table-fill";
 import { notificationProviders } from "./data";
 import { AlertHistory } from "./schema";
 
@@ -261,7 +261,8 @@ export function DataTable<TData extends AlertHistory, TValue>({
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => {
                   return (
-                    <TableHead key={header.id} className={fillColumnClass(header.column)}>
+                    <TableHead key={header.id} className={fillColumnClass(header.column)}
+                      style={fillColumnStyle(header)}>
                       {header.isPlaceholder
                         ? null
                         : flexRender(
@@ -301,7 +302,8 @@ export function DataTable<TData extends AlertHistory, TValue>({
                 >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell 
-                      key={cell.id}
+                      key={cell.id} 
+                      style={fillColumnStyle(cell)}
                       className={cn(
                         "py-2",
                         fillColumnClass(cell.column),

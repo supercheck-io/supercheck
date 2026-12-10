@@ -31,7 +31,7 @@ import {
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import { cn } from "@/lib/utils";
-import { fillColumnClass } from "@/components/ui/table-fill";
+import { fillColumnClass, fillColumnStyle } from "@/components/ui/table-fill";
 import { useFitPagination } from "@/hooks/use-fit-page-size";
 
 interface DataTableProps<TData, TValue> {
@@ -337,6 +337,7 @@ export function DataTable<TData, TValue>({
                     <TableHead
                       key={header.id}
                       className={fillColumnClass(header.column)}
+                      style={fillColumnStyle(header)}
                       aria-sort={
                         header.column.getCanSort()
                           ? sortLabel[String(header.column.getIsSorted())] ?? "none"
@@ -415,6 +416,7 @@ export function DataTable<TData, TValue>({
                     {row.getVisibleCells().map((cell) => (
                       <TableCell
                         key={cell.id}
+                        style={fillColumnStyle(cell)}
                         className={cn("py-2.5", fillColumnClass(cell.column), cellClassName?.(cell))}
                       >
                         {flexRender(

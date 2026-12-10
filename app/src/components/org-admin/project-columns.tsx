@@ -95,7 +95,7 @@ export function createProjectColumns(): ColumnDef<Project>[] {
             <div className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg ${TYPE_CHIP[typeTone("admin", "project")]}`}>
               <FolderOpen className="h-4 w-4" />
             </div>
-            <span className={`min-w-0 truncate text-sm font-medium ${project.deleted ? "text-muted-foreground" : "text-foreground"}`}>
+            <span className={`min-w-0 truncate text-sm font-medium ${project.deleted ? "text-muted-foreground" : "text-foreground"}`} title={project.name}>
               {project.name}
             </span>
             {project.isDefault && <TableBadge tone="info" compact>Default</TableBadge>}

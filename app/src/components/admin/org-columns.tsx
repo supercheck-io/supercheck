@@ -51,7 +51,7 @@ export const createOrgColumns = (): ColumnDef<AdminOrganization>[] => [
     cell: ({ row }) => (
       <div className="flex h-8 min-w-0 items-center gap-2.5 font-medium">
         <IconTile icon={Building} tone="indigo" className="size-8 shrink-0 rounded-lg [&_svg]:size-4" />
-        <span className="min-w-0 truncate">{row.getValue("name")}</span>
+        <span className="min-w-0 truncate" title={row.getValue("name") as string}>{row.getValue("name")}</span>
       </div>
     ),
   },
@@ -67,7 +67,7 @@ export const createOrgColumns = (): ColumnDef<AdminOrganization>[] => [
         <div className="flex min-w-0 items-center h-8">
           <User className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
           {ownerEmail ? (
-            <span className="min-w-0 truncate text-sm">{ownerEmail}</span>
+            <span className="min-w-0 truncate text-sm" title={ownerEmail}>{ownerEmail}</span>
           ) : (
             <span className="min-w-0 truncate text-muted-foreground text-sm">No owner</span>
           )}

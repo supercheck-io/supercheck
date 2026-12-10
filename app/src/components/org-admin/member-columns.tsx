@@ -654,7 +654,7 @@ export const createMemberColumns = (
       return (
         <div className="flex h-8 min-w-0 items-center text-sm">
           {isInvitation ? (
-            <span className="min-w-0 truncate italic text-muted-foreground">
+            <span className="min-w-0 truncate italic text-muted-foreground" title={`Invited by ${(item as PendingInvitation).inviterName}`}>
               Invited by {(item as PendingInvitation).inviterName}
             </span>
           ) : (

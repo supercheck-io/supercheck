@@ -35,7 +35,7 @@ export function FlakyRateCell({
   const reliable = runs >= FLAKY_MIN_RUNS;
   const warn = reliable && rate >= FLAKY_WARN_RATE;
   const detail = `${flakyRuns} of ${runs} ${runs === 1 ? "run" : "runs"} passed only after a retry${
-    reliable ? "" : `; a rate needs at least ${FLAKY_MIN_RUNS} runs`
+    reliable ? "" : `; too few runs for a reliable rate (${FLAKY_MIN_RUNS} or more)`
   }`;
   return (
     <span className="whitespace-nowrap text-sm tabular-nums" title={detail}>
@@ -46,6 +46,7 @@ export function FlakyRateCell({
         {" "}
         of {runs} {runs === 1 ? "run" : "runs"}
       </span>
+      {reliable ? null : <span className="sr-only">, too few runs for a reliable rate</span>}
     </span>
   );
 }

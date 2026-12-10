@@ -65,7 +65,7 @@ export function TruncatedTextWithTooltip({
       </PopoverTrigger>
       <PopoverContent className="flex justify-center items-center w-auto max-w-[500px] min-w-0">
         <div className="space-y-2 min-w-0">
-          <p className="text-xs text-muted-foreground break-words">
+          <p className="text-xs text-muted-foreground break-words whitespace-pre-wrap">
             {text}
           </p>
         </div>

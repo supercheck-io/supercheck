@@ -26,7 +26,7 @@ describe("FlakyRateCell", () => {
     expect(rate.parentElement).toHaveTextContent("50% of 4 runs");
     expect(rate.parentElement).toHaveAttribute(
       "title",
-      "2 of 4 runs passed only after a retry; a rate needs at least 5 runs",
+      "2 of 4 runs passed only after a retry; too few runs for a reliable rate (5 or more)",
     );
   });
 
