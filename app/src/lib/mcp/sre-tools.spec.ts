@@ -107,6 +107,8 @@ beforeEach(() => {
   sreEnabled = true;
   permission.mockReturnValue(true);
   requireSreSubscription.mockResolvedValue(null);
+  startSreEvidenceBrief.mockReset().mockResolvedValue({ success: true, run: { id: "brief-run" }, collection: {}, startedAt: 0 });
+  completeSreEvidenceBrief.mockReset().mockResolvedValue({ success: true });
   assertCanStartSreInvestigation.mockResolvedValue(undefined);
   withSreTriageAdmission.mockResolvedValue(null);
   checkSreDailyTokenLimit.mockResolvedValue(allow);
@@ -267,6 +269,18 @@ describe("AI SRE tools", () => {
     expect(limiters.triage).not.toHaveBeenCalled();
     expect(limiters.brief).not.toHaveBeenCalled();
     expect(afterCallbacks).toHaveLength(0);
+  });
+  it("a brief refused at admission (organization run cap, active brief) is reported to the caller, not accepted", async () => {
+    found();
+    startSreEvidenceBrief.mockResolvedValue({ success: false, conflict: true, error: "Too many AI runs are in progress in this organization (limit 10). Try again when one finishes." });
+    await expect(tools().get("generate_incident_brief")!.run({ incidentId: id })).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("Too many AI runs") });
+    expect(afterCallbacks).toHaveLength(0);
+    expect(completeSreEvidenceBrief).not.toHaveBeenCalled();
+  });
+  it("an admitted brief returns its run id and generates in the background", async () => {
+    found();
+    await expect(tools().get("generate_incident_brief")!.run({ incidentId: id })).resolves.toMatchObject({ accepted: true, investigationRunId: "brief-run" });
+    expect(afterCallbacks).toHaveLength(1);
   });
   it("briefs need a plan, not a trial", async () => {
     found();

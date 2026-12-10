@@ -5,19 +5,21 @@ const deletes: unknown[] = [];
 const mockRequireAuth = jest.fn();
 
 jest.mock("drizzle-orm", () => ({
-  eq: (_column: unknown, value: unknown) => ({ id: value }),
+  inArray: (_column: unknown, ids: unknown) => ({ ids }),
 }));
+const childId = "44444444-4444-4444-8444-444444444444";
+jest.mock("@/lib/auth/cli-key-service", () => ({ lockProjectForKeyIssuance: async () => undefined, lockKeyTree: async () => ["44444444-4444-4444-8444-444444444444"] }));
 jest.mock("@/db/schema", () => ({ apikey: { id: "apikey-id" } }));
-jest.mock("@/utils/db", () => ({
-  db: {
-    delete: () => ({
-      where: async (condition: unknown) => {
-        deletes.push(condition);
-      },
-    }),
-  },
-}));
-jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+const mockAudit = jest.fn();
+const tx = {
+  delete: () => ({
+    where: async (condition: unknown) => {
+      deletes.push(condition);
+    },
+  }),
+};
+jest.mock("@/utils/db", () => ({ db: { transaction: async (fn: (t: typeof tx) => unknown) => fn(tx) } }));
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => mockAudit(...a) }));
 jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: (...a: unknown[]) => mockRequireAuth(...a),
   isAuthError: (e: unknown) => [401, 403].includes((e as { status?: number } | null)?.status ?? 0),
@@ -48,7 +50,8 @@ describe("DELETE /api/cli-tokens/current", () => {
   it("revokes the key used to authenticate the request", async () => {
     const response = await DELETE();
     expect(response.status).toBe(200);
-    expect(deletes).toEqual([{ id: tokenId }]);
+    expect(deletes).toEqual([{ ids: [tokenId, childId] }]); // the token and what it minted
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ resourceId: childId, metadata: expect.objectContaining({ cascadedFrom: tokenId }) }));
   });
 
   it("cannot target another key, whatever the request asks for", async () => {
@@ -59,7 +62,7 @@ describe("DELETE /api/cli-tokens/current", () => {
       body: JSON.stringify({ id: otherId }),
     });
     expect((await remove(request)).status).toBe(200);
-    expect(deletes).toEqual([{ id: tokenId }]);
+    expect(deletes).toEqual([{ ids: [tokenId, childId] }]); // the token and what it minted
   });
 
   it("returns 401 without revoking anything when unauthenticated", async () => {
