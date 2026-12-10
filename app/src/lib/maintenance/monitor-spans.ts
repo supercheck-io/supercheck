@@ -94,5 +94,24 @@ export async function listMonitorMaintenanceSpans(
       if (occurrence.endsAt.getTime() > start && start < to) spans.push({ start, end: Math.min(occurrence.endsAt.getTime(), to) });
     }
   }
+  // Status-page scheduled maintenance over the monitor's components mutes checks too (predicate.ts). A resolved one only
+  // covered until it was resolved.
+  const scheduled = await db.execute<{ start: Date | string; end: Date | string }>(sql`
+    SELECT i.scheduled_for AS start,
+      CASE WHEN i.status = 'resolved' THEN LEAST(i.scheduled_until, coalesce(i.resolved_at, i.scheduled_until)) ELSE i.scheduled_until END AS end
+    FROM incidents i
+    WHERE i.scheduled_for < ${new Date(to).toISOString()}::timestamptz
+      AND i.scheduled_until > ${new Date(from).toISOString()}::timestamptz
+      AND EXISTS (
+        SELECT 1 FROM incident_components ic
+        JOIN status_page_component_monitors scm ON scm.component_id = ic.component_id
+        WHERE ic.incident_id = i.id AND scm.monitor_id = ${scope.monitorId}::uuid
+      )
+    LIMIT ${MAX_WINDOWS}`);
+  for (const row of scheduled) {
+    const start = new Date(row.start).getTime();
+    const end = new Date(row.end).getTime();
+    if (end > start) add(start, end);
+  }
   return mergeSpans(spans);
 }

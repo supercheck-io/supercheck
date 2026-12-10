@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { formatRunDuration } from "./heartbeat-format";
 import { niceAxis, ResponseTimeBarChart, ResponseTimeTooltip, timeTicks } from "./response-time-line-chart";
 
 describe("ResponseTimeBarChart states", () => {
@@ -32,6 +33,11 @@ describe("ResponseTimeBarChart states", () => {
 
 describe("ResponseTimeTooltip", () => {
   const show = (payload: object) => render(<ResponseTimeTooltip active payload={[{ payload: payload as never }]} />);
+
+  it("formats the value with the caller's formatter, so a run duration reads like the Last run stat", () => {
+    render(<ResponseTimeTooltip active payload={[{ payload: { name: "14:00", time: 248_000 } as never }]} formatValue={formatRunDuration as (ms: number) => string} />);
+    expect(screen.getByText("4 min 08 s")).toBeInTheDocument();
+  });
 
   it("shows a bucket's average, first token and checks", () => {
     show({ name: "14:00", fullDate: "Dec 3, 14:00 – 14:15", time: 240, firstToken: 80.4, total: 3, up: 2 });
@@ -77,7 +83,9 @@ describe("niceAxis", () => {
     expect(niceAxis(240)).toEqual({ top: 250, ticks: [0, 50, 100, 150, 200, 250] });
     expect(niceAxis(980)).toEqual({ top: 1000, ticks: [0, 200, 400, 600, 800, 1000] });
     expect(niceAxis(1730)).toEqual({ top: 2000, ticks: [0, 500, 1000, 1500, 2000] });
-    expect(niceAxis(0)).toEqual({ top: 1, ticks: [0, 0.2, 0.4, 0.6, 0.8, 1] });
+    // Whole-ms steps, so an all-zero series never repeats "0 ms" down the axis.
+    expect(niceAxis(0)).toEqual({ top: 5, ticks: [0, 1, 2, 3, 4, 5] });
+    expect(niceAxis(0.4)).toEqual({ top: 5, ticks: [0, 1, 2, 3, 4, 5] });
   });
 
   it("always covers the largest value", () => {

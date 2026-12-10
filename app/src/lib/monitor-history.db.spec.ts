@@ -377,6 +377,28 @@ it("lists maintenance spans of this monitor only: its project's windows, expande
   expect(spans.every((s) => new Date(s.start).getUTCHours() === 3 || s.start === from)).toBe(true);
 });
 
+it("shades status-page scheduled maintenance over the monitor's components, until it was resolved", async () => {
+  const [row] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
+  const scope = { organizationId: row.organizationId!, projectId: row.projectId!, monitorId };
+  const to = Date.now();
+  const from = to - 24 * HOUR;
+  const [page] = await mockDatabase.insert(schema.statusPages).values({ organizationId: scope.organizationId, projectId: scope.projectId, name: "Status", subdomain: randomUUID().replaceAll("-", ""), status: "published" }).returning();
+  const [component] = await mockDatabase.insert(schema.statusPageComponents).values({ statusPageId: page.id, name: "API" }).returning();
+  await mockDatabase.insert(schema.statusPageComponentMonitors).values({ componentId: component.id, monitorId });
+  const scheduled = async (start: number, end: number, extra: Record<string, unknown> = {}) => {
+    const [incident] = await mockDatabase.insert(schema.incidents).values({ statusPageId: page.id, name: "Upgrade", status: "scheduled", scheduledFor: new Date(start), scheduledUntil: new Date(end), ...extra } as never).returning();
+    await mockDatabase.insert(schema.incidentComponents).values({ incidentId: incident.id, componentId: component.id, newStatus: "under_maintenance" } as never);
+  };
+  await scheduled(to - 10 * HOUR, to - 9 * HOUR);
+  // Resolved early: covered only until it was resolved.
+  await scheduled(to - 6 * HOUR, to - 4 * HOUR, { status: "resolved", resolvedAt: new Date(to - 5 * HOUR) });
+  const spans = await listMonitorMaintenanceSpans(scope, from, to);
+  expect(spans).toContainEqual({ start: to - 10 * HOUR, end: to - 9 * HOUR });
+  expect(spans).toContainEqual({ start: to - 6 * HOUR, end: to - 5 * HOUR });
+  await mockDatabase.delete(schema.statusPages).where(eq(schema.statusPages.id, page.id));
+  expect(await listMonitorMaintenanceSpans(scope, from, to)).not.toContainEqual({ start: to - 10 * HOUR, end: to - 9 * HOUR });
+});
+
 it("leaves out cancelled windows, shows project-wide and once windows, and never shades before a window was created", async () => {
   const [row] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
   const scope = { organizationId: row.organizationId!, projectId: row.projectId!, monitorId };
@@ -387,7 +409,8 @@ it("leaves out cancelled windows, shows project-wide and once windows, and never
   await mockDatabase.insert(schema.maintenanceWindows).values({ ...base, title: "Cancelled", scope: "project", recurrence: "daily", localStartTime: "06:00", cancelledAt: new Date() });
   await mockDatabase.insert(schema.maintenanceWindows).values({ ...base, title: "One-off", scope: "project", recurrence: "once", occurrenceStartsAt: new Date(to - 2 * HOUR), occurrenceEndsAt: new Date(to - HOUR) });
   const spans = await listMonitorMaintenanceSpans(scope, from, to);
-  expect(spans).toContainEqual({ start: to - 2 * HOUR, end: to - HOUR });
+  // Covered, not equal: around 04:00-06:00 UTC it merges with the earlier test's daily 03:00 window.
+  expect(spans.some((s) => s.start <= to - 2 * HOUR && s.end >= to - HOUR)).toBe(true);
   expect(spans.some((s) => new Date(s.start).getUTCHours() === 6)).toBe(false);
   // A daily window created just now with an old startsOn must not cover the days before it existed.
   const [recent] = await mockDatabase.select().from(schema.maintenanceWindows).where(eq(schema.maintenanceWindows.title, "One-off"));

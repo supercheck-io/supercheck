@@ -136,6 +136,13 @@ describe("localBucketStarts", () => {
     ]);
   });
 
+  it("gives the hour a fall-back repeats its own 15-minute buckets", () => {
+    // 01:00-02:00 local happens twice on 2026-11-01 in New York (05:00Z-07:00Z): eight buckets of 15 minutes, not one of 75.
+    const starts = localBucketStarts(Date.UTC(2026, 10, 1, 5), Date.UTC(2026, 10, 1, 7), 15 * 60_000, "America/New_York");
+    expect(starts).toHaveLength(8);
+    expect(starts.every((t, i) => i === 0 || t - starts[i - 1] === 15 * 60_000)).toBe(true);
+  });
+
   it("skips the wall hour a spring-forward change removes", () => {
     // New York enters DST on 2026-03-08 at 02:00 local: the 02:00 edge maps to 03:00 EDT (07:00Z), same as 03:00.
     const starts = localBucketStarts(Date.UTC(2026, 2, 8, 5), Date.UTC(2026, 2, 8, 10), H, "America/New_York");

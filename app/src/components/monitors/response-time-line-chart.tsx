@@ -52,6 +52,8 @@ interface ResponseTimeBarChartProps {
   empty?: { description?: string; heading: string; hint: string };
   /** Controls at the right of the card header. */
   headerActions?: React.ReactNode;
+  /** Tooltip value format (a heartbeat's run duration uses the same format as its Last run stat). */
+  formatValue?: (ms: number) => string;
   /** Info icon beside the title, explaining what the chart shows. */
   titleInfo?: React.ReactNode;
   loading?: boolean;
@@ -61,12 +63,14 @@ interface ResponseTimeBarChartProps {
   onRetry?: () => void;
 }
 
-/** Axis from 0 to a round top, with up to 5 even steps (1, 2, 2.5, 5 or 10 times a power of ten). */
+/** Axis from 0 to a round top, with up to 5 even steps (1, 2, 2.5, 5 or 10 times a power of ten), each at least 1 ms. */
 export function niceAxis(max: number): { top: number; ticks: number[] } {
-  const raw = Math.max(max, 1) / 5;
+  // Labels round to whole ms, so a smaller step would print "0 ms" on every tick of an all-zero series.
+  const top = Math.max(max, 5);
+  const raw = top / 5;
   const power = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((candidate) => candidate >= raw) ?? 10 * power;
-  const count = Math.ceil(Math.max(max, 1) / step);
+  const count = Math.ceil(top / step);
   return { top: count * step, ticks: Array.from({ length: count + 1 }, (_, i) => Math.round(i * step * 1000) / 1000) };
 }
 
@@ -91,7 +95,17 @@ const Row = ({ label, children }: { label: string; children: React.ReactNode }) 
   </div>
 );
 
-export const ResponseTimeTooltip = ({ active, payload, label }: { active?: boolean; payload?: Array<{ payload: ResponseTimeChartDataPoint }>; label?: string }) => {
+export const ResponseTimeTooltip = ({
+  active,
+  payload,
+  label,
+  formatValue = formatResponseTime,
+}: {
+  active?: boolean;
+  payload?: Array<{ payload: ResponseTimeChartDataPoint }>;
+  label?: string;
+  formatValue?: (ms: number) => string;
+}) => {
   if (!active || !payload?.length) return null;
   const data = payload[0].payload;
   const bucket = data.total !== undefined;
@@ -110,7 +124,7 @@ export const ResponseTimeTooltip = ({ active, payload, label }: { active?: boole
             <span className={data.isUp ? "text-success" : "text-failure"}>{data.isUp ? "Up" : "Down"}</span>
           </Row>
         )}
-        <Row label={bucket ? "Average" : "Response"}>{data.time !== null ? formatResponseTime(data.time) : bucket && data.up ? "No latency recorded" : bucket && data.total ? "No up checks" : "N/A"}</Row>
+        <Row label={bucket ? "Average" : "Response"}>{data.time !== null ? formatValue(data.time) : bucket && data.up ? "No latency recorded" : bucket && data.total ? "No up checks" : "N/A"}</Row>
         {typeof data.firstToken === "number" && <Row label="First token">{formatResponseTime(Math.round(data.firstToken))}</Row>}
         {bucket && <Row label="Checks up">{data.total ? `${data.up} of ${data.total}` : "None"}</Row>}
       </div>
@@ -154,6 +168,7 @@ export function ResponseTimeBarChart({
   stale = false,
   error,
   onRetry,
+  formatValue,
 }: ResponseTimeBarChartProps) {
   const points = React.useMemo(
     () => (Array.isArray(data) ? data.filter((p) => p && typeof p.name === "string" && (p.time === null || (typeof p.time === "number" && p.time >= 0))) : []),
@@ -267,7 +282,7 @@ export function ResponseTimeBarChart({
                 <ReferenceArea key={band.x1} x1={band.x1} x2={band.x2} ifOverflow="hidden" fill="var(--type-purple)" fillOpacity={0.14} stroke="none" />
               ))}
               {/* filterNull false: a bucket without a response time still gets a tooltip that says why. */}
-              <Tooltip filterNull={false} content={<ResponseTimeTooltip />} cursor={{ stroke: "var(--primary)", strokeWidth: 1, opacity: 0.3, strokeDasharray: "3 3" }} />
+              <Tooltip filterNull={false} content={<ResponseTimeTooltip formatValue={formatValue} />} cursor={{ stroke: "var(--primary)", strokeWidth: 1, opacity: 0.3, strokeDasharray: "3 3" }} />
               {showFirstToken && (
                 <Line
                   type="monotone"

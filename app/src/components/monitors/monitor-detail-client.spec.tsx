@@ -859,6 +859,20 @@ describe("time range", () => {
     }
   });
 
+  it("never shows the previous range's totals under the new range after a failed switch", () => {
+    // The 24h data is still in place while the 7d request failed.
+    mockHistory = history({ summary: { totalChecks: 4, upChecks: 4, uptimePercentage: 100, avgResponseTimeMs: 100, p95ResponseTimeMs: null } });
+    mockHistoryError = new Error("boom");
+    try {
+      render(<MonitorDetailClient monitor={monitor} initialRange="7d" />);
+      expect(screen.getByTestId("range-stat-uptime")).toHaveTextContent("—");
+      fireEvent.focus(screen.getByTestId("range-stat-uptime").querySelector("span[tabindex]")!);
+      expect(screen.getAllByText(/Couldn't load the totals/).length).toBeGreaterThan(0);
+    } finally {
+      mockHistoryError = null;
+    }
+  });
+
   it("hides the range group and switch in the notification view", () => {
     render(<MonitorDetailClient monitor={monitor} isNotificationView />);
     expect(screen.queryByTestId("range-stat-uptime")).toBeNull();

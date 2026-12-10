@@ -881,7 +881,8 @@ export function MonitorDetailClient({
   }, [history, monitor.createdAt]);
   const historyErrorText = historyError ? "Couldn't load this range." : null;
   // Totals of the previous range or location stay hidden while the next loads, so a card never shows another's number.
-  const rangeSummary = history && !historyStale ? history.summary : undefined;
+  // A failed switch can leave the previous range's data in place: never show its totals under the new range's title.
+  const rangeSummary = history && !historyStale && !historyError && history.range === range ? history.summary : undefined;
   // The notification view can show a monitor of another project, which /history (scoped to the active project)
   // refuses: it keeps the server-rendered latest checks, without the range switch.
   const showRange = !isNotificationView;
@@ -1609,6 +1610,7 @@ export function MonitorDetailClient({
                     data={responseTimeData}
                     title="Run duration"
                     description={`Latest ${responseTimeData.length} runs.`}
+                    formatValue={(ms) => formatRunDuration(ms) ?? formatResponseTime(ms)}
                     empty={{
                       description: "Time between a /start ping and the ping that finishes the run.",
                       heading: "No run durations yet",

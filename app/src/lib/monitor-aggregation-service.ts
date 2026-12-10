@@ -713,6 +713,14 @@ export function localBucketStarts(from: number, end: number, bucketMs: number, z
     for (let minutes = 0; minutes < 1440; minutes += bucketMs / 60_000) edges.add(toUtc(y, m, d, minutes));
   }
   const sorted = [...edges].sort((a, b) => a - b);
+  // Sub-hour buckets: the hour a fall-back repeats gets its own buckets too, so a 15-minute bar never spans 75 minutes.
+  if (bucketMs < 3_600_000) {
+    for (let i = sorted.length - 2; i >= 0; i--) {
+      const extra: number[] = [];
+      for (let t = sorted[i] + bucketMs; t < sorted[i + 1]; t += bucketMs) extra.push(t);
+      sorted.splice(i + 1, 0, ...extra);
+    }
+  }
   const first = sorted.findLastIndex((t) => t <= from);
   return sorted.slice(Math.max(first, 0)).filter((t) => t < end);
 }
