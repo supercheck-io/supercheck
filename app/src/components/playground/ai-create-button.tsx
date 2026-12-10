@@ -209,13 +209,14 @@ export function AICreateButton({
             return;
           case 402:
             toast.error("Subscription required", {
-              description: "An active subscription is required to use AI create.",
+              description:
+                result.message || result.error || "An active subscription is required to use AI create.",
             });
             return;
           case 403:
             toast.error("Permission required", {
               description:
-                result.message || "You do not have permission to create tests.",
+                result.message || result.error || "You do not have permission to create tests.",
             });
             return;
           case 429:
