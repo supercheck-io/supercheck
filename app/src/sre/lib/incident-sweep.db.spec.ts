@@ -311,14 +311,14 @@ describe("unsignalled monitor failures", () => {
   /** A monitor down since `downMinutesAgo` whose latest check counted `alertsSent` alert windows. */
   async function failing(
     t: Tenant,
-    opts: { alertConfig?: Record<string, unknown>; alertsSent?: number; failures?: number; downMinutesAgo?: number; config?: Record<string, unknown> } = {},
+    opts: { alertConfig?: Record<string, unknown>; alertsSent?: number; failures?: number; downMinutesAgo?: number; checkedAt?: Date; config?: Record<string, unknown> } = {},
   ) {
-    const checkedAt = minutesAgo(1);
+    const checkedAt = opts.checkedAt ?? minutesAgo(1);
     await mockDatabase
       .update(schema.monitors)
       .set({
         status: "down",
-        lastStatusChangeAt: minutesAgo(opts.downMinutesAgo ?? 4),
+        lastStatusChangeAt: opts.downMinutesAgo === 0 ? checkedAt : minutesAgo(opts.downMinutesAgo ?? 4),
         lastCheckAt: checkedAt,
         alertConfig: (opts.alertConfig ?? incidentOnly) as never,
         ...(opts.config ? { config: opts.config as never } : {}),
@@ -362,6 +362,18 @@ describe("unsignalled monitor failures", () => {
   it("opens the incident for a monitor that alerts to channels, with incidents on by default", async () => {
     const t = await tenant();
     await failing(t, { alertConfig: { enabled: true, alertOnFailure: true, failureThreshold: 3, notificationProviders: [randomUUID()] }, failures: 3 });
+    expect(await sweepAndProcess()).toBe(1);
+    expect(await monitorIncidents(t)).toHaveLength(1);
+  });
+
+  it("opens the incident of a long outage whose checks always land just before the tick (alerts on, no channel)", async () => {
+    const t = await tenant();
+    const alertsNoChannel = { enabled: true, alertOnFailure: true, incidentEnabled: true, failureThreshold: 3, recoveryThreshold: 1, notificationProviders: [] };
+    // The third check counted the alert minutes ago; every check since lands 9 s before the sweep runs.
+    await mockDatabase.insert(schema.monitorResults).values({
+      monitorId: t.monitorId, checkedAt: minutesAgo(3), status: "down", isUp: false, consecutiveFailureCount: 3, alertsSentForFailure: 1,
+    });
+    await failing(t, { alertConfig: alertsNoChannel, failures: 7, checkedAt: new Date(Date.now() - 9_000) });
     expect(await sweepAndProcess()).toBe(1);
     expect(await monitorIncidents(t)).toHaveLength(1);
   });
@@ -418,8 +430,8 @@ describe("unsignalled monitor failures", () => {
 
   it("leaves a check from the last 30 seconds to the worker's own signal", async () => {
     const t = await tenant();
-    await failing(t);
-    await mockDatabase.update(schema.monitors).set({ lastCheckAt: new Date() }).where(eq(schema.monitors.id, t.monitorId));
+    // The latest check is the one that counted the alert.
+    await failing(t, { checkedAt: new Date() });
     expect(await sweepAndProcess()).toBe(0);
   });
 
