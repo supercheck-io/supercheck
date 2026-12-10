@@ -19,6 +19,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
+- **Flaky connections.** Requests that fail before they are sent (connect timeout, refused, DNS) are retried, writes included. A read request that times out is retried once; file and export downloads are not.
 - **Monitor method.** `monitor create` no longer adds `method` to ping, port and synthetic monitors.
 - **`plan` output.** `plan` no longer shows the reason as a status or repeats the status.
 - **Confirmation errors.** `maintenance delete`, `incident resolve` and `upgrade` without `--force` (or `--yes`) in a non-interactive session now fail with `CONFIRMATION_REQUIRED` and the command to re-run, like other commands.
