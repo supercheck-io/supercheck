@@ -229,6 +229,7 @@ export function AvailabilityBarChart({
   if (error && !hasChecks) {
     body = (
       <PanelState
+        compact={!fill}
         icon={TriangleAlert}
         role="alert"
         title={error}
@@ -240,6 +241,7 @@ export function AvailabilityBarChart({
   } else if (!hasChecks) {
     body = (
       <PanelState
+        compact={!fill}
         icon={ChartNoAxesColumn}
         title={empty?.heading ?? "No availability data"}
         hint={empty?.hint ?? "Availability will appear here after the first check."}

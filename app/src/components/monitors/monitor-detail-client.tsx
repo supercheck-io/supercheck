@@ -1559,7 +1559,7 @@ export function MonitorDetailClient({
                   icon={<TrendingUp className="h-4 w-4 text-success" />}
                   label="Uptime"
                   valueTestId="range-stat-uptime"
-                  loading={historyLoading}
+                  loading={historyLoading || historyStale}
                   value={rangeSummary?.uptimePercentage != null ? formatUptime(rangeSummary.uptimePercentage) : null}
                   tooltip={rangeErrorTip ?? (rangeSummary?.totalChecks ? `${rangeSummary.upChecks} of ${rangeSummary.totalChecks} checks up` : undefined)}
                 />
@@ -1567,21 +1567,21 @@ export function MonitorDetailClient({
                   icon={<XCircle className="h-4 w-4 text-failure" />}
                   label="Failed"
                   valueTestId="range-stat-failed"
-                  loading={historyLoading}
+                  loading={historyLoading || historyStale}
                   value={rangeSummary ? `${(rangeSummary.totalChecks - rangeSummary.upChecks).toLocaleString("en-US")} of ${rangeSummary.totalChecks.toLocaleString("en-US")}` : null}
                   tooltip={rangeErrorTip ?? (rangeSummary ? "Failed checks out of all checks in this range" : undefined)}
                 />
                 <MetricStat
                   icon={<Zap className="h-4 w-4 text-monitor" />}
                   label="Avg Resp"
-                  loading={historyLoading}
+                  loading={historyLoading || historyStale}
                   value={rangeSummary?.avgResponseTimeMs != null ? formatResponseTime(rangeSummary.avgResponseTimeMs) : null}
                   tooltip={rangeErrorTip}
                 />
                 <MetricStat
                   icon={<ChartNoAxesCombined className="h-4 w-4 text-monitor" />}
                   label="P95 Resp"
-                  loading={historyLoading}
+                  loading={historyLoading || historyStale}
                   value={rangeSummary?.p95ResponseTimeMs != null ? formatResponseTime(rangeSummary.p95ResponseTimeMs) : null}
                   tooltip={rangeErrorTip}
                 />
