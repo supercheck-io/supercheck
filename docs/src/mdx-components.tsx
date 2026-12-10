@@ -8,6 +8,7 @@ import { TypeTable } from "fumadocs-ui/components/type-table";
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
 import { Mermaid } from "./components/mdx/mermaid";
 import { DiagramEmbed } from "./components/mdx/diagram-embed";
+import { DemoVideo } from "./components/mdx/demo-video";
 import { APIPage } from "./components/api-page";
 import { Brand, BrandMark, Brands } from "./components/mdx/brands";
 import { K6Mark, PlaywrightMark } from "./components/landing/tool-logos";
@@ -30,6 +31,7 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     TypeTable,
     Mermaid,
     DiagramEmbed,
+    DemoVideo,
     APIPage,
     OpenAPIPage: APIPage,
     Brand,
