@@ -231,13 +231,26 @@ incidentCommand.command('resolve <id>')
     if (data.alreadyResolved === true) logger.info(typeof data.message === 'string' ? data.message : 'Incident was already resolved')
     else logger.success('Incident resolved')
     // The status-page result carries published/failed page names; JSON already includes it on the object.
+    // The server posts only when this call changed state, and an older server ignores the flag, so absence of a result is not success.
+    const pages = (data.statusPages as { published?: unknown[] } | undefined)?.published
+    const published = Array.isArray(pages) && pages.length > 0
+    if (options.publish && !published) {
+      // A result with no pages and no failures means no linked status page had an open incident: nothing to post.
+      const noLinkedIncident = data.alreadyResolved !== true && data.statusPages !== undefined
+      const why = data.alreadyResolved === true ? 'The incident was already resolved, so nothing was posted to status pages.' : 'The server did not report a status page post.'
+      if (getOutputFormat() !== 'json' && !data.statusPageMessage && !data.warning) {
+        if (noLinkedIncident) logger.info('No linked status page has an open incident, so nothing was posted.')
+        else logger.warn(`${why} Post the resolution from the status page in the app.`)
+      }
+    }
     if (options.publish && getOutputFormat() !== 'json') {
       if (typeof data.statusPageMessage === 'string' && data.statusPageMessage) logger.success(data.statusPageMessage)
       if (typeof data.warning === 'string' && data.warning) logger.warn(data.warning)
     }
     // A false "Already Resolved" row in the table reads like a failure; JSON keeps the flag.
     const { alreadyResolved, ...rest } = data
-    outputDetail(getOutputFormat() === 'json' || alreadyResolved === true ? data : rest)
+    const out = getOutputFormat() === 'json' || alreadyResolved === true ? data : rest
+    outputDetail(options.publish && getOutputFormat() === 'json' ? { ...out, published } : out)
   })
 
 async function setAssignee(id: string, assigneeUserId: string | null, commander: boolean | undefined): Promise<void> {

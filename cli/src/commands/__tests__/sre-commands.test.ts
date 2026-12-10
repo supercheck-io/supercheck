@@ -176,6 +176,32 @@ describe('AI SRE CLI Commands', () => {
       }))
     })
 
+    it('resolve --publish warns when the incident was already resolved', async () => {
+      mockPost.mockResolvedValueOnce({ data: { success: true, alreadyResolved: true, message: 'Incident #1 was already resolved' } })
+      await incidentCommand.parseAsync(['node', 'incident', 'resolve', id, '--summary', 'x', '--publish', '--force'])
+      expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('already resolved, so nothing was posted'))
+    })
+
+    it('resolve --publish warns when the server returns no status-page result', async () => {
+      mockPost.mockResolvedValueOnce({ data: { success: true, alreadyResolved: false, status: 'resolved' } })
+      await incidentCommand.parseAsync(['node', 'incident', 'resolve', id, '--summary', 'x', '--publish', '--force'])
+      expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('did not report a status page post'))
+    })
+
+    it('resolve --publish does not ask to post by hand when no status page incident is open', async () => {
+      mockPost.mockResolvedValueOnce({ data: { success: true, alreadyResolved: false, statusPages: { published: [], failed: [], forbidden: false } } })
+      await incidentCommand.parseAsync(['node', 'incident', 'resolve', id, '--summary', 'x', '--publish', '--force'])
+      expect(mockWarn).not.toHaveBeenCalled()
+    })
+
+    it('resolve --publish adds published to JSON output', async () => {
+      outputFormat = 'json'
+      mockPost.mockResolvedValueOnce({ data: { success: true, alreadyResolved: true } })
+      await incidentCommand.parseAsync(['node', 'incident', 'resolve', id, '--summary', 'x', '--publish', '--force'])
+      expect(mockOutputDetail).toHaveBeenCalledWith(expect.objectContaining({ published: false }))
+      expect(mockWarn).not.toHaveBeenCalled()
+    })
+
     it('resolve requires a summary', async () => {
       await expect(incidentCommand.parseAsync(['node', 'incident', 'resolve', id, '--force'])).rejects.toMatchObject({ exitCode: 3 })
       expect(mockPost).not.toHaveBeenCalled()
