@@ -3402,16 +3402,21 @@ describe('MonitorService', () => {
           alertSent: false,
           deliveryFailed: true,
         } as never);
-        mockRedisService.getClient().multi.mockReturnValueOnce({
+        const tx = {
           incr: jest.fn().mockReturnThis(),
           expire: jest.fn().mockReturnThis(),
           exec: jest.fn().mockResolvedValue([
             [null, 5],
             [null, 1],
           ]),
-        });
+        };
+        mockRedisService.getClient().multi.mockReturnValueOnce(tx);
         await save();
         expect(mark).toHaveBeenCalledTimes(1);
+        // The budget is per monitor and group, and expires.
+        const key = `monitor:group:notify-attempts:${mockMonitor.id}:group-lease`;
+        expect(tx.incr).toHaveBeenCalledWith(key);
+        expect(tx.expire).toHaveBeenCalledWith(key, 2 * 60 * 60);
       });
 
       it('judges the expired-certificate notice on the status this check committed', async () => {
