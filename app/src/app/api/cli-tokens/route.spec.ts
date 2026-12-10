@@ -71,7 +71,7 @@ describe("POST /api/cli-tokens", () => {
     expect(res.status).toBe(201);
     const json = await res.json();
     expect(json.token).toMatchObject({ id: "k1", key: "sck_live_secret", enabled: true, expiresAt: "2026-11-20T00:00:00.000Z" });
-    expect(mockIssue).toHaveBeenCalledWith({ userId: "u1", organizationId: "o1", projectId: "p1", name: "CI", expiresInSeconds: 86400, notAfter: null });
+    expect(mockIssue).toHaveBeenCalledWith({ userId: "u1", organizationId: "o1", projectId: "p1", name: "CI", expiresInSeconds: 86400, notAfter: null, parentKeyId: null });
     expect(JSON.stringify(mockAudit.mock.calls)).not.toContain("sck_live_secret");
     expect(mockAudit.mock.calls[0][0]).toMatchObject({ action: "cli_token_created", resourceId: "k1" });
   });
@@ -121,13 +121,15 @@ describe("POST /api/cli-tokens", () => {
   it("caps a token created by a CLI token at the parent token's expiry", async () => {
     jest.useFakeTimers({ now: new Date("2026-10-27T00:00:00Z"), doNotFake: ["nextTick", "setImmediate", "queueMicrotask"] });
     const parentExpiry = new Date(Date.now() + 2 * 86400 * 1000);
-    mockRequireAuth.mockResolvedValue({ ...context, isCliAuth: true, cliTokenExpiresAt: parentExpiry });
+    mockRequireAuth.mockResolvedValue({ ...context, isCliAuth: true, cliTokenId: "parent-key", cliTokenExpiresAt: parentExpiry });
     mockIssue.mockResolvedValue(created());
     expect((await POST(req({ name: "a", expiresIn: 365 * 86400 }))).status).toBe(201);
     expect((await POST(req({ name: "b" }))).status).toBe(201);
     expect((await POST(req({ name: "c", expiresIn: 3600 }))).status).toBe(201);
     const issued = mockIssue.mock.calls.map(([input]) => input.expiresInSeconds);
     expect(issued).toEqual([2 * 86400, 2 * 86400, 3600]);
+    // Recorded so the minted tokens are revoked with the token that minted them.
+    expect(mockIssue.mock.calls.every(([input]) => input.parentKeyId === "parent-key")).toBe(true);
   });
 
   it("leaves expiry alone for browser sessions and non-expiring CLI tokens", async () => {

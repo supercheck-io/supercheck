@@ -15,14 +15,17 @@ describe("zonedTimeToUtc", () => {
     // Auckland leaves daylight time at 03:00 NZDT on 4 Apr 2027 (14:00Z): 02:30 first happens at 13:30Z (+13).
     expect(zonedTimeToUtc("2027-04-04", "02:30", "Pacific/Auckland").toISOString()).toBe("2027-04-03T13:30:00.000Z");
     expect(zonedTimeToUtc("2027-04-04", "03:30", "Pacific/Auckland").toISOString()).toBe("2027-04-03T15:30:00.000Z");
-    expect(zonedTimeToUtc("2027-09-26", "02:30", "Pacific/Auckland").toISOString()).toBe("2027-09-25T14:00:00.000Z");
+    expect(zonedTimeToUtc("2027-09-26", "02:30", "Pacific/Auckland").toISOString()).toBe("2027-09-25T14:30:00.000Z");
   });
 
-  it("moves a start inside a spring-forward gap to the first valid minute", () => {
-    // Berlin 2026-03-29: 02:00 -> 03:00 local (01:00Z).
-    expect(iso(zonedTimeToUtc("2026-03-29", "02:30", "Europe/Berlin"))).toBe("2026-03-29T01:00:00.000Z");
-    // New York 2026-03-08: 02:00 -> 03:00 local (07:00Z).
-    expect(iso(zonedTimeToUtc("2026-03-08", "02:15", "America/New_York"))).toBe("2026-03-08T07:00:00.000Z");
+  it("shifts a start inside a spring-forward gap by the gap length (02:30 becomes 03:30)", () => {
+    // Berlin 2026-03-29: 02:00 -> 03:00 local (01:00Z), so 02:30 is 01:30Z = 03:30 local.
+    expect(iso(zonedTimeToUtc("2026-03-29", "02:30", "Europe/Berlin"))).toBe("2026-03-29T01:30:00.000Z");
+    expect(iso(zonedTimeToUtc("2026-03-29", "02:00", "Europe/Berlin"))).toBe("2026-03-29T01:00:00.000Z");
+    // New York 2026-03-08: 02:00 -> 03:00 local (07:00Z), so 02:15 is 07:15Z = 03:15 local.
+    expect(iso(zonedTimeToUtc("2026-03-08", "02:15", "America/New_York"))).toBe("2026-03-08T07:15:00.000Z");
+    // Lord Howe shifts by 30 minutes: 02:15 is skipped on 2026-10-04 (02:00 -> 02:30 local, 15:30Z the day before).
+    expect(iso(zonedTimeToUtc("2026-10-04", "02:15", "Australia/Lord_Howe"))).toBe("2026-10-03T15:45:00.000Z");
   });
   it("takes the earlier instant in a fall-back overlap", () => {
     // Berlin 2026-10-25: 02:30 happens at 00:30Z (CEST) and 01:30Z (CET).

@@ -160,6 +160,10 @@ export async function editIncident(actor: IncidentActor, input: EditIncidentInpu
               // A new open period counts its own alerts (none yet).
               alertCount: 0,
               reopenedAt: now,
+              // The old resolution and root cause belong to the closed period; an open incident must not show them.
+              resolutionSummary: null,
+              rootCauseSummary: null,
+              confidenceScore: null,
             }
           : {}),
         // After the reopen reset, so reopening straight to Monitoring still records mitigation.

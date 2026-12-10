@@ -377,9 +377,9 @@ export const sreServiceDeployments = pgTable(
     commitShaIdx: index("sre_service_deployments_commit_sha_idx").on(table.commitSha),
     // Retention sweeps by age across all projects.
     deployedAtIdx: index("sre_service_deployments_deployed_at_idx").on(table.deployedAt),
-    // CI posts start and finish of one deploy with the same reference.
-    serviceSourceRefUniqueIdx: uniqueIndex("sre_service_deployments_service_source_ref_unique_idx")
-      .on(table.serviceId, table.sourceRef)
+    // CI posts start and finish of one deploy with the same reference; the same ref may deploy to each environment.
+    serviceSourceRefUniqueIdx: uniqueIndex("sre_service_deployments_service_source_ref_env_unique_idx")
+      .on(table.serviceId, table.sourceRef, table.environment)
       .where(sql`source_ref IS NOT NULL`),
     statusCheck: check(
       "sre_service_deployments_status_check",

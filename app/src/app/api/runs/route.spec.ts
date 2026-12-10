@@ -73,10 +73,27 @@ describe("GET /api/runs lists job runs only", () => {
     expect(db.select).not.toHaveBeenCalled();
   });
 
-  it("falls back to defaults for a non-numeric page or limit instead of a 500", async () => {
-    const response = await GET(new NextRequest("http://localhost/api/runs?page=abc&limit=xyz"));
+  it.each(["abc", "0", "-1", "2x"])("returns 400 for page=%s", async (page) => {
+    expect((await GET(new NextRequest(`http://localhost/api/runs?page=${page}&limit=5`))).status).toBe(400);
+  });
+
+  it("treats a missing or empty page as page 1", async () => {
+    for (const url of ["http://localhost/api/runs?limit=5", "http://localhost/api/runs?page=&limit=5"]) {
+      const response = await GET(new NextRequest(url));
+      expect(response.status).toBe(200);
+      expect((await response.json()).pagination).toMatchObject({ page: 1, limit: 5 });
+    }
+  });
+
+  it("accepts an explicit plus sign on page and limit", async () => {
+    const response = await GET(new NextRequest("http://localhost/api/runs?page=%2B2&limit=%2B5"));
     expect(response.status).toBe(200);
-    expect((await response.json()).pagination).toMatchObject({ page: 1, limit: 10 });
+    expect((await response.json()).pagination).toMatchObject({ page: 2, limit: 5 });
+  });
+
+  it.each(["abc", "-5", "0", "5x", "1.5"])("returns 400 for limit=%s", async (limit) => {
+    const response = await GET(new NextRequest(`http://localhost/api/runs?limit=${limit}`));
+    expect(response.status).toBe(400);
   });
 
   it("orders by start time with createdAt for queued runs, then id", async () => {

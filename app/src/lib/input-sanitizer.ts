@@ -37,7 +37,7 @@ function removePatternIteratively(input: string, pattern: RegExp): string {
 }
 
 // Event handler patterns (covers all on* attributes)
-const EVENT_HANDLER_PATTERN = /\s*on\w+\s*=\s*(?:["'][^"']*["']|[^\s>]+)/gi;
+const EVENT_HANDLER_PATTERN = /\s*\bon\w+\s*=\s*(?:["'][^"']*["']|[^\s>]+)/gi;
 
 // Dangerous protocols
 const DANGEROUS_PROTOCOLS = [
@@ -89,7 +89,7 @@ function removeDangerousProtocols(input: string): string {
  * Sanitizes a string by removing potentially dangerous characters and HTML tags
  * while preserving basic formatting
  */
-export function sanitizeString(input: string | null | undefined): string {
+export function sanitizeString(input: string | null | undefined, { eventHandlers = true }: { eventHandlers?: boolean } = {}): string {
   if (!input) return '';
   
   // Limit input length to prevent ReDoS attacks
@@ -104,7 +104,7 @@ export function sanitizeString(input: string | null | undefined): string {
 
   // Remove event handlers iteratively (covers all on* attributes like onclick, onerror, onload)
   // Using iterative removal to handle nested patterns
-  sanitized = removePatternIteratively(sanitized, EVENT_HANDLER_PATTERN);
+  if (eventHandlers) sanitized = removePatternIteratively(sanitized, EVENT_HANDLER_PATTERN);
 
   // Remove dangerous protocols
   sanitized = removeDangerousProtocols(sanitized);
@@ -314,8 +314,8 @@ export function sanitizeMonitorFormData(data: MonitorFormData): MonitorFormData 
 
   // Sanitize name
   if (sanitized.name) {
-    // Match the API (sanitizeString): names keep unicode and punctuation
-    sanitized.name = sanitizeString(sanitized.name);
+    // Trim only: the API refuses a name with markup or ${...} (monitorNameError), so the form must not silently rewrite it first.
+    sanitized.name = sanitized.name.trim();
   }
 
   // The target is trimmed, never rewritten: the form validates its shape and the API validates it again, so a
