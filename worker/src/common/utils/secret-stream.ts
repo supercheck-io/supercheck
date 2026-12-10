@@ -43,6 +43,23 @@ export function createSecretStream(
   };
 }
 
+const EMPTY_SECRETS_B64 = Buffer.from('{}').toString('base64');
+
+/**
+ * The run env carries every secret as one base64 JSON blob (SUPERCHECK_SECRETS_B64), so a script that
+ * dumps its env would print them in a decodable form: redact the blob like a secret.
+ */
+export function withEncodedSecretsBlob(
+  secrets: Record<string, string>,
+  env: Record<string, string | undefined> | undefined,
+): Record<string, string> {
+  const blob = env?.SUPERCHECK_SECRETS_B64;
+  // The key holds a space, so it cannot collide with a project variable name.
+  return blob && blob !== EMPTY_SECRETS_B64
+    ? { ...secrets, 'encoded secrets': blob }
+    : secrets;
+}
+
 /** Shorter values would mangle unrelated output (e.g. "1", "true"), so they are not redacted in reports. */
 export const MIN_REPORT_SECRET_LENGTH = 6;
 const TEXT_REPORT_EXT = new Set(['.html', '.json', '.txt', '.md', '.xml']);

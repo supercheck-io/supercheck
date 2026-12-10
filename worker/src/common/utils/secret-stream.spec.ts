@@ -6,6 +6,7 @@ import {
   createSecretStream,
   readZip,
   scrubSecretsFromReportDir,
+  withEncodedSecretsBlob,
 } from './secret-stream';
 
 describe('secret console stream', () => {
@@ -214,5 +215,26 @@ describe('scrubSecretsFromReportDir', () => {
     ).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('big.html'));
     warn.mockRestore();
+  });
+});
+
+describe('withEncodedSecretsBlob', () => {
+  const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64');
+
+  it('adds the encoded secrets map so an env dump is redacted', () => {
+    const blob = b64({ TOKEN: 'super-secret-value' });
+    const secrets = withEncodedSecretsBlob(
+      { TOKEN: 'super-secret-value' },
+      { SUPERCHECK_SECRETS_B64: blob },
+    );
+    expect(Object.values(secrets)).toEqual(['super-secret-value', blob]);
+  });
+
+  it('leaves the map alone when the run has no secrets', () => {
+    // base64 of {} is "e30=": redacting it would mangle unrelated output.
+    expect(
+      withEncodedSecretsBlob({}, { SUPERCHECK_SECRETS_B64: b64({}) }),
+    ).toEqual({});
+    expect(withEncodedSecretsBlob({ A: 'x' }, undefined)).toEqual({ A: 'x' });
   });
 });

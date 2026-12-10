@@ -863,6 +863,30 @@ describe('K6ExecutionService', () => {
       expect(writtenContent).not.toContain('super-secret-value');
     });
 
+    it('should redact the encoded secrets map when a script logs its env', async () => {
+      const blob = Buffer.from(
+        JSON.stringify({ API_TOKEN: 'super-secret-value' }),
+      ).toString('base64');
+      mockContainerExecutorService.executeInContainer.mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: `ENVB64=${blob}`,
+        stderr: '',
+        error: null,
+        timedOut: false,
+      });
+
+      const result = await service['executeK6Binary'](
+        ['run', 'test.js'],
+        'export default function() {}',
+        '/tmp/k6-test',
+        'run-123',
+        'run-123-abc',
+        { SUPERCHECK_SECRETS_B64: blob },
+      );
+
+      expect(result.stdout).toBe('ENVB64=[SECRET]');
+    });
+
     it('should redact literal secrets containing regex chars and overlapping values', () => {
       const redacted = (service as any).redactSecretsFromText(
         'a.b[c] then abc then ab',

@@ -13,6 +13,7 @@ import {
 import {
   createSecretStream,
   scrubSecretsFromReportDir,
+  withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -1036,7 +1037,10 @@ export class K6ExecutionService {
       }
 
       // Execute in container with inline script
-      const runtimeSecrets = this.decodeSecretsFromRuntimeEnv(overrideEnv);
+      const runtimeSecrets = withEncodedSecretsBlob(
+        this.decodeSecretsFromRuntimeEnv(overrideEnv),
+        overrideEnv,
+      );
       const consoleStream = createSecretStream(runtimeSecrets, async (text) => {
         try {
           await this.redisService
