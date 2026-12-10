@@ -20,6 +20,7 @@ import { monitorAggregationService } from "@/lib/monitor-aggregation-service";
 import { excludeSupersededSyntheticResults } from "@/lib/monitor-result-filters";
 import type { MonitoringLocation } from "@/lib/location-service";
 import { buildMonitorResultsDateRange } from "./date-range";
+import { MAX_RESULT_WINDOW } from "@/lib/monitor-results-window";
 
 const MAX_TIMEZONE_OFFSET_MINUTES = 14 * 60;
 
@@ -83,6 +84,12 @@ export async function GET(
   if (!Number.isInteger(page) || !Number.isInteger(limit) || page < 1 || limit < 1 || limit > 100) {
     return NextResponse.json({
       error: "Invalid pagination parameters. Page must be >= 1, limit must be 1-100"
+    }, { status: 400 });
+  }
+
+  if (page * limit > MAX_RESULT_WINDOW) {
+    return NextResponse.json({
+      error: `Page is too deep: page * limit must be at most ${MAX_RESULT_WINDOW}. Narrow the results with a date or location filter`
     }, { status: 400 });
   }
 
@@ -173,7 +180,7 @@ export async function GET(
         .select()
         .from(monitorResults)
         .where(whereCondition)
-        .orderBy(desc(monitorResults.checkedAt))
+        .orderBy(desc(monitorResults.checkedAt), desc(monitorResults.id))
         .limit(limit)
         .offset(offset),
     ]);
@@ -181,7 +188,8 @@ export async function GET(
     const total = Number(countResult[0]?.count || 0);
 
     // Calculate pagination metadata
-    const totalPages = Math.ceil(total / limit);
+    // Pages beyond the result window answer 400, so they are not offered.
+    const totalPages = Math.min(Math.ceil(total / limit), Math.floor(MAX_RESULT_WINDOW / limit));
     const hasNextPage = page < totalPages;
     const hasPrevPage = page > 1;
 

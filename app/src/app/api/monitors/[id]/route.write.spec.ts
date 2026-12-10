@@ -231,6 +231,28 @@ describe("switching to a synthetic monitor re-checks the stored testId", () => {
   });
 });
 
+it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s rejects a non-string description", async (method, handler) => {
+  expect((await call(handler, method, { description: 5 })).status).toBe(400);
+  expect(update).not.toHaveBeenCalled();
+});
+
+it("PUT resends a stored mixed legacy location list unchanged without a 400", async () => {
+  const legacy = { ...stored.config, locationConfig: { enabled: true, locations: ["eu-central", 5] } };
+  findFirst.mockResolvedValue({ ...stored, config: legacy });
+  expect((await call(PUT, "PUT", { config: legacy })).status).toBe(200);
+});
+
+it("PATCH with part of the config keeps working for a synthetic monitor with a legacy location string", async () => {
+  findFirst.mockResolvedValue({ ...stored, type: "synthetic_test", target: "00000000-0000-4000-8000-0000000000aa", config: { ...stored.config, testId: "00000000-0000-4000-8000-0000000000aa", locationConfig: { enabled: true, locations: "eu-central" } } });
+  testsFindFirst.mockResolvedValue({ id: "00000000-0000-4000-8000-0000000000aa", projectId: stored.projectId, type: "browser" });
+  expect((await call(PATCH, "PATCH", { config: { timeoutSeconds: 30 } })).status).not.toBe(500);
+});
+
+it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s renames a monitor whose stored locations are a legacy string", async (method, handler) => {
+  findFirst.mockResolvedValue({ ...stored, config: { ...stored.config, locationConfig: { enabled: true, locations: "eu-central" } } });
+  expect((await call(handler, method, { name: "Renamed" })).status).toBe(200);
+});
+
 it("a stored legacy assertion key does not block an unrelated edit", async () => {
   findFirst.mockResolvedValue({ ...stored, config: { ...stored.config, checkExpiration: true } });
   expect((await call(PATCH, "PATCH", { enabled: false })).status).toBe(200);

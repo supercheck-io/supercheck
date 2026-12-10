@@ -48,15 +48,19 @@ let locationFilterProps: { availableLocations: string[] } | null = null;
 jest.mock("@/hooks/use-monitor-details", () => ({
   MONITOR_RESULTS_KEY: ["monitor-results"],
   MONITOR_STATS_KEY: ["monitor-stats"],
+  MONITOR_HISTORY_KEY: ["monitor-history"],
   useMonitorStats: () => ({ stats: mockStats }),
-  useMonitorResults: () => ({ results: mockResults, pagination: mockPagination, isFetching: mockFetching, isPlaceholderData: mockPlaceholder }),
+  useMonitorResults: () => ({ results: mockResults, pagination: mockPagination, isFetching: mockFetching, isPlaceholderData: mockPlaceholder, error: mockResultsError, refetch: mockRefetch }),
   useMonitorPermissions: () => ({ canEdit: true, canDelete: true, canToggle: true, isLoading: false }),
   useMonitorHistory: (...args: unknown[]) => {
     historyArgs = args;
-    return { history: mockHistory, isLoading: false, isPlaceholderData: mockHistoryStale, error: null, refetch: jest.fn() };
+    return { history: mockHistory, isLoading: false, isPlaceholderData: mockHistoryStale, error: mockHistoryError, refetch: jest.fn() };
   },
 }));
 let mockHistory: unknown = undefined;
+let mockHistoryError: Error | null = null;
+let mockResultsError: Error | null = null;
+const mockRefetch = jest.fn();
 let mockHistoryStale = false;
 let historyArgs: unknown[] = [];
 jest.mock("@/components/shared/report-viewer", () => ({ ReportViewer: () => null }));
@@ -74,9 +78,9 @@ jest.mock("@/components/monitors/response-time-line-chart", () => ({
 let availabilityProps: { data: { t: number; outside?: string }[]; description?: string } | null = null;
 jest.mock("./AvailabilityBarChart", () => ({
   formatPointTime: ({ t }: { t: number }) => new Date(t).toISOString(),
-  AvailabilityBarChart: (props: { headerActions?: React.ReactNode; footer?: React.ReactNode; data: { t: number; outside?: string }[]; description?: string }) => {
+  AvailabilityBarChart: (props: { titleInfo?: React.ReactNode; headerActions?: React.ReactNode; footer?: React.ReactNode; data: { t: number; outside?: string }[]; description?: string }) => {
     availabilityProps = props;
-    return <>{props.headerActions}{props.footer}</>;
+    return <>{props.titleInfo}{props.headerActions}{props.footer}</>;
   },
 }));
 jest.mock("./location-filter-dropdown", () => ({
@@ -292,7 +296,7 @@ it("does not append + to the exact paginated result count", async () => {
   mockPagination = { total: 25 };
   try {
     render(<MonitorDetailClient monitor={monitor} />);
-    expect(await screen.findByText("Showing 1 of 25 recent checks.")).toBeInTheDocument();
+    expect(await screen.findByText("Showing 1 of 25 checks")).toBeInTheDocument();
   } finally {
     mockResults = [];
     mockPagination = null;
@@ -528,18 +532,15 @@ describe("heartbeat monitor detail", () => {
     expect(screen.getByTestId("heartbeat-stat-duration")).toHaveTextContent("4 min 08 s");
   });
 
-  it("offers the run duration chart beside availability only when durations exist, else shows a one-line hint", () => {
+  it("stacks the run duration chart under availability only when durations exist, else shows a one-line hint", () => {
     const { unmount } = render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged())} />);
     expect(chartProps).toBeNull();
-    expect(screen.queryByRole("button", { name: "Run duration" })).toBeNull();
     expect(screen.getByTestId("heartbeat-run-duration-hint")).toBeInTheDocument();
     unmount();
     render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged(), [runRow])} />);
     expect(screen.queryByTestId("heartbeat-run-duration-hint")).toBeNull();
-    expect(chartProps).toBeNull();
-    const tab = screen.getByRole("button", { name: "Run duration" });
-    fireEvent.click(tab);
     expect(chartProps).toMatchObject({ title: "Run duration" });
+    expect(availabilityProps).not.toBeNull();
   });
 
   it("shows Paused instead of a deadline while paused", () => {
@@ -555,7 +556,7 @@ describe("heartbeat monitor detail", () => {
     expect(screen.getByTestId("heartbeat-stat-failed")).toHaveTextContent("—");
   });
 
-  it("shows failed runs instead of a run duration and hides the duration column until the job calls /start", () => {
+  it("shows failed runs for 24h and 30d and hides the duration until the job calls /start", () => {
     mockStats = { period24h: { totalChecks: 15, upChecks: 2, uptimePercentage: 13.33, avgResponseTimeMs: null, p95ResponseTimeMs: null }, period30d: { totalChecks: 15, upChecks: 2, uptimePercentage: 13.33, avgResponseTimeMs: null, p95ResponseTimeMs: null } };
     const plain = { ...runRow, responseTimeMs: null };
     try {
@@ -565,19 +566,39 @@ describe("heartbeat monitor detail", () => {
     }
     expect(screen.queryByText("Last run")).toBeNull();
     expect(screen.getByTestId("heartbeat-stat-failed")).toHaveTextContent("13 of 15");
+    expect(screen.getByTestId("heartbeat-stat-failed-30d")).toHaveTextContent("13 of 15");
     expect(screen.queryByRole("columnheader", { name: "Run duration" })).toBeNull();
   });
 
-  it("shows the duration stat and column once the job has called /start", () => {
+  it("shows the duration stat and column, alongside the failed counts, once the job has called /start", () => {
     render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged({ lastStartAt: new Date(Date.now() - 120_000).toISOString() }))} />);
     expect(screen.getByText("Last run")).toBeInTheDocument();
-    expect(screen.queryByTestId("heartbeat-stat-failed")).toBeNull();
+    expect(screen.getByTestId("heartbeat-stat-failed")).toBeInTheDocument();
   });
 
   it("shows the last real run's duration when the newest row is a missed run", () => {
     const missed = { ...runRow, id: "r0", isUp: false, responseTimeMs: null, details: { heartbeat: { kind: "missed" } } };
     render(<MonitorDetailClient monitor={heartbeatMonitor("down", pinged(), [missed, runRow])} />);
     expect(screen.getByTestId("heartbeat-stat-duration")).toHaveTextContent("4 min 08 s");
+  });
+
+  it("explains a green availability bar as a received success ping, not a punctual one", async () => {
+    render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged())} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "About availability" })[0]);
+    expect(await screen.findByText("Green: a success ping was received.")).toBeInTheDocument();
+    expect(screen.queryByText(/arrived on time/)).not.toBeInTheDocument();
+  });
+
+  it("shows how long a heartbeat has been down, next to its badge", () => {
+    const changed = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    render(<MonitorDetailClient monitor={{ ...(heartbeatMonitor("down", pinged()) as object), lastStatusChangeAt: changed } as never} />);
+    expect(screen.getByTestId("heartbeat-status-hint")).toHaveTextContent(/^since /);
+  });
+
+  it("hides the hint while the badge shows a /fail the sweep has not turned into the stored status yet", () => {
+    const changed = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    render(<MonitorDetailClient monitor={{ ...(heartbeatMonitor("down", pinged()) as object), status: "up", lastStatusChangeAt: changed } as never} />);
+    expect(screen.queryByTestId("heartbeat-status-hint")).toBeNull();
   });
 
   it("does not show a run in progress for a /start older than one interval plus grace", () => {
@@ -607,11 +628,25 @@ describe("heartbeat monitor detail", () => {
     }
   });
 
-  it("does not reload a monitor that is not a heartbeat on a timer", () => {
+  it("reloads another monitor's summary, stats and charts every 30 s too, so Last checked stays current", () => {
     jest.useFakeTimers();
     try {
       mockRefresh.mockClear();
+      invalidateQueries.mockClear();
       render(<MonitorDetailClient monitor={monitor} />);
+      act(() => { jest.advanceTimersByTime(30_000); });
+      expect(mockRefresh).toHaveBeenCalled();
+      expect(invalidateQueries.mock.calls.map((c) => c[0].queryKey[0])).toEqual(expect.arrayContaining(["monitor-results", "monitor-stats", "monitor-history"]));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("does not reload the notification view on a timer", () => {
+    jest.useFakeTimers();
+    try {
+      mockRefresh.mockClear();
+      render(<MonitorDetailClient monitor={monitor} isNotificationView />);
       act(() => { jest.advanceTimersByTime(60_000); });
       expect(mockRefresh).not.toHaveBeenCalled();
     } finally {
@@ -770,6 +805,7 @@ describe("time range", () => {
     expect(screen.getByText("Last 24 hours")).toBeInTheDocument();
     expect(screen.queryByText("Last 30 days")).toBeNull();
     expect(screen.getByTestId("range-stat-uptime")).toHaveTextContent("98.95%");
+    expect(screen.getByTestId("range-stat-failed")).toHaveTextContent("1 of 96");
     expect(screen.getByText("240 ms")).toBeInTheDocument();
     expect(screen.getByText("1.50 s")).toBeInTheDocument();
     expect(historyArgs).toEqual(["m1", "24h", "all", true]);
@@ -805,6 +841,103 @@ describe("time range", () => {
     render(<MonitorDetailClient monitor={{ ...(monitor as object), createdAt: new Date(start + bucketMs).toISOString() } as never} initialRange="7d" />);
     expect(availabilityProps?.data.map((point) => point.outside)).toEqual(["created", "retention", undefined, undefined, undefined]);
     expect(screen.getByText(/are no longer kept/)).toBeInTheDocument();
+  });
+
+  it("puts the range switch in the availability card header", () => {
+    mockHistory = history();
+    render(<MonitorDetailClient monitor={monitor} />);
+    expect(screen.getAllByRole("group", { name: "Time range" })).toHaveLength(1);
+    const header = render(<>{(availabilityProps as { headerActions?: React.ReactNode } | null)?.headerActions}</>);
+    expect(within(header.container).getByRole("group", { name: "Time range" })).toBeInTheDocument();
+  });
+
+  it("names the latest check's location in the response time tooltip when several locations run", async () => {
+    const multi = { ...(monitor as object), config: { locationConfig: { enabled: true, locations: ["eu-central", "us-east"] } }, recentResults: [{ id: "r1", monitorId: "m1", checkedAt: new Date().toISOString(), isUp: true, status: "up", responseTimeMs: 90, location: "eu-central" }] } as never;
+    mockHistory = history();
+    render(<MonitorDetailClient monitor={multi} />);
+    fireEvent.focus(screen.getByText("90 ms"));
+    expect((await screen.findAllByText(/Latest check from/)).length).toBeGreaterThan(0);
+  });
+
+  it("shows a dash with an explanation for the range stats when the range fails to load", () => {
+    mockHistory = undefined;
+    mockHistoryError = new Error("boom");
+    try {
+      render(<MonitorDetailClient monitor={monitor} />);
+      expect(screen.getByTestId("range-stat-uptime")).toHaveTextContent("—");
+      fireEvent.focus(screen.getByTestId("range-stat-uptime").querySelector("span[tabindex]")!);
+      expect(screen.getAllByText(/Couldn't load the totals/).length).toBeGreaterThan(0);
+    } finally {
+      mockHistoryError = null;
+    }
+  });
+
+  it("never shows the previous range's totals under the new range after a failed switch", () => {
+    // The 24h data is still in place while the 7d request failed.
+    mockHistory = history({ summary: { totalChecks: 4, upChecks: 4, uptimePercentage: 100, avgResponseTimeMs: 100, p95ResponseTimeMs: null } });
+    mockHistoryError = new Error("boom");
+    try {
+      render(<MonitorDetailClient monitor={monitor} initialRange="7d" />);
+      expect(screen.getByTestId("range-stat-uptime")).toHaveTextContent("—");
+      fireEvent.focus(screen.getByTestId("range-stat-uptime").querySelector("span[tabindex]")!);
+      expect(screen.getAllByText(/Couldn't load the totals/).length).toBeGreaterThan(0);
+    } finally {
+      mockHistoryError = null;
+    }
+  });
+
+  it("shows the selected location's own last check, not the monitor-wide one", () => {
+    const result = (location: string, msAgo: number) => ({ id: location, monitorId: "m1", checkedAt: new Date(Date.now() - msAgo).toISOString(), isUp: true, responseTimeMs: 100, location, status: "up" });
+    render(<MonitorDetailClient monitor={{ ...(monitor as object), status: "up", lastCheckedAt: new Date(Date.now() - 20_000).toISOString(), recentResults: [result("us-east", 20_000), result("eu-central", 2 * 3_600_000)] } as never} />);
+    expect(screen.getByTestId("monitor-stat-last-checked")).toHaveTextContent(/\d+s ago/);
+    act(() => (locationFilterProps as unknown as { onLocationChange: (code: string) => void }).onLocationChange("eu-central"));
+    expect(screen.getByTestId("monitor-stat-last-checked")).toHaveTextContent(/2h/);
+  });
+
+  it("hides the range group and switch in the notification view", () => {
+    render(<MonitorDetailClient monitor={monitor} isNotificationView />);
+    expect(screen.queryByTestId("range-stat-uptime")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Time range" })).toBeNull();
+  });
+
+  it("shows how long it has been up, or since when it is down, and when it was last checked", () => {
+    const base = { ...(monitor as object), lastCheckedAt: new Date(Date.now() - 20_000).toISOString() };
+    const { unmount } = render(<MonitorDetailClient monitor={{ ...base, status: "up", lastStatusChangeAt: new Date(Date.now() - (3 * 24 + 4) * 3_600_000).toISOString() } as never} />);
+    expect(screen.getByTestId("monitor-stat-status-hint")).toHaveTextContent("for 3d 4h");
+    expect(screen.getByText("Last checked")).toBeInTheDocument();
+    expect(screen.getByTestId("monitor-stat-last-checked")).toHaveTextContent(/\d+s ago/);
+    unmount();
+    render(<MonitorDetailClient monitor={{ ...base, status: "down", lastStatusChangeAt: new Date().toISOString() } as never} />);
+    expect(screen.getByTestId("monitor-stat-status-hint")).toHaveTextContent(/^since \d{2}:\d{2}$/);
+  });
+
+  it("titles the response chart by what the monitor type measures", () => {
+    const titles: Record<string, string> = { http_request: "Response time", website: "Response time", ping_host: "Latency", port_check: "Connect time", synthetic_test: "Run duration", mcp_server: "Response time" };
+    for (const [type, title] of Object.entries(titles)) {
+      const { unmount } = render(<MonitorDetailClient monitor={{ ...(monitor as object), type } as never} />);
+      expect((chartProps as unknown as { title?: string })?.title).toBe(title);
+      unmount();
+    }
+  });
+
+  it("passes the maintenance spans of the range to both charts", () => {
+    mockHistory = history({ maintenance: [{ start: 1, end: 2 }] });
+    render(<MonitorDetailClient monitor={monitor} />);
+    expect((chartProps as unknown as { maintenance?: unknown })?.maintenance).toEqual([{ start: 1, end: 2 }]);
+    expect((availabilityProps as unknown as { maintenance?: unknown })?.maintenance).toEqual([{ start: 1, end: 2 }]);
+  });
+
+  it("offers a retry on the check results table when loading fails", () => {
+    mockResults = [];
+    mockResultsError = new Error("x");
+    mockRefetch.mockClear();
+    try {
+      render(<MonitorDetailClient monitor={monitor} />);
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(mockRefetch).toHaveBeenCalled();
+    } finally {
+      mockResultsError = null;
+    }
   });
 
   it("keeps the notification view on the latest checks, without the range switch", () => {

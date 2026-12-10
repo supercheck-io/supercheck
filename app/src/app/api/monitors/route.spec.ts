@@ -48,7 +48,7 @@ jest.mock("@/lib/execution/trial-interval-response", () => ({
 jest.mock("@/lib/sre/connectors/endpoint-policy", () => ({
   lookupBounded: jest.fn(async () => [{ address: "93.184.216.34", family: 4 }]),
 }));
-import { POST } from "./route";
+import { POST, PUT } from "./route";
 import { SubscriptionAccessDeniedError } from "@/lib/services/subscription-service";
 
 const { requireAuthContext } = jest.requireMock("@/lib/auth-context") as {
@@ -156,3 +156,45 @@ describe("POST /api/monitors synthetic monitor test id", () => {
   );
 });
 
+
+describe("monitor write validation answers 400, never 500", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    requireAuthContext.mockResolvedValue({
+      userId: "user-1",
+      organizationId: "org-1",
+      project: { id: "project-1", name: "Project" },
+      isCliAuth: true,
+    });
+  });
+
+  it.each<unknown>(["eu", { a: 1 }, [5], Array.from({ length: 51 }, (_, i) => `r${i}`)])(
+    "POST rejects config.locationConfig.locations %j",
+    async (locations) => {
+      const response = await POST(
+        new NextRequest("http://localhost/api/monitors", {
+          method: "POST",
+          body: JSON.stringify({ name: "m", type: "http_request", target: "https://example.com", config: { locationConfig: { enabled: true, locations } } }),
+          headers: { "content-type": "application/json" },
+        }),
+      );
+      expect(response.status).toBe(400);
+    },
+  );
+
+  it.each([
+    [{ enabled: "yes" }],
+    [{ description: 5 }],
+    [{ enabled: 1 }],
+  ])("collection PUT rejects the field values %j like PUT /api/monitors/[id]", async (fields) => {
+    const response = await PUT(
+      new NextRequest("http://localhost/api/monitors", {
+        method: "PUT",
+        body: JSON.stringify({ id: "00000000-0000-4000-8000-000000000001", ...fields }),
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ error: "Invalid input" });
+  });
+});

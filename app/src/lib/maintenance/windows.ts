@@ -216,6 +216,8 @@ function sameDays(a: number[] | null | undefined, b: number[] | null | undefined
  * dates, weekday set, month day). One-off windows match on their occurrence start and duration instead.
  */
 function isIdentical(row: WindowRow, rowTargets: Array<{ type: string; id: string }>, candidate: OverlapCandidate, candidateTargets: Set<string>) {
+  // A monitors window whose last target was deleted has no targets, like a project window, yet covers nothing.
+  if (row.scope !== candidate.scope) return false;
   if (!sameTargetSet(rowTargets, candidateTargets, candidate.targets.length)) return false;
   if (row.recurrence === "once" || candidate.schedule.recurrence === "once") {
     return row.recurrence === "once" && candidate.schedule.recurrence === "once"

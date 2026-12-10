@@ -127,7 +127,27 @@ export async function withDailyMetrics<T extends ComponentForMetrics>(
       ? [{ ...link, date: todayKey, totalChecks: metrics.totalChecks, successfulChecks: metrics.successfulChecks }]
       : [];
   });
-  const dailyMetrics = [...historical, ...current];
+  // Yesterday's daily aggregate is written some time after midnight: until it exists, read the day the same
+  // way as today so its bar is not blank for a monitor that has checks.
+  const yesterday = new Date(today);
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  const yesterdayKey = yesterday.toISOString().slice(0, 10);
+  const haveYesterday = new Set(
+    historical.filter((row) => row.date === yesterdayKey).map((row) => row.monitorId),
+  );
+  const missingYesterday = [
+    ...new Set(links.filter((link) => !haveYesterday.has(link.monitorId)).map((link) => link.monitorId)),
+  ];
+  const yesterdayByMonitor = missingYesterday.length
+    ? await monitorAggregationService.getCheckCountsForMonitors(missingYesterday, yesterday, now, today)
+    : new Map<string, { totalChecks: number; successfulChecks: number }>();
+  const previous = links.flatMap((link) => {
+    const metrics = haveYesterday.has(link.monitorId) ? undefined : yesterdayByMonitor.get(link.monitorId);
+    return metrics && metrics.totalChecks > 0
+      ? [{ ...link, date: yesterdayKey, totalChecks: metrics.totalChecks, successfulChecks: metrics.successfulChecks }]
+      : [];
+  });
+  const dailyMetrics = [...historical, ...previous, ...current];
 
   // Linked monitor names/ids/status are internal; only the aggregated metrics are public.
   const publicComponents = components.map(

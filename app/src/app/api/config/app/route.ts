@@ -60,6 +60,9 @@ export async function GET(request: NextRequest) {
     // Project setup (onboarding) flags: code registry, AI steps need a configured provider
     setup: resolveSetupFeatures({ aiConfigured: isAIProviderConfigured() }),
 
+    // Monitor target rule the form mirrors: http MCP targets are accepted only when internal targets are allowed
+    monitors: { allowInternalTargets: process.env.ALLOW_INTERNAL_TARGETS === "true" },
+
     // Community links visibility (GitHub star, Discord invite)
     // Independent setting that can be controlled separately from self-hosted mode
     showCommunityLinks: process.env.SHOW_COMMUNITY_LINKS === "true",

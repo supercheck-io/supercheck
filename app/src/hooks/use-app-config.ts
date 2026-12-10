@@ -15,6 +15,7 @@ export interface AppConfig {
     allowedEmailDomains: string[];
   };
   mcp?: { enabled: boolean };
+  monitors?: { allowInternalTargets: boolean };
   setup?: SetupFeatures;
   showCommunityLinks: boolean;
   limits: {

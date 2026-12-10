@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
-import { jobs, jobTests, monitorResults, monitors, reports, runs } from "@/db/schema";
+import { jobs, jobTests, maintenanceWindowTargets, monitorResults, monitors, reports, runs } from "@/db/schema";
 import { createS3CleanupService, type ReportDeletionInput } from "@/lib/s3-cleanup";
 import { deleteScheduledJob } from "@/lib/job-scheduler";
 import { removeScheduledMonitor } from "@/lib/monitor-scheduler";
@@ -132,6 +132,8 @@ export async function purgeMonitorStep(row: DeletionRow, ctx: StepContext): Prom
     if (straggler) return false; // a check finished after the flag was set; purge it too
     await removeServiceResourceLinks(tx, "monitor", [monitorId]);
     await removeTrialSuspensions(tx, "monitor", [monitorId]);
+    // Window targets point at the monitor by plain id (no foreign key): drop them with it.
+    await tx.delete(maintenanceWindowTargets).where(and(eq(maintenanceWindowTargets.targetType, "monitor"), eq(maintenanceWindowTargets.targetId, monitorId)));
     await tx.delete(monitors).where(eq(monitors.id, monitorId));
     return true;
   });
