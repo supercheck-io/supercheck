@@ -25,7 +25,7 @@ Select **Run** and analyze the results.
 <Accordions>
 <Accordion title="No capacity (503 EXECUTION_QUEUE_UNAVAILABLE)" id="worker-availability">
 
-While no execution capacity is available for k6 tests, the API returns HTTP 503 with code `EXECUTION_QUEUE_UNAVAILABLE` and creates no run. Retry after the `Retry-After` interval.
+While no execution capacity is available for k6 tests, the API returns HTTP 503 with code `EXECUTION_QUEUE_UNAVAILABLE` and the test does not start. Retry after the `Retry-After` interval.
 
 </Accordion>
 </Accordions>
