@@ -63,7 +63,11 @@ export function TruncatedTextWithTooltip({
           {text}
         </div>
       </PopoverTrigger>
-      <PopoverContent className="flex justify-center items-center w-auto max-w-[500px] min-w-0">
+      <PopoverContent
+        className="flex justify-center items-center w-auto max-w-[500px] min-w-0"
+        // Focus stays on the trigger: moving it into the content would blur the trigger and close the popover.
+        onOpenAutoFocus={(event) => event.preventDefault()}
+      >
         <div className="space-y-2 min-w-0">
           <p className="text-xs text-muted-foreground break-words whitespace-pre-wrap">
             {text}

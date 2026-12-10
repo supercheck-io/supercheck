@@ -100,10 +100,10 @@ export function createProjectColumns(): ColumnDef<Project>[] {
             </span>
             {project.isDefault && <TableBadge tone="info" compact>Default</TableBadge>}
             {project.deleted && (
-              <span className="flex items-center gap-1.5" title={project.deleted.until ? `Restorable until ${formatRestoreDeadline(project.deleted.until)}, then deleted permanently` : undefined}>
+              <span className="flex min-w-0 shrink-0 items-center gap-1.5" title={project.deleted.until ? `Restorable until ${formatRestoreDeadline(project.deleted.until)}, then deleted permanently` : undefined}>
                 <TableBadge tone="warning" compact>Deleted</TableBadge>
                 {project.deleted.until && (
-                  <span className="whitespace-nowrap text-xs text-muted-foreground">
+                  <span className="hidden whitespace-nowrap text-xs text-muted-foreground xl:inline">
                     until {new Date(project.deleted.until).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
                   </span>
                 )}

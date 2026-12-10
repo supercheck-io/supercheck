@@ -1,6 +1,7 @@
 "use client";
 
 import { ColumnDef } from "@tanstack/react-table";
+import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import { Building, User } from "lucide-react";
 import { toast } from "sonner";
 import { DateCell } from "@/components/ui/table-cells";
@@ -51,7 +52,7 @@ export const createOrgColumns = (): ColumnDef<AdminOrganization>[] => [
     cell: ({ row }) => (
       <div className="flex h-8 min-w-0 items-center gap-2.5 font-medium">
         <IconTile icon={Building} tone="indigo" className="size-8 shrink-0 rounded-lg [&_svg]:size-4" />
-        <span className="min-w-0 truncate" title={row.getValue("name") as string}>{row.getValue("name")}</span>
+        <TruncatedTextWithTooltip text={row.getValue("name") as string} className="min-w-0" maxWidth="100%" />
       </div>
     ),
   },
@@ -67,7 +68,7 @@ export const createOrgColumns = (): ColumnDef<AdminOrganization>[] => [
         <div className="flex min-w-0 items-center h-8">
           <User className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
           {ownerEmail ? (
-            <span className="min-w-0 truncate text-sm" title={ownerEmail}>{ownerEmail}</span>
+            <TruncatedTextWithTooltip text={ownerEmail} className="min-w-0 text-sm" maxWidth="100%" />
           ) : (
             <span className="min-w-0 truncate text-muted-foreground text-sm">No owner</span>
           )}
