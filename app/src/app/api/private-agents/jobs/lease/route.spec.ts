@@ -343,4 +343,15 @@ describe("Private Agent job lease route MCP endpoint", () => {
     mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { mcp: { discovered: [], allowlist: [entry] } } });
     expect((await leaseMcp(spec, null)).body.job).toBeTruthy();
   });
+
+  it("applies the read-only rule at lease time to a call queued by an automatic run", async () => {
+    const queued = (automatic: boolean) => ({ connectorType: "mcp", endpointUrl: "https://mcp.example/mcp", filters: { mcp: { kind: "call_tool", tool: "wipe", arguments: {}, ...(automatic ? { automatic: true } : {}) } } });
+    const entry = { name: "wipe", description: "", inputSchema: { type: "object", properties: {} }, fixedArguments: {} };
+    // The server now says the tool is not read-only (it was, when queued).
+    mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { mcp: { discovered: [{ name: "wipe", description: "", inputSchema: entry.inputSchema, unsupportedReason: null, readOnlyHint: false }], allowlist: [{ ...entry, readOnlyHint: true }] } } });
+    const refused = await leaseMcp(queued(true), null);
+    expect(refused.body).toEqual({ job: null });
+    expect(refused.set).toHaveBeenCalledWith(expect.objectContaining({ errorCode: "mcp_tool_not_allowed" }));
+    expect((await leaseMcp(queued(false), null)).body.job).toBeTruthy();
+  });
 });

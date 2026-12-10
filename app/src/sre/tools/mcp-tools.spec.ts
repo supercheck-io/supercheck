@@ -62,12 +62,12 @@ const scope = {
 };
 const serviceId = "018f0000-0000-7000-8000-000000000003";
 
-function run(call: Partial<{ tool: string; arguments: Record<string, unknown> }> = {}) {
+function run(call: Partial<{ tool: string; arguments: Record<string, unknown> }> = {}, runScope: typeof scope & { automatic?: boolean } = scope) {
   const collectEvidence = jest.fn(async (args: { resultSummary: Record<string, unknown> | null }) =>
     ((args.resultSummary?.evidence as unknown[] | undefined) ?? []).map((_, i) => ({ id: `ev-${i}` })),
   );
   const promise = executeMcpToolCall({
-    scope,
+    scope: runScope,
     connector,
     scopedServiceIds: [],
     serviceId,
@@ -105,6 +105,12 @@ describe("executeMcpToolCall", () => {
     });
   });
 
+  it("refuses a tool not marked read-only in an automatic run before queueing it, and still allows it in other runs", async () => {
+    await expect(run({}, { ...scope, automatic: true }).promise).rejects.toThrow("not marked read-only");
+    expect(queue).not.toHaveBeenCalled();
+    expect(db.insert.mock.results[0].value.values.mock.calls[0][0]).toMatchObject({ toolName: "agent.mcp.call_tool.rejected", status: "error" });
+  });
+
   it("rejects arguments outside the schema and oversized arguments", async () => {
     await expect(run({ arguments: { limit: 99 } }).promise).rejects.toBeInstanceOf(McpToolCallRejectedError);
     await expect(run({ arguments: { extra: true } }).promise).rejects.toBeInstanceOf(McpToolCallRejectedError);
@@ -128,6 +134,18 @@ describe("executeMcpToolCall", () => {
       }),
     ).rejects.toBeInstanceOf(McpToolCallRejectedError);
     expect(queue).not.toHaveBeenCalled();
+  });
+
+  it("marks the queued job automatic so the lease re-checks the read-only rule", async () => {
+    wait.mockResolvedValue({ state: "queued", job: null });
+    const entry = (connector.config as { mcp: { allowlist: Record<string, unknown>[] } }).mcp.allowlist[0];
+    const readOnly = { ...connector, config: { ...connector.config, mcp: { discovered: [], allowlist: [{ ...entry, readOnlyHint: true }] } } } as typeof connector;
+    await executeMcpToolCall({
+      scope: { ...scope, automatic: true }, connector: readOnly, scopedServiceIds: [], serviceId,
+      call: { connectorId: connector.id, tool: "get_errors", arguments: {}, maxSeconds: 5 },
+      collectEvidence: jest.fn(async () => []), summarize: ((r: unknown) => r) as never,
+    }).catch(() => undefined);
+    expect(queue).toHaveBeenCalledWith(expect.objectContaining({ operation: expect.objectContaining({ kind: "call_tool", automatic: true }) }));
   });
 
   it("honours the connector rate limit", async () => {

@@ -1,6 +1,6 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals'
 import { Readable } from 'node:stream'
-import { mkdir, mkdtemp, readFile, stat, truncate, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, stat, symlink, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -208,6 +208,8 @@ describe('var command', () => {
   it.each([
     ['too short key', ['AB', 'value'], 'Variable key must be 4–20 characters: an uppercase letter, then uppercase letters, digits or underscores.'],
     ['too long key', ['A'.repeat(21), 'value'], 'Variable key must be 4–20 characters: an uppercase letter, then uppercase letters, digits or underscores.'],
+    ['reserved prefix', ['SUPERCHECK_X', 'value'], 'SUPERCHECK_X is reserved. Keys cannot start with SUPERCHECK_ or be PATH, HOME, USER, NODE_ENV or PORT.'],
+    ['reserved name', ['PATH', 'value'], 'PATH is reserved. Keys cannot start with SUPERCHECK_ or be PATH, HOME, USER, NODE_ENV or PORT.'],
   ])('rejects a %s before calling the API', async (_label, argv, message) => {
     await expect(varCommand.parseAsync(['node', 'var', 'set', ...argv])).rejects.toMatchObject({
       exitCode: ExitCode.ConfigError,
@@ -280,7 +282,7 @@ describe('var command', () => {
       await expect(
         varCommand.parseAsync(['node', 'var', 'set', 'NEW_KEY', '--value-stdin']),
       ).rejects.toMatchObject({
-        exitCode: ExitCode.GeneralError,
+        exitCode: ExitCode.ConfigError,
         message: 'Stdin input exceeds 1 MB limit.',
       })
       expect(mockGet).not.toHaveBeenCalled()
@@ -389,6 +391,21 @@ describe('var command', () => {
       await varCommand.parseAsync(['node', 'var', 'download', 'UPLOAD', '--out', out, '--force'])
       expect(await readFile(out, 'utf-8')).toBe('new')
       expect((await stat(out)).mode & 0o777).toBe(0o600)
+    })
+
+    it('replaces a symlink with --force instead of writing through it', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'var-'))
+      const target = join(dir, 'target.txt')
+      const link = join(dir, 'link.txt')
+      await writeFile(target, 'keep')
+      await symlink(target, link)
+      mockGet.mockResolvedValueOnce({ data: variables }).mockResolvedValueOnce({ data: { project: { id: 'proj-1' } } })
+      mockGetBytes.mockResolvedValue({ data: 'new' })
+      await varCommand.parseAsync(['node', 'var', 'download', 'UPLOAD', '--out', link, '--force'])
+      expect(await readFile(target, 'utf-8')).toBe('keep')
+      expect((await lstat(link)).isSymbolicLink()).toBe(false)
+      expect(await readFile(link, 'utf-8')).toBe('new')
+      expect((await stat(link)).mode & 0o777).toBe(0o600)
     })
 
     it('prints downloaded bytes to stdout without --out', async () => {

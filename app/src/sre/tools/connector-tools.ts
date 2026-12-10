@@ -180,6 +180,7 @@ export type SreConnectorToolScope = {
   serviceId?: string;
   userId?: string | null;
   investigationRunId?: string | null;
+  automatic?: boolean;
 };
 
 type ConnectorRow = typeof externalConnectors.$inferSelect;

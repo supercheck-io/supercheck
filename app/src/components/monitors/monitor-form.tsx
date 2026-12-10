@@ -1229,7 +1229,8 @@ export function MonitorForm({
 
       if (!response.ok) {
         const errorData = await response.json();
-        throw new Error(errorData.error || "Failed to save monitor");
+        // A rejected field (for example the name) carries its reason in `details`.
+        throw new Error((typeof errorData.details === "string" && errorData.details) || errorData.error || "Failed to save monitor");
       }
 
       const result = await response.json();
