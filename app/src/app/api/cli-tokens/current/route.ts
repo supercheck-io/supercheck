@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { apikey } from "@/db/schema";
-import { inArray } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
+import { deleteKeyKeepingChildren, lockProjectForKeyIssuance } from "@/lib/auth/cli-key-service";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
-import { lockKeyTree, lockProjectForKeyIssuance } from "@/lib/auth/cli-key-service";
 import { createLogger } from "@/lib/logger/pino-config";
 
 const logger = createLogger({ module: "cli-tokens" });
@@ -15,6 +15,7 @@ const logger = createLogger({ module: "cli-tokens" });
  * A token may always revoke itself, whatever its owner's role, so no `apiKey`
  * permission is required. The id comes from the authenticated key, never from
  * the request, so this endpoint can only ever revoke the caller's own token.
+ * Tokens and trigger keys created with it are left in place (unlike an admin revoke).
  */
 export async function DELETE() {
   try {
@@ -27,23 +28,24 @@ export async function DELETE() {
     }
 
     const tokenId = context.cliTokenId;
-    const cascaded = await db.transaction(async (tx) => {
+    // Only this token goes. Keys it minted (CI keys, trigger keys) keep working under their own permissions
+    // and project; the cascade belongs to an admin revoke or disable (a possible compromise), not to logout.
+    // Same project lock as every other tree change, so concurrent revokes of nested tokens cannot deadlock.
+    const kept = await db.transaction(async (tx) => {
       await lockProjectForKeyIssuance(tx, context.project.id);
-      const children = await lockKeyTree(tx, tokenId);
-      await tx.delete(apikey).where(inArray(apikey.id, [tokenId, ...children]));
-      return children;
-    });
-    for (const childId of cascaded) {
-      await logAuditEvent({
-        userId: context.userId,
+      const keptIds = await deleteKeyKeepingChildren(tx, tokenId, {
+        projectId: context.project.id,
         organizationId: context.organizationId,
-        action: "cli_token_revoked",
-        resource: "api_key",
-        resourceId: childId,
-        metadata: { projectId: context.project.id, cascadedFrom: tokenId },
-        success: true,
       });
-    }
+      const keptRows = keptIds.length
+        ? await tx.select({ jobId: apikey.jobId }).from(apikey).where(and(
+            inArray(apikey.id, keptIds),
+            eq(apikey.enabled, true),
+            or(isNull(apikey.expiresAt), gt(apikey.expiresAt, new Date())),
+          )) // only keys that still work count as left active
+        : [];
+      return { ids: keptIds, triggerKeys: keptRows.filter((r) => r.jobId).length, tokens: keptRows.filter((r) => !r.jobId).length };
+    });
 
     await logAuditEvent({
       userId: context.userId,
@@ -51,7 +53,7 @@ export async function DELETE() {
       action: "cli_token_revoked",
       resource: "api_key",
       resourceId: tokenId,
-      metadata: { projectId: context.project.id, self: true },
+      metadata: { projectId: context.project.id, self: true, keptChildren: kept.ids },
       success: true,
     });
 
@@ -60,6 +62,8 @@ export async function DELETE() {
     return NextResponse.json({
       success: true,
       message: "CLI token revoked successfully",
+      // Keys this token created stay active; the CLI tells the user where to revoke them.
+      kept: { tokens: kept.tokens, triggerKeys: kept.triggerKeys },
     });
   } catch (error) {
     if (isAuthError(error)) {

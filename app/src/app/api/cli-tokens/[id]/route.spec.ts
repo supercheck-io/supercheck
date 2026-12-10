@@ -6,13 +6,14 @@ let usableCount = 0;
 let dupRow: { id: string } | undefined;
 let lockedRow: { enabled: boolean; ownerId?: string; name?: string } | null | undefined;
 const updates: Record<string, unknown>[] = [];
+let updateReturnsNothing = false;
 const mockRequireAuth = jest.fn();
 
 jest.mock("@/utils/db", () => {
   const update = () => ({
     set: (v: Record<string, unknown>) => {
       updates.push(v);
-      return { where: () => ({ returning: async () => [{ id: "t1", name: "CI", enabled: v.enabled }] }) };
+      return { where: () => ({ returning: async () => (updateReturnsNothing ? [] : [{ id: "t1", name: "CI", enabled: v.enabled }]) }) };
     },
   });
   const db = {
@@ -58,6 +59,7 @@ const patch = (body: unknown) =>
 
 beforeEach(() => {
   updates.length = 0;
+  updateReturnsNothing = false;
   usableCount = 0;
   lockedRow = undefined;
   dupRow = undefined;
@@ -71,6 +73,16 @@ beforeEach(() => {
 });
 
 describe("PATCH /api/cli-tokens/[id]", () => {
+  it("returns 404 and disables no children when the token was deleted (e.g. by logout) before the update", async () => {
+    tokenRows = [{ id: tokenId, projectId: "p1", jobId: null, ownerId: "u1", enabled: true }];
+    mockLockTree.mockResolvedValue(["child-1"]);
+    updateReturnsNothing = true;
+    const res = await patch({ enabled: false });
+    expect(res.status).toBe(404);
+    expect(updates).toHaveLength(1); // only the token's own update, no cascade to its children
+    expect(mockAudit).not.toHaveBeenCalled();
+  });
+
   it("refuses a CLI token re-enabling a token it did not mint", async () => {
     tokenRows = [{ id: tokenId, projectId: "p1", jobId: null, ownerId: "u1", enabled: false }];
     mockDescendants.mockResolvedValue([]);

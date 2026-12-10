@@ -2,23 +2,24 @@
 import { NextRequest } from "next/server";
 
 const deletes: unknown[] = [];
+const scopes: unknown[] = [];
+let keptIds: string[] = [];
+// One kept CLI token and one kept trigger key (it has a job).
+const keptRows = [{ jobId: null }, { jobId: "66666666-6666-4666-8666-666666666666" }];
 const mockRequireAuth = jest.fn();
 
-jest.mock("drizzle-orm", () => ({
-  inArray: (_column: unknown, ids: unknown) => ({ ids }),
+jest.mock("@/lib/auth/cli-key-service", () => ({
+  lockProjectForKeyIssuance: async () => undefined,
+  deleteKeyKeepingChildren: async (_tx: unknown, id: string, scope: unknown) => {
+    deletes.push({ id });
+    scopes.push(scope);
+    return keptIds;
+  },
 }));
-const childId = "44444444-4444-4444-8444-444444444444";
-jest.mock("@/lib/auth/cli-key-service", () => ({ lockProjectForKeyIssuance: async () => undefined, lockKeyTree: async () => ["44444444-4444-4444-8444-444444444444"] }));
-jest.mock("@/db/schema", () => ({ apikey: { id: "apikey-id" } }));
 const mockAudit = jest.fn();
-const tx = {
-  delete: () => ({
-    where: async (condition: unknown) => {
-      deletes.push(condition);
-    },
-  }),
-};
-jest.mock("@/utils/db", () => ({ db: { transaction: async (fn: (t: typeof tx) => unknown) => fn(tx) } }));
+jest.mock("@/utils/db", () => ({
+  db: { transaction: async (fn: (t: unknown) => unknown) => fn({ select: () => ({ from: () => ({ where: async () => keptRows }) }) }) },
+}));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => mockAudit(...a) }));
 jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: (...a: unknown[]) => mockRequireAuth(...a),
@@ -37,6 +38,9 @@ const unauthorised = () => Object.assign(new Error("Invalid or expired CLI token
 
 beforeEach(() => {
   deletes.length = 0;
+  scopes.length = 0;
+  keptIds = ["44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555"];
+  mockAudit.mockClear();
   mockRequireAuth.mockResolvedValue({
     userId: "u1",
     organizationId: "o1",
@@ -50,8 +54,17 @@ describe("DELETE /api/cli-tokens/current", () => {
   it("revokes the key used to authenticate the request", async () => {
     const response = await DELETE();
     expect(response.status).toBe(200);
-    expect(deletes).toEqual([{ ids: [tokenId, childId] }]); // the token and what it minted
-    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ resourceId: childId, metadata: expect.objectContaining({ cascadedFrom: tokenId }) }));
+    expect(deletes).toEqual([{ id: tokenId }]); // only the token; what it minted stays
+    expect(scopes).toEqual([{ projectId: "p1", organizationId: "o1" }]);
+    expect(mockAudit).toHaveBeenCalledTimes(1);
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ resourceId: tokenId, metadata: expect.objectContaining({ self: true, keptChildren: ["44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555"] }) }));
+    expect(await response.json()).toMatchObject({ success: true, kept: { tokens: 1, triggerKeys: 1 } });
+  });
+
+  it("reports nothing kept without querying when the token created no keys", async () => {
+    keptIds = [];
+    const response = await DELETE();
+    expect(await response.json()).toMatchObject({ kept: { tokens: 0, triggerKeys: 0 } });
   });
 
   it("cannot target another key, whatever the request asks for", async () => {
@@ -62,7 +75,7 @@ describe("DELETE /api/cli-tokens/current", () => {
       body: JSON.stringify({ id: otherId }),
     });
     expect((await remove(request)).status).toBe(200);
-    expect(deletes).toEqual([{ ids: [tokenId, childId] }]); // the token and what it minted
+    expect(deletes).toEqual([{ id: tokenId }]);
   });
 
   it("returns 401 without revoking anything when unauthenticated", async () => {
