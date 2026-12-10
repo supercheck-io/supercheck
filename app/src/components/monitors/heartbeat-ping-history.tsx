@@ -107,7 +107,7 @@ export function HeartbeatPingHistory({
             <InfoPopover
               label="About ping history"
               title="Ping history"
-              description="Every ping your job sent and every run it missed, newest first."
+              description="Your job's recorded pings and every run it missed, newest first. Pings that arrive close together can show as one row."
               bullets={["OK: a success ping was received.", "Failed: the job reported a failure.", "Missed: no ping arrived before the deadline plus grace."]}
             />
           </div>

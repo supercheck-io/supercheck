@@ -408,7 +408,7 @@ it("shades status-page scheduled maintenance over the monitor's components, unti
   const [component] = await mockDatabase.insert(schema.statusPageComponents).values({ statusPageId: page.id, name: "API" }).returning();
   await mockDatabase.insert(schema.statusPageComponentMonitors).values({ componentId: component.id, monitorId });
   const scheduled = async (start: number, end: number, extra: Record<string, unknown> = {}) => {
-    const [incident] = await mockDatabase.insert(schema.incidents).values({ statusPageId: page.id, name: "Upgrade", status: "scheduled", scheduledFor: new Date(start), scheduledUntil: new Date(end), ...extra } as never).returning();
+    const [incident] = await mockDatabase.insert(schema.incidents).values({ statusPageId: page.id, name: "Upgrade", status: "scheduled", scheduledFor: new Date(start), scheduledUntil: new Date(end), createdAt: new Date(start - HOUR), ...extra } as never).returning();
     await mockDatabase.insert(schema.incidentComponents).values({ incidentId: incident.id, componentId: component.id, newStatus: "under_maintenance" } as never);
   };
   await scheduled(to - 10 * HOUR, to - 9 * HOUR);
@@ -417,6 +417,11 @@ it("shades status-page scheduled maintenance over the monitor's components, unti
   const spans = await listMonitorMaintenanceSpans(scope, from, to);
   expect(spans).toContainEqual({ start: to - 10 * HOUR, end: to - 9 * HOUR });
   expect(spans).toContainEqual({ start: to - 6 * HOUR, end: to - 5 * HOUR });
+  // Posted an hour after its start: nothing before it existed is shaded.
+  await scheduled(to - 16 * HOUR, to - 14 * HOUR, { createdAt: new Date(to - 15 * HOUR) });
+  const late = await listMonitorMaintenanceSpans(scope, from, to);
+  expect(late).toContainEqual({ start: to - 15 * HOUR, end: to - 14 * HOUR });
+  expect(late.some((s) => s.start === to - 16 * HOUR)).toBe(false);
   await mockDatabase.delete(schema.statusPages).where(eq(schema.statusPages.id, page.id));
   expect(await listMonitorMaintenanceSpans(scope, from, to)).not.toContainEqual({ start: to - 10 * HOUR, end: to - 9 * HOUR });
 });

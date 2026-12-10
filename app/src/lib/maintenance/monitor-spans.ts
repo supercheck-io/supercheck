@@ -97,9 +97,9 @@ export async function listMonitorMaintenanceSpans(
     }
   }
   // Status-page scheduled maintenance over the monitor's components mutes checks too (predicate.ts). A resolved one only
-  // covered until it was resolved.
+  // covered until it was resolved, and none covered before it was created (one may be posted after its start).
   const scheduled = await db.execute<{ start: Date | string; end: Date | string }>(sql`
-    SELECT i.scheduled_for AS start,
+    SELECT GREATEST(i.scheduled_for, coalesce(i.created_at, i.scheduled_for)) AS start,
       CASE WHEN i.status = 'resolved' THEN LEAST(i.scheduled_until, coalesce(i.resolved_at, i.scheduled_until)) ELSE i.scheduled_until END AS end
     FROM incidents i
     WHERE i.scheduled_for < ${new Date(to).toISOString()}::timestamptz
