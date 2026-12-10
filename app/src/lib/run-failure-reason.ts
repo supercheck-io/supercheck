@@ -5,6 +5,7 @@ import {
   getExecutionQueueRunError,
   QUEUED_RUN_LOST_MESSAGE,
   QUEUED_RUN_UNREADABLE_MESSAGE,
+  UNSERVED_QUEUE_RUN_MESSAGE,
   QUEUE_FAILED_MESSAGE,
   type ExecutionQueueErrorCode,
 } from "@/lib/execution-errors";
@@ -45,6 +46,7 @@ const APP_FAILURE_MESSAGES = new Set([
   QUEUE_FAILED_MESSAGE,
   QUEUED_RUN_LOST_MESSAGE,
   QUEUED_RUN_UNREADABLE_MESSAGE,
+  UNSERVED_QUEUE_RUN_MESSAGE,
   ...QUEUE_ERROR_CODES.map((code) => getExecutionQueueRunError(new ExecutionQueueError(code, ""))),
   ...(["monitor", "browser", "k6"] as const).map(workloadUnavailableMessage),
   // Fixed k6 validator sentences (lib/k6-validator.ts); its "Syntax error: ..." text carries transpiler output and is not listed.

@@ -137,3 +137,16 @@ it("gives expired playground runs their budget before a capped organization's re
   expect(result.recordsDeleted).toBe(50);
   expect(result.details.recordsProcessed).toBe(2050);
 });
+
+it("stops at a batch boundary once the run's lock signal aborts", async () => {
+  jest.spyOn(Date, "now").mockReturnValue(now);
+  await client`TRUNCATE runs`;
+  for (let i = 0; i < 3; i++) await client`INSERT INTO runs VALUES (${randomUUID()},NULL,'passed',${ago(72)},${ago(48)})`;
+  const config = { entityType: "job_runs" as const, cronSchedule: "0 * * * *", enabled: true, retentionDays: 90 };
+  const controller = new AbortController();
+  controller.abort();
+  const aborted = await new JobRunsCleanupStrategy(config).execute(false, { signal: controller.signal });
+  expect(aborted.recordsDeleted).toBe(0);
+  expect((await client`SELECT count(*) FROM runs`)[0].count).toBe("3");
+  expect((await new JobRunsCleanupStrategy(config).execute()).recordsDeleted).toBe(3);
+});

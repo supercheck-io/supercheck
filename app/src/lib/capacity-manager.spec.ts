@@ -19,13 +19,21 @@ jest.mock('./middleware/plan-enforcement', () => ({
   checkCapacityLimits: jest.fn(),
 }));
 
+// Workers heartbeat for every queue by default, so the unserved-queue sweep stays out of unrelated tests.
+const mockActiveQueueNames = jest.fn();
+jest.mock('./worker-registry', () => ({
+  getActiveWorkerQueueNames: () => mockActiveQueueNames(),
+}));
+const syncJobStatus = jest.fn().mockResolvedValue(undefined);
+jest.mock('./job-status-sync', () => ({ syncJobStatusFromRuns: (...a: unknown[]) => syncJobStatus(...a) }));
+
 // Mock queue module (for getRedisConnection needed by getCapacityManager)
 jest.mock('./queue', () => ({
   getRedisConnection: jest.fn(),
   getQueues: jest.fn(),
 }));
 
-import { CapacityManager, CapacityReservationUnavailableError, QueuedJobData, setCapacityLogger } from './capacity-manager';
+import { CapacityManager, CapacityReservationUnavailableError, QueuedJobData, setCapacityLogger, failRunsOnUnservedQueues, UNSERVED_QUEUE_WAIT_MS } from './capacity-manager';
 import { checkCapacityLimits } from './middleware/plan-enforcement';
 import { getExecutionPolicy, assertExecutionWorkload, ExecutionWorkloadError } from './execution/execution-policy';
 import { getQueues } from './queue';
@@ -51,6 +59,10 @@ const mockRedisZrange = jest.fn();
 const mockRedisZrem = jest.fn();
 const mockRedisZrank = jest.fn();
 const mockRedisZscore = jest.fn();
+const requeueZadd = jest.fn();
+const mockRedisSmembers = jest.fn();
+const mockRedisSadd = jest.fn();
+const mockRedisMget = jest.fn();
 
 const mockRedis: Record<string, unknown> = {
   eval: mockRedisEval,
@@ -69,6 +81,9 @@ const mockRedis: Record<string, unknown> = {
   zrem: mockRedisZrem,
   zrank: mockRedisZrank,
   zscore: mockRedisZscore,
+  smembers: mockRedisSmembers,
+  sadd: mockRedisSadd,
+  mget: mockRedisMget,
   status: 'ready',
 };
 
@@ -114,10 +129,14 @@ describe('CapacityManager', () => {
     mockRedisZrange.mockResolvedValue([]);
     mockRedisZrem.mockResolvedValue(1);
     mockRedisZrank.mockResolvedValue(0);
+    mockRedisSmembers.mockResolvedValue([]);
+    mockRedisSadd.mockResolvedValue(1);
+    mockRedisMget.mockResolvedValue([]);
     
     // Default pipeline mock
     const mockPipelineInstance = {
-      zadd: jest.fn().mockReturnThis(),
+      zadd: requeueZadd.mockReturnThis(),
+      sadd: jest.fn().mockReturnThis(),
       expire: jest.fn().mockReturnThis(),
       set: jest.fn().mockReturnThis(),
       del: jest.fn().mockReturnThis(),
@@ -251,7 +270,7 @@ describe('CapacityManager', () => {
         const { db } = jest.requireMock('@/utils/db');
         db.update.mockImplementationOnce(() => ({ set: () => ({ where: () => Promise.reject(new Error('database unavailable')) }) }));
         expect(await capacityManager['promoteJob'](testOrgId, queued.jobId)).toBe(false);
-        expect(mockRedisZadd).toHaveBeenCalledWith(expect.stringContaining(testOrgId), expect.any(Number), queued.jobId);
+        expect(requeueZadd).toHaveBeenCalledWith(expect.stringContaining(testOrgId), expect.any(Number), queued.jobId);
       });
     });
 
@@ -284,7 +303,7 @@ describe('CapacityManager', () => {
       db.update.mockImplementationOnce(() => ({ set: () => ({ where: () => Promise.reject(new Error('database unavailable')) }) }));
       expect(await capacityManager['promoteJob'](testOrgId, queued.jobId)).toBe(false);
       expect(mockRedisEval).not.toHaveBeenCalled();
-      expect(mockRedisZadd).toHaveBeenCalledWith(expect.stringContaining(testOrgId), queued.queuedAt, queued.jobId);
+      expect(requeueZadd).toHaveBeenCalledWith(expect.stringContaining(testOrgId), queued.queuedAt, queued.jobId);
     });
 
     it('cannot reject a queued run another promoter already claimed', async () => {
@@ -351,14 +370,19 @@ describe('CapacityManager', () => {
           
           expect(mockRedisEval).toHaveBeenCalledWith(
             expect.any(String),
-            2,
+            5,
             'capacity:running:global',
             'capacity:queued:global',
+            expect.any(String),
+            'capacity:queued-orgs',
+            expect.any(String),
             expect.any(Number),
             expect.any(Number),
             expect.any(Number),
             expect.any(String),
-            expect.any(Number)
+            expect.any(Number),
+            expect.any(Number),
+            expect.any(String)
           );
         });
 
@@ -369,14 +393,19 @@ describe('CapacityManager', () => {
           
           expect(mockRedisEval).toHaveBeenCalledWith(
             expect.any(String),
-            2,
+            5,
             `capacity:running:${testOrgId}`,
             `capacity:queued:${testOrgId}`,
+            expect.any(String),
+            'capacity:queued-orgs',
+            expect.any(String),
             expect.any(Number),
             expect.any(Number),
             expect.any(Number),
             expect.any(String),
-            expect.any(Number)
+            expect.any(Number),
+            expect.any(Number),
+            expect.any(String)
           );
         });
 
@@ -391,14 +420,19 @@ describe('CapacityManager', () => {
           
           expect(mockRedisEval).toHaveBeenCalledWith(
             expect.any(String),
-            2,
+            5,
             expect.any(String),
+            expect.any(String),
+            expect.any(String),
+            'capacity:queued-orgs',
             expect.any(String),
             10,
             100,
             86400,
             expect.any(String),
-            expect.any(Number)
+            expect.any(Number),
+            expect.any(Number),
+            expect.any(String)
           );
         });
       });
@@ -480,14 +514,19 @@ describe('CapacityManager', () => {
           
           expect(mockRedisEval).toHaveBeenCalledWith(
             expect.any(String),
-            2,
+            5,
             expect.any(String),
+            expect.any(String),
+            expect.any(String),
+            'capacity:queued-orgs',
             expect.any(String),
             expect.any(Number),
             expect.any(Number),
             86400,
             expect.any(String),
-            expect.any(Number)
+            expect.any(Number),
+            expect.any(Number),
+            expect.any(String)
           );
         });
       });
@@ -689,9 +728,12 @@ describe('CapacityManager', () => {
       mockRedisZadd.mockClear();
       mockRedisGet.mockResolvedValue(JSON.stringify({ runId: 'run-1' }));
       const pipelineDel = jest.fn().mockReturnThis();
-      mockRedisPipeline.mockReturnValue({ del: pipelineDel, exec: jest.fn().mockResolvedValue([]) });
+      const pipelineSadd = jest.fn().mockReturnThis();
+      requeueZadd.mockClear();
+      mockRedisPipeline.mockReturnValue({ del: pipelineDel, zadd: requeueZadd.mockReturnThis(), sadd: pipelineSadd, exec: jest.fn().mockResolvedValue([]) });
       await capacityManager.processQueuedJobs();
-      expect(mockRedisZadd).toHaveBeenCalledWith(queuedKey, expect.any(Number), 'job-1');
+      expect(requeueZadd).toHaveBeenCalledWith(queuedKey, expect.any(Number), 'job-1');
+      expect(pipelineSadd).toHaveBeenCalledWith('capacity:queued-orgs', testOrgId);
       expect(pipelineDel).not.toHaveBeenCalled();
     });
 
@@ -883,14 +925,19 @@ describe('CapacityManager', () => {
         // Empty string falls back to 'global' default in the function
         expect(mockRedisEval).toHaveBeenCalledWith(
           expect.any(String),
-          2,
+          5,
           'capacity:running:',
           'capacity:queued:',
+          expect.any(String),
+          'capacity:queued-orgs',
+          expect.any(String),
           expect.any(Number),
           expect.any(Number),
           expect.any(Number),
           expect.any(String),
-          expect.any(Number)
+          expect.any(Number),
+          expect.any(Number),
+          expect.any(String)
         );
       });
 
@@ -902,14 +949,19 @@ describe('CapacityManager', () => {
         
         expect(mockRedisEval).toHaveBeenCalledWith(
           expect.any(String),
-          2,
+          5,
           `capacity:running:${specialId}`,
           `capacity:queued:${specialId}`,
+          expect.any(String),
+          'capacity:queued-orgs',
+          expect.any(String),
           expect.any(Number),
           expect.any(Number),
           expect.any(Number),
           expect.any(String),
-          expect.any(Number)
+          expect.any(Number),
+          expect.any(Number),
+          expect.any(String)
         );
       });
     });
@@ -1028,9 +1080,19 @@ describe('CapacityManager', () => {
 import { reconcileCapacityCounters } from './capacity-manager';
 
 describe('Reconciliation', () => {
+  // getJobs stands for "the BullMQ page"; the reconciler reads ids (getRanges) and loads a job only when
+  // the organization mapping is missing, so the shim serves both from what getJobs returns.
+  const pageJobs = new Map<string, { id: string; data: { organizationId?: string } }>();
   const mockQueue = {
+    name: 'test-queue',
     getJobs: jest.fn(),
     getJobCounts: jest.fn(),
+    getRanges: jest.fn(async (...args: unknown[]) => {
+      const jobs: Array<{ id: string; data: { organizationId?: string } }> = await mockQueue.getJobs(...args);
+      jobs.forEach((job) => pageJobs.set(job.id, job));
+      return jobs.map((job) => job.id);
+    }),
+    getJob: jest.fn(async (id: string) => pageJobs.get(id)),
   };
 
   const mockQueues = {
@@ -1041,7 +1103,16 @@ describe('Reconciliation', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockRedisEval.mockReset();
+    pageJobs.clear();
     mockQueue.getJobs.mockResolvedValue([]);
+    mockQueue.getRanges.mockImplementation(async (...args: unknown[]) => {
+      const jobs: Array<{ id: string; data: { organizationId?: string } }> = await mockQueue.getJobs(...args);
+      jobs.forEach((job) => pageJobs.set(job.id, job));
+      return jobs.map((job) => job.id);
+    });
+    mockQueue.getJob.mockImplementation(async (id: string) => pageJobs.get(id));
+    mockRedisMget.mockImplementation(async (keys: string[]) => keys.map(() => null));
+    mockActiveQueueNames.mockResolvedValue(new Set(['test-queue']));
     mockRedisScan.mockResolvedValue(['0', []]); // Empty scan result
     mockRedisGet.mockResolvedValue(null);
     mockGetRedisConnection.mockResolvedValue(mockRedis);
@@ -1191,5 +1262,260 @@ describe('Reconciliation', () => {
     ], 0, 249);
     expect(mockRedisDel).not.toHaveBeenCalledWith('capacity:running:org-1');
     expect(mockRedisSet).not.toHaveBeenCalled();
+  });
+});
+
+describe('Reconciliation without hydrating jobs', () => {
+  const { reconcileCapacityCounters } = jest.requireActual('./capacity-manager') as typeof import('./capacity-manager');
+  const queue = {
+    name: 'q',
+    getRanges: jest.fn(),
+    getJob: jest.fn(),
+  };
+  const queues = { playwrightQueues: { global: queue }, k6Queues: {} } as unknown as import('./capacity-manager').QueueParameters;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    setCapacityLogger(mockLogger);
+    mockGetRedisConnection.mockResolvedValue(mockRedis);
+    mockActiveQueueNames.mockResolvedValue(new Set(['q']));
+    mockRedisScan.mockResolvedValue(['0', ['capacity:running:org-1']]);
+    mockRedisGet.mockResolvedValue('2');
+  });
+
+  it('reads the organization from the capacity mapping and loads a job only when it is missing', async () => {
+    queue.getRanges.mockResolvedValue(['a', 'b', 'c']);
+    mockRedisMget.mockResolvedValue(['org-1', 'org-1', null]);
+    queue.getJob.mockResolvedValue({ data: { organizationId: 'org-1' } });
+    mockRedisEval.mockReset();
+    await reconcileCapacityCounters(queues, true);
+    expect(mockRedisMget).toHaveBeenCalledWith(['capacity:org:a', 'capacity:org:b', 'capacity:org:c']);
+    expect(queue.getJob).toHaveBeenCalledTimes(1);
+    expect(queue.getJob).toHaveBeenCalledWith('c');
+    // 3 actual vs 2 stored: a first sighting only, nothing is corrected yet
+    expect(mockRedisEval).not.toHaveBeenCalled();
+  });
+
+  it('skips a job that finished between reading its id and loading it', async () => {
+    queue.getRanges.mockResolvedValue(['gone']);
+    mockRedisMget.mockResolvedValue([null]);
+    queue.getJob.mockResolvedValue(undefined);
+    mockRedisGet.mockResolvedValue('0');
+    await reconcileCapacityCounters(queues, true);
+    expect(mockLogger.warn).not.toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'global' }), expect.anything());
+    // A first pass only records a drift; a second confirms it, so a vanished job counted as 'global' would write here.
+    mockRedisEval.mockClear();
+    await reconcileCapacityCounters(queues, true);
+    expect(mockRedisEval).not.toHaveBeenCalled();
+  });
+
+  it('reads the Redis counters before it reads BullMQ', async () => {
+    const order: string[] = [];
+    mockRedisGet.mockImplementation(async () => { order.push('counter'); return '2'; });
+    queue.getRanges.mockImplementation(async () => { order.push('bullmq'); return []; });
+    await reconcileCapacityCounters(queues, true);
+    expect(order).toEqual(['counter', 'bullmq']);
+  });
+});
+
+describe('Queued-organization index', () => {
+  let manager: CapacityManager;
+  const queuedKey = (org: string) => `capacity:queued:${org}`;
+  let now = 1_000_000;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    now += 10 * 60_000; // a fresh manager has never scanned; keep timestamps apart anyway
+    mockRedisSmembers.mockResolvedValue([]);
+    mockRedisScan.mockResolvedValue(['0', []]);
+    mockRedisSadd.mockResolvedValue(1);
+    mockRedisExpire.mockResolvedValue(1);
+    mockRedisEval.mockResolvedValue(0);
+    mockCheckCapacityLimits.mockResolvedValue({ runningCapacity: 5, queuedCapacity: 50 });
+    mockRedisGet.mockResolvedValue('5'); // organization at its running capacity: nothing to promote
+    mockGetRedisConnection.mockResolvedValue(mockRedis);
+    setCapacityLogger(mockLogger);
+    manager = new CapacityManager(mockRedis as unknown as import('ioredis').default);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('processes organizations from the index and prunes the empty ones atomically', async () => {
+    mockRedisSmembers.mockResolvedValue(['org-a']);
+    await manager.processQueuedJobs();
+    expect(mockCheckCapacityLimits).toHaveBeenCalledWith('org-a');
+    expect(mockRedisEval).toHaveBeenCalledWith(
+      expect.stringContaining("SREM"), 2, queuedKey('org-a'), 'capacity:queued-orgs', 'org-a',
+    );
+  });
+
+  it('scans the keyspace once, then at most once a minute, and indexes what it finds', async () => {
+    mockRedisSmembers.mockResolvedValue(['org-a']);
+    mockRedisScan.mockResolvedValue(['0', [queuedKey('org-old')]]);
+    await manager.processQueuedJobs();
+    expect(mockRedisScan).toHaveBeenCalledTimes(1);
+    expect(mockRedisSadd).toHaveBeenCalledWith('capacity:queued-orgs', 'org-old');
+    expect(mockCheckCapacityLimits).toHaveBeenCalledWith('org-old');
+
+    now += 5_000;
+    await manager.processQueuedJobs();
+    expect(mockRedisScan).toHaveBeenCalledTimes(1);
+
+    now += 60_000;
+    await manager.processQueuedJobs();
+    expect(mockRedisScan).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not re-add organizations the index already holds', async () => {
+    mockRedisSmembers.mockResolvedValue(['org-a']);
+    mockRedisScan.mockResolvedValue(['0', [queuedKey('org-a')]]);
+    await manager.processQueuedJobs();
+    expect(mockRedisSadd).not.toHaveBeenCalled();
+  });
+
+  it('indexes the organization when a job is added to its queue', async () => {
+    const pipeline = { zadd: jest.fn().mockReturnThis(), sadd: jest.fn().mockReturnThis(), expire: jest.fn().mockReturnThis(), set: jest.fn().mockReturnThis(), exec: jest.fn().mockResolvedValue([]) };
+    mockRedisPipeline.mockReturnValue(pipeline);
+    mockRedisZrank.mockResolvedValue(0);
+    await manager.addToQueue('org-a', { type: 'playwright', jobId: 'j', runId: 'r', organizationId: 'org-a', projectId: 'p', taskData: {}, queuedAt: 1 });
+    expect(pipeline.sadd).toHaveBeenCalledWith('capacity:queued-orgs', 'org-a');
+  });
+});
+
+describe('Unserved-queue sweep', () => {
+  const OLD = () => Date.now() - UNSERVED_QUEUE_WAIT_MS - 1000;
+  const makeQueue = (name: string, jobs: Record<string, unknown>, paused = false) => ({
+    name,
+    isPaused: jest.fn().mockResolvedValue(paused),
+    getRanges: jest.fn().mockResolvedValue(Object.keys(jobs)),
+    getJob: jest.fn(async (id: string) => jobs[id]),
+  }) as unknown as import('bullmq').Queue;
+  const makeJob = (over: Record<string, unknown> = {}) => ({
+    timestamp: OLD(),
+    attemptsStarted: 0,
+    data: { organizationId: 'org-1', runId: 'run-1' },
+    remove: jest.fn().mockResolvedValue(undefined),
+    ...over,
+  });
+  let where: jest.Mock;
+  let release: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    setCapacityLogger(mockLogger);
+    mockGetRedisConnection.mockResolvedValue(mockRedis);
+    mockActiveQueueNames.mockResolvedValue(new Set(['playwright-global']));
+    where = jest.fn().mockResolvedValue(undefined);
+    jest.requireMock('@/utils/db').db.update.mockReturnValue({ set: jest.fn(() => ({ where })) });
+    release = jest.spyOn(CapacityManager.prototype, 'releaseRunningSlot').mockResolvedValue(undefined);
+  });
+  afterEach(() => release.mockRestore());
+
+  it('waits for a second pass before touching a queue with no worker', async () => {
+    const job = makeJob();
+    where.mockReturnValue({ returning: jest.fn().mockResolvedValue([{ id: 'run-1', jobId: 'parent-job' }]) });
+    const queue = makeQueue('k6-nowhere-1', { j1: job });
+    expect(await failRunsOnUnservedQueues([queue])).toBe(0);
+    expect(job.remove).not.toHaveBeenCalled();
+    expect(await failRunsOnUnservedQueues([queue])).toBe(1);
+    expect(job.remove).toHaveBeenCalledTimes(1);
+    expect(where).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledWith('org-1', 'j1');
+    expect(syncJobStatus).toHaveBeenCalledWith(expect.anything(), 'parent-job');
+  });
+
+  it('never touches a queue a worker still heartbeats for', async () => {
+    const job = makeJob();
+    const queue = makeQueue('playwright-global', { j1: job });
+    await failRunsOnUnservedQueues([queue]);
+    await failRunsOnUnservedQueues([queue]);
+    expect(queue.getRanges).not.toHaveBeenCalled();
+    expect(job.remove).not.toHaveBeenCalled();
+  });
+
+  it('forgets a queue that got a worker between passes', async () => {
+    const job = makeJob();
+    const queue = makeQueue('k6-nowhere-2', { j1: job });
+    await failRunsOnUnservedQueues([queue]);
+    mockActiveQueueNames.mockResolvedValue(new Set(['k6-nowhere-2']));
+    await failRunsOnUnservedQueues([queue]);
+    mockActiveQueueNames.mockResolvedValue(new Set());
+    await failRunsOnUnservedQueues([queue]);
+    expect(job.remove).not.toHaveBeenCalled();
+  });
+
+  it('does not fail work when the worker registry cannot be read', async () => {
+    mockActiveQueueNames.mockRejectedValue(new Error('redis down'));
+    const job = makeJob();
+    const queue = makeQueue('k6-nowhere-3', { j1: job });
+    await failRunsOnUnservedQueues([queue]);
+    expect(await failRunsOnUnservedQueues([queue])).toBe(0);
+    expect(job.remove).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['younger than the wait', { timestamp: Date.now() - 60_000 }],
+    ['already started by a worker', { attemptsStarted: 1 }],
+  ])('leaves a job that is %s', async (_n, over) => {
+    const job = makeJob(over);
+    const queue = makeQueue(`k6-nowhere-${_n}`, { j1: job });
+    await failRunsOnUnservedQueues([queue]);
+    expect(await failRunsOnUnservedQueues([queue])).toBe(0);
+    expect(job.remove).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it('keeps the run and the slot when the job cannot be removed (a worker just took it)', async () => {
+    const job = makeJob({ remove: jest.fn().mockRejectedValue(new Error('locked')) });
+    const queue = makeQueue('k6-nowhere-4', { j1: job });
+    await failRunsOnUnservedQueues([queue]);
+    expect(await failRunsOnUnservedQueues([queue])).toBe(0);
+    expect(where).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it('still releases the slot, exactly through the idempotent release path, when the run update fails', async () => {
+    where.mockReturnValue({ returning: jest.fn().mockRejectedValue(new Error('db down')) });
+    const job = makeJob();
+    const queue = makeQueue('k6-nowhere-5', { j1: job });
+    await failRunsOnUnservedQueues([queue]);
+    await failRunsOnUnservedQueues([queue]);
+    expect(job.remove).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledWith('org-1', 'j1');
+    expect(mockLogger.error).toHaveBeenCalledWith(expect.objectContaining({ jobId: 'j1' }), expect.stringContaining('could not finish failing its run'));
+  });
+
+  it('falls back to the stored organization mapping, and never releases a guessed slot for an unknown organization', async () => {
+    const queue = makeQueue('k6-nowhere-6', { j1: makeJob({ data: { runId: 'run-1' } }) });
+    mockRedisGet.mockResolvedValue('org-mapped');
+    await failRunsOnUnservedQueues([queue]);
+    await failRunsOnUnservedQueues([queue]);
+    expect(release).toHaveBeenCalledWith('org-mapped', 'j1');
+    release.mockClear();
+    // The job is still removed and its run failed; only the slot is left to reconciliation.
+    where.mockReturnValue({ returning: jest.fn().mockResolvedValue([{ id: 'run-2', jobId: null }]) });
+    const unknown = makeJob({ data: { runId: 'run-2' } });
+    const queue2 = makeQueue('k6-nowhere-7', { j2: unknown });
+    mockRedisGet.mockResolvedValue(null);
+    await failRunsOnUnservedQueues([queue2]);
+    expect(await failRunsOnUnservedQueues([queue2])).toBe(1);
+    expect(unknown.remove).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it('leaves a paused queue alone', async () => {
+    const job = makeJob();
+    const queue = makeQueue('k6-nowhere-8', { j1: job }, true);
+    await failRunsOnUnservedQueues([queue]);
+    expect(await failRunsOnUnservedQueues([queue])).toBe(0);
+    expect(job.remove).not.toHaveBeenCalled();
+  });
+
+  it('does not count a run that was already finished', async () => {
+    where.mockReturnValue({ returning: jest.fn().mockResolvedValue([]) });
+    const queue = makeQueue('k6-nowhere-9', { j1: makeJob() });
+    await failRunsOnUnservedQueues([queue]);
+    expect(await failRunsOnUnservedQueues([queue])).toBe(0);
+    expect(release).toHaveBeenCalledWith('org-1', 'j1');
   });
 });
