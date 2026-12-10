@@ -247,7 +247,7 @@ export async function bootstrapFirstSuperAdmin(
 /**
  * Invalidate all sessions for a user (force re-authentication)
  */
-export async function invalidateUserSessions(
+async function invalidateUserSessions(
   userId: string,
   reason: string
 ): Promise<void> {
