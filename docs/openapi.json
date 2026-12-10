@@ -16181,6 +16181,7 @@
             "description": "Check interval in minutes. Whole minutes, 1 to 1440; for `heartbeat` the expected ping interval, 1 to 44640 (31 days). `config.timeoutSeconds` must not exceed this interval in seconds.",
             "default": 5,
             "minimum": 1,
+            "maximum": 44640,
             "example": 5
           },
           "enabled": {

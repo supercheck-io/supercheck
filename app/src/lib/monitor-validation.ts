@@ -26,6 +26,8 @@ type MonitorValidationInput = {
   incomingConfig?: unknown;
   /** target client sent, if any. Credentials are checked only here, so a stored legacy target never blocks a pause. */
   incomingTarget?: unknown;
+  /** The monitor's saved config on an update. A location list resent unchanged (an edit form round-trip) is not re-checked. */
+  storedConfig?: unknown;
 };
 
 export type MonitorValidationResult =
@@ -290,7 +292,8 @@ const MAX_HEADER_VALUE_LENGTH = 8192;
 const MAX_HEADERS_TOTAL_LENGTH = 16384;
 
 /** HTTP clients refuse header names or values with line breaks, so such a monitor could never run. */
-function validateHeaders(headers: unknown): MonitorValidationResult {
+/** Also used by the monitor form, so it rejects exactly what the API rejects. */
+export function validateHeaders(headers: unknown): MonitorValidationResult {
   if (headers === undefined || headers === null) return { success: true };
   if (!isRecord(headers)) return invalid("Invalid monitor configuration", "config.headers must be an object");
   let totalBytes = 0;
@@ -316,8 +319,8 @@ function validateHeaders(headers: unknown): MonitorValidationResult {
     if (totalBytes > MAX_HEADERS_TOTAL_LENGTH) {
       return invalid("Invalid monitor configuration", `config.headers must be at most ${MAX_HEADERS_TOTAL_LENGTH} characters in total (names and values)`);
     }
-    // HTTP header values are bytes: no line breaks or control characters, nothing above U+00FF.
-    if (typeof value !== "string" || /[^\t\x20-\x7e\x80-\xff]/.test(value)) {
+    // HTTP header values are bytes: no line breaks or control characters (tab included, as the worker refuses it), nothing above U+00FF.
+    if (typeof value !== "string" || /[^\x20-\x7e\x80-\xff]/.test(value)) {
       return invalid("Invalid monitor configuration", `config.headers.${key} must be a string without control characters, line breaks or characters above U+00FF`);
     }
   }
@@ -333,6 +336,7 @@ export function validateMonitorConfiguration({
   config,
   incomingConfig,
   incomingTarget,
+  storedConfig,
 }: MonitorValidationInput): MonitorValidationResult {
   const parsedType = monitorTypeSchema.safeParse(type);
   if (!parsedType.success) {
@@ -381,11 +385,13 @@ export function validateMonitorConfiguration({
     return invalid("Invalid monitor configuration", `config.${unevaluated} is not supported: no check evaluates it`);
   }
 
+  // Only a location list the client sent, and changed, is checked: a stored legacy value never blocks a rename or pause.
   const sentLocations =
-    incomingConfig === undefined ||
-    (isRecord(incomingConfig) &&
-      isRecord(incomingConfig.locationConfig) &&
-      incomingConfig.locationConfig.locations !== undefined);
+    isRecord(incomingConfig) &&
+    isRecord(incomingConfig.locationConfig) &&
+    incomingConfig.locationConfig.locations !== undefined &&
+    JSON.stringify(incomingConfig.locationConfig.locations) !==
+      JSON.stringify(isRecord(storedConfig) && isRecord(storedConfig.locationConfig) ? storedConfig.locationConfig.locations : undefined);
   const locationResult = validateLocationPolicy(monitorConfig, sentLocations);
   if (!locationResult.success) return locationResult;
 

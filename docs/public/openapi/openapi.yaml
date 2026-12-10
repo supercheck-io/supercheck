@@ -11467,6 +11467,7 @@ components:
             `config.timeoutSeconds` must not exceed this interval in seconds.
           default: 5
           minimum: 1
+          maximum: 44640
           example: 5
         enabled:
           type: boolean

@@ -76,6 +76,14 @@ describe("form rules match the server", () => {
     expect(errorPaths({ type: "http_request", target: "https://a.example", httpConfig_headers: '{"X-A":"1"}' })).not.toContain("httpConfig_headers");
   });
 
+  it("applies the server's header rules: size limits and control characters", () => {
+    const headers = (value: object) => errorPaths({ type: "http_request", target: "https://a.example", httpConfig_headers: JSON.stringify(value) });
+    expect(headers({ "X-A": "x".repeat(8193) })).toContain("httpConfig_headers");
+    expect(headers({ "X-A": "x".repeat(8000), "X-B": "x".repeat(8000), "X-C": "x".repeat(800) })).toContain("httpConfig_headers");
+    expect(headers({ "X-A": "a\tb" })).toContain("httpConfig_headers");
+    expect(headers({ "X-A": "x".repeat(8192) })).not.toContain("httpConfig_headers");
+  });
+
   it.each(["2001:db8::1", "::1", "fe80::1"])("accepts the IPv6 target %s for ping and port checks", (target) => {
     expect(errorPaths({ target })).not.toContain("target");
     expect(errorPaths({ type: "port_check", target, portConfig_port: 80, portConfig_protocol: "tcp" })).not.toContain("target");

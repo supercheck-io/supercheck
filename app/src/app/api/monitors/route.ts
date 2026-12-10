@@ -810,6 +810,7 @@ export async function PUT(req: NextRequest) {
       config: updateData.config ?? monitorData[0].config,
       incomingConfig: updateData.config,
       incomingTarget: updateData.target,
+      storedConfig: monitorData[0].config,
     });
     if (!configurationValidation.success) {
       return NextResponse.json(configurationValidation, { status: 400 });

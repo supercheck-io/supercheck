@@ -231,6 +231,16 @@ describe("switching to a synthetic monitor re-checks the stored testId", () => {
   });
 });
 
+it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s rejects a non-string description", async (method, handler) => {
+  expect((await call(handler, method, { description: 5 })).status).toBe(400);
+  expect(update).not.toHaveBeenCalled();
+});
+
+it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s renames a monitor whose stored locations are a legacy string", async (method, handler) => {
+  findFirst.mockResolvedValue({ ...stored, config: { ...stored.config, locationConfig: { enabled: true, locations: "eu-central" } } });
+  expect((await call(handler, method, { name: "Renamed" })).status).toBe(200);
+});
+
 it("a stored legacy assertion key does not block an unrelated edit", async () => {
   findFirst.mockResolvedValue({ ...stored, config: { ...stored.config, checkExpiration: true } });
   expect((await call(PATCH, "PATCH", { enabled: false })).status).toBe(200);

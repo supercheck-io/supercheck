@@ -67,6 +67,13 @@ describe("stored legacy locations", () => {
   it("does not block a write that leaves locations alone", () => {
     expect(run({ timeoutSeconds: 30 })).toEqual({ success: true });
   });
+  it("does not block a write that sends no config at all (a rename or pause)", () => {
+    expect(validateMonitorConfiguration({ type: "website", target: "https://example.com", config: legacy })).toEqual({ success: true });
+  });
+  it("does not block an edit form that sends the stored list back unchanged", () => {
+    const incoming = { ...legacy, timeoutSeconds: 30 };
+    expect(validateMonitorConfiguration({ type: "website", target: "https://example.com", config: incoming, incomingConfig: incoming, storedConfig: legacy })).toEqual({ success: true });
+  });
   it("still rejects a bad list the client sends", () => {
     expect(run({ locationConfig: { locations: "eu-central" } })).toMatchObject({ success: false });
   });
@@ -423,8 +430,11 @@ describe("headers and URL credentials", () => {
   const http = (target: string, config: Record<string, unknown> = {}) =>
     validateMonitorConfiguration({ type: "http_request", target, config, incomingConfig: config, incomingTarget: target });
 
-  it("accepts ordinary headers, including numbers and tabs", () => {
-    expect(http("https://example.com", { headers: { "X-Api-Version": "2", "X-Count": 5, Accept: "a,\tb" } })).toEqual({ success: true });
+  it("accepts ordinary headers, including numbers", () => {
+    expect(http("https://example.com", { headers: { "X-Api-Version": "2", "X-Count": 5, Accept: "a, b" } })).toEqual({ success: true });
+  });
+  it("rejects a tab in a header value, which the worker refuses on every check", () => {
+    expect(http("https://example.com", { headers: { Accept: "a,\tb" } })).toMatchObject({ success: false });
   });
   it.each([
     [{ "X-Qa": "a\r\nX-Injected: 1" }],

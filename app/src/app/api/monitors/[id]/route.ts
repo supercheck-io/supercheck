@@ -15,12 +15,10 @@ import { db } from "@/utils/db";
 import {
   monitors,
   monitorResults,
-  monitorsUpdateSchema,
   monitorNotificationSettings,
   notificationProviders,
 } from "@/db/schema";
 import { MonitorType, MonitorStatus, WRITABLE_MONITOR_STATUS_VALUES } from "@/db/schema/types";
-import { z } from "zod";
 import { monitorWritableSchema } from "@/lib/monitor-writable-schema";
 import { eq, desc, and } from "drizzle-orm";
 import {
@@ -283,6 +281,7 @@ export async function PUT(
       config: updateData.config ?? currentMonitor.config,
       incomingConfig: updateData.config,
       incomingTarget: updateData.target,
+      storedConfig: currentMonitor.config,
     });
     if (!configurationValidation.success) {
       return NextResponse.json(configurationValidation, { status: 400 });
@@ -714,6 +713,9 @@ export async function PATCH(
     if (rawData.enabled !== undefined && typeof rawData.enabled !== "boolean") {
       return NextResponse.json({ error: "enabled must be boolean" }, { status: 400 });
     }
+    if (rawData.description !== undefined && !monitorWritableSchema.shape.description.safeParse(rawData.description).success) {
+      return NextResponse.json({ error: "description must be a string" }, { status: 400 });
+    }
     const patchNameError = monitorNameError(rawData.name);
     if (patchNameError) return NextResponse.json({ error: patchNameError }, { status: 400 });
     const typeChangeError = monitorTypeChangeError(currentMonitor.type, rawData.type);
@@ -754,6 +756,7 @@ export async function PATCH(
       config: updatePayload.config ?? currentMonitor.config,
       incomingConfig: rawData.config,
       incomingTarget: updatePayload.target,
+      storedConfig: currentMonitor.config,
     });
     if (!configurationValidation.success) {
       return NextResponse.json(configurationValidation, { status: 400 });

@@ -602,7 +602,6 @@ export class MonitorCycleService {
         : `Monitor has recovered (${upCount}/${total} locations up)`;
   }
 
-  /** Like the legacy path: every observed result counts, a missing response time as 0. */
   /** Up regions only (> 0 ms), like the stored response-time stats: a failed region's time is not a response. */
   private averageResponse(rows: ResultRow[]): number {
     const times = rows

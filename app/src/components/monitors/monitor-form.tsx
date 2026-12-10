@@ -39,6 +39,7 @@ import {
   MapPin,
 } from "lucide-react";
 import { InfoPopover } from "@/components/ui/info-popover";
+import { validateHeaders } from "@/lib/monitor-validation";
 import { channelsOptional } from "@/lib/incident-settings";
 import { AlertSettings } from "@/components/alerts/alert-settings";
 import { MonitorTypesPopover } from "./monitor-types-popover";
@@ -197,7 +198,15 @@ export const formSchema = z
         } catch {
           return false;
         }
-      }, 'Headers must be valid JSON format, e.g., {"Content-Type": "application/json"}'),
+      }, 'Headers must be valid JSON format, e.g., {"Content-Type": "application/json"}')
+      .superRefine((val, ctx) => {
+        // Same names, sizes and characters the API enforces.
+        if (!val || val.trim() === "") return;
+        let parsed: unknown;
+        try { parsed = JSON.parse(val); } catch { return; } // reported above
+        const result = validateHeaders(parsed);
+        if (!result.success) ctx.addIssue({ code: z.ZodIssueCode.custom, message: result.details });
+      }),
     httpConfig_body: z.string().optional(),
     httpConfig_expectedStatusCodes: z
       .string()
@@ -623,8 +632,10 @@ export function MonitorForm({
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const { maxMonitorNotificationChannels, config: appConfig } = useAppConfig();
-  const allowInternalMonitorTargets = appConfig?.monitors?.allowInternalTargets ?? false;
+  const { maxMonitorNotificationChannels, config: appConfig, isFetched: appConfigFetched, error: appConfigError } = useAppConfig();
+  // Until the real config is known, the form does not block http:// MCP targets: the API decides.
+  const allowInternalMonitorTargets =
+    appConfigFetched && !appConfigError ? (appConfig?.monitors?.allowInternalTargets ?? false) : true;
 
   // Check if multiple locations are available — hide location settings when only one
   const { locations: dynamicLocations, isLoading: locationsLoading } =

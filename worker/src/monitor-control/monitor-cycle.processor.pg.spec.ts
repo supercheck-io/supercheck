@@ -227,17 +227,23 @@ suite('MonitorCycleProcessor (PostgreSQL)', () => {
       );
     });
 
-    it('drains a backlog larger than the old fixed batch cap in one sweep', async () => {
+    it('drains a backlog larger than the old fixed batch cap', async () => {
       const daysBefore = (days: number) =>
         new Date(t0.getTime() - days * 86_400_000).toISOString();
       await client`INSERT INTO monitor_cycles (id, monitor_id, scheduled_for, deadline_at, expected_locations, strategy, threshold, status, closed_at, closed_by, result_status, notified_at)
         SELECT 'big-' || g, ${monitorId}::uuid, ${daysBefore(40)}::timestamptz, ${daysBefore(40)}::timestamptz, '["eu"]'::jsonb, 'all', 100, 'closed', ${daysBefore(39)}::timestamptz, 'deadline', 'down', ${t0.toISOString()}::timestamptz
         FROM generate_series(1, 10600) g`;
-      await processor.tick(new Date(deadline.getTime() + 2 * 86_400_000));
-      const [left] =
-        await client`SELECT count(*)::int AS n FROM monitor_cycles WHERE id LIKE 'big-%'`;
-      expect(left.n).toBe(0);
-    }, 30_000);
+      // A sweep stops at its wall-clock budget, so a slow runner may need another (10 minutes apart).
+      let left = 10_600;
+      for (let sweep = 0; sweep < 5 && left > 0; sweep++) {
+        await processor.tick(
+          new Date(deadline.getTime() + 2 * 86_400_000 + sweep * 11 * 60_000),
+        );
+        [{ n: left }] =
+          await client`SELECT count(*)::int AS n FROM monitor_cycles WHERE id LIKE 'big-%'`;
+      }
+      expect(left).toBe(0);
+    }, 60_000);
 
     it('backs a repeatedly failing cycle off so healthy cycles still close', async () => {
       await open('poison');

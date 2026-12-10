@@ -410,7 +410,11 @@ export class EnhancedValidationService {
       }
 
       // Validate status codes
-      if (config.expectedStatusCodes !== undefined) {
+      // Blank means the default (2xx), as the check itself treats it.
+      if (
+        config.expectedStatusCodes !== undefined &&
+        config.expectedStatusCodes !== ''
+      ) {
         const rawCodes = config.expectedStatusCodes;
         const result = this.validateStatusCodes(
           typeof rawCodes === 'string' ? rawCodes : '',
@@ -437,7 +441,11 @@ export class EnhancedValidationService {
           'HEAD',
           'OPTIONS',
         ];
-        const method = typeof config.method === 'string' ? config.method : '';
+        // Same reading as the check: blank means GET, and case does not matter.
+        const method =
+          typeof config.method === 'string'
+            ? (config.method || 'GET').toUpperCase()
+            : '';
         if (!allowedMethods.includes(method)) {
           return {
             valid: false,

@@ -210,6 +210,13 @@ describe("monitor-location-routing workload capabilities", () => {
     ).resolves.toEqual([]);
   });
 
+  it("treats a stored legacy string or mixed list like the runtime does, instead of throwing", async () => {
+    const legacy = { ...config([]), locations: "us-east" } as unknown as Parameters<typeof findUnsupportedMonitorLocations>[0];
+    await expect(findUnsupportedMonitorLocations(legacy, "synthetic_test")).resolves.toEqual([]);
+    const mixed = { ...config([]), locations: ["us-east", 5] } as unknown as Parameters<typeof findUnsupportedMonitorLocations>[0];
+    await expect(findUnsupportedMonitorLocations(mixed, "synthetic_test")).resolves.toEqual(["us-east"]);
+  });
+
   it("reports selected codes outside the project's allowed locations", async () => {
     locationRegistry.getProjectAvailableLocationCodes.mockResolvedValue(["eu-central"]);
     await expect(

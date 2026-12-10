@@ -147,9 +147,13 @@ export async function findUnsupportedMonitorLocations(
 ): Promise<string[]> {
   const workload = getMonitorWorkload(monitorType);
   if (workload === "monitor") return [];
-  if (!locationConfig?.enabled || !locationConfig.locations?.length) return [];
+  // Stored data may predate validation: anything but a list of codes counts as no selection, as at runtime.
+  const selected = Array.isArray(locationConfig?.locations)
+    ? locationConfig.locations.filter((code): code is string => typeof code === "string")
+    : [];
+  if (!locationConfig?.enabled || selected.length === 0) return [];
   const capable = new Set(await getWorkloadCapableLocationCodes(workload));
-  return locationConfig.locations.filter((code) => !capable.has(code));
+  return selected.filter((code) => !capable.has(code));
 }
 
 /**
