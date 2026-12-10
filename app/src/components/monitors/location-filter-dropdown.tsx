@@ -47,7 +47,7 @@ export function LocationFilterDropdown({
       onValueChange={(value) => onLocationChange(value)}
     >
       {/* The selected option brings its own icon (pin or flag), so the trigger adds none. */}
-      <SelectTrigger className={`w-[200px] ${className}`} aria-label="Location">
+      <SelectTrigger className={`w-[200px] ${className}`}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

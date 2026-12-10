@@ -135,7 +135,7 @@ export function HeartbeatPingHistory({
         ) : isLoading && results.length === 0 ? (
           <div className="space-y-2 px-6 pb-6" aria-busy="true" aria-label="Loading ping history">
             {/* Row-shaped, like the check results table while it loads. */}
-            {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-9 w-full" />)}
+            {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-8 w-full" />)}
           </div>
         ) : results.length === 0 && filter ? (
           <PanelState className="flex-1 py-8" testId="heartbeat-ping-history-filtered-empty" icon={HeartPulse} title={filter.emptyTitle} hint={filter.emptyDescription} />
