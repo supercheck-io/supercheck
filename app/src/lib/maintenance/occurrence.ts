@@ -61,7 +61,8 @@ function wallMs(at: Date, zone: string) {
 
 /**
  * The UTC instant of a local wall-clock time. In a DST overlap the earlier instant wins; in a DST gap
- * (the time does not exist) the first valid minute after it.
+ * (the time does not exist) the instant the clock before the change would show, so 02:30 on a spring-forward
+ * day becomes 03:30 (the gap length is added, as calendars do).
  */
 export function zonedTimeToUtc(date: string, time: string, zone: string): Date {
   const [year, month, day] = date.split("-").map(Number);
@@ -75,10 +76,8 @@ export function zonedTimeToUtc(date: string, time: string, zone: string): Date {
     .sort((a, b) => a - b);
   const exact = candidates.find((utc) => wallMs(new Date(utc), zone) === target);
   if (exact !== undefined) return new Date(exact);
-  // Gap: walk forward minute by minute (at most the gap, usually 60) to the first wall time at or after the target.
-  let utc = candidates[0]!;
-  while (wallMs(new Date(utc), zone) < target) utc += MINUTE;
-  return new Date(utc);
+  // Gap: the latest candidate is the offset in force before the change; the same wall time on that clock lies after the gap.
+  return new Date(candidates[candidates.length - 1]!);
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");

@@ -81,7 +81,7 @@ describe("evidence brief stored evidence", () => {
     const generateBrief = jest.fn();
     const result = await runSreEvidenceBriefGeneration({ userId: "user-a", organizationId: "org-a", projectId: "project-a", incidentId: "incident-a", generateBrief });
     expect(mockFailStale).toHaveBeenCalled();
-    expect(result).toEqual({ success: false, error: expect.stringContaining("already being generated") });
+    expect(result).toEqual({ success: false, conflict: true, error: expect.stringContaining("already being generated") });
     expect(generateBrief).not.toHaveBeenCalled();
   });
 
@@ -127,7 +127,7 @@ describe("evidence brief stored evidence", () => {
     mockInsertRun.mockRejectedValueOnce(new SreOrgConcurrencyError("manual"));
     const generateBrief = jest.fn();
     const result = await runSreEvidenceBriefGeneration({ userId: "user-a", organizationId: "org-a", projectId: "project-a", incidentId: "incident-a", generateBrief });
-    expect(result).toEqual({ success: false, error: expect.stringContaining("Too many AI runs are in progress") });
+    expect(result).toEqual({ success: false, conflict: true, error: expect.stringContaining("Too many AI runs are in progress") });
     expect(generateBrief).not.toHaveBeenCalled();
     expect(mockInsertRun).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ organizationId: "org-a", status: "running" }));
   });

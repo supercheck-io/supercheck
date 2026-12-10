@@ -53,10 +53,10 @@ jest.mock("@/lib/sre/incident-lifecycle", () => ({
 }));
 jest.mock("@/lib/sre/feedback-note", () => ({ investigationGuidanceSchema: jest.requireActual("zod").z.string().max(200) }));
 jest.mock("@/lib/sre/evidence-brief-generator", () => ({ generateEvidenceBrief: jest.fn() }));
-const runSreEvidenceBriefGeneration = jest.fn(); // admission
+const startSreEvidenceBrief = jest.fn();
 const completeSreEvidenceBrief = jest.fn();
 jest.mock("@/lib/sre/evidence-brief-orchestrator", () => ({
-  admitSreEvidenceBrief: (...a: unknown[]) => runSreEvidenceBriefGeneration(...a),
+  startSreEvidenceBrief: (...a: unknown[]) => startSreEvidenceBrief(...a),
   completeSreEvidenceBrief: (...a: unknown[]) => completeSreEvidenceBrief(...a),
 }));
 let sreEnabled = true;
@@ -67,8 +67,12 @@ jest.mock("@/sre/lib/investigation-runner", () => ({
   startSreIncidentInvestigation: (...a: unknown[]) => startSreIncidentInvestigation(...a),
   completeSreIncidentInvestigation: (...a: unknown[]) => completeSreIncidentInvestigation(...a),
 }));
-const runSreIncidentTriage = jest.fn();
-jest.mock("@/sre/lib/triage-runner", () => ({ runSreIncidentTriage: (...a: unknown[]) => runSreIncidentTriage(...a) }));
+const startSreIncidentTriage = jest.fn();
+const completeSreIncidentTriage = jest.fn();
+jest.mock("@/sre/lib/triage-runner", () => ({
+  startSreIncidentTriage: (...a: unknown[]) => startSreIncidentTriage(...a),
+  completeSreIncidentTriage: (...a: unknown[]) => completeSreIncidentTriage(...a),
+}));
 const permission = jest.fn();
 const mockWindows = { createMaintenanceWindow: jest.fn(), endMaintenanceWindow: jest.fn(), extendMaintenanceWindow: jest.fn(), cancelMaintenanceWindow: jest.fn(), updateMaintenanceWindow: jest.fn(), deleteMaintenanceWindow: jest.fn(), getMaintenanceWindow: jest.fn() };
 jest.mock("@/lib/maintenance/windows", () => new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mockWindows as Record<string, jest.Mock>)[k]?.(...a) }));
@@ -103,7 +107,7 @@ beforeEach(() => {
   sreEnabled = true;
   permission.mockReturnValue(true);
   requireSreSubscription.mockResolvedValue(null);
-  runSreEvidenceBriefGeneration.mockReset().mockResolvedValue({ success: true, admitted: { run: { id: "brief-run" }, collection: {}, startedAt: 0 } });
+  startSreEvidenceBrief.mockReset().mockResolvedValue({ success: true, run: { id: "brief-run" }, collection: {}, startedAt: 0 });
   completeSreEvidenceBrief.mockReset().mockResolvedValue({ success: true });
   assertCanStartSreInvestigation.mockResolvedValue(undefined);
   withSreTriageAdmission.mockResolvedValue(null);
@@ -172,6 +176,11 @@ describe("incident write tools", () => {
     await expect(tools().get("update_incident")!.run({ id })).rejects.toMatchObject({ code: "invalid" });
     expect(editIncident).not.toHaveBeenCalled();
   });
+  it("refuses update_maintenance_window with nothing to change before the service runs", async () => {
+    mockWindows.updateMaintenanceWindow.mockClear();
+    await expect(tools().get("update_maintenance_window")!.run({ id })).rejects.toMatchObject({ code: "invalid" });
+    expect(mockWindows.updateMaintenanceWindow).not.toHaveBeenCalled();
+  });
   it("saves a post-mortem through the shared save service", async () => {
     savePostmortem.mockResolvedValue({ ok: true, postmortem: {} });
     const sections = { summary: "s", impact: "", timeline: "", root_cause: "", contributing_factors: "", follow_ups: "" };
@@ -206,14 +215,36 @@ describe("AI SRE tools", () => {
   const tools = () => setup(["mcp:read", "mcp:sre"]);
   const found = () => dbRows.push([{ id }]);
 
-  it("triage runs detached after every gate passes", async () => {
+  it("triage takes the run first, returns its id and completes after the response", async () => {
     found();
-    runSreIncidentTriage.mockResolvedValue({ success: true });
+    const started = { success: true, investigationRunId: "run-t" };
+    startSreIncidentTriage.mockResolvedValue(started);
+    completeSreIncidentTriage.mockResolvedValue({ success: true });
     const out = await tools().get("triage_incident")!.run({ incidentId: id });
-    expect(out).toMatchObject({ accepted: true, incidentId: id });
-    expect(runSreIncidentTriage).not.toHaveBeenCalled();
+    expect(out).toMatchObject({ accepted: true, incidentId: id, investigationRunId: "run-t" });
+    expect(completeSreIncidentTriage).not.toHaveBeenCalled();
     await afterCallbacks[0]();
-    expect(runSreIncidentTriage).toHaveBeenCalledWith({ organizationId: "o", projectId: "p", userId: "u", incidentId: id });
+    expect(completeSreIncidentTriage).toHaveBeenCalledWith(started, { organizationId: "o", projectId: "p", userId: "u", incidentId: id });
+  });
+  it.each([
+    [409, "conflict"], [404, "not_found"], [402, "subscription_required"], [502, "internal_error"],
+  ])("a triage that could not start (%s) is refused as %s, not reported as accepted", async (status, code) => {
+    found();
+    startSreIncidentTriage.mockResolvedValue({ success: false, status, error: "nope" });
+    await expect(tools().get("triage_incident")!.run({ incidentId: id })).rejects.toMatchObject({ code, message: "nope" });
+    expect(afterCallbacks).toHaveLength(0);
+  });
+  it("a brief returns its run id, completes after the response and refuses a concurrent one", async () => {
+    found();
+    const started = { success: true, run: { id: "run-b" } };
+    startSreEvidenceBrief.mockResolvedValue(started);
+    completeSreEvidenceBrief.mockResolvedValue({ success: true });
+    expect(await tools().get("generate_incident_brief")!.run({ incidentId: id })).toMatchObject({ accepted: true, investigationRunId: "run-b" });
+    await afterCallbacks[0]();
+    expect(completeSreEvidenceBrief).toHaveBeenCalledWith(started, expect.objectContaining({ incidentId: id }));
+    found();
+    startSreEvidenceBrief.mockResolvedValue({ success: false, conflict: true, error: "busy" });
+    await expect(tools().get("generate_incident_brief")!.run({ incidentId: id })).rejects.toMatchObject({ code: "conflict" });
   });
   it.each([
     ["triage_incident", () => requireSreSubscription.mockResolvedValue({ json: async () => ({ error: "Subscribe" }) }), "subscription_required"],
@@ -241,7 +272,7 @@ describe("AI SRE tools", () => {
   });
   it("a brief refused at admission (organization run cap, active brief) is reported to the caller, not accepted", async () => {
     found();
-    runSreEvidenceBriefGeneration.mockResolvedValue({ success: false, error: "Too many AI runs are in progress in this organization (limit 10). Try again when one finishes." });
+    startSreEvidenceBrief.mockResolvedValue({ success: false, conflict: true, error: "Too many AI runs are in progress in this organization (limit 10). Try again when one finishes." });
     await expect(tools().get("generate_incident_brief")!.run({ incidentId: id })).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("Too many AI runs") });
     expect(afterCallbacks).toHaveLength(0);
     expect(completeSreEvidenceBrief).not.toHaveBeenCalled();
@@ -253,6 +284,7 @@ describe("AI SRE tools", () => {
   });
   it("briefs need a plan, not a trial", async () => {
     found();
+    startSreEvidenceBrief.mockResolvedValue({ success: true, run: { id: "r" } });
     await tools().get("generate_incident_brief")!.run({ incidentId: id });
     expect(requireSreSubscription).toHaveBeenCalledWith("o", { allowTrial: false });
   });
@@ -355,7 +387,7 @@ describe("AI SRE tools without mcp:sre", () => {
     const res = await handlers.get(name)!({ incidentId: id });
     expect(res).toMatchObject({ isError: true, structuredContent: { code: "scope_required", requiredScope: "mcp:sre" } });
     expect(String(res.structuredContent.message)).toMatch(/mcp:sre/);
-    for (const fn of [requireSreSubscription, checkSreDailyTokenLimit, withSreTriageAdmission, assertCanStartSreInvestigation, startSreIncidentInvestigation, runSreIncidentTriage, runSreEvidenceBriefGeneration, ...Object.values(limiters)]) {
+    for (const fn of [requireSreSubscription, checkSreDailyTokenLimit, withSreTriageAdmission, assertCanStartSreInvestigation, startSreIncidentInvestigation, startSreIncidentTriage, startSreEvidenceBrief, ...Object.values(limiters)]) {
       expect(fn).not.toHaveBeenCalled();
     }
     expect(afterCallbacks).toHaveLength(0);

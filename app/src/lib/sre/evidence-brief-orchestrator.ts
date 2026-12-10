@@ -303,24 +303,17 @@ export async function persistNativeEvidence(input: {
   return { collection, rows, createdCount };
 }
 
-type BriefInput = {
-  userId: string;
-  organizationId: string;
-  projectId: string;
-  incidentId: string;
-  generateBrief: EvidenceBriefGenerator;
-};
+type BriefScope = { userId: string; organizationId: string; projectId: string; incidentId: string };
 
-export type AdmittedEvidenceBrief = {
-  collection: NativeEvidenceCollection;
+export type StartedSreEvidenceBrief = {
+  success: true;
   run: typeof sreInvestigationRuns.$inferSelect;
+  collection: NonNullable<Awaited<ReturnType<typeof collectNativeEvidence>>>;
   startedAt: number;
 };
 
-/** Collects the evidence and takes the run slot (organization cap, one active run per incident); nothing is generated yet. */
-export async function admitSreEvidenceBrief(
-  input: Omit<BriefInput, "generateBrief">,
-): Promise<{ success: true; admitted: AdmittedEvidenceBrief } | { success: false; error: string }> {
+/** Collects the evidence and takes the incident's one active-run slot; the caller finishes with completeSreEvidenceBrief. */
+export async function startSreEvidenceBrief(input: BriefScope): Promise<StartedSreEvidenceBrief | { success: false; error: string; conflict?: true }> {
   const startedAt = Date.now();
 
   const collection = await collectNativeEvidence({
@@ -361,10 +354,11 @@ export async function admitSreEvidenceBrief(
       createdAt: new Date(),
     });
   } catch (error) {
-    if (error instanceof SreOrgConcurrencyError) return { success: false, error: error.message };
+    if (error instanceof SreOrgConcurrencyError) return { success: false, error: error.message, conflict: true };
     if (isActiveIncidentRunConflict(error)) {
       return {
         success: false,
+        conflict: true,
         error:
           "An evidence brief is already being generated for this incident. Try again when it finishes.",
       };
@@ -372,15 +366,14 @@ export async function admitSreEvidenceBrief(
     throw error;
   }
   if (!run) throw new Error("Evidence brief run was not created");
-  return { success: true, admitted: { collection, run, startedAt } };
+  return { success: true, run, collection, startedAt };
 }
 
-/** Generates the brief for a run that was admitted. */
 export async function completeSreEvidenceBrief(
-  input: BriefInput,
-  { collection, run, startedAt }: AdmittedEvidenceBrief,
+  started: StartedSreEvidenceBrief,
+  input: BriefScope & { generateBrief: EvidenceBriefGenerator },
 ): Promise<RunSreEvidenceBriefGenerationResult> {
-
+  const { run, collection, startedAt } = started;
   try {
     const { rows: evidenceRows } = await persistNativeEvidence({
       organizationId: input.organizationId,
@@ -660,8 +653,7 @@ export async function completeSreEvidenceBrief(
   }
 }
 
-export async function runSreEvidenceBriefGeneration(input: BriefInput): Promise<RunSreEvidenceBriefGenerationResult> {
-  const admission = await admitSreEvidenceBrief(input);
-  if (!admission.success) return admission;
-  return completeSreEvidenceBrief(input, admission.admitted);
+export async function runSreEvidenceBriefGeneration(input: BriefScope & { generateBrief: EvidenceBriefGenerator }): Promise<RunSreEvidenceBriefGenerationResult> {
+  const started = await startSreEvidenceBrief(input);
+  return started.success ? completeSreEvidenceBrief(started, input) : started;
 }

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { sreIncidents } from "@/db/schema";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 import { createLogger } from "@/lib/logger/index";
-import { expectedUpdatedAtSchema, postmortemSectionsSchema, postmortemToMarkdown } from "@/lib/sre/postmortem-format";
+import { expectedUpdatedAtSchema, postmortemSaveSectionsSchema, postmortemToMarkdown } from "@/lib/sre/postmortem-format";
 import { savePostmortem } from "@/lib/sre/postmortem-save";
 import { db } from "@/utils/db";
 import { requireSreApiPermissions, requireSreIncidentUpdateRateLimit, requireSreSameOriginRequest } from "../../../_auth";
@@ -13,7 +13,7 @@ import { requireSreApiPermissions, requireSreIncidentUpdateRateLimit, requireSre
 const logger = createLogger({ module: "sre-incident-postmortem-api" }) as { error: (data: unknown, message?: string) => void };
 
 const idSchema = z.string().guid();
-const putSchema = z.object({ sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema });
+const putSchema = z.object({ sections: postmortemSaveSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema });
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireSreApiPermissions([{ resource: "sre_incident", action: "view" }]);
@@ -53,7 +53,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const read = await readJsonBody(request, 64 * 1024, { rejectNul: true });
     if (read instanceof NextResponse) return read;
     const parsedBody = putSchema.safeParse(read.body);
-    if (!parsedBody.success) return NextResponse.json({ error: "Sections are required and each must be 4000 characters or fewer" }, { status: 400 });
+    if (!parsedBody.success) return NextResponse.json({ error: "Sections are required. Sections must use the known section names, each 4000 characters or fewer, and expectedUpdatedAt must be an ISO timestamp or null" }, { status: 400 });
     const limited = await requireSreIncidentUpdateRateLimit(auth.context.userId, parsedId.data);
     if (limited) return limited;
 

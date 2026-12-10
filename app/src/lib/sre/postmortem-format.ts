@@ -13,16 +13,20 @@ export const POSTMORTEM_SECTIONS: ReadonlyArray<{ key: SrePostmortemSection; lab
 ];
 export const MAX_POSTMORTEM_SECTION_LENGTH = 4000;
 
-export const postmortemSectionsSchema = z.object({
+const sectionFields = {
   summary: z.string().max(MAX_POSTMORTEM_SECTION_LENGTH).default(""),
   impact: z.string().max(MAX_POSTMORTEM_SECTION_LENGTH).default(""),
   timeline: z.string().max(MAX_POSTMORTEM_SECTION_LENGTH).default(""),
   root_cause: z.string().max(MAX_POSTMORTEM_SECTION_LENGTH).default(""),
   contributing_factors: z.string().max(MAX_POSTMORTEM_SECTION_LENGTH).default(""),
   follow_ups: z.string().max(MAX_POSTMORTEM_SECTION_LENGTH).default(""),
-});
+};
+/** Lenient: also parses AI drafts, which may carry extra keys. */
+export const postmortemSectionsSchema = z.object(sectionFields);
+/** For saves: a misspelt section (`rootCause`) is an error, not a silent save that empties every section. */
+export const postmortemSaveSectionsSchema = z.strictObject(sectionFields);
 /** The `updatedAt` a client read; send it back so a save over a newer version is rejected. Omit to overwrite. */
-export const expectedUpdatedAtSchema = z.string().max(64).nullable().optional();
+export const expectedUpdatedAtSchema = z.iso.datetime({ offset: true }).nullable().optional();
 export type PostmortemSections = z.infer<typeof postmortemSectionsSchema>;
 
 export function postmortemToMarkdown(input: {
