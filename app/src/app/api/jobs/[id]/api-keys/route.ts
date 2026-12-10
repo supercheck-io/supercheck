@@ -10,6 +10,7 @@ import { createLogger } from "@/lib/logger/pino-config";
 import { hashApiKey, generateApiKey, getApiKeyPrefix } from "@/lib/security/api-key-hash";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { capExpiryToCliToken, clampExpiry } from "@/lib/auth/cli-token-expiry";
+import { lockParentKeyShared } from "@/lib/auth/cli-key-service";
 import crypto from "crypto";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
@@ -249,6 +250,12 @@ export async function POST(
         return { error: "Expiry date must be in the future", status: 400 } as const;
       }
 
+      // Recorded so the key is revoked with the CLI token that minted it; the parent row is share-locked until commit.
+      const parentKeyId = authCtx.isCliAuth ? authCtx.cliTokenId : undefined;
+      if (parentKeyId && !(await lockParentKeyShared(tx, parentKeyId))) {
+        return { error: "The CLI token has expired", status: 401 } as const;
+      }
+
       const rows = await tx.insert(apikey).values({
         id: apiKeyId,
         configId: "default",
@@ -263,6 +270,7 @@ export async function POST(
         createdAt: now,
         updatedAt: now,
         permissions: [`trigger:${jobId}`],
+        ...(parentKeyId ? { metadata: { parentKeyId } } : {}),
       }).returning();
       return { rows } as const;
     });

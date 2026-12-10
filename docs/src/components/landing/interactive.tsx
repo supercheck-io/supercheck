@@ -34,14 +34,14 @@ export function CopyCommand() {
   );
 }
 
-const OVERVIEW_VIDEO_ID = "TI6K537E2aE";
+const OVERVIEW_VIDEO_ID = "2fIy3NTY9Ks";
 
 /** Hero screenshot that swaps in place for the YouTube player on click, so nothing from YouTube loads until then. */
 export function HeroVideo({
   children,
   videoId = OVERVIEW_VIDEO_ID,
   title = "Supercheck overview video",
-  label = "Watch the overview · 3 min",
+  label = "Watch the overview · 2 min",
 }: {
   children: React.ReactNode;
   videoId?: string;

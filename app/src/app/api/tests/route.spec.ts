@@ -127,6 +127,20 @@ describe("test priority validation", () => {
     expect((await response.json()).error).toContain("255");
   });
 
+  it("POST rejects a description over 1000 characters with the PUT message", async () => {
+    const response = await POST(
+      new NextRequest("http://localhost/api/tests", {
+        method: "POST",
+        body: JSON.stringify({ title: "Checkout", description: "x".repeat(1001) }),
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe(
+      "Description must be a string up to 1000 characters",
+    );
+  });
+
   it("POST answers 409 with the friendly message when a concurrent save wins the unique index", async () => {
     const { db } = jest.requireMock("@/utils/db") as { db: Record<string, unknown> };
     const violation = Object.assign(new Error("duplicate key"), { code: "23505", constraint_name: "tests_project_lower_title_idx" });

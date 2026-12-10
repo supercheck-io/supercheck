@@ -27,8 +27,18 @@ jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: (...a: unknown[]) => mockRequireAuth(...a),
   isAuthError: () => false,
 }));
+const mockDescendants = jest.fn();
+const mockLockTree = jest.fn();
+const mockLockParent = jest.fn();
+const mockAudit = jest.fn();
+jest.mock("@/lib/auth/cli-key-service", () => ({
+  ...jest.requireActual("@/lib/auth/cli-key-service"),
+  descendantKeyIds: (...a: unknown[]) => mockDescendants(...a),
+  lockKeyTree: (...a: unknown[]) => mockLockTree(...a),
+  lockParentKeyShared: (...a: unknown[]) => mockLockParent(...a),
+}));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => true }));
-jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => mockAudit(...a) }));
 jest.mock("@/lib/logger/pino-config", () => ({
   createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
 }));
@@ -51,10 +61,73 @@ beforeEach(() => {
   usableCount = 0;
   lockedRow = undefined;
   dupRow = undefined;
-  mockRequireAuth.mockResolvedValue({ userId: "u1", organizationId: "o1", project: { id: "p1" }, isCliAuth: true });
+  mockRequireAuth.mockResolvedValue({ userId: "u1", organizationId: "o1", project: { id: "p1" }, isCliAuth: true, cliTokenId: "caller" });
+  mockDescendants.mockResolvedValue([tokenId]);
+  mockLockTree.mockReset();
+  mockLockTree.mockResolvedValue([]);
+  mockLockParent.mockReset();
+  mockLockParent.mockResolvedValue(true);
+  mockAudit.mockReset();
 });
 
 describe("PATCH /api/cli-tokens/[id]", () => {
+  it("refuses a CLI token re-enabling a token it did not mint", async () => {
+    tokenRows = [{ id: tokenId, projectId: "p1", jobId: null, ownerId: "u1", enabled: false }];
+    mockDescendants.mockResolvedValue([]);
+    const res = await patch({ enabled: true });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toContain("re-enable");
+    expect(updates).toHaveLength(0);
+  });
+
+  it("repeats the ancestry check on the locked row when the token was disabled after the first read", async () => {
+    tokenRows = [{ id: tokenId, projectId: "p1", jobId: null, ownerId: "u1", enabled: true }];
+    lockedRow = { enabled: false, ownerId: "u1", name: "CI" };
+    mockDescendants.mockResolvedValue([]);
+    const res = await patch({ enabled: true });
+    expect(res.status).toBe(403);
+    expect(updates).toHaveLength(0);
+  });
+
+  it("refuses a re-enable from a CLI token that was disabled after it authenticated", async () => {
+    tokenRows = [{ id: tokenId, projectId: "p1", jobId: null, ownerId: "u1", enabled: false }];
+    mockLockParent.mockResolvedValue(false);
+    const res = await patch({ enabled: true });
+    expect(res.status).toBe(403);
+    expect(mockLockParent).toHaveBeenCalledWith(expect.anything(), "caller");
+    expect(updates).toHaveLength(0);
+  });
+
+  it("uses the lower-case token id for lineage when the URL has an upper-case UUID", async () => {
+    tokenRows = [{ id: tokenId, projectId: "p1", jobId: null, ownerId: "u1", enabled: true }];
+    mockLockTree.mockResolvedValue([]);
+    const res = await PATCH(
+      new NextRequest(`https://app.example.com/api/cli-tokens/${tokenId.toUpperCase()}`, {
+        method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: false }),
+      }),
+      { params: Promise.resolve({ id: tokenId.toUpperCase() }) },
+    );
+    expect(res.status).toBe(200);
+    expect(mockLockTree).toHaveBeenCalledWith(expect.anything(), tokenId);
+  });
+
+  it("lets a signed-in session re-enable the owner's token without minting history", async () => {
+    tokenRows = [{ id: tokenId, projectId: "p1", jobId: null, ownerId: "u1", enabled: false }];
+    mockRequireAuth.mockResolvedValue({ userId: "u1", organizationId: "o1", project: { id: "p1" }, isCliAuth: false });
+    mockDescendants.mockResolvedValue([]);
+    expect((await patch({ enabled: true })).status).toBe(200);
+  });
+
+  it("disables the tokens a token minted when it is disabled", async () => {
+    tokenRows = [{ id: tokenId, projectId: "p1", jobId: null, ownerId: "u1", enabled: true }];
+    mockLockTree.mockResolvedValue(["child"]);
+    expect((await patch({ enabled: false })).status).toBe(200);
+    expect(updates.filter((u) => u.enabled === false)).toHaveLength(2);
+    // The tree is locked in the transaction, and each affected token gets its own audit record.
+    expect(mockLockTree).toHaveBeenCalledWith(expect.anything(), tokenId);
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ resourceId: "child", metadata: { enabled: false, cascadedFrom: tokenId } }));
+  });
+
   it("lets the owner re-enable their token", async () => {
     tokenRows = [{ id: tokenId, projectId: "p1", jobId: null, ownerId: "u1", enabled: false }];
     expect((await patch({ enabled: true })).status).toBe(200);

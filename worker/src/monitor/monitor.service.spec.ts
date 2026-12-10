@@ -90,6 +90,7 @@ jest.mock('net', () => {
       | 'empty'
       | 'timeout'
       | 'timeout-aggregate'
+      | 'timeout-unreachable'
       | 'enotfound',
     // Per-attempt outcomes for createConnection (ping), consumed in order before `behavior`.
     attempts: [] as Array<{
@@ -137,6 +138,25 @@ jest.mock('net', () => {
                 code: 'ETIMEDOUT',
               }),
             ]),
+          );
+        else if (state.behavior === 'timeout-unreachable')
+          // Node's multi-address shape: the first attempt's code is copied onto the aggregate.
+          this.emit(
+            'error',
+            Object.assign(
+              new AggregateError([
+                Object.assign(new Error('connect ETIMEDOUT 192.0.2.1:81'), {
+                  code: 'ETIMEDOUT',
+                }),
+                Object.assign(new Error('connect ETIMEDOUT 192.0.2.2:81'), {
+                  code: 'ETIMEDOUT',
+                }),
+                Object.assign(new Error('connect ENETUNREACH 2001:db8::1:81'), {
+                  code: 'ENETUNREACH',
+                }),
+              ]),
+              { code: 'ETIMEDOUT' },
+            ),
           );
         else if (state.behavior === 'enotfound')
           this.emit(
@@ -2014,6 +2034,36 @@ describe('MonitorService', () => {
           expect(vettedLookup).toHaveBeenCalledTimes(1);
         },
       );
+
+      describe('when addresses disagree (attempt timeouts, then one unreachable)', () => {
+        it('passes expectClosed as filtered when the host answers on 443 or 80', async () => {
+          netState.behavior = 'timeout-unreachable';
+          netState.attempts.push({ outcome: 'connect' });
+          const result = await runCheck(portJob({ expectClosed: true }));
+          expect(result).toMatchObject({ status: 'up', isUp: true });
+          expect(result?.details).toMatchObject({ filtered: true });
+        });
+
+        it('fails expectClosed when the host does not answer either', async () => {
+          netState.behavior = 'timeout-unreachable';
+          netState.attempts.push(
+            { outcome: 'timeout' },
+            { outcome: 'timeout' },
+          );
+          const result = await runCheck(portJob({ expectClosed: true }));
+          expect(result).toMatchObject({ status: 'down', isUp: false });
+          expect(result?.details?.errorMessage).toContain('Host unreachable');
+        });
+
+        it('reports down, not error, when the port is expected open', async () => {
+          netState.behavior = 'timeout-unreachable';
+          const result = await runCheck(portJob());
+          expect(result).toMatchObject({ status: 'down', isUp: false });
+          expect(result?.details?.errorMessage).toBe(
+            'No address accepted the connection (ETIMEDOUT, ENETUNREACH)',
+          );
+        });
+      });
 
       it('reports a DNS failure as down, even with expectClosed', async () => {
         netState.behavior = 'enotfound';

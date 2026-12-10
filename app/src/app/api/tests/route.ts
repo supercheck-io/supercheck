@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { duplicateNameError } from "@/lib/name-conflict";
 import { NameConflictError, rethrowNameConflict } from "@/lib/name-conflict-error";
-import { isTestPriority, MAX_SCRIPT_BODY_BYTES, MAX_SCRIPT_LENGTH } from "@/lib/validations/common";
+import { isTestPriority, MAX_DESCRIPTION_LENGTH, MAX_SCRIPT_BODY_BYTES, MAX_SCRIPT_LENGTH } from "@/lib/validations/common";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 import { db } from "@/utils/db";
 import { tests, testTags, tags } from "@/db/schema";
@@ -273,6 +273,18 @@ export async function POST(request: NextRequest) {
     if (typeof title !== "string" || [...title].length > MAX_TITLE_LENGTH) {
       return NextResponse.json(
         { error: `Title must be 1-${MAX_TITLE_LENGTH} characters` },
+        { status: 400 }
+      );
+    }
+
+    if (
+      description !== undefined &&
+      description !== null &&
+      (typeof description !== "string" ||
+        description.length > MAX_DESCRIPTION_LENGTH)
+    ) {
+      return NextResponse.json(
+        { error: `Description must be a string up to ${MAX_DESCRIPTION_LENGTH} characters` },
         { status: 400 }
       );
     }

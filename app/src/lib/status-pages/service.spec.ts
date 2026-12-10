@@ -205,6 +205,20 @@ describe("status page service", () => {
       });
     });
 
+    it("rejects an unknown time zone and accepts a known one", async () => {
+      expect(await updateStatusPageSettings(ctx, pageId, { timezone: "Not/AZone" })).toEqual({
+        ok: false,
+        code: "validation",
+        message: "Unknown time zone",
+      });
+
+      pageFindFirst.mockResolvedValue({ id: pageId, customDomain: null });
+      const chain = makeChain();
+      update.mockReturnValueOnce(chain);
+      expect((await updateStatusPageSettings(ctx, pageId, { timezone: "Europe/Berlin" })).ok).toBe(true);
+      expect(chain.set).toHaveBeenCalledWith(expect.objectContaining({ timezone: "Europe/Berlin" }));
+    });
+
     it("rejects a reserved custom domain host", async () => {
       pageFindFirst.mockResolvedValue({ id: pageId, customDomain: null });
       const result = await updateStatusPageSettings(ctx, pageId, { customDomain: "foo.status.example.test" });

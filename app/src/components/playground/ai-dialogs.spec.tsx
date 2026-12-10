@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { TextEncoder } from "node:util";
 import { AICreateButton } from "./ai-create-button";
 import { AICreateViewer } from "./ai-create-viewer";
@@ -99,6 +100,67 @@ describe("AI create dialog", () => {
       expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ userRequest: "Check the API response.", testType: "api", currentScript: "existing script" });
       expect(onStreamingUpdate).toHaveBeenCalled();
       expect(onStreamingEnd).toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("explains a required subscription instead of reporting the service unavailable", async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 402,
+      statusText: "Payment Required",
+      json: async () => ({
+        success: false,
+        reason: "subscription_required",
+        message: "Subscription required to use AI features",
+      }),
+    });
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = fetchMock;
+    try {
+      render(<AICreateButton {...props} initialPrompt="Check the API response." />);
+      fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith("Subscription required", {
+          description: "Subscription required to use AI features",
+        })
+      );
+      expect(toast.error).not.toHaveBeenCalledWith(
+        "AI create service unavailable",
+        expect.anything()
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("falls back to the subscription explanation when a 402 carries no message", async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 402,
+      statusText: "Payment Required",
+      json: async () => ({
+        success: false,
+        reason: "subscription_required",
+      }),
+    });
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = fetchMock;
+    try {
+      render(<AICreateButton {...props} initialPrompt="Check the API response." />);
+      fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith("Subscription required", {
+          description: "An active subscription is required to use AI create.",
+        })
+      );
+      expect(toast.error).not.toHaveBeenCalledWith(
+        "AI create service unavailable",
+        expect.anything()
+      );
     } finally {
       globalThis.fetch = originalFetch;
     }

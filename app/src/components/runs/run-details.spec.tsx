@@ -15,7 +15,7 @@ jest.mock("./run-status-listener", () => ({
 }));
 jest.mock("./ai-job-analyze-button", () => ({ AIJobAnalyzeButton: () => null }));
 jest.mock("@/components/shared/report-viewer", () => ({
-  ReportViewer: ({ failureReason }: { failureReason?: string | null }) => <div data-testid="report-viewer">{failureReason}</div>,
+  ReportViewer: ({ failureReason, isRunning }: { failureReason?: string | null; isRunning?: boolean }) => <div data-testid="report-viewer" data-running={String(!!isRunning)}>{failureReason}</div>,
 }));
 jest.mock("@/components/playground/performance-test-report", () => ({ PerformanceTestReport: () => null }));
 jest.mock("@/hooks/use-locations", () => ({ useLocationMetadata: () => ({ locations: [] }) }));
@@ -214,6 +214,18 @@ describe("RunDetails cancel run", () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith("Error cancelling run", { description: "Network down" })
     );
+  });
+
+  it("shows a queued run as Queued, not Running", async () => {
+    mockFetch("project_admin", { ok: true, body: { success: true } });
+    renderRun("queued");
+
+    expect(await screen.findByText("Queued")).toBeInTheDocument();
+    expect(screen.queryByText("Running")).not.toBeInTheDocument();
+    // Still in flight: it can be cancelled, shows In Progress, and the viewer waits for a report.
+    expect(await screen.findByRole("button", { name: /cancel run/i })).toBeInTheDocument();
+    expect(screen.getByText("In Progress")).toBeInTheDocument();
+    expect(screen.getByTestId("report-viewer")).toHaveAttribute("data-running", "true");
   });
 
   it("keeps the viewer's own load errors for a failed run that has a report", async () => {

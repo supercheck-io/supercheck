@@ -15,7 +15,16 @@ const enqueueSchema = z.object({
   alertHistoryId: z.string().guid(),
 });
 
-export type SreAlertTriageQueueJob = z.infer<typeof enqueueSchema>;
+/** A monitor failure with no alert row behind it; same shape as the worker's source-failure job. */
+export type SreSourceFailure = {
+  sourceType: "monitor";
+  sourceId: string;
+  type: "monitor_failure";
+  message: string;
+  firedAt: string;
+};
+
+export type SreAlertTriageQueueJob = z.infer<typeof enqueueSchema> | { sourceFailure: SreSourceFailure };
 
 let queue: Queue<SreAlertTriageQueueJob> | null = null;
 
@@ -125,4 +134,15 @@ export async function enqueueSreAlertTriageJob(input: SreAlertTriageQueueJob) {
       // BullMQ custom job IDs must not contain a colon.
       jobId: `sre-alert-triage-${parsed.data.alertHistoryId}`,
   });
+}
+
+/** Queues a monitor failure for incident tracking. The job id is the worker's own, so a check signalled twice is one job. */
+export async function enqueueSreSourceFailure(failure: SreSourceFailure) {
+  if (!isSreBackgroundAlertTriageEnabled()) return null;
+  const triageQueue = await getSreAlertTriageQueue();
+  return triageQueue.add(
+    "source-failure",
+    { sourceFailure: failure },
+    { jobId: `sre-failure-${failure.sourceType}-${failure.sourceId}-${Date.parse(failure.firedAt)}` },
+  );
 }

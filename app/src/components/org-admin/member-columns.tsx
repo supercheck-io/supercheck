@@ -268,6 +268,7 @@ const MemberActionsCell = ({
 }) => {
   const [showRemoveDialog, setShowRemoveDialog] = useState(false);
   const [showEditDialog, setShowEditDialog] = useState(false);
+  const [savingAccess, setSavingAccess] = useState(false);
   const [memberData, setMemberData] = useState<{
     email: string;
     role: string;
@@ -438,36 +439,42 @@ const MemberActionsCell = ({
           }}
           projects={projects}
           actorRole={currentUserRole}
+          isLoading={savingAccess}
           onSubmit={async (updatedData) => {
-            const response = await fetch(
-              `/api/organizations/members/${member.id}`,
-              {
-                method: "PUT",
-                headers: {
-                  "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                  role: updatedData.role,
-                  projectAssignments: updatedData.selectedProjects.map(
-                    (projectId) => ({
-                      projectId,
-                      role: updatedData.role,
-                    })
-                  ),
-                }),
+            setSavingAccess(true);
+            try {
+              const response = await fetch(
+                `/api/organizations/members/${member.id}`,
+                {
+                  method: "PUT",
+                  headers: {
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({
+                    role: updatedData.role,
+                    projectAssignments: updatedData.selectedProjects.map(
+                      (projectId) => ({
+                        projectId,
+                        role: updatedData.role,
+                      })
+                    ),
+                  }),
+                }
+              );
+
+              const data = await response.json();
+
+              if (data.success) {
+                onMemberUpdate();
+                return {
+                  successMessage:
+                    data.message || `Updated access for ${member.name}`,
+                };
+              } else {
+                throw new Error(data.error || "Failed to update member access");
               }
-            );
-
-            const data = await response.json();
-
-            if (data.success) {
-              onMemberUpdate();
-              return {
-                successMessage:
-                  data.message || `Updated access for ${member.name}`,
-              };
-            } else {
-              throw new Error(data.error || "Failed to update member access");
+            } finally {
+              setSavingAccess(false);
             }
           }}
         />
