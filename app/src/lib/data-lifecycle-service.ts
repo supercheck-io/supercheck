@@ -1404,7 +1404,8 @@ export class RunArtifactsCleanupStrategy implements ICleanupStrategy {
         const cleanup = await storage.deleteRunArtifacts(callback.bucket, callback.runId);
         result.s3ObjectsDeleted! += cleanup.deletedObjects.length;
         if (!cleanup.success) throw new Error("Storage cleanup failed");
-        // Keep the tombstone 7 days past the delete (revoked_at is set by the delete trigger) to catch late PUTs, then drop it.
+        // Keep the tombstone 7 days past revoke to catch late PUTs, then drop it. A run fenced earlier (revoked_at set before
+        // the delete) loses its tombstone on the first sweep after the delete; that only costs storage, not correctness.
         await db.delete(runCallbacks).where(and(
           eq(runCallbacks.runId, callback.runId),
           sql`${runCallbacks.revokedAt} < now() - interval '7 days'`,
