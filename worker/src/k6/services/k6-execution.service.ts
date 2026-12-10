@@ -675,8 +675,8 @@ export class K6ExecutionService {
         }
       }
 
-      // xk6-dashboard needs at least two snapshot periods before it writes its HTML export, so a
-      // short run has none. k6 still writes summary.json: render it as the run's report instead.
+      // The dashboard may write no HTML export (a very short run has none; a timeout or kill can too).
+      // k6 still writes summary.json: render it as the run's report instead.
       if (!hasHtmlReport && summary) {
         try {
           await fs.writeFile(

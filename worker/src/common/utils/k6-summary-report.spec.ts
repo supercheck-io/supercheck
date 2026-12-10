@@ -1,7 +1,7 @@
 import { renderK6SummaryReportHtml } from './k6-summary-report';
 
 describe('renderK6SummaryReportHtml', () => {
-  it('renders summary metrics so a short run has a readable report', () => {
+  it('renders summary metrics when the dashboard report is missing', () => {
     const html = renderK6SummaryReportHtml({
       metrics: {
         http_reqs: { count: 2, rate: 1.5 },
@@ -9,6 +9,8 @@ describe('renderK6SummaryReportHtml', () => {
       },
     });
 
+    expect(html).toContain('dashboard report was not produced for this run');
+    expect(html).not.toContain('too short');
     expect(html).toContain('<th scope="row">http_reqs</th>');
     expect(html).toContain('<dt>count</dt><dd>2</dd>');
     expect(html).toContain('<dt>rate</dt><dd>1.5</dd>');

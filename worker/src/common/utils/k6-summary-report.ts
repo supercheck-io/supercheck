@@ -1,7 +1,7 @@
 /**
- * xk6-dashboard only writes its HTML export after at least two snapshot periods, so a short
- * run (or one that ends between samples) has no dashboard report. k6 still writes
- * summary.json; render it as a standalone report so the run always has one the UI can show.
+ * xk6-dashboard may write no HTML export (a very short run has none; a timeout or kill can
+ * too). k6 still writes summary.json; render it as a standalone report so the run always has
+ * one the UI can show.
  */
 
 const HTML_ESCAPES: Record<string, string> = {
@@ -65,7 +65,7 @@ dd{margin:0}
 </head>
 <body>
 <h1>k6 summary report</h1>
-<p>This run was too short for the dashboard report, so this page shows k6's summary metrics.</p>
+<p>The k6 dashboard report was not produced for this run, so this page shows the run summary.</p>
 ${rows ? `<table><tbody>${rows}</tbody></table>` : '<p>k6 produced no metric summary for this run.</p>'}
 </body>
 </html>
