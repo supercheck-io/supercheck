@@ -324,8 +324,8 @@ export async function requeueMissedAlerts(now = new Date(), deadline = Infinity)
             -- so requeueing only loops. Recoverable types only; an SSL notice still needs its own incident.
             and (
               coalesce(i.last_alert_at, i.created_at) >= ah.sent_at
-              or (i.status = 'resolved' and i.resolved_at >= ah.sent_at and ah.type in ('monitor_failure', 'job_failed', 'job_timeout')
-                -- Only the incident the processor would find: its event identity ends with this alert's type.
+              or (i.status = 'resolved' and i.resolved_at >= ah.sent_at
+                -- Only the incident the processor would find (and skip as resolved): its event identity ends with this alert's type.
                 and e.dedup_key = concat_ws(':', coalesce(m.project_id, j.project_id), case when ah.monitor_id is not null then 'monitor' else 'job' end, coalesce(ah.monitor_id, ah.job_id), ah.type))
             )
         )
@@ -374,6 +374,8 @@ export async function openUnsignalledFailures(now = new Date(), deadline = Infin
       and e.project_id = ${monitors.projectId}
       and e.source_type = 'monitor'
       and e.source_id = ${monitors.id}
+      -- Only failure incidents: an open SSL incident is not one this signal can join, so it must not cover or refresh it.
+      and e.dedup_key = concat_ws(':', ${monitors.projectId}::text, 'monitor', ${monitors.id}::text, 'monitor_failure')
       and coalesce(i.last_alert_at, i.created_at) >= ${monitors.lastStatusChangeAt}`;
   const refreshBefore = new Date(now.getTime() - INCIDENT_REFRESH_MS).toISOString();
   const aggregated = sql`${monitors.config}->'aggregatedAlertState'`;

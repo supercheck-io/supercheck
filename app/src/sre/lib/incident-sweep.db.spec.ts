@@ -99,7 +99,7 @@ async function jobRun(t: Tenant, status: "passed" | "failed", completedMinutesAg
 /** An incident opened by an alert (trigger alert event linked), last alerted `alertMinutesAgo` ago. */
 async function incident(
   t: Tenant,
-  opts: { source?: "monitor" | "job"; sourceId?: string; alertMinutesAgo?: number; createdMinutesAgo?: number; manual?: boolean; acked?: boolean; status?: "triggered" | "resolved"; withAlert?: boolean } = {},
+  opts: { source?: "monitor" | "job"; sourceId?: string; alertMinutesAgo?: number; createdMinutesAgo?: number; manual?: boolean; acked?: boolean; status?: "triggered" | "resolved"; withAlert?: boolean; type?: string } = {},
 ) {
   const source = opts.source ?? "monitor";
   const sourceId = opts.sourceId ?? (source === "monitor" ? t.monitorId : t.jobId);
@@ -123,7 +123,7 @@ async function incident(
     })
     .returning();
   if (opts.withAlert === false) return row.id;
-  const type = source === "monitor" ? "monitor_failure" : "job_failed";
+  const type = opts.type ?? (source === "monitor" ? "monitor_failure" : "job_failed");
   const dedupKey = [t.projectId, source, sourceId, type].join(":");
   const [event] = await mockDatabase
     .insert(schema.sreAlertEvents)
@@ -459,6 +459,17 @@ describe("unsignalled monitor failures", () => {
     expect(await sweepAndProcess()).toBe(1);
     const [refreshed] = await mockDatabase.select().from(schema.sreIncidents).where(eq(schema.sreIncidents.id, open));
     expect(refreshed.lastAlertAt!.getTime()).toBeGreaterThan(minutesAgo(5).getTime());
+  });
+
+  it("leaves a long outage alone when its failure incident was resolved by a person and only an SSL incident is open", async () => {
+    const t = await tenant();
+    await failing(t, { downMinutesAgo: 3 * 24 * 60 });
+    await incident(t, { alertMinutesAgo: 3 * 24 * 60 - 5, createdMinutesAgo: 3 * 24 * 60 - 5, status: "resolved" });
+    await incident(t, { alertMinutesAgo: 2 * 24 * 60, createdMinutesAgo: 2 * 24 * 60, type: "ssl_expiring" });
+    expect(await sweepAndProcess()).toBe(0);
+    const rows = await monitorIncidents(t);
+    expect(rows).toHaveLength(2);
+    expect(rows.filter((r) => r.status !== "resolved")).toHaveLength(1);
   });
 
   it("never backfills an outage older than the recovery window that has no open incident", async () => {
