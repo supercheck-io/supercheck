@@ -154,7 +154,7 @@ claude mcp add --transport http supercheck \\
     steps: [
       {
         title: "Monitor as often as every minute",
-        body: "Run HTTP, website, ping and port monitors with check intervals down to one minute on paid plans. Supercheck Cloud checks from Europe.",
+        body: "Run HTTP, website, ping and port monitors with check intervals down to one minute on paid plans. Supercheck Cloud checks from Europe, US East and Asia Pacific.",
         bullets: [
           "Website monitors track SSL certificate expiry",
           "Failure and recovery thresholds from 1 to 5 consecutive checks",
@@ -351,7 +351,7 @@ claude mcp add --transport http supercheck \\
       },
       {
         title: "Hosted for you, open source underneath",
-        body: "Supercheck Cloud runs, updates and backs up the platform. The core is open source under AGPLv3, so your team can review the code.",
+        body: "Supercheck Cloud runs and updates the platform. The core is open source under AGPLv3, so your team can review the code.",
         bullets: [
           "Tests run in a gVisor sandbox",
           "Two-factor authentication and an audit log",
