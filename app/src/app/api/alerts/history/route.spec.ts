@@ -23,6 +23,7 @@ const { enqueueSreAlertTriageJob } = jest.requireMock("@/sre/lib/background-aler
 };
 
 const MONITOR_ID = "018f0000-0000-7000-8000-0000000000aa";
+const CHANNEL_ID = "018f0000-0000-7000-8000-0000000000cc";
 
 function mockSourceLookup(rows: Array<{ id: string }>) {
   const chain = { from: () => chain, where: () => chain, limit: () => Promise.resolve(rows) };
@@ -43,7 +44,7 @@ const post = (body: Record<string, unknown>) =>
       message: "up",
       target: "https://example.com",
       targetType: "monitor",
-      provider: "slack",
+      provider: CHANNEL_ID,
       status: "sent",
       ...body,
     }),
@@ -62,7 +63,7 @@ describe("POST /api/alerts/history", () => {
 
   describe("request hardening", () => {
     const H = jest.requireActual("@/lib/security/request-hardening.spec-helpers") as typeof import("@/lib/security/request-hardening.spec-helpers");
-    const valid = { type: "monitor_recovery", message: "up", target: "https://example.com", targetType: "monitor", provider: "slack", status: "sent", monitorId: MONITOR_ID };
+    const valid = { type: "monitor_recovery", message: "up", target: "https://example.com", targetType: "monitor", provider: CHANNEL_ID, status: "sent", monitorId: MONITOR_ID };
     it("refuses a cross-origin cookie request before writing", async () => {
       const values = mockInsert();
       const res = await POST(H.jsonRequest("/api/alerts/history", "POST", valid, { origin: H.CROSS_ORIGIN }));
@@ -93,6 +94,17 @@ describe("POST /api/alerts/history", () => {
     const response = await post({ monitorId: MONITOR_ID });
 
     expect(response.status).toBe(404);
+    expect(values).not.toHaveBeenCalled();
+    expect(enqueueSreAlertTriageJob).not.toHaveBeenCalled();
+  });
+
+  it("rejects a channel that is not one of the caller's project channels, or not an id", async () => {
+    const chain = (rows: unknown[]) => { const c = { from: () => c, where: () => c, limit: () => Promise.resolve(rows) }; return c; };
+    db.select.mockReturnValueOnce(chain([{ id: MONITOR_ID }])).mockReturnValueOnce(chain([]));
+    const values = mockInsert();
+    expect((await post({ monitorId: MONITOR_ID })).status).toBe(404);
+    mockSourceLookup([{ id: MONITOR_ID }]);
+    expect((await post({ monitorId: MONITOR_ID, provider: "slack" })).status).toBe(404);
     expect(values).not.toHaveBeenCalled();
     expect(enqueueSreAlertTriageJob).not.toHaveBeenCalled();
   });

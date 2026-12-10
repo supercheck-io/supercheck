@@ -1,5 +1,5 @@
 import { waitForRun } from '../utils/wait.js'
-import { parseIntStrict } from '../utils/number.js'
+import { parseIdleTimeout, parseIntStrict } from '../utils/number.js'
 import { Command, Option } from 'commander'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import { logger } from '../utils/logger.js'
@@ -102,7 +102,7 @@ runCommand
 runCommand
   .command('stream <id>')
   .description('Stream live console output from a run')
-  .option('--idle-timeout <seconds>', 'Abort if no data received within this period', '60')
+  .option('--idle-timeout <seconds>', 'Abort if no data arrives for this many seconds (min 10)', '60')
   .action(async (id: string, options: { idleTimeout: string }) => {
     const json = getOutputFormat() === 'json'
     let sawTerminal = false
@@ -153,7 +153,7 @@ runCommand
         if (!json) logger.success(`Run complete: ${status}`)
         return false
       }
-    }, { idleTimeoutMs: Math.max(Number(options.idleTimeout) || 60, 10) * 1000, isTerminal: ({ event }) => event === 'complete' })
+    }, { idleTimeoutMs: parseIdleTimeout(options.idleTimeout), isTerminal: ({ event }) => event === 'complete' })
     } catch (error) {
       // A dropped, truncated or timed-out stream says nothing about the run; resume by polling. Run failures (exit 1),
       // Ctrl-C and HTTP errors (auth, not found) are not stream drops.

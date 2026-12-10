@@ -313,13 +313,67 @@ describe("MCP tools", () => {
   });
 
   it("list_runs orders newest first by createdAt and pages by (createdAt, id)", async () => {
-    queue.push([{ id: id(3) }, { id: id(2) }]);
+    const at = new Date("2026-12-01T00:00:00Z");
+    queue.push([{ createdAt: at, id: id(4) }], [{ id: id(3) }, { id: id(2) }]);
     await handlers.get("list_runs")!({ limit: 1, cursor: id(4) });
     const order = new PgDialect().sqlToQuery(([...(calls as [string, unknown[]][])].reverse().find(([m]) => m === "orderBy")![1][0]) as SQL);
     expect(order.sql).toContain("created_at");
     expect(lastWhere().sql).toContain("created_at");
     expect(lastWhere().params).toContain(id(4));
-    expect(lastWhere().sql).toContain('from "runs" "cursor_run" where');
+    expect(lastWhere().sql).not.toContain("cursor_run"); // the saved position is used, not a second lookup
+  });
+
+  it("list_runs refuses a cursor whose run was deleted instead of returning an empty last page", async () => {
+    queue.push([]);
+    const res = await handlers.get("list_runs")!({ limit: 1, cursor: id(4) });
+    expect(res).toMatchObject({ isError: true, structuredContent: { code: "invalid" } });
+  });
+
+  it("list_runs refuses a cursor whose run was deleted instead of returning an empty last page", async () => {
+    queue.push([]);
+    const res = await handlers.get("list_runs")!({ limit: 1, cursor: id(4) });
+    expect(res).toMatchObject({ isError: true, structuredContent: { code: "invalid" } });
+  });
+
+  it("list_incidents returns incidentNumber (and the deprecated number) and updatedAt, ordered by updatedAt", async () => {
+    const when = new Date("2026-12-01T10:00:00Z");
+    queue.push([{ id: id(1), incidentNumber: 12, number: 12, title: "T", severity: "sev1", status: "triggered", primaryServiceId: null, primaryServiceName: null, createdAt: when, updatedAt: when, resolvedAt: null, acknowledgedAt: null, mitigatedAt: null }]);
+    const res = await handlers.get("list_incidents")!({ limit: 5 });
+    expect(res.structuredContent.incidents).toMatchObject([{ incidentNumber: 12, number: 12, updatedAt: when.toISOString() }]);
+    const order = new PgDialect().sqlToQuery(([...(calls as [string, unknown[]][])].reverse().find(([m]) => m === "orderBy")![1][0]) as SQL);
+    expect(order.sql).toContain("updated_at");
+  });
+
+  it("list_incidents pages by an opaque (updatedAt, id) cursor, so an edit between pages cannot repeat or skip", async () => {
+    const when = new Date("2026-12-01T10:00:00Z");
+    const row = (n: number) => ({ id: id(n), incidentNumber: n, number: n, title: "T", severity: "sev1", status: "triggered", primaryServiceId: null, primaryServiceName: null, createdAt: when, updatedAt: when, cursorKey: "2026-12-01 10:00:00.123456+00", resolvedAt: null, acknowledgedAt: null, mitigatedAt: null });
+    queue.push([row(1), row(2)]);
+    const first = await handlers.get("list_incidents")!({ limit: 1 });
+    const next = (first.structuredContent as { nextCursor: string }).nextCursor;
+    expect(JSON.parse(Buffer.from(next, "base64url").toString())).toEqual(["2026-12-01 10:00:00.123456+00", id(1)]);
+    expect(JSON.stringify(first.structuredContent)).not.toContain("cursorKey");
+    queue.push([]);
+    await handlers.get("list_incidents")!({ limit: 1, cursor: next });
+    expect(lastWhere().sql).toContain("::timestamptz");
+    expect(lastWhere().params).toEqual(expect.arrayContaining(["2026-12-01 10:00:00.123456+00", id(1)]));
+  });
+
+  it.each([id(1), "not-a-cursor", Buffer.from(JSON.stringify(["x'; drop table", id(1)])).toString("base64url"), Buffer.from(JSON.stringify(["2026-12-01 10:00:00+00", "nope"])).toString("base64url")])("list_incidents refuses the cursor %s cleanly", async (cursor) => {
+    const res = await handlers.get("list_incidents")!({ limit: 5, cursor });
+    expect(res).toMatchObject({ isError: true, structuredContent: { code: "invalid" } });
+  });
+
+
+  it("list_tests returns name next to title", async () => {
+    queue.push([{ id: id(1), title: "Login", type: "browser", priority: "high", updatedAt: new Date("2026-12-01T10:00:00Z") }]);
+    const res = await handlers.get("list_tests")!({ limit: 5 });
+    expect(res.structuredContent.tests).toMatchObject([{ title: "Login", name: "Login" }]);
+  });
+
+  it("list_monitors returns alert thresholds and the SSL alert flag", async () => {
+    queue.push([{ id: id(1), name: "M", type: "website", target: "https://x.test", status: "up", lastCheckAt: null, alertConfig: { failureThreshold: 3, recoveryThreshold: 2, alertOnSslExpiration: true } }, { id: id(2), name: "N", type: "ping_host", target: "x.test", status: "up", lastCheckAt: null, alertConfig: null }]);
+    const res = await handlers.get("list_monitors")!({ limit: 5 });
+    expect(res.structuredContent.monitors).toMatchObject([{ failureThreshold: 3, recoveryThreshold: 2, alertOnSslExpiration: true }, { failureThreshold: null, recoveryThreshold: null, alertOnSslExpiration: false }]);
   });
 
   it("list_incidents filters by severity and list_tests by type, priority and search", async () => {

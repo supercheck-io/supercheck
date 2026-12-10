@@ -102,8 +102,13 @@ describe("requeueMissedAlerts", () => {
     expect(enqueueMock).not.toHaveBeenCalled();
   });
 
+  it("picks up a missed alert once the one-minute grace has passed", async () => {
+    await alert(1.5);
+    expect(await requeueMissedAlerts()).toBe(1);
+  });
+
   it("skips alerts inside the grace period, outside the window, recoveries, and other types", async () => {
-    await alert(2);
+    await alert(0.5);
     await alert(180);
     await alert(30, "monitor_recovery");
     await alert(30, "ssl_renewed");
