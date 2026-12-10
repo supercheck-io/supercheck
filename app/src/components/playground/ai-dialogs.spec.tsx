@@ -135,6 +135,36 @@ describe("AI create dialog", () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it("falls back to the subscription explanation when a 402 carries no message", async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 402,
+      statusText: "Payment Required",
+      json: async () => ({
+        success: false,
+        reason: "subscription_required",
+      }),
+    });
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = fetchMock;
+    try {
+      render(<AICreateButton {...props} initialPrompt="Check the API response." />);
+      fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith("Subscription required", {
+          description: "An active subscription is required to use AI create.",
+        })
+      );
+      expect(toast.error).not.toHaveBeenCalledWith(
+        "AI create service unavailable",
+        expect.anything()
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });
 
 describe("AI review dialogs", () => {

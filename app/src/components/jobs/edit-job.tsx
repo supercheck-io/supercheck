@@ -348,6 +348,11 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
         description: "Job updated successfully.",
         duration: 5000,
       });
+      if (response.job?.warning) {
+        toast.warning("Job saved without a schedule", {
+          description: response.job.warning,
+        });
+      }
 
       // Invalidate Jobs cache to ensure fresh data on jobs list and details
       invalidateJobCaches(queryClient);

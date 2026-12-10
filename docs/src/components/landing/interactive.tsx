@@ -34,7 +34,7 @@ export function CopyCommand() {
   );
 }
 
-const OVERVIEW_VIDEO_ID = "TI6K537E2aE";
+const OVERVIEW_VIDEO_ID = "2fIy3NTY9Ks";
 
 /** Hero screenshot that swaps in place for the YouTube player on click, so nothing from YouTube loads until then. */
 export function HeroVideo({ children }: { children: React.ReactNode }) {
@@ -57,7 +57,7 @@ export function HeroVideo({ children }: { children: React.ReactNode }) {
     <button
       type="button"
       onClick={() => setPlaying(true)}
-      aria-label="Watch the overview · 3 min video"
+      aria-label="Watch the overview · 2 min video"
       className="group absolute inset-0 size-full cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-fd-primary"
     >
       {children}
@@ -69,7 +69,7 @@ export function HeroVideo({ children }: { children: React.ReactNode }) {
         <span className="flex size-10 items-center justify-center rounded-full bg-fd-foreground text-fd-background">
           <Play className="ml-0.5 size-4 fill-current" />
         </span>
-        Watch the overview · 3 min
+        Watch the overview · 2 min
       </span>
     </button>
   );
