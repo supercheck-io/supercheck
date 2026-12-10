@@ -14,6 +14,8 @@ import { runs } from "@/db/schema";
 import { createLogger } from "./logger/index";
 import { watchConsumer } from "./consumer-watchdog";
 
+// Long enough for a caller to subscribe after ready(); short enough that an aborted request does not hold Redis connections.
+const READY_IDLE_GRACE_MS = 30_000;
 // UUID validation regex - defined once to avoid duplication
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -454,6 +456,12 @@ class QueueEventHub extends EventEmitter {
 
   async ready(): Promise<void> {
     await this.start();
+    // A caller that aborts between ready() and subscribe() never unsubscribes: close the sources if nobody subscribed.
+    setTimeout(() => {
+      if (this.listenerCount("event") === 0) {
+        void this.stopIfIdle().catch((error) => eventHubLogger.error({ err: error }, "Failed to stop idle queue events"));
+      }
+    }, READY_IDLE_GRACE_MS).unref();
   }
 
   subscribe(listener: (event: NormalizedQueueEvent) => void): () => void {

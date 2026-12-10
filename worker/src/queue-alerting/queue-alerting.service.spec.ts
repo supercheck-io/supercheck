@@ -1147,21 +1147,24 @@ describe('QueueAlertingService', () => {
       expect(service['queues'].size).toBe(0);
     });
 
-    it('quits the duplicated connection of every queue, including ones that disappear', async () => {
+    it('disconnects the duplicated connection of every queue, including ones that disappear, without waiting for a reply', async () => {
       const service = createService();
       await service.onModuleInit();
       expect(duplicates.length).toBeGreaterThan(0);
       const [first] = duplicates;
+      // A socket that stops replying: a quit() would never settle and stall the health check.
+      for (const connection of duplicates)
+        connection.quit.mockReturnValue(new Promise(() => undefined));
       expect(first.on).toHaveBeenCalledWith('error', expect.any(Function));
       const [firstName] = [...service['queues'].keys()];
       service['discoverQueueNames'] = jest.fn().mockResolvedValue([]);
       await service['syncQueues']();
-      expect(first.quit).toHaveBeenCalledTimes(1);
+      expect(first.disconnect).toHaveBeenCalledTimes(1);
       expect(service['queues'].has(firstName)).toBe(false);
 
       await service.onModuleDestroy();
       for (const connection of duplicates)
-        expect(connection.quit).toHaveBeenCalledTimes(1);
+        expect(connection.disconnect).toHaveBeenCalledTimes(1);
     });
 
     it('skips a tick that is already running instead of overlapping health checks', async () => {

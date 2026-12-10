@@ -4,7 +4,6 @@ const rows: { current: Array<Record<string, unknown>> } = { current: [] };
 const obliterate = jest.fn();
 const close = jest.fn();
 const resume = jest.fn();
-const pause = jest.fn();
 const jobCounts = jest.fn();
 const redis = { llen: jest.fn().mockResolvedValue(0), zcard: jest.fn().mockResolvedValue(0), scan: jest.fn().mockResolvedValue(["0", []]) };
 
@@ -16,7 +15,7 @@ jest.mock("@/utils/db", () => ({
   },
 }));
 jest.mock("bullmq", () => ({
-  Queue: jest.fn((name: string) => ({ name, on: jest.fn(), getJobCounts: jobCounts, obliterate, pause, resume, close })),
+  Queue: jest.fn((name: string) => ({ name, on: jest.fn(), getJobCounts: jobCounts, obliterate, resume, close })),
 }));
 jest.mock("@/lib/location-registry", () => ({
   invalidateLocationCache: jest.fn(),
@@ -72,18 +71,6 @@ describe("DELETE /api/admin/locations/[id] Redis cleanup", () => {
     jobCounts.mockResolvedValue({ active: 0, waiting: 0 });
     expect((await remove()).status).toBe(200);
     expect(obliterate).not.toHaveBeenCalled();
-  });
-
-  it("pauses and counts again before obliterating, and resumes a queue that gained a job in between", async () => {
-    let lookups = 0;
-    Object.defineProperty(rows, "current", { configurable: true, get: () => (lookups++ === 0 ? [{ id, code: "eu-old", isEnabled: false }] : []) });
-    // Empty on the first count, one waiting job once paused.
-    jobCounts.mockResolvedValueOnce({ waiting: 0 }).mockResolvedValueOnce({ waiting: 1 }).mockResolvedValue({ waiting: 0 });
-    expect((await remove()).status).toBe(200);
-    expect(pause).toHaveBeenCalledTimes(2);
-    expect(resume).toHaveBeenCalledTimes(1);
-    expect(obliterate).toHaveBeenCalledTimes(1); // only the second queue
-    expect(pause.mock.invocationCallOrder[1]).toBeLessThan(obliterate.mock.invocationCallOrder[0]);
   });
 
   it("resumes a queue whose obliterate fails so a re-created code is not left paused", async () => {

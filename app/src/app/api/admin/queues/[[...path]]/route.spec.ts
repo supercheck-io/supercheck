@@ -104,6 +104,8 @@ describe("Bull Board replica state", () => {
     });
     const { BullMQAdapter } = jest.requireMock("@bull-board/api/bullMQAdapter");
     BullMQAdapter.mockImplementation((queue: { name: string }) => ({ queue }));
+    // Board-only queues are built on every poll, so each test (also run alone) needs a working Queue.
+    jest.requireMock("bullmq").Queue.mockImplementation((name: string) => ({ name, on: jest.fn() }));
     mockCreateBullBoard.mockImplementation((options: {
       queues: Array<{ queue: { name: string } }>;
       serverAdapter: NextBullBoardAdapter;
@@ -141,7 +143,6 @@ describe("Bull Board replica state", () => {
   });
 
   it("registers the purge and setup scan queues and locks capacity-coupled queues read-only", async () => {
-    jest.requireMock("bullmq").Queue.mockImplementation((name: string) => ({ name, on: jest.fn() }));
     const { BullMQAdapter } = jest.requireMock("@bull-board/api/bullMQAdapter");
     await poll();
     const options: Array<{ displayName: string; readOnlyMode?: boolean }> = BullMQAdapter.mock.calls.map(([, opts]: [unknown, never]) => opts);
@@ -156,7 +157,6 @@ describe("Bull Board replica state", () => {
   it("still lists the status page and re-notify queues when the board is built before their schedulers start", async () => {
     (getStatusPageQueue as jest.Mock).mockReturnValue(undefined);
     (getIncidentRenotifyQueue as jest.Mock).mockReturnValue(undefined);
-    jest.requireMock("bullmq").Queue.mockImplementation((name: string) => ({ name, on: jest.fn() }));
     const { BullMQAdapter } = jest.requireMock("@bull-board/api/bullMQAdapter");
     await poll();
     const names = BullMQAdapter.mock.calls.map(([queue]: [{ name: string }]) => queue.name);

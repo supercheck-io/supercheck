@@ -181,6 +181,24 @@ describe("queue event hub refresh", () => {
     expect(clients().filter((client) => !client.closed)).toHaveLength(4);
   });
 
+  it("closes the sources of a caller that aborted between ready() and subscribe()", async () => {
+    jest.useFakeTimers();
+    try {
+      const hub = getQueueEventHub();
+      await hub.ready(); // never subscribes
+      expect(clients().filter((client) => !client.closed)).toHaveLength(4);
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(clients().every((client) => client.closed)).toBe(true);
+
+      await hub.ready();
+      hub.subscribe(jest.fn()); // a caller that does subscribe keeps them
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(clients().filter((client) => !client.closed)).toHaveLength(4);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("restarts sources when a subscriber arrives after an idle stop", async () => {
     const hub = getQueueEventHub();
     await hub.ready();

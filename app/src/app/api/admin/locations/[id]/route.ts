@@ -25,19 +25,15 @@ async function removeDeletedLocationQueues(code: string): Promise<void> {
       // The code may have been re-created, or a late job may have arrived, since the delete.
       const [recreated] = await db.select({ id: locations.id }).from(locations).where(eq(locations.code, code)).limit(1);
       if (recreated) return;
-      const live = async () =>
-        Object.values(await queue.getJobCounts("active", "waiting", "delayed", "paused", "prioritized", "waiting-children")).some((count) => count > 0);
-      if (await live()) continue;
+      const counts = await queue.getJobCounts("active", "waiting", "delayed", "paused", "prioritized", "waiting-children");
+      if (Object.values(counts).some((count) => count > 0)) continue;
       try {
-        // Paused first, then counted again: a job queued after the first count would be destroyed with the queue.
-        await queue.pause();
-        if (await live()) {
-          await queue.resume();
-          continue;
-        }
+        // shortcut: a job added in the one round trip between the count and obliterate is lost with the queue. Pausing would
+        // not help (BullMQ still accepts adds to a paused queue); closing it needs an obliterate-if-empty Lua script. The code
+        // is gone from the database and the location cache, so no producer should still route here.
         await queue.obliterate(); // Throws on active jobs unless forced; never forced here
       } catch (error) {
-        await queue.resume().catch(() => undefined); // a re-created code must not inherit a paused queue
+        await queue.resume().catch(() => undefined); // obliterate pauses first; a re-created code must not inherit a paused queue
         throw error;
       }
     } finally {

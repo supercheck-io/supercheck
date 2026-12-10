@@ -305,7 +305,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
         );
       });
       this.queues.delete(queueName);
-      await this.closeQueueConnection(queueName);
+      this.closeQueueConnection(queueName);
       this.state.metricsHistory.delete(queueName);
       this.seenStalledCounters.delete(queueName);
       this.watchingSince.delete(queueName);
@@ -337,10 +337,11 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async closeQueueConnection(queueName: string): Promise<void> {
+  private closeQueueConnection(queueName: string): void {
     const connection = this.queueConnections.get(queueName);
     this.queueConnections.delete(queueName);
-    await connection?.quit().catch(() => connection.disconnect());
+    // The queue is closed already; disconnect does not wait for a reply a stuck socket may never send.
+    connection?.disconnect();
   }
 
   private async discoverQueueNames(): Promise<string[]> {
@@ -426,7 +427,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     }
     this.queues.clear();
     for (const name of [...this.queueConnections.keys()]) {
-      await this.closeQueueConnection(name);
+      this.closeQueueConnection(name);
     }
 
     if (this.redisClient) {
