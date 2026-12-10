@@ -79,7 +79,7 @@ export const loginCommand = new Command('login')
   })
 
 export const logoutCommand = new Command('logout')
-  .description('Remove stored authentication credentials')
+  .description('Revoke the stored key and remove stored credentials. Keys and trigger keys created with it keep working')
   .option('--keep-key', 'Remove stored credentials without revoking the key on the server')
   .action(async (options: { keepKey?: boolean }) => {
     const storedToken = getStoredToken()

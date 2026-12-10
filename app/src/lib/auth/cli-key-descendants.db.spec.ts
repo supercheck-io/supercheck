@@ -16,6 +16,18 @@ jest.mock("@/utils/db", () => ({
   },
 }));
 
+const mockAuth = jest.fn();
+jest.mock("@/lib/auth-context", () => ({
+  requireAuthContext: () => mockAuth(),
+  isAuthError: () => false,
+  authErrorStatus: () => 401,
+}));
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => true }));
+
+import { DELETE as selfRevoke } from "@/app/api/cli-tokens/current/route";
+import { DELETE as adminRevoke } from "@/app/api/cli-tokens/[id]/route";
+import { NextRequest } from "next/server";
 import { descendantKeyIds, issueCliApiKey, issueCliApiKeyAtomically, lockKeyTree } from "./cli-key-service";
 
 const execFileAsync = promisify(execFile);
@@ -142,5 +154,49 @@ describe("mint and revoke serialise on the parent", () => {
     await Promise.allSettled([...mints, revoked]);
     expect(await descendantKeyIds(mockDatabase, rootId)).toEqual([]);
     expect(await exists(rootId)).toBe(false);
+  });
+});
+
+describe("revoking a token through the routes", () => {
+  const setup = async () => {
+    const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org", createdAt: new Date() }).returning();
+    const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
+    const [owner] = await mockDatabase.insert(schema.user).values({ name: "O", email: `${randomUUID()}@example.com` }).returning();
+    const base = { userId: owner.id, organizationId: org.id, projectId: project.id };
+    const mint = async (name: string, parentKeyId?: string) => {
+      const issued = await issueCliApiKeyAtomically({ ...base, name, parentKeyId });
+      if (!issued.ok) throw new Error(issued.reason);
+      return issued.key.id;
+    };
+    const root = await mint("root");
+    const child = await mint("child", root);
+    const grandchild = await mint("grandchild", child);
+    const authAs = (cliTokenId: string | null) =>
+      mockAuth.mockResolvedValue({ userId: owner.id, organizationId: org.id, project: { id: project.id }, isCliAuth: cliTokenId !== null, cliTokenId });
+    return { root, child, grandchild, authAs };
+  };
+  const exists = async (id: string) => (await mockDatabase.select({ id: schema.apikey.id }).from(schema.apikey).where(eq(schema.apikey.id, id))).length === 1;
+
+  it("a self-revoke (logout) removes only that token and leaves what it minted active", async () => {
+    const { root, child, grandchild, authAs } = await setup();
+    authAs(root);
+    expect((await selfRevoke()).status).toBe(200);
+    expect(await exists(root)).toBe(false);
+    expect(await exists(child)).toBe(true);
+    expect(await exists(grandchild)).toBe(true);
+    const [row] = await mockDatabase.select().from(schema.apikey).where(eq(schema.apikey.id, child));
+    expect(row.enabled).toBe(true);
+    expect(row.projectId).toBeTruthy(); // still bound to its own project
+    expect(row.permissions).toEqual(["cli:full"]);
+  });
+
+  it("an admin revoke still removes the token and everything minted under it", async () => {
+    const { root, child, grandchild, authAs } = await setup();
+    authAs(null);
+    const request = new NextRequest(`https://app.example.com/api/cli-tokens/${root}`, { method: "DELETE" });
+    expect((await adminRevoke(request, { params: Promise.resolve({ id: root }) })).status).toBe(200);
+    expect(await exists(root)).toBe(false);
+    expect(await exists(child)).toBe(false);
+    expect(await exists(grandchild)).toBe(false);
   });
 });

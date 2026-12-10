@@ -136,6 +136,9 @@ describe('CLI authentication', () => {
 
 
   describe('logout', () => {
+    it('says that keys created with the token are kept', () => {
+      expect(logoutCommand.description()).toMatch(/keep working/)
+    })
     it('revokes the stored key before removing local credentials', async () => {
       storedToken = 'sck_live_stored'
       await logoutCommand.parseAsync(['node', 'logout'])

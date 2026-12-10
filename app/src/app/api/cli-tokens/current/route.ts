@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { apikey } from "@/db/schema";
-import { inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
-import { lockKeyTree, lockProjectForKeyIssuance } from "@/lib/auth/cli-key-service";
 import { createLogger } from "@/lib/logger/pino-config";
 
 const logger = createLogger({ module: "cli-tokens" });
@@ -15,6 +14,7 @@ const logger = createLogger({ module: "cli-tokens" });
  * A token may always revoke itself, whatever its owner's role, so no `apiKey`
  * permission is required. The id comes from the authenticated key, never from
  * the request, so this endpoint can only ever revoke the caller's own token.
+ * Tokens and trigger keys created with it are left in place (unlike an admin revoke).
  */
 export async function DELETE() {
   try {
@@ -27,23 +27,9 @@ export async function DELETE() {
     }
 
     const tokenId = context.cliTokenId;
-    const cascaded = await db.transaction(async (tx) => {
-      await lockProjectForKeyIssuance(tx, context.project.id);
-      const children = await lockKeyTree(tx, tokenId);
-      await tx.delete(apikey).where(inArray(apikey.id, [tokenId, ...children]));
-      return children;
-    });
-    for (const childId of cascaded) {
-      await logAuditEvent({
-        userId: context.userId,
-        organizationId: context.organizationId,
-        action: "cli_token_revoked",
-        resource: "api_key",
-        resourceId: childId,
-        metadata: { projectId: context.project.id, cascadedFrom: tokenId },
-        success: true,
-      });
-    }
+    // Only this token goes. Keys it minted (CI keys, trigger keys) keep working under their own permissions
+    // and project; the cascade belongs to an admin revoke or disable (a possible compromise), not to logout.
+    await db.delete(apikey).where(eq(apikey.id, tokenId));
 
     await logAuditEvent({
       userId: context.userId,
