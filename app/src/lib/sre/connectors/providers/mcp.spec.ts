@@ -124,6 +124,17 @@ describe("MCP destructive tools", () => {
     expect(resolveMcpToolCall(cfg(true, true), "get_errors", args, { automatic: true })).toMatchObject({ ok: true });
   });
 
+  it("takes the latest discovery's read-only hint when an allowlisted tool is saved again", () => {
+    const first = buildAllowlist([{ ...discovered[0], readOnlyHint: false }], [{ name: "get_errors" }]);
+    if (!first.ok) throw new Error(first.error);
+    const rediscovered = [{ ...discovered[0], readOnlyHint: true }];
+    const saved = buildAllowlist(rediscovered, [{ name: "get_errors" }], first.allowlist);
+    if (!saved.ok) throw new Error(saved.error);
+    expect(saved.allowlist[0].readOnlyHint).toBe(true);
+    const args = { namespace: "a" };
+    expect(resolveMcpToolCall({ mcp: { discovered: rediscovered, allowlist: saved.allowlist } }, "get_errors", args, { automatic: true })).toMatchObject({ ok: true });
+  });
+
   it("stores the read-only hint on the allowlist entry", () => {
     const built = buildAllowlist([{ ...discovered[0], readOnlyHint: true }], [{ name: "get_errors" }]);
     expect(built).toMatchObject({ ok: true, allowlist: [{ name: "get_errors", readOnlyHint: true }] });

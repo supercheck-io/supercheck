@@ -7,7 +7,7 @@ import { z } from "zod";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { MAX_CLI_TOKENS_PER_PROJECT, countUsableCliKeys, descendantKeyIds, lockKeyTree, lockProjectForKeyIssuance } from "@/lib/auth/cli-key-service";
+import { MAX_CLI_TOKENS_PER_PROJECT, countUsableCliKeys, descendantKeyIds, lockKeyTree, lockParentKeyShared, lockProjectForKeyIssuance } from "@/lib/auth/cli-key-service";
 import { createLogger } from "@/lib/logger/pino-config";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
@@ -129,9 +129,12 @@ export async function PATCH(
         if (enabled === true) {
           if (current.enabled !== true && current.ownerId !== context.userId) return "forbidden" as const;
           // Repeated on the locked row: the unlocked read above can be stale if the token was disabled meanwhile.
+          // The calling token is share-locked and re-checked too: if it was disabled after authentication, it must not
+          // revive a child that the same disable just cascaded to.
           if (
             current.enabled !== true && context.isCliAuth &&
-            !(context.cliTokenId && (await descendantKeyIds(tx, context.cliTokenId)).includes(tokenId))
+            !(context.cliTokenId && (await lockParentKeyShared(tx, context.cliTokenId)) &&
+              (await descendantKeyIds(tx, context.cliTokenId)).includes(tokenId))
           ) return "cli_forbidden" as const;
           if (current.enabled === false && (await countUsableCliKeys(tx, context.project.id)) >= MAX_CLI_TOKENS_PER_PROJECT) return null;
         }

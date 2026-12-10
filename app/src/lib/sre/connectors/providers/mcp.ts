@@ -315,8 +315,10 @@ export function buildAllowlist(
     // An already-allowlisted tool keeps the schema and description the admin approved;
     // changed definitions need the tool to be removed and re-added.
     const approved = existing.find((entry) => entry.name === selection.name);
+    // Saving again after discovery takes the server's current read-only hint, as the dialog shows it.
+    const latestReadOnly = discovered.find((entry) => entry.name === selection.name)?.readOnlyHint;
     const tool = approved
-      ? { ...approved, unsupportedReason: null }
+      ? { ...approved, unsupportedReason: null, ...(latestReadOnly === undefined ? {} : { readOnlyHint: latestReadOnly }) }
       : discovered.find((entry) => entry.name === selection.name);
     if (!tool) return { ok: false, error: `Tool ${selection.name} was not discovered; run discovery first` };
     if (!tool.inputSchema || tool.unsupportedReason) {

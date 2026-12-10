@@ -29,11 +29,13 @@ jest.mock("@/lib/auth-context", () => ({
 }));
 const mockDescendants = jest.fn();
 const mockLockTree = jest.fn();
+const mockLockParent = jest.fn();
 const mockAudit = jest.fn();
 jest.mock("@/lib/auth/cli-key-service", () => ({
   ...jest.requireActual("@/lib/auth/cli-key-service"),
   descendantKeyIds: (...a: unknown[]) => mockDescendants(...a),
   lockKeyTree: (...a: unknown[]) => mockLockTree(...a),
+  lockParentKeyShared: (...a: unknown[]) => mockLockParent(...a),
 }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => true }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => mockAudit(...a) }));
@@ -63,6 +65,8 @@ beforeEach(() => {
   mockDescendants.mockResolvedValue([tokenId]);
   mockLockTree.mockReset();
   mockLockTree.mockResolvedValue([]);
+  mockLockParent.mockReset();
+  mockLockParent.mockResolvedValue(true);
   mockAudit.mockReset();
 });
 
@@ -82,6 +86,15 @@ describe("PATCH /api/cli-tokens/[id]", () => {
     mockDescendants.mockResolvedValue([]);
     const res = await patch({ enabled: true });
     expect(res.status).toBe(403);
+    expect(updates).toHaveLength(0);
+  });
+
+  it("refuses a re-enable from a CLI token that was disabled after it authenticated", async () => {
+    tokenRows = [{ id: tokenId, projectId: "p1", jobId: null, ownerId: "u1", enabled: false }];
+    mockLockParent.mockResolvedValue(false);
+    const res = await patch({ enabled: true });
+    expect(res.status).toBe(403);
+    expect(mockLockParent).toHaveBeenCalledWith(expect.anything(), "caller");
     expect(updates).toHaveLength(0);
   });
 
