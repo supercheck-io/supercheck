@@ -6,6 +6,8 @@ import { Bar, BarChart, ReferenceArea, XAxis, YAxis, ResponsiveContainer, Cell, 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ChartNoAxesColumn, TriangleAlert } from "lucide-react";
+import { PanelState } from "./panel-state";
 import { ChartContainer } from "@/components/ui/chart";
 import { formatUptime } from "./monitor-actions";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -226,23 +228,22 @@ export function AvailabilityBarChart({
   let body: React.ReactNode;
   if (error && !hasChecks) {
     body = (
-      <div className="flex h-full flex-col items-center justify-center gap-2 text-center" role="alert">
-        <p className="text-sm text-muted-foreground">{error}</p>
-        {onRetry && (
-          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-            Try again
-          </Button>
-        )}
-      </div>
+      <PanelState
+        icon={TriangleAlert}
+        role="alert"
+        title={error}
+        action={onRetry ? <Button type="button" variant="outline" size="sm" onClick={onRetry}>Try again</Button> : undefined}
+      />
     );
   } else if (loading && rows.length === 0) {
     body = <Skeleton className="h-full w-full" role="status" aria-label="Loading availability" />;
   } else if (!hasChecks) {
     body = (
-      <div className="flex h-full flex-col items-center justify-center text-center">
-        <p className="font-medium text-muted-foreground">{empty?.heading ?? "No availability data"}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{empty?.hint ?? "Availability will appear here after the first check."}</p>
-      </div>
+      <PanelState
+        icon={ChartNoAxesColumn}
+        title={empty?.heading ?? "No availability data"}
+        hint={empty?.hint ?? "Availability will appear here after the first check."}
+      />
     );
   } else {
     body = (

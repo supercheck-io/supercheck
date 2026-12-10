@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PanelState } from "./panel-state";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -133,28 +134,19 @@ export function HeartbeatPingHistory({
           </Alert>
         ) : isLoading && results.length === 0 ? (
           <div className="space-y-2 px-6 pb-6" aria-busy="true" aria-label="Loading ping history">
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-4/5" />
-            <Skeleton className="h-4 w-3/5" />
+            {/* Row-shaped, like the check results table while it loads. */}
+            {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-9 w-full" />)}
           </div>
         ) : results.length === 0 && filter ? (
-          <div className="flex flex-1 flex-col items-center justify-center px-6 py-8 text-center" data-testid="heartbeat-ping-history-filtered-empty">
-            <p className="font-medium text-muted-foreground">{filter.emptyTitle}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{filter.emptyDescription}</p>
-          </div>
+          <PanelState className="flex-1 py-8" testId="heartbeat-ping-history-filtered-empty" icon={HeartPulse} title={filter.emptyTitle} hint={filter.emptyDescription} />
         ) : results.length === 0 ? (
-          <div className="flex flex-1 flex-col items-center justify-center space-y-3 px-6 py-8 text-center" data-testid="heartbeat-ping-history-empty">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-muted/50">
-              <HeartPulse className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="font-medium text-muted-foreground">No pings yet</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Send your first ping from the job, for example <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">curl -fsS &lt;ping URL&gt;</code>.
-                It shows up here and the monitor turns Up.
-              </p>
-            </div>
-          </div>
+          <PanelState
+            className="flex-1 py-8"
+            testId="heartbeat-ping-history-empty"
+            icon={HeartPulse}
+            title="No pings yet"
+            hint={<>Send your first ping from the job, for example <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">curl -fsS &lt;ping URL&gt;</code>. It shows up here and the monitor turns Up.</>}
+          />
         ) : (
           <div className="min-h-0 w-full flex-1 overflow-x-auto lg:overflow-y-auto">
             <Table>
