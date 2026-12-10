@@ -42,6 +42,7 @@ import {
   filterFileVariablesToUsedKeys,
 } from '../../common/utils/script-analysis';
 import { pruneK6Output } from '../../common/utils/k6-output';
+import { renderK6SummaryReportHtml } from '../../common/utils/k6-summary-report';
 import { VariableResolverService } from '../../common/services/variable-resolver.service';
 
 // Utility function to safely get error message
@@ -670,6 +671,26 @@ export class K6ExecutionService {
         } else {
           this.logger.warn(
             `${message} (summary and console artifacts remain available)`,
+          );
+        }
+      }
+
+      // xk6-dashboard needs at least two snapshot periods before it writes its HTML export, so a
+      // short run has none. k6 still writes summary.json: render it as the run's report instead.
+      if (!hasHtmlReport && summary) {
+        try {
+          await fs.writeFile(
+            htmlReportPath,
+            renderK6SummaryReportHtml(summary),
+            'utf8',
+          );
+          hasHtmlReport = true;
+          this.logger.warn(
+            `[${runId}] k6 web-dashboard wrote no HTML report; using the summary report`,
+          );
+        } catch (error) {
+          this.logger.warn(
+            `[${runId}] Failed to write the summary report: ${getErrorMessage(error)}`,
           );
         }
       }
