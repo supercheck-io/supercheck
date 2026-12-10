@@ -4,21 +4,13 @@ import { getOutputFormat, outputDetail, outputNarrative } from '../output/format
 import { logger } from '../utils/logger.js'
 import { postSse } from '../utils/sse.js'
 import { withSpinner } from '../utils/spinner.js'
+import { parseIdleTimeout } from '../utils/number.js'
 import { CLIError, ExitCode } from '../utils/errors.js'
 import { z } from 'zod'
 import { resolveIncidentId } from '../utils/incidents.js'
 
 // Triage is synchronous server-side (up to ~45s budget); leave headroom over the 30s client default.
 const TRIAGE_TIMEOUT_MS = 90_000
-const MIN_IDLE_TIMEOUT_SECONDS = 10
-
-function parseIdleTimeout(value: string): number {
-  const seconds = Number(value)
-  if (!Number.isFinite(seconds) || seconds < MIN_IDLE_TIMEOUT_SECONDS) {
-    throw new CLIError(`--idle-timeout must be a number of seconds >= ${MIN_IDLE_TIMEOUT_SECONDS}.`, ExitCode.ConfigError)
-  }
-  return seconds * 1000
-}
 
 export const sreCommand = new Command('sre').description('AI-assisted incident investigation')
 

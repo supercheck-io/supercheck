@@ -22,6 +22,8 @@ export type McpJobOperation =
       tool: string;
       arguments: Record<string, unknown>;
       inputSchema: Record<string, unknown>;
+      /** Queued by an unattended run: the lease re-check applies the read-only rule. */
+      automatic?: true;
     };
 
 export function mcpEndpointUrl(row: Pick<ConnectorRow, "config">) {

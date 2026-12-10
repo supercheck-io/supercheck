@@ -491,7 +491,7 @@ function MonitorCreationWizardContent() {
 
         // Show error as toast
         toast.error("Failed to create monitor", {
-          description: errorData.error || "An unknown error occurred",
+          description: (typeof errorData.details === "string" && errorData.details) || errorData.error || "An unknown error occurred",
         });
         isCreatingRef.current = false;
         setIsCreating(false);

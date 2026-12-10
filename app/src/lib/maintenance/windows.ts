@@ -33,13 +33,15 @@ const targetsSchema = z.object({
   serviceIds: z.array(uuid).max(MAX_WINDOW_TARGETS).default([]),
   monitorIds: z.array(uuid).max(MAX_WINDOW_TARGETS).default([]),
 });
+// Far-future years overflow the occurrence maths (year 9999 was an internal error), so dates stop at 2100.
+const localDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").refine((value) => value <= "2100-12-31", "Use a date before 2101");
 const scheduleFields = {
   recurrence: z.enum(["once", "daily", "weekly", "monthly"]),
   timezone: z.string().trim().min(1).max(64),
   localStartTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM"),
   durationMinutes: z.number().int(),
-  startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"),
-  endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+  startsOn: localDate,
+  endsOn: localDate.nullish(),
   weekdays: z.array(z.number().int().min(0).max(6)).max(7).nullish(),
   monthDay: z.number().int().nullish(),
 };

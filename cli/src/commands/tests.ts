@@ -347,7 +347,7 @@ testCommand
       try {
         raw = readFileSync(filePath, 'utf-8')
       } catch {
-        throw new CLIError(`Cannot read file: ${filePath}`, ExitCode.GeneralError)
+        throw new CLIError(`Cannot read file: ${filePath}`, ExitCode.ConfigError)
       }
 
       // The header only sets the type when --type is absent; without either, update leaves the type alone.
@@ -546,7 +546,7 @@ testCommand
     try {
       script = readFileSync(filePath, 'utf-8')
     } catch {
-      throw new CLIError(`Cannot read file: ${filePath}`, ExitCode.GeneralError)
+      throw new CLIError(`Cannot read file: ${filePath}`, ExitCode.ConfigError)
     }
 
     const typeArg = options.type || inferTestType(options.file) || 'playwright'

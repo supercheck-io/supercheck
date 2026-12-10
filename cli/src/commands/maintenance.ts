@@ -13,11 +13,11 @@ const isUuid = (value: string) => z.string().guid().safeParse(value).success
 const path = (id: string) => `/api/maintenance-windows/${encodeURIComponent(id)}`
 const api = () => createAuthenticatedClient()
 
-/** "90m", "2h", "1h30m" or a bare number of minutes. */
+/** "90m", "2h", "1h30m", "7d" or a bare number of minutes. */
 export function parseDuration(value: string): number {
-  const match = /^(?:(\d+)h)?(?:(\d+)m?)?$/.exec(value.trim())
-  if (!match || (!match[1] && !match[2])) throw new CLIError(`"${value}" is not a duration. Use minutes or forms like 90m, 2h, 1h30m.`, ExitCode.ConfigError)
-  return Number(match[1] ?? 0) * 60 + Number(match[2] ?? 0)
+  const match = /^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m?)?$/.exec(value.trim())
+  if (!match || (!match[1] && !match[2] && !match[3])) throw new CLIError(`"${value}" is not a duration. Use minutes or forms like 90m, 2h, 1h30m, 7d.`, ExitCode.ConfigError)
+  return Number(match[1] ?? 0) * 1440 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0)
 }
 
 function requireId(id: string) {
@@ -95,7 +95,7 @@ maintenanceCommand.command('create')
   .option('--service <id>', 'Cover the monitors mapped to this service UUID (repeatable)', collect, [])
   .option('--monitor <id>', 'Cover this monitor UUID (repeatable)', collect, [])
   .requiredOption('--start <when>', 'Local start, "YYYY-MM-DD HH:MM" in --timezone')
-  .requiredOption('--duration <duration>', 'Length: minutes, or 90m, 2h, 1h30m (5 minutes to 7 days)')
+  .requiredOption('--duration <duration>', 'Length: minutes, or 90m, 2h, 1h30m, 7d (5 minutes to 7 days)')
   .option('--timezone <zone>', 'IANA time zone, for example Europe/Berlin', Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
   .addOption(new Option('--repeat <recurrence>', 'Repeat the window').choices(['daily', 'weekly', 'monthly']))
   .option('--days <days>', 'Weekly: comma-separated days, for example mon,thu')
