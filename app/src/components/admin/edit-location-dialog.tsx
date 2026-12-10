@@ -39,6 +39,9 @@ export function EditLocationDialog({
     location.coordinates?.lon?.toString() || "",
   );
   const [isDefault, setIsDefault] = React.useState(location.isDefault && location.isEnabled);
+  const [supportsMonitors, setSupportsMonitors] = React.useState(
+    location.supportsMonitors,
+  );
   const [supportsBrowser, setSupportsBrowser] = React.useState(
     location.supportsBrowser,
   );
@@ -55,6 +58,7 @@ export function EditLocationDialog({
     setLat(location.coordinates?.lat?.toString() || "");
     setLon(location.coordinates?.lon?.toString() || "");
     setIsDefault(location.isDefault && location.isEnabled);
+    setSupportsMonitors(location.supportsMonitors);
     setSupportsBrowser(location.supportsBrowser);
     setSupportsK6(location.supportsK6);
     setSortOrder(location.sortOrder.toString());
@@ -86,6 +90,7 @@ export function EditLocationDialog({
         flag: flag.trim() || null,
         coordinates,
         isDefault,
+        supportsMonitors,
         supportsBrowser,
         supportsK6,
         sortOrder: parseInt(sortOrder, 10) || 0,
@@ -209,6 +214,21 @@ export function EditLocationDialog({
               </h3>
               <div className="flex items-center justify-between gap-4">
                 <Label
+                  htmlFor="edit-location-monitors"
+                  className="cursor-pointer leading-5"
+                >
+                  Uptime monitors
+                </Label>
+                <Switch
+                  className="shrink-0"
+                  id="edit-location-monitors"
+                  aria-describedby="edit-location-capabilities-help"
+                  checked={supportsMonitors}
+                  onCheckedChange={setSupportsMonitors}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <Label
                   htmlFor="edit-location-browser"
                   className="cursor-pointer leading-5"
                 >
@@ -241,8 +261,7 @@ export function EditLocationDialog({
                 id="edit-location-capabilities-help"
                 className="text-xs leading-relaxed text-muted-foreground"
               >
-                HTTP, SSL, ping and port monitors are always available in an
-                enabled location.
+                Uptime monitors cover HTTP, SSL, ping and port checks.
               </p>
             </div>
 

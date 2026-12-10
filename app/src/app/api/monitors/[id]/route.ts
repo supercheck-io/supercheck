@@ -68,6 +68,7 @@ import {
 import {
   findLocationsOutsideProject,
   findUnsupportedMonitorLocations,
+  getMonitorWorkload,
   sameLocationSelection,
   unsupportedMonitorLocationsMessage,
 } from "@/lib/monitor-location-routing";
@@ -339,7 +340,7 @@ export async function PUT(
         | { locationConfig?: LocationConfig | null }
         | null
         | undefined;
-      const unsupported = effectiveType === currentMonitor.type && sameLocationSelection(effectiveConfig, currentMonitor.config) ? [] : await findUnsupportedMonitorLocations(
+      const unsupported = getMonitorWorkload(effectiveType) === getMonitorWorkload(currentMonitor.type) && sameLocationSelection(effectiveConfig, currentMonitor.config) ? [] : await findUnsupportedMonitorLocations(
         effectiveConfig?.locationConfig,
         effectiveType,
       );
@@ -810,7 +811,7 @@ export async function PATCH(
         | { locationConfig?: LocationConfig | null }
         | null
         | undefined;
-      const unsupported = (updatePayload.type ?? currentMonitor.type) === currentMonitor.type && sameLocationSelection(effectiveConfig, currentMonitor.config) ? [] : await findUnsupportedMonitorLocations(
+      const unsupported = getMonitorWorkload(updatePayload.type ?? currentMonitor.type) === getMonitorWorkload(currentMonitor.type) && sameLocationSelection(effectiveConfig, currentMonitor.config) ? [] : await findUnsupportedMonitorLocations(
         effectiveConfig?.locationConfig,
         updatePayload.type ?? currentMonitor.type,
       );

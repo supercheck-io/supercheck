@@ -46,6 +46,7 @@ export const createLocationSchema = z.object({
   /** Defaults to true. Create disabled to stage a region before users can select it. */
   isEnabled: z.boolean().optional(),
   isDefault: z.boolean().optional(),
+  supportsMonitors: z.boolean().optional(),
   supportsBrowser: z.boolean().optional(),
   supportsK6: z.boolean().optional(),
   sortOrder: z.number().int().min(0).optional(),
@@ -64,6 +65,7 @@ export const updateLocationSchema = z.object({
     .nullable(),
   isEnabled: z.boolean().optional(),
   isDefault: z.boolean().optional(),
+  supportsMonitors: z.boolean().optional(),
   supportsBrowser: z.boolean().optional(),
   supportsK6: z.boolean().optional(),
   sortOrder: z.number().int().min(0).optional(),

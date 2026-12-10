@@ -97,6 +97,7 @@ export function ProjectLocationsDialog({
         isEnabled: false,
         isDefault: false,
         supportsBrowser: true,
+        supportsMonitors: true,
         supportsK6: true,
         sortOrder: 999,
         createdAt: "",

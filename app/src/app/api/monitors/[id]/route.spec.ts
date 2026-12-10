@@ -47,7 +47,7 @@ jest.mock("@/lib/monitor-validation", () => ({
   validateMonitorConfiguration: jest.fn().mockReturnValue({ success: true }),
 }));
 jest.mock("@/lib/location-registry", () => ({
-  // Browser-capable: EU only. Project may use all three regions.
+  // Browser- and uptime-capable: EU only. Project may use all three regions.
   getWorkloadCapableLocationCodes: jest.fn().mockResolvedValue(["eu-central"]),
   getProjectAvailableLocationCodes: jest
     .fn()
@@ -133,13 +133,16 @@ describe("monitor update location validation", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("PATCH leaves HTTP monitors on probe-only regions untouched", async () => {
+  it("PATCH rejects a changed uptime selection that includes a region with uptime switched off", async () => {
     findFirst.mockResolvedValue(existing("website"));
     const response = await call(PATCH, "PATCH", {
       config: { locationConfig: locationConfig(["eu-central", "us-east", "asia-pacific"]) },
     });
-    expect(response.status).not.toBe(400);
-    expect(update).toHaveBeenCalled();
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Uptime checks are not available in: us-east, asia-pacific",
+    });
+    expect(update).not.toHaveBeenCalled();
   });
 
   it("PATCH allows a status-only update on a synthetic monitor with a stale saved selection", async () => {
@@ -192,6 +195,16 @@ describe("monitor update location validation", () => {
 
   it("PUT and PATCH let an edit form resend a synthetic selection whose region lost browser support", async () => {
     await resendSaved(existing("synthetic_test", { testId: "00000000-0000-4000-8000-000000000009", locationConfig: locationConfig(["us-east"]) }));
+  });
+
+  it("PUT and PATCH let an edit form resend an uptime selection whose region later lost uptime support", async () => {
+    await resendSaved(existing("website", { locationConfig: locationConfig(["us-east"]) }));
+  });
+
+  it("PUT lets an edit switch between uptime types while the saved selection has a region that lost uptime support", async () => {
+    await expect(resendSaved(existing("website", { locationConfig: locationConfig(["us-east"]) }))).resolves.toBeUndefined();
+    const response = await call(PUT, "PUT", { type: "ping_host" });
+    expect(response.status).not.toBe(400);
   });
 
   it("PATCH still checks a changed selection", async () => {

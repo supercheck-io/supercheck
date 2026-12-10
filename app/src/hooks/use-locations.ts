@@ -15,6 +15,7 @@ export interface LocationData {
   coordinates: { lat: number; lon: number } | null;
   isEnabled: boolean;
   isDefault: boolean;
+  supportsMonitors: boolean;
   supportsBrowser: boolean;
   supportsK6: boolean;
   sortOrder: number;
@@ -197,6 +198,7 @@ export function useCreateLocation() {
       coordinates?: { lat: number; lon: number };
       isEnabled?: boolean;
       isDefault?: boolean;
+      supportsMonitors?: boolean;
       supportsBrowser?: boolean;
       supportsK6?: boolean;
       sortOrder?: number;
@@ -232,6 +234,7 @@ export function useUpdateLocation() {
       coordinates?: { lat: number; lon: number } | null;
       isEnabled?: boolean;
       isDefault?: boolean;
+      supportsMonitors?: boolean;
       supportsBrowser?: boolean;
       supportsK6?: boolean;
       sortOrder?: number;

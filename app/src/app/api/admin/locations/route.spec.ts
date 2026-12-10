@@ -57,10 +57,17 @@ describe("POST /api/admin/locations", () => {
     expect(values).toHaveBeenCalledWith(
       expect.objectContaining({
         isEnabled: true,
+        supportsMonitors: true,
         supportsBrowser: true,
         supportsK6: true,
       }),
     );
+  });
+
+  it("creates a location with uptime monitors switched off", async () => {
+    const response = await post({ code: "eu-central", name: "EU", supportsMonitors: false });
+    expect(response.status).toBe(201);
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ supportsMonitors: false }));
   });
 
   it("stages a probe-only region disabled", async () => {

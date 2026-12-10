@@ -7,7 +7,7 @@ const mutateAsync = jest.fn();
 const location = {
   id: "region-1", code: "us-east", name: "US East", region: "US",
   flag: null, coordinates: null, isEnabled: true, isDefault: true,
-  supportsBrowser: false, supportsK6: false, sortOrder: 0,
+  supportsMonitors: false, supportsBrowser: false, supportsK6: false, sortOrder: 0,
   createdAt: new Date(), updatedAt: new Date(), workerCount: 0, status: "offline" as const,
 };
 
@@ -40,6 +40,19 @@ it("prevents disabling the default location from the table and explains how to c
   expect(mutateAsync).not.toHaveBeenCalled();
   fireEvent.focus(toggle.parentElement!);
   await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent(/Edit/));
+});
+
+it("badges a location without uptime monitors and saves the switch from the edit dialog", async () => {
+  render(<LocationsTable />);
+  expect(await screen.findByText("No uptime")).toBeInTheDocument();
+  render(<EditLocationDialog location={location} open onOpenChange={jest.fn()} />);
+  const toggle = screen.getByRole("switch", { name: "Uptime monitors" });
+  expect(toggle).not.toBeChecked();
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+  await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
+    id: "region-1", supportsMonitors: true,
+  })));
 });
 
 it("allows saving a legacy disabled default location by clearing its invalid default", async () => {

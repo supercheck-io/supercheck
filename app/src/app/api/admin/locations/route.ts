@@ -24,6 +24,7 @@ export type LocationWithStatus = {
   coordinates: { lat: number; lon: number } | null;
   isEnabled: boolean;
   isDefault: boolean;
+  supportsMonitors: boolean;
   supportsBrowser: boolean;
   supportsK6: boolean;
   sortOrder: number;
@@ -107,6 +108,7 @@ export async function POST(request: NextRequest) {
       isDefault,
       isEnabled,
       sortOrder,
+      supportsMonitors,
       supportsBrowser,
       supportsK6,
     } = parsed.data;
@@ -152,6 +154,7 @@ export async function POST(request: NextRequest) {
           coordinates: coordinates ?? null,
           isEnabled: isEnabled ?? true,
           isDefault: isDefault ?? false,
+          supportsMonitors: supportsMonitors ?? true,
           supportsBrowser: supportsBrowser ?? true,
           supportsK6: supportsK6 ?? true,
           sortOrder: sortOrder ?? 0,

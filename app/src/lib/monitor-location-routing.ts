@@ -29,14 +29,14 @@ export interface ResolveMonitorLocationsOptions {
   monitorType?: string | null;
 }
 
-/** HTTP/ping/port/SSL probes are unrestricted; only synthetic monitors need browser capability. */
+/** Uptime probes need a monitor-capable location; synthetic monitors need a browser-capable one. */
 export function getMonitorWorkload(monitorType?: string | null): LocationWorkload {
   return monitorType === "synthetic_test" ? "browser" : "monitor";
 }
 
 function workloadUnavailableError(workload: LocationWorkload): Error {
   return new Error(
-    `${MONITOR_WORKLOAD_UNAVAILABLE_PREFIX}${workload === "browser" ? "browser checks" : workload}: ` +
+    `${MONITOR_WORKLOAD_UNAVAILABLE_PREFIX}${workload === "browser" ? "browser checks" : "uptime checks"}: ` +
       "no eligible location supports this monitor type. Update the monitor's location " +
       "configuration or enable the capability for a location in Super Admin."
   );
@@ -67,6 +67,7 @@ export async function resolveMonitorLocations(
     return resolveDefaultMonitorLocations(projectId, options);
   }
 
+  // Uptime keeps selections in regions that later lost the capability until the capability check below.
   const enabledCodes = new Set(
     workload === "monitor"
       ? await getAllEnabledLocationCodes()
@@ -82,13 +83,22 @@ export async function resolveMonitorLocations(
   }
 
   if (validLocations.length === 0) {
-    // Saved selections are never rewritten; surface a configuration error, never another geography.
+    // Saved selections are never rewritten; surface a configuration error. Only uptime monitors
+    // whose enabled regions all lost the capability fall back to defaults (below).
     throw new Error(
       `${MONITOR_CONFIGURED_LOCATIONS_UNAVAILABLE_PREFIX}${configuredLocations.join(", ")}] ` +
         `but none are currently enabled${workload === "browser" ? " and browser-capable" : ""}` +
         `${projectId ? " for this project" : ""}. ` +
         "Re-enable the locations or update the monitor's location configuration."
     );
+  }
+
+  if (workload === "monitor") {
+    const capable = new Set(await getWorkloadCapableLocationCodes(workload));
+    const capableLocations = validLocations.filter((location) => capable.has(location));
+    return capableLocations.length > 0
+      ? capableLocations
+      : resolveDefaultMonitorLocations(projectId, options);
   }
 
   return validLocations;
@@ -105,35 +115,7 @@ export async function resolveDefaultMonitorLocations(
   projectId?: string,
   options: ResolveMonitorLocationsOptions = {}
 ): Promise<string[]> {
-  const workload = getMonitorWorkload(options.monitorType);
-  if (workload !== "monitor") {
-    return resolveCapableDefaultMonitorLocations(projectId, workload);
-  }
-  const defaults = await getDefaultLocationCodes();
-  let resolved: string[];
-  if (defaults.length > 0) {
-    resolved = defaults;
-  } else {
-    const enabled = await getAllEnabledLocationCodes();
-    if (enabled.length > 0) {
-      resolved = enabled;
-    } else {
-      const fallback = await getFirstDefaultLocationCode();
-      resolved = [fallback];
-    }
-  }
-
-  if (projectId && (await hasProjectLocationRestrictions(projectId))) {
-    const projectCodes = await getProjectAvailableLocationCodes(projectId);
-    if (projectCodes.length === 0) {
-      throw new Error(PROJECT_RESTRICTED_LOCATIONS_DISABLED_ERROR);
-    }
-    const filtered = resolved.filter((location) => projectCodes.includes(location));
-    if (filtered.length > 0) return filtered;
-    return projectCodes;
-  }
-
-  return Array.from(new Set(resolved));
+  return resolveCapableDefaultMonitorLocations(projectId, getMonitorWorkload(options.monitorType));
 }
 
 /** True when an update resends the saved location selection: a code disabled or limited since it was saved must not block an unrelated edit. */
@@ -155,7 +137,6 @@ export async function findUnsupportedMonitorLocations(
   monitorType?: string | null
 ): Promise<string[]> {
   const workload = getMonitorWorkload(monitorType);
-  if (workload === "monitor") return [];
   // Stored data may predate validation: anything but a list of codes counts as no selection, as at runtime.
   const selected = Array.isArray(locationConfig?.locations)
     ? locationConfig.locations.filter((code): code is string => typeof code === "string")
@@ -191,14 +172,15 @@ export function unsupportedMonitorLocationsMessage(
   codes: string[],
   monitorType?: string | null
 ): string {
-  const label = getMonitorWorkload(monitorType) === "browser" ? "Browser checks are" : "This monitor type is";
+  const label = getMonitorWorkload(monitorType) === "browser" ? "Browser checks are" : "Uptime checks are";
   return `${label} not available in: ${codes.join(", ")}`;
 }
 
 /**
- * Defaults for workloads with a capability requirement: capable defaults, else all
- * capable enabled locations, intersected with project permissions. Never escapes
- * project restrictions or falls back to an incapable location.
+ * Defaults: capable defaults, else all capable enabled locations, intersected with
+ * project permissions. Never escapes project restrictions or falls back to an
+ * incapable location. Uptime monitors without a capable default get one location:
+ * the first capable by sort order.
  */
 async function resolveCapableDefaultMonitorLocations(
   projectId: string | undefined,
@@ -207,11 +189,16 @@ async function resolveCapableDefaultMonitorLocations(
   const capable = new Set(await getWorkloadCapableLocationCodes(workload));
   const defaults = (await getDefaultLocationCodes()).filter((code) => capable.has(code));
   let resolved = defaults.length > 0 ? defaults : Array.from(capable);
+  // Uptime monitors with no capable default use a single location, not every capable one.
+  const single = workload === "monitor" && defaults.length === 0;
+  // Self-hosted instances without a "local" row still resolve to it.
+  if (resolved.length === 0 && workload === "monitor" && (await getAllEnabledLocationCodes()).length === 0) {
+    resolved = [await getFirstDefaultLocationCode()];
+  }
 
   if (projectId) {
-    const hasRestrictions = await hasProjectLocationRestrictions(projectId);
-    const projectCodes = new Set(await getProjectAvailableLocationCodes(projectId, workload));
-    if (hasRestrictions) {
+    if (await hasProjectLocationRestrictions(projectId)) {
+      const projectCodes = new Set(await getProjectAvailableLocationCodes(projectId, workload));
       if (projectCodes.size === 0) {
         const anyAllowed = await getProjectAvailableLocationCodes(projectId);
         if (anyAllowed.length === 0) throw new Error(PROJECT_RESTRICTED_LOCATIONS_DISABLED_ERROR);
@@ -223,7 +210,7 @@ async function resolveCapableDefaultMonitorLocations(
   }
 
   if (resolved.length === 0) throw workloadUnavailableError(workload);
-  return Array.from(new Set(resolved));
+  return single ? resolved.slice(0, 1) : Array.from(new Set(resolved));
 }
 
 /**

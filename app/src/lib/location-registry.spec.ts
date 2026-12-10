@@ -124,8 +124,8 @@ describe("location-registry workload capabilities", () => {
     jest.clearAllMocks();
   });
 
-  const row = (code: string, supportsBrowser: boolean, supportsK6: boolean, isDefault = false) => ({
-    code, isDefault, supportsBrowser, supportsK6,
+  const row = (code: string, supportsBrowser: boolean, supportsK6: boolean, isDefault = false, supportsMonitors = true) => ({
+    code, isDefault, supportsMonitors, supportsBrowser, supportsK6,
   });
 
   async function load(rows: Array<ReturnType<typeof row>>, restrictionRows: Array<{ code: string; locationId: string }> = []) {
@@ -150,11 +150,21 @@ describe("location-registry workload capabilities", () => {
     row("asia-pacific", false, false),
   ];
 
-  it("treats monitors as always supported and browser/k6 per flag", async () => {
+  it("answers monitor, browser and k6 per flag", async () => {
     const { locationSupportsWorkload } = await load(probeOnly);
-    expect(locationSupportsWorkload({ supportsBrowser: false, supportsK6: false }, "monitor")).toBe(true);
-    expect(locationSupportsWorkload({ supportsBrowser: false, supportsK6: true }, "browser")).toBe(false);
-    expect(locationSupportsWorkload({ supportsBrowser: true, supportsK6: false }, "k6")).toBe(false);
+    const flags = { supportsMonitors: true, supportsBrowser: true, supportsK6: true };
+    expect(locationSupportsWorkload({ ...flags, supportsMonitors: false }, "monitor")).toBe(false);
+    expect(locationSupportsWorkload({ ...flags, supportsBrowser: false, supportsK6: false }, "monitor")).toBe(true);
+    expect(locationSupportsWorkload({ ...flags, supportsBrowser: false }, "browser")).toBe(false);
+    expect(locationSupportsWorkload({ ...flags, supportsK6: false }, "k6")).toBe(false);
+  });
+
+  it("lists uptime-capable codes without the locations that switched uptime off", async () => {
+    const { getWorkloadCapableLocationCodes } = await load([
+      row("eu-central", true, true, true, false),
+      row("us-east", false, false),
+    ]);
+    await expect(getWorkloadCapableLocationCodes("monitor")).resolves.toEqual(["us-east"]);
   });
 
   it("lists capable codes and answers isLocationCapable (unknown codes are never capable)", async () => {

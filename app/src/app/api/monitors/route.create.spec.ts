@@ -114,6 +114,16 @@ describe("create without alertConfig", () => {
     expect(insertMonitorRecord.mock.calls[0][0].alertConfig).toMatchObject({ incidentEnabled: true, incidentSeverity: "sev2", ...expected });
   });
 
+  it("rejects a selection that includes a region with uptime monitors switched off, before inserting", async () => {
+    const registry = jest.requireMock("@/lib/location-registry") as Record<string, jest.Mock>;
+    registry.getProjectAvailableLocationCodes.mockResolvedValueOnce(["eu-central", "us-east"]);
+    registry.getWorkloadCapableLocationCodes.mockResolvedValueOnce(["us-east"]);
+    const res = await createWith({ config: { locationConfig: { enabled: true, locations: ["eu-central"], threshold: 50, strategy: "majority" } } });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("Uptime checks are not available in: eu-central");
+    expect(insertMonitorRecord).not.toHaveBeenCalled();
+  });
+
   it("treats alertConfig null like omitted", async () => {
     expect((await createWith({ alertConfig: null })).status).toBe(201);
     expect(insertMonitorRecord.mock.calls[0][0].alertConfig).toMatchObject({ incidentEnabled: true });

@@ -32,7 +32,7 @@ export const PROJECT_RESTRICTED_LOCATIONS_DISABLED_ERROR =
 
 /**
  * Workloads a location can be asked to run.
- * - "monitor": HTTP/SSL/ping/port probes. Always allowed in an enabled location.
+ * - "monitor": HTTP/SSL/ping/port probes (uptime checks).
  * - "browser": Playwright execution (synthetic monitors, tests, CI jobs).
  * - "k6": k6 performance tests pinned to a location.
  */
@@ -51,12 +51,12 @@ export class LocationWorkloadUnavailableError extends Error {
 
 /** Capability predicate shared by every validator, resolver and picker. */
 export function locationSupportsWorkload(
-  location: Pick<Location, "supportsBrowser" | "supportsK6">,
+  location: Pick<Location, "supportsMonitors" | "supportsBrowser" | "supportsK6">,
   workload: LocationWorkload
 ): boolean {
   if (workload === "browser") return location.supportsBrowser;
   if (workload === "k6") return location.supportsK6;
-  return true;
+  return location.supportsMonitors;
 }
 
 /** Returns true when the "local" location should be excluded (i.e., cloud mode). */

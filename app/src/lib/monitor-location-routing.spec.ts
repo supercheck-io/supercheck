@@ -22,6 +22,7 @@ import {
   partitionMonitorLocationsByAvailability,
   resolveDefaultMonitorLocations,
   resolveMonitorLocations,
+  unsupportedMonitorLocationsMessage,
 } from "./monitor-location-routing";
 
 const locationRegistry = jest.requireMock("@/lib/location-registry") as {
@@ -41,6 +42,7 @@ describe("monitor-location-routing", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     locationRegistry.getAllEnabledLocationCodes.mockResolvedValue(["us-east", "eu-central"]);
+    locationRegistry.getWorkloadCapableLocationCodes.mockResolvedValue(["us-east", "eu-central"]);
     locationRegistry.getDefaultLocationCodes.mockResolvedValue(["us-east"]);
     locationRegistry.getFirstDefaultLocationCode.mockResolvedValue("us-east");
     locationRegistry.getProjectAvailableLocationCodes.mockResolvedValue(["us-east", "eu-central"]);
@@ -167,11 +169,60 @@ describe("monitor-location-routing workload capabilities", () => {
     locationRegistry.hasProjectLocationRestrictions.mockResolvedValue(false);
   });
 
-  it("leaves HTTP monitors unrestricted across probe-only regions", async () => {
+  it("drops locations without the uptime capability from an explicit selection", async () => {
     await expect(
       resolveMonitorLocations(config(["eu-central", "us-east", "asia-pacific"]), "p1", { monitorType: "website" })
-    ).resolves.toEqual(["eu-central", "us-east", "asia-pacific"]);
-    expect(locationRegistry.getWorkloadCapableLocationCodes).not.toHaveBeenCalled();
+    ).resolves.toEqual(["eu-central"]);
+  });
+
+  it("falls back to the capable default when no selected uptime location is capable", async () => {
+    locationRegistry.getDefaultLocationCodes.mockResolvedValue(["us-east", "eu-central"]);
+    locationRegistry.getWorkloadCapableLocationCodes.mockResolvedValue(["asia-pacific", "us-east"]);
+    await expect(
+      resolveMonitorLocations(config(["eu-central"]), "p1", { monitorType: "website" })
+    ).resolves.toEqual(["us-east"]);
+  });
+
+  it("keeps the capable defaults for an uptime monitor with no selection, and one capable location when there is no capable default", async () => {
+    locationRegistry.getDefaultLocationCodes.mockResolvedValue(["eu-central", "us-east"]);
+    locationRegistry.getWorkloadCapableLocationCodes.mockResolvedValue(["asia-pacific", "us-east"]);
+    await expect(resolveDefaultMonitorLocations("p1", { monitorType: "website" })).resolves.toEqual(["us-east"]);
+    locationRegistry.getDefaultLocationCodes.mockResolvedValue(["eu-central"]);
+    await expect(resolveDefaultMonitorLocations("p1", { monitorType: "ping_host" })).resolves.toEqual(["asia-pacific"]);
+    locationRegistry.getDefaultLocationCodes.mockResolvedValue([]);
+    await expect(resolveDefaultMonitorLocations(undefined, { monitorType: "port_check" })).resolves.toEqual(["asia-pacific"]);
+  });
+
+  it("picks the first capable location the project may use when there is no default", async () => {
+    locationRegistry.getDefaultLocationCodes.mockResolvedValue([]);
+    locationRegistry.getWorkloadCapableLocationCodes.mockResolvedValue(["eu-central", "us-east", "asia-pacific"]);
+    locationRegistry.hasProjectLocationRestrictions.mockResolvedValue(true);
+    locationRegistry.getProjectAvailableLocationCodes.mockResolvedValue(["us-east", "asia-pacific"]);
+    await expect(resolveDefaultMonitorLocations("p1", { monitorType: "website" })).resolves.toEqual(["us-east"]);
+  });
+
+  it("keeps resolving to the self-hosted local location when no location row is enabled", async () => {
+    locationRegistry.getDefaultLocationCodes.mockResolvedValue([]);
+    locationRegistry.getWorkloadCapableLocationCodes.mockResolvedValue([]);
+    locationRegistry.getAllEnabledLocationCodes.mockResolvedValue([]);
+    locationRegistry.getFirstDefaultLocationCode.mockResolvedValue("local");
+    await expect(resolveDefaultMonitorLocations(undefined, { monitorType: "website" })).resolves.toEqual(["local"]);
+  });
+
+  it("reports a visible configuration error when no location can run uptime checks", async () => {
+    locationRegistry.getWorkloadCapableLocationCodes.mockResolvedValue([]);
+    const error = await resolveDefaultMonitorLocations("p1", { monitorType: "website" }).catch((e) => e);
+    expect(isMonitorLocationResolutionError(error.message)).toBe(true);
+    expect(error.message).toContain("uptime checks");
+  });
+
+  it("does not escape project restrictions for uptime defaults", async () => {
+    locationRegistry.hasProjectLocationRestrictions.mockResolvedValue(true);
+    locationRegistry.getProjectAvailableLocationCodes.mockImplementation(
+      async (_p: string, workload?: string) => (workload ? [] : ["eu-central"])
+    );
+    const error = await resolveDefaultMonitorLocations("p1", { monitorType: "website" }).catch((e) => e);
+    expect(error.message).toContain("uptime checks");
   });
 
   it("keeps only browser-capable locations for synthetic monitors", async () => {
@@ -204,7 +255,8 @@ describe("monitor-location-routing workload capabilities", () => {
 
   it("finds unsupported selections only when the config is enabled and the type is synthetic", async () => {
     await expect(findUnsupportedMonitorLocations(config(["eu-central", "us-east"]), "synthetic_test")).resolves.toEqual(["us-east"]);
-    await expect(findUnsupportedMonitorLocations(config(["us-east"]), "website")).resolves.toEqual([]);
+    await expect(findUnsupportedMonitorLocations(config(["eu-central", "us-east"]), "website")).resolves.toEqual(["us-east"]);
+    expect(unsupportedMonitorLocationsMessage(["us-east"], "website")).toBe("Uptime checks are not available in: us-east");
     await expect(
       findUnsupportedMonitorLocations({ ...config(["us-east"]), enabled: false }, "synthetic_test")
     ).resolves.toEqual([]);

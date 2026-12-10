@@ -173,6 +173,11 @@ export function LocationsTable() {
                   Default
                 </TableBadge>
               )}
+              {!loc.supportsMonitors && (
+                <TableBadge tone="neutral" compact>
+                  No uptime
+                </TableBadge>
+              )}
               {!loc.supportsBrowser && (
                 <TableBadge tone="neutral" compact>
                   No browser

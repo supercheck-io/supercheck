@@ -729,6 +729,13 @@
       "when": 1796814469003,
       "tag": "0103_deployment_source_ref_per_environment",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1796896145587,
+      "tag": "0104_location_supports_monitors",
+      "breakpoints": true
     }
   ]
 }

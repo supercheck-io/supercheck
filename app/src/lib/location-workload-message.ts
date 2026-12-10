@@ -9,6 +9,6 @@ export function workloadUnavailableMessage(workload: LocationWorkloadKind): stri
     case "k6":
       return "Performance tests are not available in this region.";
     default:
-      return "This workload is not available in this region.";
+      return "Uptime checks are not available in this region.";
   }
 }

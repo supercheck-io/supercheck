@@ -36,6 +36,7 @@ export function AddLocationDialog({
   const [isDefault, setIsDefault] = React.useState(false);
   // New locations start probe-only; heavy workloads are an explicit decision once
   // the region has suitable execution capacity.
+  const [supportsMonitors, setSupportsMonitors] = React.useState(true);
   const [supportsBrowser, setSupportsBrowser] = React.useState(false);
   const [supportsK6, setSupportsK6] = React.useState(false);
   const [sortOrder, setSortOrder] = React.useState("0");
@@ -53,6 +54,7 @@ export function AddLocationDialog({
     setLon("");
     setIsEnabled(true);
     setIsDefault(false);
+    setSupportsMonitors(true);
     setSupportsBrowser(false);
     setSupportsK6(false);
     setSortOrder("0");
@@ -102,6 +104,7 @@ export function AddLocationDialog({
         coordinates,
         isEnabled,
         isDefault: isDefault && isEnabled,
+        supportsMonitors,
         supportsBrowser,
         supportsK6,
         sortOrder: parseInt(sortOrder, 10) || 0,
@@ -259,6 +262,21 @@ export function AddLocationDialog({
               </h3>
               <div className="flex items-center justify-between gap-4">
                 <Label
+                  htmlFor="location-monitors"
+                  className="cursor-pointer leading-5"
+                >
+                  Uptime monitors
+                </Label>
+                <Switch
+                  className="shrink-0"
+                  id="location-monitors"
+                  aria-describedby="location-capabilities-help"
+                  checked={supportsMonitors}
+                  onCheckedChange={setSupportsMonitors}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <Label
                   htmlFor="location-browser"
                   className="cursor-pointer leading-5"
                 >
@@ -291,8 +309,7 @@ export function AddLocationDialog({
                 id="location-capabilities-help"
                 className="text-xs leading-relaxed text-muted-foreground"
               >
-                HTTP, SSL, ping and port monitors are always available in an
-                enabled location.
+                Uptime monitors cover HTTP, SSL, ping and port checks.
               </p>
             </div>
 

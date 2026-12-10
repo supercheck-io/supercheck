@@ -31,6 +31,7 @@ import {
 import {
   findLocationsOutsideProject,
   findUnsupportedMonitorLocations,
+  getMonitorWorkload,
   sameLocationSelection,
   unsupportedMonitorLocationsMessage,
 } from "@/lib/monitor-location-routing";
@@ -911,7 +912,7 @@ export async function PUT(req: NextRequest) {
         | { locationConfig?: LocationConfig | null }
         | null
         | undefined;
-      const unsupportedUpdate = effectiveType === monitorData[0]?.type && sameLocationSelection(effectiveConfig, monitorData[0]?.config) ? [] : await findUnsupportedMonitorLocations(
+      const unsupportedUpdate = getMonitorWorkload(effectiveType) === getMonitorWorkload(monitorData[0]?.type) && sameLocationSelection(effectiveConfig, monitorData[0]?.config) ? [] : await findUnsupportedMonitorLocations(
         effectiveConfig?.locationConfig,
         effectiveType,
       );

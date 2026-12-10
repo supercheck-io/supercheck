@@ -24,13 +24,14 @@ describe("location capabilities and availability on create", () => {
       createLocationSchema.safeParse({
         ...base,
         isEnabled: false,
+        supportsMonitors: false,
         supportsBrowser: false,
         supportsK6: false,
       }).success
     ).toBe(true);
   });
 
-  it.each(["isEnabled", "supportsBrowser", "supportsK6"])("rejects a non-boolean %s", (field) => {
+  it.each(["isEnabled", "supportsMonitors", "supportsBrowser", "supportsK6"])("rejects a non-boolean %s", (field) => {
     expect(createLocationSchema.safeParse({ ...base, [field]: "yes" }).success).toBe(false);
   });
 });

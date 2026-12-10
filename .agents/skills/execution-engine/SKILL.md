@@ -32,6 +32,7 @@ flowchart LR
 - App routes/actions/schedulers admit and enqueue Playwright, k6, and monitor work.
 - Scheduler processors execute in the app tier so scheduled work passes through central capacity policy. Workers must not consume scheduler payloads.
 - Worker processors under `worker/src/execution`, `worker/src/k6`, and `worker/src/monitor` run independently from the app release.
+- A location opts into uptime checks (`supports_monitors`), Playwright and k6 independently; `locationSupportsWorkload` is the one predicate, and a monitor with no explicit locations and no capable default resolves to one capable location.
 - Regional queues target configured locations; global queues are used only when any eligible worker may process the job.
 - Queue constants, payload types, status enums, retries, timeout meanings, IDs, and result contracts must remain in app/worker parity.
 

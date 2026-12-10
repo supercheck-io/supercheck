@@ -84,6 +84,7 @@ Fill in the fields below and select **Create Location**.
 | **Latitude**, **Longitude** | No | Coordinates for map visualization |
 | **Default location** | No | Makes it the default k6 job execution location |
 | **Sort Order** | No | Position in location lists |
+| **Uptime monitors** | No | Allows HTTP, SSL, ping, port, MCP and AI endpoint monitors in this location. On by default |
 | **Browser execution (Playwright)** | No | Allows synthetic (Playwright) monitors in this location. Off for new locations created in the dashboard |
 | **Performance tests (k6)** | No | Allows k6 tests pinned to this location. Off for new locations created in the dashboard |
 | **Enabled** | No | Makes the location available for new checks and runs. On by default; turn it off to stage a region before anyone can select it. A disabled location cannot be the default |
@@ -91,8 +92,9 @@ Fill in the fields below and select **Create Location**.
 <Accordions>
 <Accordion title="Workload capabilities" id="workload-capabilities">
 
-An enabled location always runs HTTP, SSL, ping, port, MCP and AI endpoint monitors. Browser (Playwright) and k6 workloads are opt-in per location:
+Uptime monitors, browser (Playwright) and k6 workloads are each switched per location:
 
+- **Uptime checks** need **Uptime monitors**. In the monitor form, locations without it stay visible but disabled ("Uptime checks are not available in this region."). A monitor with no locations selected runs from the default locations, or the first location that has it on when none is a default.
 - **Synthetic monitors** need **Browser execution**. In the monitor form, locations without it stay visible but disabled ("Browser checks are not available in this region."), and a monitor with such a location selected cannot be saved until you deselect it.
 - **k6 tests** need **Performance tests**. `global` runs on any eligible k6 worker.
 - **Playwright tests and CI jobs** have no location of their own. A project is rejected only when every location it may use is probe-only.

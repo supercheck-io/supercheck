@@ -101,7 +101,7 @@ interface LocationConfigSectionProps {
   value?: LocationConfig | null;
   onChange: (config: LocationConfig) => void;
   disabled?: boolean;
-  /** Effective monitor type; synthetic monitors only run in browser-capable locations. */
+  /** Effective monitor type; synthetic monitors only run in browser-capable locations, other types in uptime-capable ones. */
   monitorType?: string;
 }
 
@@ -138,7 +138,9 @@ function LocationConfigSectionComponent({
     const map: Record<string, boolean> = {};
     for (const loc of dynamicLocations) {
       map[loc.code] =
-        monitorType === "synthetic_test" ? loc.supportsBrowser !== false : true;
+        monitorType === "synthetic_test"
+          ? loc.supportsBrowser !== false
+          : loc.supportsMonitors !== false;
     }
     return map;
   }, [dynamicLocations, monitorType]);
@@ -349,7 +351,9 @@ function LocationConfigSectionComponent({
                             </div>
                             {unsupported && (
                               <p className="text-xs text-muted-foreground mt-1">
-                                Browser checks are not available in this region.
+                                {monitorType === "synthetic_test"
+                                  ? "Browser checks are not available in this region."
+                                  : "Uptime checks are not available in this region."}
                                 {isSelected && " Remove it to save this monitor."}
                               </p>
                             )}
