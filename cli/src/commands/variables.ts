@@ -1,6 +1,6 @@
 import { Command } from 'commander'
-import { chmod, readFile, stat, writeFile } from 'node:fs/promises'
-import { basename, extname } from 'node:path'
+import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, extname, join } from 'node:path'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import { logger } from '../utils/logger.js'
 import { output, outputDetail, outputMutation } from '../output/formatter.js'
@@ -168,6 +168,9 @@ function assertVariableKey(key: string): void {
   if (!VARIABLE_KEY.test(key)) {
     throw new CLIError('Variable key must be 4–20 characters: an uppercase letter, then uppercase letters, digits or underscores.', ExitCode.ConfigError)
   }
+  if (key.startsWith('SUPERCHECK_') || ['PATH', 'HOME', 'USER', 'NODE_ENV', 'PORT'].includes(key)) {
+    throw new CLIError(`${key} is reserved. Keys cannot start with SUPERCHECK_ or be PATH, HOME, USER, NODE_ENV or PORT.`, ExitCode.ConfigError)
+  }
 }
 const FILE_VARIABLE_EXTENSIONS = new Set(['.csv', '.json', '.txt', '.tsv', '.xml', '.yaml', '.yml'])
 const MAX_FILE_VARIABLE_BYTES = 5 * 1024 * 1024
@@ -223,12 +226,19 @@ varCommand
       () => client.getBytes(`/api/projects/${encodeURIComponent(projectId)}/variables/${encodeURIComponent(variable.id)}/download`),
     )
     if (options.out) {
-      // The content may be a secret: create the file owner-only (POSIX mode; Windows ignores it) and refuse to replace (or follow a symlink at) an existing path.
-      await writeFile(options.out, content, { mode: 0o600, flag: options.force ? 'w' : 'wx' }).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'EEXIST') throw new CLIError(`${options.out} already exists. Use --force to overwrite it.`, ExitCode.ConfigError)
+      // The content may be a secret: create the file owner-only (POSIX mode; Windows ignores it) and never write through an existing path.
+      // --force writes a new file beside it and renames it over the path, so a symlink or hard link there is replaced, not followed.
+      const target = options.force ? join(dirname(options.out), `.${basename(options.out)}.${process.pid}.tmp`) : options.out
+      await writeFile(target, content, { mode: 0o600, flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'EEXIST' && !options.force) throw new CLIError(`${options.out} already exists. Use --force to overwrite it.`, ExitCode.ConfigError)
         throw new CLIError(`Cannot write ${options.out}: ${error.code ?? error.message}`, ExitCode.ConfigError)
       })
-      if (options.force) await chmod(options.out, 0o600)
+      if (options.force) {
+        await rename(target, options.out).catch(async (error: NodeJS.ErrnoException) => {
+          await rm(target, { force: true })
+          throw new CLIError(`Cannot write ${options.out}: ${error.code ?? error.message}`, ExitCode.ConfigError)
+        })
+      }
       logger.success(`Saved ${stripControl(variable.fileName ?? key)} to ${options.out}`)
       outputMutation({ id: variable.id, key, path: options.out })
     } else {

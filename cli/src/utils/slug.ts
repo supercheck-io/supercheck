@@ -21,7 +21,7 @@ export function slugify(text: string): string {
       .replace(/-+/g, '-') // Collapse multiple hyphens
       .replace(/^-|-$/g, '') // Trim leading/trailing hyphens
       .slice(0, 50) || 'test' // Limit length, fallback to 'test'
-  )
+  ).replace(/^(con|prn|aux|nul|com\d|lpt\d)$/, '$1-test') // Windows reserves these names whatever the extension
 }
 
 /**

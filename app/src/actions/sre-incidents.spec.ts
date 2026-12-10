@@ -167,8 +167,8 @@ describe("getSreIncidentDetails investigation summary", () => {
     // A new open period: its own alert count, and late failures from the closed period are not counted in it.
     expect(sets[0]).toMatchObject({ alertCount: 0 });
     expect(inserted[1].eventData).toMatchObject({ state: "reopened", previousResolvedAt: resolvedAt.toISOString() });
-    // The previous resolution stays on the incident.
-    expect(sets[0]).not.toHaveProperty("resolutionSummary");
+    // The old resolution, root cause and confidence are cleared.
+    expect(sets[0]).toMatchObject({ resolutionSummary: null, rootCauseSummary: null, confidenceScore: null });
     expect(inserted.map((row) => (row.eventData as { state: string }).state)).toEqual(["incident_updated", "reopened"]);
     expect(jest.requireMock("@/lib/sre/incident-notifier").notifyIncidentEvent).toHaveBeenCalledWith(
       expect.objectContaining({ incidentId, event: "reopened" }),

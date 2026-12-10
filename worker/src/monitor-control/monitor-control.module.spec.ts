@@ -1,6 +1,10 @@
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
-import { MonitorControlModule } from './monitor-control.module';
+import {
+  MonitorControlModule,
+  controlPlaneSreTriageQueue,
+} from './monitor-control.module';
+import { SreAlertTriageQueueService } from '../monitor/services/sre-alert-triage-queue.service';
 import { MonitorControlRootModule } from './monitor-control-root.module';
 import { MonitorCycleProcessor } from './monitor-cycle.processor';
 import { MonitorCycleService } from './monitor-cycle.service';
@@ -27,6 +31,18 @@ describe('MonitorControlModule dependency graph', () => {
     // Starting any of these would bring up execution consumers or cleanup timers.
     expect(() => moduleRef.get(ExecutionService, { strict: false })).toThrow();
     expect(() => moduleRef.get(RedisService, { strict: false })).toThrow();
+    // No queue access: incident signals are no-ops reported as handled, so a failure never stalls on Redis.
+    const triage = moduleRef.get(SreAlertTriageQueueService);
+    expect(triage).toBe(controlPlaneSreTriageQueue);
+    await expect(
+      triage.enqueueSourceFailure({
+        sourceType: 'monitor',
+        sourceId: '00000000-0000-4000-8000-000000000000',
+        type: 'monitor_failure',
+        message: 'down',
+        firedAt: new Date().toISOString(),
+      }),
+    ).resolves.toBe(true);
     await moduleRef.close();
   });
 

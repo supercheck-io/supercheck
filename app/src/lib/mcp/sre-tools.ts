@@ -7,17 +7,18 @@ import { sreBillingErrorMessage } from "@/lib/sre/billing-error-messages";
 import { checkSreDailyTokenLimit } from "@/lib/sre/sre-daily-token-limit";
 import { checkSreEvidenceBriefRateLimit, checkSreIncidentUpdateRateLimit, checkSreInvestigationRateLimit, checkSreTriageRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { createManualIncident, updateIncidentResources } from "@/lib/sre/manual-incident";
+import { findOpenSimilarIncidents } from "@/lib/sre/similar-incidents";
 import { cancelMaintenanceWindow, createMaintenanceWindow, deleteMaintenanceWindow, endMaintenanceWindow, extendMaintenanceWindow, updateMaintenanceWindow } from "@/lib/maintenance/windows";
 import { acknowledgeIncident, addIncidentUpdate, assignIncident, MAX_INCIDENT_UPDATE_LENGTH, MAX_RESOLUTION_SUMMARY_LENGTH, resolveIncident } from "@/lib/sre/incident-lifecycle";
 import { editIncident, INCIDENT_EDIT_STATUSES, INCIDENT_SEVERITIES } from "@/lib/sre/incident-edit";
-import { expectedUpdatedAtSchema, postmortemSectionsSchema } from "@/lib/sre/postmortem-format";
+import { expectedUpdatedAtSchema, postmortemSaveSectionsSchema } from "@/lib/sre/postmortem-format";
 import { savePostmortem } from "@/lib/sre/postmortem-save";
 import { investigationGuidanceSchema } from "@/lib/sre/feedback-note";
 import { generateEvidenceBrief } from "@/lib/sre/evidence-brief-generator";
-import { runSreEvidenceBriefGeneration } from "@/lib/sre/evidence-brief-orchestrator";
+import { completeSreEvidenceBrief, startSreEvidenceBrief } from "@/lib/sre/evidence-brief-orchestrator";
 import { isSreEnabled } from "@/sre/lib/feature-gates";
 import { completeSreIncidentInvestigation, startSreIncidentInvestigation } from "@/sre/lib/investigation-runner";
-import { runSreIncidentTriage } from "@/sre/lib/triage-runner";
+import { completeSreIncidentTriage, startSreIncidentTriage } from "@/sre/lib/triage-runner";
 import { createLogger } from "@/lib/logger/index";
 import { and, eq, gte } from "drizzle-orm";
 import { sreIncidents, sreInvestigationRuns } from "@/db/schema";
@@ -81,7 +82,7 @@ async function startGate(ctx: McpCallContext, kind: "triage" | "investigate" | "
   // Triage and briefs run detached, so a missing incident must be refused here, not logged later.
   const [incident] = await db.select({ id: sreIncidents.id }).from(sreIncidents)
     .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, ctx.organizationId), eq(sreIncidents.projectId, ctx.projectId))).limit(1);
-  if (!incident) throw new McpToolFailure("not_found", "Incident not found");
+  if (!incident) throw new McpToolFailure("not_found", "Incident not found or access denied");
   // Triage and briefs run detached, so a run already in flight (the runner's one-active-run 409) is refused here,
   // not just logged. Runs older than the stale window do not count: the runner recovers them when it starts.
   if (kind !== "investigate") {
@@ -108,7 +109,7 @@ async function startGate(ctx: McpCallContext, kind: "triage" | "investigate" | "
   }
 }
 
-const POLL = "Poll with list_investigations (incidentId) and get_investigation; this call returns before the run finishes.";
+const POLL = "Poll with get_investigation (investigationRunId) or list_investigations (incidentId); this call returns before the run finishes.";
 
 /** Incident write tools (mcp:incidents:write) and AI SRE start tools (mcp:sre). Always registered; each call checks RBAC, then the scope. */
 export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void {
@@ -149,7 +150,18 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
         "mcp",
       );
       if (!result.ok) throw new McpToolFailure(result.code === "forbidden" ? "forbidden" : result.code, result.error);
-      return { id: result.incident.id, incidentNumber: result.incident.incidentNumber, ...(result.warning ? { warning: result.warning } : {}) };
+      // Repeated prompts or retries can declare the same outage twice: name the open incidents that look alike.
+      const similarOpen = await findOpenSimilarIncidents({
+        organizationId: ctx.organizationId, projectId: ctx.projectId, incidentId: result.incident.id,
+        title: input.title, primaryServiceId: input.primaryServiceId ?? null,
+      }).catch((error) => { logger.error({ err: error }, "MCP similar-incident lookup failed"); return []; });
+      return {
+        id: result.incident.id, incidentNumber: result.incident.incidentNumber, ...(result.warning ? { warning: result.warning } : {}),
+        ...(similarOpen.length ? {
+          similarOpen: similarOpen.map((i) => ({ id: i.id, incidentNumber: i.incidentNumber, title: safeText(i.title, 200), status: i.status })),
+          note: "Other open incidents look like the same outage. Ask the user whether this one is a duplicate before working on it.",
+        } : {}),
+      };
     });
   // Creating a window mutes alerts and incidents for what it covers, so every window tool is destructive too.
   const windowWrite = { resource: "monitor", action: "update", scope: MCP_INCIDENTS_WRITE_SCOPE, destructive: true } as const;
@@ -205,6 +217,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       monthDay: z.number().int().nullish(),
     },
     async ({ id, serviceIds, monitorIds, ...input }) => {
+      if (serviceIds === undefined && monitorIds === undefined && Object.values(input).every((value) => value === undefined)) throw new McpToolFailure("invalid", "Pass at least one field to change");
       const targets = serviceIds || monitorIds ? { serviceIds: serviceIds ?? [], monitorIds: monitorIds ?? [] } : undefined;
       return windowOut(await updateMaintenanceWindow(windowActor(), id, { ...input, ...(targets ? { targets } : {}) }, "mcp"));
     });
@@ -257,7 +270,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       return { incidentNumber: result.incident.incidentNumber, changed: result.changed !== false };
     });
   tool("save_incident_postmortem", "Save the post-mortem sections of a resolved incident. A section left out is saved empty, so pass every section you want to keep. Pass expectedUpdatedAt (the post-mortem updatedAt you read, null if there was none) to reject the save with a conflict when someone changed it since; without it the save overwrites." + UNTRUSTED, changing,
-    { id: idArg, sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema },
+    { id: idArg, sections: postmortemSaveSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema },
     async ({ id, sections, expectedUpdatedAt }) => {
       const limit = await checkSreIncidentUpdateRateLimit(ctx.userId, id);
       if (!limit.allowed) throw new McpToolFailure("rate_limited", "Too many incident updates. Try again shortly.");
@@ -278,11 +291,15 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
   const sreNotifying = { ...sreStart, openWorld: true } as const;
   tool("triage_incident", "Start AI triage of an incident. " + POLL + UNTRUSTED, sreNotifying, { incidentId: idArg }, async ({ incidentId }) => {
     await startGate(ctx, "triage", incidentId);
-    // Detached: triage can outlive the request. The run row is created inside, so it shows up in list_investigations.
-    after(() => runSreIncidentTriage({ ...actor, incidentId }).then((r) => {
+    // The run row is taken now, so a second concurrent call is refused here (as REST does) instead of reporting a run that never starts.
+    const input = { ...actor, incidentId };
+    const started = await startSreIncidentTriage(input);
+    if (!started.success) throw new McpToolFailure(started.status === 404 ? "not_found" : started.status === 402 ? "subscription_required" : started.status === 409 ? "conflict" : "internal_error", started.error);
+    // Detached: triage can outlive the request.
+    after(() => completeSreIncidentTriage(started, input).then((r) => {
       if (!r.success) logger.error({ incidentId, status: r.status }, "MCP triage did not complete");
     }, (error) => logger.error({ err: error, incidentId }, "MCP triage failed")));
-    return { accepted: true, incidentId, next: POLL };
+    return { accepted: true, incidentId, investigationRunId: started.investigationRunId, next: POLL };
   });
   tool("investigate_incident", "Start a full AI investigation of an incident. Uses one investigation from the plan allowance, or overage once it is used up. Live connectors need the connector investigate permission. " + POLL + UNTRUSTED, sreNotifying,
     { incidentId: idArg, useLiveConnectors: z.boolean().default(false), guidance: investigationGuidanceSchema.nullish() },
@@ -296,13 +313,16 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       }, (error) => logger.error({ err: error, incidentId, investigationRunId: started.investigationRunId }, "MCP investigation failed")));
       return { accepted: true, investigationRunId: started.investigationRunId, next: POLL };
     });
-  tool("generate_incident_brief", "Generate an AI evidence brief for an incident. Needs a paid plan. " + POLL + UNTRUSTED, sreStart, { incidentId: idArg }, async ({ incidentId }) => {
+  tool("generate_incident_brief", "Generate an AI evidence brief for an incident. Needs a paid plan. Read the brief text from get_investigation (briefSummary) once the run completes. " + POLL + UNTRUSTED, sreStart, { incidentId: idArg }, async ({ incidentId }) => {
     await startGate(ctx, "brief", incidentId);
-    after(() => runSreEvidenceBriefGeneration({ ...actor, incidentId, generateBrief: generateEvidenceBrief }).then((r) => {
+    const input = { ...actor, incidentId, generateBrief: generateEvidenceBrief };
+    const started = await startSreEvidenceBrief(input);
+    if (!started.success) throw new McpToolFailure(started.conflict ? "conflict" : "not_found", started.error);
+    after(() => completeSreEvidenceBrief(started, input).then((r) => {
       if (!r.success) return logger.error({ incidentId }, "MCP evidence brief did not complete");
       revalidatePath("/incidents");
       revalidatePath(`/incidents/${incidentId}`);
     }, (error) => logger.error({ err: error, incidentId }, "MCP evidence brief failed")));
-    return { accepted: true, incidentId, next: POLL };
+    return { accepted: true, incidentId, investigationRunId: started.run.id, next: POLL };
   });
 }

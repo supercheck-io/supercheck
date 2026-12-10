@@ -63,6 +63,8 @@ type Scope = {
   incidentId: string | null;
   userId?: string | null;
   investigationRunId?: string | null;
+  /** Unattended run (no person watching): MCP tools not marked read-only are refused. */
+  automatic?: boolean;
 };
 
 export async function executeMcpToolCall(input: {
@@ -126,8 +128,8 @@ export async function executeMcpToolCall(input: {
       executedAt: new Date(),
     });
 
-  // The allowlist is the only authorization source; server annotations are ignored.
-  const resolved = resolveMcpToolCall(connector.config, call.tool, call.arguments);
+  // The allowlist is the only authorization source; the server's read-only hint only narrows it, for unattended runs.
+  const resolved = resolveMcpToolCall(connector.config, call.tool, call.arguments, { automatic: scope.automatic });
   if (!resolved.ok) {
     await audit("agent.mcp.call_tool.rejected", {
       status: "error",
@@ -185,6 +187,7 @@ export async function executeMcpToolCall(input: {
       tool: resolved.tool.name,
       arguments: resolved.arguments,
       inputSchema: resolved.tool.inputSchema,
+      ...(scope.automatic ? { automatic: true as const } : {}),
     },
     budget,
     authorizedBy: "agent",

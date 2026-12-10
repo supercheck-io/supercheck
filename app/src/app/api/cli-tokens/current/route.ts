@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { apikey } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
+import { lockKeyTree, lockProjectForKeyIssuance } from "@/lib/auth/cli-key-service";
 import { createLogger } from "@/lib/logger/pino-config";
 
 const logger = createLogger({ module: "cli-tokens" });
@@ -26,7 +27,23 @@ export async function DELETE() {
     }
 
     const tokenId = context.cliTokenId;
-    await db.delete(apikey).where(eq(apikey.id, tokenId));
+    const cascaded = await db.transaction(async (tx) => {
+      await lockProjectForKeyIssuance(tx, context.project.id);
+      const children = await lockKeyTree(tx, tokenId);
+      await tx.delete(apikey).where(inArray(apikey.id, [tokenId, ...children]));
+      return children;
+    });
+    for (const childId of cascaded) {
+      await logAuditEvent({
+        userId: context.userId,
+        organizationId: context.organizationId,
+        action: "cli_token_revoked",
+        resource: "api_key",
+        resourceId: childId,
+        metadata: { projectId: context.project.id, cascadedFrom: tokenId },
+        success: true,
+      });
+    }
 
     await logAuditEvent({
       userId: context.userId,
