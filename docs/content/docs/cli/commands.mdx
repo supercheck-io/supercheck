@@ -157,11 +157,11 @@ Deploy records returned IDs in `supercheck.state.json`. Share it with CI so late
 | `supercheck ci init --github` | Write `.github/workflows/supercheck.yml` | `--path <file>`, `--force` |
 | `supercheck agent install` | Install the Supercheck skill for a coding agent | `--target`, `--path`, `--pointer`, `--force` |
 | `supercheck whoami` | Show the authenticated project, role and token details | — |
-| `supercheck logout` | Revoke the stored key, then clear stored credentials | `--keep-key` |
+| `supercheck logout` | Revoke the stored key (not the keys created with it), then clear stored credentials | `--keep-key` |
 
 `whoami` prints User, Token, API URL, Project, Role, Expires and Last used when your role may view API keys. The organization appears only with `--json`. A project viewer cannot sign in with the CLI, so it cannot use `whoami` either.
 
-`logout` asks the server to revoke the stored key, with the tokens and trigger keys created with it, before it removes local credentials. `--keep-key` keeps the old behaviour and removes them locally only. Logout still succeeds offline or when revocation fails, and says the key may still be valid and where to revoke it.
+`logout` asks the server to revoke the stored key, then removes local credentials. Tokens and trigger keys created with that key are not revoked; when some stay active, logout prints how many and where to revoke them. `--keep-key` removes credentials locally only. Logout still succeeds offline or when revocation fails, and says the key may still be valid and where to revoke it.
 
 <Accordions>
 <Accordion title="supercheck login: flags and browser sign-in" id="supercheck-login">

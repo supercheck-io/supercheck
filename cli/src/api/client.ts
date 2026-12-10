@@ -11,6 +11,19 @@ const DEFAULT_TIMEOUT_MS = 30_000
 const MAX_RETRIES = 3
 const RETRY_BACKOFF_MS = 1_000
 const MAX_RETRY_AFTER_SECONDS = 60
+// A timed-out read is retried once: more would leave a black-holed endpoint hanging for minutes.
+const MAX_TIMEOUT_RETRIES = 1
+// Failures before the request was sent, so retrying any method cannot duplicate a write.
+const CONNECT_PHASE_CODES = new Set(['UND_ERR_CONNECT_TIMEOUT', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'])
+
+function isConnectPhaseError(error: unknown, depth = 0): boolean {
+  if (!error || typeof error !== 'object' || depth > 5) return false
+  const { code, cause, errors } = error as { code?: unknown; cause?: unknown; errors?: unknown[] }
+  if (typeof code === 'string' && CONNECT_PHASE_CODES.has(code)) return true
+  // An AggregateError counts only when every attempt failed before sending (e.g. each resolved address refused).
+  if (Array.isArray(errors) && errors.length > 0) return errors.every((e) => isConnectPhaseError(e, depth + 1))
+  return isConnectPhaseError(cause, depth + 1)
+}
 
 export interface ApiClientOptions {
   baseUrl?: string
@@ -102,7 +115,10 @@ export class ApiClient {
    * - 429 (rate limit): retried for all methods (with Retry-After header)
    * - 5xx (server error): retried only for idempotent methods (GET, PUT, DELETE, HEAD, OPTIONS)
    * - Network errors: retried only for idempotent methods
-   * - POST and PATCH are NOT retried on 5xx/network errors to prevent duplicate mutations
+   * - Connect-phase failures (connect timeout, refused, DNS): retried for every method, because no request bytes were sent
+   * - Timeouts: retried once, only for GET, HEAD and OPTIONS (the server may still be running a slow write), and
+   *   never for text or binary downloads, which are large and already had the full timeout
+   * - POST and PATCH are NOT retried on 5xx/other network errors to prevent duplicate mutations
    */
   async request<T = unknown>(
     method: string,
@@ -239,6 +255,14 @@ export class ApiClient {
         if (err instanceof ApiRequestError) throw err
 
         if (err instanceof DOMException && err.name === 'AbortError') {
+          if (
+            ['GET', 'HEAD', 'OPTIONS'].includes(upperMethod) && !options?.text && !options?.binary &&
+            attempt < Math.min(maxRetries, MAX_TIMEOUT_RETRIES)
+          ) {
+            logger.debug(`Request to ${targetOrigin} timed out. Retrying...`)
+            await this.sleep(RETRY_BACKOFF_MS * Math.pow(2, attempt))
+            continue
+          }
           throw new TimeoutError(`Request to ${targetOrigin} timed out after ${timeout}ms: ${method} ${path}`)
         }
 
@@ -246,7 +270,7 @@ export class ApiClient {
         failedAttempt = true
 
         // Non-idempotent methods (POST, PATCH) must NOT be retried on network errors to prevent duplicate mutations
-        if (!isIdempotent) {
+        if (!isIdempotent && !isConnectPhaseError(err)) {
           throw new ApiRequestError(
             `Request to ${targetOrigin} failed: ${networkErrorMessage(err)}`,
           )

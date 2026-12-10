@@ -102,6 +102,43 @@ describe("requeueMissedAlerts", () => {
     expect(enqueueMock).not.toHaveBeenCalled();
   });
 
+  it("leaves a late failure alone once the source's incident was resolved after it fired", async () => {
+    // The processor answers resolved_incident for such a row and writes nothing, so it must not be requeued every tick.
+    await processSreBackgroundAlertTriageJob({ alertHistoryId: await alert(20) });
+    const [incident] = await incidents();
+    await mockDatabase.update(schema.sreIncidents).set({ status: "resolved", resolvedAt: minutesAgo(1) }).where(eq(schema.sreIncidents.id, incident.id));
+    const late = await alert(5);
+    expect(await processSreBackgroundAlertTriageJob({ alertHistoryId: late })).toMatchObject({ skipped: true, reason: "resolved_incident" });
+    enqueueMock.mockClear();
+    expect(await requeueMissedAlerts()).toBe(0);
+    // An SSL notice has its own incident, so a resolved failure incident does not cover it.
+    await alert(5, "ssl_expiring");
+    expect(await requeueMissedAlerts()).toBe(1);
+    // Had the incident been resolved before that failure fired, it is new and still picked up.
+    await mockDatabase.update(schema.sreIncidents).set({ resolvedAt: minutesAgo(10) }).where(eq(schema.sreIncidents.id, incident.id));
+    expect(await requeueMissedAlerts()).toBe(2);
+  });
+
+  it("leaves a late SSL notice alone once its own incident was resolved after it fired", async () => {
+    await processSreBackgroundAlertTriageJob({ alertHistoryId: await alert(20, "ssl_expiring") });
+    const [incident] = await incidents();
+    await mockDatabase.update(schema.sreIncidents).set({ status: "resolved", resolvedAt: minutesAgo(1) }).where(eq(schema.sreIncidents.id, incident.id));
+    const late = await alert(5, "ssl_expiring");
+    expect(await processSreBackgroundAlertTriageJob({ alertHistoryId: late })).toMatchObject({ skipped: true, reason: "resolved_incident" });
+    enqueueMock.mockClear();
+    expect(await requeueMissedAlerts()).toBe(0);
+  });
+
+  it("still picks up a failure when only the source's SSL incident was resolved after it fired", async () => {
+    // The processor keys an incident by alert type, so a resolved SSL incident never absorbs a failure.
+    await processSreBackgroundAlertTriageJob({ alertHistoryId: await alert(20, "ssl_expiring") });
+    const [incident] = await incidents();
+    await mockDatabase.update(schema.sreIncidents).set({ status: "resolved", resolvedAt: minutesAgo(1) }).where(eq(schema.sreIncidents.id, incident.id));
+    enqueueMock.mockClear();
+    await alert(5);
+    expect(await requeueMissedAlerts()).toBe(1);
+  });
+
   it("picks up a missed alert once the one-minute grace has passed", async () => {
     await alert(1.5);
     expect(await requeueMissedAlerts()).toBe(1);
