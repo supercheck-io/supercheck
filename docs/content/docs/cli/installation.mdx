@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: Install the Supercheck CLI with Node.js 20 or later. Verify the install, sign in, initialize a project with init, add test dependencies or use Docker.
+description: Install the Supercheck CLI with Node.js 20 or later, verify it, sign in, initialize a project, add test dependencies or use Docker.
 ---
 
 Requires **Node.js 20** or later.
@@ -65,7 +65,7 @@ supercheck init
 `supercheck job trigger` uses `SUPERCHECK_TRIGGER_KEY`, not the CLI token. Add `SUPERCHECK_TOKEN` only when you also use `--wait` or other API commands.
 </Callout>
 
-Local runs need no account: `supercheck test run --offline --file <path>` or `supercheck job run --id <name-or-id> --local --offline` use local Playwright and k6 and skip server validation. For agent setup, see [Agent quickstart](/docs/cli/agent-quickstart).
+Local runs need no account: `supercheck test run --offline --file <path>` or `supercheck job run --id <name-or-id> --local --offline`. For agent setup, see [Agent quickstart](/docs/cli/agent-quickstart).
 
 ## What `init` creates
 
@@ -77,7 +77,13 @@ my-project/
 └── supercheck.config.ts
 ```
 
-`init` also creates `package.json` if missing, writes `tsconfig.supercheck.json` and example tests, updates `.gitignore`, and installs `@supercheck/cli`, `typescript`, `@types/node`, `@playwright/test` and `@types/k6` as dev dependencies. It downloads Playwright **chromium** and warns if **k6** is missing. With `--skip-examples`, it writes no examples and skips `@playwright/test` and chromium.
+`init` also:
+
+- creates `package.json` if missing, `tsconfig.supercheck.json` and example tests, and updates `.gitignore`;
+- installs `@supercheck/cli`, `typescript`, `@types/node`, `@playwright/test` and `@types/k6` as dev dependencies;
+- downloads Playwright **chromium** and warns if **k6** is missing.
+
+With `--skip-examples` it writes no examples and skips `@playwright/test` and chromium.
 
 ## Test dependencies
 
@@ -103,7 +109,7 @@ See [CI/CD](/docs/cli/ci-cd) for pipeline examples.
 <Accordions>
 <Accordion title="Proxy configuration" id="proxy-configuration">
 
-The CLI honors standard proxy variables:
+The CLI reads standard proxy variables:
 
 ```bash
 export HTTPS_PROXY="http://proxy.corp.com:8080"
@@ -117,7 +123,7 @@ supercheck job trigger <id> --wait
 <Accordion title="Uninstall" id="uninstall">
 
 ```bash
-supercheck logout   # try to revoke the stored key, then clear credentials (see the warning if revocation fails)
+supercheck logout   # tries to revoke the stored key, then clears credentials
 npm uninstall -g @supercheck/cli
 ```
 

@@ -3,7 +3,7 @@ title: Command reference
 description: Look up every Supercheck CLI command by group, including jobs, runs, tests, monitors, variables and AI SRE, with global flags, exit codes and JSON output.
 ---
 
-Every command is `supercheck <group> <command>`. Run `supercheck <command> --help` for options.
+Usage: `supercheck <group> <command>`. Add `--help` for options.
 
 | Group | Commands |
 |---|---|
@@ -26,7 +26,11 @@ Every command is `supercheck <group> <command>`. Run `supercheck <command> --hel
 | [Monitoring-as-Code](#monitoring-as-code) | `pull`, `diff`, `deploy`, `destroy` |
 | [Utilities](#utilities) | `health`, `locations`, `upgrade`, `doctor` |
 
-Heartbeat and MCP monitors (`--type heartbeat`, `--type mcp_server`, `monitor heartbeat-url`, `heartbeat ping`), `--preset ai-endpoint`, agent tests, `notification test`, and the `incident` and `maintenance` groups need CLI 0.6.0 or later. `incident note`, `incident status`, `incident postmortem-save`, `heartbeat ping --exit-code` and the heartbeat `--cron` and `--timezone` flags need CLI 0.7.0 or later and a Supercheck 1.7.0 server. Run `supercheck --version` to check yours.
+Minimum versions (`supercheck --version`):
+
+- **0.5.0:** `tokens` and `projects` aliases.
+- **0.6.0:** heartbeat and MCP monitors, `--preset ai-endpoint`, agent tests, `notification test`, `incident` and `maintenance`.
+- **0.7.0** (needs Supercheck 1.7.0): `incident note`, `incident status`, `incident postmortem-save`, `heartbeat ping --exit-code`, heartbeat `--cron` and `--timezone`.
 
 ## Common tasks
 
@@ -44,12 +48,12 @@ Heartbeat and MCP monitors (`--type heartbeat`, `--type mcp_server`, `monitor he
 
 ## Global flags
 
-Available on all commands, before or after the subcommand, for example `supercheck --json job trigger <job-id> --wait`.
+Work on any command, before or after the subcommand.
 
 | Flag | Description |
 |---|---|
 | `--json` | JSON output for scripting |
-| `--envelope` | Include pagination metadata with JSON list results; requires `--json` |
+| `--envelope` | Pagination metadata in JSON lists; needs `--json` |
 | `--show-secrets` | Disable redaction of sensitive fields |
 | `--quiet` | Only IDs and errors |
 | `--wide` | Tables without width limits |
@@ -57,9 +61,8 @@ Available on all commands, before or after the subcommand, for example `superche
 | `--debug` | Debug logging |
 | `-v`, `--version` | Show version |
 
-Config-aware commands (`config`, `diff`, `deploy`, `pull`, `validate`, `destroy`) also accept `--config <path>`.
-
-Delete commands (`job`, `test`, `monitor`, `run`, `requirement`, `var`, `tag`, `notification`) and `destroy` need project admin or higher.
+- Config-aware commands (`config`, `diff`, `deploy`, `pull`, `validate`, `destroy`) also accept `--config <path>`.
+- Delete commands (`job`, `test`, `monitor`, `run`, `requirement`, `var`, `tag`, `notification`) and `destroy` need project admin or higher.
 
 <Accordions>
 <Accordion title="JSON output and secret redaction" id="json-output">
@@ -68,57 +71,55 @@ Delete commands (`job`, `test`, `monitor`, `run`, `requirement`, `var`, `tag`, `
 - List commands print a JSON array. Add `--envelope` for pagination metadata.
 - Local test and job runs emit bounded NDJSON `local.result` records.
 - Fatal errors go to stderr as JSON with `error`, `exitCode`, and API `status` and `details` when available.
-- Sensitive fields are redacted by default: notification webhook URLs, Discord and Teams webhook credentials and provider config headers. Monitor target URLs stay visible and credential headers are masked. Use `--show-secrets` only when the output is handled securely.
-- Creating a trigger key requires `--show-secrets` to show its one-time value. Without it the command fails before sending the request.
+- Redacted by default: credential fields, as listed in [Authentication](/docs/cli/authentication). Monitor target URLs stay visible. Use `--show-secrets` only where the output is handled securely.
+- Creating a trigger key needs `--show-secrets` to show its one-time value. Without it the command fails before sending the request.
 
 </Accordion>
 <Accordion title="Terminal output details" id="investigation-status-and-terminal-output">
 
-- Use `--wide` for unrestricted table values or `--json` for complete payloads. `--no-color` and `NO_COLOR` disable colors. Pipes get no colors or spinners, and closing a pipe early (`supercheck ... | head`) ends the command quietly.
+- `NO_COLOR` also disables colors. Pipes get no colors or spinners, and closing one early (`... | head`) ends the command quietly.
 - `config print` prints indented JSON with secret variable values masked.
-- In table output, test create and update summaries omit the script. With `--json`, `test create` prints the created test and `test update` returns its script as plain text. `test get <id> --include-script` reads the decoded source, redacted unless you add `--show-secrets`.
-- SRE output uses the same Field/Value tables as monitors, tests and jobs. Triage separates run metadata from the summary. Copilot answers and evidence briefs have report headings; `--quiet` suppresses their content. `--json` wins over `--quiet`.
+- Table output of `test create` and `test update` omits the script. With `--json`, `test create` prints the created test and `test update` returns its script as plain text. `test get <id> --include-script` reads the decoded source, redacted unless you add `--show-secrets`.
+- SRE output uses the same Field/Value tables as monitors, tests and jobs. Copilot answers and evidence briefs have report headings; `--quiet` suppresses their content. `--json` wins over `--quiet`.
 
 </Accordion>
 </Accordions>
 
 ## Exit codes
 
-| Code | Meaning | Example |
-|---|---|---|
-| `0` | Success | Job completed |
-| `1` | General error | Test failed, monitor down |
-| `2` | Authentication error | Invalid or expired token |
-| `3` | Configuration error | Missing config, invalid schema |
-| `4` | Network or API error | API unreachable, 5xx, or a not-found resource (HTTP 404, `NOT_FOUND`) |
-| `5` | Timeout | Operation exceeded timeout, stream idle timeout |
-| `130` | Interrupted | Ctrl+C during a stream |
+| Code | Meaning |
+|---|---|
+| `0` | Success |
+| `1` | General error: test failed, monitor down, missing required flag |
+| `2` | Authentication error: invalid or expired token |
+| `3` | Configuration error: missing config, invalid schema |
+| `4` | Network or API error: unreachable, or any API error response other than 401, such as not found (404), a conflict (409) or a 5xx. Exceptions: `whoami`, `login --token` and `link` exit `2` on 403 (the token's owner lost access), browser `login` exits `2` when the request is denied or expires, or the server has browser login turned off, and `destroy` exits `4` on any error while it lists resources, including a 401 |
+| `5` | Timeout: operation or stream idle |
+| `130` | Interrupted (Ctrl+C during a stream) |
 
-An operation that needs confirmation exits `3` when declined or when input closes (`ABORTED`). In a non-interactive session it exits `3` with `CONFIRMATION_REQUIRED`. Review the plan, then pass `--force` to apply the authorized change.
-
-`validate` exits `3` when the config lists no tests or resources at all, and `test run --all` exits `3` when it finds no local tests.
-
-A missing required flag is a usage error from the CLI parser: it exits `1` and names the missing option (`INVALID_ARGUMENT` under `--json`). Run the command with `--help` for its usage.
+- A missing required flag exits `1` and names the option (`INVALID_ARGUMENT` under `--json`).
+- A declined confirmation or closed input exits `3` (`ABORTED`). A non-interactive session exits `3` with `CONFIRMATION_REQUIRED`. Review the plan, then pass `--force`.
+- `validate` exits `3` when the config lists no tests or resources. `test run --all` exits `3` when it finds no local tests.
 
 ## Agent-first operation
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `supercheck skills [topic]` | Print the offline workflow index or a focused guide: `onboarding`, `authoring`, `local`, `sync`, `configure`, `execute`, `ci`, `ship`, `safety`, `investigate`. Bundled with the CLI version; no credentials | — |
+| `supercheck skills [topic]` | Print the offline workflow index or one guide: `onboarding`, `authoring`, `local`, `sync`, `configure`, `execute`, `ci`, `ship`, `safety`, `investigate`. Bundled with the CLI; no credentials | — |
 | `supercheck skills install` | Write a `.agents/skills/supercheck/SKILL.md` pointer. Existing files are kept unless `--force` | `--path <directory>`, `--force` |
 | `supercheck capabilities` | Report CLI version, local capabilities (including status page mutations) and whether credentials are present | `--online` |
-| `supercheck schema config` | Describe the installed configuration schema without loading repository code; the full structure with `--json` | `--json` |
+| `supercheck schema config` | Describe the config schema without loading repository code; full structure with `--json` | `--json` |
 
-`--online` verifies the API context with one request. It does not prove that every server feature is available or that the token may perform every operation.
+`--online` checks the API context with one request. It does not prove features or permissions.
 
 ### Machine-readable plans and writes
 
 - `diff --json` and `deploy --dry-run --json` return plans on stdout.
 - Successful deploys return per-resource results with server-assigned IDs and the state-file path.
 - `pull --dry-run --json` describes the remote resources and config path it would write.
-- Other mutation `--dry-run --json` commands return the proposed request payload.
+- Other `--dry-run --json` mutations return the proposed request payload.
 
-JSON errors on stderr carry a stable `code` to branch on, plus `retryable` and suggested `nextActions` where useful.
+JSON errors on stderr carry a stable `code` to branch on, plus `retryable` and `nextActions` where useful.
 
 | Code | Meaning |
 |---|---|
@@ -129,17 +130,15 @@ JSON errors on stderr carry a stable `code` to branch on, plus `retryable` and s
 | `SPENDING_LIMIT_REACHED` | The organization's spending limit blocks execution |
 | `RATE_LIMITED` / `SERVICE_UNAVAILABLE` | Retryable |
 | `VALIDATION_FAILED` | The request was rejected as invalid |
-| `CONFIG_INVALID` | The local config, flags or environment failed validation, such as an unknown service name (exit `3`) |
-| `INVALID_ARGUMENT` | The CLI parser rejected a flag or argument, such as a missing required one (exit `1`) |
+| `CONFIG_INVALID` | Local config, flags or environment failed validation, such as an unknown service name (exit `3`) |
+| `INVALID_ARGUMENT` | The parser rejected a flag or argument, such as a missing required one (exit `1`) |
 | `NOT_FOUND` | The resource does not exist or is outside the credential's project (HTTP 404, exit `4`) |
 | `CONFLICT` | The write collided with an existing resource, such as a duplicate tag name |
 | `CONFIRMATION_REQUIRED` | A write needs `--force` |
 | `PAYMENT_REQUIRED` | The server answered 402 without a recognised reason; run `supercheck plan` |
-| `AUTHORIZATION_PENDING` | `login` without `--json` or a terminal started a browser login that is not approved yet (exit `2`); approve it, then run `login` again |
+| `AUTHORIZATION_PENDING` | A browser login is not approved yet (exit `2`); approve it, then run `login` again |
 | `DEVICE_CODE_DENIED`, `DEVICE_CODE_EXPIRED`, `DEVICE_CODE_CONSUMED`, `DEVICE_LOGIN_UNVERIFIED`, `TOKEN_LIMIT_REACHED` | Browser-login outcomes |
 | `CONTEXT_MISMATCH` | The config's API URL, organization or project does not match the logged-in context; see `supercheck link` |
-
-The CLI checks that the config's organization and project match the authenticated context before sync operations.
 
 <Callout type="info">
 Deploy records returned IDs in `supercheck.state.json`. Share it with CI so later deploys manage the same resources. Names alone do not establish ownership: pull an existing resource or set its explicit ID. See [Deployment state](/docs/cli/configuration#deployment-state).
@@ -159,33 +158,32 @@ Deploy records returned IDs in `supercheck.state.json`. Share it with CI so late
 | `supercheck whoami` | Show the authenticated project, role and token details | — |
 | `supercheck logout` | Revoke the stored key (not the keys created with it), then clear stored credentials | `--keep-key` |
 
-`whoami` prints User, Token, API URL, Project, Role, Expires and Last used when your role may view API keys. The organization appears only with `--json`. A project viewer cannot sign in with the CLI, so it cannot use `whoami` either.
-
-`logout` asks the server to revoke the stored key, then removes local credentials. Tokens and trigger keys created with that key are not revoked; when some stay active, logout prints how many and where to revoke them. `--keep-key` removes credentials locally only. Logout still succeeds offline or when revocation fails, and says the key may still be valid and where to revoke it.
+- `whoami` prints User, Token, API URL, Project, Role, Expires and Last used when your role may view API keys. The organization appears only with `--json`. A project viewer cannot sign in with the CLI, so it cannot use `whoami` either.
+- `logout` asks the server to revoke the stored key, then removes local credentials. Tokens and trigger keys created with that key are not revoked; when some stay active, logout prints how many and where to revoke them. `--keep-key` removes credentials locally only. Logout still succeeds offline or when revocation fails, and says the key may still be valid and where to revoke it.
 
 <Accordions>
 <Accordion title="supercheck login: flags and browser sign-in" id="supercheck-login">
 
 | Flag | Description |
 |---|---|
-| `--token <token>` | CLI token (`sck_live_*` or `sck_test_*`), verified against the API before it is stored. Without it, the CLI signs in through your browser when the server supports it |
-| `--url <url>` | API base URL. Browser login uses `--url`, then `SUPERCHECK_URL`, then the stored URL, then the cloud default. With `--token`, the project config `api.baseUrl` is also tried after the stored URL |
-| `--reauth` | Start a new browser login even if you are already signed in |
+| `--token <token>` | CLI token (`sck_live_*` or `sck_test_*`), verified against the API before it is stored. Without it, the CLI uses browser sign-in when the server supports it |
+| `--url <url>` | API base URL. Browser login tries `--url`, `SUPERCHECK_URL`, the stored URL, then the cloud default. With `--token`, the config `api.baseUrl` is also tried after the stored URL |
+| `--reauth` | Start a new browser login even if you are signed in |
 | `--no-browser` | Print the login URL and code without opening a browser |
-| `--wait` | Wait for browser approval instead of returning immediately (default in an interactive terminal) |
-| `--timeout <seconds>` | With `--wait`: give up after this long (30 to 3600, default 900); the login stays resumable. A dropped connection during the wait is retried until then |
+| `--wait` | Wait for browser approval instead of returning at once (default in an interactive terminal) |
+| `--timeout <seconds>` | With `--wait`: give up after this long (30 to 3600, default 900). The login stays resumable. A dropped connection is retried until then |
 
-**Browser login** is a device-authorization sign-in. The CLI prints a URL and a short code. You approve the request in the browser, choosing the project the CLI may access, and the CLI stores a project-scoped key that expires in 90 days. Only approve a code you just requested yourself. Enter the code from your terminal in the confirmation field; the info icon shows the verification code and the address the request came from.
+Browser login is a device-authorization flow: you approve a URL and short code, choose the project, and the CLI stores a project-scoped key that expires in 90 days (diagram: [Authentication](/docs/cli/authentication)). Approve only a code you just requested; the info icon shows the verification code and where the request came from.
 
 - **Interactive terminal:** waits for approval and opens your browser.
-- **Agents and scripts:** `supercheck login --json` prints the URL and code and returns immediately with `"state": "authorization_pending"`. Run it again after approval to finish. With `--wait` it blocks: it prints the pending object first, then a second JSON line with the result.
+- **Agents and scripts:** `supercheck login --json` prints the URL and code and returns at once with `"state": "authorization_pending"`. Run it again after approval to finish. With `--wait` it blocks: the pending object first, then a second JSON line with the result.
 - **Precedence:** `SUPERCHECK_TOKEN`, if set, always wins over a stored login.
-- **Plans:** if the organization you pick has neither an active trial nor a paid plan, the approval page says so and, if you own the organization, offers **Choose a plan**. That makes the organization active and opens billing in a new tab, so the right organization is charged and your login code stays valid. Approving never depends on a plan: you can connect and run tests locally first. Cloud runs require an active trial or plan. Run `supercheck plan` afterwards to confirm.
+- **Plans:** approval never depends on a plan, so you can connect and run tests locally first. Cloud runs need an active trial or plan. If the chosen organization has neither, the approval page says so and, for the owner, offers **Choose a plan**. That makes the organization active and opens billing in a new tab, and your login code stays valid. Run `supercheck plan` afterwards to confirm.
 
 </Accordion>
 <Accordion title="supercheck link" id="supercheck-link">
 
-Edits only the `organization` and `project` values and the default API URL written by `supercheck init`, and never executes the file. If the config already targets a different project it refuses with `CONTEXT_MISMATCH`. `--dry-run` shows the conflict without failing. `--force` replaces the existing values, so use it only after confirming the change.
+Edits only the `organization`, `project` and default API URL written by `init`, and never executes the file. A different project fails with `CONTEXT_MISMATCH`; `--dry-run` shows the conflict, `--force` replaces the values.
 
 </Accordion>
 <Accordion title="supercheck onboard, discover and plan" id="supercheck-onboard">
@@ -197,13 +195,13 @@ Edits only the `organization` and `project` values and the default API URL writt
 </Accordion>
 <Accordion title="supercheck ci init and agent install" id="supercheck-ci-init---github">
 
-**`ci init --github`** writes a workflow where pull requests run tests locally without credentials and pushes to `main` deploy using the `SUPERCHECK_TOKEN` repository secret. It does not create that secret. The CLI uses the API URL in `supercheck.config.ts` (`https://app.supercheck.io` by default).
+**`ci init --github`** writes a workflow: pull requests run tests locally without credentials, pushes to `main` deploy with the `SUPERCHECK_TOKEN` repository secret (not created for you). It uses the API URL in `supercheck.config.ts`.
 
-- The deploy job caches `supercheck.state.json` with `actions/cache`. Caches can be evicted, so also commit the file. A newly committed state starts a fresh cache chain because the key includes the file's hash.
-- The workflow runs the locally installed CLI (`npx --no-install`, `pnpm exec` or `yarn`, matching your lockfile), so add `@supercheck/cli` as a devDependency.
-- It refuses to overwrite an existing file without `--force`.
+- The deploy job caches `supercheck.state.json` with `actions/cache`. Caches can be evicted, so also commit the file; a newly committed state starts a fresh cache chain (the key includes its hash).
+- It runs the locally installed CLI (`npx --no-install`, `pnpm exec` or `yarn`, per your lockfile): add `@supercheck/cli` as a devDependency.
+- It will not overwrite an existing file without `--force`.
 
-**`agent install`** installs the skill for `--target claude`, `cursor`, `codex`, `opencode` or `generic`. It never overwrites existing files without `--force`. `--pointer AGENTS.md` adds a short block delimited by markers and only ever rewrites that block.
+**`agent install`** installs the skill for `--target claude`, `cursor`, `codex`, `opencode` or `generic`. It never overwrites existing files without `--force`. `--pointer AGENTS.md` adds a short block between markers and only ever rewrites that block.
 
 | Target | Installed to |
 |---|---|
@@ -219,24 +217,24 @@ Edits only the `organization` and `project` values and the default API URL writt
 | Command | What it does | Key flags |
 |---|---|---|
 | `supercheck init` | Create `supercheck.config.ts` and the `_supercheck_/` folder | `--force`, `--skip-install`, `--skip-examples`, `--pm <manager>` (`npm`, `pnpm`, `yarn`, `bun`) |
-| `supercheck config validate` | Validate the configuration file schema | `--offline` |
-| `supercheck validate` | Validate local test scripts with the same rules as the Playground, and check the monitors in the config offline: target, timeout against interval, status codes, headers, locations and alert thresholds. Every problem is listed, and the command exits `3` if there is one | `--config` |
-| `supercheck config print` | Print the resolved configuration with environment variables expanded | `--offline` |
+| `supercheck config validate` | Validate the config schema | `--offline` |
+| `supercheck validate` | Validate local scripts (Playground rules) and check the config's monitors offline: target, timeout against interval, status codes, headers, locations and alert thresholds. Lists every problem; exits `3` if there is one | `--config` |
+| `supercheck config print` | Print the resolved config, variables expanded | `--offline` |
 
-`--offline` validates or prints a local-only config without API credentials. Both modes need an existing config file; `--offline` skips cloud project identity checks. `config print` redacts sensitive provider values, including webhook URLs and config headers.
+`--offline` needs no credentials and skips project identity checks; a config file must exist. `config print` redacts webhook URLs and config headers.
 
 ## Jobs
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `job list` | List jobs in the current project | `--page` (1), `--limit` (50) |
-| `job get <job-id>` | Get job details | — |
-| `job create` | Create a job | `--name` (required), `--tests` (required), `--description`, `--type`, `--schedule`, `--dry-run` |
-| `job update <job-id>` | Update a job | `--name`, `--description`, `--schedule`, `--tests` (replaces the test list), `--dry-run` |
-| `job delete <job-id>` | Delete a job with confirmation | `--force` |
-| `job run` | Run a job now, bypassing the cron schedule; `--wait` exits 1 on a failed run and 5 on timeout | `--id`, `--local`, `--cloud`, `--offline`, `--playwright-config`, `--wait`, `--timeout` (300, cloud only) |
-| `job trigger <job-id>` | Trigger a job with a trigger key, optionally wait | `--wait`, `--timeout` (300) |
-| `job keys` | List, create and delete trigger keys | `create --name --expires-in <seconds>` (min 60), `delete` |
+| `job list` | List jobs | `--page` (1), `--limit` (50) |
+| `job get <job-id>` | Job details | — |
+| `job create` | Create | `--name` (required), `--tests` (required), `--description`, `--type`, `--schedule`, `--dry-run` |
+| `job update <job-id>` | Update | `--name`, `--description`, `--schedule`, `--tests` (replaces the test list), `--dry-run` |
+| `job delete <job-id>` | Delete (confirms) | `--force` |
+| `job run` | Run now, ignoring the schedule; `--wait` exits 1 on failure, 5 on timeout | `--id`, `--local`, `--cloud`, `--offline`, `--playwright-config`, `--wait`, `--timeout` (300, cloud only) |
+| `job trigger <job-id>` | Trigger with a trigger key | `--wait`, `--timeout` (300) |
+| `job keys` | List, create, delete trigger keys | `create --name --expires-in <seconds>` (min 60), `delete` |
 
 ```bash
 supercheck job create --name "Nightly E2E" --tests <test-id> --schedule "0 2 * * *"
@@ -250,15 +248,15 @@ supercheck job keys delete <job-id> <key-id>
 <Accordions>
 <Accordion title="Job types, status and local runs" id="supercheck-job-run">
 
-- `job create --type` selects the runner (`playwright` or `k6`). `--tests` takes test IDs, space or comma separated.
-- Job status is runtime state, not configuration. Use `job run`, `job trigger` or the dashboard to affect it.
-- `job run --local --offline` runs the tests a job references in the local configuration, without credentials or server-side validation. Browser jobs use the configured Playwright browser. Pass `--playwright-config <path>` to use an existing Playwright configuration.
-- With `--local`, `--id` matches a job in `supercheck.config.ts` by ID or name, and a job that exists only in the project, created over the API, is refused with `Job <id> not found in local config.` A cloud run needs the job UUID and does not look up the job in the local config.
+- `--type` is `playwright` or `k6`. `--tests` takes test IDs, space or comma separated.
+- Job status is runtime state, not config.
+- `job run --local --offline` runs the job's tests from the local config with no credentials or server validation, using the configured Playwright browser. `--playwright-config <path>` uses an existing Playwright config.
+- With `--local`, `--id` is a job ID or name in `supercheck.config.ts`. A job that exists only in the project fails with `Job <id> not found in local config.` A cloud run needs the job UUID and never reads the local config.
 
 </Accordion>
 <Accordion title="job trigger: credentials and waiting" id="supercheck-job-trigger">
 
-`job trigger` requires `SUPERCHECK_TRIGGER_KEY`. With `--wait`, also set `SUPERCHECK_TOKEN` with access to read job details and run results in the project. A trigger key alone cannot wait for the result.
+`job trigger` needs `SUPERCHECK_TRIGGER_KEY`. With `--wait`, also set `SUPERCHECK_TOKEN` with access to read job details and run results. A trigger key alone cannot wait for the result.
 
 If waiting fails, resume with `supercheck run wait <run-id>`. It does not trigger another run.
 
@@ -269,17 +267,17 @@ If waiting fails, resume with `supercheck run wait <run-id>`. It does not trigge
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `run list` | List job runs. Runs of a test executed directly (`test execute`) are not listed; follow those with `run get <runId>` or `--wait` | `--page`, `--limit`, `--job <job-id>`, `--status` (`queued`, `running`, `passed`, `failed`, `error`, `blocked`, `cancelled`; `error` excludes runs a user cancelled) |
-| `run get <run-id>` | Get run details: status, the failure reason (for a failed Playwright run with no error output, the first failing test and its error), the report link and, for k6 runs with a report, the console log link | — |
-| `run permissions <run-id>` | Get run access permissions | — |
-| `run status <run-id>` | Quick status check | — |
-| `run wait <run-id>` | Wait for an existing run to finish; never starts or retriggers a run | `--timeout <seconds>` (300) |
-| `run stream <run-id>` | Watch live console output | `--idle-timeout` (60, min 10) |
-| `run cancel <run-id>` | Cancel a running execution | Exits `4` when the stop signal could not be sent; the run may still be executing, so retry |
-| `run delete <run-id>` | Delete a run and its stored artifacts (active runs are refused) | `--force` |
+| `run list` | List job runs. Runs from `test execute` are not listed; follow those with `run get <runId>` or `--wait` | `--page`, `--limit`, `--job <job-id>`, `--status` (`queued`, `running`, `passed`, `failed`, `error`, `blocked`, `cancelled`; `error` excludes user-cancelled runs) |
+| `run get <run-id>` | Get status, failure reason (for a failed Playwright run with no error output: the first failing test and its error), report link and, for k6 runs with a report, the console log link | — |
+| `run permissions <run-id>` | Access permissions | — |
+| `run status <run-id>` | Status | — |
+| `run wait <run-id>` | Wait for a run to finish; never starts one | `--timeout <seconds>` (300) |
+| `run stream <run-id>` | Live console output | `--idle-timeout` (60, min 10) |
+| `run cancel <run-id>` | Cancel. Exits `4` if the stop signal failed (the run may still be going; retry) | — |
+| `run delete <run-id>` | Delete run and artifacts (not active runs) | `--force` |
 | `dashboard` | Project dashboard metrics: queue, monitors, jobs (with their runs), tests, k6 and system | — |
 
-`run stream` returns a nonzero exit code for failed, cancelled, blocked or missing runs. Ctrl-C cancels the client stream. `--idle-timeout` is the number of seconds without data before it times out.
+`run stream` exits nonzero for failed, cancelled, blocked or missing runs. `--idle-timeout` is seconds without data. Ctrl-C cancels the stream.
 
 ### Analytics
 
@@ -292,18 +290,18 @@ If waiting fails, resume with `supercheck run wait <run-id>`. It does not trigge
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `test list` | List tests | `--page`, `--limit`, `--search` (title), `--type`, `--priority` |
-| `test get <test-id>` | Get test details | `--include-script` |
-| `test create` | Create a test from a script file | `--title`, `--file` (both required), `--type`, `--description`, `--priority`, `--dry-run` |
-| `test update <test-id>` | Update a test | `--title`, `--file`, `--type`, `--description`, `--priority`, `--dry-run` |
-| `test delete <test-id>` | Delete a test with confirmation | `--force` |
-| `test tags <test-id>` | List tags for a test | — |
-| `test tag add <test-id> <tags...>` | Add tags (names or IDs), keeping existing tags | — |
-| `test tag remove <test-id> <tags...>` | Remove tags; unknown or unassigned tags are ignored | — |
-| `test validate` | Validate a script without creating it | `--file`, `--type` |
+| `test list` | List | `--page`, `--limit`, `--search` (title), `--type`, `--priority` |
+| `test get <test-id>` | Details | `--include-script` |
+| `test create` | Create from a script file | `--title`, `--file` (both required), `--type`, `--description`, `--priority`, `--dry-run` |
+| `test update <test-id>` | Update | `--title`, `--file`, `--type`, `--description`, `--priority`, `--dry-run` |
+| `test delete <test-id>` | Delete (confirms) | `--force` |
+| `test tags <test-id>` | List tags | — |
+| `test tag add <test-id> <tags...>` | Add tags (names or IDs) | — |
+| `test tag remove <test-id> <tags...>` | Remove tags; unknown ones ignored | — |
+| `test validate` | Validate without creating | `--file`, `--type` |
 | `test run` | Run tests locally | `--file`, `--all`, `--type` (`browser`, `performance`), `--offline`, `--playwright-config` |
-| `test execute <test-id>` | Execute one deployed test in the cloud; returns the run ID, or waits with `--wait` | `--location <code>`, `--wait`, `--timeout` (300) |
-| `test status <test-id>` | Stream live status events | `--idle-timeout` (60, min 10) |
+| `test execute <test-id>` | Run a deployed test in the cloud; returns the run ID or waits | `--location <code>`, `--wait`, `--timeout` (300) |
+| `test status <test-id>` | Live status events | `--idle-timeout` (60, min 10) |
 
 Test types: `browser`, `performance`, `api`, `database`, `custom`, `agent`. Agent tests run only in the cloud, so `test run` refuses them. Priorities: `low`, `medium`, `high`.
 
@@ -312,32 +310,32 @@ supercheck test create --title "Homepage Check" --file ./_supercheck_/playwright
 supercheck test run --all --type browser
 supercheck test run --offline --file ./_supercheck_/playwright/homepage.pw.ts
 supercheck test run --all --offline --playwright-config ./playwright.config.ts
-supercheck test execute <test-id> --location us-east --wait
+supercheck test execute <test-id> --wait
 ```
 
 <Accordions>
 <Accordion title="Offline runs" id="supercheck-test-run">
 
-`--offline` skips credentials and server-side script validation. It needs local Playwright packages and browser binaries, or the k6 executable for performance tests. JSON mode emits bounded NDJSON `local.result` records with captured output, exit code and whether output was truncated.
+`--offline` skips credentials and server validation. It needs local Playwright and browsers, or `k6` for performance tests. JSON mode emits bounded NDJSON `local.result` records: output, exit code, truncation flag.
 
 </Accordion>
 </Accordions>
 
 ## Requirements
 
-Requirements track what the product must do and which tests prove it. `supercheck requirement` (alias `requirements`) manages them from the terminal. To manage them as code, use `requirements[]` in `supercheck.config.ts` ([Configuration](/docs/cli/configuration#requirements)).
+Alias `requirements`. To manage them as code, use `requirements[]` in `supercheck.config.ts` ([Configuration](/docs/cli/configuration#requirements)).
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `requirement list` | List requirements with coverage status | `--search`, `--priority`, `--status` (`covered`, `failing`, `missing`), `--page` (1), `--page-size` (50, max 500) |
-| `requirement get <id>` | Get a requirement with its tags, linked tests and coverage | — |
-| `requirement create` | Create a requirement | `--title` (required, 1-500 characters), `--description`, `--priority`, `--tag`, `--external-id`, `--external-url`, `--test` |
-| `requirement update <id>` | Update a requirement; only the flags you pass change | `create` flags, `--clear-tags`, `--clear-tests` |
-| `requirement delete <id>` | Delete a requirement with confirmation | `--force` |
-| `requirement link <id> <test-ids...>` | Link tests, keeping existing links (up to 100 per call) | — |
+| `requirement list` | List with coverage status | `--search`, `--priority`, `--status` (`covered`, `failing`, `missing`), `--page` (1), `--page-size` (50, max 500) |
+| `requirement get <id>` | Tags, linked tests, coverage | — |
+| `requirement create` | Create | `--title` (required, 1-500 characters), `--description`, `--priority`, `--tag`, `--external-id`, `--external-url`, `--test` |
+| `requirement update <id>` | Update; only passed flags change | `create` flags, `--clear-tags`, `--clear-tests` |
+| `requirement delete <id>` | Delete (confirms) | `--force` |
+| `requirement link <id> <test-ids...>` | Link tests (up to 100 per call) | — |
 | `requirement unlink <id> <test-ids...>` | Unlink tests | — |
-| `requirement coverage [id]` | Coverage for one requirement, or a count per coverage status | — |
-| `requirement export` | Export requirements as CSV to stdout or a file | `--output <file>`, `--force` |
+| `requirement coverage [id]` | One requirement, or counts per status | — |
+| `requirement export` | CSV to stdout or a file | `--output <file>`, `--force` |
 
 ```bash
 supercheck requirement create --title "Users can reset their password" --priority high --tag auth,security --test <test-id>
@@ -345,30 +343,25 @@ supercheck requirement update <requirement-id> --tag auth --clear-tests
 supercheck requirement export --output requirements.csv
 ```
 
-- `--tag` and `--test` repeat or take comma-separated values (up to 10 tags of 50 characters, and 100 tests). On `update` they replace the whole set. `--clear-tags` and `--clear-tests` empty it and cannot be combined with them.
-- The server creates requirement tags that do not exist yet.
-- `export` refuses to overwrite a file unless you pass `--force`, never writes through a symbolic link and leaves the file readable only by you. With `--json` and no `--output`, it prints `{ "format": "csv", "content": "..." }`.
-
-<Callout type="info">
-Extracting requirements from an uploaded document (PDF, DOCX, Markdown or TXT) with AI is available in the dashboard only. The CLI and MCP server do not upload documents.
-</Callout>
+- `--tag` and `--test` repeat or take comma-separated values (up to 10 tags of 50 characters, and 100 tests). On `update` they replace the whole set. `--clear-tags` and `--clear-tests` empty it and cannot be combined with the matching flag.
+- The server creates tags that do not exist yet.
+- `export` refuses to overwrite a file without `--force`, never writes through a symbolic link and makes the file readable only by you. With `--json` and no `--output`, it prints `{ "format": "csv", "content": "..." }`.
+- AI extraction from an uploaded document (PDF, DOCX, Markdown or TXT) is dashboard-only. The CLI and MCP server do not upload documents.
 
 ## Monitors
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `monitor list` | List all monitors | `--page`, `--limit` |
-| `monitor get <monitor-id>` | Get monitor details | — |
-| `monitor status <monitor-id>` | Current status | — |
-| `monitor results <monitor-id>` | Recent check results | `--page` (1), `--limit` (20) |
-| `monitor stats <monitor-id>` | Performance statistics | — |
-| `monitor create` | Create a monitor | `--name` (required), `--url`, `--type`, and the options in [the flag table](#supercheck-monitor-create) |
-| `monitor update <monitor-id>` | Update a monitor | `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--cron`, `--timezone`, `--timeout`, `--method`, `--active`, `--location`, the request, SSL and alert flags, AI endpoint and MCP monitor options, `--dry-run` |
-| `monitor delete <monitor-id>` | Delete with confirmation | `--force` |
-| `monitor heartbeat-url <monitor-id>` | Show a heartbeat monitor's ping URL, or replace it | `--rotate`, `--force` |
-| `heartbeat ping <url>` | Send one ping from a cron job or script; no login needed | `--start`, `--fail`, `--exit-code` (CLI 0.7.0 or later) |
-
-`monitor get` includes up to 100 of the monitor's most recent results. Use `monitor results` for the monitor's history.
+| `monitor list` | List | `--page`, `--limit` |
+| `monitor get <monitor-id>` | Details, up to 100 recent results | — |
+| `monitor status <monitor-id>` | Status | — |
+| `monitor results <monitor-id>` | Check history | `--page` (1), `--limit` (20) |
+| `monitor stats <monitor-id>` | Performance stats | — |
+| `monitor create` | Create | `--name` (required), `--url`, `--type`, and the [flag table](#supercheck-monitor-create) |
+| `monitor update <monitor-id>` | Update | `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--cron`, `--timezone`, `--timeout`, `--method`, `--active`, `--location`, the request, SSL and alert flags, AI endpoint and MCP monitor options, `--dry-run` |
+| `monitor delete <monitor-id>` | Delete (confirms) | `--force` |
+| `monitor heartbeat-url <monitor-id>` | Show or replace the ping URL | `--rotate`, `--force` |
+| `heartbeat ping <url>` | Send one ping; no login | `--start`, `--fail`, `--exit-code` (CLI 0.7.0+) |
 
 ```bash
 supercheck monitor create --name "API Health" --url https://api.example.com/health --type http_request --interval-minutes 5
@@ -384,42 +377,42 @@ supercheck monitor update <monitor-id> --interval-minutes 1 --active false
 <Accordions>
 <Accordion title="monitor create and update flags" id="supercheck-monitor-create">
 
-A monitor created without `alertConfig` (this command, the API, or a config file that omits it) opens incidents on failure (severity `sev2`, auto-resolved on recovery) but the monitor itself sends no alerts, because no channels are set (incident notifications still follow your project's incident policy). To enable alerts and choose channels, edit the monitor or send `alertConfig` through the API or a config file. `monitor create` has no flag to turn incidents off: send `alertConfig` through the API or a config file: `{ "enabled": false }` turns incidents off for ordinary monitors, while heartbeat and MCP server monitors re-apply the incident default and need `"incidentEnabled": false`.
+Without `alertConfig`, a monitor opens incidents on failure (`sev2`, auto-resolved on recovery) but sends no alerts: no channels are set. Incident notifications still follow the project's incident policy. To pick channels or turn incidents off, edit the monitor or send `alertConfig` (API or config file): `{ "enabled": false }` for ordinary monitors, `"incidentEnabled": false` for heartbeat and MCP server monitors.
 
 | Flag | Required | Default | Description |
 |---|---|---|---|
 | `--name` | Yes | — | Monitor name |
-| `--url` | Except synthetic tests and heartbeats | — | HTTP(S) URL, or hostname/IP for ping and port checks. A heartbeat uses its ping URL instead and refuses `--url`. `mcp_server` needs an `https` URL with no credentials or fragment |
+| `--url` | Except synthetic tests and heartbeats | — | HTTP(S) URL, or host/IP for ping and port checks. `mcp_server`: `https`, no credentials or fragment. Heartbeats refuse it |
 | `--type` | No | `http_request` | `http_request`, `website`, `ping_host`, `port_check`, `synthetic_test`, `heartbeat`, `mcp_server` |
 | `--test-id` | Synthetic tests | — | UUID of an existing test |
 | `--port` | Port checks | — | Port number (1-65535) |
 | `--protocol` | No | `tcp` (`auto` for `mcp_server`) | Port check protocol (`tcp` or `udp`), or MCP protocol (`auto`, `2025`, `2026`) |
 | `--interval-minutes` | No | `5` | Check interval in minutes (1–1440; at least 5 for `synthetic_test`) |
-| `--interval` | No | — | Deprecated: check interval in seconds (60–86400, a multiple of 60). Use `--interval-minutes` instead |
+| `--interval` | No | — | Deprecated: seconds (60–86400, a multiple of 60). Use `--interval-minutes` |
 | `--every` | Heartbeat | — | Expected ping interval: `5m`, `1h`, `1d` (1 minute to 31 days) |
-| `--grace` | No | 20% of the interval, 5 min to 1 day | How late a ping may be before the monitor goes down (1 minute to 1 day). Heartbeat only |
-| `--cron` | Heartbeat, instead of `--every` | — | 5-field cron schedule for the expected pings, such as `0 2 * * *`. The interval is derived from the schedule |
-| `--timezone` | No | `UTC` | IANA time zone for `--cron`, such as `Europe/Berlin`. Needs `--cron`. On update, `--cron ""` or any interval flag on a cron heartbeat switches it back to an interval |
-| `--timeout` | No | `30` (`60` with the preset) | Request timeout in seconds (1-300; 5-120 with the preset; 5-60 for MCP monitors). Must not exceed `--interval-minutes` × 60. On update, only a change that widens an existing excess is refused |
-| `--method` | No | `GET` (HTTP and website monitors only) | `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`. Only `POST` is accepted with `--preset`; other methods are refused |
+| `--grace` | No | 20% of interval (5 min to 1 day) | Heartbeat only: how late a ping may be before down (1 minute to 1 day) |
+| `--cron` | Heartbeat, instead of `--every` | — | 5-field cron for expected pings, such as `0 2 * * *`. The interval is derived from the schedule |
+| `--timezone` | No | `UTC` | IANA zone for `--cron`, such as `Europe/Berlin`. Needs `--cron`. On update, `--cron ""` or any interval flag switches a cron heartbeat back to an interval |
+| `--timeout` | No | `30` (`60` with preset) | Seconds (1-300; 5-120 preset; 5-60 MCP). At most `--interval-minutes` × 60. On update, only widening an existing excess is refused |
+| `--method` | No | `GET` (HTTP and website only) | `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`. With `--preset`, only `POST`; others are refused |
 | `--preset` | No | — | `ai-endpoint`: check an OpenAI-compatible chat-completions endpoint (`http_request` only) |
 | `--model` | With `--preset` | — | Model name to request |
-| `--secret` | No | — | Name of the project secret that holds the API key (preset) or the MCP login (`mcp_server`); omit to send none. Never pass the value |
-| `--key-header` | No | `Authorization` | Header for the key; `Authorization` sends `Bearer <key>`, any other header sends the raw key |
+| `--secret` | No | — | Name of the project secret with the API key (preset) or MCP login (`mcp_server`); omit to send none. Never the value |
+| `--key-header` | No | `Authorization` | Header for the key. `Authorization` sends `Bearer <key>`; any other header sends the raw key |
 | `--prompt` | No | `Reply with the single word OK.` | Prompt to send |
-| `--expect` | No | — | Text the reply must contain (case-insensitive). With `mcp_server`, text the tool call result must contain; needs `--call-tool` |
-| `--max-tokens` | No | `16` | Reply token limit (1-512). Reasoning models (gpt-5, o-series) need more, for example `256` |
-| `--first-token-timeout` | No | `15000` | A slower first token fails the check, in milliseconds (500-60000) |
-| `--warn-first-token-ms` | No | — | Warn when the first token is slower than this for 3 checks in a row (100-60000; preset only) |
-| `--warn-tokens` | No | — | Warn when a reply uses more total tokens than this (preset only) |
-| `--header` | No | — | `mcp_server`: send the `--secret` value in this header instead of as a bearer token. Needs `--secret` |
+| `--expect` | No | — | Text the reply must contain (case-insensitive). `mcp_server`: text in the tool result; needs `--call-tool` |
+| `--max-tokens` | No | `16` | Reply token limit (1-512). Reasoning models (gpt-5, o-series) need more, such as `256` |
+| `--first-token-timeout` | No | `15000` | Fail the check if the first token is slower than this many ms (500-60000) |
+| `--warn-first-token-ms` | No | — | Preset only: warn if first token is slower than this for 3 checks in a row (100-60000) |
+| `--warn-tokens` | No | — | Preset only: warn when a reply uses more total tokens than this |
+| `--header` | No | — | `mcp_server`: send `--secret` in this header, not as a bearer token. Needs `--secret` |
 | `--require-tool` | No | — | `mcp_server`: a tool the server must list. Repeat for several |
 | `--call-tool` | No | — | `mcp_server`: call this tool on every check. Pick a read-only tool |
 | `--call-args` | No | — | `mcp_server`: JSON object of arguments for `--call-tool` |
-| `--slow-ms` | No | — | `mcp_server`: warn when a check is slower than this for 3 checks in a row (100-60000) |
-| `--dry-run` | No | — | Preview what would be sent without creating |
+| `--slow-ms` | No | — | `mcp_server`: warn if slower than this many ms for 3 checks in a row (100-60000) |
+| `--dry-run` | No | — | Preview without creating |
 
-**Locations.** Pass `--location <code>` once per location, or a comma list (`--location eu-central,us-east`), and `--location-strategy all|majority|any` (default `majority`). On update, `--location` replaces the list; `--location-strategy` alone changes the rule of a monitor that already has locations. Find the codes with `supercheck locations` (they are the locations enabled for your project). The codes are checked against that list before anything is sent; if the list cannot be loaded, or with `--dry-run`, the check is skipped and the server validates them when you save. Heartbeat monitors take no location. The same settings in `supercheck.config.ts`:
+**Locations.** Pass `--location <code>` once per location, or a comma list (`--location eu-central,us-east`), and `--location-strategy all|majority|any` (default `majority`). On update, `--location` replaces the list; `--location-strategy` alone changes the rule of a monitor that already has locations. Find codes with `supercheck locations` (the locations enabled for your project). Codes are checked against that list before anything is sent; if the list cannot be loaded, or with `--dry-run`, the check is skipped and the server validates on save. Heartbeat monitors take no location. The same settings in `supercheck.config.ts`:
 
 ```ts
 config: {
@@ -434,14 +427,14 @@ config: {
 
 `supercheck monitor get <monitor-id>` shows the saved value.
 
-**Request, SSL and alert flags.** They write the same `config` and `alertConfig` fields as `supercheck.config.ts`, and are checked before anything is sent (exit `3` with the reason).
+**Request, SSL and alert flags.** They write the same `config` and `alertConfig` fields as `supercheck.config.ts` and are checked before anything is sent (exit `3` with the reason).
 
 | Flag | Applies to | Description |
 |---|---|---|
 | `--ssl-check` / `--no-ssl-check` | `website` | Check the SSL certificate. Needs an `https://` URL |
 | `--ssl-warning-days <days>` | `website` | Warn this many days before the certificate expires (1-365). Turns the check on |
 | `--ssl-alert` / `--no-ssl-alert` | all but heartbeat | Alert when the certificate is about to expire (needs the SSL check and alerts on) |
-| `--request-header "Name: value"` | `http_request`, `website` | Request header. Repeat for several. On update, the given headers are added or replaced |
+| `--request-header "Name: value"` | `http_request`, `website` | Request header. Repeat for several. On update, given headers are added or replaced |
 | `--body <text>` / `--body-file <path>` | `http_request` | Request body (up to 512 KiB) |
 | `--expected-status <codes>` | `http_request`, `website` | Status codes that count as up, such as `200-299,301,4xx` |
 | `--keyword <text>` / `--keyword-absent <text>` | `http_request`, `website` | The response body must contain, or must not contain, this text |
@@ -451,7 +444,7 @@ config: {
 | `--incident` / `--no-incident` | all | Open, or do not open, an incident when the monitor alerts |
 | `--incident-severity <sev>` | all | `sev1`, `sev2`, `sev3` or `sev4` |
 
-`monitor update` accepts `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--timeout`, `--method`, `--active` (`true` or `false`) and `--dry-run`. Only the options you pass change, and an option that does not fit the monitor is refused. Type-specific options:
+`monitor update` takes `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--timeout`, `--method`, `--active` (`true`/`false`), `--dry-run`, the flags above and the type options below. Only passed options change; options that do not fit the monitor are refused.
 
 - **AI endpoint:** `--model`, `--secret`, `--key-header`, `--prompt`, `--expect`, `--max-tokens`, `--first-token-timeout`, `--warn-first-token-ms`, `--warn-tokens`.
 - **MCP server:** `--secret`, `--header`, `--protocol`, `--require-tool` (replaces the list), `--call-tool` (a different tool starts with no arguments or expected text), `--call-args` (replaces the arguments; no `null` values), `--expect`, `--slow-ms`.
@@ -459,9 +452,10 @@ config: {
 </Accordion>
 <Accordion title="Heartbeat monitors and heartbeat ping" id="monitors-examples">
 
-For heartbeat monitors, `monitor list` shows the state (`pending`, `up`, `late`, `down`, `paused`), the interval with its grace period and the last ping. `monitor get` and `--json` include a `heartbeat` object with `state`, `lastPingAt`, `lastPingKind`, `lastStartAt`, `nextExpectedAt` and `graceMinutes`. The ping URL is never part of these outputs.
-
-`monitor create` prints the URL once (not with `--json` or `--quiet`). `monitor heartbeat-url` shows it again (`--quiet` prints only the URL). `--rotate` issues a new URL, the old one stops working at once, and it asks for confirmation unless you pass `--force`.
+- `monitor list` shows state (`pending`, `up`, `late`, `down`, `paused`), interval with grace, and last ping.
+- `monitor get` and `--json` add `heartbeat`: `state`, `lastPingAt`, `lastPingKind`, `lastStartAt`, `nextExpectedAt`, `graceMinutes`. The ping URL is never included.
+- `monitor create` prints the URL once (not with `--json` or `--quiet`). `monitor heartbeat-url` shows it again (`--quiet`: only the URL).
+- `--rotate` issues a new URL; the old one stops working at once. Confirms unless `--force`.
 
 ```bash
 supercheck monitor heartbeat-url <monitor-id> --rotate --force
@@ -469,11 +463,11 @@ supercheck heartbeat ping "$PING_URL" --start
 supercheck heartbeat ping "$PING_URL"
 ```
 
-`heartbeat ping` checks that the URL path ends in `/api/heartbeat/hb_…` (an app served under a sub-path works) and sends the ping (`/start` with `--start`, `/fail` with `--fail`) with a 10-second timeout per request.
+`heartbeat ping` needs a URL path ending in `/api/heartbeat/hb_…` (sub-paths work). `--start` sends `/start`, `--fail` sends `/fail`. Each request times out after 10 seconds.
 
-- It retries `429`, `503`, network errors and timeouts up to 3 times. It waits as long as the server's `Retry-After` asks (at most 30 seconds) or else about 1, 2 and 4 seconds (exponential backoff with 50–100% jitter), and gives up within about 60 seconds. Other HTTP errors are not retried.
-- Exit codes: `0` on a 2xx answer, `4` on another HTTP status, `5` on timeout, `1` when it cannot connect.
-- The endpoint answers `200` even for an unknown or rotated URL, so check that the monitor turns **Up**. See [Heartbeat monitors](/docs/app/heartbeat).
+- **Retries:** `429`, `503`, network errors and timeouts, up to 3 times, after `Retry-After` (max 30 seconds) or about 1, 2, 4 seconds with 50–100% jitter. Gives up within about 60 seconds. Other HTTP errors are not retried.
+- **Exit codes:** `0` on 2xx, `4` on another HTTP status, `5` on timeout, `1` when it cannot connect.
+- **Unknown URLs:** the endpoint answers `200` even for an unknown or rotated URL, so check the monitor turns **Up**. See [Heartbeat monitors](/docs/app/heartbeat).
 
 </Accordion>
 </Accordions>
@@ -482,16 +476,15 @@ supercheck heartbeat ping "$PING_URL"
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `var list` | List project variables | — |
-| `var get <key>` | Get a variable by key | — |
-| `var set <key> [value]` | Create or update a variable | `--secret`, `--value-stdin` (read the value from stdin, max 1 MB; use it instead of `<value>`), `--description` |
+| `var list` | List | — |
+| `var get <key>` | Get | — |
+| `var set <key> [value]` | Create or update | `--secret`, `--value-stdin` (read the value from stdin, max 1 MB, instead of `<value>`), `--description` |
 | `var upload <key> <file>` | Create a file variable (`.csv`, `.json`, `.txt`, `.tsv`, `.xml`, `.yaml`, `.yml`; max 5 MB) | `--description` |
-| `var download <key>` | Print a file variable's content, or save it to a new file (owner-only permissions on macOS and Linux) | `--out <path>`, `--force` (overwrite) |
-| `var delete <key>` | Delete a variable | `--force` |
+| `var download <key>` | Print a file variable, or save it to a new file (owner-only permissions on macOS and Linux) | `--out <path>`, `--force` (overwrite) |
+| `var delete <key>` | Delete | `--force` |
 
-`--secret` encrypts the value. Prefer `--value-stdin` for secrets so they stay out of shell history and process arguments. A key is 4–20 characters: an uppercase letter, then uppercase letters, digits or underscores. Keys starting with `SUPERCHECK_` and the system names `PATH`, `HOME`, `USER`, `NODE_ENV` and `PORT` are rejected.
-
-A variable key is 4–20 characters, starts with an uppercase letter, and uses only `A`–`Z`, `0`–`9` and `_`. Keys starting with `SUPERCHECK_`, and the system names `PATH`, `HOME`, `USER`, `NODE_ENV` and `PORT` are rejected.
+- `--secret` encrypts the value. Use `--value-stdin` for secrets to keep them out of shell history.
+- A key is 4–20 characters: an uppercase letter, then `A`–`Z`, `0`–`9` or `_`. Keys starting with `SUPERCHECK_` and the names `PATH`, `HOME`, `USER`, `NODE_ENV` and `PORT` are rejected.
 
 ```bash
 printf '%s' "$API_KEY" | supercheck var set API_KEY --secret --value-stdin
@@ -502,11 +495,9 @@ supercheck var upload TEST_DATA ./users.csv
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `tag list` | List tags | — |
-| `tag create <name>` | Create a tag (3-20 characters of letters, numbers, underscores and hyphens) | `--color` (for example `"#3B82F6"`) |
-| `tag delete <id>` | Delete a tag | `--force` |
-
-Without `--color`, the server assigns one from its palette, which includes `#3B82F6`, `#10B981` and `#F59E0B`.
+| `tag list` | List | — |
+| `tag create <name>` | Create a tag (3-20 characters: letters, numbers, underscores, hyphens) | `--color` (for example `"#3B82F6"`; the server picks one if omitted) |
+| `tag delete <id>` | Delete | `--force` |
 
 ## Notification providers
 
@@ -514,15 +505,15 @@ Without `--color`, the server assigns one from its palette, which includes `#3B8
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `notification list` | List providers, with each channel's health (`ok`, `auth_failed`, `failing`, `unknown`) from its latest delivery in the past 7 days | — |
-| `notification get <id>` | Get provider details | — |
-| `notification create` | Create a provider | `--type`, `--name` (both required), `--payload`, `--routing-key-stdin` (PagerDuty) |
-| `notification update <id>` | Update a provider | `--name`, `--type`, `--payload`, `--routing-key-stdin` (PagerDuty) |
-| `notification delete <id>` | Delete a provider | `--force` |
-| `notification test <id>` | Send a test through a saved channel; webhooks and paging services get a test page with dedup key `test:<id>` and the receiver's HTTP status | `--resolve` (close the test page) |
+| `notification list` | List providers with each channel's health (`ok`, `auth_failed`, `failing`, `unknown`) from its latest delivery in the past 7 days | — |
+| `notification get <id>` | Details | — |
+| `notification create` | Create | `--type`, `--name` (both required), `--payload`, `--routing-key-stdin` (PagerDuty) |
+| `notification update <id>` | Update | `--name`, `--type`, `--payload`, `--routing-key-stdin` (PagerDuty) |
+| `notification delete <id>` | Delete | `--force` |
+| `notification test <id>` | Test a saved channel. Webhooks and paging services get a test page with dedup key `test:<id>` and the receiver's HTTP status | `--resolve` (close the test page) |
 | `notification test` | Test an unsaved configuration | `--type`, `--payload` (one payload option required) |
 
-Types: `email`, `slack`, `webhook`, `telegram`, `discord`, `teams`, `pagerduty`. `--payload` is a JSON object; `--data` and `--config` are aliases. `--type pagerduty` creates a PagerDuty Events API v2 channel (a webhook with the `pagerduty` preset, as in the app) and takes no `--payload`. Give it the integration's routing key in the `PAGERDUTY_ROUTING_KEY` environment variable, or pipe it in with `--routing-key-stdin`. The key is never accepted as an argument and is masked in output (`--show-secrets` prints it). `notification update <id> --type pagerduty` replaces the saved key the same way, which rotates it. `notification list` shows the preset, so a PagerDuty channel reads `webhook` / `pagerduty`. The other paging presets are set up in the app; the CLI can list and test those channels.
+Types: `email`, `slack`, `webhook`, `telegram`, `discord`, `teams`, `pagerduty`. `--payload` is a JSON object; `--data` and `--config` are aliases.
 
 | Type | Required payload keys |
 |---|---|
@@ -532,6 +523,12 @@ Types: `email`, `slack`, `webhook`, `telegram`, `discord`, `teams`, `pagerduty`.
 | `telegram` | `botToken` and `chatId` |
 | `discord` | `discordWebhookUrl` |
 | `teams` | `teamsWebhookUrl` |
+
+`--type pagerduty` creates a PagerDuty Events API v2 channel (a webhook with the `pagerduty` preset, as in the app) and takes no `--payload`.
+
+- Pass the routing key in `PAGERDUTY_ROUTING_KEY` or pipe it with `--routing-key-stdin`. It is never accepted as an argument and is masked in output (`--show-secrets` prints it).
+- `notification update <id> --type pagerduty` replaces the saved key the same way, which rotates it.
+- `notification list` shows a PagerDuty channel as `webhook` / `pagerduty`. Other paging presets are set up in the app; the CLI can list and test them.
 
 ```bash
 supercheck notification create --type slack --name "Slack Alerts" \
@@ -543,10 +540,10 @@ supercheck notification test <id> --resolve
 <Accordions>
 <Accordion title="Updating providers with secret fields" id="supercheck-notification-update">
 
-- `--payload` on update replaces the entire config, so include all fields. The CLI never merges your input with masked values from the server. Without a payload, only `--name` and `--type` change and existing secrets are kept.
-- `pull` leaves a body template that holds a credential, such as a PagerDuty routing key, out of `supercheck.config.ts` and says so. A `deploy` that updates the provider keeps the saved key. To create that provider in another project, set `PAGERDUTY_ROUTING_KEY` for the deploy, which fills the template of a `preset: 'pagerduty'` provider being created. To change a saved key, run `notification update <id> --type pagerduty`.
+- `--payload` on update replaces the whole config, so include every field. The CLI never merges your input with masked server values. Without a payload, only `--name` and `--type` change and secrets are kept.
+- `pull` leaves a body template that holds a credential, such as a PagerDuty routing key, out of `supercheck.config.ts` and says so. A `deploy` that updates the provider keeps the saved key. To create that provider in another project, set `PAGERDUTY_ROUTING_KEY` for the deploy: it fills the template of a `preset: 'pagerduty'` provider being created. To change a saved key, run `notification update <id> --type pagerduty`.
 - `notification test` without an id needs exactly one of `--payload`, `--data` or `--config`. With an id, the saved configuration is used and payload options are rejected.
-- A test the receiver rejects exits with a general error and prints the result, for example `Authentication rejected (HTTP 401). Check the integration key.` for a bad key.
+- A test the receiver rejects exits `1` and prints the result, for example `Authentication rejected (HTTP 401). Check the integration key.`
 
 </Accordion>
 </Accordions>
@@ -562,52 +559,52 @@ supercheck notification test <id> --resolve
 
 ## Tokens and projects
 
-`tokens` and `projects` are aliases for `token` and `project` (CLI 0.5.0 or later). For example, `supercheck tokens list` and `supercheck projects list` work too.
+`tokens` and `projects` are aliases (CLI 0.5.0+).
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `token list` | List the project's CLI tokens | — |
-| `token create <name>` | Create a CLI token; the key is shown once, so this needs the global `--show-secrets` flag and rejects `--quiet` | `--expires-in <days>` (1-365; never past the expiry of the token you are using) |
-| `token enable <id>` / `token disable <id>` | Enable or disable a token | — |
-| `token revoke <id>` | Permanently revoke a token | `--force` |
-| `project list` | List projects visible to the token | — |
-| `project members [projectId]` | List members and roles of a project (default: the current one) | — |
+| `token list` | List CLI tokens | — |
+| `token create <name>` | Create a CLI token. The key is shown once, so it needs the global `--show-secrets` and rejects `--quiet` | `--expires-in <days>` (1-365; never past the expiry of the token you use) |
+| `token enable <id>`, `token disable <id>` | Toggle a token | — |
+| `token revoke <id>` | Revoke permanently | `--force` |
+| `project list` | Projects visible to the token | — |
+| `project members [projectId]` | Members and roles (default: current) | — |
 
-Tokens are project-scoped, so `project list` shows only the token's project. Changing members, invitations and project creation rejects CLI tokens. So does deleting, restoring and cancelling the deletion of an organization or project. These are dashboard-only and CLI tokens receive `403`.
-
-While an organization is scheduled for deletion it is read-only. Reads work, and every write fails with `403` and code `ORG_PENDING_DELETION`. The CLI exits `4` and prints the server's answer under `Details`. With `--json` the error is `PERMISSION_DENIED` with `details.code` set to `ORG_PENDING_DELETION`. The owner can cancel the deletion in the dashboard.
+- Tokens are project-scoped, so `project list` shows only the token's project.
+- Dashboard-only, answered with `403` to CLI tokens: changing members, invitations, project creation, and deleting, restoring or cancelling deletion of an organization or project.
+- An organization scheduled for deletion is read-only. Writes fail with `403` and code `ORG_PENDING_DELETION`. The CLI exits `4` and prints the server's answer under `Details`. With `--json` the error is `PERMISSION_DENIED` with `details.code` set to `ORG_PENDING_DELETION`. The owner can cancel the deletion in the dashboard.
 
 ## AI SRE
 
-AI SRE commands use the active project from the CLI token and follow your role's permissions. Plural aliases `incidents` and `services` work too.
+Uses your CLI token's project and your role's permissions. Aliases: `incidents`, `services`.
 
 | Command | What it does | Key flags |
 |---|---|---|
 | `incident list` | List incidents (status label, assignee user ID and acknowledgement shown) | `--status`, `--severity`, `--assignee me\|unassigned\|<user-id>` |
-| `incident get <ref>` | Get an incident | — |
-| `incident timeline <ref>` | Incident timeline; reminders, escalations and failed pages are one line each | — |
+| `incident get <ref>` | Details | — |
+| `incident timeline <ref>` | Incident timeline; reminders, escalations and failed pages take one line each | — |
 | `incident create` (alias `declare`) | Declare an incident by hand | `--title` (required), `--severity`, `--service`, `--affected-service`, `--monitor`, `--summary`, `--commander`, `--status-page`, `--component`, `--impact` (`none`, `minor`, `major`, `critical`; default `minor`), `--message`, `--notify` (the last three need `--status-page`) |
 | `incident resources <ref>` | List the services and monitors an incident affects; change them with the flags | `--add-service`, `--remove-service`, `--add-monitor`, `--remove-monitor` |
-| `incident postmortem <ref>` | Print the post-mortem as markdown (`--json` returns the sections too) | — |
-| `incident postmortem-save <ref>` | Save post-mortem sections of a resolved incident; sections you do not pass are kept. Fails with a conflict if someone saved the post-mortem after the command read it | `--summary`, `--impact`, `--timeline`, `--root-cause`, `--contributing-factors`, `--follow-ups` (each up to 4000 characters) |
-| `incident policy get` | Show the project's incident policy (reminders and escalation) | — |
+| `incident postmortem <ref>` | Print the post-mortem as markdown (`--json` adds the sections) | — |
+| `incident postmortem-save <ref>` | Save post-mortem sections of a resolved incident; sections you omit are kept. Conflicts if someone saved after the command read it | `--summary`, `--impact`, `--timeline`, `--root-cause`, `--contributing-factors`, `--follow-ups` (each up to 4000 characters) |
+| `incident policy get` | Show reminders and escalation | — |
 | `incident policy set` | Change reminders and escalation; omitted flags are kept | `--first-reminder <min\|off>`, `--repeat <min\|off>`, `--max <1-10>`, `--escalate-after <min\|off>`, `--escalate-channel <id>`, `--escalate-member <user-id>` |
 | `incident assign <ref>` | Assign the incident, or its commander, to a project editor or admin | `--user <user-id\|me>` (required), `--commander` |
 | `incident unassign <ref>` | Clear the assignee (or commander) | `--commander` |
-| `incident ack <ref>` | Acknowledge an incident | — |
-| `incident note <ref> "<text>"` | Add a note to the timeline (up to 2000 characters; never posts to a status page) | — |
-| `incident status <ref> <status>` | Change the status: `triggered`, `investigating`, `identified`, `recommendations_ready`, `user_applying_fix` or `verifying`. Use `resolve` to resolve. Setting a resolved incident to any of these reopens it and clears its resolution summary, root cause and confidence | — |
+| `incident ack <ref>` | Acknowledge | — |
+| `incident note <ref> "<text>"` | Add a timeline note (up to 2000 characters; never posts to a status page) | — |
+| `incident status <ref> <status>` | Set `triggered`, `investigating`, `identified`, `recommendations_ready`, `user_applying_fix` or `verifying`. To resolve, use `incident resolve`. On a resolved incident it reopens it and clears the resolution summary, root cause and confidence | — |
 | `incident resolve <ref>` | Resolve with a required summary | `--summary` (`--comment` is an alias), `--force` |
-| `sre triage <ref>` | Classify an incident | — |
+| `sre triage <ref>` | Classify | — |
 | `sre investigate <ref>` | Start an asynchronous deep investigation | `--live-connectors` |
 | `sre brief <ref>` | Stream an evidence brief | `--idle-timeout` |
 | `sre ask "<question>"` | Ask Copilot (read-only) | `--incident <ref>`, `--live-connectors`, `--idle-timeout` |
-| `sre status <runId>` | Show one triage or investigation run's status; it does not wait | — |
+| `sre status <runId>` | Show one triage or investigation run's status; does not wait | — |
 | `service list/get/health/dependencies` | Read-only service catalog; needs `sre_service:view` | — |
 
 Post-mortem drafts are generated in the dashboard with **Generate post-mortem draft**; the CLI reads and saves sections.
 
-`<ref>` is the number shown by `incident list` or a UUID. Numbers resolve within the CLI token's project and are not row positions. Use `incident list --json` to see UUIDs. Manual triage and investigations need a configured AI provider. On Supercheck Cloud they also need a paid plan and a valid billing customer; the free trial covers them. `503 feature_disabled` means an operator turned the feature off.
+`<ref>` is the number from `incident list` or a UUID. Numbers resolve within the token's project and are not row positions; `incident list --json` shows UUIDs. Manual triage and investigations need an active trial or paid plan. `503 feature_disabled` means AI SRE is temporarily unavailable.
 
 ### Incidents
 
@@ -622,18 +619,17 @@ supercheck incident create --title "Login outage" --severity sev1 \
   --status-page <status-page-uuid> --component <component-uuid> --impact major --message "We are investigating." --notify
 ```
 
-`incident create` opens an incident with the same notifications and reminders as one opened by an alert.
+`incident create` notifies like an alert-opened incident. Needs editor access or above. Rate limits: [Incidents](/docs/app/investigate/incidents).
 
 - Only `--title` is required. `--severity` defaults to `sev3`.
-- `--service` takes a UUID or the exact service name, and that service's owner becomes the assignee.
+- `--service` takes a UUID or the exact service name. That service's owner becomes the assignee.
 - Each `--monitor` and `--affected-service` is listed as affected: its next alert joins this incident instead of opening a new one.
 - `--commander` takes `me` or a user UUID.
 - `--status-page` with at least one `--component` also posts a public incident. Subscribers are emailed only with `--notify`. If the public post fails, the incident is still created and the command warns.
-- Declaring needs editor access or above. Rate limits are in [Incidents](/docs/app/investigate/incidents).
 
-The **Status** column shows the display label (Triggered, Acknowledged, Investigating, Fixing, Monitoring, Resolved), also returned as `statusLabel` with `--json`. `--status` filters on stored values: `open` (every incident that is not resolved), `triggered`, `investigating`, `identified`, `recommendations_ready`, `user_applying_fix`, `verifying`, `resolved`.
+The **Status** column shows a label (Triggered, Acknowledged, Investigating, Fixing, Monitoring, Resolved), also returned as `statusLabel` with `--json`. `--status` filters on stored values: `open` (not resolved), `triggered`, `investigating`, `identified`, `recommendations_ready`, `user_applying_fix`, `verifying`, `resolved`.
 
-Resolving prompts for confirmation and stores the summary in the incident timeline and audit log. Use `--force` only in reviewed automation.
+Resolving confirms, then stores the summary in the timeline and audit log. Use `--force` only in reviewed automation.
 
 ```bash
 supercheck incident policy set --first-reminder 15 --repeat 60 --max 3
@@ -641,30 +637,38 @@ supercheck incident policy set --escalate-after 30 --escalate-member <user-id>
 supercheck incident policy set --first-reminder off --escalate-after off
 ```
 
-`incident policy set` needs project update permission. Minutes are 5 to 1,440 and the reminder schedule must finish within two days. Turning reminders off also clears the repeat. Turning escalation off clears its target. The escalation channel cannot be a paging service. See [Default policy](/docs/app/investigate/incidents).
+`incident policy set` needs project update permission. Minutes are 5 to 1,440 and the reminder schedule must finish within two days. Turning reminders off clears the repeat. Turning escalation off clears its target. The escalation channel cannot be a paging service. See [Default policy](/docs/app/investigate/incidents).
 
 ### Maintenance windows
 
-During a window monitors keep running, but alerts, incidents and reminders are muted and uptime leaves it out. See [Maintenance windows](/docs/app/monitor#maintenance-windows).
+Monitors keep running; alerts, incidents and reminders are muted and uptime excludes the window. See [Maintenance windows](/docs/app/monitor#maintenance-windows).
 
 | Command | What it does | Key flags |
 |---|---|---|
 | `maintenance list` | List windows | `--state active\|scheduled\|past`, `--monitor <id>`, `--service <id>` |
-| `maintenance get <id>` | Show one window | — |
+| `maintenance get <id>` | Show | — |
 | `maintenance create` | Schedule a window | `--title`, `--start "YYYY-MM-DD HH:MM"`, `--duration` (required); scope `--project`, `--service`, `--monitor` (pick one, repeatable); `--description`, `--timezone`, `--repeat daily\|weekly\|monthly`, `--days mon,thu`, `--day 1-28\|last`, `--until YYYY-MM-DD`, `--status-page` + `--component`, `--notify` |
 | `maintenance update <id>` | Change a window; only the flags you pass change | `--title`, `--description`, a scope flag, `--start`, `--duration`, `--timezone`, `--repeat once\|daily\|weekly\|monthly`, `--days`, `--day`, `--until YYYY-MM-DD\|none` |
-| `maintenance end <id>` | End an active window now | — |
+| `maintenance end <id>` | End now | — |
 | `maintenance extend <id>` | Extend an active window (never shortens it) | exactly one of `--by 30m` or `--to <ISO 8601 date-time>`; no offset means local time |
-| `maintenance cancel <id>` | Cancel a scheduled window, or the rest of a recurring one | — |
-| `maintenance delete <id>` | Delete a window that is not active; a completed or cancelled one with a status-page post resolves the post | `--force` |
-
-`--start` is the local start in `--timezone` (default: your machine's zone). On `update`, `--start` without `--timezone` uses the window's zone. A window can show on a status page with `--status-page <id> --component <id>` (once for a one-off window, per occurrence for a repeating one), set at create only; `--notify` also sends reminders 24 hours and 1 hour before each start. When a saved window overlaps another, `create`, `update` and `extend` warn which ones (also `overlapsWith` in `--json`); an identical live window is refused, unless the new one shows on a status page the live one is not on.
+| `maintenance cancel <id>` | Cancel a scheduled window or the rest of a series | — |
+| `maintenance delete <id>` | Delete a window that is not active; for a completed or cancelled window with a status-page post, resolves the post | `--force` |
 
 ```bash
 supercheck maintenance create --title "DB upgrade" --monitor <monitor-uuid> \
   --start "2026-11-20 02:00" --duration 90m --timezone Europe/Berlin
 supercheck maintenance extend <window-uuid> --to 2026-11-20T04:00:00Z
 ```
+
+<Accordions>
+<Accordion title="Details" id="maintenance-details">
+
+- `--start` is local time in `--timezone` (default: your machine's zone). On `update`, `--start` without `--timezone` uses the window's zone.
+- `--status-page <id> --component <id>` shows the window on a status page (once for a one-off window, per occurrence for a repeating one). Set it at create only. `--notify` also sends reminders 24 hours and 1 hour before each start.
+- When a saved window overlaps another, `create`, `update` and `extend` warn which ones (`overlapsWith` in `--json`). An identical live window is refused, unless the new one shows on a status page the live one is not on.
+
+</Accordion>
+</Accordions>
 
 ### Triage and investigation
 
@@ -675,11 +679,11 @@ supercheck sre brief <incident-number-or-uuid> --idle-timeout 120
 supercheck sre status <runId>
 ```
 
-Deep investigation is asynchronous: a successful command returns an accepted investigation-run ID. Follow it with `incident get`, `incident timeline` or `sre status <runId>`. `--live-connectors` enables configured read-only telemetry tools and needs the `sre_connector:investigate` permission. Without it the request is rejected with 403.
+Investigation is asynchronous: success returns a run ID. Follow it with `incident get`, `incident timeline` or `sre status <runId>`. `--live-connectors` enables read-only telemetry tools and needs `sre_connector:investigate` (else 403).
 
 ### Copilot
 
-Copilot is read-only. Use an incident your token can access, and add `--live-connectors` only with connector investigation permission. `--idle-timeout` sets stream inactivity (minimum 10 seconds). Ctrl-C cancels the client stream. Global `--json` emits NDJSON events. Streamed errors and AI-provider unavailability return a nonzero exit code for Copilot and evidence briefs.
+Copilot is read-only. `--live-connectors` needs connector investigation permission. `--idle-timeout` minimum is 10 seconds. Ctrl-C cancels the stream. `--json` emits NDJSON. Streamed errors and AI-provider outages exit nonzero.
 
 ### Service catalog
 
@@ -692,16 +696,16 @@ Copilot is read-only. Use an incident your token can access, and add `--live-con
 | `deployments record` | Record a deploy of a service. In GitHub Actions and GitLab CI the commit, author, run link and run reference are filled in | `--service` (required), `--env`, `--release`, `--commit`, `--message`, `--author`, `--url`, `--status`, `--ref`, `--started-at`, `--finished-at` |
 | `deployments list` | List recorded deploys, newest first | `--service`, `--env`, `--since`, `--limit` |
 
-`record` needs `sre_service:update`; `list` needs `sre_service:view`. `--service` must name an active service in the project's [service catalog](/docs/app/admin/ai-sre-setup#services); services are created in the dashboard. Both need a CLI and a Supercheck server released after CLI 0.7.0 and Supercheck 1.7.0; an older server reports that it is too old. See [Deploy tracking](/docs/app/investigate/deployments).
+`record` needs `sre_service:update`; `list` needs `sre_service:view`. `--service` must name an active service in the project's [service catalog](/docs/app/admin/ai-sre-setup#services); services are created in the dashboard. Both need a CLI and Supercheck server released after CLI 0.7.0 and Supercheck 1.7.0; an older server reports that it is too old. See [Deploy tracking](/docs/app/investigate/deployments).
 
 ## Monitoring-as-Code
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `pull` | Pull remote resources into local config and files | `--dry-run`, `--force`, `--tests-only`, `--config-only`, `--skip-install` (skip dependency install when initializing a project) |
-| `diff` | Preview changes between local config and server state | `--delete` |
-| `deploy` | Push configuration to the API | `--dry-run`, `--delete`, `--no-delete`, `--force`, `--verify`, `--verify-timeout <seconds>` |
-| `destroy` | Tear down all managed resources defined with IDs in the local config, including notification providers, requirements and status pages | `--dry-run`, `--force` |
+| `pull` | Pull remote resources into config and files | `--dry-run`, `--force`, `--tests-only`, `--config-only`, `--skip-install` (skip dependency install when initializing a project) |
+| `diff` | Preview local vs server | `--delete` |
+| `deploy` | Push config | `--dry-run`, `--delete`, `--no-delete`, `--force`, `--verify`, `--verify-timeout <seconds>` |
+| `destroy` | Delete every resource with an ID in the config, including notification providers, requirements and status pages | `--dry-run`, `--force` |
 
 ```bash
 supercheck pull --dry-run
@@ -712,19 +716,25 @@ supercheck destroy --dry-run
 ```
 
 <Callout type="warn">
-With resources to remove, `supercheck destroy` needs `--force` to delete them or `--dry-run` to preview; otherwise it exits `3` with `CONFIRMATION_REQUIRED`. With no managed resources it prints `No managed resources found on the remote project.` and exits `0`.
+With resources to remove, `supercheck destroy` needs `--force` to delete or `--dry-run` to preview; otherwise it exits `3` with `CONFIRMATION_REQUIRED`. With none, it prints `No managed resources found on the remote project.` and exits `0`.
 </Callout>
 
-`diff` and `deploy` keep remote resources that are absent from config. Use `diff --delete` to preview pruning, then `deploy --delete` to apply it. Pruning includes resources created outside this config, and removes components absent from a declared list. It never deletes a resource whose type, alert severity, status or priority this CLI version does not know, or a test with no script; `pull` skips such a resource, and `--delete` keeps it with a warning, together with what it uses: a kept job's tests, and its tags. `--force` skips the confirmation prompt. Keep test scripts as editable source files and review `supercheck diff` before deploying.
+`diff` and `deploy` keep remote resources absent from config. Preview pruning with `diff --delete`, apply with `deploy --delete`. `--force` skips the prompt. Review `supercheck diff` before deploying.
 
 <Accordions>
+<Accordion title="Pruning rules (--delete)" id="supercheck-prune">
+
+- Pruning includes resources created outside this config and components absent from a declared list.
+- It never deletes a resource whose type, alert severity, status or priority this CLI version does not know, or a test with no script. `pull` skips such a resource. `--delete` keeps it with a warning, together with what it uses: a kept job's tests and tags.
+
+</Accordion>
 <Accordion title="supercheck pull: files, backups and overwrites" id="supercheck-pull">
 
-Config pulls include monitors (with tags), jobs, requirements, notification providers, variables, tags and status pages (settings, branding, notifications and components). Test pulls also write scripts under `_supercheck_/` with `@title`, `@priority` and `@tags` annotations, plus `@type` for agent, API, database and custom tests. Pull preserves managed test paths and existing browser and `testMatch` settings. Runner-type changes migrate files with backups. New tests must match configured custom globs or pull stops before writing.
-
-When pull overwrites changed files it saves a mode-`0600` backup at `<path>.supercheck-backup.<uuid>`. This covers test scripts and config files, and a test file renamed during pull is backed up before removal. Backups are kept until you delete them. When a pull creates backups it adds the backup pattern to an existing `.gitignore` (it never creates one) and prints a one-line note.
-
-In JSON mode the summary includes `files` and `backups` arrays with the paths written and preserved, and `skippedResources`: each resource `pull` left out, with its `kind`, `id`, `name`, the rejected `field` and `value`, and a `reason`. `--dry-run` writes no files and creates no backups.
+- **Config pulls** include monitors (with tags), jobs, requirements, notification providers, variables, tags and status pages (settings, branding, notifications, components).
+- **Test pulls** also write scripts under `_supercheck_/` with `@title`, `@priority` and `@tags` annotations, plus `@type` for agent, API, database and custom tests.
+- Pull keeps managed test paths and existing browser and `testMatch` settings. Runner-type changes migrate files with backups. New tests must match configured custom globs or pull stops before writing.
+- **Backups:** when pull overwrites changed files (test scripts, config files, or a test file renamed during pull) it saves a mode-`0600` backup at `<path>.supercheck-backup.<uuid>`. Backups stay until you delete them. Pull adds the backup pattern to an existing `.gitignore` (never creates one) and prints a one-line note.
+- **JSON mode:** the summary includes `files` and `backups` arrays, and `skippedResources`: each resource `pull` left out, with `kind`, `id`, `name`, the rejected `field` and `value`, and a `reason`. `--dry-run` writes no files and creates no backups.
 
 </Accordion>
 <Accordion title="supercheck diff" id="supercheck-diff">
@@ -734,17 +744,17 @@ Includes requirements and status pages. Notification provider changes include ne
 </Accordion>
 <Accordion title="supercheck deploy: renames and --verify" id="supercheck-deploy">
 
-Deploy pushes notification provider config and webhook body templates too. Renaming an ID-less non-test resource creates a separate resource, and the old remote one stays unless you use `--delete`. Carry its explicit ID or pull it first to update the existing resource.
+Deploy also pushes notification provider config and webhook body templates. Renaming an ID-less non-test resource creates a new one; the old stays unless `--delete`. Keep its ID or pull it first to update in place.
 
-`--verify` runs every browser test this deploy created or updated once and waits for the result (up to 5 tests, `--verify-timeout <seconds>` each). k6 tests are deployed but never run implicitly because they use load budget. Run them with `supercheck test execute` after you approve the target, load and spend. If a verification run fails, the command exits `1` and the error lists each failed test with its run ID (also in `--json` under `verification`).
+`--verify` runs every browser test this deploy created or updated once and waits for the result (up to 5 tests, `--verify-timeout <seconds>` each). k6 tests are deployed but never run implicitly (they use load budget); run them with `test execute` after you approve target, load and spend. If a verification run fails, the command exits `1` and lists each failed test with its run ID (also in `--json` under `verification`).
 
 </Accordion>
 <Accordion title="supercheck deploy: requirements, status pages and tags" id="supercheck-deploy-resources">
 
-- **Requirements:** compared and pruned only when the config has a `requirements` key. Omitted `tags` or `tests` leave the remote value alone and `[]` clears it. Tag names compare case-insensitively.
+- **Requirements:** compared and pruned only when the config has a `requirements` key. Omitted `tags` or `tests` leave the remote value alone; `[]` clears it. Tag names compare case-insensitively.
 - **Status pages:** `subdomain` is read-only (pulled, never sent). Notification flags you omit stay unchanged. When the page declares `components`, remote-only components are removed only with `--delete`. Omitting `components` leaves them all alone.
 - **Tests:** `@priority` and `@tags` annotations are applied on deploy.
-- **Tags:** test and monitor `tags` must already exist in the project or be declared under `tags` in the config. Deploy checks this before any write, matching names case-insensitively. The server creates requirement tags.
+- **Tags:** test and monitor `tags` must already exist in the project or be declared under `tags` in the config. Deploy checks this before any write. The server creates requirement tags.
 
 </Accordion>
 </Accordions>
@@ -753,28 +763,21 @@ Deploy pushes notification provider config and webhook body templates too. Renam
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `health` | Check API health | `--url` |
-| `locations` | List available execution locations | — |
+| `health` | API health | `--url` |
+| `locations` | Execution locations | — |
 | `upgrade` | Upgrade the CLI to the latest release | `--tag <tag>` (default `latest`, or a version), `--package-manager <pm>` (`npm`, `pnpm`, `yarn`, `bun`), `-y, --yes`, `--dry-run` (preview the command) |
-| `doctor` | Check dependencies and configuration | `--strict`, `--fix` |
+| `doctor` | Check dependencies and config | `--strict`, `--fix` |
 
 <Accordions>
 <Accordion title="supercheck doctor: checks, --strict and --fix" id="supercheck-doctor">
 
-| Check | What it verifies |
-|---|---|
-| **Node.js** | Runtime availability |
-| **@playwright/test** | npm package for browser tests |
-| **Playwright browsers** | chromium binary for local test execution |
-| **k6** | Binary for performance tests (optional) |
-| **Authentication** | Whether a valid token is stored |
-| **Configuration** | Whether `supercheck.config.ts` exists. It is read as text, never executed, so only literal values are understood and computed values are noted |
+Checks: **Node.js**, **@playwright/test**, **Playwright browsers** (chromium), **k6** (optional), **Authentication** (a valid stored token) and **Configuration** (`supercheck.config.ts` exists; read as text, never executed, so computed values are only noted).
 
 - If `supercheck.config.ts` names a different API than the one in use, doctor says so and does not send your token to the URL in a repository. Set `SUPERCHECK_URL` (or run `supercheck login --url ...`) to verify against it.
 - Doctor verifies stored credentials against the server. Offline, `authenticated` and `ready` are `false` while `cloudCredentialsPresent` stays `true`.
 - Without `--strict`, `doctor` exits `3` only when a required dependency is missing.
 - `--strict` exits `3` for missing dependencies or config, `2` for rejected or missing credentials and `4` when the server is unreachable.
-- `--fix` installs missing Playwright browsers by running `npx playwright install` in the current directory, which uses the repository's own `node_modules`. Use it only in a repository you trust. For `@playwright/test` and `k6` it prints the install command.
+- `--fix` runs `npx playwright install` in the current directory, which uses the repository's own `node_modules`. Use it only in a repository you trust. For `@playwright/test` and `k6` it prints the install command.
 
 </Accordion>
 </Accordions>

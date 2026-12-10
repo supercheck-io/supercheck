@@ -7,7 +7,7 @@ import { SiteHeader } from "../../../components/site-header";
 import { SiteFooter } from "../../../components/site-footer";
 import { CheckList, Screenshot, SolutionCards, StepVisual, primaryButton, secondaryButton, textLink } from "../../../components/landing/ui";
 import { getSolution, solutions } from "../../../lib/solutions";
-import { DEMO_URL } from "../../../lib/site-nav";
+import { DEMO_URL, SIGN_UP_URL } from "../../../lib/site-nav";
 import { JsonLd } from "../../../components/json-ld";
 import { breadcrumbJsonLd } from "../../../lib/page-metadata";
 
@@ -54,18 +54,22 @@ export default async function SolutionPage({ params }: { params: Promise<{ perso
 
       <main>
         <section className="mx-auto max-w-6xl px-4 pt-16 pb-16 sm:px-6 md:pt-24 md:pb-20">
-          <p className="text-sm font-medium text-fd-primary">{solution.role}</p>
+          <p className="text-sm font-medium text-fd-muted-foreground">{solution.role}</p>
           <h1 className="mt-3 max-w-4xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:leading-[1.08]">
             {solution.title}
           </h1>
           <p className="mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-fd-muted-foreground">{solution.intro}</p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={primaryButton}>
-              Try the live demo
+            <a href={SIGN_UP_URL} className={primaryButton}>
+              Start free
               <ArrowRight className="size-4" aria-hidden="true" />
             </a>
-            <Link href={solution.guide.href} className={secondaryButton}>
+            <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
+              Try the live demo
+            </a>
+            <Link href={solution.guide.href} className={`${textLink} sm:ml-3 sm:self-center`}>
               {solution.guide.label}
+              <ArrowRight className="size-3.5" aria-hidden="true" />
             </Link>
           </div>
         </section>
@@ -91,9 +95,9 @@ export default async function SolutionPage({ params }: { params: Promise<{ perso
             {solution.steps.map((step, index) => (
               <div
                 key={step.title}
-                className={`grid items-center gap-8 lg:gap-14 ${index % 2 === 1 ? "lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]" : "lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]"}`}
+                className={`grid grid-cols-1 items-center gap-8 lg:gap-14 ${index % 2 === 1 ? "lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]" : "lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]"}`}
               >
-                <div className={index % 2 === 1 ? "lg:order-2" : undefined}>
+                <div className={index % 2 === 1 ? "min-w-0 lg:order-2" : "min-w-0"}>
                   <h2 className="text-balance text-2xl font-semibold tracking-tight">{step.title}</h2>
                   <p className="mt-3 text-pretty leading-relaxed text-fd-muted-foreground">{step.body}</p>
                   {step.visual && <CheckList items={step.bullets} className="mt-6" />}
@@ -102,7 +106,7 @@ export default async function SolutionPage({ params }: { params: Promise<{ perso
                     <ArrowRight className="size-3.5" aria-hidden="true" />
                   </Link>
                 </div>
-                <div className={index % 2 === 1 ? "lg:order-1" : undefined}>
+                <div className={index % 2 === 1 ? "min-w-0 lg:order-1" : "min-w-0"}>
                   <StepVisual step={step} />
                 </div>
               </div>
@@ -117,13 +121,13 @@ export default async function SolutionPage({ params }: { params: Promise<{ perso
               <p className="mt-3 text-fd-muted-foreground">{solution.closing.body}</p>
             </div>
             <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-              <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={primaryButton}>
-                Open the live demo
+              <a href={SIGN_UP_URL} className={primaryButton}>
+                Start free
                 <ArrowRight className="size-4" aria-hidden="true" />
               </a>
-              <Link href="/docs/app/deployment/self-hosted" className={secondaryButton}>
-                Self-host Supercheck
-              </Link>
+              <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
+                Open the live demo
+              </a>
             </div>
           </div>
         </section>

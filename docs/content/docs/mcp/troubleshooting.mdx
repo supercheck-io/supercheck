@@ -7,32 +7,32 @@ icon: LifeBuoy
 <Accordions>
 <Accordion title="The browser never opens" id="mcp-t1">
 
-Run the tool's auth command (for example `/mcp` in Claude Code) and choose **supercheck**. Check the URL ends in `/api/mcp`.
+Run the tool's auth command (in Claude Code: `/mcp`, choose **supercheck**). Check the URL ends in `/api/mcp`.
 
 </Accordion>
 <Accordion title="401 after working earlier" id="mcp-t2">
 
-The token expired and could not refresh. Sign in again from the client, or reconnect.
+The token expired and could not refresh. Sign in again or reconnect.
 
 </Accordion>
 <Accordion title="403 access_denied" id="mcp-t3">
 
-Access was removed. If the app was disconnected, reconnect and approve again. If you were removed from the organization or your account is banned, ask an admin. Access returns once restored, with no reconnect.
+Access was removed. If the app was disconnected, reconnect and approve again. If you were removed from the organization or banned, ask an admin; access returns once restored, with no reconnect.
 
 </Accordion>
 <Accordion title="429 rate_limited or too_many_concurrent_requests" id="mcp-t4">
 
-One app may send 300 requests a minute and 4 at a time; all your apps together 600 and 8. Wait for `Retry-After` seconds, or send fewer calls at once.
+Wait `Retry-After` seconds, or send fewer calls at once. Limits: [Security](/docs/mcp/security#limits).
 
 </Accordion>
 <Accordion title="503 rate_limiter_unavailable" id="mcp-t5">
 
-The server could not check rate limits, so the call was refused. Retry after `Retry-After` seconds.
+The server could not check rate limits and refused the call. Retry after `Retry-After` seconds.
 
 </Accordion>
 <Accordion title="400 batch_too_large" id="mcp-t6">
 
-A request may carry at most 20 calls. Split larger batches.
+A request carries at most 20 calls. Split it.
 
 </Accordion>
 <Accordion title="Project missing on the approval screen" id="mcp-t7">
@@ -52,12 +52,16 @@ Bridge with `npx mcp-remote https://app.supercheck.io/api/mcp`.
 </Accordion>
 <Accordion title="A tool is missing, or returns scope_required" id="mcp-t14">
 
-Every tool is listed, but incident, maintenance and AI SRE tools need a permission you tick when approving. `scope_required` names the missing scope; `get_context` lists every missing one in `missingScopes`. Re-authenticate from the client (in Claude Code, `/mcp`, choose **supercheck**, then **Authenticate**) and tick **Manage incidents** or **AI SRE**. If the client does not offer that, disconnect the app under **Connected apps** and connect again. If the tool is missing from the list entirely, update the client or reconnect so it reloads the tool list.
+Incident, maintenance and AI SRE tools need a permission you tick when approving. `scope_required` names the missing scope; `get_context` lists all in `missingScopes`.
+
+1. Re-authenticate (in Claude Code: `/mcp`, choose **supercheck**, **Authenticate**) and tick **Manage incidents** or **AI SRE**.
+2. If the client cannot, disconnect the app under **Connected apps** and connect again.
+3. If the tool is missing from the list, update the client or reconnect to reload it.
 
 </Accordion>
 <Accordion title="400 invalid_target" id="mcp-t13">
 
-The authorization request named the `resource` twice or used a different URL. Send `resource=https://app.supercheck.io/api/mcp` once, the same URL you connect to, or leave it out, then reconnect. On the token exchange, omit `resource` or send the same value.
+The authorization request named `resource` twice or used a different URL. Send `resource=https://app.supercheck.io/api/mcp` once, or omit it, then reconnect. On the token exchange, omit it or send the same value.
 
 </Accordion>
 </Accordions>

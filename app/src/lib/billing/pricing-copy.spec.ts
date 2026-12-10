@@ -49,22 +49,22 @@ describe("PRICING_FAQS", () => {
     expect(answer).toContain("deleted automatically");
   });
 
-  it("states three monitoring regions and Europe-only browser and k6 execution", () => {
+  it("states the uptime monitor locations and Europe-only browser and k6 execution", () => {
     const faq = PRICING_FAQS.find(
       (item) => item.question === "Where do Cloud checks run?",
     );
     expect(faq?.answer).toContain(
-      "HTTP, SSL, ping, port, and MCP monitors can run from Europe, North America, and Asia Pacific",
+      "Uptime monitors (HTTP, SSL, ping, port, MCP) run from Europe, US East and Asia Pacific (Singapore)",
     );
     expect(faq?.answer).toContain(
-      "Browser synthetic monitors, Playwright tests, and k6 load tests run in Europe",
+      "Browser synthetic monitors, Playwright tests and k6 load tests run in Europe.",
     );
     expect(faq?.answer).not.toContain("planned");
   });
 
   it("explains why browser checks and k6 tests are Europe-only", () => {
     const faq = PRICING_FAQS.find(
-      (item) => item.question === "Why do browser checks and k6 tests run only in Europe?",
+      (item) => item.question === "Do browser checks and k6 tests count once per location?",
     );
     expect(faq?.answer).toContain("available in Europe only");
     expect(faq?.answer).toContain("each location counts separately");

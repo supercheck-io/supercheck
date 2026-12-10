@@ -1,21 +1,35 @@
 ---
 title: Security and Privacy
-description: What the Supercheck MCP server protects, and what you stay in control of
+description: See what the Supercheck MCP server protects and what you stay in control of.
 icon: ShieldCheck
 ---
 
+Read-only by default. You approve each connection, and you choose the one project it can read and each permission it gets.
+
 ## You stay in control
 
-- **You approve each connection** and choose the single project it can read.
-- **Read-only by default.** Incident and maintenance window tools (`mcp:incidents:write`; declaring, assigning, acknowledging, noting, re-rating and resolving an incident send your project's incident notifications, and no MCP tool posts to a public status page) and AI SRE tools (`mcp:sre`; findings also notify) work only when you ticked that permission on the approval screen. They are listed on every connection, so an agent can see them, but without the scope a call returns `scope_required` before anything runs. Nothing creates, edits or deletes tests, monitors, jobs or variables, and nothing triggers runs.
-- **Disconnect works immediately.** Remove an app under **Connected apps** in the user menu. `/oauth2/revoke` revokes refresh tokens only. An access token stays valid for up to 15 minutes, but every call re-checks your approval, so Disconnect refuses it at once.
-- **You choose each permission.** Every request offers the optional scopes, and the approval screen shows each with the tools it unlocks. A new connection starts with read only, and the app gets only what you tick: the server checks the ticked set against the request and never takes it from the app. Approving the same app and project again replaces the earlier choice, so unticking removes a scope from live tokens at their next call. `mcp:read` is always required and cannot be unticked.
-- **The server widens what the app asked for, on purpose.** Every authorization request offers **Manage incidents** and **AI SRE**, even when the app asked only to read, so the approval screen, not the app's configuration, decides what it can do. Nothing beyond read is granted unless you tick it. When the granted scope differs from the request, the token response names the granted scope, as OAuth 2.0 (RFC 6749, section 3.3) requires, so the app knows what it received. A refresh keeps the scope the token was issued with; if you later untick a permission, calls are refused at once, even though a refreshed token still lists it.
-- **Your role applies on every call.** Access is re-checked per request, so these take effect at once:
-  - you disconnect the app
-  - you are removed from the organization (removed only from the project, you keep viewer access while you remain in the organization)
-  - your account is banned and the ban has not expired
-  - your role can no longer view that kind of resource
+| Control | How it works |
+|---|---|
+| Approval | You approve each connection and pick one project |
+| Read-only default | New connections get `mcp:read` only. Nothing creates, edits or deletes tests, monitors, jobs or variables, and nothing triggers runs |
+| Optional scopes | `mcp:incidents:write` (incident and maintenance tools) and `mcp:sre` (AI SRE tools) work only if you ticked them. Their tools are listed on every connection, but without the scope a call returns `scope_required` before anything runs |
+| Notifications | Declaring, assigning, acknowledging, noting, re-rating and resolving an incident send your project's incident notifications. AI SRE findings also notify. No MCP tool posts to a public status page |
+| Disconnect | Remove an app under **Connected apps** in the user menu. It takes effect at once: every call re-checks your approval. `/oauth2/revoke` revokes refresh tokens only; an access token stays valid up to 15 minutes but is refused |
+| Role | Checked on every call (see below) |
+
+The approval screen decides what an app can do, not the app's configuration:
+
+- Every authorization request offers **Manage incidents** and **AI SRE**, even when the app asked only to read. Nothing beyond read is granted unless you tick it. `mcp:read` is required and cannot be unticked.
+- The server checks the ticked set against the request and never takes it from the app.
+- When the granted scope differs from the request, the token response names the granted scope (OAuth 2.0, RFC 6749, section 3.3).
+- Approving the same app and project again replaces the earlier choice. Unticking removes a scope from live tokens at their next call, even though a refreshed token still lists it.
+
+Access is re-checked per request, so these take effect at once:
+
+- you disconnect the app
+- you are removed from the organization (removed only from the project, you keep viewer access while you remain in the organization)
+- your account is banned and the ban has not expired
+- your role can no longer view that kind of resource
 
 ## Sign-in design
 
@@ -24,28 +38,33 @@ icon: ShieldCheck
 | Protocol | OAuth 2.1 with PKCE (S256) and resource indicators |
 | Scopes | `mcp:read` (always), optional `mcp:incidents:write` and `mcp:sre`, and `offline_access` for refresh, which every connection gets. An optional tool works only while both your approval and the token carry its scope, and your role still allows the action |
 | Access token | 15 minutes |
-| Refresh token | 30 days, rotated on use. The previous token keeps working for 30 seconds, so a retry after a dropped response succeeds |
+| Refresh token | 30 days, rotated on use. The previous token works for 30 more seconds, so a retry after a dropped response succeeds |
 | Client registration | Public clients only, at most 5 registrations per minute per IP address |
 
 <Accordions>
 <Accordion title="What is filtered" id="what-is-filtered">
 
-- Test scripts, variable values, notification channel settings (URLs, headers, tokens), trigger keys, monitor credentials, headers and request bodies, status page subscribers, and investigation prompts, evidence and cost are never returned. Jobs show only which alerts are on, and monitors only non-secret check settings.
-- Monitor targets are reduced to scheme and host, so URLs that hide a secret in the path or query stay hidden.
-- Text is scanned for credentials (tokens, API keys, `Authorization` and cookie headers, URL passwords) and replaced with `[REDACTED…]` markers (including Supercheck's own API keys and email addresses), and long fields are cut off with `[truncated]`.
-- Requests over 1 MB are rejected.
+- **Never returned:** test scripts, variable values, notification channel settings (URLs, headers, tokens), trigger keys, monitor credentials, headers and request bodies, status page subscribers, investigation prompts, evidence and cost. Jobs show only which alerts are on; monitors only non-secret check settings.
+- **Monitor targets** are reduced to scheme and host, so secrets in a path or query stay hidden.
+- **Text scan:** credentials (tokens, API keys, `Authorization` and cookie headers, URL passwords), Supercheck API keys and email addresses become `[REDACTED…]`. Long fields are cut with `[truncated]`.
+- **Size:** requests over 1 MB are rejected.
 
 </Accordion>
 <Accordion title="Prompt injection" id="prompt-injection">
 
-Tests, logs and incidents can contain text written by someone else. Tool descriptions tell the AI to treat it as data. Keep that in mind when you give an AI tool other tools that can act (for example shell or deploy access), and review its actions.
+Tests, logs and incidents can contain text written by someone else. Tool descriptions tell the AI to treat it as data. If the AI tool also has tools that can act (shell, deploy), review its actions.
 
 </Accordion>
 <Accordion title="Limits" id="limits">
 
-Each connected app may send up to 300 requests a minute, and all of your connected apps together up to 600 (every call in a batch counts as one request). An app may have at most 4 requests running at a time, and you at most 8 across your apps. Over a rate or concurrency limit, the server answers `429` with `Retry-After`. A batch carries at most 20 calls; a larger batch gets `400 batch_too_large` with no `Retry-After`, so split it instead of retrying.
+| Limit | Per app | All your apps |
+|---|---|---|
+| Requests per minute (each call in a batch counts as one) | 300 | 600 |
+| Concurrent requests | 4 | 8 |
 
-Resetting your password signs you out everywhere and disconnects every connected app. Reconnect the ones you still use. Job trigger keys used by pipelines are not affected.
+- Over a limit, the server answers `429` with `Retry-After`.
+- A batch carries at most 20 calls. A larger one gets `400 batch_too_large` with no `Retry-After`: split it.
+- Resetting your password signs you out everywhere and disconnects every app. Reconnect the ones you use. Job trigger keys are not affected.
 
 </Accordion>
 <Accordion title="Audit" id="audit">

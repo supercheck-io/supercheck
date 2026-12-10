@@ -8,21 +8,15 @@ import { SiteHeader } from '../../lib/layout.shared';
 import { SiteFooter } from '../../components/site-footer';
 import { primaryButton, secondaryButton } from '../../components/landing/ui';
 import { VendorComparison } from '../../components/pricing/vendor-comparison';
+import { SIGN_UP_URL, UPDATES_FORM_URL } from '../../lib/site-nav';
 
-const WAITLIST_EMAIL = 'hello@supercheck.io';
+const CONTACT_EMAIL = 'hello@supercheck.io';
 const DEMO_URL = process.env.NEXT_PUBLIC_DEMO_URL || 'https://demo.supercheck.dev';
 
 function mailtoHref(subject: string, body?: string) {
     const params = [`subject=${encodeURIComponent(subject)}`];
     if (body) params.push(`body=${encodeURIComponent(body)}`);
-    return `mailto:${WAITLIST_EMAIL}?${params.join('&')}`;
-}
-
-function waitlistHref(plan: string) {
-    return mailtoHref(
-        `Supercheck Cloud waitlist (${plan})`,
-        `Please add me to the Supercheck Cloud waitlist for the ${plan} plan.`,
-    );
+    return `mailto:${CONTACT_EMAIL}?${params.join('&')}`;
 }
 
 const enterpriseHref = mailtoHref(
@@ -50,8 +44,8 @@ const plans: {
         period: '/month',
         description: catalog.plus.description,
         features: planFeatureList('plus', catalog.plus.limits),
-        cta: 'Join the Plus waitlist',
-        ctaLink: waitlistHref('Plus'),
+        cta: 'Start free trial',
+        ctaLink: SIGN_UP_URL,
         highlighted: false,
     },
     {
@@ -60,8 +54,8 @@ const plans: {
         period: '/month',
         description: catalog.pro.description,
         features: planFeatureList('pro', catalog.pro.limits),
-        cta: 'Join the Pro waitlist',
-        ctaLink: waitlistHref('Pro'),
+        cta: 'Start free trial',
+        ctaLink: SIGN_UP_URL,
         highlighted: true,
     },
     {
@@ -107,7 +101,7 @@ const comparisonFeatures: { category: string; description: string; icon: LucideI
             { name: 'Queued runs', plus: `${Number(catalog.plus.limits.queuedCapacity).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.queuedCapacity).toLocaleString("en-US")}`, enterprise: CUSTOM },
             { name: 'Minimum check interval', plus: minutes(catalog.plus.limits.minCheckIntervalMinutes), pro: minutes(catalog.pro.limits.minCheckIntervalMinutes), enterprise: CUSTOM },
             { name: 'Minimum synthetic check interval', plus: `${catalog.syntheticMinIntervalMinutes} minutes`, pro: `${catalog.syntheticMinIntervalMinutes} minutes`, enterprise: CUSTOM },
-            { name: 'HTTP, SSL, ping, port and MCP monitoring locations', plus: 'Europe, North America, Asia Pacific', pro: 'Europe, North America, Asia Pacific', enterprise: CUSTOM },
+            { name: 'HTTP, SSL, ping, port and MCP monitoring locations', plus: 'Europe, US East, Asia Pacific (Singapore)', pro: 'Europe, US East, Asia Pacific (Singapore)', enterprise: CUSTOM },
             { name: 'Browser checks, Playwright tests and k6 execution', plus: 'Europe', pro: 'Europe', enterprise: CUSTOM },
         ]
     },
@@ -175,15 +169,11 @@ function ComparisonCell({ value }: { value: string }) {
 const trial = catalog.trial;
 
 const faqs = [
-    {
-        question: 'Can I try Supercheck before Cloud launches?',
-        answer: 'Yes. Explore the free live demo without signing up. Cloud plans are coming soon; signups are not open yet. Join the waitlist from a plan above and we will reply when they open.',
-    },
     ...trialFaqs(),
     ...SHARED_PRICING_FAQS,
     {
         question: 'Can I change plans?',
-        answer: 'You can change plans through the billing portal once Cloud subscriptions are available. Review the effective date and any prorated charge before confirming. If the new plan has lower limits, the newest monitors and published status pages above them are paused or archived; nothing is deleted, and you can choose which ones run by pausing others first.',
+        answer: 'You can change plans in the billing portal. Review the effective date and any prorated charge before confirming. If the new plan has lower limits, the newest monitors and published status pages above them are paused or archived; nothing is deleted, and you can choose which ones run by pausing others first.',
     },
 ];
 
@@ -199,8 +189,7 @@ const productJsonLd = {
         description: catalog[id].description,
         price: (catalog[id].monthlyPriceCents / 100).toFixed(2),
         priceCurrency: 'USD',
-        // Cloud signups are waitlist-only until launch.
-        availability: 'https://schema.org/PreOrder',
+        availability: 'https://schema.org/InStock',
         priceSpecification: {
             '@type': 'UnitPriceSpecification',
             price: (catalog[id].monthlyPriceCents / 100).toFixed(2),
@@ -259,12 +248,12 @@ export default function PricingPage() {
 
             <main className="mx-auto w-full max-w-6xl px-4 pt-16 pb-24 sm:px-6 md:pt-20">
                 <div className="mb-12 max-w-3xl">
-                    <p className="text-sm font-medium text-fd-muted-foreground">Supercheck Cloud is coming soon</p>
+                    <p className="text-sm font-medium text-fd-muted-foreground">Supercheck Cloud</p>
                     <h1 className="mt-3 text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:text-6xl md:leading-[1.05]">
                         Simple plans for Cloud.
                     </h1>
                     <p className="mt-5 max-w-2xl text-pretty text-lg text-fd-muted-foreground">
-                        Preview the Cloud plans and join the waitlist. Cloud signups are not open yet.
+                        Start with a {trial.durationDays}-day free trial, no card required. Pick a plan when you are ready.
                     </p>
                     <nav aria-label="Pricing sections" className="mt-6 flex flex-wrap gap-x-6 gap-y-3 text-sm font-medium">
                         <a href="#compare" className="text-fd-primary hover:underline">Compare plans</a>
@@ -273,13 +262,18 @@ export default function PricingPage() {
                     </nav>
                 </div>
 
-                <div id="waitlist" className="grid scroll-mt-20 overflow-hidden rounded-xl border border-fd-border lg:grid-cols-3">
+                <div id="plans" className="grid scroll-mt-20 overflow-hidden rounded-xl border border-fd-border lg:grid-cols-3">
                     {plans.map((plan) => (
                         <div
                             key={plan.name}
                             className={`flex flex-col border-fd-border p-6 sm:p-8 [&:not(:first-child)]:border-t lg:[&:not(:first-child)]:border-t-0 lg:[&:not(:first-child)]:border-l bg-fd-background`}
                         >
-                            <h2 className="flex h-6 items-center text-sm font-medium">{plan.name}</h2>
+                            <h2 className="flex h-6 items-center gap-2 text-sm font-medium">
+                                {plan.name}
+                                {plan.highlighted && (
+                                    <span className="rounded-full border border-fd-border px-2 py-0.5 text-xs font-medium text-fd-muted-foreground">Recommended</span>
+                                )}
+                            </h2>
                             {/* Fixed height so the smaller "Custom" keeps the taglines in line with the priced plans. */}
                             <div className="mt-4 flex h-12 items-baseline gap-1.5">
                                 <span className={`font-semibold tracking-tight ${plan.price ? 'text-5xl' : 'text-3xl'}`}>{plan.price ?? 'Custom'}</span>
@@ -308,7 +302,7 @@ export default function PricingPage() {
                     ))}
                 </div>
 
-                <ul aria-label="Plan basics" className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-fd-muted-foreground">
+                <ul aria-label="Plan basics" className="mt-6 flex flex-col items-start gap-x-6 gap-y-2 text-sm text-fd-muted-foreground sm:flex-row sm:flex-wrap sm:justify-center">
                     {PLAN_BASICS.map((item) => (
                         <li key={item} className="flex items-center gap-2">
                             <Check aria-hidden="true" className="size-4 text-fd-muted-foreground" />
@@ -320,15 +314,11 @@ export default function PricingPage() {
                     Prices in USD, before tax. Usage above the allowance is billed at the{' '}
                     <a href="#overage" className="underline underline-offset-4 hover:text-fd-foreground">overage rates</a>.
                 </p>
-                <p className="mt-2 text-center text-xs text-fd-muted-foreground">
-                    Prefer to run it yourself? Supercheck is open source (the server is AGPL-3.0) and free to{' '}
-                    <Link href="/docs/app/deployment/self-hosted" className="underline underline-offset-4 hover:text-fd-foreground">self-host</Link>.
-                </p>
 
                 <section aria-labelledby="trial-heading" className="mt-12 rounded-xl border border-fd-border p-6 sm:p-8">
                     <h2 id="trial-heading" className="text-lg font-semibold">{trial.durationDays}-day free trial, no card required</h2>
                     <p className="mt-1 text-sm text-fd-muted-foreground">
-                        Custom domains are on paid plans. Trials start when Cloud signups open.
+                        Custom domains are on paid plans.
                     </p>
                     <ul className="mt-5 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
                         {trialHighlights().map((highlight) => (
@@ -405,7 +395,6 @@ export default function PricingPage() {
                             </tbody>
                         ))}
                     </table>
-                    <p className="mt-6 text-sm text-fd-muted-foreground">A mobile app for alerts and incidents is coming.</p>
                 </section>
 
                 <section id="overage" aria-labelledby="overage-heading" className="mt-24 scroll-mt-20">
@@ -449,10 +438,17 @@ export default function PricingPage() {
                         <h2 id="faq-heading" className={sectionHeading}>Frequently asked questions</h2>
                         <p className="mt-3 text-fd-muted-foreground">
                             Something else? Email{' '}
-                            <a href={mailtoHref('Supercheck question')} className="underline underline-offset-4 hover:text-fd-foreground">{WAITLIST_EMAIL}</a>
+                            <a href={mailtoHref('Supercheck question')} className="underline underline-offset-4 hover:text-fd-foreground">{CONTACT_EMAIL}</a>
                             {' '}or try the{' '}
                             <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-fd-foreground">live demo</a>.
                         </p>
+                        {UPDATES_FORM_URL && (
+                            <p className="mt-3 text-fd-muted-foreground">
+                                Want to hear about new plans and features?{' '}
+                                <a href={UPDATES_FORM_URL} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-fd-foreground">Get email updates<span className="sr-only"> (opens in a new tab)</span></a>
+                                , only when there&apos;s real news.
+                            </p>
+                        )}
                     </div>
                     <div className="rounded-xl border border-fd-border">
                         {faqs.map((faq) => (

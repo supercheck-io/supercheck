@@ -4,9 +4,7 @@ description: Turn on two-factor authentication (2FA) for your Supercheck account
 icon: ShieldCheck
 ---
 
-Two-factor authentication (2FA) asks for a 6-digit code from an authenticator app after your password, or after GitHub or Google sign-in. Anyone who learns your password still can't sign in without your phone. It's available on every plan.
-
-Supercheck uses time-based codes (TOTP) from any standard authenticator app, such as 1Password, Google Authenticator, Microsoft Authenticator or Authy. It doesn't send codes by SMS or email.
+Two-factor authentication (2FA) asks for a 6-digit authenticator-app code after your password or GitHub or Google sign-in. It works with any TOTP app (1Password, Google Authenticator, Authy) on every plan. No SMS or email codes.
 
 ```text
   Sign in            Two-factor check              Signed in
@@ -21,65 +19,63 @@ Supercheck uses time-based codes (TOTP) from any standard authenticator app, suc
 ## Turn on two-factor authentication
 
 <Steps>
-
 <Step>
+### Open security settings
+Avatar menu → **Account** → **Security** tab.
 
-Open your avatar menu, select **Account**, then the **Security** tab.
-
+![Account security settings with the two-factor authentication option](/screenshots/two-factor-settings.webp)
 </Step>
-
 <Step>
+### Confirm it's you
+Select **Set up two-factor authentication** and enter your password. With GitHub or Google only, do this within 10 minutes of signing in.
 
-Select **Set up two-factor authentication** and confirm it's you. Enter your password, or, if you sign in only with GitHub or Google, do this within 10 minutes of signing in.
-
+![Confirm your password to start two-factor setup](/screenshots/two-factor-setup.webp)
 </Step>
-
 <Step>
-
-Scan the QR code with your authenticator app. If you can't scan it, select **Can't scan it? Enter a setup key instead** and type the key into the app.
-
+### Scan the QR code
+Or select **Can't scan it? Enter a setup key instead** and type the key into the app.
 </Step>
-
 <Step>
-
-Enter the 6-digit code the app shows and select **Turn on**.
-
+### Enter the code
+Type the 6-digit code and select **Turn on**.
 </Step>
-
 <Step>
-
-Save the 10 backup codes in a password manager or another safe place, tick **I saved my backup codes**, and select **Done**.
-
+### Save backup codes
+Store the 10 codes safely, tick **I saved my backup codes** and select **Done**.
 </Step>
-
 </Steps>
 
-Turning on 2FA signs you out on every other device and emails you a confirmation. Signing out other devices is best effort and retried; if it fails, sign out other sessions from **Account → Security** yourself. It also removes your trusted devices, including the current one, so the next sign-in asks for a code. The QR code is drawn in your browser; the setup key isn't sent to any other service.
+Turning on 2FA emails you, signs out your other devices (best effort; if it fails, sign them out yourself from **Account → Security**) and removes all trusted devices, including this one, so the next sign-in asks for a code.
 
 ## Sign in with two-factor authentication
 
-After your password, or after GitHub or Google, Supercheck asks for the code from your authenticator app. It submits once all 6 digits are in.
+Enter the code after your password or GitHub or Google. It submits after the sixth digit. Invitations and CLI device logins continue after the code.
 
-- **Use a backup code** takes one of your saved backup codes instead. Each backup code works once, here and in **Account → Security**.
-- **Don't ask again on this device for 30 days** skips the code on this browser. Changing or resetting your password, or turning 2FA off, ends that trust everywhere.
-- The check expires after 10 minutes. After 5 wrong codes, sign in again to get a new check. After 10 wrong codes in a row, at sign-in or in **Account → Security**, 2FA sign-in and 2FA changes lock for 15 minutes, and we email you. Whoever entered the codes had already signed in with your password or your GitHub or Google account, so if it wasn't you, reset your password or secure that account.
-
-Invitations and CLI device logins continue once you enter the code.
+- **Use a backup code**: each works once.
+- **Don't ask again on this device for 30 days**: ended everywhere by a password change or reset, or by turning 2FA off.
 
 ## Manage two-factor authentication
 
-| Action | Where | What you need |
+| Action | Where | Needs |
 |---|---|---|
-| **New backup codes** | **Account → Security** | Your password (or a recent sign-in) and a current authenticator or backup code. The old codes stop working. |
-| **Turn off** | **Account → Security** | Your password (or a recent sign-in) and a current authenticator or backup code. Your other sessions are signed out. |
+| **New backup codes** | **Account → Security** | Password (or recent sign-in) and a current code. Old codes stop working. |
+| **Turn off** | **Account → Security** | The same. Other sessions are signed out. |
 
-The QR code and setup key are shown only during setup. To move to a new phone, turn two-factor authentication off and set it up again. Ten wrong codes in a row lock these changes and 2FA sign-in for 15 minutes. Every change is recorded in the audit log, and we email you about it (best effort: a failed email does not undo the change). If you didn't make a change, reset your password from **Forgot password** on the sign-in page ([app.supercheck.io/forgot-password](https://app.supercheck.io/forgot-password)) and contact support.
+To move to a new phone, turn 2FA off and set it up again. The QR code and setup key show only during setup.
 
 ## Lost your authenticator and backup codes
 
-Contact support from the email address on your account. After support verifies it's you, they reset 2FA: this signs you out everywhere, revokes your CLI tokens and connected apps, and emails you. Then sign in with your password, or with GitHub or Google, and set up 2FA again.
+Contact support from your account email. After verifying you, support resets 2FA, signs you out everywhere and revokes your CLI tokens and connected apps. Then sign in and set up 2FA again.
 
 ## Good to know
 
-- **CLI tokens and API keys** keep working; 2FA protects signing in to the dashboard. A new CLI browser login asks for the code when it signs you in.
-- **Impersonation.** A super admin impersonating you can't see or change your 2FA settings.
+<Accordions>
+<Accordion title="Lockouts, audit and privacy" id="details">
+- The check expires after 10 minutes. After 5 wrong codes, sign in again.
+- After 10 wrong codes in a row, 2FA sign-in and changes lock for 15 minutes and we email you. If it wasn't you, secure your password or GitHub or Google account.
+- Every change is audited and emailed (best effort). If it wasn't you, use **Forgot password** ([app.supercheck.io/forgot-password](https://app.supercheck.io/forgot-password)) and contact support.
+- CLI tokens and API keys keep working. A new CLI browser login asks for a code.
+- A super admin impersonating you can't see or change your 2FA settings.
+- The QR code is drawn in your browser. The setup key goes nowhere else.
+</Accordion>
+</Accordions>

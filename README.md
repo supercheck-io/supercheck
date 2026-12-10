@@ -12,7 +12,7 @@ Supercheck brings Playwright test automation, k6 performance testing, uptime and
 
 <a href="https://www.youtube.com/watch?v=2fIy3NTY9Ks"><img src="docs/public/supercheck-screenshot.webp" alt="Supercheck monitor details with uptime, response time and recent checks. Select to watch the overview video on YouTube." width="100%"></a>
 
-<p align="center"><a href="https://www.youtube.com/watch?v=2fIy3NTY9Ks">▶ Watch the overview video</a></p>
+<p align="center"><a href="https://www.youtube.com/watch?v=2fIy3NTY9Ks">▶ Watch the overview · 2 min</a></p>
 
 ## What Supercheck includes
 

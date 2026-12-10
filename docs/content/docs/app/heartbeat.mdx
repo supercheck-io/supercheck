@@ -1,6 +1,6 @@
 ---
 title: Heartbeat monitors
-description: Monitor cron jobs, backups and scheduled agents. Your job calls a ping URL, and Supercheck alerts you when no ping arrives within the grace period.
+description: "Monitor cron jobs, backups and scheduled agents: your job calls a ping URL, and Supercheck alerts you when no ping arrives within the grace period."
 icon: HeartPulse
 ---
 
@@ -21,15 +21,25 @@ stateDiagram-v2
 
 | State | Meaning | Alerts |
 |---|---|---|
-| **Pending** | No ping yet. The first ping moves it to Up (or Down for a `/fail` ping) right away, in the monitors list and on the monitor page | None. A never-pinged monitor never goes down |
+| **Pending** | No ping yet. The first ping moves it to Up (or Down for `/fail`) right away | None. A never-pinged monitor never goes down |
 | **Up** | The last ping arrived on time | None |
 | **Late** | Interval passed, grace period not. The monitor stays up and uptime is unaffected | Optional **Ping is late** warning, off by default ([Warnings](/docs/app/communicate/alerts#warnings)) |
 | **Down** | No ping within interval + grace after the first ping, or `/fail` | Failure alert and a sev2 incident (severity and incidents are configurable in the alert settings). The next ping sends a recovery alert and resolves the incident, unless someone acknowledged it |
 | **Paused** | Monitoring is off | None. Pings are accepted and ignored |
 
-With a cron schedule, the next ping is due at the next cron time after the last ping, evaluated in the monitor's time zone, so daylight saving changes move the deadline with the clock. A local time that does not exist (spring forward) fires after the gap, and a repeated one (fall back) fires once. A job that finishes shortly before its slot (up to the grace period, at most 15 minutes or half the gap between slots) is not held to that slot. A schedule must be a 5-field expression that fires at least every 31 days. During a trial, the shortest gap of the schedule must respect the plan's minimum check interval, like any monitor. The monitor's interval is set to the longest gap of the schedule, and is the deadline for a resumed or just-edited monitor until its next ping.
+<Accordions>
+<Accordion title="Deadline details" id="deadline-details">
 
-The clock starts with the first ping and runs from the newest of the last ping and the last resume. One missed run is one failure: a silent monitor records one **Missed** entry per interval, though one still overdue when a maintenance window ends can record another sooner. Alerts are held back during [maintenance windows](/docs/app/monitor#maintenance-windows); if the job is still missing at the end, the failure alert goes out within about 3 minutes.
+- The clock starts with the first ping and runs from the newest of the last ping and the last resume.
+- One missed run is one failure. A silent monitor records one **Missed** entry per interval. One still overdue when a maintenance window ends can record another sooner.
+- Alerts are held back during [maintenance windows](/docs/app/monitor#maintenance-windows). If the job is still missing at the end, the failure alert goes out within about 3 minutes.
+- With a cron schedule, the next ping is due at the next cron time after the last ping, in the monitor's time zone. Deadlines move with daylight saving: a skipped local time fires after the gap, and a repeated one fires once.
+- A job that finishes shortly before its slot (up to the grace period, at most 15 minutes or half the gap between slots) is not held to that slot.
+- The monitor's interval is set to the longest gap of the schedule. It is the deadline for a resumed or just-edited monitor until its next ping.
+- During a trial, the shortest gap of a cron schedule must respect the plan's minimum check interval, like any monitor.
+
+</Accordion>
+</Accordions>
 
 ## Create a heartbeat monitor
 
@@ -38,7 +48,7 @@ The clock starts with the first ping and runs from the newest of the last ping a
 Select **Create → Monitor → Heartbeat Monitor** at the top of the sidebar.
 </Step>
 <Step>
-Set **Schedule** to **Every fixed interval** and **Expect a ping every** to how often the job runs, from 1 minute to 31 days. Or choose **Cron expression** to follow a schedule such as `0 2 * * 1-5`, and set the **Time zone** (an IANA name such as `Europe/Berlin`, default `UTC`).
+Set **Schedule** to **Every fixed interval** and **Expect a ping every** to how often the job runs, from 1 minute to 31 days. Or choose **Cron expression**, such as `0 2 * * 1-5`, and set the **Time zone** (an IANA name such as `Europe/Berlin`, default `UTC`).
 </Step>
 <Step>
 Set **Grace period**, how late a ping may be, from 1 minute to 1 day. The default is 20% of the interval, at least 5 minutes and at most 1 day.
@@ -50,7 +60,13 @@ Choose notification channels, save, then copy the ping URL into your job.
 
 ![Create a heartbeat monitor](/screenshots/create-heartbeat-monitor.webp)
 
-From the terminal, use `supercheck monitor create --name "Nightly backup" --type heartbeat --every 1d --grace 1h`, or `--cron "0 2 * * *" --timezone Europe/Berlin` instead of `--every`. The CLI prints the URL once and omits it with `--json` or `--quiet`. `--cron` and `--timezone` need a CLI release newer than 0.6.0. See [CLI commands](/docs/cli/commands#monitors).
+From the terminal:
+
+```bash
+supercheck monitor create --name "Nightly backup" --type heartbeat --every 1d --grace 1h
+```
+
+Use `--cron "0 2 * * *" --timezone Europe/Berlin` instead of `--every` (needs a CLI release newer than 0.6.0). The CLI prints the URL once and omits it with `--json` or `--quiet`. See [CLI commands](/docs/cli/commands#monitors).
 
 ## The ping URL
 
@@ -60,10 +76,10 @@ The URL looks like `https://app.supercheck.io/api/heartbeat/hb_<32 characters>`.
 
 - **Reveal** and **Copy** show it again. Editors and above see it; viewers see it masked.
 - **Rotate URL** issues a new URL and the old one stops working at once.
-
-The monitor page refreshes every 30 seconds while it is open. Ping times show in your browser's time zone, like the date filter; hover a time on a cron monitor to see it in the monitor's time zone.
 - It accepts `GET`, `POST` and `HEAD`. The body is ignored and never stored.
 - Known chat link previews (Slack, Teams, Discord) are ignored, but mail scanners and other link openers can record a ping. Do not paste the URL into chat or email. If it leaks, rotate it.
+
+The monitor page refreshes every 30 seconds while open. Ping times show in your browser's time zone. Hover a time on a cron monitor to see it in the monitor's time zone.
 
 <Callout type="warn">
 The URL answers `200 OK` even for an unknown, rotated or paused-monitor token, so nobody can probe for valid URLs. Oversized or rate-limited requests return `413` or `429` first (see [Limits](#limits)), and `503` means the ping was not recorded. After adding the URL to a job, check that the monitor turns **Up**.
@@ -77,13 +93,13 @@ Ping at the end of a successful run:
 0 2 * * * /usr/local/bin/backup.sh && curl -fsS -m 10 --retry 5 -o /dev/null https://app.supercheck.io/api/heartbeat/hb_...
 ```
 
-`-m 10` stops a slow network hanging the job; `--retry 5` stops one dropped connection raising a false alert. Two optional endpoints:
+`-m 10` stops a slow network hanging the job. `--retry 5` stops one dropped connection raising a false alert. Two optional endpoints:
 
 | URL | Effect |
 |---|---|
 | `<ping URL>/start` | The job started. The next ping records the duration (**Run duration**), and the page shows **Running** until it arrives. State is unchanged |
 | `<ping URL>/fail` | The job failed. The monitor goes down at once, without the grace period |
-| `<ping URL>/<exit code>` | The job's exit code, a whole number from 0 to 255 written without a sign or leading zeros. `0` counts as a success ping and `1` to 255 as `/fail`. The monitor shows the last exit code. Anything else returns `404` |
+| `<ping URL>/<exit code>` | The job's exit code, a whole number from 0 to 255 with no sign or leading zeros. `0` counts as success and `1` to 255 as `/fail`. The monitor shows the last exit code. Anything else returns `404` |
 
 ```bash
 URL=https://app.supercheck.io/api/heartbeat/hb_...
@@ -97,16 +113,18 @@ fi
 
 Until a job calls `/start`, the monitor page shows **Failed (24h)** (missed or failed pings out of all pings in the last 24 hours) in place of **Last run**, and the ping history has no **Run duration** column.
 
+To report the exit code in one line:
+
 ```bash
 /usr/local/bin/backup.sh; curl -fsS -m 10 --retry 5 -o /dev/null "$URL/$?"
 ```
 
-`supercheck heartbeat ping "$URL"` (with `--start`, `--fail` or, from CLI 0.7.0, `--exit-code <n>`) does the same with retries and exit codes, and needs no login.
+`supercheck heartbeat ping "$URL"` does the same with retries and exit codes, and needs no login. Add `--start`, `--fail` or, from CLI 0.7.0, `--exit-code <n>`.
 
 ## Status pages and network access
 
 - On a [status page](/docs/app/communicate/status-pages), a heartbeat counts each on-time ping window as up and each missed interval as down. A daily heartbeat that pings on time never shows **No recent data**.
-- The job needs a network route to `app.supercheck.io`, through any firewall. Deadlines that fell inside a period when Supercheck was unreachable move later, so a detected outage raises no false alerts. This does not check whether your job's network could reach the app.
+- The job needs a network route to `app.supercheck.io` through any firewall. Deadlines that fell inside a period when Supercheck was unreachable move later, so a detected outage raises no false alerts. Supercheck cannot check whether your job's network reaches it.
 
 ## Limits
 

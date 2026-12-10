@@ -1,5 +1,5 @@
 // Product pages under /product. Every claim here must match a docs page linked
-// from the same block. Cloud is waitlist-only and its browser, Playwright and k6
+// from the same block. Cloud browser, Playwright and k6
 // execution runs in Europe, so nothing here promises multi-region browser checks.
 import type { SolutionStep, SolutionVisual } from "./solutions";
 
@@ -34,11 +34,11 @@ export const products: Product[] = [
       "Check HTTP endpoints, websites, SSL certificates, hosts and ports on a schedule, and send alerts to Slack, Teams, email and more.",
     title: "Know when a site, API or port stops responding",
     intro:
-      "Run HTTP, website, ping and port monitors on a schedule with check intervals down to one minute. Alerts go to the channels your team already uses, and each monitor keeps its response time and uptime history.",
+      "Run HTTP, website, ping and port monitors on a schedule with check intervals down to one minute on paid plans. Alerts go to the channels your team already uses, and each monitor keeps its response time and uptime history.",
     guide: { href: "/docs/app/monitor", label: "Read the monitor guide" },
     capabilities: [
       {
-        title: "Six lightweight check types",
+        title: "Seven lightweight check types",
         body: "HTTP monitors check status codes, headers, authentication and response keywords. Website monitors add SSL certificate tracking. Ping monitors test TCP reachability on ports 443 and 80, and port monitors test TCP or UDP ports. MCP monitors check a remote MCP server, AI endpoint monitors check an OpenAI-compatible chat API, and heartbeat monitors alert when a scheduled job stops pinging.",
       },
       {
@@ -107,11 +107,11 @@ export const products: Product[] = [
       {
         question: "Can I run it on my own servers?",
         answer:
-          "Yes. Supercheck core is open source under AGPLv3 and can be self-hosted. Supercheck Cloud is waitlist-only.",
+          "Yes. Supercheck core is open source under AGPLv3 and can be self-hosted. Supercheck Cloud runs it for you, with nothing to install.",
       },
       {
         question: "Does AI Analyze need extra setup?",
-        answer: "On a self-hosted install, an administrator must configure an AI provider first.",
+        answer: "No. It works on Supercheck Cloud out of the box and uses AI credits from your plan.",
       },
     ],
     closing: {
@@ -190,7 +190,7 @@ export const products: Product[] = [
       {
         question: "Can I check from several regions?",
         answer:
-          "Not on Supercheck Cloud at launch: it is waitlist-only and runs browser, Playwright and k6 execution in Europe. On a self-hosted install, checks run from wherever you run workers.",
+          "Not yet. Supercheck Cloud runs browser, Playwright and k6 execution in Europe.",
       },
       {
         question: "Does it work with tests I already have?",
@@ -301,7 +301,7 @@ export const products: Product[] = [
       {
         question: "Which AI provider does it use?",
         answer:
-          "Self-hosted installs use an AI provider that an administrator configures. Supercheck Cloud is waitlist-only.",
+          "Supercheck Cloud provides the model. Full investigations use investigation units from your plan; triage and chat are included.",
       },
       {
         question: "Who can run investigations?",
@@ -386,7 +386,7 @@ export const products: Product[] = [
       {
         question: "Can I use my own domain?",
         answer:
-          "Yes, as a subdomain such as status.example.net. Apex domains are not supported. Self-hosted installs supply their own certificate.",
+          "Yes, as a subdomain such as status.example.net. Apex domains are not supported. Supercheck issues the HTTPS certificate.",
       },
       {
         question: "Is uptime a time-weighted SLA?",

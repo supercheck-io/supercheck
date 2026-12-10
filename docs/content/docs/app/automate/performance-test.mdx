@@ -1,10 +1,10 @@
 ---
 title: Performance test
-description: Write k6 performance tests in Supercheck to load test your application. Set load profiles and thresholds, use variables and read logs and reports.
+description: Write k6 performance tests in Supercheck to load test your application, set load profiles and thresholds, and read logs and reports.
 icon: K6Mark
 ---
 
-Run k6 scripts to validate your application under load.
+Run k6 scripts to validate your application under load. Test only systems you own or have permission to test.
 
 ![Performance Test Editor](/screenshots/performance-test-editor.webp)
 
@@ -15,23 +15,24 @@ Run k6 scripts to validate your application under load.
 Go to **Create → Test → Performance Test**.
 </Step>
 <Step>
-Write a k6 script in the editor and set the load profile (VUs, duration).
+Write a k6 script and set the load profile (VUs, duration). Each run uses the profile in your script, so tests run at the same time add up.
 </Step>
 <Step>
-**Run** and analyze the results.
+Select **Run** and analyze the results.
 </Step>
 </Steps>
 
 <Accordions>
 <Accordion title="Worker availability (503 EXECUTION_QUEUE_UNAVAILABLE)" id="worker-availability">
 
-If no worker is available to run k6 tests, the API returns HTTP 503 with code `EXECUTION_QUEUE_UNAVAILABLE`. The same response is returned, without creating a run, while the app cannot reach Redis for more than about two seconds. Retry after the `Retry-After` interval.
+If no worker is available for k6 tests, the API returns HTTP 503 with code `EXECUTION_QUEUE_UNAVAILABLE`. It also returns this, without creating a run, while the app cannot reach Redis for more than about two seconds. Retry after the `Retry-After` interval.
+
 </Accordion>
 </Accordions>
 
 ## Example script
 
-Start with a smoke test against a system you own or have permission to test, and increase load gradually. Each run uses the load profile in your script, so several tests at once add up. Set an `API_URL` project variable to your test environment and replace `/health` with the endpoint to exercise.
+Start with a smoke test and increase load gradually. Set an `API_URL` project variable to your test environment and replace `/health` with the endpoint to exercise.
 
 ```javascript
 import http from 'k6/http';
@@ -63,11 +64,11 @@ export default function () {
 }
 ```
 
-📚 [k6 Scenarios](https://grafana.com/docs/k6/latest/using-k6/scenarios/) | [k6 Checks](https://grafana.com/docs/k6/latest/using-k6/checks/)
+[k6 Scenarios](https://grafana.com/docs/k6/latest/using-k6/scenarios/) | [k6 Checks](https://grafana.com/docs/k6/latest/using-k6/checks/)
 
 ## Logs and reports
 
-Watch execution logs live as the test runs, then review them afterwards.
+Watch logs live while the test runs, then review them afterwards.
 
 ![Streaming Logs](/screenshots/performance-test-streaming-logs.webp)
 
@@ -88,7 +89,7 @@ The report shows request rate, response time (p50, p95, p99), error rate and thr
 
 ## Thresholds
 
-Set pass/fail criteria:
+Thresholds set pass/fail criteria. The example script above shows them. A minimal set:
 
 ```javascript
 export const options = {
@@ -99,16 +100,17 @@ export const options = {
 };
 ```
 
-See [k6 thresholds](https://grafana.com/docs/k6/latest/using-k6/thresholds/).
+See [k6 thresholds](https://grafana.com/docs/k6/latest/using-k6/thresholds/). Limits (1000 VUs, 60 minutes) are in [Jobs](/docs/app/automate/jobs#execution-limits).
 
 ## Use variables
+
+Attach a `USERS_CSV` file variable with one username per row and a header. See [Variables](/docs/app/automate/variables).
 
 ```javascript
 import http from 'k6/http';
 import { check } from 'k6';
 import { SharedArray } from 'k6/data';
 
-// Attach a USERS_CSV file variable with one username per row and a header.
 const users = new SharedArray('users', () =>
   open(getFile('USERS_CSV'))
     .split('\n')
@@ -122,16 +124,12 @@ if (users.length === 0) throw new Error('USERS_CSV must contain at least one use
 export default function () {
   const baseUrl = getVariable('API_URL');
   const apiKey = getSecret('API_KEY');
-  
+
   const username = users[__VU % users.length];
   const response = http.get(`${baseUrl}/protected?user=${encodeURIComponent(username)}`, {
     headers: { Authorization: `Bearer ${apiKey}` }
   });
-  
+
   check(response, { 'status is 200': (r) => r.status === 200 });
 }
 ```
-
-## Related
-
-- [k6 documentation](https://grafana.com/docs/k6/latest/), [HTTP requests](https://grafana.com/docs/k6/latest/using-k6/http-requests/), [thresholds](https://grafana.com/docs/k6/latest/using-k6/thresholds/) and [checks](https://grafana.com/docs/k6/latest/using-k6/checks/)

@@ -37,3 +37,15 @@
 /diagrams/*
   ! X-Frame-Options
   Content-Security-Policy: frame-ancestors 'self'
+
+# Keep the Cloudflare Pages copies out of search; supercheck.io (custom domain) stays indexable.
+https://supercheck.pages.dev/*
+  X-Robots-Tag: noindex
+
+https://:preview.supercheck.pages.dev/*
+  X-Robots-Tag: noindex
+
+# Bluesky handle verification for @supercheck.io
+/.well-known/atproto-did
+  Content-Type: text/plain; charset=utf-8
+  Access-Control-Allow-Origin: *

@@ -9,12 +9,12 @@ import { CheckList, IconChip, Screenshot, SectionHeading, SolutionCards, primary
 import { SiteFooter } from "../../components/site-footer";
 import { toolGroups } from "../../components/landing/tool-logos";
 import { ToolsBand } from "../../components/tools/tools-band";
-import { DEMO_URL, GITHUB_URL } from "../../lib/site-nav";
+import { DEMO_URL, GITHUB_URL, LINKEDIN_URL, SIGN_UP_URL, X_URL, BLUESKY_URL, YOUTUBE_URL } from "../../lib/site-nav";
 import { OG_IMAGE, versioned } from "../../lib/assets";
 
 const TITLE = "Supercheck: open-source testing, monitoring and AI SRE";
 const DESCRIPTION =
-  "Open-source Playwright and k6 testing, uptime and synthetic monitoring, AI incident investigation and status pages. Self-host free or use Supercheck Cloud.";
+  "Playwright and k6 testing, uptime and synthetic monitoring, AI incident investigation and status pages on Supercheck Cloud. Open source. Start free.";
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },
@@ -34,7 +34,7 @@ const jsonLd = {
       name: "Supercheck",
       url: "https://supercheck.io",
       logo: "https://supercheck.io/supercheck-logo.png",
-      sameAs: [GITHUB_URL],
+      sameAs: [GITHUB_URL, YOUTUBE_URL, LINKEDIN_URL, X_URL, BLUESKY_URL],
     },
     {
       "@type": "WebSite",
@@ -51,7 +51,7 @@ const jsonLd = {
       applicationCategory: "DeveloperApplication",
       operatingSystem: "Linux",
       license: "https://www.gnu.org/licenses/agpl-3.0.html",
-      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD", availability: "https://schema.org/InStock", description: "30-day free trial of Supercheck Cloud, no card required. Free to self-host under AGPL-3.0." },
       publisher: { "@id": "https://supercheck.io/#organization" },
     },
   ],
@@ -84,7 +84,7 @@ const products = [
     items: [
       "HTTP, website, ping and port checks",
       "MCP server, AI endpoint and heartbeat monitors",
-      "Checks from Europe, North America and Asia Pacific on Cloud",
+      "Checks as often as every minute on paid plans",
       "Synthetic monitors that replay Playwright journeys",
       "Thresholds that cut noisy alerts",
     ],
@@ -158,17 +158,17 @@ const runOptions = [
   {
     title: "Isolated by default",
     body: "Tests run in Kubernetes workloads sandboxed with gVisor. Private networks, mail ports and cluster control ports are blocked.",
-    link: { href: "/docs/app/deployment/self-hosted#architecture", label: "How execution is isolated" },
+    link: { href: "/security", label: "How runs are isolated" },
   },
   {
-    title: "Self-host for free",
-    body: "Open source under AGPLv3. Run it with Docker Compose and K3s, with no license fee or usage limits.",
-    link: { href: "/docs/app/deployment/self-hosted", label: "Self-hosting guide" },
-  },
-  {
-    title: "Or let us run it",
-    body: "Managed hosting with monitoring in Europe, North America and Asia Pacific. Coming soon; join the waitlist.",
+    title: "No server to run",
+    body: "Supercheck Cloud runs and updates the platform. Start with a 30-day free trial, no card required.",
     link: { href: "/pricing", label: "See Cloud plans" },
+  },
+  {
+    title: "Open source",
+    body: "The core is open source under AGPLv3, so your team can read the code behind every check, or run it on your own servers.",
+    link: { href: "/docs/app/deployment/self-hosted", label: "Self-host Supercheck" },
   },
 ];
 
@@ -200,18 +200,18 @@ export default async function HomePage() {
           </h1>
           <p className="mt-6 max-w-2xl text-lg leading-relaxed text-fd-muted-foreground">
             Playwright and k6 tests, uptime monitors, AI incident response and status pages in one
-            platform. Self-host today, or join the Cloud waitlist.
+            platform on Supercheck Cloud. Start with a 30-day free trial, no card required.
           </p>
           <div className="mt-8 grid gap-10 lg:grid-cols-[auto_minmax(0,1fr)] lg:gap-0">
             <div className="flex flex-col items-start lg:pr-12">
               <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
-                <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={primaryButton}>
-                  Try the live demo
+                <a href={SIGN_UP_URL} className={primaryButton}>
+                  Start free
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </a>
-                <Link href="/docs/app/welcome" className={secondaryButton}>
-                  Read the docs
-                </Link>
+                <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
+                  Try the live demo
+                </a>
               </div>
               <div className="mt-5">
                 <CopyCommand />
@@ -228,7 +228,7 @@ export default async function HomePage() {
               <HeroVideo>
                 <Image
                   src={versioned("/supercheck-screenshot.webp")}
-                  alt=""
+                  alt="Supercheck dashboard with monitors, test runs and incidents"
                   fill
                   sizes="(min-width: 1152px) 1152px, 100vw"
                   className="object-cover object-top"
@@ -351,7 +351,7 @@ export default async function HomePage() {
                 <p className="text-sm font-medium">Ask your AI tools about it</p>
                 <p className="mt-1 text-sm text-fd-muted-foreground">
                   An MCP server, read-only by default, lets Claude, Cursor and VS Code read tests, runs, monitors and
-                  incidents. Off by default when self-hosting.
+                  incidents.
                 </p>
               </div>
               <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2">
@@ -372,7 +372,7 @@ export default async function HomePage() {
         {/* Where it runs */}
         <section className="border-t border-fd-border">
           <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 md:py-24">
-            <SectionHeading eyebrow="Deployment" title="Run it on your servers or ours" />
+            <SectionHeading eyebrow="Supercheck Cloud" title="Hosted for you, open source underneath" />
             <div className="mt-12 grid gap-px overflow-hidden rounded-xl border border-fd-border bg-fd-border md:grid-cols-3">
               {runOptions.map((option) => (
                 <div key={option.title} className="flex flex-col bg-fd-background p-6 sm:p-8">
@@ -392,19 +392,19 @@ export default async function HomePage() {
         <section className="border-t border-fd-border">
           <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-8 px-4 py-16 sm:px-6 md:flex-row md:items-center md:py-20">
             <div className="max-w-xl">
-              <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">Click through a real workspace</h2>
+              <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">Start monitoring in minutes</h2>
               <p className="mt-3 text-fd-muted-foreground">
-                Sample data, no sign-up.
+                30-day free trial on Supercheck Cloud, no card required. Or click through the live demo first.
               </p>
             </div>
             <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-              <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={primaryButton}>
-                Open the live demo
+              <a href={SIGN_UP_URL} className={primaryButton}>
+                Start free
                 <ArrowRight className="size-4" aria-hidden="true" />
               </a>
-              <Link href="/docs/app/deployment/self-hosted" className={secondaryButton}>
-                Self-host Supercheck
-              </Link>
+              <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
+                Open the live demo
+              </a>
             </div>
           </div>
         </section>

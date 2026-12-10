@@ -1,6 +1,6 @@
 ---
 title: Database test
-description: Write database tests that run SQL queries and validate database state with Playwright-based scripts. Create one, review an example and use the reference.
+description: Write database tests with Playwright-based scripts that run SQL queries and validate database state, then review an example and the reference.
 icon: Database
 ---
 
@@ -13,14 +13,14 @@ Run SQL queries and validate database state with Playwright-based tests.
 Go to **Create → Test → Database Test**.
 </Step>
 <Step>
-Write your SQL query and add assertions.
+Write your SQL query and add assertions. Import the matching Node driver (`pg`, `mysql2` or `mssql`) at the top of the script.
 </Step>
 <Step>
-**Run** and **Save**.
+Select **Run**, then **Save**.
 </Step>
 </Steps>
 
-Database connections are defined inline in your script. Use `getVariable()` for host, port, database and user, and `getSecret()` for the password. There is no connection picker in the UI. Import the matching Node driver (`pg`, `mysql2` or `mssql`) at the top of the script.
+Connections are defined inline in the script. Use `getVariable()` for host, port, database and user, and `getSecret()` for the password. There is no connection picker in the UI.
 
 ## Example
 
@@ -43,10 +43,8 @@ test.afterAll(async () => {
 
 test.describe('database read health check', () => {
   test('users table returns expected columns', async () => {
-    // Execute a simple SELECT query
     const result = await pool.query('SELECT id, email FROM users LIMIT 1');
-    
-    // Verify we got results and the schema matches expectations
+
     expect(result.rowCount).toBeGreaterThan(0);
     expect(result.rows[0]).toHaveProperty('email');
   });

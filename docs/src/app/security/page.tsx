@@ -1,16 +1,14 @@
 import type { Metadata } from 'next';
-import { OG_IMAGE } from '../../lib/assets';
 import Link from 'next/link';
 import { SiteHeader } from '../../lib/layout.shared';
 import { JsonLd } from "../../components/json-ld";
-import { breadcrumbJsonLd } from "../../lib/page-metadata";
+import { breadcrumbJsonLd, pageMetadata } from "../../lib/page-metadata";
 
-export const metadata: Metadata = {
-    title: { absolute: 'Security | Supercheck' },
-    alternates: { canonical: '/security' },
-    description: 'How Supercheck protects your data: encryption, access control, audit logging, sandboxed test runs and responsible disclosure.',
-    openGraph: { title: 'Security | Supercheck', description: 'How Supercheck protects your data: encryption, access control, audit logging, sandboxed test runs and responsible disclosure.', url: '/security', siteName: 'Supercheck', type: 'website', images: [OG_IMAGE] },
-};
+export const metadata: Metadata = pageMetadata({
+  title: "Security | Supercheck",
+  description: "How Supercheck protects your data: encryption, access control, audit logging, sandboxed test runs and responsible disclosure.",
+  path: "/security",
+});
 
 export default function SecurityPage() {
     return (
@@ -20,16 +18,14 @@ export default function SecurityPage() {
 
             <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 md:py-16">
                 <h1 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">Security</h1>
-                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-11-17">November 17, 2026</time></p>
+                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-09">December 9, 2026</time></p>
 
                 <div className="leading-7">
                     <section className="mb-10">
                         <h2 className="text-2xl font-semibold mb-4">1. Overview</h2>
                         <p className="mb-4">
                             This page describes the security controls built into Supercheck and how we run
-                            Supercheck Cloud. Supercheck Cloud is coming soon; signups are not open yet. Sections
-                            marked &ldquo;Cloud&rdquo; describe how the hosted service is set up for launch. Self-hosted operators
-                            run their own infrastructure and control those parts themselves.
+                            Supercheck Cloud. Sections marked &ldquo;Cloud&rdquo; describe how the hosted service is run.
                         </p>
                     </section>
 
@@ -72,20 +68,13 @@ export default function SecurityPage() {
                         <h2 className="text-2xl font-semibold mb-4">5. Isolated test runs (Cloud)</h2>
                         <p className="mb-4">
                             On Supercheck Cloud, test runs execute in short-lived pods sandboxed with gVisor, and a
-                            network policy restricts their outbound traffic.
+                            network policy restricts their outbound traffic: runs reach public addresses, but not private
+                            networks, mail ports (25, 465, 587, 2525) or the cluster&apos;s control ports.
                         </p>
                     </section>
 
                     <section className="mb-10">
-                        <h2 className="text-2xl font-semibold mb-4">6. Backups (Cloud)</h2>
-                        <p className="mb-4">
-                            Supercheck Cloud keeps backups in off-host storage, separate from the servers that run
-                            the service.
-                        </p>
-                    </section>
-
-                    <section className="mb-10">
-                        <h2 className="text-2xl font-semibold mb-4">7. Infrastructure providers (Cloud)</h2>
+                        <h2 className="text-2xl font-semibold mb-4">6. Infrastructure providers (Cloud)</h2>
                         <p className="mb-4">Supercheck Cloud relies on providers including:</p>
                         <ul className="mb-4 list-disc space-y-2 pl-6">
                             <li><strong>Hetzner:</strong> compute servers</li>
@@ -103,7 +92,7 @@ export default function SecurityPage() {
                     </section>
 
                     <section className="mb-10">
-                        <h2 className="text-2xl font-semibold mb-4">8. Self-hosting</h2>
+                        <h2 className="text-2xl font-semibold mb-4">7. Self-hosting</h2>
                         <p className="mb-4">
                             If your data must stay in your own environment, you can{' '}
                             <Link href="/docs/app/deployment/self-hosted" className="text-fd-primary hover:underline">
@@ -114,7 +103,7 @@ export default function SecurityPage() {
                     </section>
 
                     <section className="mb-10">
-                        <h2 className="text-2xl font-semibold mb-4">9. Reporting a vulnerability</h2>
+                        <h2 className="text-2xl font-semibold mb-4">8. Reporting a vulnerability</h2>
                         <p className="mb-4">
                             Please report vulnerabilities privately through{' '}
                             <a

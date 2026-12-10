@@ -2,11 +2,12 @@
 // from pricing-data.ts so the pricing page and these pages cannot drift. Every vendor
 // claim written here was read from the vendor's own page in the month its COMPETITORS
 // entry carries; re-verify before editing a row. Supercheck
-// claims follow the constraints in the products.ts header: Cloud is waitlist-only and
-// its browser, Playwright and k6 execution runs in Europe.
+// claims follow the constraints in the products.ts header: Supercheck Cloud is open for
+// sign-up. Uptime monitors (HTTP, SSL, ping, port, MCP) run from Europe, US East and Asia Pacific
+// (Singapore); browser synthetic monitors, Playwright tests and k6 load tests run in Europe.
 import catalog from "../../../app/src/lib/billing/plan-catalog.json";
 import type { ComponentType } from "react";
-import { GitBranch, Globe, Layers, ListChecks, MousePointerClick, Server, Sparkles, Tally4, Target, Timer } from "lucide-react";
+import { Cloud, GitBranch, Globe, Layers, ListChecks, MousePointerClick, Server, Sparkles, Tally4, Target, Timer } from "lucide-react";
 import { K6Mark } from "../components/landing/tool-logos";
 import type { Area } from "../components/landing/ui";
 import { CAPABILITY_ROWS, COMPETITOR_AS_OF, COMPETITORS, MIN_SYNTHETIC_INTERVAL_MINUTES, type Competitor } from "./pricing-data";
@@ -36,16 +37,21 @@ export interface Comparison {
   faq: { question: string; answer: string }[];
 }
 
-const SELF_HOST = {
-  name: "Open source and self-hosting",
-  supercheck: "Server is AGPL-3.0; CLI and recorder are Apache-2.0. Self-host free on your own Linux server",
+const CLOUD = {
+  name: "Hosted service",
+  supercheck: `Supercheck Cloud, with a ${catalog.trial.durationDays}-day free trial and no card required`,
 };
 
-const INTERVALS = `${catalog.plus.limits.minCheckIntervalMinutes} minute for HTTP, website, ping and port monitors on paid plans; ${MIN_SYNTHETIC_INTERVAL_MINUTES} minutes for browser monitors`;
+const SELF_HOST = {
+  name: "Open source and self-hosting",
+  supercheck: "Server is AGPL-3.0; CLI and recorder are Apache-2.0. Self-hosting on your own Linux server is free",
+};
+
+const INTERVALS = `${catalog.plus.limits.minCheckIntervalMinutes} minute for HTTP, website, ping, port and MCP monitors on paid plans; ${MIN_SYNTHETIC_INTERVAL_MINUTES} minutes for browser monitors`;
 
 const CLOUD_REGION = {
   name: "Where browser checks run",
-  supercheck: "Cloud: Europe. Self-hosted: on the workers you run, in any location",
+  supercheck: "Europe on Supercheck Cloud; uptime monitors (HTTP, SSL, ping, port, MCP) also run from US East and Asia Pacific (Singapore); self-hosted workers run wherever you place them",
 };
 
 /** A shared capability row for a vendor outside the pricing table: Supercheck's cell from pricing-data.ts, the vendor's as read. */
@@ -60,11 +66,11 @@ const sharedFaq = (name: string, { playwright = true } = {}) => [
   {
     question: "Is Supercheck open source?",
     answer:
-      "Yes. The app, worker and docs are AGPL-3.0-only, and the CLI and recorder are Apache-2.0. You can self-host it on a Linux server at no license cost, or use Supercheck Cloud when it opens.",
+      "Yes. The app, worker and docs are AGPL-3.0-only, and the CLI and recorder are Apache-2.0. Supercheck Cloud runs it for you; you can also self-host it on a Linux server at no license cost.",
   },
   {
     question: "Does Supercheck have a free plan?",
-    answer: `Self-hosting is free. Supercheck Cloud has no free plan at launch: it starts with a ${catalog.trial.durationDays}-day trial with no card required, then the Plus or Pro plan. You can also explore the live demo with sample data.`,
+    answer: `Supercheck Cloud has no free plan: it starts with a ${catalog.trial.durationDays}-day free trial with no card required, then the Plus or Pro plan. Self-hosting is free, and the live demo shows sample data.`,
   },
   ...(playwright ? [{
     question: `Can I bring my Playwright tests from ${name}?`,
@@ -84,23 +90,24 @@ export const comparisons: Comparison[] = [
       "Open-source Supercheck and Checkly compared: Playwright monitoring, k6 load testing, status pages, AI investigation, check locations and pricing.",
     title: "Supercheck vs Checkly: an open-source alternative for Playwright monitoring",
     intro:
-      "Both run Playwright checks on a schedule and manage them as code. Checkly is a hosted service with a large location network. Supercheck is open source, can run on your own servers, and adds k6 load testing, requirements coverage and status pages in the same plan.",
+      "Both run Playwright checks on a schedule and manage them as code. Checkly is a hosted service with a large location network. Supercheck runs on Supercheck Cloud, is open source, and adds k6 load testing, requirements coverage and status pages in the same plan.",
     sourceUrl: "https://www.checklyhq.com/pricing/",
     tagline: "Playwright monitoring, check locations and pricing",
     rows: [
-      { ...SELF_HOST, vendor: "No self-hosted edition listed. The Checkly CLI is Apache-2.0" },
+      { ...CLOUD, vendor: "Hosted service with a free Hobby plan" },
       { ...CLOUD_REGION, vendor: "6 locations on Hobby and Starter, 22 on Team" },
       {
         name: "Shortest check interval",
         supercheck: INTERVALS,
         vendor: "2 minutes on Hobby, 1 minute on Starter, 30 seconds on Team",
       },
+      { ...SELF_HOST, vendor: "No self-hosted edition listed. The Checkly CLI is Apache-2.0" },
     ],
     chooseSupercheck: [
-      "You want to self-host, or need the source code under an open-source license",
       "You want k6 load tests, status pages and AI investigations in one plan instead of separate modules",
       "You trace tests back to requirements, or record tests with a browser extension",
       "You want the same Playwright tests to run as CI jobs, scheduled jobs and monitors",
+      "You need the source code under an open-source license, with the option to self-host",
     ],
     chooseVendor: [
       "You need browser checks from many regions today (22 locations on Team)",
@@ -118,22 +125,23 @@ export const comparisons: Comparison[] = [
   },
   {
     slug: "datadog",
+    guide: { href: "/blog/playwright-synthetic-monitoring", label: "Read the Playwright synthetic monitoring guide" },
     vendorKey: "datadog",
     name: "Datadog",
     metaTitle: "Supercheck vs Datadog Synthetics",
     metaDescription:
-      "Open-source Supercheck and Datadog Synthetic Monitoring compared: browser tests, k6 load testing, status pages, AI investigation, self-hosting and pricing.",
+      "Open-source Supercheck and Datadog Synthetic Monitoring compared: browser tests, k6 load testing, status pages, AI investigation and pricing.",
     title: "Supercheck vs Datadog Synthetics: browser monitoring without the full platform",
     intro:
-      "Datadog Synthetic Monitoring is part of a large observability platform and bills browser tests per run. Supercheck focuses on testing, monitoring and incident response, is open source, and runs Playwright and k6 itself.",
+      "Datadog Synthetic Monitoring is part of a large observability platform and bills browser tests per run. Supercheck focuses on testing, monitoring and incident response, runs Playwright and k6 itself on Supercheck Cloud, and is open source.",
     sourceUrl: "https://www.datadoghq.com/pricing/?product=synthetic-monitoring",
     tagline: "Synthetic browser tests without the full observability platform",
-    rows: [{ ...SELF_HOST, vendor: "No self-hosted edition listed" }],
+    rows: [{ ...CLOUD, vendor: "Hosted, part of the Datadog platform" }, { ...SELF_HOST, vendor: "No self-hosted edition listed" }],
     chooseSupercheck: [
-      "You want to self-host, or need the source code under an open-source license",
       "You want to run your own Playwright and k6 scripts",
       "You want status pages and AI investigations included rather than priced as other products",
       "You want a monthly plan with usage included rather than per-run billing",
+      "You need the source code under an open-source license, with the option to self-host",
     ],
     chooseVendor: [
       "Your team already runs Datadog APM, logs and RUM, and wants synthetic results beside them",
@@ -150,25 +158,27 @@ export const comparisons: Comparison[] = [
   },
   {
     slug: "better-stack",
+    guide: { href: "/blog/playwright-synthetic-monitoring", label: "Read the Playwright synthetic monitoring guide" },
     vendorKey: "betterstack",
     name: "Better Stack",
     metaTitle: "Supercheck vs Better Stack",
     metaDescription:
-      "Open-source Supercheck and Better Stack compared: uptime and Playwright monitoring, status pages, k6 load testing, self-hosting and pricing.",
+      "Open-source Supercheck and Better Stack compared: uptime and Playwright monitoring, status pages, k6 load testing and pricing.",
     title: "Supercheck vs Better Stack: uptime, browser checks and status pages",
     intro:
-      "Better Stack bundles uptime monitoring, on-call, logs and status pages as a hosted service. Supercheck is open source and centres on tests: Playwright tests that run as monitors, scheduled jobs and from CI, and k6 load tests that run as jobs and from CI, with status pages and incident investigation built in.",
+      "Better Stack bundles uptime monitoring, on-call, logs and status pages as a hosted service. Supercheck runs on Supercheck Cloud, is open source and centres on tests: Playwright tests that run as monitors, scheduled jobs and from CI, and k6 load tests that run as jobs and from CI, with status pages and incident investigation built in.",
     sourceUrl: "https://betterstack.com/pricing",
     tagline: "Uptime, browser checks, status pages and on-call",
     rows: [
-      { ...SELF_HOST, vendor: "No self-hosted edition listed" },
+      { ...CLOUD, vendor: "Hosted service with a free tier" },
       { name: "Shortest check interval", supercheck: INTERVALS, vendor: "Up to 30 seconds" },
+      { ...SELF_HOST, vendor: "No self-hosted edition listed" },
     ],
     chooseSupercheck: [
-      "You want to self-host, or need the source code under an open-source license",
       "You want Playwright tests that also run as scheduled jobs and from CI, not only as monitors",
       "You track which requirements your tests cover",
       "You want load testing in the same tool",
+      "You need the source code under an open-source license, with the option to self-host",
     ],
     chooseVendor: [
       "You need 30-second checks",
@@ -186,22 +196,23 @@ export const comparisons: Comparison[] = [
   },
   {
     slug: "uptime-kuma",
+    guide: { href: "/blog/self-hosted-uptime-monitoring-and-status-pages", label: "Read the self-hosted uptime monitoring guide" },
     name: "Uptime Kuma",
     metaTitle: "Supercheck vs Uptime Kuma",
     metaDescription:
-      "Two open-source, self-hosted monitoring tools compared: Uptime Kuma's uptime checks and status pages, and Supercheck's Playwright tests, k6 load tests, incidents and status pages.",
+      "Uptime Kuma's uptime checks and status pages compared with Supercheck Cloud's Playwright tests, k6 load tests, incidents and status pages.",
     title: "Supercheck vs Uptime Kuma: open-source uptime checks or full test monitoring",
     intro:
-      "Both are open source and run on your own server. Uptime Kuma is a lightweight uptime monitor with many check types and status pages. Supercheck runs Playwright tests as monitors, scheduled jobs and from CI, adds k6 load tests, incidents and AI investigation, and when self-hosted can check from workers you run in several locations.",
+      "Both are open source. Uptime Kuma is a lightweight uptime monitor with many check types and status pages that you run on your own server. Supercheck runs on Supercheck Cloud with no server to maintain: Playwright tests run as monitors, scheduled jobs and from CI, with k6 load tests, incidents and AI investigation.",
     sourceUrl: "https://github.com/louislam/uptime-kuma",
     vendorFacts: {
       asOf: COMPETITOR_AS_OF,
       billing:
         "Uptime Kuma is free under the MIT license and runs on your own server with Docker or Node.js. Its README lists no hosted plan by the project.",
     },
-    tagline: "Self-hosted uptime checks vs Playwright tests, and status pages",
+    tagline: "Uptime checks vs Playwright tests, and status pages",
     rows: [
-      { ...SELF_HOST, vendor: "MIT license. Self-hosted with Docker or Node.js; no hosted plan listed" },
+      { ...CLOUD, vendor: "No hosted plan listed" },
       { name: "Shortest check interval", supercheck: INTERVALS, vendor: "20 seconds" },
       cap("Scheduled production monitoring", "HTTP(s), keyword, JSON query, TCP, ping, DNS, WebSocket, push and Docker containers"),
       cap("Parallel test runs", "Not listed"),
@@ -212,10 +223,12 @@ export const comparisons: Comparison[] = [
       cap("k6 load testing", "Not listed"),
       cap("Status pages", "Multiple status pages, mapped to your own domains"),
       cap("AI incident investigation", "Not listed"),
+      { ...SELF_HOST, vendor: "MIT license. Self-hosted with Docker or Node.js" },
     ],
     chooseSupercheck: [
+      "You want a hosted service with no server to maintain",
       "You want to test user journeys with Playwright, not only check that a URL answers",
-      "You want load testing in the same tool, and checks from several locations on workers you run",
+      "You want load testing in the same tool",
       "You want incidents and AI investigation next to your monitors",
     ],
     chooseVendor: [
@@ -234,13 +247,14 @@ export const comparisons: Comparison[] = [
   },
   {
     slug: "oneuptime",
+    guide: { href: "/blog/playwright-synthetic-monitoring", label: "Read the Playwright synthetic monitoring guide" },
     name: "OneUptime",
     metaTitle: "Supercheck vs OneUptime",
     metaDescription:
-      "Two open-source monitoring platforms compared: Playwright monitors, k6 load testing, status pages, incidents, AI investigation, self-hosting and pricing.",
+      "Two open-source monitoring platforms compared: Playwright monitors, k6 load testing, status pages, incidents, AI investigation and pricing.",
     title: "Supercheck vs OneUptime: two open-source monitoring platforms",
     intro:
-      "Both are open source and self-hostable, with Playwright browser monitors, status pages, incidents and AI. OneUptime also runs a cloud service; Supercheck Cloud is coming soon. OneUptime adds on-call, logs and telemetry. Supercheck centres on tests: Playwright tests that also run as scheduled jobs and from CI, k6 load tests and requirements coverage.",
+      "Both are open source and run as hosted services, with Playwright browser monitors, status pages, incidents and AI. OneUptime adds on-call, logs and telemetry. Supercheck centres on tests: Playwright tests that also run as scheduled jobs and from CI, k6 load tests and requirements coverage.",
     sourceUrl: "https://oneuptime.com/pricing",
     vendorFacts: {
       asOf: COMPETITOR_AS_OF,
@@ -249,7 +263,7 @@ export const comparisons: Comparison[] = [
     },
     tagline: "Open-source monitors, status pages, incidents and AI",
     rows: [
-      { ...SELF_HOST, vendor: "Apache 2.0 except the ee/ directory. Community Edition free to self-host" },
+      { ...CLOUD, vendor: "OneUptime Cloud, with a free plan" },
       { name: "Shortest check interval", supercheck: INTERVALS, vendor: "Every minute; synthetic (browser) monitors every 5 minutes or longer" },
       cap("Scheduled production monitoring", "Uptime and API monitors, and synthetic monitors that run Playwright scripts in Chromium and Firefox"),
       cap("Parallel test runs", "4 synthetic runs at once per probe"),
@@ -260,15 +274,16 @@ export const comparisons: Comparison[] = [
       cap("k6 load testing", "Not listed"),
       cap("Status pages", "1 on Free, unlimited on Growth and above"),
       cap("AI incident investigation", "Root cause suggestions and runbook generation, billed per token"),
+      // https://github.com/OneUptime/oneuptime/blob/master/LICENSE (ee/ is under ee/LICENSE)
+      { ...SELF_HOST, vendor: "Apache 2.0 except the ee/ directory. Community Edition free to self-host" },
     ],
     chooseSupercheck: [
       "You want Playwright tests that also run as scheduled jobs and from CI, not only as monitors",
-      "You want browser checks more often than every 5 minutes",
       "You want k6 load testing and requirements coverage in the same tool",
     ],
     chooseVendor: [
       "You want on-call, logs and telemetry in the same open-source product",
-      "Your Playwright monitors fit its scripting limits (no page.on listeners, no page.request)",
+      "Your Playwright monitors fit its scripting limits (check OneUptime's docs before migrating)",
       "You prefer the Apache 2.0 license for the self-hosted edition",
     ],
     faq: [
@@ -282,13 +297,14 @@ export const comparisons: Comparison[] = [
   },
   {
     slug: "grafana-cloud-k6",
+    guide: { href: "/blog/scheduled-k6-load-tests", label: "Read the scheduled k6 load tests guide" },
     name: "Grafana Cloud k6",
     metaTitle: "Supercheck vs Grafana Cloud k6",
     metaDescription:
-      "Supercheck and Grafana Cloud k6 and Synthetic Monitoring compared: k6 load testing, browser checks with Playwright or k6 browser, status pages, self-hosting and pricing.",
+      "Supercheck and Grafana Cloud k6 and Synthetic Monitoring compared: k6 load testing, browser checks with Playwright or k6 browser, status pages and pricing.",
     title: "Supercheck vs Grafana Cloud k6: load testing and synthetic monitoring",
     intro:
-      "Both run k6 load tests. Grafana Cloud k6 is the hosted k6 service, and Grafana Cloud Synthetic Monitoring adds API checks and k6 browser checks inside the Grafana observability stack. Supercheck is open source and self-hostable, writes browser checks in Playwright, and includes status pages and incidents.",
+      "Both run k6 load tests. Grafana Cloud k6 is the hosted k6 service, and Grafana Cloud Synthetic Monitoring adds API checks and k6 browser checks inside the Grafana observability stack. Supercheck runs on Supercheck Cloud, is open source, writes browser checks in Playwright, and includes status pages and incidents.",
     sourceUrl: "https://grafana.com/pricing/",
     vendorFacts: {
       asOf: COMPETITOR_AS_OF,
@@ -297,7 +313,7 @@ export const comparisons: Comparison[] = [
     },
     tagline: "k6 load testing and synthetic checks",
     rows: [
-      { ...SELF_HOST, vendor: "k6 itself is AGPL-3.0. Grafana Cloud k6 and Synthetic Monitoring are hosted; private probes run in your network" },
+      { ...CLOUD, vendor: "Grafana Cloud, with a free tier" },
       { name: "Shortest check interval", supercheck: INTERVALS, vendor: "10 seconds for API checks; 60 seconds for scripted and browser checks" },
       cap("Scheduled production monitoring", "HTTP, ping, DNS, TCP, traceroute, multi-step HTTP, k6 scripted and k6 browser checks"),
       cap("Parallel test runs", "Not listed"),
@@ -308,11 +324,12 @@ export const comparisons: Comparison[] = [
       cap("k6 load testing", "500 virtual user hours free, then $0.15 a virtual user hour"),
       cap("Status pages", "Not listed"),
       cap("AI incident investigation", "Grafana Assistant, billed per active AI user"),
+      { ...SELF_HOST, vendor: "k6 itself is AGPL-3.0. Grafana Cloud k6 and Synthetic Monitoring are hosted; private probes run in your network" },
     ],
     chooseSupercheck: [
       "You want browser checks written in Playwright rather than k6 browser",
-      "You want to self-host the whole product, including the scheduler",
       "You want status pages and incidents next to your tests",
+      "You want the option to self-host the whole product, including the scheduler",
     ],
     chooseVendor: [
       "You already run Grafana Cloud for metrics, logs and traces",
@@ -330,13 +347,14 @@ export const comparisons: Comparison[] = [
   },
   {
     slug: "uptimerobot",
+    guide: { href: "/blog/playwright-synthetic-monitoring", label: "Read the Playwright synthetic monitoring guide" },
     name: "UptimeRobot",
     metaTitle: "Supercheck vs UptimeRobot",
     metaDescription:
-      "Open-source Supercheck and UptimeRobot compared: uptime checks, Playwright browser monitoring, status pages, incidents, self-hosting and pricing.",
+      "Open-source Supercheck and UptimeRobot compared: uptime checks, Playwright browser monitoring, status pages, incidents and pricing.",
     title: "Supercheck vs UptimeRobot: uptime checks or full test monitoring",
     intro:
-      "UptimeRobot is a hosted uptime monitor with a free plan, short check intervals and many status pages. Supercheck is open source and self-hostable, and goes past uptime: Playwright tests run as monitors, scheduled jobs and from CI, with k6 load tests, incidents and AI investigation.",
+      "UptimeRobot is a hosted uptime monitor with a free plan, short check intervals and many status pages. Supercheck runs on Supercheck Cloud, is open source, and goes past uptime: Playwright tests run as monitors, scheduled jobs and from CI, with k6 load tests, incidents and AI investigation.",
     sourceUrl: "https://uptimerobot.com/pricing/",
     vendorFacts: {
       asOf: COMPETITOR_AS_OF,
@@ -345,7 +363,7 @@ export const comparisons: Comparison[] = [
     },
     tagline: "Uptime checks vs Playwright tests, and status pages",
     rows: [
-      { ...SELF_HOST, vendor: "Hosted service; no self-hosted edition listed" },
+      { ...CLOUD, vendor: "Hosted service with a free plan" },
       { name: "Shortest check interval", supercheck: INTERVALS, vendor: "5 minutes on Free, down to 15 seconds on Scale" },
       cap("Scheduled production monitoring", "HTTP(S), keyword, ping, port, API, UDP, DNS, SSL, domain expiry and heartbeat; no browser checks listed"),
       cap("Parallel test runs", "Not listed"),
@@ -356,11 +374,12 @@ export const comparisons: Comparison[] = [
       cap("k6 load testing", "Not listed"),
       cap("Status pages", "1 on Free, 3 on Solo, 100 on Team, unlimited on Scale"),
       cap("AI incident investigation", "Not listed"),
+      { ...SELF_HOST, vendor: "No self-hosted edition listed" },
     ],
     chooseSupercheck: [
       "You need to test logins, checkouts and other user journeys in a real browser",
-      "You want to self-host, or need the source code under an open-source license",
       "You want load testing and incident investigation in the same tool",
+      "You need the source code under an open-source license, with the option to self-host",
     ],
     chooseVendor: [
       "You only need uptime checks, and a free plan with 50 monitors covers you",
@@ -397,6 +416,7 @@ export function comparisonRows(c: Comparison) {
 }
 
 export const ROW_STYLE: Record<string, { icon: ComponentType<{ className?: string }>; area: Area; chip?: string }> = {
+  "Hosted service": { icon: Cloud, area: "monitor" },
   "Open source and self-hosting": { icon: Server, area: "automate" },
   "Where browser checks run": { icon: Globe, area: "monitor" },
   "Shortest check interval": { icon: Timer, area: "monitor" },

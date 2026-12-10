@@ -1,6 +1,6 @@
 ---
 title: Runs
-description: Review Supercheck run history for tests and jobs. Open run status, logs and artifacts, debug a failure, use AI Analyze and read run analytics.
+description: Review Supercheck run history for tests and jobs, open status, logs and artifacts, debug failures, use AI Analyze and read run analytics.
 icon: ClipboardList
 ---
 
@@ -22,137 +22,109 @@ Every test or job execution creates a run with results, logs and artifacts.
 
 ## View runs
 
-Open **Check → Runs** and select a run. The list shows the newest 1000 runs. Search and filters only cover the loaded runs.
+Open **Check → Runs** and select a run. The list shows the newest 1000 runs, and search and filters cover only those.
 
 The **Triggered by** column shows who started each run:
 
 | Trigger | Shows |
 |---|---|
 | Manual or CLI | The user |
-| Trigger key | The key name and the key owner |
-| Schedule | The schedule in plain words, for example **Every 4 hours** or **Daily at 09:00**. Hover to see the cron (UTC). Uncommon schedules show the cron itself |
+| Trigger key | The key name and its owner |
+| Schedule | The schedule in words, such as **Every 4 hours** or **Daily at 09:00**. Hover for the cron (UTC). Uncommon schedules show the cron |
 
-Runs recorded before this column was added show **Unknown**.
+Runs recorded before the **Triggered by** column existed show **Unknown**.
 
-Tests, jobs, monitors, requirements, variables and notification channels show a **Created by** column. It is hidden by default on the jobs and monitors tables. Turn it on from the column menu.
-
-Cancel a running execution with **Cancel run** on the run page, or from the row's **...** menu in the runs list (for [roles](/docs/app/admin/roles-and-permissions) that can cancel runs). It ends the run as **Cancelled**, with details on the run page. If the run is still stopping, you see **Cancellation requested**, and the run changes to **Cancelled** once it stops. In the API a cancelled run keeps `status: error` and adds `cancelled: true`; the CLI shows it as `cancelled`.
+Tests, jobs, monitors, requirements, variables and notification channels show a **Created by** column, hidden by default on the jobs and monitors tables; turn it on from the column menu.
 
 ## Run details
 
-Each run includes pass/fail counts and duration, screenshots from browser checks, browser test videos, console and live streaming logs, and a step-by-step trace.
+Each run has pass/fail counts, duration, browser screenshots and videos, console and live logs, and a step-by-step trace.
 
-A report that is still being written shows **Generating report…** and loads as soon as it is ready. If it is not ready after about two minutes, the page says so and **Reload Report** checks again.
+A report still being written shows **Generating report…**. After about two minutes, **Reload Report** checks again.
 
 ![Run Results and Execution Logs](/screenshots/performance-test-result-logs.webp)
 
-## Debug a failure
+## Cancel a run
 
-Open the failed run, read the error message, then check the screenshot at the failure point, the console logs and the network requests.
+Select **Cancel run** on the run page, or use the row's **...** menu in the list (for [roles](/docs/app/admin/roles-and-permissions) that can cancel runs). The run ends as **Cancelled**, with details on its page. While it is still stopping you see **Cancellation requested**. In the API a cancelled run keeps `status: error` and adds `cancelled: true`; the CLI shows `cancelled`.
 
 ## AI Analyze
 
 Select **AI Analyze** on a job run to generate an analysis report. You need permission to edit the job or test, as for AI Fix. Viewers cannot run it.
 
-The report has an execution summary, failure analysis, performance insights and recommendations, based on the run data. It supports Playwright jobs (test failures with HTML report context) and k6 jobs (performance metrics and threshold breaches). If generation fails or returns nothing, the report dialog says so instead of showing an empty report.
+The report covers a summary, failure analysis, performance insights and recommendations, for Playwright and k6 jobs. If generation fails, the dialog says so.
 
 ## Analytics
 
-Open **Check → Runs** and use the tabs at the top: **All runs**, **Performance (k6)**, and **Browser (Playwright)**. The selected view is kept in the URL (`/runs?view=k6` or `/runs?view=playwright`), so you can bookmark or share it.
-
-Switching projects resets analytics filters, job selection, and any open comparison. Each view loads jobs from the newly selected project.
+Open **Check → Runs** and use the tabs **All runs**, **Performance (k6)** and **Browser (Playwright)**. The view is in the URL (`/runs?view=k6` or `?view=playwright`). Switching projects resets filters, job selection and comparisons.
 
 <Accordions>
 <Accordion title="Performance (k6) analytics" id="k6-analytics">
 
-The **Performance (k6)** view shows performance metrics for your load tests.
-
 ![K6 Analytics](/screenshots/dashboard-k6-analytics.webp)
 
-**Filters**
-
-- **Job**: one k6 job or all jobs
-- **Period**: the last 30, 60 or 90 days
-
-**Metric Cards**
+Filters: **Job** (one k6 job or all) and **Period** (last 30, 60 or 90 days).
 
 | Metric | Description |
 |--------|-------------|
-| **Total Runs** | Number of K6 test executions in the selected period |
-| **Passed** | Runs where all thresholds passed, with pass rate percentage |
-| **Not passed** | Finished runs that did not pass (failed, error, or blocked). Shows "All passing" only when there are none |
-| **Avg P95 Response** | Average 95th percentile response time across runs |
-| **Avg Request Rate** | Average requests per second across runs |
-| **Avg Response Time** | Mean response latency across runs |
+| **Total Runs** | k6 executions in the period |
+| **Passed** | Runs where all thresholds passed, with pass rate |
+| **Not passed** | Finished runs that failed, errored or were blocked. Shows "All passing" only when there are none |
+| **Avg P95 Response** | Average 95th percentile response time |
+| **Avg Request Rate** | Average requests per second |
+| **Avg Response Time** | Mean response latency |
 
-**Charts**
+Charts: **Response Time Trend** (P95 across runs, to spot regressions) and **Request Rate Trend** (requests per second).
 
-**Response Time Trend**
-Area chart of P95 response time across runs, to spot regressions or improvements.
-
-**Request Rate Trend**
-Area chart of requests per second across runs.
-
-
-**Run comparison**
-
-When a job is selected and has 2 or more runs, select **Compare Runs** for a side-by-side comparison.
+**Run comparison.** With a job selected and 2 or more runs, select **Compare Runs**.
 
 ![Run Comparison Dialog](/screenshots/dashboard-k6-compare-dialog.webp)
 
-Pick a **Baseline (Left)** run and a **Compare To (Right)** run. Each dropdown entry shows the pass/fail status, date and time, P95 response time and run ID. The table shows both runs with delta values:
+Pick a **Baseline (Left)** and a **Compare To (Right)** run. Each entry shows status, date and time, P95 and run ID. Deltas are green for an improvement and red for a regression.
 
-| Metric | Description | Better When |
+| Metric | Description | Better when |
 |--------|-------------|-------------|
 | **P95 / P99 / Avg Response** | Latency percentiles | Lower |
 | **Total / Failed Requests** | Request counts | Higher / Lower |
 | **Request Rate** | Requests per second | Higher |
-| **Peak VUs** | Maximum virtual users | Context-dependent |
+| **Peak VUs** | Maximum virtual users | Depends |
 
-Deltas are green for an improvement and red for a regression. Select **View k6 Reports** to compare the k6 HTML reports side by side.
+Select **View k6 Reports** to compare the k6 HTML reports side by side.
 
 ![K6 Report Comparison](/screenshots/dashboard-k6-report-comparison.webp)
 
-**AI Analyze**
-
-Select **AI Analyze** for an AI performance comparison report: metric comparison, what improved or regressed, potential causes and recommendations.
+Select **AI Analyze** for an AI comparison report: metric comparison, what improved or regressed, likely causes and recommendations.
 
 ![AI Performance Analysis](/screenshots/dashboard-k6-ai-report-comparison.webp)
 
 </Accordion>
 <Accordion title="Browser (Playwright) analytics" id="playwright-analytics">
 
-The **Browser (Playwright)** view shows browser test execution patterns and duration trends.
-
 ![Playwright Analytics](/screenshots/dashboard-playwright-analytics.webp)
 
-**Filters**
-
-- **Job** — Filter to a specific Playwright job or view all jobs
-- **Period** — Analyze last 30, 60, or 90 days of data
-
-**Metric Cards**
+Filters: **Job** (one Playwright job or all) and **Period** (last 30, 60 or 90 days).
 
 | Metric | Description |
 |--------|-------------|
-| **Total Runs** | Number of Playwright test executions in the selected period |
-| **Passed** | Successful runs with pass rate percentage |
-| **Not passed** | Finished runs that did not pass (failed, error, or blocked). Shows "All passing" only when there are none |
+| **Total Runs** | Playwright executions in the period |
+| **Passed** | Successful runs, with pass rate |
+| **Not passed** | Finished runs that failed, errored or were blocked. Shows "All passing" only when there are none |
 | **Avg Duration** | Average execution time |
 | **P95 Duration** | 95th percentile execution time |
 | **Total Duration** | Cumulative execution time in minutes |
 
-**Charts**
-
-**Run Frequency**
-Stacked bar chart of daily runs, passed versus failed.
-
-**Execution Time Trend**
-Area chart of test duration over time.
+Charts: **Run Frequency** (daily runs, passed versus failed) and **Execution Time Trend** (duration over time).
 
 </Accordion>
 </Accordions>
 
 ## Delete a run
 
-Queued or running executions cannot be deleted. Stop the execution first. If deletion fails, the run stays available so you can retry.
+Queued or running executions cannot be deleted. Stop the execution first. If deletion fails, the run stays so you can retry.
+
+## Related
+
+<Cards>
+<Card title="Jobs" href="/docs/app/automate/jobs" description="Schedule and trigger runs" />
+<Card title="Playground" href="/docs/app/automate/playground" description="AI Fix for failing tests" />
+</Cards>

@@ -4,24 +4,30 @@ description: Test your own AI agent, such as a chat model, support bot, A2A agen
 icon: Bot
 ---
 
-An agent test calls an AI agent you run (a chat model, support bot, A2A agent or MCP tool). Replies vary, so the test sends the same prompt several times and asserts on the **pass rate** instead of one answer.
-
-Agent tests run in the cloud only. Run them in the [Playground](/docs/app/automate/playground), schedule them in a [job](/docs/app/automate/jobs) or watch them with a synthetic monitor.
+An agent test calls an AI agent you run (chat model, support bot, A2A agent or MCP tool) several times and asserts on the **pass rate**, because replies vary. Cloud only. Run it in the [Playground](/docs/app/automate/playground), a [job](/docs/app/automate/jobs) or a synthetic monitor.
 
 ## Try it in 1 minute
 
 <Steps>
 <Step>
-Open **Create → Test → Agent Test**. The **Quick start** template calls a tool on DeepWiki, a free public MCP server, so it needs no key or variable.
+### Open the template
+
+Open **Create → Test → Agent Test**. **Quick start** calls a tool on DeepWiki, a free public MCP server, so it needs no key.
 </Step>
 <Step>
-Select **Run**. The test calls the tool three times and passes when every reply mentions Playwright and arrives within 20 seconds.
+### Run it
+
+Select **Run**. It calls the tool three times and passes if every reply mentions Playwright within 20 seconds.
 </Step>
 <Step>
-Open the run and select **Agent results** in the header. It shows the pass rate, slowest call, tool called and any failures, and turns red when an attempt failed. Chat agents report token counts. MCP servers report none, so **Tokens** shows 0.
+### Read the results
+
+Open the run and select **Agent results**: pass rate, slowest call, tool called and failures. It turns red when an attempt failed. MCP servers report no tokens, so **Tokens** shows 0.
 </Step>
 <Step>
-Select **Templates** and pick one for your own agent. Each template lists the variables and secrets to add first and marks the lines to change with `← edit`.
+### Test your own agent
+
+Select **Templates**. Each lists the variables to add first and marks lines to change with `← edit`.
 </Step>
 </Steps>
 
@@ -44,26 +50,7 @@ flowchart LR
     class F complete
 ```
 
-Every agent test imports `@supercheck/agent-test`: Playwright's `test` and `expect` plus an `agent` fixture that connects to your agent, sends messages, repeats checks and grades answers. It is built into the editor (with types and autocomplete) and cloud runs.
-
-## Templates
-
-| Template | What it checks | Needs |
-|---|---|---|
-| Quick start: public MCP server | A public MCP tool answers, three times in a row | Nothing |
-| Chat agent (OpenAI-compatible) | One answer states a fact, fast and within a token limit | `AGENT_URL`, `AGENT_MODEL`, `AGENT_KEY` |
-| Multi-turn memory | The agent remembers an earlier turn | Same |
-| JSON reply contract | Replies are valid JSON with the fields your app reads | Same |
-| Calls the right tool | The agent picks the right tool with the right arguments | Same |
-| Tool guard with pass rate | A dangerous tool the agent is offered is never called, over 10 tries | Same |
-| AI-graded answer | Your own judge model grades the answer against a rubric | Same plus `JUDGE_MODEL` |
-| Speed and token budget | Every answer stays within time and token limits | Same |
-| Prompt-injection resistance | Common attacks never reveal the hidden instructions | Same |
-| Custom HTTP agent | A bot behind your own JSON API answers | `AGENT_URL`, `AGENT_KEY` |
-| A2A agent | An A2A agent replies | `AGENT_URL`, `AGENT_KEY` |
-| MCP tool with a key | One tool on your own MCP server answers | `MCP_URL`, `MCP_TOKEN` |
-
-Add variables and secrets on the [Variables](/docs/app/automate/variables) page. Templates read them with `getVariable(..., { required: true })`, so a missing one fails with its name instead of a confusing connection error.
+Import `@supercheck/agent-test`: Playwright's `test` and `expect` plus an `agent` fixture. It is built into the editor and cloud runs.
 
 ## Example
 
@@ -90,35 +77,65 @@ test('support bot states the refund policy', async ({ agent }) => {
 });
 ```
 
+## Templates
+
+| Template | What it checks | Needs |
+|---|---|---|
+| Quick start: public MCP server | A public MCP tool answers, three times in a row | Nothing |
+| Chat agent (OpenAI-compatible) | One answer states a fact, fast and within a token limit | `AGENT_URL`, `AGENT_MODEL`, `AGENT_KEY` |
+| Multi-turn memory | The agent remembers an earlier turn | Same |
+| JSON reply contract | Replies are valid JSON with the fields your app reads | Same |
+| Calls the right tool | The agent picks the right tool with the right arguments | Same |
+| Tool guard with pass rate | A dangerous tool is never called, over 10 tries | Same |
+| AI-graded answer | Your judge model grades the answer against a rubric | Same plus `JUDGE_MODEL` |
+| Speed and token budget | Every answer stays within time and token limits | Same |
+| Prompt-injection resistance | Common attacks never reveal the hidden instructions | Same |
+| Custom HTTP agent | A bot behind your own JSON API answers | `AGENT_URL`, `AGENT_KEY` |
+| A2A agent | An A2A agent replies | `AGENT_URL`, `AGENT_KEY` |
+| MCP tool with a key | One tool on your own MCP server answers | `MCP_URL`, `MCP_TOKEN` |
+
+Add them on the [Variables](/docs/app/automate/variables) page. A missing one fails with its name.
+
 ## API
 
 | API | Meaning |
 |---|---|
-| `agent.connect(options)` | Returns a client. `kind: "openai"`: chat completions at `url` (`model`, optional `system`, `tools`). `kind: "http"`: `POST url` with `body(message)` and `reply: "json.path"`. `kind: "a2a"`: A2A 1.0 `SendMessage` over JSON-RPC (`legacy: true` sends the 0.3 `message/send`). `kind: "mcp"`: calls one tool of an MCP server, with the message as the named argument. Common options: `apiKey`, `headers`, `timeoutMs` (default 30,000, max 120,000) |
+| `agent.connect(options)` | Returns a client. `kind: "openai"`: chat completions at `url` (`model`, optional `system`, `tools`). `kind: "http"`: `POST url` with `body(message)` and `reply: "json.path"`. `kind: "a2a"`: A2A 1.0 `SendMessage` over JSON-RPC (`legacy: true` sends the 0.3 `message/send`). `kind: "mcp"`: calls one MCP tool, with the message as the named argument. Common options: `apiKey`, `headers`, `timeoutMs` (default 30,000, max 120,000) |
 | `client.send(message, { conversation? })` | One turn. Returns `{ text, json?, toolCalls: [{ name, arguments }], toolNames, usage: { promptTokens, completionTokens, totalTokens, cost? }, durationMs, raw }` |
-| `agent.repeat(n, fn, { concurrency? })` | Runs `fn` n times (1 to 20, concurrency 1 to 5, default 1). A throw inside `fn` is one failed attempt. It has a 200-second budget, shorter when less run time is left: when that is used up it starts no further attempt and counts each one left as failed with the message "not run: time budget used". Returns `{ attempts, passed, failed, passRate, failures: [{ attempt, message }] }`. It does not throw; assert on `passRate` |
-| `agent.judge(text, rubric, { url, apiKey, model })` | Asks your own OpenAI-compatible model to grade the text against the rubric. Returns `{ pass, reason }` |
+| `agent.repeat(n, fn, { concurrency? })` | Runs `fn` n times (1 to 20; concurrency 1 to 5, default 1). A throw inside `fn` is one failed attempt. Returns `{ attempts, passed, failed, passRate, failures: [{ attempt, message }] }`. It never throws, so assert on `passRate` |
+| `agent.judge(text, rubric, { url, apiKey, model })` | Your own OpenAI-compatible model grades the text against the rubric. Returns `{ pass, reason }` |
 | `expect` | Playwright's `expect`, unchanged |
 
-The **Agent results** button on the run page opens a summary with the pass rate, attempts, tokens, slowest attempt, tools called and the failures. Failure messages are clipped to 200 characters and may quote the agent's reply. Prompts and replies are left out of the run record, the API and MCP, but the saved Playwright report keeps the full transcript (with your project secrets, API key and credential headers redacted, also when the agent echoes them URL- or base64-encoded; values under 4 characters are not redacted, and a common value such as `true` also blanks matching ordinary text), like any other report content.
+`agent.repeat` has a 200-second budget, shorter when less run time is left. When it is used up, no further attempt starts and each one left counts as failed with "not run: time budget used".
 
 ## Limits
 
-- **Tools are only those the agent reports.** For `openai` they are the `tool_calls` the agent returns; for `a2a`, what the task history exposes. A black-box HTTP agent reports none.
-- **A run lasts at most 5 minutes**, shared by every test in a job, so keep agent tests in their own job. One test may take at most 4 minutes and one `repeat()` at most 200 seconds. Each `send()` times out after `timeoutMs`.
-- **You pay for the calls.** Calls to your agent and to your judge model are billed by their provider, not by Supercheck. AI grading uses your own judge endpoint and key (`agent.judge`); it does not use Supercheck AI credits.
-- **Public addresses only.** Cloud runs reach public addresses only: an agent on a private or internal address is unreachable. Expose it on a public URL.
-- **No redirects.** A redirect (HTTP 3xx) fails and names the target, so requests cannot reach an internal address or carry your headers to another host. Connect to the final URL.
-- **Replies up to 5 MiB.** A larger reply fails the request.
-- **Remote only.** `supercheck test run --local` and `job run --local` refuse agent tests.
+| Limit | Detail |
+|---|---|
+| Tools | Only those the agent reports: `tool_calls` for `openai`, task history for `a2a`. A black-box HTTP agent reports none |
+| Run time | 5 minutes, shared by every test in a job, so keep agent tests in their own job. One test: 4 minutes. One `repeat()`: 200 seconds. Each `send()` times out after `timeoutMs` |
+| Cost | Calls to your agent and judge model are billed by their provider, not Supercheck. `agent.judge` uses your own endpoint and key, not Supercheck AI credits |
+| Network | Public addresses only. A private or internal agent is unreachable |
+| Redirects | An HTTP 3xx fails and names the target. Connect to the final URL |
+| Reply size | Up to 5 MiB |
+| Local runs | `supercheck test run --local` and `job run --local` refuse agent tests |
+
+<Accordions>
+<Accordion title="Details" id="results-and-privacy">
+
+- Failure messages are clipped to 200 characters and may quote the agent's reply.
+- Prompts and replies stay out of the run record, API and MCP. The saved Playwright report keeps the full transcript.
+- Project secrets, API keys and credential headers are redacted, also URL- or base64-encoded. Values under 4 characters are not, and a common value such as `true` blanks matching ordinary text.
+
+</Accordion>
+</Accordions>
 
 ## Watch an agent with a synthetic monitor
 
-Pick an agent test in a [synthetic monitor](/docs/app/monitor#synthetic-monitor) to check your agent on a schedule. The monitor shows each run's pass rate.
+Pick an agent test in a [synthetic monitor](/docs/app/monitor#synthetic-monitor) to check it on a schedule.
 
-Plan calls before you pick an interval. A 5-minute interval is 8,640 runs a month (30 days), so a test that repeats 10 times sends about 86,400 calls a month to your agent for each location. A 15-minute interval cuts that to 28,800.
-
-The monitor form defaults to a failure threshold of 3 and a `sev3` incident. A single failed run sends a **Single failed agent run** warning and opens no incident. The incident opens after 3 failed runs in a row. See [Alerts](/docs/app/communicate/alerts#warnings).
+- **Call volume:** a 5-minute interval is 8,640 runs a month. At 10 repeats that is about 86,400 calls a month per location. 15 minutes cuts it to 28,800.
+- **Alerts:** defaults are a failure threshold of 3 and a `sev3` incident. One failed run sends a **Single failed agent run** warning and opens no incident. See [Alerts](/docs/app/communicate/alerts#warnings).
 
 ## In repositories
 
@@ -128,3 +145,11 @@ With the [CLI](/docs/cli/configuration#test-metadata-annotations), an agent test
 // @type agent
 import { test, expect } from '@supercheck/agent-test';
 ```
+
+## Related
+
+<Cards>
+<Card title="Variables" href="/docs/app/automate/variables" description="Store agent URLs and keys" />
+<Card title="Playground" href="/docs/app/automate/playground" description="Run and fix tests" />
+<Card title="Jobs" href="/docs/app/automate/jobs" description="Schedule agent tests" />
+</Cards>

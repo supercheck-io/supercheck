@@ -33,3 +33,12 @@ test('self-hosting carries no trial settings', () => {
     assert.ok(!/TRIAL_/.test(readFileSync(new URL(file, composeDir), 'utf8')), `${file} must not mention trial settings`);
   }
 });
+
+test('hard-coded trial lengths on the site match the plan catalog', () => {
+  const files = ['../src/app/(home)/page.tsx', '../src/app/terms/page.tsx', '../src/app/pricing/layout.tsx', '../src/app/blog/[slug]/page.tsx'];
+  for (const file of files) {
+    for (const [, days] of read(file).matchAll(/(\d+)-day free trial/g)) {
+      assert.equal(Number(days), catalog.trial.durationDays, `${file} says a ${days}-day trial`);
+    }
+  }
+});

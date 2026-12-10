@@ -1,6 +1,11 @@
 # Supercheck
 
-> Open source test automation, monitoring, and AI SRE. Start with the installation runbook for agent-assisted self-hosting.
+> Open source test automation, monitoring, and AI SRE. Use Supercheck Cloud at https://app.supercheck.io (30-day free trial, no card required).
+
+## Supercheck Cloud
+
+- [Start free](https://app.supercheck.io/sign-in?intent=start): Sign in with GitHub or Google to create an account; a 30-day free trial starts automatically, no card required.
+- [Pricing](https://supercheck.io/pricing): Plus and Pro plans, included usage and overage rates.
 
 ## Agent quickstart (Supercheck Cloud)
 
@@ -12,7 +17,7 @@
 - [Connect a client](https://supercheck.io/docs/mcp/connect): Claude Code, Cursor, VS Code and other clients.
 - [Tools reference](https://supercheck.io/docs/mcp/tools): Tool names, inputs and output limits.
 
-## Installation
+## Self-hosting
 
 - [Agent installation runbook](https://raw.githubusercontent.com/supercheck-io/supercheck/main/deploy/docker/INSTALL.md): Required inputs, ordered commands, and verification for a single Linux server.
 - [Deployment reference](https://raw.githubusercontent.com/supercheck-io/supercheck/main/deploy/docker/README.md): Compose variants, configuration, scaling, and updates.

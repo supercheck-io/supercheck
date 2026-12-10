@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/form";
 import { loginFormSchema, type LoginFormData } from "@/lib/validations/auth";
 import { isOAuthResumePath } from "@/lib/auth/safe-next-path";
+import catalog from "@/lib/billing/plan-catalog.json";
 
 /** The sign-up link keeps whichever continuation the visitor arrived with. */
 function signUpHref(nextPath: string | null): string {
@@ -57,6 +58,8 @@ interface LoginFormProps {
   onCaptchaToken?: (token: string | null) => void;
   /** Ref to the TurnstileCaptcha so the page can request a fresh single-use token per attempt */
   captchaRef?: RefObject<TurnstileCaptchaRef | null>;
+  /** Visitor came from a "Start free" link: on Cloud, word the page as starting a trial. */
+  startTrial?: boolean;
 }
 
 export function LoginForm({
@@ -71,6 +74,7 @@ export function LoginForm({
   nextPath = null,
   onCaptchaToken,
   captchaRef: externalCaptchaRef,
+  startTrial = false,
 }: LoginFormProps) {
   const [showPassword, setShowPassword] = useState(false);
   const {
@@ -129,7 +133,13 @@ export function LoginForm({
         <form method="post" onSubmit={onSubmit} data-testid="login-form-element">
           <FieldGroup>
             <AuthHeader
-              title={inviteData ? `Welcome to ${inviteData.organizationName}` : "Welcome to Supercheck"}
+              title={
+                inviteData
+                  ? `Welcome to ${inviteData.organizationName}`
+                  : isCloudHosted && startTrial
+                    ? "Start your free trial"
+                    : "Welcome to Supercheck"
+              }
               description={
                 inviteData ? (
                   <>
@@ -144,6 +154,8 @@ export function LoginForm({
                   </>
                 ) : isSelfHosted && !isSignupEnabled ? (
                   "Contact your administrator for an account"
+                ) : startTrial ? (
+                  `Continue with GitHub or Google to create your account. ${catalog.trial.durationDays} days free, no card required.`
                 ) : (
                   "New here? Sign in with GitHub or Google to get started"
                 )

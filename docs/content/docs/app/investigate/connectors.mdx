@@ -1,10 +1,10 @@
 ---
 title: Connectors
-description: Add read-only connectors that give AI SRE investigations evidence from your tools. Choose a mode, set the endpoint, credential and scope, then validate.
+description: "Add read-only connectors that give AI SRE investigations evidence from your tools: choose a mode, set the endpoint, credential and scope, then validate."
 icon: Cable
 ---
 
-Add a connector when an investigation should use evidence from a tool your team operates. Configure connectors under **Settings → Organization → Integrations** with a role that can configure them. [Saved queries](/docs/app/admin/ai-sre-setup#saved-queries-optional) are optional reusable questions that run through one enabled connector; you can search a connector without saving one.
+Add a connector when investigations should use evidence from a tool you operate. Configure connectors under **Settings → Organization → Integrations** with a role that can configure them. [Saved queries](/docs/app/admin/ai-sre-setup#saved-queries-optional) are optional. You can search a connector without one.
 
 ![Add a connector](/screenshots/sre-add-connector-dialog.webp)
 
@@ -24,7 +24,7 @@ Add a connector when an investigation should use evidence from a tool your team 
 | **Tickets and knowledge** | <Brands names={["jira", "confluence", "notion"]} /> |
 | **Custom tools** | <Brand name="mcp" label="MCP servers in your network (Private Agent only)" /> |
 
-For OpenTelemetry, connect the backend your collector exports to (Tempo, Jaeger, Loki, Prometheus). Slack, Teams and webhooks are notification channels, not connectors.
+For OpenTelemetry, connect the backend your collector exports to. Slack, Teams and webhooks are notification channels, not connectors.
 
 ## Choose how to connect
 
@@ -47,10 +47,11 @@ flowchart TB
 
 | Your provider | Choose | What to do |
 |---|---|---|
-| A public API Supercheck can reach | **Direct** | Enter the endpoint and read-only credentials. Cloud endpoints must use HTTPS |
+| A public API Supercheck can reach | **Direct** | Enter the endpoint and read-only credentials. Cloud endpoints need HTTPS |
 | An API reachable only inside your network | **Private Agent** | [Set up an agent with Docker Compose](/docs/app/deployment/private-agent), then select it when adding the connector |
 
-Private Agent mode supports every provider except GitLab, PagerDuty and Notion, which support **Direct** only.
+Private Agent mode supports every provider except GitLab, PagerDuty and Notion (**Direct** only).
+
 <Accordions>
 <Accordion title="Endpoint rules by mode" id="endpoint-rules">
 
@@ -58,7 +59,7 @@ Private Agent mode supports every provider except GitLab, PagerDuty and Notion, 
 |---|---|
 | **Direct** | HTTPS only. Cannot reach localhost, private, or reserved addresses, including cloud metadata |
 | **Private Agent** | Reaches internal HTTP or HTTPS endpoints, except localhost and cloud metadata endpoints |
-| **All modes** | Reject credentials embedded in URLs, fragments (`#`), and query strings (`?`). MCP connectors may carry a query string because hosted servers sometimes put the key in the URL; Supercheck treats that URL as secret and shows only `?…` in the console. Put keys in the credential fields |
+| **All modes** | No credentials in URLs, fragments (`#`) or query strings (`?`). Exception: MCP connectors may carry a query string. Supercheck treats that URL as secret and shows only `?…` in the console. Put keys in the credential fields |
 
 </Accordion>
 </Accordions>
@@ -91,20 +92,24 @@ Enter the endpoint URL and a least-privilege read-only credential, then set the 
 
 ### Validate
 
-Save, validate, then run one known-result query and one no-result query before relying on the connector in an incident. An unresolved host, a refused connection and a `404` on the endpoint path each get a specific message. A Private Agent connector cannot be probed from Supercheck, so validation shows guidance instead.
+Save, validate, then run one known-result and one no-result query before relying on the connector in an incident. An unresolved host, a refused connection and a `404` on the endpoint path each get a specific message. Private Agent connectors can't be probed from Supercheck, so validation shows guidance instead.
 
 </Step>
 </Steps>
 
-Connectors belong to one project; the toolbar has a **Switch project** button. To check what AI SRE can see, choose **Preview data** in a connector's row menu. The **Preview connector data** dialog fills in the query for the selected service with a 1-hour window. Results list time, type and message; select a row for the full text, source link and hash. If nothing matches, widen the window to 24 hours when the connector allows it. A connector that failed validation shows the reason under its status.
+Connectors belong to one project. Use **Switch project** in the toolbar to change it. A connector that failed validation shows the reason under its status.
 
-Choose **Delete connector** in the row menu to remove a connector for good, after confirming; its credential, saved queries and alert links go with it, evidence already collected in investigations stays, and any search already queued or running through it fails.
+To check what AI SRE can see, choose **Preview data** in the row menu. **Preview connector data** fills in the query for the selected service with a 1-hour window. Results list time, type and message. Select a row for the full text, source link and hash. If nothing matches, widen the window to 24 hours when the connector allows it.
+
+<Callout type="warn">
+**Delete connector** (row menu) removes the connector for good after you confirm. Its credential, saved queries and alert links go with it, and searches already queued or running through it fail. Evidence already collected stays.
+</Callout>
 
 Use the smallest service scope and time window that answer your question. If a search returns nothing, check the service scope, provider permissions and time range.
 
 ## MCP servers (Private Agent only)
 
-Connect a [Model Context Protocol](https://modelcontextprotocol.io) server inside your network as a read-only evidence source. Supercheck reaches it only through a [Private Agent](/docs/app/deployment/private-agent), so **Execution mode** must be **Private Agent**; Direct is rejected. Only the Streamable HTTP transport is supported; Supercheck never starts local processes or stdio servers.
+Connect a [Model Context Protocol](https://modelcontextprotocol.io) server inside your network as a read-only evidence source. It is reached only through a [Private Agent](/docs/app/deployment/private-agent), so **Execution mode** must be **Private Agent**. Only the Streamable HTTP transport is supported. Supercheck never starts local processes or stdio servers.
 
 <Steps>
 <Step>
@@ -133,7 +138,7 @@ Tick the tools investigations may call and save. Nothing is callable until allow
 </Accordions>
 
 <Callout type="warn">
-Allowlist only tools that cannot change anything; Supercheck cannot verify what a tool does on your server. Prefer a read-only server or token and review each tool before ticking it.
+Allowlist only tools that can't change anything. Supercheck can't verify what a tool does on your server. Prefer a read-only server or token and review each tool before ticking it.
 </Callout>
 
 ## Reference
@@ -141,7 +146,7 @@ Allowlist only tools that cannot change anything; Supercheck cannot verify what 
 <Accordions>
 <Accordion title="Jira, Confluence and Notion" id="tickets-knowledge">
 
-Jira, Confluence and Notion are read-only. They find related tickets, runbooks and post-mortems for a service and return titles, links and short excerpts. Page text is untrusted evidence to cite, not instructions. This reduces but cannot eliminate prompt-injection risk, so review cited sources before acting.
+These read-only connectors find related tickets, runbooks and post-mortems for a service and return titles, links and short excerpts. Page text is untrusted evidence, not instructions. Prompt-injection risk is reduced, not eliminated, so review cited sources before acting.
 
 | Provider | Endpoint | Credential | Least privilege |
 |---|---|---|---|
@@ -149,7 +154,7 @@ Jira, Confluence and Notion are read-only. They find related tickets, runbooks a
 | **Confluence** | Cloud site URL (`/wiki` is added), or Data Center base URL | Same as Jira | A dedicated user with view access to runbook and post-mortem spaces only |
 | **Notion** | Fixed at `api.notion.com`; the endpoint field is ignored | Internal integration token | Share only the runbook pages with the integration |
 
-A Notion endpoint is still validated (a valid URL with no query string or fragment) but not used. Plain text queries search by text; Jira adds the investigation time window to them, JQL and CQL pass through as written, and Confluence and Notion have no time window. Page and issue bodies are converted to plain text, capped in size and fetched for the top results only.
+The Notion endpoint is validated (a valid URL with no query string or fragment) but not used. Plain text queries search by text. Jira adds the investigation time window to them. JQL and CQL pass through as written. Confluence and Notion have no time window. Bodies are converted to plain text, size-capped and fetched for the top results only.
 
 </Accordion>
 <Accordion title="Query examples" id="query-examples">
@@ -167,27 +172,26 @@ A Notion endpoint is still validated (a valid URL with no query string or fragme
 | **Google Cloud** | `logs: severity>=ERROR AND resource.labels.service_name="checkout"` or `metrics: metric.type="run.googleapis.com/request_count"` |
 | **Azure Monitor** | KQL, such as `AppExceptions \| summarize count() by ProblemId`, or `metrics: resource=<resource ID> names="Http5xx" agg=Total` |
 
-Most searches use the investigation time window. Exceptions are Jira JQL, Confluence, Notion and Kubernetes (current pods and events in the namespace). Leave out `SINCE`/`UNTIL` in NRQL and `earliest`/`latest` in SPL; they are replaced. Results are capped by the connector's row, size and time limits, and a truncated result is marked.
+Most searches use the investigation time window. Exceptions: Jira JQL, Confluence, Notion and Kubernetes (current pods and events). Omit `SINCE`/`UNTIL` in NRQL and `earliest`/`latest` in SPL, since they are replaced. Results are capped by the connector's row, size and time limits, and truncation is marked.
 
-Queries are read-only. Supercheck rejects Splunk commands that write, notify, run scripts or fan out (`delete`, `outputlookup`, `collect`, `sendemail`, `rest`, `map`, and similar), NRQL that is not a single `SELECT`/`FROM`/`SHOW` statement, and Azure KQL control commands that start with `.`.
+Queries are read-only. Rejected: Splunk commands that write, notify, run scripts or fan out (`delete`, `outputlookup`, `collect`, `sendemail`, `rest`, `map`, and similar), NRQL that isn't a single `SELECT`/`FROM`/`SHOW`, and Azure KQL control commands starting with `.`.
 
-Kubernetes searches require a namespace. Grant the service account read-only access to those namespaces only; never cluster-admin or write permissions.
+Kubernetes searches need a namespace. Grant the service account read-only access to those namespaces only.
 
 </Accordion>
 <Accordion title="How log evidence is grouped" id="log-grouping">
 
-A burst of one repeated error can fill a search. Log searches therefore fetch more lines than they keep, and group repeated lines, so an older, different error still reaches the investigation.
+Log searches fetch more lines than they keep and group repeats, so one repeated error can't crowd out an older, different one.
 
-- Loki, Elasticsearch/OpenSearch, Splunk, Google Cloud Logging, Azure Log Analytics and New Relic `FROM Log` queries fetch 5 times the row limit, at least 100 and at most 300 lines. The size and time limits still apply.
-- Lines are grouped when they have the same connector, level, source labels and message. IDs, timestamps, IP addresses, long hex values, durations and sizes are ignored when comparing messages. A different port, error code, status or word keeps lines apart. For JSON lines, the message and the level, status, code and error fields are compared.
-- A group becomes one evidence item: the newest line, with its own link and citation. Its summary starts with the count and when the line was first and last seen, such as `×90 · first 10:02:11 · last 10:14:55 UTC`. Times are UTC.
-- Errors come first, then warnings, then other lines. Within each level, the most repeated line comes first, then lines seen once, then other repeats. The row limit applies after grouping.
-- A line seen once is kept as it is. Secrets are redacted from every kept line.
-- The tool trace shows both counts, such as `Returned 4 evidence item(s) from 93 raw row(s)`. A search that filled its fetch size is marked truncated, because older lines may be missing.
-- For a JSON line, other fields such as the request path may differ between occurrences. The group then shows the oldest line, and its summary adds `other fields may differ`.
-- If the larger response is over the size limit, the search is retried once at the row limit, within the same time limit.
-
-Searches through a Private Agent are not grouped yet.
+- **Fetch size** (Loki, Elasticsearch/OpenSearch, Splunk, Google Cloud Logging, Azure Log Analytics, New Relic `FROM Log`): 5 times the row limit, from 100 to 300 lines. Size and time limits still apply.
+- **Same group:** same connector, level, source labels and message. IDs, timestamps, IP addresses, long hex values, durations and sizes are ignored. A different port, error code, status or word splits groups. JSON lines compare the message plus level, status, code and error fields.
+- **One evidence item per group:** the newest line, with its own link and citation. The summary starts with the count and first and last seen (UTC), such as `×90 · first 10:02:11 · last 10:14:55 UTC`.
+- **Order:** errors, then warnings, then others. Within a level, most repeated first, then lines seen once, then other repeats. The row limit applies after grouping.
+- **Secrets** are redacted from every kept line.
+- **Trace:** shows both counts, such as `Returned 4 evidence item(s) from 93 raw row(s)`. A search that filled its fetch size is marked truncated.
+- **JSON lines** may differ in other fields such as the request path. The group then shows the oldest line and adds `other fields may differ`.
+- **Retry:** a response over the size limit is retried once at the row limit.
+- Private Agent searches aren't grouped yet.
 
 </Accordion>
 <Accordion title="Credential best practices" id="credentials">
@@ -202,19 +206,19 @@ Use dedicated, read-only credentials limited to the service scope.
 | **Grafana** | Service Account token with `Viewer` role. Never use administrative accounts |
 | **Prometheus / Loki** | Read-only bearer token or gateway credential for query endpoints |
 | **Sentry** | Read-only integration token restricted to relevant project IDs |
-| **Datadog** | API key plus application key with read-only event access. There is no site field: the endpoint selects the site (`api.datadoghq.com` for US, `api.datadoghq.eu` for EU). Validation checks both keys, and a `403` names the site to check |
+| **Datadog** | API key plus application key with read-only event access. The endpoint selects the site (`api.datadoghq.com` US, `api.datadoghq.eu` EU). Validation checks both keys. A `403` names the site to check |
 | **MCP** | A token for a read-only account on the MCP server, limited to the tools you allowlist |
-| **AWS CloudWatch** | Access key ID and secret with `cloudwatch:DescribeAlarms` and `cloudwatch:GetMetricData`. Prefer short-lived STS credentials and include the session token |
-| **Jaeger** | Jaeger has no built-in authentication. Put it behind a gateway and use a read-only bearer token, or leave the credential empty on a private network |
-| **New Relic** | A User API key from a user or service user with read-only access to the account, plus the numeric account ID. Choose `us` or `eu` for the data region; any other value is rejected. Ingest and license keys do not work |
-| **Splunk** | An authentication token for a user whose role has search capability and read access only to the indexes you need. Do not grant admin, delete, or lookup-write capabilities. Use the management endpoint, usually port 8089 |
+| **AWS CloudWatch** | Access key ID and secret with `cloudwatch:DescribeAlarms` and `cloudwatch:GetMetricData`. Prefer short-lived STS credentials with the session token |
+| **Jaeger** | No built-in auth. Use a gateway with a read-only bearer token, or no credential on a private network |
+| **New Relic** | User API key with read-only account access, plus the numeric account ID and data region `us` or `eu` (others rejected). Ingest and license keys don't work |
+| **Splunk** | Auth token for a user with search capability and read access only to needed indexes. No admin, delete or lookup-write. Use the management endpoint, usually port 8089 |
 | **Google Cloud** | A service account JSON key with only `roles/monitoring.viewer` and `roles/logging.viewer` on the project. |
 | **Azure Monitor** | An app registration (tenant ID, client ID, client secret) with `Monitoring Reader` on the resources and `Log Analytics Reader` on the workspace. Add the Log Analytics workspace ID to run KQL |
 
 New Relic, Google Cloud, and Azure Monitor call fixed vendor API hosts, so they have no endpoint URL to set. Jaeger and Splunk use the endpoint you enter and follow the endpoint rules above.
 
 <Callout type="warn">
-Store credentials in the connector credential fields, not in prompts or endpoint URLs. Supercheck encrypts stored credentials and does not include them in AI prompts.
+Store credentials in the connector credential fields, not in prompts or endpoint URLs. Supercheck encrypts them and keeps them out of AI prompts.
 </Callout>
 
 </Accordion>

@@ -3,11 +3,11 @@ import { OG_IMAGE } from "../../lib/assets";
 
 export const metadata: Metadata = {
     title: { absolute: 'Pricing | Supercheck' },
-    description: 'Supercheck Cloud plans, included usage and overage rates. Monitoring from Europe, North America and Asia Pacific. Signups are not open yet.',
+    description: 'Supercheck Cloud plans, included usage and overage rates. Start with a 30-day free trial, no card required.',
     alternates: { canonical: '/pricing' },
     openGraph: {
         title: 'Pricing | Supercheck',
-        description: 'Supercheck Cloud is coming soon. Preview plans, included usage, overage rates, and monitoring from Europe, North America and Asia Pacific.',
+        description: 'Supercheck Cloud plans, included usage and overage rates. Start with a 30-day free trial, no card required.',
         url: '/pricing',
         siteName: 'Supercheck',
         type: 'website',
@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     twitter: {
         card: 'summary_large_image',
         title: 'Pricing | Supercheck',
-        description: 'Supercheck Cloud is coming soon. Preview plans, included usage, overage rates, and monitoring from Europe, North America and Asia Pacific.',
+        description: 'Supercheck Cloud plans, included usage and overage rates. Start with a 30-day free trial, no card required.',
         images: [OG_IMAGE],
     },
 };

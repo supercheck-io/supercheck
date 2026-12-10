@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
-import { DEMO_URL, GITHUB_URL, developersMenu, solutionsMenu } from "../lib/site-nav";
+import { textLink } from "./landing/buttons";
+import { DEMO_URL, GITHUB_URL, LINKEDIN_URL, UPDATES_FORM_URL, X_URL, BLUESKY_URL, YOUTUBE_URL, developersMenu, solutionsMenu } from "../lib/site-nav";
 import { tools } from "../lib/tools";
 
 function GithubIcon({ className }: { className?: string }) {
@@ -56,6 +57,7 @@ const sections = [
             ...developersMenu.groups[0].items
                 .filter((item) => item.href !== "/tools")
                 .map((item) => ({ name: item.title, href: item.href })),
+            { name: "Self-hosting", href: "/docs/app/deployment/self-hosted" },
             { name: "Chrome extension", href: "https://chromewebstore.google.com/detail/supercheck-recorder/gfmbcelfhhfmifdkccnbgdadibdfhioe" },
             { name: "Edge extension", href: "https://microsoftedge.microsoft.com/addons/detail/supercheck-recorder/ngmlkgfgmdnfpddohcbfdgihennolnem" },
         ],
@@ -77,7 +79,10 @@ const sections = [
             { name: "GitHub", href: GITHUB_URL },
             { name: "Discussions", href: `${GITHUB_URL}/discussions` },
             { name: "Issues", href: `${GITHUB_URL}/issues` },
-            { name: "YouTube", href: "https://www.youtube.com/@supercheckhq" },
+            { name: "YouTube", href: YOUTUBE_URL },
+            { name: "LinkedIn", href: LINKEDIN_URL },
+            { name: "X", href: X_URL },
+            { name: "Bluesky", href: BLUESKY_URL },
         ],
     },
 ];
@@ -85,7 +90,7 @@ const sections = [
 const socialLinks = [
     {
         icon: <YoutubeIcon className="size-5" />,
-        href: "https://www.youtube.com/@supercheckhq",
+        href: YOUTUBE_URL,
         label: "YouTube"
     },
     {
@@ -127,6 +132,23 @@ export function SiteFooter({
                                 {description}
                             </p>
                         </div>
+                        {UPDATES_FORM_URL && (
+                            <div>
+                                <h3 className="mb-2 text-sm font-semibold text-fd-foreground">Product updates</h3>
+                                <p className="text-sm text-fd-muted-foreground leading-relaxed">
+                                    Email only when there&apos;s real news.
+                                </p>
+                                <a
+                                    href={UPDATES_FORM_URL}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={`${textLink} mt-2`}
+                                >
+                                    Sign up for updates
+                                    <span className="sr-only"> (opens in a new tab)</span>
+                                </a>
+                            </div>
+                        )}
 
                     </div>
 
@@ -157,7 +179,7 @@ export function SiteFooter({
 
                 <div className="mt-12 flex flex-col justify-between gap-4 border-t border-fd-border pt-8 text-sm text-fd-muted-foreground md:flex-row md:items-center">
                     <p>{copyright}</p>
-                    <ul className="flex items-center gap-6">
+                    <ul className="flex flex-wrap items-center gap-x-6 gap-y-3">
                         <li>
                             <Link href="/privacy" className="hover:text-fd-foreground transition-colors">
                                 Privacy
@@ -171,6 +193,11 @@ export function SiteFooter({
                         <li>
                             <Link href="/security" className="hover:text-fd-foreground transition-colors">
                                 Security
+                            </Link>
+                        </li>
+                        <li>
+                            <Link href="/support" className="hover:text-fd-foreground transition-colors">
+                                Support
                             </Link>
                         </li>
                         {socialLinks.map((social, idx) => (

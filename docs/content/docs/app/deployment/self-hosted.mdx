@@ -1,6 +1,6 @@
 ---
 title: Self-hosted deployment
-description: Install Supercheck on one Linux server with a single command. Check prerequisites, verify health, set optional configuration, upgrade and run backups.
+description: Install Supercheck on one Linux server with a single command, then verify health, configure options, upgrade and run backups.
 icon: Container
 ---
 
@@ -192,7 +192,7 @@ Edit `.env` in `deploy/docker`, then run `sudo docker compose up -d --force-recr
 | `AUDIT_EMAIL_SCRUB_DAYS` | `30` | Days before email addresses in audit log details are replaced by a hash. Audit logs are removed after 12 months |
 | `SMTP_FROM_NAME`, `SMTP_REPLY_TO` | `Supercheck`, unset | Display name for the From address and an optional Reply-To address on every email |
 | `SMTP_BLOCKED_RECIPIENT_DOMAINS` | unset | Extra recipient domains never emailed (`example.com`, `example.net`, `example.org` and anything under `.example`, `.invalid`, `.test` or `.localhost` are always skipped) |
-| `AI_PROVIDER`, `AI_MODEL`, `OPENAI_API_KEY` | `openai`, `gpt-6-luna`, unset | AI features and AI SRE. Other providers: [Docker environment reference](https://github.com/supercheck-io/supercheck/blob/v1.7.0/deploy/docker/README.md#environment-variables) |
+| `AI_PROVIDER`, `AI_MODEL`, `OPENAI_API_KEY` | `openai`, `gpt-6-luna`, unset | AI features and AI SRE. Without a provider, AI steps in Project setup are hidden and alert incidents open without triage. Other providers: [Docker environment reference](https://github.com/supercheck-io/supercheck/blob/v1.7.0/deploy/docker/README.md#environment-variables) |
 | `SRE_AUTOMATION_ENABLED` | `false` | AI triage of alert incidents; can incur provider charges. Incidents open from alerts without it. Set in the app (the worker only needs `SRE_ENABLED`) |
 | `SRE_ENABLED` | `true` | Turns AI SRE (triage, investigations, chat) and opening incidents from alerts on or off. With `false`, alerts still notify but open no incidents |
 | `SRE_DAILY_TOKEN_LIMIT_PER_ORG` | `2000000` | Daily AI token limit per organization for AI SRE (UTC day). `0` disables. Playground AI Create and AI Fix have no limits on self-hosted installs |
@@ -245,7 +245,7 @@ Connect clients to `https://<your-domain>/api/mcp`. If `/api/mcp` returns `404 n
 </Accordion>
 <Accordion title="Changing the encryption key" id="encryption-key">
 
-Secrets are encrypted with the instance's `SECRET_ENCRYPTION_KEY`. Secrets saved from this version on record which key encrypted them. To rotate, do it in two steps so every process can read the new key before anything is written with it:
+Secrets are encrypted with the instance's `SECRET_ENCRYPTION_KEY`. Status-page subscriber emails also need it for their signed unsubscribe links: without it, none are sent. Secrets saved from this version on record which key encrypted them. To rotate, do it in two steps so every process can read the new key before anything is written with it:
 
 1. Set `OLD_KEY,NEW_KEY` on the app and every worker, and restart them. Nothing changes yet: the first key still encrypts.
 2. Set `NEW_KEY,OLD_KEY` everywhere and restart again. New and edited secrets now use the new key, and existing secrets stay readable through the old one.

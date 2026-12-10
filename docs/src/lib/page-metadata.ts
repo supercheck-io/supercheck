@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { OG_IMAGE } from "./assets";
 
 export const SITE_URL = "https://supercheck.io";
+export const BLOG_FEED_PATH = "/blog/rss.xml";
 
 // Search results cut titles at about 60 characters and descriptions at about 160.
 const MAX_TITLE = 60;
@@ -29,19 +30,25 @@ export function pageMetadata({
   path,
   type = "website",
   publishedTime,
+  blogFeed = false,
 }: {
   title: string;
   description: string;
   path: string;
   type?: "website" | "article";
   publishedTime?: string;
+  /** Advertise the blog RSS feed in the page head. */
+  blogFeed?: boolean;
 }): Metadata {
   // Pages pass "Name | Supercheck"; drop the suffix when it would push the title past search-result length.
   if (title.length > MAX_TITLE) title = title.replace(/ \| Supercheck$/, "");
   return {
     title: { absolute: title },
     description,
-    alternates: { canonical: path },
+    alternates: {
+      canonical: path,
+      ...(blogFeed && { types: { "application/rss+xml": [{ url: BLOG_FEED_PATH, title: "Supercheck blog" }] } }),
+    },
     openGraph: { title, description, url: path, siteName: "Supercheck", type, images: [OG_IMAGE], ...(publishedTime && { publishedTime }) },
     twitter: { card: "summary_large_image", title, description, images: [OG_IMAGE] },
   };
