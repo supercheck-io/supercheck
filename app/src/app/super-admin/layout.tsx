@@ -12,6 +12,7 @@ import { BreadcrumbDisplay } from "@/components/breadcrumb-display";
 import { CommandSearch } from "@/components/ui/command-search";
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import { isCloudHosted } from "@/lib/feature-flags";
 import { NavUser } from "@/components/nav-user";
 import { CommunityLinks } from "@/components/community-links";
 import { isAdmin } from "@/lib/admin";
@@ -40,7 +41,8 @@ export default async function AdminLayout({
   const userIsAdmin = await isAdmin();
   if (!userIsAdmin) {
     // A super admin without two-factor on Cloud: say why instead of silently sending them away.
-    if (session.user.role === "super_admin") {
+    // Only when two-factor is the missing piece; a failed role lookup must not send them to set it up again.
+    if (isCloudHosted() && session.user.role === "super_admin" && !session.user.twoFactorEnabled) {
       return (
         <main className="flex min-h-svh items-center justify-center p-6">
           <div className="max-w-md space-y-3 rounded-lg border bg-card p-6 text-card-foreground">
