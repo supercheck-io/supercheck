@@ -682,12 +682,13 @@ export class K6ExecutionService {
           const summaryHtml = renderK6SummaryReportHtml(summary);
           // The app opens report.html (a normal k6 report dir holds both names).
           await fs.writeFile(htmlReportPath, summaryHtml, 'utf8');
-          hasHtmlReport = true;
           await fs.writeFile(
             path.join(reportDir, htmlExportFileName),
             summaryHtml,
             'utf8',
           );
+          // Only advertise the report once both names exist: the app opens report.html.
+          hasHtmlReport = true;
           this.logger.warn(
             `[${runId}] k6 web-dashboard wrote no HTML report; using the summary report`,
           );
