@@ -23,6 +23,8 @@ sudo docker compose exec -e SUPER_ADMIN_EMAIL=admin@yourdomain.com \
   app node scripts/bootstrap-admin.js
 ```
 
+Promoting a user signs them out and revokes their CLI tokens and connected apps; they sign in again and create new tokens as a super admin.
+
 To revoke the role:
 
 ```bash

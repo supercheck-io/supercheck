@@ -8,6 +8,7 @@ jest.mock("@/lib/session-security", () => ({ checkAdminRateLimit: jest.fn(async 
 jest.mock("@/lib/rbac/middleware", () => ({ isImpersonatedSession: jest.fn(async () => false) }));
 import { isImpersonatedSession } from "@/lib/rbac/middleware";
 jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), transaction: jest.fn(), update: jest.fn() } }));
+jest.mock("@/lib/security/password-reset-cleanup", () => ({ revokeUserApiCredentials: jest.fn() }));
 jest.mock("@/lib/user-avatar", () => ({ pruneAvatars: jest.fn() }));
 jest.mock("@/lib/deletion/org-state");
 jest.mock("@/lib/deletion/organization", () => {
@@ -22,6 +23,7 @@ import { getCurrentUser } from "@/lib/session";
 import { logAdminEvent } from "@/lib/audit-logger";
 import { pruneAvatars } from "@/lib/user-avatar";
 import { session, verification } from "@/db/schema";
+import { revokeUserApiCredentials } from "@/lib/security/password-reset-cleanup";
 import { DELETE, POST, PUT } from "./route";
 beforeEach(() => {
   jest.clearAllMocks();
@@ -206,7 +208,7 @@ describe("PUT validation and audit", () => {
       expect((await demote()).status).toBe(200);
     });
   });
-  it("audits a super-admin grant and signs the user out in the same transaction", async () => {
+  it("audits a super-admin grant and signs the user out and revokes their CLI tokens in the same transaction", async () => {
     const deleted: unknown[] = [];
     (db.transaction as jest.Mock).mockReset().mockImplementation(async (fn) => fn({
       update: () => ({ set: () => ({ where: () => ({ returning: async () => [{ id: "0c11ab1e-7460-5139-b3b8-920f69f95082", role: "super_admin" }] }) }) }),
@@ -216,6 +218,7 @@ describe("PUT validation and audit", () => {
     expect(logAdminEvent).toHaveBeenCalledWith("admin", "user_updated", "0c11ab1e-7460-5139-b3b8-920f69f95082", "user", "0c11ab1e-7460-5139-b3b8-920f69f95082", { changedFields: ["role"], previousRole: null, newRole: "super_admin" });
     // Sessions the user already had must not gain admin power.
     expect(deleted).toEqual([session]);
+    expect(revokeUserApiCredentials).toHaveBeenCalledWith(expect.anything(), "0c11ab1e-7460-5139-b3b8-920f69f95082");
     expect(db.update).not.toHaveBeenCalled();
   });
   it("fails the promotion when signing the user out fails", async () => {

@@ -11,6 +11,7 @@ import {
   auditLogs, member, verification,
 } from '@/db/schema';
 import { requireAdmin } from '@/lib/admin';
+import { revokeUserApiCredentials } from '@/lib/security/password-reset-cleanup';
 import { adminDeniedResponse } from '@/lib/admin-errors';
 import { getCurrentUser } from '@/lib/session';
 import { auth } from '@/utils/auth';
@@ -135,7 +136,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       // power, and the row lock orders this against a concurrent impersonation of the same user.
       updatedUser = await db.transaction(async (tx) => {
         const [promoted] = await applyChanges(tx);
-        if (promoted) await tx.delete(session).where(eq(session.userId, resolvedParams.id));
+        if (promoted) {
+          await tx.delete(session).where(eq(session.userId, resolvedParams.id));
+          // CLI tokens, MCP connections and pending device logins resolve their owner's super-admin power too.
+          await revokeUserApiCredentials(tx, resolvedParams.id);
+        }
         return promoted;
       });
     } else {
