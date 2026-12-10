@@ -93,7 +93,7 @@ Work on any command, before or after the subcommand.
 | `1` | General error: test failed, monitor down, missing required flag |
 | `2` | Authentication error: invalid or expired token |
 | `3` | Configuration error: missing config, invalid schema |
-| `4` | Network or API error: unreachable, or any API error response other than 401, such as not found (404), a conflict (409) or a 5xx. Exceptions: `whoami`, `login --token` and `link` exit `2` on 403 (the token's owner lost access), and browser `login` exits `2` when the server has browser login turned off |
+| `4` | Network or API error: unreachable, or any API error response other than 401, such as not found (404), a conflict (409) or a 5xx. Exceptions: `whoami`, `login --token` and `link` exit `2` on 403 (the token's owner lost access), browser `login` exits `2` when the request is denied or expires, or the server has browser login turned off, and `destroy` exits `4` on any error while it lists resources, including a 401 |
 | `5` | Timeout: operation or stream idle |
 | `130` | Interrupted (Ctrl+C during a stream) |
 
