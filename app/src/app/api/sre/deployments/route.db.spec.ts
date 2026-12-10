@@ -136,12 +136,39 @@ describe("POST /api/sre/deployments", () => {
     expect((await rolledBack.json()).deployment.status).toBe("rolled_back");
   });
 
-  it("keeps the first call's environment when a later call omits it", async () => {
+  it("keeps the same ref as separate deploys per environment", async () => {
+    const sourceRef = `run-${randomUUID()}`;
+    await record({ service: "checkout-api", environment: "production", status: "succeeded", sourceRef });
+    await record({ service: "checkout-api", environment: "staging", status: "in_progress", sourceRef });
+    await record({ service: "checkout-api", environment: "staging", status: "failed", sourceRef });
+    const rows = await mockDatabase.select().from(schema.sreServiceDeployments).where(eq(schema.sreServiceDeployments.sourceRef, sourceRef));
+    expect(rows.map((r) => [r.environment, r.status]).sort()).toEqual([["production", "succeeded"], ["staging", "failed"]]);
+  });
+
+  it("a finish call without environment continues the one in-progress deploy with that ref", async () => {
     const sourceRef = `run-${randomUUID()}`;
     await record({ service: "checkout-api", environment: "staging", status: "in_progress", sourceRef });
+    const finish = await record({ service: "checkout-api", status: "succeeded", sourceRef });
+    expect(finish.status).toBe(200);
+    const rows = await mockDatabase.select().from(schema.sreServiceDeployments).where(eq(schema.sreServiceDeployments.sourceRef, sourceRef));
+    expect(rows.map((r) => [r.environment, r.status])).toEqual([["staging", "succeeded"]]);
+  });
+
+  it("a start call without environment is production even when another environment has that ref in progress", async () => {
+    const sourceRef = `run-${randomUUID()}`;
+    await record({ service: "checkout-api", environment: "staging", status: "in_progress", sourceRef });
+    await record({ service: "checkout-api", status: "in_progress", sourceRef });
+    const rows = await mockDatabase.select().from(schema.sreServiceDeployments).where(eq(schema.sreServiceDeployments.sourceRef, sourceRef));
+    expect(rows.map((r) => r.environment).sort()).toEqual(["production", "staging"]);
+  });
+
+  it("a finish call without environment is production when several deploys with that ref are in progress", async () => {
+    const sourceRef = `run-${randomUUID()}`;
+    await record({ service: "checkout-api", environment: "staging", status: "in_progress", sourceRef });
+    await record({ service: "checkout-api", environment: "qa", status: "in_progress", sourceRef });
     await record({ service: "checkout-api", status: "succeeded", sourceRef });
-    const [row] = await mockDatabase.select().from(schema.sreServiceDeployments).where(eq(schema.sreServiceDeployments.sourceRef, sourceRef));
-    expect(row.environment).toBe("staging");
+    const rows = await mockDatabase.select().from(schema.sreServiceDeployments).where(eq(schema.sreServiceDeployments.sourceRef, sourceRef));
+    expect(rows.map((r) => [r.environment, r.status]).sort()).toEqual([["production", "succeeded"], ["qa", "in_progress"], ["staging", "in_progress"]]);
   });
 
   it("never moves the finish earlier or the start before the recorded one on an out-of-order call", async () => {

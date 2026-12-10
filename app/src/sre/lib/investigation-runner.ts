@@ -310,6 +310,7 @@ export async function executeSreIncidentInvestigation(
       incidentId: incident.id,
       userId: input.userId,
       investigationRunId,
+      automatic: input.origin === "auto",
     };
     // Context that improves the investigation but must never block it.
     const [similar, ownNotes, serviceHints] = await Promise.all([

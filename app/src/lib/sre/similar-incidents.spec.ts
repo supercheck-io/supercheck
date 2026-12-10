@@ -27,7 +27,7 @@ jest.mock("@/utils/db", () => ({
   },
 }));
 
-import { findSimilarIncidents, scoreCandidate, similarIncidentPromptLines, tokenizeTitle } from "./similar-incidents";
+import { findOpenSimilarIncidents, findSimilarIncidents, scoreCandidate, similarIncidentPromptLines, tokenizeTitle } from "./similar-incidents";
 
 const dialect = new PgDialect();
 const render = (clause: unknown) => dialect.sqlToQuery(clause as never);
@@ -115,5 +115,29 @@ describe("findSimilarIncidents", () => {
       },
     ]);
     expect(lines[0]).toBe('#1 "T"; service=svc; matched=service; root cause: cause');
+  });
+});
+
+describe("findOpenSimilarIncidents", () => {
+  const scope = { organizationId: ORG, projectId: PROJECT, incidentId: CURRENT };
+  beforeEach(() => {
+    queue.length = 0;
+    whereClauses.length = 0;
+  });
+  it("returns open incidents sharing two title tokens or the service, scoped to the tenant and excluding the new one", async () => {
+    queue.push([
+      { id: "a", incidentNumber: 47, title: "Checkout API returning 404", status: "acknowledged", resolvedAt: null, primaryServiceId: null },
+      { id: "b", incidentNumber: 46, title: "Checkout slow", status: "triggered", resolvedAt: null, primaryServiceId: null },
+      { id: "c", incidentNumber: 40, title: "Login broken", status: "triggered", resolvedAt: null, primaryServiceId: SERVICE },
+    ]);
+    const found = await findOpenSimilarIncidents({ ...scope, title: "Checkout API returning 404", primaryServiceId: SERVICE });
+    expect(found.map((i) => i.incidentNumber)).toEqual([47, 40]);
+    const sql = new PgDialect().sqlToQuery(whereClauses[0] as never);
+    expect(sql.sql).toContain("<>");
+    expect(sql.params).toEqual(expect.arrayContaining([ORG, PROJECT, "resolved", CURRENT, SERVICE, "%checkout%", "%returning%"]));
+  });
+  it("skips the query when there is nothing to match on", async () => {
+    await expect(findOpenSimilarIncidents({ ...scope, title: "the 404", primaryServiceId: null })).resolves.toEqual([]);
+    expect(whereClauses).toHaveLength(0);
   });
 });

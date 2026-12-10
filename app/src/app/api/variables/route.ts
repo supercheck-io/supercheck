@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
     const validation = createVariableSchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json(
-        { error: "Invalid input. Check variable fields and try again." },
+        { error: validation.error.issues[0]?.message ?? "Invalid input. Check variable fields and try again." },
         { status: 400 }
       );
     }

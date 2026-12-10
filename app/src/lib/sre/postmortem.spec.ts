@@ -278,3 +278,22 @@ describe("long timelines keep a visible gap", () => {
     expect(dropped).toBeGreaterThan(1000);
   });
 });
+
+describe("post-mortem save input", () => {
+  const { postmortemSaveSectionsSchema, postmortemSectionsSchema, expectedUpdatedAtSchema } = jest.requireActual("@/lib/sre/postmortem-format");
+
+  it("rejects a misspelt section instead of saving every section empty", () => {
+    expect(postmortemSaveSectionsSchema.safeParse({ rootCause: "db" }).success).toBe(false);
+    expect(postmortemSaveSectionsSchema.safeParse({ root_cause: "db" }).data).toMatchObject({ root_cause: "db", summary: "" });
+  });
+
+  it("still parses AI drafts that carry extra keys", () => {
+    expect(postmortemSectionsSchema.safeParse({ summary: "s", extra: 1 }).success).toBe(true);
+  });
+
+  it("accepts the stored ISO timestamp or null, and rejects anything else", () => {
+    expect(expectedUpdatedAtSchema.safeParse(new Date().toISOString()).success).toBe(true);
+    expect(expectedUpdatedAtSchema.safeParse(null).success).toBe(true);
+    expect(expectedUpdatedAtSchema.safeParse("not-a-date").success).toBe(false);
+  });
+});

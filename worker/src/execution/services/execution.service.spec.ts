@@ -387,7 +387,7 @@ describe('single Playwright execution outcome', () => {
     const secret = 'sk-live-0123456789abcdef';
     const message = `${'x'.repeat(190)} ${secret} tail`;
     const service = Object.create(ExecutionService.prototype) as unknown as {
-      firstPlaywrightFailure: (dir: string) => Promise<string | null>;
+      playwrightFailures: (dir: string) => Promise<string[]>;
       redactSecretsFromText: (
         text: string,
         secrets: Record<string, string>,
@@ -413,11 +413,43 @@ describe('single Playwright execution outcome', () => {
         ],
       }),
     });
-    const reason = await service.firstPlaywrightFailure('/tmp/reports');
+    const [reason] = await service.playwrightFailures('/tmp/reports');
     expect(reason).toBe(`login: ${message}`);
     expect(
-      service.redactSecretsFromText(reason!, { TOKEN: secret }),
+      service.redactSecretsFromText(reason, { TOKEN: secret }),
     ).not.toContain(secret.slice(0, 8));
+  });
+
+  it('names up to three failing tests, once each, in report order', async () => {
+    const spec = (title: string, projects = 1) => ({
+      title,
+      tests: Array.from({ length: projects }, () => ({
+        status: 'unexpected',
+        results: [
+          { status: 'failed', error: { message: `Error: ${title} broke` } },
+        ],
+      })),
+    });
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      playwrightFailures: (dir: string) => Promise<string[]>;
+    };
+    Object.assign(service, {
+      loadPlaywrightReport: async () => ({
+        suites: [
+          {
+            title: 'a.spec.ts',
+            specs: ['one', 'two', 'three', 'four'].map((t, i) =>
+              spec(t, i ? 1 : 2),
+            ),
+          },
+        ],
+      }),
+    });
+    await expect(service.playwrightFailures('/tmp/reports')).resolves.toEqual([
+      'one: Error: one broke',
+      'two: Error: two broke',
+      'three: Error: three broke',
+    ]);
   });
 
   it('names the first failing test and its error from results.json, without ANSI codes', async () => {
@@ -487,6 +519,60 @@ describe('single Playwright execution outcome', () => {
       /^1 failed\. First failure: checkout: Error: expect\(received\)\.toBe\(expected\)\. See the report for details\.$/,
     );
     expect(result.error).not.toContain('\u001b');
+  });
+
+  it('lists several failing tests when more than one failed', async () => {
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      executePlaywrightDirectly: (
+        ...args: unknown[]
+      ) => Promise<{ error: string | null }>;
+    };
+    const failing = (title: string) => ({
+      title,
+      tests: [
+        {
+          status: 'unexpected',
+          results: [
+            { status: 'failed', error: { message: `Error: ${title}` } },
+          ],
+        },
+      ],
+    });
+    Object.assign(service, {
+      logger: {
+        log: jest.fn(),
+        debug: jest.fn(),
+        warn: jest.fn(),
+        error: jest.fn(),
+      },
+      containerExecutorService: {
+        resolveWorkerDir: async () => '/worker',
+        resolveBrowsersPath: async () => undefined,
+      },
+      executeCommandSafely: jest.fn().mockResolvedValue({
+        success: false,
+        stdout: '2 failed\n',
+        stderr: '',
+      }),
+      loadPlaywrightReport: async () => ({
+        suites: [
+          {
+            title: 'a.spec.ts',
+            specs: [failing('login'), failing('checkout')],
+          },
+        ],
+      }),
+    });
+    const result = await service.executePlaywrightDirectly(
+      { scriptContent: 'test()', fileName: 'a.spec.ts' },
+      '/tmp/reports',
+      false,
+      undefined,
+      'run-1',
+    );
+    expect(result.error).toBe(
+      '2 failed. Failures: login: Error: login; checkout: Error: checkout. See the report for details.',
+    );
   });
 
   it.each([

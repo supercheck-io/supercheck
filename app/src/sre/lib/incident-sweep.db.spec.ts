@@ -20,8 +20,15 @@ jest.mock("@/lib/sre/sre-daily-token-limit", () => ({ sreDailyTokenLimitResponse
 jest.mock("@/lib/ai/ai-provider", () => ({ validateAIConfiguration: jest.fn() }));
 // Stubs the AI start only: the stub records a real run row, like the runner's insert would.
 jest.mock("@/sre/lib/triage-runner", () => ({ startSreIncidentTriage: jest.fn(), completeSreIncidentTriage: jest.fn(async () => undefined) }));
+// The queue is replaced by a recorder; tests hand recorded jobs to the real processor.
+jest.mock("@/sre/lib/background-alert-triage-queue", () => ({
+  enqueueSreAlertTriageJob: jest.fn(async () => null),
+  enqueueSreSourceFailure: jest.fn(async (failure: unknown) => ({ data: { sourceFailure: failure } })),
+}));
 
-import { reconcileRecoveries, retriageStaleRuns, sweepSreIncidents } from "./incident-sweep";
+import { openUnsignalledFailures, reconcileRecoveries, retriageStaleRuns, sweepSreIncidents } from "./incident-sweep";
+import { processSreBackgroundAlertTriageJob } from "./background-alert-triage";
+import { enqueueSreSourceFailure } from "@/sre/lib/background-alert-triage-queue";
 import { failStaleSreRuns } from "./stale-run-recovery";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { startSreIncidentTriage } from "@/sre/lib/triage-runner";
@@ -297,6 +304,183 @@ describe("recovery reconcile", () => {
   });
 });
 
+describe("unsignalled monitor failures", () => {
+  const enqueueMock = enqueueSreSourceFailure as jest.Mock;
+  const incidentOnly = { enabled: false, incidentEnabled: true, failureThreshold: 1, incidentSeverity: "sev2", autoResolveIncident: true, notificationProviders: [] };
+
+  /** A monitor down since `downMinutesAgo` whose latest check counted `alertsSent` alert windows. */
+  async function failing(
+    t: Tenant,
+    opts: { alertConfig?: Record<string, unknown>; alertsSent?: number; failures?: number; downMinutesAgo?: number; config?: Record<string, unknown> } = {},
+  ) {
+    const checkedAt = minutesAgo(1);
+    await mockDatabase
+      .update(schema.monitors)
+      .set({
+        status: "down",
+        lastStatusChangeAt: minutesAgo(opts.downMinutesAgo ?? 4),
+        lastCheckAt: checkedAt,
+        alertConfig: (opts.alertConfig ?? incidentOnly) as never,
+        ...(opts.config ? { config: opts.config as never } : {}),
+      })
+      .where(eq(schema.monitors.id, t.monitorId));
+    await mockDatabase.insert(schema.monitorResults).values({
+      monitorId: t.monitorId,
+      checkedAt,
+      status: "down",
+      isUp: false,
+      consecutiveFailureCount: opts.failures ?? 4,
+      alertsSentForFailure: opts.alertsSent ?? 1,
+    });
+    return checkedAt;
+  }
+
+  /** Runs the sweep, then hands every queued job to the real processor, as the app's consumer would. */
+  async function sweepAndProcess() {
+    enqueueMock.mockClear();
+    const queued = await openUnsignalledFailures();
+    for (const [failure] of enqueueMock.mock.calls) await processSreBackgroundAlertTriageJob({ sourceFailure: failure });
+    return queued;
+  }
+
+  async function monitorIncidents(t: Tenant) {
+    return mockDatabase.select().from(schema.sreIncidents).where(eq(schema.sreIncidents.organizationId, t.orgId));
+  }
+
+  it("opens one incident for an incident-only monitor with no channels (the QA scenario), and only once", async () => {
+    const t = await tenant();
+    const checkedAt = await failing(t);
+    expect(await sweepAndProcess()).toBe(1);
+    expect(enqueueMock).toHaveBeenCalledWith(expect.objectContaining({ sourceId: t.monitorId, type: "monitor_failure", firedAt: checkedAt.toISOString() }));
+    const [opened] = await monitorIncidents(t);
+    expect(opened).toMatchObject({ title: "API: Monitor down", severity: "sev2", status: "triggered", alertCount: 1 });
+    // Later ticks see it covered, so one outage never opens a second incident.
+    expect(await sweepAndProcess()).toBe(0);
+    expect(await monitorIncidents(t)).toHaveLength(1);
+  });
+
+  it("opens the incident for a monitor that alerts to channels, with incidents on by default", async () => {
+    const t = await tenant();
+    await failing(t, { alertConfig: { enabled: true, alertOnFailure: true, failureThreshold: 3, notificationProviders: [randomUUID()] }, failures: 3 });
+    expect(await sweepAndProcess()).toBe(1);
+    expect(await monitorIncidents(t)).toHaveLength(1);
+  });
+
+  it("waits for the worker to count the alert: below the failure threshold nothing opens", async () => {
+    const t = await tenant();
+    await failing(t, { alertConfig: { ...incidentOnly, failureThreshold: 3 }, failures: 2, alertsSent: 0 });
+    expect(await sweepAndProcess()).toBe(0);
+    expect(await monitorIncidents(t)).toHaveLength(0);
+  });
+
+  it("skips monitors with incidents off, alerts off without the opt-in, or paused", async () => {
+    const off = await tenant();
+    await failing(off, { alertConfig: { enabled: true, incidentEnabled: false } });
+    const silent = await tenant();
+    await failing(silent, { alertConfig: { enabled: false } });
+    const paused = await tenant();
+    await failing(paused);
+    await mockDatabase.update(schema.monitors).set({ status: "paused" }).where(eq(schema.monitors.id, paused.monitorId));
+    expect(await sweepAndProcess()).toBe(0);
+  });
+
+  it("stays quiet while the monitor is in maintenance", async () => {
+    const t = await tenant();
+    await failing(t);
+    await client`INSERT INTO maintenance_windows (id, organization_id, project_id, title, scope, recurrence, timezone, local_start_time, duration_minutes, starts_on, occurrence_starts_at, occurrence_ends_at)
+      VALUES (uuidv7(), ${t.orgId}, ${t.projectId}, 'Deploy', 'project', 'once', 'UTC', '00:00', 60, '2026-01-01', ${minutesAgo(10).toISOString()}::timestamptz, now() + interval '10 minutes')`;
+    expect(await sweepAndProcess()).toBe(0);
+    expect(await monitorIncidents(t)).toHaveLength(0);
+  });
+
+  it("reads a multi-location monitor's counters from its aggregated state, not a result row", async () => {
+    const t = await tenant();
+    const locationConfig = { enabled: true, locations: ["eu-central", "us-east"] };
+    await failing(t, { alertsSent: 0, config: { locationConfig, aggregatedAlertState: { alertsSentForFailure: 1, consecutiveFailureCount: 3 } } });
+    expect(await sweepAndProcess()).toBe(1);
+    expect(await monitorIncidents(t)).toHaveLength(1);
+
+    const notYet = await tenant();
+    await failing(notYet, { alertsSent: 1, config: { locationConfig, aggregatedAlertState: { alertsSentForFailure: 0, consecutiveFailureCount: 1 } } });
+    expect(await sweepAndProcess()).toBe(0);
+  });
+
+  it("reads the aggregated state when default regions ran the cycle, without a location config", async () => {
+    const t = await tenant();
+    const checkedAt = await failing(t, { alertsSent: 0, config: { aggregatedAlertState: { alertsSentForFailure: 1, consecutiveFailureCount: 2 } } });
+    // The same cycle also reported from a second region: the worker evaluated it as multi-location.
+    const [latest] = await mockDatabase.select().from(schema.monitorResults).where(eq(schema.monitorResults.monitorId, t.monitorId));
+    await mockDatabase.update(schema.monitorResults).set({ executionGroupId: "cycle-1", location: "eu-central" }).where(eq(schema.monitorResults.id, latest.id));
+    await mockDatabase.insert(schema.monitorResults).values({ monitorId: t.monitorId, checkedAt: new Date(checkedAt.getTime() - 1000), status: "down", isUp: false, location: "us-east", executionGroupId: "cycle-1" });
+    expect(await sweepAndProcess()).toBe(1);
+    expect(await monitorIncidents(t)).toHaveLength(1);
+  });
+
+  it("leaves a check from the last 30 seconds to the worker's own signal", async () => {
+    const t = await tenant();
+    await failing(t);
+    await mockDatabase.update(schema.monitors).set({ lastCheckAt: new Date() }).where(eq(schema.monitors.id, t.monitorId));
+    expect(await sweepAndProcess()).toBe(0);
+  });
+
+  it("does not count an incident of an earlier outage, nor reopen one a person resolved during this outage", async () => {
+    const earlier = await tenant();
+    await incident(earlier, { alertMinutesAgo: 60, status: "resolved" });
+    await failing(earlier, { downMinutesAgo: 10 });
+    expect(await sweepAndProcess()).toBe(1);
+
+    const closedByPerson = await tenant();
+    await failing(closedByPerson, { downMinutesAgo: 30 });
+    await incident(closedByPerson, { alertMinutesAgo: 20, status: "resolved" });
+    expect(await sweepAndProcess()).toBe(0);
+  });
+
+  it("refreshes the open incident of an outage older than the recovery window once a day, so recovery still resolves it", async () => {
+    const t = await tenant();
+    await failing(t, { downMinutesAgo: 3 * 24 * 60 });
+    const id = await incident(t, { alertMinutesAgo: 3 * 24 * 60 - 5, createdMinutesAgo: 3 * 24 * 60 - 5 });
+    expect(await sweepAndProcess()).toBe(1);
+    const [refreshed] = await mockDatabase.select().from(schema.sreIncidents).where(eq(schema.sreIncidents.id, id));
+    expect(refreshed.alertCount).toBe(2);
+    expect(refreshed.lastAlertAt!.getTime()).toBeGreaterThan(minutesAgo(5).getTime());
+    // Refreshed today: nothing more until tomorrow.
+    expect(await sweepAndProcess()).toBe(0);
+    await setMonitor(t, "up", 0.5);
+    await mockDatabase.insert(schema.monitorResults).values({ monitorId: t.monitorId, status: "up", isUp: true, consecutiveSuccessCount: 1 });
+    expect(await reconcileRecoveries()).toBe(1);
+    expect((await statusOf(id))[id]).toBe("resolved");
+  });
+
+  it("never backfills an outage older than the recovery window that has no open incident", async () => {
+    const t = await tenant();
+    await failing(t, { downMinutesAgo: 3 * 24 * 60 });
+    expect(await sweepAndProcess()).toBe(0);
+  });
+
+  it("is idempotent with the worker's own signal for the same check", async () => {
+    const t = await tenant();
+    const checkedAt = await failing(t);
+    // The regional worker already signalled this check (same firedAt, so same job id and the same alert).
+    await processSreBackgroundAlertTriageJob({ sourceFailure: { sourceType: "monitor", sourceId: t.monitorId, type: "monitor_failure", message: "down", firedAt: checkedAt.toISOString() } });
+    expect(await sweepAndProcess()).toBe(0);
+    const [only, ...rest] = await monitorIncidents(t);
+    expect(rest).toHaveLength(0);
+    expect(only.alertCount).toBe(1);
+  });
+
+  it("auto-resolves the incident it opened once the monitor recovers", async () => {
+    const t = await tenant();
+    await failing(t, { downMinutesAgo: 30 });
+    await sweepAndProcess();
+    const [first] = await monitorIncidents(t);
+    // Recovery: the control plane sends no signal, so the recovery reconcile resolves it.
+    await setMonitor(t, "up", 0.5);
+    await mockDatabase.insert(schema.monitorResults).values({ monitorId: t.monitorId, status: "up", isUp: true, consecutiveSuccessCount: 1 });
+    expect(await reconcileRecoveries()).toBe(1);
+    expect((await statusOf(first.id))[first.id]).toBe("resolved");
+  });
+});
+
 describe("re-triage", () => {
   it("picks only open automatic incidents whose only automatic run failed stale, and only once", async () => {
     const t = await tenant();
@@ -416,7 +600,7 @@ describe("sweepSreIncidents", () => {
     const t = await tenant();
     const id = await incident(t, { withAlert: false });
     await run(t, id, { status: "running", startedMinutesAgo: 30 });
-    expect(await sweepSreIncidents()).toEqual({ failedStale: 1, reconciled: 0, retriaged: 1, requeued: 0 });
+    expect(await sweepSreIncidents()).toEqual({ failedStale: 1, reconciled: 0, retriaged: 1, requeued: 0, signalled: 0 });
   });
 
   it("runs both branches end to end", async () => {
@@ -425,7 +609,7 @@ describe("sweepSreIncidents", () => {
     const recovered = await incident(t, { alertMinutesAgo: 30 });
     const retry = await incident(t, { withAlert: false });
     await staleAuto(t, retry);
-    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, reconciled: 1, retriaged: 1, requeued: 0 });
+    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, reconciled: 1, retriaged: 1, requeued: 0, signalled: 0 });
     expect((await statusOf(recovered))[recovered]).toBe("resolved");
   });
 
@@ -455,7 +639,7 @@ describe("sweepSreIncidents", () => {
       release();
       await other;
     }
-    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, reconciled: 1, retriaged: 0, requeued: 0 });
+    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, reconciled: 1, retriaged: 0, requeued: 0, signalled: 0 });
   });
 });
 
@@ -495,7 +679,7 @@ it("candidate queries reach investigation runs only through an index", async () 
   await sweepSreIncidents();
   await setMonitor(t, "up", 10);
   const selects = captured.filter(({ query }) => /^\s*select/i.test(query) && /sre_incidents/.test(query) && /random\(\)/i.test(query));
-  expect(selects.length).toBe(3);
+  expect(selects.length).toBe(4);
   for (const { query, params } of selects) {
     const plan = (await client.unsafe(`EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ${query}`, params as never[])).map((row) => String(row["QUERY PLAN"])).join("\n");
     if (process.env.SWEEP_EXPLAIN) console.log(`${query.trim().slice(0, 80)}...\n${plan}`);
