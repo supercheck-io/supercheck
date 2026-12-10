@@ -23,6 +23,13 @@ describe("brief stream completion", () => {
     fireEvent.click(screen.getByRole("button", { name: "Generate brief" }));
     await waitFor(() => expect(complete ? onStreamDone : onStreamError).toHaveBeenCalled());
     expect(complete ? onStreamError : onStreamDone).not.toHaveBeenCalled();
+    if (complete) {
+      await waitFor(() =>
+        expect(mockInvalidate).toHaveBeenCalledWith({
+          queryKey: ["sre", "incident-timeline", "project-a", "incident-a"],
+        }),
+      );
+    }
     expect(screen.getByRole("button", { name: "Generate brief" })).not.toBeDisabled();
     expect(global.fetch).toHaveBeenCalledWith("/api/sre/evidence-brief/stream", expect.objectContaining({ headers: expect.objectContaining({ "x-project-id": "project-a" }) }));
   });
