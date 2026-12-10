@@ -482,6 +482,27 @@ describe('ApiClient', () => {
       expect(mockFetch).toHaveBeenCalledTimes(1)
     })
 
+    it('retries POST when every happy-eyeballs sub-error is a connect error', async () => {
+      const sub = (code: string) => Object.assign(new Error(code), { code })
+      const agg = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new AggregateError([sub('ECONNREFUSED'), sub('ENOTFOUND')]), {}) })
+      mockFetch.mockRejectedValueOnce(agg).mockResolvedValueOnce({
+        ok: true, status: 200, headers: new Headers(), text: () => Promise.resolve('{}'),
+      } as Response)
+      const sleepSpy = jest.spyOn(client as unknown as { sleep: (ms: number) => Promise<void> }, 'sleep').mockResolvedValue()
+      await expect(client.post('/api/jobs', {})).resolves.toMatchObject({ status: 200 })
+      expect(mockFetch).toHaveBeenCalledTimes(2)
+      sleepSpy.mockRestore()
+    })
+
+    it('throws TimeoutError after a GET times out on every attempt', async () => {
+      const sleepSpy = jest.spyOn(client as unknown as { sleep: (ms: number) => Promise<void> }, 'sleep').mockResolvedValue()
+      mockFetch.mockRejectedValue(new DOMException('aborted', 'AbortError'))
+      await expect(client.get('/api/jobs')).rejects.toThrow(/timed out/)
+      expect(mockFetch).toHaveBeenCalledTimes(4)
+      mockFetch.mockReset()
+      sleepSpy.mockRestore()
+    })
+
     it('retries a GET timeout but never a POST timeout', async () => {
       const abort = () => new DOMException('aborted', 'AbortError')
       const ok = { ok: true, status: 200, headers: new Headers(), text: () => Promise.resolve('{}') } as Response
