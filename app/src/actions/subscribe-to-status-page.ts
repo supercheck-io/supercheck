@@ -1018,6 +1018,32 @@ async function handleSlackSubscription(
         return { success: false, message: "This Slack webhook was submitted recently. Please try again in a few minutes." };
       }
 
+      const posted = await postSlackVerification(endpoint, statusPage.name as string, token);
+      if (!posted.success) {
+        // Put the row back as it was (unless a newer request rotated it): an unsubscribed row must keep its purge
+        // date, or its webhook URL is stored forever, and the old updatedAt lets a retry past the resend cooldown.
+        await db
+          .update(statusPageSubscribers)
+          .set({
+            verificationTokenHash: existingSubscriber.verificationTokenHash,
+            verificationToken: existingSubscriber.verificationToken,
+            verifiedAt: existingSubscriber.verifiedAt,
+            purgeAt: existingSubscriber.purgeAt,
+            quarantinedAt: existingSubscriber.quarantinedAt,
+            webhookFailures: existingSubscriber.webhookFailures,
+            updatedAt: existingSubscriber.updatedAt,
+          })
+          .where(
+            and(
+              eq(statusPageSubscribers.id, existingSubscriber.id),
+              eq(statusPageSubscribers.verificationTokenHash, hashVerificationToken(token)),
+              // A timed-out post may still have landed and been confirmed; never un-verify that row.
+              isNull(statusPageSubscribers.verifiedAt),
+            ),
+          );
+        return { success: false, message: "Could not post to that Slack webhook. Check the URL and try again." };
+      }
+      // After the post, so a failed one leaves the row's existing subscription scope untouched.
       await syncComponentSubscriptions({
         subscriberId: existingSubscriber.id,
         statusPageId: statusPage.id as string,
@@ -1031,22 +1057,6 @@ async function handleSlackSubscription(
         subscribeToAllIncidents: data.subscribeToAllIncidents,
         selectedIncidentIds: data.selectedIncidentIds,
       });
-
-      const posted = await postSlackVerification(endpoint, statusPage.name as string, token);
-      if (!posted.success) {
-        // Put the row back as it was: an unsubscribed row must keep its purge date, or its webhook URL is stored forever.
-        await db
-          .update(statusPageSubscribers)
-          .set({
-            verificationTokenHash: existingSubscriber.verificationTokenHash,
-            verificationToken: existingSubscriber.verificationToken,
-            verifiedAt: existingSubscriber.verifiedAt,
-            purgeAt: existingSubscriber.purgeAt,
-            quarantinedAt: existingSubscriber.quarantinedAt,
-          })
-          .where(eq(statusPageSubscribers.id, existingSubscriber.id));
-        return { success: false, message: "Could not post to that Slack webhook. Check the URL and try again." };
-      }
       return {
         success: true,
         requiresVerification: true,

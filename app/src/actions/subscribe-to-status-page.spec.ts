@@ -412,13 +412,21 @@ describe("public subscribe hardening", () => {
     it("restores an unsubscribed row's purge date when the confirmation cannot be posted", async () => {
       const purgeAt = new Date("2030-01-01T00:00:00.000Z");
       const verifiedAt = new Date("2029-01-01T00:00:00.000Z");
-      row({ mode: "slack", endpoint: "https://hooks.slack.com/services/T/B/x", verifiedAt, purgeAt, updatedAt: new Date(0) });
+      const updatedAt = new Date(0);
+      row({ mode: "slack", endpoint: "https://hooks.slack.com/services/T/B/x", verifiedAt, purgeAt, updatedAt, webhookFailures: 3 });
       jest.mocked(deliverSlackText).mockResolvedValueOnce({ success: false, error: "HTTP 404" });
       const result = await slack();
       expect(result.success).toBe(false);
-      // First write clears the purge date for the resend; the last one puts the row back.
+      // First write clears the purge date for the resend; the last one puts the row back, cooldown anchor included.
       expect(set.mock.calls[0][0]).toMatchObject({ purgeAt: null, verifiedAt: null });
-      expect(set.mock.calls.at(-1)![0]).toMatchObject({ purgeAt, verifiedAt });
+      expect(set.mock.calls.at(-1)![0]).toMatchObject({ purgeAt, verifiedAt, updatedAt, webhookFailures: 3 });
+      // Scoped to the token this request posted, so a newer request's rotation is never undone.
+      const sentToken = String(jest.mocked(deliverSlackText).mock.calls[0][1]).match(/\/status\/verify\/([0-9a-f]{64})/)![1];
+      const where = new PgDialect().sqlToQuery(set.mock.results.at(-1)!.value.where.mock.calls.at(-1)[0] as SQL);
+      expect(where.sql).toMatch(/\("status_page_subscribers"\."id" = \$\d+ and "status_page_subscribers"\."verification_token_hash" = \$\d+ and "status_page_subscribers"\."verified_at" is null\)/);
+      expect(where.params).toContain(hashVerificationToken(sentToken));
+      // The row's existing component and incident choices are only replaced after a successful post.
+      expect(mockDb.delete).not.toHaveBeenCalled();
     });
 
     it("does not post to a channel again within the cooldown", async () => {
