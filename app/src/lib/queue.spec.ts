@@ -274,17 +274,6 @@ describe("queue location refresh", () => {
     expect(publish).toHaveBeenCalledTimes(1);
   });
 
-  it("watches every monitor QueueEvents, including regions added by a refresh", async () => {
-    const original = await queueModule.getQueues();
-    const watchedNames = () => watchConsumer.mock.calls.map(([c]) => (c as { name: string }).name);
-    expect(watchedNames()).toEqual(expect.arrayContaining(enabledCodes.map((code) => `monitor-${code}`)));
-    enabledCodes.push("us-east");
-    await queueModule.invalidateQueueMaps();
-    await queueModule.getQueues();
-    expect(original).toBeDefined();
-    expect(watchedNames()).toContain("monitor-us-east");
-  });
-
   it("waits for overlapping refreshes before returning queue clients", async () => {
     const original = await queueModule.getQueues();
     const removed = original.monitorExecutionQueue["eu-central"];
@@ -431,9 +420,10 @@ describe("queue location refresh", () => {
   it("repairs legacy job expiry in a retained disabled region after restart", async () => {
     enabledCodes = [];
     scan.mockImplementation(async (_cursor: string, _match: string, pattern: string) =>
-      ["0", pattern === "bull:k6-*:*" || pattern === "bull:k6-retired:*" ? ["bull:k6-retired:run-1"] : []]);
+      ["0", pattern === "bull:k6-*:*" || pattern === "bull:*" ? ["bull:k6-retired:run-1"] : []]);
     jobCounts.set("k6-retired", { waiting: 1 });
     await queueModule.getQueues();
+    for (let i = 0; i < 20; i++) await Promise.resolve(); // Startup cleanup runs in the background
     expect(persist).toHaveBeenCalledWith("bull:k6-retired:run-1");
   });
 

@@ -63,6 +63,21 @@ describe("status page tick for maintenance", () => {
     expect(calls).toEqual(["advance", "publish", "remind", "deliveries"]);
   });
 
+  it("skips a tick while the previous one is still running, then runs again", async () => {
+    let release!: () => void;
+    publish = jest.fn(async () => { calls.push("publish"); await new Promise<void>((resolve) => { release = resolve; }); return 0; });
+    await initializeStatusPageScheduler();
+    const slow = processor({ name: "tick" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await processor({ name: "tick" });
+    expect(publish).toHaveBeenCalledTimes(1);
+    release();
+    await slow;
+    publish.mockImplementation(async () => 0);
+    await processor({ name: "tick" });
+    expect(publish).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps the rest of the tick running when posting or reminders fail", async () => {
     publish.mockRejectedValue(new Error("db down"));
     remind.mockRejectedValue(new Error("db down"));

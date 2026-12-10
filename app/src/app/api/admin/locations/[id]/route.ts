@@ -4,15 +4,43 @@ import { requireAdmin } from "@/lib/admin";
 import { adminDeniedResponse } from "@/lib/admin-errors";
 import { db } from "@/utils/db";
 import { locations } from "@/db/schema/locations";
+import { Queue } from "bullmq";
 import { eq, ne } from "drizzle-orm";
 import { invalidateLocationCache, LOCAL_LOCATION_CODE, shouldExcludeLocal } from "@/lib/location-registry";
 import { updateLocationSchema } from "@/lib/validations/location";
-import { getRedisConnection, invalidateQueueMaps, queueLogger } from "@/lib/queue";
+import { getRedisConnection, invalidateQueueMaps, k6QueueName, monitorQueueName, queueLogger } from "@/lib/queue";
 import { invalidateQueueEventHub } from "@/lib/queue-event-hub";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
 type RouteParams = { params: Promise<{ id: string }> };
+
+/** Remove the Redis keys of a deleted location's queues, only while the code is unused and the queue holds no live work. */
+async function removeDeletedLocationQueues(code: string): Promise<void> {
+  const connection = await getRedisConnection();
+  for (const name of [k6QueueName(code), monitorQueueName(code)]) {
+    const queue = new Queue(name, { connection });
+    queue.on("error", () => undefined);
+    try {
+      // The code may have been re-created, or a late job may have arrived, since the delete.
+      const [recreated] = await db.select({ id: locations.id }).from(locations).where(eq(locations.code, code)).limit(1);
+      if (recreated) return;
+      const counts = await queue.getJobCounts("active", "waiting", "delayed", "paused", "prioritized", "waiting-children");
+      if (Object.values(counts).some((count) => count > 0)) continue;
+      try {
+        // shortcut: a job added in the one round trip between the count and obliterate is lost with the queue. Pausing would
+        // not help (BullMQ still accepts adds to a paused queue); closing it needs an obliterate-if-empty Lua script. The code
+        // is gone from the database and the location cache, so no producer should still route here.
+        await queue.obliterate(); // Throws on active jobs unless forced; never forced here
+      } catch (error) {
+        await queue.resume().catch(() => undefined); // obliterate pauses first; a re-created code must not inherit a paused queue
+        throw error;
+      }
+    } finally {
+      await queue.close();
+    }
+  }
+}
 
 async function countCapacityQueuedJobsForLocation(locationCode: string): Promise<number> {
   const redis = await getRedisConnection();
@@ -338,6 +366,13 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       invalidateBullBoard();
     } catch {
       // Best-effort
+    }
+
+    // Queue clients are closed above, so the leftover Redis keys can go.
+    try {
+      await removeDeletedLocationQueues(existing.code);
+    } catch (err) {
+      queueLogger.warn({ err }, "Redis key cleanup after location delete failed (non-fatal)");
     }
 
     return NextResponse.json({ success: true });

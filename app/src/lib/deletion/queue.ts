@@ -8,15 +8,23 @@ import { sendDueReminders } from "./notices";
 
 export const DELETION_QUEUE = "deletion-purge";
 
-let queue: Queue | null = null;
+let queuePromise: Promise<Queue> | null = null;
 let worker: Worker | null = null;
 
-async function getQueue(): Promise<Queue> {
-  queue ??= new Queue(DELETION_QUEUE, {
-    connection: await getRedisConnection(),
-    defaultJobOptions: { removeOnComplete: true, removeOnFail: 100, attempts: 1 },
+// Cache the promise, not the Queue: concurrent callers share one Queue; a failed connect is retried.
+function getQueue(): Promise<Queue> {
+  queuePromise ??= getRedisConnection().then((connection) => {
+    const queue = new Queue(DELETION_QUEUE, {
+      connection,
+      defaultJobOptions: { removeOnComplete: true, removeOnFail: 100, attempts: 1 },
+    });
+    queue.on("error", (error) => console.error("[DELETION] queue error:", error));
+    return queue;
+  }, (error) => {
+    queuePromise = null;
+    throw error;
   });
-  return queue;
+  return queuePromise;
 }
 
 /** A trigger never waits longer than the sweep interval: the sweep re-triggers due rows, and a far-future delayed job would make BullMQ drop every later trigger that reuses its id. */

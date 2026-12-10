@@ -53,8 +53,15 @@ export class ExecutionQueueFairnessService
         ...keys.map((key) => key.slice(5, -5)),
       ];
       for (const name of names)
-        if (!this.queues.has(name))
-          this.queues.set(name, new Queue(name, { connection: redis }));
+        if (!this.queues.has(name)) {
+          const queue = new Queue<ExecutionQueueData>(name, {
+            connection: redis,
+          });
+          queue.on('error', (error) =>
+            this.logger.error(`Fairness queue ${name} error: ${String(error)}`),
+          );
+          this.queues.set(name, queue);
+        }
       for (const queue of this.queues.values()) await this.promote(queue);
     } catch (error) {
       this.logger.error(
