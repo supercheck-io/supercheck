@@ -510,10 +510,10 @@ describe('InputSanitizer', () => {
   describe('sanitizeMonitorFormData', () => {
     // Comprehensive form data sanitization
 
-    it('should sanitize monitor name', () => {
-      const data = { name: 'My <script>Monitor' };
+    it('trims the monitor name without rewriting it, so the API can refuse unsafe text', () => {
+      const data = { name: '  My <script>Monitor ' };
       const result = sanitizeMonitorFormData(data);
-      expect(result.name).toBe('My Monitor');
+      expect(result.name).toBe('My <script>Monitor');
     });
 
     it('should sanitize URL targets for http_request type', () => {
@@ -557,8 +557,8 @@ describe('InputSanitizer', () => {
       }
     });
 
-    it('still strips tags from names', () => {
-      expect(sanitizeMonitorFormData({ name: 'A<script>x</script>B' }).name).toBe('AB');
+    it('leaves a name with tags as typed for the API to refuse', () => {
+      expect(sanitizeMonitorFormData({ name: 'A<script>x</script>B' }).name).toBe('A<script>x</script>B');
     });
 
     it('leaves body, keyword, headers and credentials untouched', () => {

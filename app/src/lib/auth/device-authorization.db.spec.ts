@@ -262,13 +262,20 @@ describe("device authorization lifecycle", () => {
 
   it("denied grants cannot be approved or exchanged", async () => {
     const grant = await newGrant();
-    expect(await denyDeviceGrant({ userCode: grant.userCode })).toEqual({ ok: true });
+    expect(await denyDeviceGrant({ userCode: grant.userCode, userId: ownerId })).toEqual({ ok: true });
     expect(
       await approveDeviceGrant({ userCode: grant.userCode, userId: ownerId, projectId }),
     ).toEqual({ ok: false, reason: "not_pending" });
     expect(
       await exchangeDeviceCode({ deviceCode: grant.deviceCode, clientId: DEVICE_CLIENT_ID }),
     ).toMatchObject({ ok: false, error: "access_denied" });
+  });
+
+  it("lets only the approver revoke an approved grant", async () => {
+    const grant = await newGrant();
+    expect(await approveDeviceGrant({ userCode: grant.userCode, userId: ownerId, projectId })).toEqual({ ok: true });
+    expect(await denyDeviceGrant({ userCode: grant.userCode, userId: "someone-else" })).toEqual({ ok: false, reason: "not_pending" });
+    expect(await denyDeviceGrant({ userCode: grant.userCode, userId: ownerId })).toEqual({ ok: true });
   });
 
   it("blocks users without apiKey:create and burns the grant after repeated probing", async () => {

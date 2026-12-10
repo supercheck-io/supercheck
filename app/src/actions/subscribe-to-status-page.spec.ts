@@ -1,4 +1,5 @@
-jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: () => ({ sendEmail: jest.fn(async () => ({ success: true })) }) } }));
+const mockSendEmail = jest.fn(async () => ({ success: true }));
+jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: () => ({ sendEmail: mockSendEmail }) } }));
 jest.mock("@/lib/email-renderer", () => ({ renderStatusPageVerificationEmail: jest.fn(async () => ({ subject: "s", text: "t", html: "h" })) }));
 jest.mock("@/lib/status-page-subscription-rate-limit", () => ({ allowStatusPageSubscription: jest.fn(async () => true) }));
 jest.mock("next/headers", () => ({ headers: jest.fn(async () => new Headers()) }));
@@ -32,11 +33,20 @@ jest.mock("@/lib/slack-delivery.service", () => ({
   deliverSlackText: jest.fn(async () => ({ success: true })),
 }));
 
+jest.mock("drizzle-orm", () => {
+  const actual = jest.requireActual("drizzle-orm");
+  return { ...actual, eq: jest.fn(actual.eq) };
+});
+
 jest.mock("@/lib/incident-notifications/webhook-verification", () => ({
   sendWebhookChallenge: jest.fn(async () => ({ verified: true })),
 }));
 
+import { eq, type SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { db } from "@/utils/db";
+import { hashVerificationToken } from "@/lib/subscriber-tokens";
+import { statusPageSubscribers } from "@/db/schema";
 import { deliverSlackText } from "@/lib/slack-delivery.service";
 import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
 import { subscribeToStatusPage } from "./subscribe-to-status-page";
@@ -193,6 +203,18 @@ describe("public subscribe hardening", () => {
   const email = () =>
     subscribeToStatusPage({ statusPageId: pageId, subscriptionMode: "email", email: "a@example.com", subscribeToAllComponents: true, subscribeToAllIncidents: false });
 
+  // A rollback must be scoped to the token this request sent, so a newer request's row is never overwritten.
+  const expectRollbackScopedToSentToken = (write: "update" | "delete") => {
+    const { verificationUrl } = jest.mocked(renderStatusPageVerificationEmail).mock.calls.at(-1)![0] as { verificationUrl: string };
+    const sentHash = hashVerificationToken(verificationUrl.split("/").pop()!);
+    expect(eq).toHaveBeenCalledWith(statusPageSubscribers.verificationTokenHash, sentHash);
+    // The rollback's WHERE itself must require both the row id and the sent token (AND, not OR).
+    const builder = write === "update" ? set.mock.results.at(-1)!.value : (mockDb.delete as jest.Mock).mock.results.at(-1)!.value;
+    const where = new PgDialect().sqlToQuery(builder.where.mock.calls.at(-1)[0] as SQL);
+    expect(where.sql).toMatch(/\("status_page_subscribers"\."id" = \$\d+ and "status_page_subscribers"\."verification_token_hash" = \$\d+\)/);
+    expect(where.params).toContain(sentHash);
+  };
+
   it("does not rotate the token of a pending email subscriber again within the cooldown", async () => {
     row({ mode: "email", email: "a@example.com", updatedAt: new Date() });
     claimedRows = []; // the atomic UPDATE ... WHERE updated_at < cutoff matched nothing
@@ -205,6 +227,49 @@ describe("public subscribe hardening", () => {
     row({ mode: "email", email: "a@example.com", updatedAt: new Date(Date.now() - 10 * 60_000) });
     expect((await email()).success).toBe(true);
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ verificationTokenHash: expect.any(String) }));
+  });
+
+  it("removes a newly inserted row when the verification email fails, so an immediate retry is allowed", async () => {
+    (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(null);
+    (mockDb.insert as jest.Mock).mockReturnValue({
+      values: jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue([{ id: "00000000-0000-4000-8000-000000000999" }]) }),
+    });
+    const where = jest.fn().mockResolvedValue(undefined);
+    (mockDb.delete as jest.Mock).mockReturnValue({ where });
+    mockSendEmail.mockResolvedValueOnce({ success: false });
+
+    const result = await email();
+
+    expect(result).toEqual({
+      success: false,
+      message: "Failed to send verification email. Please try again later or contact support.",
+    });
+    const deleted = (mockDb.delete as jest.Mock).mock.calls.at(-1)?.[0];
+    expect(deleted).toBe(statusPageSubscribers);
+    expectRollbackScopedToSentToken("delete");
+  });
+
+  it("keeps an unsubscribed row's purge date when reactivating fails to send the email", async () => {
+    const purgeAt = new Date(Date.now() + 86_400_000);
+    const verifiedAt = new Date(Date.now() - 86_400_000);
+    row({ mode: "email", email: "a@example.com", purgeAt, verifiedAt, verificationTokenHash: "old-hash" });
+    mockSendEmail.mockResolvedValueOnce({ success: false });
+
+    expect((await email()).success).toBe(false);
+    expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", purgeAt, verifiedAt }));
+    expectRollbackScopedToSentToken("update");
+  });
+
+  it("puts a pending row back when the resent verification email fails, so the cooldown does not block a retry", async () => {
+    const before = new Date(Date.now() - 10 * 60_000);
+    row({ mode: "email", email: "a@example.com", updatedAt: before, verificationTokenHash: "old-hash" });
+    mockSendEmail.mockResolvedValueOnce({ success: false });
+
+    const result = await email();
+
+    expect(result.success).toBe(false);
+    expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", updatedAt: before }));
+    expectRollbackScopedToSentToken("update");
   });
 
   it("names the status page in the verification email, not its headline (the welcome email uses the name too)", async () => {
@@ -347,13 +412,21 @@ describe("public subscribe hardening", () => {
     it("restores an unsubscribed row's purge date when the confirmation cannot be posted", async () => {
       const purgeAt = new Date("2030-01-01T00:00:00.000Z");
       const verifiedAt = new Date("2029-01-01T00:00:00.000Z");
-      row({ mode: "slack", endpoint: "https://hooks.slack.com/services/T/B/x", verifiedAt, purgeAt, updatedAt: new Date(0) });
+      const updatedAt = new Date(0);
+      row({ mode: "slack", endpoint: "https://hooks.slack.com/services/T/B/x", verifiedAt, purgeAt, updatedAt, webhookFailures: 3 });
       jest.mocked(deliverSlackText).mockResolvedValueOnce({ success: false, error: "HTTP 404" });
       const result = await slack();
       expect(result.success).toBe(false);
-      // First write clears the purge date for the resend; the last one puts the row back.
+      // First write clears the purge date for the resend; the last one puts the row back, cooldown anchor included.
       expect(set.mock.calls[0][0]).toMatchObject({ purgeAt: null, verifiedAt: null });
-      expect(set.mock.calls.at(-1)![0]).toMatchObject({ purgeAt, verifiedAt });
+      expect(set.mock.calls.at(-1)![0]).toMatchObject({ purgeAt, verifiedAt, updatedAt, webhookFailures: 3 });
+      // Scoped to the token this request posted, so a newer request's rotation is never undone.
+      const sentToken = String(jest.mocked(deliverSlackText).mock.calls[0][1]).match(/\/status\/verify\/([0-9a-f]{64})/)![1];
+      const where = new PgDialect().sqlToQuery(set.mock.results.at(-1)!.value.where.mock.calls.at(-1)[0] as SQL);
+      expect(where.sql).toMatch(/\("status_page_subscribers"\."id" = \$\d+ and "status_page_subscribers"\."verification_token_hash" = \$\d+ and "status_page_subscribers"\."verified_at" is null\)/);
+      expect(where.params).toContain(hashVerificationToken(sentToken));
+      // The row's existing component and incident choices are only replaced after a successful post.
+      expect(mockDb.delete).not.toHaveBeenCalled();
     });
 
     it("does not post to a channel again within the cooldown", async () => {

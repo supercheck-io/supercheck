@@ -47,6 +47,7 @@ import { generateProxyUrl } from "@/lib/asset-proxy";
 import { removeServiceResourceLinks } from "@/lib/resource-deletion/linked-records";
 import { writeStatusPageIncidentUpdate } from "@/lib/status-page-incident-update";
 import { getSystemMessages } from "@/lib/status-page-system-messages";
+import { isValidTimeZone } from "@/lib/maintenance/occurrence";
 
 const UNVERIFIED_DOMAIN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -119,7 +120,11 @@ export const statusPageSettingsFieldsSchema = z.object({
   headline: z.string().max(255, "Headline too long").trim().optional(),
   pageDescription: z.string().max(2000, "Description too long").trim().optional(),
   supportUrl: statusPageSupportContactSchema.optional(),
-  timezone: z.string().max(50).optional(),
+  timezone: z
+    .string()
+    .max(50)
+    .refine((value) => !value || isValidTimeZone(value), "Unknown time zone")
+    .optional(),
 
   // Language for public status page (ISO 639-1 code)
   language: z

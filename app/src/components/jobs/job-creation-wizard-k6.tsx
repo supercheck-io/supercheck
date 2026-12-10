@@ -262,6 +262,11 @@ export function JobCreationWizardK6() {
           description: `Job "${finalData.name}" has been created.`,
           duration: 3000,
         });
+        if (result.job?.warning) {
+          toast.warning("Job created without a schedule", {
+            description: result.job.warning,
+          });
+        }
         // Clear draft data from sessionStorage
         clearDraft();
 
