@@ -328,7 +328,7 @@ At most **3 failure alerts** go out per failure streak, for monitors and jobs: t
 - **Monitors:** the first reminder `N` failures after the first alert, the second `2N` after that. An undeliverable alert is retried on the next checks for up to `N` checks, and the next gap counts from when it was sent.
 - The interval is not configurable. A passing run resets the streak, and each recovery sends one alert.
 
-A channel normally gets each alert once, and only a failing channel is retried (up to 5 attempts). In rare failures (worker stopped mid-send, database error, upgrade) a channel can get an alert twice, so de-duplicate on the dedup key.
+A channel normally gets each alert once, and only a failing channel is retried (up to 5 attempts). In rare failures (a send interrupted partway, a database error or an upgrade) a channel can get an alert twice, so de-duplicate on the dedup key.
 
 ## Warnings
 
