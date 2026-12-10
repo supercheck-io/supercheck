@@ -8,10 +8,17 @@ import { Queue } from 'bullmq';
 import { RedisService } from './redis.service';
 import { PLAYWRIGHT_QUEUE } from '../constants';
 import { K6_QUEUE } from '../../k6/k6.constants';
+import { K6_QUEUE_INDEX_KEY } from '../../common/heartbeat/heartbeat.service';
 
 // A promoted job that stalls (for example behind a busy organization slot) must
 // not pin the queue's single promotion ticket indefinitely.
 const TICKET_TTL_SECONDS = 15 * 60;
+
+// shortcut: pods that predate the k6 queue index never write it, so one page of the
+// old keyspace SCAN still runs once a minute (and every tick while the index is
+// empty). Remove it after the release that ships the index has fully rolled out.
+const LEGACY_SCAN_EVERY_TICKS = 12;
+const K6_INDEX_MAX_AGE_MS = 60 * 60 * 1000;
 
 type ExecutionQueueData = { _executionTier?: string };
 
@@ -24,6 +31,7 @@ export class ExecutionQueueFairnessService
   private timer?: ReturnType<typeof setInterval>;
   private cursor = '0';
   private busy = false;
+  private ticks = 0;
   constructor(private readonly redisService: RedisService) {}
 
   onModuleInit(): void {
@@ -39,22 +47,42 @@ export class ExecutionQueueFairnessService
     this.busy = true;
     try {
       const redis = this.redisService.getClient();
-      const [cursor, keys] = await redis.scan(
-        this.cursor,
-        'MATCH',
-        'bull:k6-*:meta',
-        'COUNT',
-        100,
+      const indexed = await redis.zrangebyscore(
+        K6_QUEUE_INDEX_KEY,
+        Date.now() - K6_INDEX_MAX_AGE_MS,
+        '+inf',
       );
-      this.cursor = cursor;
-      const names = [
+      let legacy: string[] = [];
+      if (
+        indexed.length === 0 ||
+        this.ticks++ % LEGACY_SCAN_EVERY_TICKS === 0
+      ) {
+        const [cursor, keys] = await redis.scan(
+          this.cursor,
+          'MATCH',
+          'bull:k6-*:meta',
+          'COUNT',
+          100,
+        );
+        this.cursor = cursor;
+        legacy = keys.map((key) => key.slice(5, -5));
+      }
+      const names = new Set([
         PLAYWRIGHT_QUEUE,
         K6_QUEUE,
-        ...keys.map((key) => key.slice(5, -5)),
-      ];
+        ...indexed,
+        ...legacy,
+      ]);
       for (const name of names)
-        if (!this.queues.has(name))
-          this.queues.set(name, new Queue(name, { connection: redis }));
+        if (!this.queues.has(name)) {
+          const queue = new Queue<ExecutionQueueData>(name, {
+            connection: redis,
+          });
+          queue.on('error', (error) =>
+            this.logger.error(`Fairness queue ${name} error: ${String(error)}`),
+          );
+          this.queues.set(name, queue);
+        }
       for (const queue of this.queues.values()) await this.promote(queue);
     } catch (error) {
       this.logger.error(

@@ -136,10 +136,15 @@ describe("HeartbeatPingUrlPanel", () => {
 
   it("keeps every snippet mounted so switching tabs never changes the card height", () => {
     render(<HeartbeatPingUrlPanel monitorId="m1" canManage pending={false} />);
+    const url = screen.getByTestId("heartbeat-ping-url").parentElement!;
     const curl = screen.getByTestId("heartbeat-snippet-curl").parentElement!;
     const cron = screen.getByTestId("heartbeat-snippet-cron").parentElement!;
-    expect(curl).toHaveAttribute("data-state", "active");
+    // The URL is the first tab; the snippets sit in the same cell.
+    expect(url).toHaveAttribute("data-state", "active");
+    expect(curl).toHaveAttribute("data-state", "inactive");
     expect(cron).toHaveAttribute("data-state", "inactive");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "curl" }));
+    expect(curl).toHaveAttribute("data-state", "active");
     expect(cron).toHaveClass("lg:data-[state=inactive]:invisible");
     fireEvent.mouseDown(screen.getByRole("tab", { name: "cron" }));
     expect(cron).toHaveAttribute("data-state", "active");

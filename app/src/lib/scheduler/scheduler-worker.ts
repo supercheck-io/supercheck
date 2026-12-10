@@ -34,7 +34,9 @@ declare global {
 // Worker settings optimized for schedulers (fast processing)
 const workerSettings = {
   concurrency: 5, // Process up to 5 scheduler jobs concurrently
-  lockDuration: 2 * 60 * 1000, // 2 minutes - schedulers are fast
+  // A tick takes seconds; BullMQ renews the lock every lockDuration/2 while the process is alive, so 30s only needs the
+  // event loop free within 15s, and a crashed replica's tick is redelivered within about a minute instead of three.
+  lockDuration: 30_000,
   stalledInterval: 30000,
   maxStalledCount: 2,
   // Per-minute completed/failed counts read by the worker's queue alerting.

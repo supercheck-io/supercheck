@@ -1394,6 +1394,90 @@ describe('MonitorService', () => {
       });
     });
 
+    it('dials an IPv6 literal without brackets and sends no SNI for it', async () => {
+      const tls = jest.requireMock<{ connect: jest.Mock }>('tls');
+      tls.connect.mockClear();
+      const lookup = jest.fn();
+      jest.mocked(vettedLookup).mockResolvedValueOnce(lookup);
+      await service['executeSslCheck']('https://[2001:db8::1]/', {});
+      expect(vettedLookup).toHaveBeenCalledWith('2001:db8::1', false);
+      const options = tls.connect.mock.calls[0][0] as Record<string, unknown>;
+      expect(options).toMatchObject({ host: '2001:db8::1', lookup });
+      expect(options.servername).toBeUndefined();
+    });
+
+    it('still sends SNI for a hostname target', async () => {
+      const tls = jest.requireMock<{ connect: jest.Mock }>('tls');
+      tls.connect.mockClear();
+      await service['executeSslCheck']('https://example.com', {});
+      const options = tls.connect.mock.calls[0][0] as Record<string, unknown>;
+      expect(options.servername).toBe('example.com');
+    });
+
+    /** The tls fake never fails; this makes the next dial reject with `error` as Node's multi-address connect does. */
+    const failTlsOnceWith = (error: Error) => {
+      const tls = jest.requireMock<{ connect: jest.Mock }>('tls');
+      const { EventEmitter } =
+        jest.requireActual<typeof import('events')>('events');
+      tls.connect.mockImplementationOnce(() => {
+        const socket = Object.assign(new EventEmitter(), {
+          destroy: jest.fn(),
+        });
+        process.nextTick(() => socket.emit('error', error));
+        return socket;
+      });
+    };
+
+    it('classifies a refused AggregateError as down even when its message is empty', async () => {
+      failTlsOnceWith(
+        new AggregateError([
+          Object.assign(new Error(''), { code: 'ECONNREFUSED' }),
+        ]),
+      );
+      const result = await service['executeSslCheck'](
+        'https://example.com',
+        {},
+      );
+      expect(result).toMatchObject({
+        status: 'down',
+        isUp: false,
+        details: {
+          errorMessage: 'Connection refused - SSL service not available',
+        },
+      });
+    });
+
+    it('classifies an unreachable AggregateError as the host-unreachable branch', async () => {
+      failTlsOnceWith(
+        new AggregateError([
+          Object.assign(new Error(''), { code: 'EHOSTUNREACH' }),
+        ]),
+      );
+      const result = await service['executeSslCheck'](
+        'https://example.com',
+        {},
+      );
+      expect(result).toMatchObject({
+        status: 'down',
+        isUp: false,
+        details: { errorMessage: 'Host unreachable' },
+      });
+    });
+
+    it('classifies a timeout code as a timeout', async () => {
+      failTlsOnceWith(
+        Object.assign(new Error('connect ETIMEDOUT'), { code: 'ETIMEDOUT' }),
+      );
+      const result = await service['executeSslCheck']('https://example.com', {
+        timeoutSeconds: 5,
+      });
+      expect(result).toMatchObject({
+        status: 'timeout',
+        isUp: false,
+        details: { errorMessage: 'SSL connection timeout after 5000ms' },
+      });
+    });
+
     it('honors the configured warning threshold for SSL-only checks', async () => {
       tlsState.daysUntilExpiry = 45;
       const result = await service['executeSslCheck'](mockJobData.target, {
@@ -1618,6 +1702,53 @@ describe('MonitorService', () => {
       expect(written.sql).not.toContain('sslLastCheckedAt');
       expect(result?.details?.sslProbeFailedSince).toBe(since);
     });
+
+    it.each([
+      [
+        'a slow HTTP request leaves only the rest of the check budget',
+        7_000,
+        3,
+      ],
+      ['an over-budget request still gives the probe the 1s floor', 60_000, 1],
+    ])(
+      'gives the SSL probe the smaller of its timeout and the remaining budget: %s',
+      async (_name, elapsedMs, expectedSeconds) => {
+        let clock = 1_000_000;
+        const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => clock);
+        const sslSpy = jest
+          .spyOn(service as any, 'executeSslCheck')
+          .mockResolvedValueOnce({
+            status: 'up',
+            isUp: true,
+            details: { sslCertificate: { valid: true } },
+          });
+        jest
+          .spyOn(service as any, 'shouldPerformSslCheck')
+          .mockImplementationOnce(async () => {
+            clock += elapsedMs;
+            return true;
+          });
+        try {
+          await runCheck({
+            ...mockJobData,
+            type: 'website' as const,
+            target: 'https://example.com',
+            config: {
+              ...mockJobData.config,
+              enableSslCheck: true,
+              timeoutSeconds: 10,
+            },
+          });
+          expect(sslSpy).toHaveBeenCalledWith(
+            'https://example.com',
+            expect.objectContaining({ timeoutSeconds: expectedSeconds }),
+          );
+        } finally {
+          nowSpy.mockRestore();
+          sslSpy.mockRestore();
+        }
+      },
+    );
 
     it('should not check SSL for http targets', async () => {
       const websiteJobData = {
@@ -3279,6 +3410,61 @@ describe('MonitorService', () => {
     expect(firstWrittenAlertState()).toEqual(
       expect.objectContaining({ consecutiveFailureCount: 2 }),
     );
+  });
+
+  describe('Aggregated response time', () => {
+    const rows = (
+      times: Array<[string, boolean, number | undefined]>,
+    ): MonitorExecutionResult[] =>
+      times.map(([location, isUp, responseTimeMs]) => ({
+        monitorId: mockMonitor.id,
+        location,
+        checkedAt: new Date(),
+        status: isUp ? 'up' : 'down',
+        isUp,
+        responseTimeMs,
+      }));
+
+    const responseTimeOf = async (
+      results: MonitorExecutionResult[],
+    ): Promise<number> => {
+      mockDbService.db.query.monitors.findFirst.mockResolvedValue(mockMonitor);
+      const evaluate = jest
+        .spyOn(service as any, 'evaluateAndSendAlert')
+        .mockResolvedValue(undefined);
+      try {
+        await service.saveMonitorResults(results, { persisted: true });
+        const args = evaluate.mock.calls[0][0] as {
+          metadata: { responseTime: number };
+        };
+        return args.metadata.responseTime;
+      } finally {
+        evaluate.mockRestore();
+      }
+    };
+
+    it('averages only the regions that responded', async () => {
+      expect(
+        await responseTimeOf(
+          rows([
+            ['eu', true, 100],
+            ['us', false, 900], // failed region: its time is not a response
+            ['ap', true, 0], // no time recorded
+          ]),
+        ),
+      ).toBe(100);
+    });
+
+    it('reports 0 when every region failed', async () => {
+      expect(
+        await responseTimeOf(
+          rows([
+            ['eu', false, 800],
+            ['us', false, undefined],
+          ]),
+        ),
+      ).toBe(0);
+    });
   });
 
   describe('Result Storage', () => {

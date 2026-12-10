@@ -16,7 +16,8 @@ const BATCH = 50;
 const REPAIR_GRACE_SECONDS = 60;
 const RETENTION_SWEEP_MS = 10 * 60_000;
 const RETENTION_BATCH = 500;
-const RETENTION_MAX_BATCHES = 20;
+/** Wall-clock budget of one retention sweep: it drains a backlog of any size, a few seconds at a time. */
+const RETENTION_BUDGET_MS = 5_000;
 // Covers the stock raw monitor-result windows (Plus 7, Pro 30 days): uptime for an old check needs its cycle's rule.
 // A deployment that keeps raw results longer (custom plan rows) should raise MISSING_CYCLE_RETENTION_DAYS to match.
 const DEFAULT_RETENTION_DAYS = 30;
@@ -372,13 +373,10 @@ export class MonitorCycleProcessor implements OnModuleInit, OnModuleDestroy {
         (Number.isFinite(days) && days > 0 ? days : DEFAULT_RETENTION_DAYS) *
           86_400_000,
     );
-    // Catch up in bounded batches: one cycle exists per scheduled check, so a single small delete
+    // Catch up in batches within a time budget: one cycle exists per scheduled check, so a single small delete
     // per sweep would never keep pace on a busy installation.
-    for (
-      let batch = 0;
-      batch < RETENTION_MAX_BATCHES && !this.stopping;
-      batch++
-    ) {
+    const startedAt = Date.now();
+    while (!this.stopping && Date.now() - startedAt < RETENTION_BUDGET_MS) {
       const deleted = await this.dbService.db.execute(sql`
         DELETE FROM monitor_cycles WHERE id IN (
           SELECT id FROM monitor_cycles

@@ -66,6 +66,20 @@ describe("monitor-location-routing", () => {
     expect(result).toEqual(["eu-central"]);
   });
 
+  it.each([["a string", "eu-central"], ["an object", { a: 1 }], ["null", null]])(
+    "treats stored locations that are %s as the defaults instead of throwing",
+    async (_label, locations) => {
+      const result = await resolveMonitorLocations(
+        { enabled: true, locations, threshold: 50, strategy: "majority" } as never,
+        "project-1"
+      );
+      expect(result).toEqual(["us-east"]);
+      await expect(
+        findLocationsOutsideProject({ enabled: true, locations } as never, "project-1")
+      ).resolves.toEqual([]);
+    }
+  );
+
   it("throws when explicit monitor locations are no longer valid", async () => {
     locationRegistry.getProjectAvailableLocationCodes.mockResolvedValue([]);
 
@@ -196,6 +210,13 @@ describe("monitor-location-routing workload capabilities", () => {
     ).resolves.toEqual([]);
   });
 
+  it("treats a stored legacy string or mixed list like the runtime does, instead of throwing", async () => {
+    const legacy = { ...config([]), locations: "us-east" } as unknown as Parameters<typeof findUnsupportedMonitorLocations>[0];
+    await expect(findUnsupportedMonitorLocations(legacy, "synthetic_test")).resolves.toEqual([]);
+    const mixed = { ...config([]), locations: ["us-east", 5] } as unknown as Parameters<typeof findUnsupportedMonitorLocations>[0];
+    await expect(findUnsupportedMonitorLocations(mixed, "synthetic_test")).resolves.toEqual(["us-east"]);
+  });
+
   it("reports selected codes outside the project's allowed locations", async () => {
     locationRegistry.getProjectAvailableLocationCodes.mockResolvedValue(["eu-central"]);
     await expect(
@@ -205,5 +226,16 @@ describe("monitor-location-routing workload capabilities", () => {
     await expect(
       findLocationsOutsideProject({ ...config(["us-east"]), enabled: false }, "p1")
     ).resolves.toEqual([]);
+  });
+});
+
+describe("sameLocationSelection", () => {
+  const { sameLocationSelection } = jest.requireActual("./monitor-location-routing") as typeof import("./monitor-location-routing");
+  it("treats a resent saved selection as unchanged, and any change to the codes or the switch as changed", () => {
+    const saved = { locationConfig: { enabled: true, locations: ["eu-central"], threshold: 50 } };
+    expect(sameLocationSelection({ locationConfig: { enabled: true, locations: ["eu-central"] } }, saved)).toBe(true);
+    expect(sameLocationSelection({ locationConfig: { enabled: true, locations: ["us-east"] } }, saved)).toBe(false);
+    expect(sameLocationSelection({ locationConfig: { enabled: false, locations: ["eu-central"] } }, saved)).toBe(false);
+    expect(sameLocationSelection(undefined, saved)).toBe(false);
   });
 });

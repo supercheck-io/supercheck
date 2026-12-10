@@ -60,12 +60,45 @@ describe("validateMonitorConfiguration", () => {
   });
 });
 
+describe("stored legacy locations", () => {
+  const legacy = { locationConfig: { enabled: true, locations: "eu-central" } };
+  const run = (incoming: object) =>
+    validateMonitorConfiguration({ type: "website", target: "https://example.com", config: { ...legacy, ...incoming }, incomingConfig: incoming });
+  it("does not block a write that leaves locations alone", () => {
+    expect(run({ timeoutSeconds: 30 })).toEqual({ success: true });
+  });
+  it("does not block a write that sends no config at all (a rename or pause)", () => {
+    expect(validateMonitorConfiguration({ type: "website", target: "https://example.com", config: legacy })).toEqual({ success: true });
+  });
+  it("does not block an edit form that sends the stored list back unchanged", () => {
+    const incoming = { ...legacy, timeoutSeconds: 30 };
+    expect(validateMonitorConfiguration({ type: "website", target: "https://example.com", config: incoming, incomingConfig: incoming, storedConfig: legacy })).toEqual({ success: true });
+  });
+  it("still rejects a bad list the client sends", () => {
+    expect(run({ locationConfig: { locations: "eu-central" } })).toMatchObject({ success: false });
+  });
+});
+
 describe("location policy and unsupported assertions", () => {
   const site = (config: object) => validateMonitorConfiguration({ type: "website", target: "https://example.com", config, incomingConfig: config });
   const locations = (extra: object) => ({ locationConfig: { enabled: true, locations: ["eu-central"], threshold: 50, strategy: "majority", ...extra } });
 
   it.each([0, -1, 101, 50.5, "50"])("rejects locationConfig.threshold %p (c17)", (threshold) => {
     expect(site(locations({ threshold })).success).toBe(false);
+  });
+  it.each([
+    ["a string", "eu-central"],
+    ["an object", { a: 1 }],
+    ["non-string entries", ["eu-central", 5]],
+    ["an empty code", [""]],
+    ["a code over 64 characters", ["x".repeat(65)]],
+    ["more than 50 entries", Array.from({ length: 51 }, (_, i) => `r${i}`)],
+  ])("rejects locationConfig.locations that is %s", (_label, value) => {
+    expect(site(locations({ locations: value }))).toMatchObject({ success: false, error: "Invalid monitor configuration" });
+  });
+  it("accepts a list of 50 codes and an omitted list", () => {
+    expect(site(locations({ locations: Array.from({ length: 50 }, (_, i) => `r${i}`) }))).toEqual({ success: true });
+    expect(site({ locationConfig: { enabled: true } })).toEqual({ success: true });
   });
   it("rejects an unknown strategy (c17)", () => {
     expect(site(locations({ strategy: "most" })).success).toBe(false);
@@ -397,8 +430,11 @@ describe("headers and URL credentials", () => {
   const http = (target: string, config: Record<string, unknown> = {}) =>
     validateMonitorConfiguration({ type: "http_request", target, config, incomingConfig: config, incomingTarget: target });
 
-  it("accepts ordinary headers, including numbers and tabs", () => {
-    expect(http("https://example.com", { headers: { "X-Api-Version": "2", "X-Count": 5, Accept: "a,\tb" } })).toEqual({ success: true });
+  it("accepts ordinary headers, including numbers", () => {
+    expect(http("https://example.com", { headers: { "X-Api-Version": "2", "X-Count": 5, Accept: "a, b" } })).toEqual({ success: true });
+  });
+  it("rejects a tab in a header value, which the worker refuses on every check", () => {
+    expect(http("https://example.com", { headers: { Accept: "a,\tb" } })).toMatchObject({ success: false });
   });
   it.each([
     [{ "X-Qa": "a\r\nX-Injected: 1" }],
@@ -408,6 +444,23 @@ describe("headers and URL credentials", () => {
     [{ "X-Qa": "✓" }],
   ])("rejects headers %p", (headers) => {
     expect(http("https://example.com", { headers })).toMatchObject({ success: false, error: "Invalid monitor configuration" });
+  });
+  it("rejects a headers array", () => {
+    expect(http("https://example.com", { headers: ["X-Qa: 1"] })).toMatchObject({ success: false });
+  });
+  it("rejects an oversized header value, name or total, with the field named", () => {
+    expect(http("https://example.com", { headers: { "X-Big": "a".repeat(8193) } })).toMatchObject({
+      success: false,
+      details: expect.stringContaining("config.headers.X-Big"),
+    });
+    expect(http("https://example.com", { headers: { ["X".repeat(257)]: "1" } })).toMatchObject({ success: false });
+    const many = Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`X-H${i}`, "a".repeat(5000)]));
+    expect(http("https://example.com", { headers: many })).toMatchObject({ success: false, details: expect.stringContaining("in total") });
+    expect(http("https://example.com", { headers: { "X-Ok": "a".repeat(8192) } })).toEqual({ success: true });
+  });
+  it("counts numeric header values toward the total size", () => {
+    const numeric = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`X-${String(i).padStart(3, "0")}${"a".repeat(200)}`, 1]));
+    expect(http("https://example.com", { headers: numeric })).toMatchObject({ success: false, details: expect.stringContaining("in total") });
   });
   it("rejects a headers value that is not an object", () => {
     expect(http("https://example.com", { headers: "X-Qa: 1" })).toMatchObject({ success: false });

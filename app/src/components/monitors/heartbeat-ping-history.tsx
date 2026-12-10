@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { format } from "date-fns";
 import { ChevronsLeft, ChevronsRight, HeartPulse } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { InfoPopover } from "@/components/ui/info-popover";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
@@ -101,7 +102,15 @@ export function HeartbeatPingHistory({
     <Card className="flex h-full min-h-0 flex-col overflow-hidden shadow-sm" data-testid="heartbeat-ping-history">
       <CardHeader className="flex-shrink-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-lg font-semibold">Ping history</CardTitle>
+          <div className="flex items-center gap-1">
+            <CardTitle className="text-lg font-semibold">Ping history</CardTitle>
+            <InfoPopover
+              label="About ping history"
+              title="Ping history"
+              description="Your job's recorded pings and every run it missed, newest first. Pings that arrive close together can show as one row."
+              bullets={["OK: a success ping was received.", "Failed: the job reported a failure.", "Missed: no ping arrived before the deadline plus grace."]}
+            />
+          </div>
           {headerActions}
         </div>
         <CardDescription>

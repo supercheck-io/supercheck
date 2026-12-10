@@ -46,3 +46,5 @@ export const QUEUED_RUN_LOST_MESSAGE = "The queued run payload was lost and the 
 export const QUEUED_RUN_UNREADABLE_MESSAGE = "The queued run could not be read and was discarded";
 /** Stored when execution cannot be queued for a reason that is not an ExecutionQueueError. */
 export const QUEUE_FAILED_MESSAGE = "Failed to queue execution";
+/** Stored when a run waited too long on a queue no worker serves, and was removed before it started. */
+export const UNSERVED_QUEUE_RUN_MESSAGE = "No worker was available to run this execution; the run was not started";

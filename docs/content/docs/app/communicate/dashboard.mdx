@@ -33,6 +33,6 @@ The **Runs** tab lists failed job runs from the last 7 days by trigger. The **In
 | **Monitor Status** | Current monitors by status (Up, Down, Error, Pending, Paused). Empty statuses are hidden. Monitors in maintenance keep their real status here; their count is on the **Monitors** card caption |
 | **Test Activity** | Playground test runs per day over the last 30 days |
 | **Job Activity** | Playwright job runs per day by trigger: Manual, Scheduled or Remote (API/CI). k6 job runs are excluded |
-| **Uptime Trend** | Daily monitor uptime over the last 30 days. Days without checks are blank rather than estimated, and with no checks there is no figure instead of 100% |
+| **Uptime Trend** | Daily share of passed checks over the last 30 days, counting each region's check. A monitor's own page counts a multi-region check once, so the two can differ. Days without checks are blank rather than estimated, and with no checks there is no figure instead of 100% |
 
 Dashboard uptime counts each location's result separately, so it can differ from a monitor's own Uptime when a monitor has several locations. Completed hours and days come from precomputed rollups. A result recorded more than 1 hour (24-hour figures) or 1 day (Uptime Trend) after its check appears after the next rollup.

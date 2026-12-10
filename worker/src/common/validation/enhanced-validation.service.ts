@@ -410,7 +410,14 @@ export class EnhancedValidationService {
       }
 
       // Validate status codes
-      if (config.expectedStatusCodes !== undefined) {
+      // Blank or null means the default (2xx), as the check itself treats it.
+      if (
+        config.expectedStatusCodes != null &&
+        !(
+          typeof config.expectedStatusCodes === 'string' &&
+          config.expectedStatusCodes.trim() === ''
+        )
+      ) {
         const rawCodes = config.expectedStatusCodes;
         const result = this.validateStatusCodes(
           typeof rawCodes === 'string' ? rawCodes : '',
@@ -427,7 +434,7 @@ export class EnhancedValidationService {
       }
 
       // Validate method
-      if (config.method !== undefined) {
+      if (config.method != null) {
         const allowedMethods = [
           'GET',
           'POST',
@@ -437,7 +444,11 @@ export class EnhancedValidationService {
           'HEAD',
           'OPTIONS',
         ];
-        const method = typeof config.method === 'string' ? config.method : '';
+        // Same reading as the check: blank means GET, and case does not matter.
+        const method =
+          typeof config.method === 'string'
+            ? (config.method || 'GET').toUpperCase()
+            : '';
         if (!allowedMethods.includes(method)) {
           return {
             valid: false,
@@ -465,7 +476,8 @@ export class EnhancedValidationService {
         };
       }
 
-      const parts = codes.split(',').map((part) => part.trim());
+      // Lower-cased like isExpectedStatus and the app's validator, which accept "2XX".
+      const parts = codes.split(',').map((part) => part.trim().toLowerCase());
 
       for (const part of parts) {
         // Range format (e.g., "200-299")
@@ -527,7 +539,14 @@ export class EnhancedValidationService {
       ];
 
       for (const [key, value] of Object.entries(headers)) {
-        if (typeof key !== 'string' || typeof value !== 'string') {
+        // The app stores numeric header values too; the HTTP client sends them as text.
+        if (
+          typeof key !== 'string' ||
+          !(
+            typeof value === 'string' ||
+            (typeof value === 'number' && Number.isFinite(value))
+          )
+        ) {
           return {
             valid: false,
             error: 'Header keys and values must be strings',
@@ -540,7 +559,7 @@ export class EnhancedValidationService {
         }
 
         // Validate header value length
-        if (value.length > 8192) {
+        if (String(value).length > 8192) {
           return {
             valid: false,
             error: `Header value too long: ${key}`,
@@ -549,7 +568,7 @@ export class EnhancedValidationService {
 
         // Check for control characters
         // eslint-disable-next-line no-control-regex
-        if (/[\u0000-\u001f\u007f]/.test(value)) {
+        if (/[\u0000-\u001f\u007f]/.test(String(value))) {
           return {
             valid: false,
             error: `Header contains control characters: ${key}`,

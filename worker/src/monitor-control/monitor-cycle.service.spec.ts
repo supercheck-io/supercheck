@@ -234,3 +234,117 @@ describe('MonitorCycleService.notifyCycle runs the MCP and AI warning evaluation
     );
   });
 });
+
+describe('MonitorCycleService.closeCycle averages only the regions that responded', () => {
+  const cycle = {
+    id: 'cycle-1',
+    monitorId: 'm1',
+    status: 'open',
+    expectedLocations: ['eu', 'us', 'ap', 'sa'],
+    strategy: 'all',
+    threshold: 100,
+    publishPending: false,
+    scheduledFor: new Date('2026-01-01T00:00:00Z'),
+    deadlineAt: new Date('2026-01-01T00:00:30Z'),
+    closedBy: null,
+    observedLocations: null,
+    missingLocations: null,
+    evaluation: null,
+    notifyAttempts: 0,
+    notifiedAt: null,
+  };
+  const monitor = {
+    id: 'm1',
+    organizationId: 'org-1',
+    enabled: true,
+    status: 'up',
+    deletingAt: null,
+    config: null,
+    alertConfig: null,
+  };
+  const resultRow = (
+    location: string,
+    isUp: boolean,
+    responseTimeMs: number | null,
+  ) => ({
+    id: `${location}-row`,
+    monitorId: 'm1',
+    location,
+    isUp,
+    status: isUp ? 'up' : 'down',
+    responseTimeMs,
+    checkedAt: new Date('2026-01-01T00:00:01Z'),
+    details: {},
+    executionGroupId: 'cycle-1',
+  });
+
+  function close(rows: unknown[]) {
+    const writes: Array<Record<string, unknown>> = [];
+    const chain = (r: unknown[]) => {
+      const c: Record<string, unknown> = {};
+      for (const m of ['from', 'where', 'limit', 'orderBy', 'for'])
+        c[m] = jest.fn(() => c);
+      c.then = (resolve: (v: unknown) => unknown) =>
+        Promise.resolve(r).then(resolve);
+      return c;
+    };
+    const queued = [[monitor], [cycle], rows, []];
+    const tx = {
+      execute: jest.fn(async () => [{ in_maintenance: false }]),
+      select: jest.fn(() => chain(queued.shift() ?? [])),
+      update: jest.fn(() => {
+        const c: Record<string, unknown> = {};
+        c.set = jest.fn((values: Record<string, unknown>) => {
+          writes.push(values);
+          return c;
+        });
+        c.where = jest.fn(() => c);
+        c.then = (resolve: (v: unknown) => unknown) =>
+          Promise.resolve([]).then(resolve);
+        return c;
+      }),
+    };
+    const db = {
+      select: jest.fn(() => chain([{ status: 'open', monitorId: 'm1' }])),
+      transaction: jest.fn(async (cb: (t: unknown) => unknown) => cb(tx)),
+    };
+    const service = new MonitorCycleService(
+      { db } as never,
+      { sendWarning: jest.fn() } as never,
+      { isHeld: jest.fn().mockResolvedValue({ blocked: false }) } as never,
+    );
+    return { service, writes };
+  }
+
+  const averageOf = async (rows: unknown[]) => {
+    const { service, writes } = close(rows);
+    await expect(
+      service.closeCycle('cycle-1', new Date('2026-01-01T00:05:00Z')),
+    ).resolves.toBe('closed');
+    const evaluation = writes.find((values) => 'evaluation' in values)
+      ?.evaluation as { avgResponseTimeMs: number };
+    return evaluation.avgResponseTimeMs;
+  };
+
+  it('ignores a failed region and regions with a 0 or missing time', async () => {
+    await expect(
+      averageOf([
+        resultRow('eu', true, 120),
+        resultRow('us', false, 900), // failed region: its time is not a response
+        resultRow('ap', true, 0), // no time recorded
+        resultRow('sa', true, null),
+      ]),
+    ).resolves.toBe(120);
+  });
+
+  it('reports 0 when every region failed', async () => {
+    await expect(
+      averageOf([
+        resultRow('eu', false, 800),
+        resultRow('us', false, 500),
+        resultRow('ap', false, 0),
+        resultRow('sa', false, null),
+      ]),
+    ).resolves.toBe(0);
+  });
+});

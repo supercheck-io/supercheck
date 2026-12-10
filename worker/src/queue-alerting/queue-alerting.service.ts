@@ -115,6 +115,8 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(QueueAlertingService.name);
   private redisClient: Redis;
   private queues: Map<string, Queue> = new Map();
+  // Each Queue gets its own duplicated connection, which BullMQ does not close for us.
+  private queueConnections: Map<string, Redis> = new Map();
   private config: QueueAlertingConfig;
   private state: QueueAlertingState;
   private checkInterval: NodeJS.Timeout | null = null;
@@ -303,6 +305,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
         );
       });
       this.queues.delete(queueName);
+      this.closeQueueConnection(queueName);
       this.state.metricsHistory.delete(queueName);
       this.seenStalledCounters.delete(queueName);
       this.watchingSince.delete(queueName);
@@ -314,9 +317,15 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       }
 
       try {
-        const queue = new Queue(queueName, {
-          connection: this.redisClient.duplicate(),
-        });
+        const connection = this.redisClient.duplicate();
+        connection.on('error', (err) =>
+          this.logger.error(`Queue alerting Redis error (${queueName}):`, err),
+        );
+        const queue = new Queue(queueName, { connection });
+        queue.on('error', (err) =>
+          this.logger.error(`Queue alerting queue error (${queueName}):`, err),
+        );
+        this.queueConnections.set(queueName, connection);
         this.queues.set(queueName, queue);
         this.state.metricsHistory.set(queueName, []);
         this.logger.debug(`Initialized monitoring for queue: ${queueName}`);
@@ -326,6 +335,13 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
         );
       }
     }
+  }
+
+  private closeQueueConnection(queueName: string): void {
+    const connection = this.queueConnections.get(queueName);
+    this.queueConnections.delete(queueName);
+    // The queue is closed already; disconnect does not wait for a reply a stuck socket may never send.
+    connection?.disconnect();
   }
 
   private async discoverQueueNames(): Promise<string[]> {
@@ -410,6 +426,9 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       }
     }
     this.queues.clear();
+    for (const name of [...this.queueConnections.keys()]) {
+      this.closeQueueConnection(name);
+    }
 
     if (this.redisClient) {
       await this.redisClient.quit();

@@ -114,7 +114,7 @@ test('monitor check results filters', async ({ page }, testInfo) => {
   await frame('date-window');
   await page.keyboard.press('Escape');
   await page.getByRole('switch', { name: 'Failures only' }).click();
-  await expect(page.getByText(/^Showing \d+ of \d+ recent failed checks\.$/)).toBeVisible();
+  await expect(page.getByText(/^Showing [\d,]+ of [\d,]+ failed checks$/)).toBeVisible();
   await frame('failures-only');
 });
 

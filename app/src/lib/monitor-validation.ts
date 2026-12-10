@@ -26,6 +26,8 @@ type MonitorValidationInput = {
   incomingConfig?: unknown;
   /** target client sent, if any. Credentials are checked only here, so a stored legacy target never blocks a pause. */
   incomingTarget?: unknown;
+  /** The monitor's saved config on an update. A location list resent unchanged (an edit form round-trip) is not re-checked. */
+  storedConfig?: unknown;
 };
 
 export type MonitorValidationResult =
@@ -94,10 +96,26 @@ function isValidStatusCodes(value: unknown): boolean {
   });
 }
 
-function validateLocationPolicy(config: Record<string, unknown>): MonitorValidationResult {
+const MAX_LOCATION_CODES = 50;
+const MAX_LOCATION_CODE_LENGTH = 64;
+
+function validateLocationPolicy(config: Record<string, unknown>, checkLocations: boolean): MonitorValidationResult {
   const location = config.locationConfig;
   if (!isRecord(location)) return { success: true };
-  const { threshold, strategy } = location;
+  const { threshold, strategy, locations } = location;
+  // Stored legacy values must not block a pause or rename, so only a list the client sent is checked.
+  if (checkLocations && locations !== undefined && locations !== null) {
+    if (
+      !Array.isArray(locations) ||
+      locations.length > MAX_LOCATION_CODES ||
+      locations.some((code) => typeof code !== "string" || code.length === 0 || code.length > MAX_LOCATION_CODE_LENGTH)
+    ) {
+      return invalid(
+        "Invalid monitor configuration",
+        `config.locationConfig.locations must be a list of at most ${MAX_LOCATION_CODES} location codes of up to ${MAX_LOCATION_CODE_LENGTH} characters`,
+      );
+    }
+  }
   // threshold 0 would mark a monitor up with every region down; above 100 it could never be up.
   if (threshold !== undefined && (typeof threshold !== "number" || !Number.isInteger(threshold) || threshold < 1 || threshold > 100)) {
     return invalid("Invalid monitor configuration", "config.locationConfig.threshold must be an integer between 1 and 100");
@@ -269,17 +287,40 @@ function validateAuthSecret(config: Record<string, unknown>): MonitorValidationR
   return { success: true };
 }
 
+const MAX_HEADER_NAME_LENGTH = 256;
+const MAX_HEADER_VALUE_LENGTH = 8192;
+const MAX_HEADERS_TOTAL_LENGTH = 16384;
+
 /** HTTP clients refuse header names or values with line breaks, so such a monitor could never run. */
-function validateHeaders(headers: unknown): MonitorValidationResult {
+/** Also used by the monitor form, so it rejects exactly what the API rejects. */
+export function validateHeaders(headers: unknown): MonitorValidationResult {
   if (headers === undefined || headers === null) return { success: true };
   if (!isRecord(headers)) return invalid("Invalid monitor configuration", "config.headers must be an object");
+  let totalBytes = 0;
   for (const [key, value] of Object.entries(headers)) {
     if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key)) {
       return invalid("Invalid monitor configuration", `config.headers has an invalid header name: ${JSON.stringify(key.slice(0, 64))}`);
     }
-    if (typeof value === "number" && Number.isFinite(value)) continue;
-    // HTTP header values are bytes: no line breaks or control characters, nothing above U+00FF.
-    if (typeof value !== "string" || /[^\t\x20-\x7e\x80-\xff]/.test(value)) {
+    if (key.length > MAX_HEADER_NAME_LENGTH) {
+      return invalid("Invalid monitor configuration", `config.headers: header name ${JSON.stringify(key.slice(0, 32))}... is longer than ${MAX_HEADER_NAME_LENGTH} characters`);
+    }
+    if (typeof value === "number" && Number.isFinite(value)) {
+      totalBytes += key.length + String(value).length;
+      if (totalBytes > MAX_HEADERS_TOTAL_LENGTH) {
+        return invalid("Invalid monitor configuration", `config.headers must be at most ${MAX_HEADERS_TOTAL_LENGTH} characters in total (names and values)`);
+      }
+      continue;
+    }
+    // Sizes are characters = bytes: values are limited to U+00FF below. The worker refuses a value over 8 KB.
+    if (typeof value === "string" && value.length > MAX_HEADER_VALUE_LENGTH) {
+      return invalid("Invalid monitor configuration", `config.headers.${key} must be at most ${MAX_HEADER_VALUE_LENGTH} characters`);
+    }
+    totalBytes += key.length + (typeof value === "string" ? value.length : 0);
+    if (totalBytes > MAX_HEADERS_TOTAL_LENGTH) {
+      return invalid("Invalid monitor configuration", `config.headers must be at most ${MAX_HEADERS_TOTAL_LENGTH} characters in total (names and values)`);
+    }
+    // HTTP header values are bytes: no line breaks or control characters (tab included, as the worker refuses it), nothing above U+00FF.
+    if (typeof value !== "string" || /[^\x20-\x7e\x80-\xff]/.test(value)) {
       return invalid("Invalid monitor configuration", `config.headers.${key} must be a string without control characters, line breaks or characters above U+00FF`);
     }
   }
@@ -295,6 +336,7 @@ export function validateMonitorConfiguration({
   config,
   incomingConfig,
   incomingTarget,
+  storedConfig,
 }: MonitorValidationInput): MonitorValidationResult {
   const parsedType = monitorTypeSchema.safeParse(type);
   if (!parsedType.success) {
@@ -343,7 +385,14 @@ export function validateMonitorConfiguration({
     return invalid("Invalid monitor configuration", `config.${unevaluated} is not supported: no check evaluates it`);
   }
 
-  const locationResult = validateLocationPolicy(monitorConfig);
+  // Only a location list the client sent, and changed, is checked: a stored legacy value never blocks a rename or pause.
+  const sentLocations =
+    isRecord(incomingConfig) &&
+    isRecord(incomingConfig.locationConfig) &&
+    incomingConfig.locationConfig.locations !== undefined &&
+    JSON.stringify(incomingConfig.locationConfig.locations) !==
+      JSON.stringify(isRecord(storedConfig) && isRecord(storedConfig.locationConfig) ? storedConfig.locationConfig.locations : undefined);
+  const locationResult = validateLocationPolicy(monitorConfig, sentLocations);
   if (!locationResult.success) return locationResult;
 
   if (monitorType === "heartbeat") {
