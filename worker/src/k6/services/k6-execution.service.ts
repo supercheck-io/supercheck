@@ -469,6 +469,12 @@ export class K6ExecutionService {
         billableMs?: number;
         billingVirtualUsers?: number;
       } | null = null;
+      // Built once: every attempt runs with the same env, and the report scrub needs its encoded secrets map.
+      const variableRuntimeEnv = this.buildVariableRuntimeEnv(
+        runtimeVariables,
+        filterSecretVariablesToUsedKeys(runtimeSecrets, [script]),
+        filePaths,
+      );
       for (let attempt = 1; attempt <= maxDashboardAttempts; attempt++) {
         const dashboardPort = this.useDashboardPortPool
           ? await this.allocateDashboardPort(runId)
@@ -481,11 +487,7 @@ export class K6ExecutionService {
           K6_WEB_DASHBOARD_PORT: dashboardPort.toString(), // Use unique port
           K6_WEB_DASHBOARD_ADDR: this.dashboardBindAddress,
           K6_NO_COLOR: '1', // Disable ANSI colors in output
-          ...this.buildVariableRuntimeEnv(
-            runtimeVariables,
-            filterSecretVariablesToUsedKeys(runtimeSecrets, [script]),
-            filePaths,
-          ),
+          ...variableRuntimeEnv,
         };
 
         try {
@@ -725,7 +727,10 @@ export class K6ExecutionService {
       // Drop anything the script wrote that is not an expected k6 artifact, before scrubbing reads it.
       await pruneK6Output(extractedReportsDir);
       // Fail closed: a scrub error aborts the upload.
-      await scrubSecretsFromReportDir(extractedReportsDir, runtimeSecrets);
+      await scrubSecretsFromReportDir(
+        extractedReportsDir,
+        withEncodedSecretsBlob(runtimeSecrets, variableRuntimeEnv),
+      );
       await this.s3Service.uploadDirectory(
         extractedReportsDir,
         s3KeyPrefix,

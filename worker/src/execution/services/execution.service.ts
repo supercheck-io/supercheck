@@ -635,7 +635,7 @@ export class ExecutionService implements OnModuleDestroy {
           ? await this.readAgentTests(
               extractedReportsDir,
               task.runId,
-              runtimeSecrets,
+              withEncodedSecretsBlob(runtimeSecrets, runtimeEnv),
             )
           : undefined;
 
@@ -721,7 +721,7 @@ export class ExecutionService implements OnModuleDestroy {
           s3ReportKeyPrefix,
           entityType,
           processReportFiles: true,
-          secrets: runtimeSecrets,
+          secrets: withEncodedSecretsBlob(runtimeSecrets, runtimeEnv),
         });
 
         if (uploadResult.success) {
@@ -2360,6 +2360,8 @@ export class ExecutionService implements OnModuleDestroy {
   const __scSecretValues = Object.values(__scSecrets).filter((v) => typeof v === 'string' && v.length > 0);
   // The encoded map itself would reveal every secret if a test logs process.env.
   if (__scSecretValues.length > 0) __scSecretValues.push(env.SUPERCHECK_SECRETS_B64);
+  // Longest first: a short secret replaced inside the map (or a longer secret) would break its match.
+  __scSecretValues.sort((a, b) => b.length - a.length);
 
   function redactText(text) {
     if (typeof text !== 'string' || __scSecretValues.length === 0) return text;
@@ -2384,7 +2386,7 @@ export class ExecutionService implements OnModuleDestroy {
   }
 
   if (typeof console !== 'undefined' && !(console).__scSecretPatched) {
-    const methods = ['log', 'info', 'warn', 'error', 'debug'];
+    const methods = ['log', 'info', 'warn', 'error', 'debug', 'dir', 'table', 'trace'];
     for (const method of methods) {
       if (typeof console[method] !== 'function') continue;
       const original = console[method].bind(console);
