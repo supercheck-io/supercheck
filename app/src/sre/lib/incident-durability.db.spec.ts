@@ -119,6 +119,16 @@ describe("requeueMissedAlerts", () => {
     expect(await requeueMissedAlerts()).toBe(2);
   });
 
+  it("still picks up a failure when only the source's SSL incident was resolved after it fired", async () => {
+    // The processor keys an incident by alert type, so a resolved SSL incident never absorbs a failure.
+    await processSreBackgroundAlertTriageJob({ alertHistoryId: await alert(20, "ssl_expiring") });
+    const [incident] = await incidents();
+    await mockDatabase.update(schema.sreIncidents).set({ status: "resolved", resolvedAt: minutesAgo(1) }).where(eq(schema.sreIncidents.id, incident.id));
+    enqueueMock.mockClear();
+    await alert(5);
+    expect(await requeueMissedAlerts()).toBe(1);
+  });
+
   it("picks up a missed alert once the one-minute grace has passed", async () => {
     await alert(1.5);
     expect(await requeueMissedAlerts()).toBe(1);

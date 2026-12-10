@@ -324,7 +324,9 @@ export async function requeueMissedAlerts(now = new Date(), deadline = Infinity)
             -- so requeueing only loops. Recoverable types only; an SSL notice still needs its own incident.
             and (
               coalesce(i.last_alert_at, i.created_at) >= ah.sent_at
-              or (i.status = 'resolved' and i.resolved_at >= ah.sent_at and ah.type in ('monitor_failure', 'job_failed', 'job_timeout'))
+              or (i.status = 'resolved' and i.resolved_at >= ah.sent_at and ah.type in ('monitor_failure', 'job_failed', 'job_timeout')
+                -- Only the incident the processor would find: its event identity ends with this alert's type.
+                and e.dedup_key = concat_ws(':', coalesce(m.project_id, j.project_id), case when ah.monitor_id is not null then 'monitor' else 'job' end, coalesce(ah.monitor_id, ah.job_id), ah.type))
             )
         )
     ) c
