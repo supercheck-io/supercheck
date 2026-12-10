@@ -37,7 +37,7 @@ export function PanelState({
       </div>
       <div className="max-w-sm">
         <p className="text-sm font-medium text-muted-foreground">{title}</p>
-        {hint ? <p className="mt-0.5 text-sm text-muted-foreground">{hint}</p> : null}
+        {hint ? <p className={cn("mt-0.5 text-muted-foreground", compact ? "text-xs" : "text-sm")}>{hint}</p> : null}
       </div>
       {action}
     </div>
