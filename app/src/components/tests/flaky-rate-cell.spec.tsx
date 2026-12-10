@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
-import { FlakyRateCell } from "./flaky-rate-cell";
+import { FlakyRateCell, FlakyRateInfo } from "./flaky-rate-cell";
 
 describe("FlakyRateCell", () => {
   it("shows a dash with the reason when no run recorded the test", () => {
@@ -48,5 +48,17 @@ describe("FlakyRateCell", () => {
   it("uses the singular for one run", () => {
     render(<FlakyRateCell runs={1} flakyRuns={0} />);
     expect(screen.getByText("0%").parentElement).toHaveTextContent("0% of 1 run");
+  });
+
+  it("explains the rate behind a labelled info icon", () => {
+    render(<FlakyRateInfo />);
+    fireEvent.click(screen.getByRole("button", { name: "About the flaky rate" }));
+    expect(screen.getByText("Flaky rate (30 days)")).toBeInTheDocument();
+    expect(screen.getByText(/Shown muted below 5 runs/)).toBeInTheDocument();
+    expect(screen.getByText(/Amber from 10%/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Learn more" })).toHaveAttribute(
+      "href",
+      "https://supercheck.io/docs/app/automate/tests#flaky-rate",
+    );
   });
 });
