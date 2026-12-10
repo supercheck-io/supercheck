@@ -18,6 +18,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { execa } from 'execa';
 import { UnrecoverableError } from 'bullmq';
+import { k6DeadlineFromScript } from '../k6-deadline';
 import { RunInterruptedError } from '../../common/run-interrupted.error';
 import * as fs from 'fs/promises';
 import * as path from 'path';
@@ -384,11 +385,14 @@ export class K6ExecutionService {
       runId,
     });
 
+    // k6's own setupTimeout is not a hard stop (a tight loop in setup() outran it), so an unlimited run is also
+    // bounded by its script's planned duration when that is literal; otherwise the flat limit applies.
+    const flatTimeoutMs = task.jobId
+      ? this.jobExecutionTimeoutMs
+      : this.testExecutionTimeoutMs;
     const executionTimeoutMs = reservation?.limited
       ? reservation.reservedMs + LIMITED_RUN_OVERHEAD_MS
-      : task.jobId
-        ? this.jobExecutionTimeoutMs
-        : this.testExecutionTimeoutMs;
+      : Math.min(flatTimeoutMs, k6DeadlineFromScript(script) ?? flatTimeoutMs);
 
     this.logger.log(
       `[${runId}] Starting k6 test${location ? ` (location: ${location})` : ''}`,
