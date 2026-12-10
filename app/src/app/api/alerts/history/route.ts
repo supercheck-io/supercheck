@@ -384,7 +384,7 @@ export async function POST(request: NextRequest) {
         projectId: projectContext.project.id,
         monitorId: body.targetType === "monitor" ? sourceId : null,
         jobId: body.targetType === "job" ? sourceId : null,
-        provider: body.provider,
+        provider: channel.id,
         status: body.status,
         errorMessage: body.errorMessage || null,
         sentAt: new Date(),
