@@ -296,6 +296,12 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
   const daysRemaining = periodEnd && Number.isFinite(periodEnd.getTime())
     ? Math.max(0, Math.ceil((periodEnd.getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
     : null;
+  // Exact end in the viewer's own time zone, named, so "days left" never reads as a different calendar day.
+  const periodEndLabel = daysRemaining
+    ? `${data.subscription.status === "canceled" ? "Ends" : "Renews"} ${periodEnd!.toLocaleString(undefined, {
+        day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+      })}.`
+    : "";
 
   // Check if hard stop is active
   // An ended subscription has no allowances, so its counters are not overage spend.
@@ -353,7 +359,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
                       title: "Billing period",
                       description: daysRemaining === null ? "Billing period unavailable"
                         : daysRemaining === 0 ? "Billing period ended, renewal pending"
-                        : `${daysRemaining} ${daysRemaining === 1 ? "day" : "days"} left in this billing period`,
+                        : `${daysRemaining} ${daysRemaining === 1 ? "day" : "days"} left in this billing period. ${periodEndLabel}`,
                     },
                     {
                       icon: Database,
