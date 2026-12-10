@@ -49,14 +49,15 @@ describe("PRICING_FAQS", () => {
     expect(answer).toContain("deleted automatically");
   });
 
-  it("states that every Cloud check runs in Europe today", () => {
+  it("states the uptime monitor locations and Europe-only browser and k6 execution", () => {
     const faq = PRICING_FAQS.find(
       (item) => item.question === "Where do Cloud checks run?",
     );
-    expect(faq?.answer).toContain("In Europe today");
-    expect(faq?.answer).not.toMatch(/North America|Asia Pacific/);
     expect(faq?.answer).toContain(
-      "browser synthetic monitors, Playwright tests, and k6 load tests all run there",
+      "Uptime monitors (HTTP, SSL, ping, port, MCP) run from US East and Asia Pacific (Singapore)",
+    );
+    expect(faq?.answer).toContain(
+      "Browser synthetic monitors, Playwright tests and k6 load tests run in Europe (EU Central)",
     );
     expect(faq?.answer).not.toContain("planned");
   });

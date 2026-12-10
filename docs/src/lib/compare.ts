@@ -3,8 +3,8 @@
 // claim written here was read from the vendor's own page in the month its COMPETITORS
 // entry carries; re-verify before editing a row. Supercheck
 // claims follow the constraints in the products.ts header: Supercheck Cloud is open for
-// sign-up. HTTP, website, ping, port and MCP monitors run from Europe, US East and Asia Pacific;
-// browser checks, Playwright tests and k6 runs execute in Europe only.
+// sign-up. Uptime monitors (HTTP, SSL, ping, port, MCP) run from US East and Asia Pacific (Singapore);
+// browser synthetic monitors, Playwright tests and k6 load tests run in Europe (EU Central).
 import catalog from "../../../app/src/lib/billing/plan-catalog.json";
 import type { ComponentType } from "react";
 import { Cloud, GitBranch, Globe, Layers, ListChecks, MousePointerClick, Server, Sparkles, Tally4, Target, Timer } from "lucide-react";
@@ -51,7 +51,7 @@ const INTERVALS = `${catalog.plus.limits.minCheckIntervalMinutes} minute for HTT
 
 const CLOUD_REGION = {
   name: "Where browser checks run",
-  supercheck: "Europe on Supercheck Cloud (HTTP, ping, port and SSL monitors also run from US East and Asia Pacific); self-hosted workers run wherever you place them",
+  supercheck: "Europe (EU Central) on Supercheck Cloud; uptime monitors run from US East and Asia Pacific (Singapore); self-hosted workers run wherever you place them",
 };
 
 /** A shared capability row for a vendor outside the pricing table: Supercheck's cell from pricing-data.ts, the vendor's as read. */

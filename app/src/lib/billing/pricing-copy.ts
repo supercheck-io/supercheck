@@ -22,7 +22,7 @@ export const SHARED_PRICING_FAQS = [
   {
     question: "Where do Cloud checks run?",
     answer:
-      "In Europe today. HTTP, SSL, ping, port, and MCP monitors, browser synthetic monitors, Playwright tests, and k6 load tests all run there, and can check any public URL worldwide. Enterprise can use custom locations.",
+      "Uptime monitors (HTTP, SSL, ping, port, MCP) run from US East and Asia Pacific (Singapore). Browser synthetic monitors, Playwright tests and k6 load tests run in Europe (EU Central). All of them can check any public URL worldwide. Enterprise can use custom locations.",
   },
   {
     question: "Do browser checks and k6 tests count once per location?",
