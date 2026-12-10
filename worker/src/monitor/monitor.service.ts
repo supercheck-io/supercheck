@@ -832,8 +832,12 @@ export class MonitorService {
           })),
         },
       });
-      // `monitor` was read before this check's status write: judge the expired-certificate notice on the new status.
-      const committed = { ...monitor, status: currentStatus };
+      // `monitor` was read before this check's status write. When this check just sent the down alert, that alert
+      // covers the expired certificate; below the failure threshold no alert went out, so the notice still does.
+      const committed =
+        outcome?.alertSent && outcome.alertType === 'failure'
+          ? { ...monitor, status: currentStatus }
+          : monitor;
       for (const result of results) {
         await this.checkSslExpirationAlert(result, committed);
       }

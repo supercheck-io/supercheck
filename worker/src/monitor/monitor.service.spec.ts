@@ -3419,25 +3419,35 @@ describe('MonitorService', () => {
         expect(tx.expire).toHaveBeenCalledWith(key, 2 * 60 * 60);
       });
 
-      it('judges the expired-certificate notice on the status this check committed', async () => {
-        const { save } = run();
-        jest
-          .spyOn(service as never, 'evaluateAndSendAlert')
-          .mockResolvedValue({ alertSent: true } as never);
-        const evaluator = (
-          service as unknown as { evaluator: MonitorEvaluator }
-        ).evaluator;
-        const ssl = jest
-          .spyOn(evaluator, 'checkSslExpirationAlert')
-          .mockResolvedValue(undefined);
-        await save();
-        // The monitor row was read as 'up' before this failing check wrote 'down'.
-        expect(mockMonitor.status).not.toBe('down');
-        expect(ssl).toHaveBeenCalledWith(
-          expect.anything(),
-          expect.objectContaining({ status: 'down' }),
-        );
-      });
+      it.each([
+        [
+          'a down alert was just sent',
+          { alertSent: true, alertType: 'failure' },
+          'down',
+        ],
+        ['no alert is due yet', { alertSent: false }, mockMonitor.status],
+      ])(
+        'judges the expired-certificate notice when %s',
+        async (_label, outcome, status) => {
+          const { save } = run();
+          jest
+            .spyOn(service as never, 'evaluateAndSendAlert')
+            .mockResolvedValue(outcome as never);
+          const evaluator = (
+            service as unknown as { evaluator: MonitorEvaluator }
+          ).evaluator;
+          const ssl = jest
+            .spyOn(evaluator, 'checkSslExpirationAlert')
+            .mockResolvedValue(undefined);
+          await save();
+          // The monitor row was read as 'up' before this failing check wrote 'down'.
+          expect(mockMonitor.status).not.toBe('down');
+          expect(ssl).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({ status }),
+          );
+        },
+      );
     });
   });
 
