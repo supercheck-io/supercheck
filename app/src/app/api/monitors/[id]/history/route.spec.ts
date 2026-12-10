@@ -9,6 +9,7 @@ jest.mock("@/lib/auth-context", () => ({
 }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: jest.fn() }));
 jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ error: jest.fn() }) }));
+jest.mock("@/lib/maintenance/monitor-spans", () => ({ listMonitorMaintenanceSpans: jest.fn() }));
 jest.mock("@/lib/monitor-result-retention", () => ({ getAggregateRetentionDays: jest.fn() }));
 jest.mock("@/lib/monitor-aggregation-service", () => ({
   validTimeZone: (zone: string | null) => (zone === "Asia/Kolkata" ? zone : "UTC"),
@@ -23,6 +24,8 @@ jest.mock("@/lib/monitor-aggregation-service", () => ({
 }));
 
 import { GET } from "./route";
+
+const { listMonitorMaintenanceSpans } = jest.requireMock("@/lib/maintenance/monitor-spans") as { listMonitorMaintenanceSpans: jest.Mock };
 
 const { getAggregateRetentionDays } = jest.requireMock("@/lib/monitor-result-retention") as { getAggregateRetentionDays: jest.Mock };
 
@@ -56,6 +59,7 @@ beforeEach(() => {
   service.getRawP95.mockResolvedValue(250);
   service.monitorHasLocation.mockResolvedValue(true);
   getAggregateRetentionDays.mockResolvedValue(90);
+  listMonitorMaintenanceSpans.mockResolvedValue([]);
 });
 
 describe("GET /api/monitors/[id]/history", () => {
@@ -86,6 +90,22 @@ describe("GET /api/monitors/[id]/history", () => {
       expect(data.retainedFrom).toBeNull();
     }
     expect(service.getRawP95).not.toHaveBeenCalled();
+  });
+
+  it("returns the maintenance spans of this monitor's own organization and project, over the range", async () => {
+    listMonitorMaintenanceSpans.mockResolvedValue([{ start: 1, end: 2 }]);
+    const { data } = await (await call("?range=7d")).json();
+    expect(data.maintenance).toEqual([{ start: 1, end: 2 }]);
+    const [scope, from, to] = listMonitorMaintenanceSpans.mock.calls[0];
+    expect(scope).toEqual({ organizationId: "org-1", projectId: "proj-1", monitorId: ID });
+    expect(to - from).toBe(7 * 86_400_000);
+  });
+
+  it("still returns the history, without spans, when the maintenance read fails", async () => {
+    listMonitorMaintenanceSpans.mockRejectedValueOnce(new Error("db down"));
+    const response = await call();
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.maintenance).toEqual([]);
   });
 
   it("reports purged raw history inside the 24h range", async () => {
@@ -122,6 +142,7 @@ describe("GET /api/monitors/[id]/history", () => {
     checkPermissionWithContext.mockReturnValueOnce(false);
     expect((await call()).status).toBe(403);
     expect(service.getHistory).not.toHaveBeenCalled();
+    expect(listMonitorMaintenanceSpans).not.toHaveBeenCalled();
   });
 
   it("returns 404 for a malformed id, a missing monitor and another project's monitor", async () => {
@@ -134,6 +155,8 @@ describe("GET /api/monitors/[id]/history", () => {
     db.query.monitors.findFirst.mockResolvedValueOnce({ ...monitor, organizationId: "org-2" });
     expect((await call()).status).toBe(404);
     expect(service.getHistory).not.toHaveBeenCalled();
+    // A denied caller never reaches the maintenance read.
+    expect(listMonitorMaintenanceSpans).not.toHaveBeenCalled();
   });
 
   it("hides internal errors behind a stable message", async () => {

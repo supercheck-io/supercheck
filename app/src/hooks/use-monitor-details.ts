@@ -56,6 +56,8 @@ export interface MonitorHistory {
   from: number;
   to: number;
   buckets: { t: number; total: number; up: number; avgMs: number | null; firstTokenMs?: number | null }[];
+  /** Maintenance windows covering the monitor inside the range, as [start, end] ms spans. */
+  maintenance?: { start: number; end: number }[];
   summary: MonitorStats["period24h"];
   /** Raw rows before this instant were purged by retention; null when the whole range is kept. */
   retainedFrom: number | null;

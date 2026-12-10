@@ -331,7 +331,7 @@ Six key metrics sit below the header. Response times show in ms below 1 s (`360 
 | **Availability Overview** | One bar per time slice of the range: up, some failed, down, or a short grey tick where no check counted (paused or in maintenance); slices before the monitor existed stay blank |
 | **Response Time** | Average response time of the up checks in each slice. Hover either chart for the slice's uptime, check count and times |
 
-Pick **24h**, **7d** or **30d** above the charts; the range drives both charts and the range metrics, and stays in the page URL (`?range=7d`) so a reload or a shared link keeps it. Slices follow your browser's time zone, so 7d and 30d bars start at your local midnight. Where retention has removed older checks, the chart says from when it has them. Heartbeat monitors keep their latest pings.
+Pick **24h**, **7d** or **30d** above the charts; the range drives both charts and the range metrics, and stays in the page URL (`?range=7d`) so a reload or a shared link keeps it. Slices follow your browser's time zone, so 24h bars start at your local clock edges and 7d and 30d bars start within an hour of them. Bars are nominally at least 15 minutes wide on **24h**, 2 hours on **7d** and 6 hours on **30d** (a bar across a daylight-saving change is an hour shorter or longer), and wider than the monitor's check interval up to one day, so a 30 minute monitor gets hourly bars on **24h** and timing jitter rarely leaves a bar empty. A daily monitor gets one-day bars. Where retention has removed older checks, the chart says from when it has them. Heartbeat monitors keep their latest pings.
 
 </Accordion>
 <Accordion title="Recent check results table" id="check-results">

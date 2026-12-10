@@ -79,7 +79,7 @@ export function HeartbeatPingUrlPanel({ monitorId, canManage, pending = false }:
   const [busy, setBusy] = useState<"reveal" | "copy" | "rotate" | null>(null);
   const [error, setError] = useState<{ message: string; retry: () => void } | null>(null);
   const [confirmRotate, setConfirmRotate] = useState(false);
-  const [snippetTab, setSnippetTab] = useState<SnippetKey>("curl");
+  const [snippetTab, setSnippetTab] = useState<"url" | SnippetKey>("url");
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -130,7 +130,7 @@ export function HeartbeatPingUrlPanel({ monitorId, canManage, pending = false }:
     const url = pingUrl ?? (await load("copy"));
     if (!url) return;
     try {
-      await navigator.clipboard.writeText(pingSnippets(url)[snippetTab]);
+      await navigator.clipboard.writeText(snippetTab === "url" ? url : pingSnippets(url)[snippetTab]);
       toast.success("Command copied");
     } catch {
       toast.error("Could not copy. Reveal the URL and copy it by hand.");
@@ -142,8 +142,8 @@ export function HeartbeatPingUrlPanel({ monitorId, canManage, pending = false }:
 
   return (
     <Card className="shrink-0 shadow-sm" data-testid="heartbeat-ping-url-panel">
-      <CardContent className="grid gap-6 p-6">
-        <div className="min-w-0 space-y-4">
+      <CardContent className="grid gap-3 p-4">
+        <div className="min-w-0 space-y-2">
           <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1">
               <h2 className="flex items-center gap-2 text-sm font-semibold">
@@ -180,15 +180,6 @@ export function HeartbeatPingUrlPanel({ monitorId, canManage, pending = false }:
               </div>
             )}
           </div>
-          {!pingUrl && <span className="sr-only">Ping URL hidden.</span>}
-          <code
-            className="block break-all rounded-md border bg-muted/40 px-4 py-3 font-mono text-xs lg:truncate"
-            aria-hidden={pingUrl ? undefined : true}
-            data-testid="heartbeat-ping-url"
-            data-revealed={pingUrl ? "true" : "false"}
-          >
-            {shownUrl}
-          </code>
           {error && (
             <Alert variant="error" data-testid="heartbeat-ping-url-error">
               <AlertDescription className="flex flex-wrap items-center gap-2">
@@ -201,14 +192,15 @@ export function HeartbeatPingUrlPanel({ monitorId, canManage, pending = false }:
           )}
         </div>
 
-        <Tabs value={snippetTab} onValueChange={(v) => setSnippetTab(v as SnippetKey)} className="min-w-0 space-y-3">
+        <Tabs value={snippetTab} onValueChange={(v) => setSnippetTab(v as "url" | SnippetKey)} className="min-w-0 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <TabsList aria-label="Ping snippets">
+              <TabsTrigger value="url">URL</TabsTrigger>
               <TabsTrigger value="curl">curl</TabsTrigger>
               <TabsTrigger value="cron">cron</TabsTrigger>
               <TabsTrigger value="cli">CLI</TabsTrigger>
             </TabsList>
-            {canManage && (
+            {canManage && snippetTab !== "url" && (
               <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => void copySnippet()} disabled={busy !== null} aria-label="Copy command" data-testid="heartbeat-snippet-copy">
                 <Copy className={`h-4 w-4 ${ACTION_ICON.copy}`} />
               </Button>
@@ -216,9 +208,20 @@ export function HeartbeatPingUrlPanel({ monitorId, canManage, pending = false }:
           </div>
           {/* Every snippet stays mounted in one grid cell, so on desktop the card keeps the tallest snippet's height and the chart below never moves. */}
           <div className="grid">
+            <TabsContent value="url" forceMount className="col-start-1 row-start-1 mt-0 data-[state=inactive]:hidden lg:data-[state=inactive]:invisible lg:data-[state=inactive]:block">
+              {!pingUrl && <span className="sr-only">Ping URL hidden.</span>}
+              <code
+                className="block h-full break-all rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs leading-relaxed"
+                aria-hidden={pingUrl ? undefined : true}
+                data-testid="heartbeat-ping-url"
+                data-revealed={pingUrl ? "true" : "false"}
+              >
+                {shownUrl}
+              </code>
+            </TabsContent>
             {(Object.keys(snippets) as SnippetKey[]).map((key) => (
               <TabsContent key={key} value={key} forceMount className="col-start-1 row-start-1 mt-0 data-[state=inactive]:hidden lg:data-[state=inactive]:invisible lg:data-[state=inactive]:block">
-                <pre className="h-full overflow-x-auto whitespace-pre-wrap break-all rounded-md border bg-muted/40 px-4 py-3 font-mono text-xs leading-relaxed" data-testid={`heartbeat-snippet-${key}`}>
+                <pre className="h-full overflow-x-auto whitespace-pre-wrap break-all rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs leading-relaxed" data-testid={`heartbeat-snippet-${key}`}>
                   {snippets[key]}
                 </pre>
               </TabsContent>
