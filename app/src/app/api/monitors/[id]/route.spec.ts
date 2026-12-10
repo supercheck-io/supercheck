@@ -172,6 +172,28 @@ describe("monitor update location validation", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it("PUT and PATCH let an edit form resend a saved selection that has since gone out of the project", async () => {
+    for (const [handler, method] of [[PUT, "PUT"], [PATCH, "PATCH"]] as const) {
+      findFirst.mockResolvedValue(existing("website", { locationConfig: locationConfig(["retired-region"]) }));
+      const response = await call(handler, method, { name: "Renamed", config: { locationConfig: locationConfig(["retired-region"]) } });
+      expect(response.status).not.toBe(400);
+    }
+  });
+
+  it("PUT and PATCH let an edit form resend a synthetic selection whose region lost browser support", async () => {
+    for (const [handler, method] of [[PUT, "PUT"], [PATCH, "PATCH"]] as const) {
+      findFirst.mockResolvedValue(existing("synthetic_test", { locationConfig: locationConfig(["us-east"]) }));
+      const response = await call(handler, method, { name: "Renamed", config: { locationConfig: locationConfig(["us-east"]) } });
+      expect(response.status).not.toBe(400);
+    }
+  });
+
+  it("PATCH still checks a changed selection", async () => {
+    findFirst.mockResolvedValue(existing("website", { locationConfig: locationConfig(["eu-central"]) }));
+    const response = await call(PATCH, "PATCH", { config: { locationConfig: locationConfig(["retired-region"]) } });
+    expect(response.status).toBe(400);
+  });
+
   it("PUT ignores an inert disabled location config", async () => {
     findFirst.mockResolvedValue(existing("synthetic_test"));
     const response = await call(PUT, "PUT", {

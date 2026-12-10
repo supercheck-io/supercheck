@@ -68,6 +68,7 @@ import {
 import {
   findLocationsOutsideProject,
   findUnsupportedMonitorLocations,
+  sameLocationSelection,
   unsupportedMonitorLocationsMessage,
 } from "@/lib/monitor-location-routing";
 import type { LocationConfig, MonitorConfig } from "@/db/schema";
@@ -319,7 +320,7 @@ export async function PUT(
       );
     }
 
-    if (updateData.config?.locationConfig) {
+    if (updateData.config?.locationConfig && !sameLocationSelection(updateData.config, currentMonitor.config)) {
       const outside = await findLocationsOutsideProject(
         updateData.config.locationConfig as LocationConfig,
         authCtx.project.id,
@@ -338,7 +339,7 @@ export async function PUT(
         | { locationConfig?: LocationConfig | null }
         | null
         | undefined;
-      const unsupported = await findUnsupportedMonitorLocations(
+      const unsupported = effectiveType === currentMonitor.type && sameLocationSelection(effectiveConfig, currentMonitor.config) ? [] : await findUnsupportedMonitorLocations(
         effectiveConfig?.locationConfig,
         effectiveType,
       );
@@ -790,7 +791,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Test not found or access denied" }, { status: 404 });
     }
 
-    if (rawData.config?.locationConfig) {
+    if (rawData.config?.locationConfig && !sameLocationSelection(updatePayload.config, currentMonitor.config)) {
       const outside = await findLocationsOutsideProject(
         (updatePayload.config as { locationConfig?: LocationConfig } | undefined)
           ?.locationConfig,
@@ -809,7 +810,7 @@ export async function PATCH(
         | { locationConfig?: LocationConfig | null }
         | null
         | undefined;
-      const unsupported = await findUnsupportedMonitorLocations(
+      const unsupported = (updatePayload.type ?? currentMonitor.type) === currentMonitor.type && sameLocationSelection(effectiveConfig, currentMonitor.config) ? [] : await findUnsupportedMonitorLocations(
         effectiveConfig?.locationConfig,
         updatePayload.type ?? currentMonitor.type,
       );

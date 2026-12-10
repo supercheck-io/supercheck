@@ -136,6 +136,15 @@ export async function resolveDefaultMonitorLocations(
   return Array.from(new Set(resolved));
 }
 
+/** True when an update resends the saved location selection: a code disabled or limited since it was saved must not block an unrelated edit. */
+export function sameLocationSelection(nextConfig: unknown, storedConfig: unknown): boolean {
+  const pick = (config: unknown) => {
+    const lc = (config as { locationConfig?: { enabled?: unknown; locations?: unknown } | null } | null | undefined)?.locationConfig;
+    return JSON.stringify([Boolean(lc?.enabled), Array.isArray(lc?.locations) ? lc.locations : null]);
+  };
+  return pick(nextConfig) === pick(storedConfig);
+}
+
 /**
  * Save-time check: which explicitly selected locations cannot run this monitor type.
  * Only applies when the location config is enabled (a disabled config falls back to

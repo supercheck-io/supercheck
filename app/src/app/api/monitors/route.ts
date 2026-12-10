@@ -31,6 +31,7 @@ import {
 import {
   findLocationsOutsideProject,
   findUnsupportedMonitorLocations,
+  sameLocationSelection,
   unsupportedMonitorLocationsMessage,
 } from "@/lib/monitor-location-routing";
 import type { LocationConfig } from "@/db/schema";
@@ -896,7 +897,7 @@ export async function PUT(req: NextRequest) {
     }
 
     // Use the monitor service to update the monitor
-    const invalidLocations = await findLocationsOutsideProject(updateData.config?.locationConfig, project.id);
+    const invalidLocations = sameLocationSelection(updateData.config, monitorData[0]?.config) ? [] : await findLocationsOutsideProject(updateData.config?.locationConfig, project.id);
     if (invalidLocations.length > 0) {
       return NextResponse.json(
         { error: `Invalid location codes: ${invalidLocations.join(", ")}` },
@@ -910,7 +911,7 @@ export async function PUT(req: NextRequest) {
         | { locationConfig?: LocationConfig | null }
         | null
         | undefined;
-      const unsupportedUpdate = await findUnsupportedMonitorLocations(
+      const unsupportedUpdate = effectiveType === monitorData[0]?.type && sameLocationSelection(effectiveConfig, monitorData[0]?.config) ? [] : await findUnsupportedMonitorLocations(
         effectiveConfig?.locationConfig,
         effectiveType,
       );

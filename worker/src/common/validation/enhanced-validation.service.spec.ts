@@ -56,6 +56,8 @@ describe('EnhancedValidationService configuration', () => {
     [{ method: null }],
     [{ method: '' }],
     [{ method: 'post' }],
+    [{ expectedStatusCodes: '2XX' }],
+    [{ expectedStatusCodes: '200, 3Xx' }],
   ])('accepts %j as the check would run it', (config) => {
     expect(service.validateConfiguration(config)).toEqual({ valid: true });
   });

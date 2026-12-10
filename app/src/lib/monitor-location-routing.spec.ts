@@ -228,3 +228,14 @@ describe("monitor-location-routing workload capabilities", () => {
     ).resolves.toEqual([]);
   });
 });
+
+describe("sameLocationSelection", () => {
+  const { sameLocationSelection } = jest.requireActual("./monitor-location-routing") as typeof import("./monitor-location-routing");
+  it("treats a resent saved selection as unchanged, and any change to the codes or the switch as changed", () => {
+    const saved = { locationConfig: { enabled: true, locations: ["eu-central"], threshold: 50 } };
+    expect(sameLocationSelection({ locationConfig: { enabled: true, locations: ["eu-central"] } }, saved)).toBe(true);
+    expect(sameLocationSelection({ locationConfig: { enabled: true, locations: ["us-east"] } }, saved)).toBe(false);
+    expect(sameLocationSelection({ locationConfig: { enabled: false, locations: ["eu-central"] } }, saved)).toBe(false);
+    expect(sameLocationSelection(undefined, saved)).toBe(false);
+  });
+});

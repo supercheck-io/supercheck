@@ -476,7 +476,8 @@ export class EnhancedValidationService {
         };
       }
 
-      const parts = codes.split(',').map((part) => part.trim());
+      // Lower-cased like isExpectedStatus and the app's validator, which accept "2XX".
+      const parts = codes.split(',').map((part) => part.trim().toLowerCase());
 
       for (const part of parts) {
         // Range format (e.g., "200-299")
