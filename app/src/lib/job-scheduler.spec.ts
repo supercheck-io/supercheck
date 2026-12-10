@@ -14,6 +14,7 @@ const queue = {
   removeRepeatableByKey: jest.fn(),
   remove: jest.fn(),
   getJobState: jest.fn(),
+  getJobScheduler: jest.fn(),
   keys: { delayed: "q:delayed", repeat: "q:repeat" },
   toKey: (key: string) => `q:${key}`,
   client: Promise.resolve(redis),
@@ -92,6 +93,8 @@ beforeEach(() => {
   redis.zscore.mockResolvedValue(null);
   redis.hget.mockResolvedValue(null);
   queue.getJobSchedulers.mockResolvedValue([]);
+  // The lost-tick re-check reads the scheduler again: by default it has not moved since the scan.
+  queue.getJobScheduler.mockImplementation(async (key: string) => ((await queue.getJobSchedulers()) as { key: string }[]).find((entry) => entry.key === key));
   queue.upsertJobScheduler.mockResolvedValue({});
   queue.removeJobScheduler.mockResolvedValue(true);
   queue.removeRepeatable.mockResolvedValue(false);
@@ -211,6 +214,15 @@ describe("initializeJobSchedulers", () => {
     selects.push([listed("a"), listed("b")], fresh(), [jobRow("a")], fresh(), [jobRow("b")]);
     await initializeJobSchedulers();
     expect(upserted()).toEqual(["scheduled-job-a", "scheduled-job-b"]);
+  });
+
+  it("does not reschedule a past-due scheduler whose worker created the next tick since the scan", async () => {
+    const next = Date.now() - 10 * 60_000;
+    queue.getJobSchedulers.mockResolvedValue([scheduler("a", { next })]);
+    queue.getJobScheduler.mockResolvedValue({ key: "scheduled-job-a", next: Date.now() + 60_000 });
+    selects.push([listed("a")]);
+    await initializeJobSchedulers();
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
   });
 
   it("reschedules a scheduler on a stale cron or an unrecorded scheduledJobId", async () => {

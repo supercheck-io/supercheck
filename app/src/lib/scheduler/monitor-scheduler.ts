@@ -24,7 +24,7 @@ import {
 } from '@/lib/monitor-location-routing';
 
 import { recordSchedulingFailure } from '@/lib/monitor-scheduling-failure';
-import { legacyTickIsDuplicate } from './scheduler-entries';
+import { schedulerCoversTick } from './scheduler-entries';
 import { NoLiveWorkersError } from '@/lib/no-live-workers-error';
 import {
   abortMonitorCycle,
@@ -101,9 +101,14 @@ export async function processScheduledMonitor(
   if (legacyTick) {
     try {
       const { monitorSchedulerQueue } = await getQueues();
-      if (await monitorSchedulerQueue.getJobScheduler(`scheduled-monitor-${monitorId}`)) {
-        await monitorSchedulerQueue.removeRepeatableByKey(job.repeatJobKey!);
-        if (await legacyTickIsDuplicate(monitorSchedulerQueue, `scheduled-monitor-${monitorId}`, job)) return { success: false };
+      const scheduler = await monitorSchedulerQueue.getJobScheduler(`scheduled-monitor-${monitorId}`);
+      if (scheduler) {
+        // Decided before the best-effort removal, and only on the first attempt: a retry's cycle was admitted already.
+        const duplicate = job.attemptsMade === 0 && schedulerCoversTick(scheduler, job);
+        await monitorSchedulerQueue.removeRepeatableByKey(job.repeatJobKey!).catch((error: unknown) => {
+          logger.warn({ err: error, monitorId }, 'Unable to remove a legacy monitor repeatable');
+        });
+        if (duplicate) return { success: false };
       }
     } catch (error) {
       logger.warn({ err: error, monitorId }, 'Unable to check for a duplicate legacy monitor schedule');

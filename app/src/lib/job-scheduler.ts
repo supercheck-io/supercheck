@@ -22,7 +22,7 @@ import {
   upsertJobSchedule,
   type ScheduledJobData,
 } from "./scheduler/job-scheduler";
-import { isLegacyEntry, listSchedulerEntries, lostSchedulerKeys, removeLegacyEntry, removeOrphanDelayedRepeats, type SchedulerEntry } from "./scheduler/scheduler-entries";
+import { isLegacyEntry, isPastDue, listSchedulerEntries, lostSchedulerKeys, removeLegacyEntry, removeOrphanDelayedRepeats, type SchedulerEntry } from "./scheduler/scheduler-entries";
 
 interface ScheduleOptions {
   name: string;
@@ -218,7 +218,9 @@ async function syncJobSchedules(
       if (!fresh?.cron || fresh.cron !== job.cron || fresh.deletingAt) continue;
       const schedulerId = await scheduleJob({ name: job.name, cron: fresh.cron, jobId: job.id, retryLimit: 3 });
       // Migrated: the legacy repeatables of this job (any cron) go now that its scheduler exists.
-      await Promise.all((legacyByJob.get(job.id) ?? []).map((entry) => removeLegacyEntry(queue, entry)));
+      // Best effort: the scheduler is live; a failed removal is retried by the next sweep.
+      await Promise.all((legacyByJob.get(job.id) ?? []).map((entry) => removeLegacyEntry(queue, entry)))
+        .catch((error: unknown) => console.warn('[JobScheduler] Could not remove a legacy repeatable of job %s:', job.id, error));
       await db.update(jobs).set({ scheduledJobId: schedulerId, nextRunAt: getNextRunDate(fresh.cron) }).where(eq(jobs.id, job.id));
       initialized++;
     } catch (error) {
@@ -242,7 +244,8 @@ async function syncJobSchedules(
  * `entries` must be scanned before `live` is read. Returns the entries that remain.
  */
 async function removeOrphanedJobSchedules(queue: Queue, entries: SchedulerEntry[], live: Set<string>): Promise<SchedulerEntry[]> {
-  const hasScheduler = new Set(entries.filter((entry) => !isLegacyEntry(entry)).map((entry) => entry.name?.match(JOB_SCHEDULER_NAME)?.[1]));
+  // A past-due scheduler may have lost its tick: its legacy repeatable stays until the sync re-upserts it.
+  const hasScheduler = new Set(entries.filter((entry) => !isLegacyEntry(entry) && !isPastDue(entry)).map((entry) => entry.name?.match(JOB_SCHEDULER_NAME)?.[1]));
   const orphaned = entries.filter((entry) => {
     const jobId = entry.name?.match(JOB_SCHEDULER_NAME)?.[1];
     if (!jobId || !live.has(jobId)) return true;

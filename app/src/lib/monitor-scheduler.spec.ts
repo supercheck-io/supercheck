@@ -48,6 +48,13 @@ describe("aborted (timed-out) callers do not mutate the queue", () => {
     expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
   });
 
+  it("scheduleMonitor starts no legacy cleanup when aborted while the upsert was pending", async () => {
+    const ctl = new AbortController();
+    queue.upsertJobScheduler.mockImplementation(async () => ctl.abort());
+    await expect(scheduleMonitor(opts, ctl.signal)).resolves.toBe("m");
+    expect(queue.removeRepeatable).not.toHaveBeenCalled();
+  });
+
   it("scheduleMonitor upserts the scheduler, then removes a legacy repeatable at the same cadence", async () => {
     await expect(scheduleMonitor(opts)).resolves.toBe("m");
     expect(queue.upsertJobScheduler).toHaveBeenCalledWith(

@@ -8,7 +8,7 @@ import type { Redis } from "ioredis";
 import type { Queue } from "bullmq";
 import { createHash, randomUUID } from "crypto";
 import { checkedTick } from '@/lib/sentry-lazy';
-import { isLegacyEntry, listSchedulerEntries, lostSchedulerKeys, removeLegacyEntry, removeOrphanDelayedRepeats, type SchedulerEntry } from "./scheduler/scheduler-entries";
+import { isLegacyEntry, isPastDue, listSchedulerEntries, lostSchedulerKeys, removeLegacyEntry, removeOrphanDelayedRepeats, type SchedulerEntry } from "./scheduler/scheduler-entries";
 
 interface ScheduleMonitorOptions {
   monitorId: string;
@@ -91,7 +91,9 @@ async function upsertMonitorSchedule(options: ScheduleMonitorOptions, signal?: A
     );
     // A replica of the previous release may still have added the legacy repeatable at this cadence (other cadences
     // are removed by the repair sweep, and a legacy tick that sees this scheduler removes itself).
-    // Best effort: the scheduler is live, so a failure here must not report the schedule as failed.
+    // Best effort: the scheduler is live, so a failure here must not report the schedule as failed. An aborted caller
+    // starts no further mutation (an old replica may have re-added that repeatable since); the repair sweep removes it.
+    if (signal?.aborted) return options.monitorId;
     await removeLegacyMonitorRepeatable(monitorSchedulerQueue, options.monitorId, everyMs)
       .catch((error: unknown) => console.warn('[MonitorScheduler] Could not remove a legacy repeatable of monitor %s:', options.monitorId, error));
 
@@ -221,7 +223,9 @@ async function syncMonitorSchedules(
       if (!shouldRun(monitor)) continue;
       await scheduleFromRow(monitor);
       // Migrated: the legacy repeatables of this monitor (any cadence) go now that its scheduler exists.
-      await Promise.all((legacyByMonitor.get(id) ?? []).map((entry) => removeLegacyEntry(queue, entry)));
+      // Best effort: the scheduler is live; a failed removal is retried by the next sweep.
+      await Promise.all((legacyByMonitor.get(id) ?? []).map((entry) => removeLegacyEntry(queue, entry)))
+        .catch((error: unknown) => console.warn('[MonitorScheduler] Could not remove a legacy repeatable of monitor %s:', id, error));
       scheduled++;
     } catch (error) {
       console.error('[MonitorScheduler] Failed to schedule monitor %s:', id, error);
@@ -362,7 +366,8 @@ async function removeOrphanedMonitorSchedules(queue: Queue, entries: SchedulerEn
       .where(inArray(monitorSchemaDb.id, monitorIds.slice(i, i + ID_CHUNK)));
     for (const row of rows) monitorsById.set(row.id, row);
   }
-  const hasScheduler = new Set(entries.filter((entry) => !isLegacyEntry(entry)).map(monitorIdOf));
+  // A past-due scheduler may have lost its tick: its legacy repeatable stays until the sync re-upserts it.
+  const hasScheduler = new Set(entries.filter((entry) => !isLegacyEntry(entry) && !isPastDue(entry)).map(monitorIdOf));
 
   const orphaned = entries.filter((entry) => {
     const monitorId = monitorIdOf(entry);

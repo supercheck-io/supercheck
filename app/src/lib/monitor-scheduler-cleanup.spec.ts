@@ -8,6 +8,7 @@ const queue = {
   removeRepeatableByKey: jest.fn(),
   remove: jest.fn(),
   getJobState: jest.fn(),
+  getJobScheduler: jest.fn(),
   keys: { delayed: "q:delayed", repeat: "q:repeat" },
   toKey: (key: string) => `q:${key}`,
   client: Promise.resolve(redis),
@@ -67,6 +68,8 @@ beforeEach(() => {
   redis.exists.mockResolvedValue(0);
   queue.getJobState.mockResolvedValue("unknown");
   queue.getJobSchedulers.mockResolvedValue([]);
+  // The lost-tick re-check reads the scheduler again: by default it has not moved since the scan.
+  queue.getJobScheduler.mockImplementation(async (key: string) => ((await queue.getJobSchedulers()) as { key: string }[]).find((entry) => entry.key === key));
   queue.removeJobScheduler.mockResolvedValue(true);
   queue.removeRepeatableByKey.mockResolvedValue(true);
   queue.removeRepeatable.mockResolvedValue(false);
@@ -187,6 +190,18 @@ describe("migration from legacy repeatables", () => {
     expect(queue.removeRepeatableByKey.mock.calls.map(([key]) => key).sort()).toEqual([`md5:${A}`, `md5:${B}`]);
     expect(queue.removeJobScheduler).not.toHaveBeenCalled();
     expect(queue.upsertJobScheduler).not.toHaveBeenCalled(); // A's scheduler is current
+  });
+
+  it("keeps the legacy repeatable next to a lost scheduler until the re-upsert, and still reports success when its removal fails", async () => {
+    queue.getJobSchedulers.mockResolvedValue([scheduler(A, 1, { next: Date.now() - 10 * 60_000 }), legacy(A, 5)]);
+    queue.upsertJobScheduler.mockImplementation(async () => void events.push("upsert"));
+    queue.removeRepeatableByKey.mockImplementation(async () => {
+      events.push("remove-legacy");
+      throw new Error("redis down");
+    });
+    selects.push([orphanRow(A)], [activeRow(A)], [activeRow(A)]);
+    await expect(initializeMonitorSchedulers()).resolves.toEqual({ success: true, scheduled: 1, failed: 0 });
+    expect(events.filter((e) => e !== "select")).toEqual(["upsert", "remove-legacy"]);
   });
 });
 

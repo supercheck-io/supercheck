@@ -28,7 +28,7 @@ import {
 import { polarUsageService } from '@/lib/services/polar-usage.service';
 import { getSafeExecutionQueueErrorDetails } from '@/lib/execution-api-responses';
 import { isDeletingError } from '@/lib/deletion/errors';
-import { legacyTickIsDuplicate } from './scheduler-entries';
+import { schedulerCoversTick } from './scheduler-entries';
 
 const logger = queueLogger;
 
@@ -130,11 +130,14 @@ async function dropDuplicateLegacyTick(jobId: string, tick: Job): Promise<boolea
   if (!tick.repeatJobKey || tick.repeatJobKey === jobSchedulerId(jobId)) return false;
   try {
     const { jobSchedulerQueue } = await getQueues();
-    if (!(await jobSchedulerQueue.getJobScheduler(jobSchedulerId(jobId)))) return false;
-    await jobSchedulerQueue.removeRepeatableByKey(tick.repeatJobKey);
-    // A tick whose slot came before the scheduler's first fire (it waited behind a backlog) is not covered: it runs.
-    const duplicate = await legacyTickIsDuplicate(jobSchedulerQueue, jobSchedulerId(jobId), tick);
-    logger.warn({ jobId, duplicate }, 'Removed a legacy repeatable next to the job scheduler');
+    const scheduler = await jobSchedulerQueue.getJobScheduler(jobSchedulerId(jobId));
+    if (!scheduler) return false;
+    // Decided before the best-effort removal, and only on the first attempt: a retry was admitted already.
+    const duplicate = tick.attemptsMade === 0 && schedulerCoversTick(scheduler, tick);
+    await jobSchedulerQueue.removeRepeatableByKey(tick.repeatJobKey).catch((error: unknown) => {
+      logger.warn({ jobId, error }, 'Unable to remove a legacy repeatable next to the job scheduler');
+    });
+    logger.warn({ jobId, duplicate }, 'Legacy repeatable found next to the job scheduler');
     return duplicate;
   } catch (error) {
     logger.warn({ jobId, error }, 'Unable to check for a duplicate legacy job schedule');

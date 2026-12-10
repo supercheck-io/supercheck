@@ -5,6 +5,7 @@
  * the periodic repair read the whole set; schedule and unschedule touch one id.
  */
 import type { Queue } from "bullmq";
+import { CronExpressionParser } from "cron-parser";
 import type { Redis } from "ioredis";
 
 export interface SchedulerEntry {
@@ -34,21 +35,33 @@ const PENDING_TICK_STATES = new Set(["delayed", "waiting", "prioritized", "activ
 export async function lostSchedulerKeys(queue: Queue, entries: SchedulerEntry[]): Promise<Set<string>> {
   const lost = new Set<string>();
   for (const entry of entries.filter((e) => !isLegacyEntry(e) && isPastDue(e))) {
-    if (!PENDING_TICK_STATES.has(await queue.getJobState(`repeat:${entry.key}:${entry.next}`))) lost.add(entry.key);
+    if (PENDING_TICK_STATES.has(await queue.getJobState(`repeat:${entry.key}:${entry.next}`))) continue;
+    // The worker may have run that tick and created the next one since the scan: then it is not lost.
+    if ((await queue.getJobScheduler(entry.key))?.next === entry.next) lost.add(entry.key);
   }
   return lost;
 }
 
+type SchedulerState = { next?: number | null; iterationCount?: number | null; every?: number | string | null; pattern?: string | null; tz?: string | null };
+
 /**
- * Whether a legacy repeatable's tick duplicates the entity's job scheduler (mid-rollout an old replica can add one next
- * to it). A scheduler that has fired already, or whose next fire is not after this tick's slot, covers it. A scheduler
- * created after the tick's slot (the tick waited behind a backlog) does not: that tick still runs, once.
+ * Whether the entity's job scheduler covers a legacy repeatable's tick (mid-rollout an old replica can add one next to
+ * it). Covered means the scheduler fires at or after the tick's slot: its pending fire is not later than the slot, or
+ * its first fire was. A tick whose slot came before the scheduler's first fire (it waited behind a backlog) is not
+ * covered: it still runs, once. The first fire is found from the fired count (`iterationCount - 1`) and the cadence.
  */
-export async function legacyTickIsDuplicate(queue: Queue, schedulerId: string, tick: { timestamp: number; delay?: number; opts?: { delay?: number } }): Promise<boolean> {
-  const scheduler = await queue.getJobScheduler(schedulerId);
-  if (!scheduler) return false;
+export function schedulerCoversTick(scheduler: SchedulerState, tick: { timestamp: number; delay?: number; opts?: { delay?: number } }): boolean {
   const tickFireAt = tick.timestamp + (tick.opts?.delay ?? tick.delay ?? 0);
-  return (scheduler.iterationCount ?? 1) > 1 || (scheduler.next ?? Infinity) <= tickFireAt;
+  const next = scheduler.next ?? Infinity;
+  if (next <= tickFireAt) return true;
+  const fired = (scheduler.iterationCount ?? 1) - 1;
+  if (fired <= 0 || !Number.isFinite(next)) return false;
+  if (scheduler.every != null) return next - fired * Number(scheduler.every) <= tickFireAt;
+  if (!scheduler.pattern) return false;
+  // Walk back from the pending fire; stops at the first slot not after the tick, so a recent tick costs a few steps.
+  const slots = CronExpressionParser.parse(scheduler.pattern, { currentDate: new Date(next), tz: scheduler.tz ?? undefined });
+  for (let i = 0; i < fired; i++) if (slots.prev().getTime() <= tickFireAt) return true;
+  return false;
 }
 
 /** A legacy repeatable: its key is an md5 of the repeat options, not the job name. */
