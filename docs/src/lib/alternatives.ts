@@ -241,6 +241,7 @@ export const alternatives: AlternativesPage[] = [
         name: "Checkly",
         href: "/compare/checkly",
         summary: "Hosted API and Playwright browser checks, managed as code with a CLI.",
+        // CLI licence: https://github.com/checkly/checkly-cli/blob/main/LICENSE
         license: "Commercial; the Checkly CLI is Apache-2.0",
         selfHost: "No self-hosted edition listed",
         hosted: "Free Hobby plan with 1,000 browser runs a month; Starter and Team plans from $24 and $64 a month on annual billing",
@@ -311,6 +312,7 @@ export const alternatives: AlternativesPage[] = [
         name: "Checkly",
         href: "/compare/checkly",
         summary: "Hosted API and Playwright browser checks, managed as code with a CLI.",
+        // CLI licence: https://github.com/checkly/checkly-cli/blob/main/LICENSE
         license: "Commercial; the Checkly CLI is Apache-2.0",
         selfHost: "No self-hosted edition listed",
         hosted: "Free Hobby plan with 1,000 browser runs a month; Starter and Team plans from $24 and $64 a month on annual billing",

@@ -273,6 +273,7 @@ export const comparisons: Comparison[] = [
       cap("k6 load testing", "Not listed"),
       cap("Status pages", "1 on Free, unlimited on Growth and above"),
       cap("AI incident investigation", "Root cause suggestions and runbook generation, billed per token"),
+      // https://github.com/OneUptime/oneuptime/blob/master/LICENSE (ee/ is under ee/LICENSE)
       { ...SELF_HOST, vendor: "Apache 2.0 except the ee/ directory. Community Edition free to self-host" },
     ],
     chooseSupercheck: [
