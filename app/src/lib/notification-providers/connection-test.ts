@@ -562,6 +562,11 @@ export async function testTeamsConnection(config: NotificationProviderConfig) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
 
+      // Microsoft's proxy answers 200 for a webhook that does not exist, flagged only by this header.
+      if (response.headers.get("x-proxyerrormessage")) {
+        throw new Error("Microsoft Teams did not accept the message: check the webhook URL");
+      }
+
       return NextResponse.json({
         success: true,
         message: "Microsoft Teams connection successful",

@@ -1730,6 +1730,53 @@ describe('NotificationService', () => {
       );
     });
 
+    it('accepts a 200 with an empty body when no proxy error is flagged', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: { get: () => null },
+        text: jest.fn().mockResolvedValue(''),
+      });
+
+      expect(await service.sendNotification(teamsProvider, basePayload)).toBe(
+        true,
+      );
+    });
+
+    it('accepts a real incoming webhook 200 with body "1"', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: { get: () => null },
+        text: jest.fn().mockResolvedValue('1'),
+      });
+
+      expect(await service.sendNotification(teamsProvider, basePayload)).toBe(
+        true,
+      );
+    });
+
+    it('rejects a 200 carrying x-proxyerrormessage even with a "1" body', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: {
+          get: (name: string) =>
+            name.toLowerCase() === 'x-proxyerrormessage'
+              ? 'webhook not found'
+              : null,
+        },
+        text: jest.fn().mockResolvedValue('1'),
+      });
+
+      expect(await service.sendNotification(teamsProvider, basePayload)).toBe(
+        false,
+      );
+    });
+
     it('should include Adaptive Card payload', async () => {
       await service.sendNotification(teamsProvider, basePayload);
 
