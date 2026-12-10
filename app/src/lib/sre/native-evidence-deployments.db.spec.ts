@@ -125,8 +125,10 @@ it("leads with at most three deploys, one per deploy, and never lets deploys cro
     organizationId: org.id, projectId: project.id, incidentNumber: 1, title: "Errors", severity: "sev2", status: "triggered",
   }).returning();
   const base = { organizationId: org.id, projectId: project.id, incidentId: incident.id, sourceUri: "supercheck://x" };
+  // One instant for every deploy: separate hoursAgo() calls can land a millisecond apart and reorder them.
+  const deployedAt = hoursAgo(5);
   const deploy = (n: number, status: string, createdAt: Date) => ({ ...base, sourceType: "native" as const, evidenceType: "deployment" as const,
-    title: `Deploy ${n} (${status})`, citationQuery: `sre_service_deployments.id = d${n}`, observedAt: hoursAgo(5), createdAt });
+    title: `Deploy ${n} (${status})`, citationQuery: `sre_service_deployments.id = d${n}`, observedAt: deployedAt, createdAt });
   await mockDatabase.insert(schema.sreEvidenceItems).values([
     // Deploy 1 stored twice: in progress, then re-collected after it finished.
     deploy(1, "in progress", hoursAgo(2)), deploy(1, "succeeded", hoursAgo(1)),

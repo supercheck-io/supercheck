@@ -137,6 +137,8 @@ const NO_CONNECT_CODES = new Set([
 ]);
 // The completed marker only guards late sibling completions within a job's lifetime (attempts x 15-min lock + backoff + busy retries, under ~80 min); later duplicates are still guarded by the persisted group receipt (monitor_group_evaluations) in the DB.
 export const AGGREGATION_COMPLETED_TTL_SECONDS = 2 * 60 * 60;
+/** Same bound as the cycle path's MAX_NOTIFY_ATTEMPTS (not imported: monitor-control depends on this module). */
+const MAX_GROUP_NOTIFY_ATTEMPTS = 5;
 
 function serializeResponseData(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -812,7 +814,7 @@ export class MonitorService {
     if (groupEvaluation && !claimToken) return;
     try {
       // Use consolidated alert evaluation method with threshold support
-      await this.evaluateAndSendAlert({
+      const outcome = await this.evaluateAndSendAlert({
         monitorId,
         monitor,
         previousStatus,
@@ -830,8 +832,38 @@ export class MonitorService {
           })),
         },
       });
+      // `monitor` was read before this check's status write. When this check just sent the down alert, that alert
+      // covers the expired certificate; below the failure threshold no alert went out, so the notice still does.
+      const committed =
+        outcome?.alertSent && outcome.alertType === 'failure'
+          ? { ...monitor, status: currentStatus }
+          : monitor;
       for (const result of results) {
-        await this.checkSslExpirationAlert(result, monitor);
+        await this.checkSslExpirationAlert(result, committed);
+      }
+      // A failed delivery (e.g. a recovery hold that could not be written) must not write the receipt: fail as busy
+      // so the job retries, bounded like the cycle path, then give up loudly.
+      if (groupEvaluation && outcome?.deliveryFailed) {
+        const redis = this.redisService.getClient();
+        const key = `monitor:group:notify-attempts:${monitorId}:${groupEvaluation.executionGroupId}`;
+        // One transaction, so a crash between the two cannot leave the counter without a TTL.
+        const replies = await redis
+          .multi()
+          .incr(key)
+          .expire(key, AGGREGATION_COMPLETED_TTL_SECONDS)
+          .exec();
+        const failed = replies?.find(([error]) => error);
+        if (!replies || failed)
+          throw (
+            failed?.[0] ??
+            new Error(`Counting notify attempts for ${key} failed`)
+          );
+        const attempts = Number(replies[0][1]);
+        if (attempts < MAX_GROUP_NOTIFY_ATTEMPTS)
+          throw new MonitorAggregationBusyError();
+        this.logger.error(
+          `Giving up delivering the alert for group ${groupEvaluation.executionGroupId} after ${attempts} failed attempts`,
+        );
       }
     } catch (error) {
       if (groupEvaluation && claimToken)
