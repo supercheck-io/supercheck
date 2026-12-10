@@ -35,7 +35,8 @@ jest.mock("@/utils/db", () => {
         from: (table: unknown) => ({
           where: () => {
             const rows = table === schema.jobs ? jobRows : (monitorSelects.shift() ?? []);
-            return Object.assign(Promise.resolve(rows), { limit: async () => rows });
+            const result = Promise.resolve(rows);
+            return Object.assign(result, { limit: async () => rows, orderBy: () => result });
           },
         }),
       }),
@@ -50,10 +51,18 @@ jest.mock("./queue", () => ({
   DATA_LIFECYCLE_CLEANUP_QUEUE: "data-lifecycle-cleanup",
   DATA_LIFECYCLE_URGENT_QUEUE: "data-lifecycle-urgent",
 }));
-jest.mock("./scheduler/job-scheduler", () => ({ processScheduledJob: jest.fn() }));
+jest.mock("./scheduler/job-scheduler", () => ({
+  jobSchedulerId: (id: string) => `scheduled-job-${id}`,
+  JOB_SCHEDULE_TZ: "UTC",
+  upsertJobSchedule: (q: Queue, id: string, data: Record<string, unknown>, pattern: string, tz: string) =>
+    q.upsertJobScheduler(id, { pattern, tz }, { name: id, data, opts: { removeOnComplete: true, removeOnFail: 100, attempts: 3, backoff: { type: "exponential", delay: 5000 } } }),
+  removeLegacyJobRepeatable: (q: Queue, id: string, pattern: string, tz: string) => q.removeRepeatable(id, { pattern, tz }, id),
+  processScheduledJob: jest.fn(),
+}));
 
 import { getQueues } from "./queue";
-import { initializeMonitorSchedulers } from "./monitor-scheduler";
+import { initializeMonitorSchedulers, monitorOffsetMs, removeScheduledMonitor, repairMonitorSchedules, scheduleMonitor } from "./monitor-scheduler";
+import { initializeJobSchedulers, scheduleJob } from "./job-scheduler";
 import { DataLifecycleService, redisCursorStore, type CleanupStrategyConfig } from "./data-lifecycle-service";
 import { acquireOwnedLock } from "./cleanup-lock";
 
@@ -63,6 +72,7 @@ const suite = process.env.TEST_REDIS_URL ? describe : describe.skip;
 suite("scheduler upgrade (real Redis, BullMQ)", () => {
   let redis: Redis;
   let monitorQueue: Queue;
+  let jobQueue: Queue;
   let lifecycleQueue: Queue;
   let urgentLifecycleQueue: Queue;
   const services: DataLifecycleService[] = [];
@@ -76,10 +86,12 @@ suite("scheduler upgrade (real Redis, BullMQ)", () => {
   beforeAll(async () => {
     redis = new Redis(process.env.TEST_REDIS_URL!, { maxRetriesPerRequest: null });
     monitorQueue = new Queue("monitor-scheduler", { connection: redis });
+    jobQueue = new Queue("job-scheduler", { connection: redis });
     lifecycleQueue = new Queue("data-lifecycle-cleanup", { connection: redis });
     urgentLifecycleQueue = new Queue("data-lifecycle-urgent", { connection: redis });
     (getQueues as jest.Mock).mockResolvedValue({
       monitorSchedulerQueue: monitorQueue,
+      jobSchedulerQueue: jobQueue,
       redisConnection: redis,
     });
     jest.spyOn(console, "log").mockImplementation(() => {});
@@ -87,6 +99,7 @@ suite("scheduler upgrade (real Redis, BullMQ)", () => {
   });
   beforeEach(async () => {
     monitorSelects = [];
+    jobRows.length = 0;
     await clear();
   });
   afterEach(async () => {
@@ -94,7 +107,7 @@ suite("scheduler upgrade (real Redis, BullMQ)", () => {
   });
   afterAll(async () => {
     await clear();
-    await Promise.all([monitorQueue, lifecycleQueue, urgentLifecycleQueue].map((q) => q.close()));
+    await Promise.all([monitorQueue, jobQueue, lifecycleQueue, urgentLifecycleQueue].map((q) => q.close()));
     await redis.quit();
   });
 
@@ -245,37 +258,118 @@ suite("scheduler upgrade (real Redis, BullMQ)", () => {
     });
   });
 
-  describe("monitor orphan cleanup", () => {
-    const M_PAUSED = "55555555-5555-5555-5555-555555555555";
-    const M_ENABLED = "11111111-1111-1111-1111-111111111111";
-    const M_DELETED = "22222222-2222-2222-2222-222222222222";
-    const M_DISABLED = "33333333-3333-3333-3333-333333333333";
-    const oldScheduleMonitor = (id: string) =>
-      monitorQueue.add(`scheduled-monitor-${id}`, { monitorId: id }, { repeat: { every: 300000 }, removeOnComplete: true, removeOnFail: 100, jobId: `scheduled-monitor-${id}` });
+  const M_ENABLED = "11111111-1111-1111-1111-111111111111";
+  const M_DELETED = "22222222-2222-2222-2222-222222222222";
+  const M_DISABLED = "33333333-3333-3333-3333-333333333333";
+  const M_PAUSED = "55555555-5555-5555-5555-555555555555";
+  const J = "66666666-6666-6666-6666-666666666666";
+  const FIVE_MIN = 300_000;
+  const monitorRow = (id: string, over: Row = {}) => ({ id, projectId: "p", type: "http_request", target: "t", config: {}, frequencyMinutes: 5, enabled: true, status: "up", deletingAt: null, scheduledJobId: id, ...over });
 
-    it("keeps an enabled monitor whose scheduledJobId is not written yet; removes deleted and disabled ones", async () => {
-      await Promise.all([M_ENABLED, M_DELETED, M_DISABLED].map(oldScheduleMonitor));
+  // ---- what the previous release wrote: a legacy repeatable, the offset shifted back one interval when past ----
+  const oldScheduleMonitor = (id: string, every = FIVE_MIN) => {
+    const hash = require("crypto").createHash("sha1").update(id).digest().readUInt32BE(0) % every;
+    const offset = hash > Date.now() % every ? hash - every : hash;
+    return monitorQueue.add(`scheduled-monitor-${id}`, { monitorId: id }, { repeat: { every, offset }, removeOnComplete: true, removeOnFail: 100, jobId: `scheduled-monitor-${id}` });
+  };
+  /** The previous release's scheduleMonitor on an edit: scan, remove every match (also our scheduler), add a legacy repeatable. */
+  const oldEditMonitor = async (id: string) => {
+    for (const job of await monitorQueue.getRepeatableJobs()) if (job.key.includes(id) || job.name === `scheduled-monitor-${id}`) await monitorQueue.removeRepeatableByKey(job.key);
+    await oldScheduleMonitor(id);
+  };
+  const oldScheduleJob = (id: string, pattern = "0 * * * *") =>
+    jobQueue.add(`scheduled-job-${id}`, { jobId: id }, { repeat: { pattern, tz: "UTC" }, removeOnComplete: true, removeOnFail: 100, jobId: `scheduled-job-${id}`, attempts: 3, backoff: { type: "exponential", delay: 5000 } });
+  const entries = async (q: Queue) => (await q.getJobSchedulers()).map((e) => ({ key: e.key, name: e.name, every: e.every, pattern: e.pattern, next: e.next }));
+  const delayedIds = async (q: Queue) => (await q.getDelayed()).map((j) => j.id).sort();
+
+  describe("monitor job schedulers", () => {
+    it("migrates a legacy repeatable to one scheduler on the same series, without an extra or immediate check", async () => {
+      await oldScheduleMonitor(M_ENABLED);
+      const [legacyTick] = await monitorQueue.getDelayed();
+      const legacyFireAt = legacyTick.timestamp + legacyTick.delay; // the legacy zset score is the slot start, not the fire time
+      monitorSelects = [[monitorRow(M_ENABLED)], [monitorRow(M_ENABLED)], [monitorRow(M_ENABLED)]];
+      await expect(initializeMonitorSchedulers()).resolves.toMatchObject({ success: true, scheduled: 1 });
+      const after = await entries(monitorQueue);
+      expect(after).toEqual([{ key: `scheduled-monitor-${M_ENABLED}`, name: `scheduled-monitor-${M_ENABLED}`, every: FIVE_MIN, pattern: undefined, next: legacyFireAt }]);
+      expect(await delayedIds(monitorQueue)).toEqual([`repeat:scheduled-monitor-${M_ENABLED}:${legacyFireAt}`]);
+      await noImmediateFire(monitorQueue);
+      expect((await monitorQueue.getJobScheduler(`scheduled-monitor-${M_ENABLED}`))?.offset).toBe(monitorOffsetMs(M_ENABLED, FIVE_MIN));
+
+      // A second start finds it current and leaves it as it is.
+      monitorSelects = [[monitorRow(M_ENABLED)], [monitorRow(M_ENABLED)]];
+      await initializeMonitorSchedulers();
+      expect(await entries(monitorQueue)).toEqual(after);
+      expect(await delayedIds(monitorQueue)).toEqual([`repeat:scheduled-monitor-${M_ENABLED}:${legacyFireAt}`]);
+    });
+
+    it("removes deleted, disabled and paused monitors' legacy repeatables, keeps an unrecorded enabled one", async () => {
+      await Promise.all([M_ENABLED, M_DELETED, M_DISABLED, M_PAUSED].map((id) => oldScheduleMonitor(id)));
       monitorSelects = [
-        [
-          { id: M_ENABLED, enabled: true, status: "up", scheduledJobId: null },
-          { id: M_DISABLED, enabled: false, status: "up", scheduledJobId: M_DISABLED },
-        ],
-        [], // no active monitors to re-schedule
+        [monitorRow(M_ENABLED, { scheduledJobId: null }), monitorRow(M_DISABLED, { enabled: false }), monitorRow(M_PAUSED, { status: "paused" })],
+        [], // no active monitors to re-schedule (the enabled one is scheduled by its own write path)
       ];
       await initializeMonitorSchedulers();
       expect((await monitorQueue.getRepeatableJobs()).map((j) => j.name)).toEqual([`scheduled-monitor-${M_ENABLED}`]);
       expect(await redis.exists("monitor:scheduler:init:lock")).toBe(0); // released after success
     });
 
-    it("removes the repeatable of a paused monitor and keeps the init lock of another holder", async () => {
-      await oldScheduleMonitor(M_PAUSED);
-      monitorSelects = [[{ id: M_PAUSED, enabled: true, status: "paused", scheduledJobId: M_PAUSED }], []];
-      await initializeMonitorSchedulers();
-      expect(await monitorQueue.getRepeatableJobs()).toHaveLength(0);
+    it("an old replica's edit after the migration is folded back into one scheduler by the next schedule and by repair", async () => {
+      monitorSelects = [[]];
+      await scheduleMonitor({ monitorId: M_ENABLED, frequencyMinutes: 5, jobData: { monitorId: M_ENABLED, type: "http_request", target: "t" } as never });
+      // The previous release sees the scheduler as a repeatable of the monitor (name and cadence).
+      expect((await monitorQueue.getRepeatableJobs()).map((j) => ({ name: j.name, every: Number(j.every) }))).toEqual([{ name: `scheduled-monitor-${M_ENABLED}`, every: FIVE_MIN }]);
+      await oldEditMonitor(M_ENABLED);
+      expect((await entries(monitorQueue)).map((e) => e.key)).not.toContain(`scheduled-monitor-${M_ENABLED}`);
 
-      await redis.set("monitor:scheduler:init:lock", "other-holder", "EX", 60);
-      await expect(initializeMonitorSchedulers()).resolves.toMatchObject({ scheduled: 0 });
-      expect(await redis.get("monitor:scheduler:init:lock")).toBe("other-holder");
+      monitorSelects = [[]];
+      await scheduleMonitor({ monitorId: M_ENABLED, frequencyMinutes: 5, jobData: { monitorId: M_ENABLED, type: "http_request", target: "t" } as never });
+      expect((await entries(monitorQueue)).map((e) => e.key)).toEqual([`scheduled-monitor-${M_ENABLED}`]);
+      expect(await monitorQueue.getJobCounts("delayed")).toMatchObject({ delayed: 1 });
+
+      // A legacy repeatable at another cadence is removed by the repair sweep.
+      await oldScheduleMonitor(M_ENABLED, 60_000);
+      monitorSelects = [[monitorRow(M_ENABLED)], [monitorRow(M_ENABLED)]];
+      await repairMonitorSchedules();
+      expect((await entries(monitorQueue)).map((e) => e.key)).toEqual([`scheduled-monitor-${M_ENABLED}`]);
+      expect(await monitorQueue.getJobCounts("delayed")).toMatchObject({ delayed: 1 });
+    });
+
+    it("unschedules with the next delayed tick, and repair drops a delayed tick whose schedule is gone", async () => {
+      monitorSelects = [[]];
+      await scheduleMonitor({ monitorId: M_ENABLED, frequencyMinutes: 5, jobData: { monitorId: M_ENABLED, type: "http_request", target: "t" } as never });
+      await expect(removeScheduledMonitor(M_ENABLED)).resolves.toBe(true);
+      await expect(removeScheduledMonitor(M_ENABLED)).resolves.toBe(false);
+      expect(await monitorQueue.getJobCounts("delayed")).toMatchObject({ delayed: 0 });
+
+      monitorSelects = [[]];
+      await scheduleMonitor({ monitorId: M_DELETED, frequencyMinutes: 5, jobData: { monitorId: M_DELETED, type: "http_request", target: "t" } as never });
+      await redis.zrem(`${prefix}:monitor-scheduler:repeat`, `scheduled-monitor-${M_DELETED}`); // a zombie tick
+      monitorSelects = [[]];
+      await repairMonitorSchedules();
+      expect(await monitorQueue.getJobCounts("delayed")).toMatchObject({ delayed: 0 });
+    });
+  });
+
+  describe("job schedulers", () => {
+    const row = { id: J, name: "Job", cron: "0 * * * *", cronSchedule: "0 * * * *", scheduledJobId: J, projectId: "p", organizationId: "o", deletingAt: null };
+
+    it("migrates a legacy cron repeatable to one scheduler with the same next fire; the hot path removes an old replica's re-add", async () => {
+      await oldScheduleJob(J);
+      const [before] = await jobQueue.getRepeatableJobs();
+      jobRows.push(row);
+      await expect(initializeJobSchedulers()).resolves.toMatchObject({ success: true, initialized: 1 });
+      const after = await entries(jobQueue);
+      expect(after).toEqual([{ key: `scheduled-job-${J}`, name: `scheduled-job-${J}`, every: undefined, pattern: "0 * * * *", next: before.next }]);
+      await noImmediateFire(jobQueue);
+      expect((await jobQueue.getJobScheduler(`scheduled-job-${J}`))?.tz).toBe("UTC");
+
+      await initializeJobSchedulers(); // current: untouched
+      expect(await entries(jobQueue)).toEqual(after);
+
+      await oldScheduleJob(J); // an old replica's save adds the legacy repeatable again
+      await scheduleJob({ name: "Job", cron: "0 * * * *", jobId: J });
+      expect((await entries(jobQueue)).map((e) => e.key)).toEqual([`scheduled-job-${J}`]);
+      expect(await jobQueue.getJobCounts("delayed")).toMatchObject({ delayed: 1 });
     });
   });
 });

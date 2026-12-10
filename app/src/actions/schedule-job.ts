@@ -119,7 +119,6 @@ export async function scheduleCronJob(
     const scheduleName = await scheduleJob({
       name: job.name,
       cron: cronExpression,
-      timezone: "UTC", // Could make this configurable in the future
       jobId: jobId,
       retryLimit: 1,
     });

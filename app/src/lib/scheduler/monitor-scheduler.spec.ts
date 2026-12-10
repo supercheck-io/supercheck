@@ -144,13 +144,85 @@ describe("monitor-scheduler", () => {
     expect(removeRepeatableByKey).toHaveBeenCalledWith("repeat-key");
   });
 
-  it("keeps the schedule of a paused monitor, which a resume may be re-adding under the same key", async () => {
+  it("keeps the scheduler of a paused monitor, which a resume may be re-adding under the same id", async () => {
     mockMonitorsFindFirst.mockResolvedValue({ status: "paused" });
     const removeRepeatableByKey = jest.fn().mockResolvedValue(true);
     (getQueues as jest.Mock).mockResolvedValue({ monitorSchedulerQueue: { removeRepeatableByKey } });
-    const job = { data: { monitorId: "monitor-1", type: "website", target: "https://example.com" }, repeatJobKey: "repeat-key" };
+    const job = { data: { monitorId: "monitor-1", type: "website", target: "https://example.com" }, repeatJobKey: "scheduled-monitor-monitor-1" };
     await expect(processScheduledMonitor(job as never)).resolves.toEqual({ success: false });
     expect(removeRepeatableByKey).not.toHaveBeenCalled();
+  });
+
+  it("drops a legacy repeatable of a paused monitor (resume never re-creates one)", async () => {
+    mockMonitorsFindFirst.mockResolvedValue({ status: "paused" });
+    const removeRepeatableByKey = jest.fn().mockResolvedValue(true);
+    (getQueues as jest.Mock).mockResolvedValue({ monitorSchedulerQueue: { removeRepeatableByKey } });
+    const job = { data: { monitorId: "monitor-1", type: "website", target: "https://example.com" }, repeatJobKey: "md5-key" };
+    await expect(processScheduledMonitor(job as never)).resolves.toEqual({ success: false });
+    expect(removeRepeatableByKey).toHaveBeenCalledWith("md5-key");
+  });
+
+  it("a legacy tick next to the monitor's scheduler removes itself and does not run", async () => {
+    const removeRepeatableByKey = jest.fn().mockResolvedValue(true);
+    // Fired twice a minute apart: its first fire (a minute ago) was before this tick's slot.
+    const getJobScheduler = jest.fn().mockResolvedValue({ key: "scheduled-monitor-monitor-1", iterationCount: 3, every: 60_000, next: Date.now() + 60_000 });
+    (getQueues as jest.Mock).mockResolvedValue({ monitorSchedulerQueue: { removeRepeatableByKey, getJobScheduler } });
+    const job = { data: { monitorId: "monitor-1", type: "website", target: "https://example.com" }, repeatJobKey: "md5-key", attemptsMade: 0, timestamp: Date.now(), opts: { delay: 0 } };
+    await expect(processScheduledMonitor(job as never)).resolves.toEqual({ success: false });
+    expect(getJobScheduler).toHaveBeenCalledWith("scheduled-monitor-monitor-1");
+    expect(removeRepeatableByKey).toHaveBeenCalledWith("md5-key");
+    expect(enqueueMonitorLocationJobs).not.toHaveBeenCalled();
+  });
+
+  it("still skips a covered legacy tick when removing its repeatable fails", async () => {
+    const removeRepeatableByKey = jest.fn().mockRejectedValue(new Error("redis down"));
+    const getJobScheduler = jest.fn().mockResolvedValue({ key: "scheduled-monitor-monitor-1", iterationCount: 3, every: 60_000, next: Date.now() + 60_000 });
+    (getQueues as jest.Mock).mockResolvedValue({ monitorSchedulerQueue: { removeRepeatableByKey, getJobScheduler } });
+    const job = { data: { monitorId: "monitor-1", type: "website", target: "https://example.com" }, repeatJobKey: "md5-key", attemptsMade: 0, timestamp: Date.now(), opts: { delay: 0 } };
+    await expect(processScheduledMonitor(job as never)).resolves.toEqual({ success: false });
+    expect(enqueueMonitorLocationJobs).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a retry of an admitted legacy tick", { attemptsMade: 1, timestamp: Date.now() }],
+    ["a legacy tick from before the scheduler's first fire", { attemptsMade: 0, timestamp: Date.now() - 5 * 60_000 }],
+  ])("%s still publishes its cycle", async (_label, tick) => {
+    const removeRepeatableByKey = jest.fn().mockResolvedValue(true);
+    const getJobScheduler = jest.fn().mockResolvedValue({ key: "scheduled-monitor-monitor-1", iterationCount: 3, every: 60_000, next: Date.now() + 60_000 });
+    (getQueues as jest.Mock).mockResolvedValue({ monitorSchedulerQueue: { removeRepeatableByKey, getJobScheduler }, monitorExecutionQueue: { "eu-central": {} } });
+    mockResolveMonitorLocations.mockResolvedValue(["eu-central"]);
+    (partitionMonitorLocationsByAvailability as jest.Mock).mockResolvedValue({ enqueuedLocations: ["eu-central"], skippedLocations: [] });
+    (enqueueMonitorLocationJobs as jest.Mock).mockResolvedValue("group");
+    const job = { data: { monitorId: "monitor-1", type: "website", target: "https://example.com" }, repeatJobKey: "md5-key", opts: { delay: 0, attempts: 3 }, ...tick };
+    await processScheduledMonitor(job as never);
+    expect(removeRepeatableByKey).toHaveBeenCalledWith("md5-key");
+    expect(enqueueMonitorLocationJobs).toHaveBeenCalled();
+  });
+
+  it("a legacy tick whose slot came before the new scheduler's first fire still runs once, and drops its repeatable", async () => {
+    const removeRepeatableByKey = jest.fn().mockResolvedValue(true);
+    const getJobScheduler = jest.fn().mockResolvedValue({ key: "scheduled-monitor-monitor-1", iterationCount: 1, next: Date.now() + 60_000 });
+    (getQueues as jest.Mock).mockResolvedValue({ monitorSchedulerQueue: { removeRepeatableByKey, getJobScheduler }, monitorExecutionQueue: { "eu-central": {} } });
+    mockResolveMonitorLocations.mockResolvedValue(["eu-central"]);
+    (partitionMonitorLocationsByAvailability as jest.Mock).mockResolvedValue({ enqueuedLocations: ["eu-central"], skippedLocations: [] });
+    (enqueueMonitorLocationJobs as jest.Mock).mockResolvedValue("group");
+    const job = { data: { monitorId: "monitor-1", type: "website", target: "https://example.com" }, repeatJobKey: "md5-key", timestamp: Date.now() - 120_000, opts: { delay: 0 } };
+    await processScheduledMonitor(job as never);
+    expect(removeRepeatableByKey).toHaveBeenCalledWith("md5-key");
+    expect(enqueueMonitorLocationJobs).toHaveBeenCalled();
+  });
+
+  it("a legacy tick of a monitor not yet migrated runs normally", async () => {
+    const removeRepeatableByKey = jest.fn();
+    const getJobScheduler = jest.fn().mockResolvedValue(undefined);
+    (getQueues as jest.Mock).mockResolvedValue({ monitorSchedulerQueue: { removeRepeatableByKey, getJobScheduler }, monitorExecutionQueue: { "eu-central": {} } });
+    mockResolveMonitorLocations.mockResolvedValue(["eu-central"]);
+    (partitionMonitorLocationsByAvailability as jest.Mock).mockResolvedValue({ enqueuedLocations: ["eu-central"], skippedLocations: [] });
+    (enqueueMonitorLocationJobs as jest.Mock).mockResolvedValue("group");
+    const job = { data: { monitorId: "monitor-1", type: "website", target: "https://example.com" }, repeatJobKey: "md5-key" };
+    await processScheduledMonitor(job as never);
+    expect(removeRepeatableByKey).not.toHaveBeenCalled();
+    expect(enqueueMonitorLocationJobs).toHaveBeenCalled();
   });
 
   it("never runs a heartbeat and drops its stray repeatable (B9)", async () => {
