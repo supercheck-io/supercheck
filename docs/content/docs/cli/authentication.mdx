@@ -70,7 +70,7 @@ curl -X POST https://app.supercheck.io/api/cli-tokens \
   -d '{"name": "CI/CD Pipeline"}'
 ```
 
-Enable, disable or revoke tokens from the dashboard. Tokens and job trigger keys created with a token are revoked, and disabled, together with it, and a token can only re-enable tokens it created. `supercheck logout` revokes only the key it stored (best effort) and clears stored credentials. Tokens and trigger keys created with it keep working, so CI is not affected, and logout prints how many it left active. A logged-out token no longer exists, so it cannot be revoked from the dashboard. Its keys move to the token that created it, if there is one, and revoking that token still removes them. Otherwise revoke them one by one: tokens under **Organization → CLI Tokens**, trigger keys in each job's CI/CD settings. `--keep-key` only clears credentials locally.
+Enable, disable or revoke tokens from the dashboard. Tokens and job trigger keys created with a token are revoked, and disabled, together with it, and a token can only re-enable tokens it created. `supercheck logout` revokes only the key it stored (best effort) and clears stored credentials. Tokens and trigger keys created with it keep working, so CI is not affected, and logout prints how many it left active, when any remain. A logged-out token no longer exists, so it cannot be revoked from the dashboard. Its keys move to the token that created it, if there is one, and revoking that token still removes them. Otherwise revoke them one by one: tokens under **Organization → CLI Tokens**, trigger keys in each job's CI/CD settings. `--keep-key` only clears credentials locally.
 
 ## Trigger keys
 

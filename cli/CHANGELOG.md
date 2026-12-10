@@ -15,7 +15,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Changed
 
-- **`logout` reports kept keys.** `logout` says how many CLI tokens and trigger keys created with the token stay active and where to revoke them; `logout --json` adds them as `kept`. Needs a server that reports them.
+- **`logout` reports kept keys.** When CLI tokens or trigger keys created with the token stay active, `logout` says how many and where to revoke them; `logout --json` adds them as `kept`. Needs a server that reports them.
 
 ### Fixed
 
