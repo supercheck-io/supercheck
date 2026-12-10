@@ -117,7 +117,7 @@ export async function POST(request: NextRequest) {
     if (jobDetails[0].projectId !== project.id) {
       console.error("Job does not belong to current project:", { jobId, jobProjectId: jobDetails[0].projectId, currentProjectId: project.id });
       return NextResponse.json(
-        { error: "Job not found in current project" },
+        { error: "Job not found" },
         { status: 404 }
       );
     }
