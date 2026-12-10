@@ -32,6 +32,7 @@ import { useFitPagination } from "@/hooks/use-fit-page-size";
 import { DataTableToolbar } from "./data-table-toolbar";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import { cn } from "@/lib/utils";
+import { fillColumnClass, fillColumnStyle } from "@/components/ui/table-fill";
 import { PlusIcon, Target } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -252,7 +253,8 @@ export function DataTable<TData, TValue>({
                             <TableRow key={headerGroup.id}>
                                 {headerGroup.headers.map((header) => {
                                     return (
-                                        <TableHead key={header.id}>
+                                        <TableHead key={header.id} className={fillColumnClass(header.column)}
+                      style={fillColumnStyle(header)}>
                                             {header.isPlaceholder
                                                 ? null
                                                 : flexRender(
@@ -290,7 +292,7 @@ export function DataTable<TData, TValue>({
                                         onClick={() => onRowClick?.(row)}
                                     >
                                         {row.getVisibleCells().map((cell) => (
-                                            <TableCell key={cell.id} className="py-2.5">
+                                            <TableCell key={cell.id} style={fillColumnStyle(cell)} className={cn("py-2.5", fillColumnClass(cell.column))}>
                                                 {flexRender(
                                                     cell.column.columnDef.cell,
                                                     cell.getContext()

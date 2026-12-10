@@ -3,6 +3,7 @@ import { ColumnDef } from "@tanstack/react-table";
 import Link from "next/link";
 import { type SreServiceListItem } from "@/actions/sre-services";
 import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
+import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { isSafeEvidenceSourceUri } from "@/lib/sre/evidence-source-uri";
@@ -50,13 +51,14 @@ function formatDate(value: Date | string) {
 export const columns: ColumnDef<SreServiceListItem>[] = [
   {
     accessorKey: "name",
+    meta: { fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
     cell: ({ row }) => (
-      <span className="flex max-w-[260px] items-center gap-2">
+      <span className="flex min-w-0 items-center gap-2">
         <IconTile icon={Network} tone="sky" />
-        <span className="truncate font-medium" title={row.original.name}>
+        <span className="min-w-0 truncate font-medium" title={row.original.name}>
           {row.original.name}
         </span>
       </span>
@@ -78,16 +80,16 @@ export const columns: ColumnDef<SreServiceListItem>[] = [
   },
   {
     accessorKey: "description",
+    meta: { fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Description" />
     ),
     cell: ({ row }) => (
-      <div
-        className="max-w-[240px] truncate text-sm"
-        title={row.original.description || ""}
-      >
-        {row.original.description || "-"}
-      </div>
+      <TruncatedTextWithTooltip
+        text={row.original.description || "-"}
+        className="text-sm"
+        maxWidth="100%"
+      />
     ),
   },
   {

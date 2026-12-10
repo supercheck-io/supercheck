@@ -61,38 +61,6 @@ function getEffectiveJobStatus(job: Job): string {
   return job.status || "pending";
 }
 
-// Separate component for name with popover
-function NameWithPopover({ name }: { name: string }) {
-  return (
-    <div className="flex space-x-2">
-      <TruncatedTextWithTooltip
-        text={name}
-        className="font-medium"
-        maxWidth="160px"
-        maxLength={20}
-      />
-    </div>
-  );
-}
-
-// Separate component for description with popover
-function DescriptionWithPopover({
-  description,
-}: {
-  description: string | null;
-}) {
-  const displayText = description || "No description provided";
-
-  return (
-    <TruncatedTextWithTooltip
-      text={displayText}
-      className=""
-      maxWidth="200px"
-      maxLength={30}
-    />
-  );
-}
-
 // Create a proper React component for the run button
 export function RunButton({ job }: { job: Job }) {
   const { isJobRunning, setJobRunning, startJobRun, activeRuns } =
@@ -457,14 +425,20 @@ export const columns: ColumnDef<Job>[] = [
   },
   {
     accessorKey: "name",
-    meta: { label: "Title" },
+    meta: { label: "Title", fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
     cell: ({ row }) => {
       const name = row.getValue("name") as string;
 
-      return <NameWithPopover name={name} />;
+      return (
+        <TruncatedTextWithTooltip
+          text={name}
+          className="font-medium"
+          maxWidth="100%"
+        />
+      );
     },
   },
   {
@@ -490,14 +464,20 @@ export const columns: ColumnDef<Job>[] = [
   },
   {
     accessorKey: "description",
-    meta: { label: "Description" },
+    meta: { label: "Description", fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Description" />
     ),
     cell: ({ row }) => {
       const description = row.getValue("description") as string | null;
 
-      return <DescriptionWithPopover description={description} />;
+      return (
+        <TruncatedTextWithTooltip
+          text={description || "No description provided"}
+          className={description ? undefined : "text-muted-foreground"}
+          maxWidth="100%"
+        />
+      );
     },
   },
   {

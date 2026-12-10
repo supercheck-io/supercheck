@@ -27,4 +27,22 @@ describe("monitors DataTable paging", () => {
     await act(async () => {});
     expect(screen.getByText("Monitor 0")).toBeInTheDocument();
   });
+
+  it("splits the leftover width evenly between fill columns", async () => {
+    const fillColumns: ColumnDef<Row>[] = [
+      { accessorKey: "name", meta: { fill: true }, header: "Name", cell: ({ getValue }) => getValue() },
+      { id: "target", meta: { fill: true }, header: "Target", cell: () => "https://example.com" },
+      { id: "type", header: "Type", cell: () => "HTTP" },
+    ];
+    render(<DataTable columns={fillColumns} data={rows(1)} pageSize={10} hideToolbar />, { wrapper });
+    await act(async () => {});
+    for (const [header, cell] of [["Name", "Monitor 0"], ["Target", "https://example.com"]]) {
+      expect(screen.getByRole("columnheader", { name: header })).toHaveClass("max-w-0", "min-w-28");
+      expect(screen.getByRole("columnheader", { name: header })).toHaveStyle({ width: "50%" });
+      expect(screen.getByRole("cell", { name: cell })).toHaveStyle({ width: "50%" });
+    }
+    // A fixed column keeps its natural width.
+    expect(screen.getByRole("columnheader", { name: "Type" })).not.toHaveClass("max-w-0");
+    expect(screen.getByRole("columnheader", { name: "Type" }).getAttribute("style")).toBeNull();
+  });
 });
