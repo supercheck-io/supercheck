@@ -36,86 +36,38 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { VariableDialog } from "./variable-dialog";
 import { CopyButton } from "@/components/ui/copy-button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import { createdByColumn } from "@/components/ui/created-by-column";
 import { DateCell } from "@/components/ui/table-cells";
+import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import { ACTION_ICON } from "@/lib/action-icons";
 
-// Component for value with popover on truncation
-function ValueWithPopover({ value, isSecret, isVisible, decryptedValue }: { value?: string; isSecret: boolean; isVisible: boolean; decryptedValue?: string }) {
-  const [isOpen, setIsOpen] = useState(false);
-
+// Value chip, with the full value only when it is clipped.
+function ValueCell({ value, isSecret, isVisible, decryptedValue }: { value?: string; isSecret: boolean; isVisible: boolean; decryptedValue?: string }) {
   // Handle undefined or null values
   const safeValue = value || "";
   // Use decryptedValue when visible and available, otherwise show masked or plain value
   const displayValue = isSecret && isVisible && decryptedValue
     ? decryptedValue
     : (isSecret && !isVisible ? '*'.repeat(Math.min(safeValue.length || 12, 16)) : safeValue);
-  const isTruncated = (displayValue || "").length > 25;
-
-  if (!isTruncated) {
-    return (
-      <code className="font-mono text-xs bg-muted px-2 py-1 rounded">
-        {displayValue}
-      </code>
-    );
-  }
 
   return (
-    <Popover open={isOpen} onOpenChange={setIsOpen}>
-      <PopoverTrigger asChild>
-        <code
-          className="font-mono text-xs bg-muted px-2 py-1 rounded cursor-pointer max-w-[200px] truncate inline-block"
-          onMouseEnter={() => setIsOpen(true)}
-          onMouseLeave={() => setIsOpen(false)}
-        >
-          {displayValue}
-        </code>
-      </PopoverTrigger>
-      <PopoverContent className="w-auto max-w-[400px]">
-        <code className="text-xs font-mono whitespace-pre-wrap break-all">
-          {displayValue}
-        </code>
-      </PopoverContent>
-    </Popover>
+    <TruncatedTextWithTooltip
+      text={displayValue}
+      className="inline-block align-middle font-mono text-xs bg-muted px-2 py-1 rounded"
+      maxWidth="200px"
+    />
   );
 }
 
-// Component for description with popover on truncation
-function DescriptionWithPopover({ description }: { description: string | null }) {
-  const [isOpen, setIsOpen] = useState(false);
+// Description, with the full text only when it is clipped.
+function DescriptionCell({ description }: { description: string | null }) {
   const displayText = description || "No description";
-  const isTruncated = displayText.length > 30;
-
-  if (!isTruncated) {
-    return (
-      <span className="text-sm text-muted-foreground">
-        {displayText}
-      </span>
-    );
-  }
-
   return (
-    <Popover open={isOpen} onOpenChange={setIsOpen}>
-      <PopoverTrigger asChild>
-        <span
-          className="text-sm text-muted-foreground cursor-pointer max-w-[200px] truncate inline-block"
-          onMouseEnter={() => setIsOpen(true)}
-          onMouseLeave={() => setIsOpen(false)}
-        >
-          {displayText}
-        </span>
-      </PopoverTrigger>
-      <PopoverContent className="w-auto max-w-[400px]">
-        <p className="text-sm text-muted-foreground whitespace-pre-wrap">
-          {displayText}
-        </p>
-      </PopoverContent>
-    </Popover>
+    <TruncatedTextWithTooltip
+      text={displayText}
+      className="text-sm text-muted-foreground"
+      maxWidth="100%"
+    />
   );
 }
 
@@ -301,15 +253,15 @@ const typeBadgeKey = (type: unknown) =>
 export const columns: ColumnDef<Variable>[] = [
   {
     accessorKey: "key",
-    meta: { label: "Name" },
+    meta: { label: "Name", fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Name" />
     ),
     cell: ({ row }) => {
       const key = row.getValue("key") as string;
       return (
-        <div className="relative inline-flex items-center">
-          <code className="font-mono font-semibold text-xs bg-muted px-2 py-1 rounded">
+        <div className="flex min-w-0 items-center">
+          <code className="min-w-0 truncate font-mono font-semibold text-xs bg-muted px-2 py-1 rounded" title={key}>
             {key}
           </code>
           <CopyButton 
@@ -374,7 +326,7 @@ export const columns: ColumnDef<Variable>[] = [
       }
 
       return (
-        <ValueWithPopover
+        <ValueCell
           value={value}
           isSecret={isSecretBool}
           isVisible={isVisible}
@@ -385,12 +337,13 @@ export const columns: ColumnDef<Variable>[] = [
   },
   {
     accessorKey: "description",
+    meta: { fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Description" />
     ),
     cell: ({ row }) => {
       const description = row.getValue("description") as string | null;
-      return <DescriptionWithPopover description={description} />;
+      return <DescriptionCell description={description} />;
     },
   },
   createdByColumn<Variable>(),

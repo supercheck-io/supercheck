@@ -83,7 +83,7 @@ export function createProjectColumns(): ColumnDef<Project>[] {
     },
     {
       accessorKey: "name",
-      meta: { label: "Project" },
+      meta: { label: "Project", fill: true },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Project" />
       ),
@@ -91,19 +91,19 @@ export function createProjectColumns(): ColumnDef<Project>[] {
         const project = row.original;
 
         return (
-          <div className="flex h-8 min-w-[200px] items-center gap-2.5">
+          <div className="flex h-8 min-w-0 items-center gap-2.5">
             <div className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg ${TYPE_CHIP[typeTone("admin", "project")]}`}>
               <FolderOpen className="h-4 w-4" />
             </div>
-            <span className={`truncate text-sm font-medium ${project.deleted ? "text-muted-foreground" : "text-foreground"}`}>
+            <span className={`min-w-0 truncate text-sm font-medium ${project.deleted ? "text-muted-foreground" : "text-foreground"}`} title={project.name}>
               {project.name}
             </span>
             {project.isDefault && <TableBadge tone="info" compact>Default</TableBadge>}
             {project.deleted && (
-              <span className="flex items-center gap-1.5" title={project.deleted.until ? `Restorable until ${formatRestoreDeadline(project.deleted.until)}, then deleted permanently` : undefined}>
+              <span className="flex min-w-0 shrink-0 items-center gap-1.5" title={project.deleted.until ? `Restorable until ${formatRestoreDeadline(project.deleted.until)}, then deleted permanently` : undefined}>
                 <TableBadge tone="warning" compact>Deleted</TableBadge>
                 {project.deleted.until && (
-                  <span className="whitespace-nowrap text-xs text-muted-foreground">
+                  <span className="hidden whitespace-nowrap text-xs text-muted-foreground xl:inline">
                     until {new Date(project.deleted.until).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
                   </span>
                 )}
@@ -121,6 +121,7 @@ export function createProjectColumns(): ColumnDef<Project>[] {
     },
     {
       accessorKey: "description",
+      meta: { fill: true },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Description" />
       ),
@@ -128,8 +129,7 @@ export function createProjectColumns(): ColumnDef<Project>[] {
         row.original.description ? (
           <TruncatedTextWithTooltip
             text={row.original.description}
-            maxLength={40}
-            maxWidth="260px"
+            maxWidth="100%"
             className="text-sm text-muted-foreground"
           />
         ) : (

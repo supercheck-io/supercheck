@@ -8,6 +8,7 @@ import { DataTableColumnHeader } from "@/components/tests/data-table-column-head
 import { UserActions } from "./user-actions";
 import { UUIDField } from "@/components/ui/uuid-field";
 import { UserCell } from "@/components/ui/user-cell";
+import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
 import {
   Tooltip,
@@ -93,6 +94,7 @@ export const createUserColumns = (
   },
   {
     accessorKey: "name",
+    meta: { fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Name" />
     ),
@@ -102,19 +104,22 @@ export const createUserColumns = (
         userId={row.original.id}
         email={row.original.email}
         image={row.original.image}
-        className="h-8 max-w-[220px] font-medium"
+        className="h-8 font-medium"
       />
     ),
   },
   {
     accessorKey: "email",
+    meta: { fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Email" />
     ),
     cell: ({ row }) => (
-      <div className="flex items-center h-8 text-sm text-muted-foreground">
-        {row.getValue("email")}
-      </div>
+      <TruncatedTextWithTooltip
+        text={row.getValue("email") as string}
+        className="text-sm text-muted-foreground"
+        maxWidth="100%"
+      />
     ),
   },
   {
