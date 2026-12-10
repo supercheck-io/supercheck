@@ -9,6 +9,7 @@ describe('network error classification', () => {
     withCode('', 'ETIMEDOUT'),
     new Error('Connection Timeout after 5000ms'),
     new Error('request timed out'),
+    new Error('ETIMEDOUT'),
     new AggregateError([withCode('', 'ETIMEDOUT')]),
     Object.assign(new Error('fetch failed'), {
       cause: withCode('', 'ETIMEDOUT'),

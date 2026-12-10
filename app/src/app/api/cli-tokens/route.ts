@@ -162,6 +162,8 @@ export async function POST(request: NextRequest) {
       name,
       expiresInSeconds: expiresIn,
       notAfter: context.isCliAuth ? context.cliTokenExpiresAt : null,
+      // Revoked with the minting token, so deleting a leaked token also removes what it minted.
+      parentKeyId: context.isCliAuth ? context.cliTokenId : null,
     });
 
     if (!issued.ok && issued.reason === "parent_expired") {

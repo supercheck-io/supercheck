@@ -208,6 +208,8 @@ describe("POST /deny", () => {
     expect((await denyRoute.POST(post("/d", { user_code: "x" }, { origin: "https://evil.example" }))).status).toBe(403);
     mockDeny.mockResolvedValue({ ok: true });
     expect((await denyRoute.POST(post("/d", { user_code: "BCDF-GHJK" }))).status).toBe(200);
+    // The signed-in user is passed on, so only the approver can revoke an approved grant.
+    expect(mockDeny).toHaveBeenCalledWith(expect.objectContaining({ userCode: "BCDF-GHJK", userId: expect.any(String) }));
   });
 });
 

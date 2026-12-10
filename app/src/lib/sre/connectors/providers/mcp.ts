@@ -213,6 +213,7 @@ const allowlistedToolSchema = z.object({
   inputSchema: z.record(z.string(), z.unknown()),
   fixedArguments: fixedArgumentsSchema,
   destructiveHint: z.boolean().optional(),
+  readOnlyHint: z.boolean().optional(),
 });
 
 const discoveredToolSchema = z.object({
@@ -314,8 +315,10 @@ export function buildAllowlist(
     // An already-allowlisted tool keeps the schema and description the admin approved;
     // changed definitions need the tool to be removed and re-added.
     const approved = existing.find((entry) => entry.name === selection.name);
+    // Saving again after discovery takes the server's current read-only hint, as the dialog shows it.
+    const latestReadOnly = discovered.find((entry) => entry.name === selection.name)?.readOnlyHint;
     const tool = approved
-      ? { ...approved, unsupportedReason: null }
+      ? { ...approved, unsupportedReason: null, ...(latestReadOnly === undefined ? {} : { readOnlyHint: latestReadOnly }) }
       : discovered.find((entry) => entry.name === selection.name);
     if (!tool) return { ok: false, error: `Tool ${selection.name} was not discovered; run discovery first` };
     if (!tool.inputSchema || tool.unsupportedReason) {
@@ -343,6 +346,7 @@ export function buildAllowlist(
       inputSchema: tool.inputSchema,
       fixedArguments,
       ...(tool.destructiveHint === undefined ? {} : { destructiveHint: tool.destructiveHint }),
+      ...(tool.readOnlyHint === undefined ? {} : { readOnlyHint: tool.readOnlyHint }),
     });
   }
   return { ok: true, allowlist };
@@ -364,11 +368,12 @@ export type McpToolCallResolution =
   | { ok: true; tool: McpAllowlistedTool; arguments: Record<string, unknown> }
   | { ok: false; error: string };
 
-/** The single authorization gate for a model-requested call. */
+/** The single authorization gate for a model-requested call. `automatic` is an unattended run: no human can stop the call. */
 export function resolveMcpToolCall(
   config: Record<string, unknown> | null | undefined,
   toolName: string,
   args: Record<string, unknown>,
+  options: { automatic?: boolean } = {},
 ): McpToolCallResolution {
   const parsed = readMcpConfig(config);
   const tool = parsed.allowlist.find((entry) => entry.name === toolName);
@@ -376,6 +381,15 @@ export function resolveMcpToolCall(
   // Entries allowlisted before the hint was stored are checked against the last discovery.
   if (tool.destructiveHint === true || parsed.discovered.some((entry) => entry.name === toolName && entry.destructiveHint === true)) {
     return { ok: false, error: "Tool is marked destructive by the server and cannot be called" };
+  }
+
+  // Prompt injection can steer an unattended run, so it only calls tools the server declares read-only (a tool
+  // with no declaration counts as not read-only). Entries allowlisted before the hint was stored use the last discovery.
+  // Fail closed: the flag stored when the admin approved the tool counts (the last discovery only fills in entries
+  // stored before the hint existed), and a latest discovery that says "not read-only" always blocks.
+  const latest = parsed.discovered.find((entry) => entry.name === toolName)?.readOnlyHint;
+  if (options.automatic && !((tool.readOnlyHint ?? latest) === true && latest !== false)) {
+    return { ok: false, error: "Tool is not marked read-only by the server, so automatic runs cannot call it" };
   }
 
   // Admin-fixed values always win over model-supplied ones.

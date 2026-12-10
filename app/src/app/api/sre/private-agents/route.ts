@@ -14,5 +14,7 @@ export async function GET() {
 
   const result = await getPrivateAgents(auth.context);
 
-  return NextResponse.json(result, { status: result.success ? 200 : 403 });
+  // Only the permission refusal is a 403; a database failure is a server error, not "insufficient permissions".
+  const status = result.success ? 200 : result.error.startsWith("Insufficient permissions") ? 403 : 500;
+  return NextResponse.json(result, { status });
 }

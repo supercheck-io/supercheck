@@ -48,6 +48,7 @@ import {
 } from "@/lib/sre/connectors";
 import { effectivePrivateAgentStatus, getPrivateAgentHealth } from "@/lib/private-agents/agent-registry";
 import { routeSreConnectorQuery } from "@/lib/private-agents/job-router";
+import { joinPrivateAgentJob } from "@/lib/sre/private-agent-job-cancel";
 import {
   checkSreConnectorSearchRateLimit,
   checkSreConnectorValidationRateLimit,
@@ -1753,6 +1754,8 @@ export async function searchSreConnectorEvidence(
           jobSpecHash: route.jobSpecHash,
           jobSpec: route.jobSpec,
           idempotencyKey: route.idempotencyKey,
+          // Counted as a waiter, so an AI search sharing this job cannot cancel it when the AI stops waiting.
+          waiters: 1,
         })
         .onConflictDoNothing()
         .returning({ id: privateAgentJobs.id });
@@ -1773,6 +1776,9 @@ export async function searchSreConnectorEvidence(
           success: false,
           error: "Failed to queue Private Agent connector job",
         };
+      }
+      if (existingJob) {
+        await joinPrivateAgentJob({ jobId, organizationId, projectId: project.id });
       }
 
       const durationMs = Date.now() - startedAt;

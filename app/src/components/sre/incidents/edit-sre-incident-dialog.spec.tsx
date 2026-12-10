@@ -12,7 +12,8 @@ jest.mock("next/navigation", () => ({
   usePathname: () => "/incidents/inc-1",
 }));
 const mockRefetchQueries = jest.fn();
-jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn(), refetchQueries: mockRefetchQueries }) }));
+const mockInvalidateQueries = jest.fn();
+jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries, refetchQueries: mockRefetchQueries }) }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p1" }) }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
@@ -52,6 +53,11 @@ describe("EditSreIncidentDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: /Save/ }));
     await waitFor(() => expect(updateSreIncident).toHaveBeenCalled());
     expect(updateSreIncident.mock.calls[0]![0]).not.toHaveProperty("status");
+    await waitFor(() =>
+      expect(mockInvalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["sre", "incident-timeline", "p1", "00000000-0000-4000-8000-000000000001"],
+      }),
+    );
   });
 
   it("sends the values it opened with, even if the incident refreshes while editing", async () => {

@@ -128,6 +128,13 @@ export const isForeignKeyViolation = (error: unknown): boolean => {
 const RESULT_SAVE_BACKOFF_MS = 250;
 // How long a UDP probe waits for a reply or an ICMP port-unreachable before reporting open|filtered.
 const UDP_SILENCE_WAIT_MS = 2000;
+// Connect failures in which the port accepted nothing (a TCP check that tried several addresses).
+const NO_CONNECT_CODES = new Set([
+  'ETIMEDOUT',
+  'ECONNREFUSED',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+]);
 // The completed marker only guards late sibling completions within a job's lifetime (attempts x 15-min lock + backoff + busy retries, under ~80 min); later duplicates are still guarded by the persisted group receipt (monitor_group_evaluations) in the DB.
 export const AGGREGATION_COMPLETED_TTL_SECONDS = 2 * 60 * 60;
 
@@ -2320,11 +2327,20 @@ export class MonitorService {
       // Every address must agree: one refusing and another unreachable is not a closed port.
       const inner = (error as { errors?: NodeJS.ErrnoException[] }).errors;
       const innerCodes = new Set((inner ?? []).map((e) => e.code));
-      const errorCode: string | undefined =
-        (error as NodeJS.ErrnoException).code ??
-        (innerCodes.size === 1 ? [...innerCodes][0] : undefined);
+      // Node copies the first attempt's code onto the AggregateError, so the inner codes decide when present.
+      const errorCode: string | undefined = inner?.length
+        ? innerCodes.size === 1
+          ? [...innerCodes][0]
+          : undefined
+        : (error as NodeJS.ErrnoException).code;
+      const codes = networkErrorCodes(error);
 
-      if (isTimeoutError(error)) {
+      // Addresses disagree (some timed out, others refused or unreachable): no address accepted, judged like a timeout.
+      const noAddressAccepted =
+        !errorCode &&
+        codes.includes('ETIMEDOUT') &&
+        codes.every((code) => NO_CONNECT_CODES.has(code));
+      if (isTimeoutError(error) || noAddressAccepted) {
         // A filtered port drops the SYN, but so does a powered-off host: only pass if the host answers elsewhere.
         const hostAlive = aliveProbe ? await aliveProbe : false;
         responseTimeMs = Math.round(
@@ -2342,6 +2358,10 @@ export class MonitorService {
           isUp = false;
           details.errorMessage =
             'Host unreachable: the port did not answer and the host did not respond on ports 443 or 80';
+        } else if (noAddressAccepted) {
+          status = 'down';
+          details.errorMessage = `No address accepted the connection (${[...new Set(codes)].join(', ')})`;
+          isUp = false;
         } else {
           status = 'timeout';
           details.errorMessage = `Connection timeout after ${timeout}ms`;
