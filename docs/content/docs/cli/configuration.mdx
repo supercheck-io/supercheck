@@ -56,7 +56,10 @@ export default defineConfig({
         timeoutSeconds: 30,
         expectedStatusCodes: '200-299',
         locationConfig: {
-          locations: ['local'],
+          enabled: true,
+          locations: ['eu-central', 'us-east'],
+          strategy: 'majority',
+          threshold: 50,
         },
       },
       alertConfig: {
