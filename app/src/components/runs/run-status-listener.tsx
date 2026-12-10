@@ -24,6 +24,12 @@ export function RunStatusListener({
   const eventSourceRef = useRef<EventSource | null>(null);
   const hasShownToastRef = useRef<boolean>(false);
   const loadingToastIdRef = useRef<string | number | null>(null);
+  // Read through a ref: the parent's callback changes on every status update, and re-running the effect for it
+  // would reconnect and cancel the refreshes scheduled after a terminal event.
+  const onStatusUpdateRef = useRef(onStatusUpdate);
+  useEffect(() => {
+    onStatusUpdateRef.current = onStatusUpdate;
+  }, [onStatusUpdate]);
 
   useEffect(() => {
     // Clean up any existing loading toast when unmounting
@@ -59,6 +65,9 @@ export function RunStatusListener({
     let isDisposed = false;
     let hasReachedTerminal = false;
     let hasReconnected = false;
+    let openedAt = 0;
+    // Refreshes after a terminal event; cleared with the listener so none fires after it unmounts.
+    const terminalTimers: ReturnType<typeof setTimeout>[] = [];
 
     // Clean up function
     const cleanupSSE = () => {
@@ -79,8 +88,10 @@ export function RunStatusListener({
       eventSourceRef.current = eventSource;
 
       // The stream sends no current state, so a run that finished while we were away is only seen on refresh.
-      // The backoff resets only on a real message, so a stream that opens and drops at once cannot refresh in a loop.
+      // The backoff resets only after a connection that stayed up, so a stream that keeps dropping (even one that
+      // delivers other runs' events first) reconnects, and refreshes, ever more slowly.
       eventSource.onopen = () => {
+        openedAt = Date.now();
         if (hasReconnected) router.refresh();
       };
 
@@ -88,7 +99,6 @@ export function RunStatusListener({
       hasShownToastRef.current = false;
 
       eventSource.onmessage = (event) => {
-      retryDelayMs = 2000;
       try {
         const data = JSON.parse(event.data);
 
@@ -98,8 +108,8 @@ export function RunStatusListener({
         }
 
 	        // Notify parent component of status updates - now with duration
-	        if (data.status && onStatusUpdate) {
-	          onStatusUpdate(data.status, data.s3Url, data.duration, data.errorDetails);
+	        if (data.status) {
+	          onStatusUpdateRef.current?.(data.status, data.s3Url, data.duration, data.errorDetails);
 	        }
 
         // Handle terminal statuses
@@ -126,8 +136,10 @@ export function RunStatusListener({
           // Close SSE connection after terminal status
           cleanupSSE();
 
-          // Refresh page data to show updated statuses
-          setTimeout(() => router.refresh(), 500);
+          // Refresh page data to show updated statuses. A refresh can still return the old status (a lagging read),
+          // which leaves this listener closed on a stale page, so try a few more times; a refresh that shows the
+          // final status re-runs the effect, whose cleanup cancels the rest.
+          for (const delay of [500, 3000, 10000]) terminalTimers.push(setTimeout(() => router.refresh(), delay));
         }
       } catch (error) {
         console.error(`[RunStatusListener] Error parsing message:`, error);
@@ -152,6 +164,8 @@ export function RunStatusListener({
         }
 
         if (reconnectTimer) return;
+        if (openedAt && Date.now() - openedAt >= 30000) retryDelayMs = 2000;
+        openedAt = 0;
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null;
           if (!isDisposed && !hasReachedTerminal) {
@@ -174,8 +188,9 @@ export function RunStatusListener({
         loadingToastIdRef.current = null;
       }
       cleanupSSE();
+      terminalTimers.forEach(clearTimeout);
     };
-  }, [runId, status, onStatusUpdate, router]);
+  }, [runId, status, router]);
 
   // Component doesn't render anything visible
   return null;
