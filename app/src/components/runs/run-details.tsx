@@ -158,6 +158,8 @@ export function RunDetails({
     const statusLower = status.toLowerCase();
 
     switch (statusLower) {
+      case "queued":
+        return "queued";
       case "running":
         return "running";
       case "passed":
@@ -177,6 +179,8 @@ export function RunDetails({
   const [currentStatus, setCurrentStatus] = useState<TestRunStatus>(
     mapStatusForDisplay(run.status as TestRunStatus)
   );
+  // A queued run is still in flight: it can be cancelled and has no report yet.
+  const inFlight = currentStatus === "running" || currentStatus === "queued";
 
   useEffect(() => {
     if (run.reportUrl) {
@@ -485,7 +489,7 @@ export function RunDetails({
                 canCancelRuns(userRole) &&
                 // Unknown statuses (e.g. cancelled) display as running, so check the stored status too.
                 canCancelRun(run.status as RunStatus) &&
-                currentStatus === "running" && (
+                inFlight && (
                   // Neutral, unlike Delete: cancelling stops the run but keeps it and its results.
                   <Button
                     variant="outline"
@@ -647,7 +651,7 @@ export function RunDetails({
                   ? hydrated && formatDistanceToNow(new Date(completedAt), {
                     addSuffix: true,
                   })
-                  : currentStatus === "running"
+                  : inFlight
                     ? "In Progress"
                     : "Unknown"}
               </div>
@@ -728,7 +732,7 @@ export function RunDetails({
           <div className="w-full h-full">
             <ReportViewer
               reportUrl={reportUrl}
-              isRunning={currentStatus === "running"}
+              isRunning={inFlight}
               failureReason={failureReason}
               backToLabel="Back to Runs"
               backToUrl="/runs"

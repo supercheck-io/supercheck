@@ -34,6 +34,8 @@ describe('maintenance CLI', () => {
     expect(parseDuration('90')).toBe(90)
     expect(parseDuration('90m')).toBe(90)
     expect(parseDuration('2h')).toBe(120)
+    expect(parseDuration('7d')).toBe(10080)
+    expect(parseDuration('1d2h')).toBe(1560)
     expect(parseDuration('1h30m')).toBe(90)
     expect(() => parseDuration('soon')).toThrow('not a duration')
   })

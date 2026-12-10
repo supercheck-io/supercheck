@@ -163,6 +163,7 @@ async function startOnce(
     void completeSreIncidentInvestigation(started.investigationRunId, started.incident, {
       ...input,
       enableLiveConnectors: false,
+      origin: "auto",
     }).catch((error) => logger.error({ error, incidentId: input.incidentId }, "Automatic investigation failed after it started"));
     return { handled: true };
   } catch (error) {

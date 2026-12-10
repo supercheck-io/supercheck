@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const result = await denyDeviceGrant({ userCode: body.user_code });
+    const result = await denyDeviceGrant({ userCode: body.user_code, userId });
     if (!result.ok) {
       return deviceJson({ error: result.reason }, REASON_STATUS[result.reason]);
     }

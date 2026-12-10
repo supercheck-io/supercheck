@@ -198,6 +198,11 @@ export function McpToolsDialog({ connector, open, onOpenChange }: McpToolsDialog
                             Server says read-only
                           </TableBadge>
                         )}
+                        {!tool.readOnlyHint && !tool.destructiveHint && !blocked && (
+                          <TableBadge tone="warning" compact>
+                            Not marked read-only
+                          </TableBadge>
+                        )}
                         {tool.destructiveHint && (
                           <TableBadge tone="warning" compact>
                             Server says destructive
@@ -215,6 +220,12 @@ export function McpToolsDialog({ connector, open, onOpenChange }: McpToolsDialog
                       {blocked && (
                         <span className="block text-xs text-amber-700 dark:text-amber-300">
                           {tool.unsupportedReason}
+                        </span>
+                      )}
+                      {!blocked && !tool.readOnlyHint && !tool.destructiveHint && (
+                        <span className="block text-xs text-warning">
+                          This server does not mark the tool read-only, so it may change data. Automatic runs never call it;
+                          the AI can call it in a run someone starts, so allow only tools you are happy for it to call.
                         </span>
                       )}
                       {!blocked && tool.destructiveHint && (
