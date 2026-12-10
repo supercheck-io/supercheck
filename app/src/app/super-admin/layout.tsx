@@ -11,6 +11,7 @@ import { BreadcrumbProvider } from "@/components/breadcrumb-context";
 import { BreadcrumbDisplay } from "@/components/breadcrumb-display";
 import { CommandSearch } from "@/components/ui/command-search";
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { NavUser } from "@/components/nav-user";
 import { CommunityLinks } from "@/components/community-links";
 import { isAdmin } from "@/lib/admin";
@@ -38,6 +39,20 @@ export default async function AdminLayout({
   // Check admin permissions
   const userIsAdmin = await isAdmin();
   if (!userIsAdmin) {
+    // A super admin without two-factor on Cloud: say why instead of silently sending them away.
+    if (session.user.role === "super_admin") {
+      return (
+        <main className="flex min-h-svh items-center justify-center p-6">
+          <div className="max-w-md space-y-3 rounded-lg border bg-card p-6 text-card-foreground">
+            <h1 className="text-lg font-semibold">Turn on two-factor authentication</h1>
+            <p className="text-sm text-muted-foreground">
+              Super Admin needs two-factor authentication. Open your account menu, select Account, then Security, and set it up. Then come back to this page.
+            </p>
+            <Link href="/" className="text-sm font-medium underline underline-offset-4">Go to the app</Link>
+          </div>
+        </main>
+      );
+    }
     redirect("/");
   }
 

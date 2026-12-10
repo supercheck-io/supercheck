@@ -12,12 +12,13 @@ import { eq } from "drizzle-orm";
 import { auth } from "@/utils/auth";
 import { Role } from "./permissions";
 import { normalizeRole } from "./role-normalizer";
+import { isCloudHosted } from "@/lib/feature-flags";
 
 async function loadIsSuperAdmin(userId: string): Promise<boolean> {
   try {
     // Query the user's role directly from the database
     const userRecord = await db
-      .select({ role: user.role })
+      .select({ role: user.role, twoFactorEnabled: user.twoFactorEnabled })
       .from(user)
       .where(eq(user.id, userId))
       .limit(1);
@@ -26,7 +27,9 @@ async function loadIsSuperAdmin(userId: string): Promise<boolean> {
       return false;
     }
 
-    return userRecord[0].role === "super_admin";
+    // On Cloud a super admin holds power over every customer, so the role counts only with two-factor on.
+    // Without it the account acts as a normal user and can still turn two-factor on in Account → Security.
+    return userRecord[0].role === "super_admin" && (!isCloudHosted() || userRecord[0].twoFactorEnabled === true);
   } catch (error) {
     console.error("Error checking super admin status:", error);
     return false;
