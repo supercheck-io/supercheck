@@ -86,6 +86,8 @@ describe("niceAxis", () => {
     // Whole-ms steps, so an all-zero series never repeats "0 ms" down the axis.
     expect(niceAxis(0)).toEqual({ top: 5, ticks: [0, 1, 2, 3, 4, 5] });
     expect(niceAxis(0.4)).toEqual({ top: 5, ticks: [0, 1, 2, 3, 4, 5] });
+    // A 2.5 ms step would print its 2.5 and 7.5 lines as "3 ms" and "8 ms".
+    expect(niceAxis(12)).toEqual({ top: 15, ticks: [0, 5, 10, 15] });
   });
 
   it("always covers the largest value", () => {

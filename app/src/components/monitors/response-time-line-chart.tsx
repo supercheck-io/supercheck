@@ -69,7 +69,8 @@ export function niceAxis(max: number): { top: number; ticks: number[] } {
   const top = Math.max(max, 5);
   const raw = top / 5;
   const power = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((candidate) => candidate >= raw) ?? 10 * power;
+  // Whole-ms steps only: a 2.5 ms step would label its 2.5 and 7.5 lines "3 ms" and "8 ms".
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((candidate) => candidate >= raw && Number.isInteger(candidate)) ?? 10 * power;
   const count = Math.ceil(top / step);
   return { top: count * step, ticks: Array.from({ length: count + 1 }, (_, i) => Math.round(i * step * 1000) / 1000) };
 }

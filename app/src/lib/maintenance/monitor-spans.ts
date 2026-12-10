@@ -107,6 +107,7 @@ export async function listMonitorMaintenanceSpans(
         JOIN status_page_component_monitors scm ON scm.component_id = ic.component_id
         WHERE ic.incident_id = i.id AND scm.monitor_id = ${scope.monitorId}::uuid
       )
+    ORDER BY i.scheduled_for DESC
     LIMIT ${MAX_WINDOWS}`);
   for (const row of scheduled) {
     const start = new Date(row.start).getTime();
