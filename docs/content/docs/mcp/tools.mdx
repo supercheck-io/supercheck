@@ -27,13 +27,13 @@ Returned text (titles, error excerpts, summaries, findings) is **untrusted data*
 | Tool | Needs permission to view | Arguments | Returns |
 |---|---|---|---|
 | `get_context` | project | none | Project, your role, held scopes, `missingScopes` with `howToEnable`, and `organization.pendingDeletion` (`true`: reads work, writes return `org_pending_deletion`) |
-| `list_tests` | tests | `limit`, `cursor`, `type`, `priority`, `search` | `id`, `title`, `type`, `priority`, `updatedAt` (no scripts) |
+| `list_tests` | tests | `limit`, `cursor`, `type`, `priority`, `search` | `id`, `title` and `name` (same value; the CLI says `name`), `type`, `priority`, `updatedAt` (no scripts) |
 | `get_test` | tests | `id` | Metadata and description (no script) |
 | `list_jobs` | jobs | `limit`, `cursor`, `search` | `id`, `name`, `jobType`, `status`, `cronSchedule`, `lastRunAt`, `nextRunAt` (no alert settings) |
 | `get_job` | jobs | `id` | The job, up to 100 test IDs, and which alerts are on (`enabled`, `alertOnFailure`, `alertOnSuccess`, `alertOnTimeout`, `incidentEnabled`, `incidentSeverity`, `autoResolveIncident`). No notification channels, trigger keys or scripts |
 | `list_runs` | runs | `limit`, `cursor`, `status`, `jobId`, `since`, `until` | Newest first: `status`, `cancelled` (`true` for a user-cancelled run, stored as `error`), `trigger`, `location`, `durationMs`, start, end. Includes runs of a test executed on its own (`jobId` is `null`), which the Runs page and `supercheck run list` omit |
 | `get_run` | runs | `id` | The run (with `cancelled`), a redacted, truncated `error` excerpt and `logsUrl` (console log path for k6 runs with a report, else `null`). See [get_run and get_monitor details](#tool-details) |
-| `list_monitors` | monitors | `limit`, `cursor`, `status`, `search` | `id`, `name`, `type`, `target` (scheme and host only), `status`, `lastCheckAt`. Heartbeat monitors add `frequencyMinutes` and a `heartbeat` summary |
+| `list_monitors` | monitors | `limit`, `cursor`, `status`, `search` | `id`, `name`, `type`, `target` (scheme and host only), `status`, `lastCheckAt`, `failureThreshold`, `recoveryThreshold`, `alertOnSslExpiration`. Heartbeat monitors add `frequencyMinutes` and a `heartbeat` summary |
 | `get_monitor` | monitors | `id` | One monitor with `target` (scheme and host only), `status`, `enabled`, `frequencyMinutes`, `locations`, `settings` and `alerts`. See [get_run and get_monitor details](#tool-details). No headers, auth, request body, notification channels or heartbeat ping URL |
 | `list_requirements` | requirements | `limit`, `cursor`, `coverageStatus` | `id`, `title`, `priority`, `coverageStatus` (`covered`, `failing`, `missing`), `linkedTestCount`, `updatedAt` |
 | `get_requirement` | requirements | `id` | Description, tags, external ID and link, coverage counts, up to 100 linked tests |
@@ -43,15 +43,15 @@ Returned text (titles, error excerpts, summaries, findings) is **untrusted data*
 | `get_service` | services | `id` | The service, dependencies in both directions, owning teams, repository host, latest health |
 | `list_deployments` | services | `service`, `environment`, `since`, `limit` | Newest first: `service`, `environment`, `version`, `status`, `commitSha`, `commitMessage`, `author`, `url` (scheme and host only), `source`, `deployedAt`, `finishedAt`; `truncated` when more exist |
 | `list_variables` | variables | `limit`, `cursor` | `key`, `type`, `isSecret`, `description`, `updatedAt`. Never values |
-| `list_incidents` | incidents | `limit`, `cursor`, `status`, `severity`, `assignee`, `number`, `search`, `since` | `number`, `title`, `severity`, `status`, `statusLabel`, `primaryServiceId`, `primaryServiceName` (`null` when none), `createdAt`, `resolvedAt`, `assigneeUserId`, `commanderUserId`, `acknowledgedAt`, `acknowledgedByUserId`, `mitigatedAt` |
-| `get_incident` | incidents | `id` | `statusLabel`, primary service (`primaryServiceId`, `primaryServiceName`), root-cause summary, `postmortem` (`sections`, `generatedAt`, `updatedAt`; `null` until written), `resolutionSummary` (`null` unless resolved), assignment, acknowledgement, `alertCount` (opening alert plus repeats while open), `lastAlertAt` |
+| `list_incidents` | incidents | `limit`, `cursor`, `status`, `severity`, `assignee`, `number`, `search`, `since` | `incidentNumber` (also sent as `number`, deprecated), `title`, `severity`, `status`, `statusLabel`, `primaryServiceId`, `primaryServiceName` (`null` when none), `createdAt`, `updatedAt`, `resolvedAt`, `assigneeUserId`, `commanderUserId`, `acknowledgedAt`, `acknowledgedByUserId`, `mitigatedAt` |
+| `get_incident` | incidents | `id` | `incidentNumber` (also `number`, deprecated), `statusLabel`, `updatedAt`, primary service (`primaryServiceId`, `primaryServiceName`), root-cause summary, `postmortem` (`sections`, `generatedAt`, `updatedAt`; `null` until written), `resolutionSummary` (`null` unless resolved), assignment, acknowledgement, `alertCount` (opening alert plus repeats while open), `lastAlertAt` |
 | `get_incident_timeline` | incidents | `incidentId` | Newest 500 events, oldest first: `id`, `eventType`, `actorType`, `actorUserId`, `createdAt`, `data` (redacted JSON text) |
 | `list_maintenance_windows` | monitors | `state` (`active`, `scheduled`, `past`), `monitorId`, `serviceId` | `id`, `title`, `state`, `scope`, `recurrence`, `timezone`, `occurrenceStartsAt`, `occurrenceEndsAt`, `targets` |
 | `get_maintenance_window` | monitors | `id` | `title`, `description`, `state`, `scope`, `recurrence`, `timezone`, `startsOn`, `endsOn`, `localStartTime`, `durationMinutes`, `weekdays`, `monthDay`, current occurrence, `targets`, `onStatusPage` |
 | `list_notification_channels` | notifications | `limit`, `cursor` | `id`, `name`, `type`, `preset` (webhooks only), `enabled`, `health`. Never configuration, URLs or credentials |
 | `get_incident_policy` | project | none | `channelIds`, `renotifyUnackedMinutes` (first reminder), `renotifyRepeatMinutes`, `renotifyMax`, `escalateAfterMinutes`, `escalateChannelId` or `escalateUserId`, `emailServiceOwnersOnSev12`, `autoInvestigateOnOpen`. IDs only. Change it in the app or with `supercheck incident policy set` |
 | `list_investigations` | investigations | `limit`, `cursor`, `incidentId` | `agentType`, `status`, start, end, `durationMs`, `confidenceScore` |
-| `get_investigation` | investigations | `id` | Root-cause hypothesis and recommendations |
+| `get_investigation` | investigations | `id` | Root-cause hypothesis and recommendations. For an evidence brief run, `briefSummary` is the brief's text (`null` for other runs) |
 | `prepare_local_authoring` | project | none | CLI commands to create or edit tests, requirements and status pages (this server does not author tests) |
 
 `get_incident` takes the incident `id` from `list_incidents`, not the number. To find INC-12, call `list_incidents` with `number: 12`.
@@ -62,12 +62,12 @@ Listed on every connection. Without the scope, a call returns `scope_required` (
 
 | Tool | Scope | Needs permission | Arguments | Does |
 |---|---|---|---|---|
-| `create_incident` | `mcp:incidents:write` | create incidents | `title`, `severity`, `summary`, `primaryServiceId`, `affectedServiceIds`, `affectedMonitorIds`, `commanderUserId` | Declares an incident and sends the project's incident notifications. Affected monitors' next alerts join it. Never posts to a status page |
-| `create_maintenance_window` | `mcp:incidents:write` | update monitors | `title`, `description`, `scope` (`project`, `services`, `monitors`), `serviceIds`, `monitorIds`, `recurrence`, `timezone`, `startsOn`, `localStartTime`, `durationMinutes`, `endsOn`, `weekdays`, `monthDay` | Schedules maintenance: monitors keep running, alerts, incidents and reminders are muted. Returns `overlapsWith` (id and title) for overlapping live windows; `update_` and `extend_maintenance_window` do too. Never posts to a status page |
+| `create_incident` | `mcp:incidents:write` | create incidents | `title`, `severity`, `summary`, `primaryServiceId`, `affectedServiceIds`, `affectedMonitorIds`, `commanderUserId` | Declares an incident and sends the project's incident notifications. Affected monitors' next alerts join it. Never posts to a status page (use the app, API or CLI) |
+| `create_maintenance_window` | `mcp:incidents:write` | update monitors | `title`, `description`, `scope` (`project`, `services`, `monitors`), `serviceIds`, `monitorIds`, `recurrence`, `timezone`, `startsOn`, `localStartTime`, `durationMinutes`, `endsOn`, `weekdays`, `monthDay` | Schedules maintenance: monitors keep running, alerts, incidents and reminders are muted. A start time that does not exist on a spring-forward day (02:30 in Berlin) moves forward by the gap, to 03:30. Returns `overlapsWith` (id and title) for overlapping live windows; `update_` and `extend_maintenance_window` do too. Never posts to a status page |
 | `end_maintenance_window` | `mcp:incidents:write` | update monitors | `id` | Ends an active window now |
 | `extend_maintenance_window` | `mcp:incidents:write` | update monitors | `id`, `byMinutes` | Extends an active window |
 | `cancel_maintenance_window` | `mcp:incidents:write` | update monitors | `id` | Cancels a scheduled window or the rest of a series |
-| `update_maintenance_window` | `mcp:incidents:write` | update monitors | `id` plus any `create_maintenance_window` field | Edits future occurrences; `serviceIds` or `monitorIds` replace the targets. An active one-off window cannot be rescheduled |
+| `update_maintenance_window` | `mcp:incidents:write` | update monitors | `id` plus any `create_maintenance_window` field | Pass at least one field. Edits future occurrences; `serviceIds` or `monitorIds` replace the targets. An active one-off window cannot be rescheduled |
 | `delete_maintenance_window` | `mcp:incidents:write` | delete monitors | `id` | Deletes a window that is not active |
 | `assign_incident` | `mcp:incidents:write` | update incidents | `id`, `assigneeUserId` (`null` to unassign), `role` (`assignee` or `commander`) | Assigns the incident or sets its commander |
 | `acknowledge_incident` | `mcp:incidents:write` | update incidents | `id` | Acknowledges it, claiming it for you if unassigned |
@@ -75,14 +75,14 @@ Listed on every connection. Without the scope, a call returns `scope_required` (
 | `add_incident_note` | `mcp:incidents:write` | update incidents | `id`, `text` (up to 2000 characters) | Adds a timeline note. Never posts to a status page |
 | `update_incident` | `mcp:incidents:write` | update incidents | `id` plus any of `status`, `title`, `severity`, `primaryServiceId` | Edits like the Supercheck editor. To resolve, use `resolve_incident` |
 | `save_incident_postmortem` | `mcp:incidents:write` | update incidents | `id`, `sections` (`summary`, `impact`, `timeline`, `root_cause`, `contributing_factors`, `follow_ups`; up to 4000 characters each), optional `expectedUpdatedAt` | Saves the post-mortem of a resolved incident. A section left out is saved empty. Pass the `updatedAt` you read (`null` only if none existed) to fail with a conflict if someone changed it since; without it the save overwrites |
-| `update_incident_resources` | `mcp:incidents:write` | update incidents | `id`, `addServiceIds`, `addMonitorIds`, `removeServiceIds`, `removeMonitorIds` | Changes the services and monitors the incident affects. Refused for a resolved incident |
-| `triage_incident` | `mcp:sre` | investigate incidents | `incidentId` | Starts AI triage |
+| `update_incident_resources` | `mcp:incidents:write` | update incidents | `id`, `addServiceIds`, `addMonitorIds`, `removeServiceIds`, `removeMonitorIds` | Changes the services and monitors the incident affects, like `supercheck incident resources`. Refused for a resolved incident |
+| `triage_incident` | `mcp:sre` | investigate incidents | `incidentId` | Starts AI triage; returns `investigationRunId` |
 | `investigate_incident` | `mcp:sre` | investigate incidents | `incidentId`, `useLiveConnectors`, `guidance` | Starts a full investigation. Live connectors also need connector investigate permission |
-| `generate_incident_brief` | `mcp:sre` | investigate incidents | `incidentId` | Generates an evidence brief |
+| `generate_incident_brief` | `mcp:sre` | investigate incidents | `incidentId` | Generates an evidence brief; returns `investigationRunId`. Read the text from `get_investigation` (`briefSummary`) when the run completes |
 
 - Maintenance windows shown on a status page: `end_`, `extend_`, `cancel_` and `update_maintenance_window` are refused, and `delete_maintenance_window` is refused while the window has an open status page post. Change it in Supercheck.
-- Write tools behave like the dashboard, with the same notifications, timelines and checks (AI SRE enabled, plan, daily AI limit, rate limits).
-- AI starts return `accepted: true` at once, or `conflict` if a run of that kind is in progress. Poll `list_investigations` with `incidentId`, then `get_investigation`.
+- Write tools behave like the dashboard, with the same notifications, timelines and checks (AI SRE enabled, plan, daily AI limit, rate limits). Completed `mcp:sre` investigations count toward the investigation allowance.
+- AI starts return `accepted: true` and the `investigationRunId` at once, or `conflict` if a run of that kind is already in progress (including a second call at the same moment). Poll `get_investigation` with that id.
 - Copilot chat is not available over MCP.
 
 <Accordions>
@@ -99,10 +99,10 @@ Listed on every connection. Without the scope, a call returns `scope_required` (
 | Field | Contents |
 |---|---|
 | `locations` | With `locationStrategy` and `locationThreshold` when multi-location checks are on |
-| `settings` | Non-secret check settings: `method`, `expectedStatusCodes`, `port`, `protocol`, `timeoutSeconds`, `enableSslCheck` |
+| `settings` | Non-secret check settings: `method`, `expectedStatusCodes`, `port`, `protocol`, `timeoutSeconds`, `enableSslCheck`, `sslDaysUntilExpirationWarning`, `sslCheckFrequencyHours` |
 | `settings.aiEndpoint` | `model`, `firstTokenTimeoutMs`, `expectTextSet`. Never the prompt or secret name |
 | `settings.mcp` | `protocol`, `requiredTools`, `toolCallName`, `toolCount`, `lastChangeAt`. Never tool arguments, header name or secret name |
-| `alerts` | Which alerts are on, including `incidentEnabled`, `incidentSeverity`, `autoResolveIncident` |
+| `alerts` | Which alerts are on, including `failureThreshold`, `recoveryThreshold`, `alertOnSslExpiration`, `incidentEnabled`, `incidentSeverity`, `autoResolveIncident` |
 | `latestAi` | Top level, for an AI endpoint monitor that has run: `firstTokenMs`, `totalMs`, `servedModel`, `promptTokens`, `completionTokens`, `totalTokens` |
 | `heartbeat` | Heartbeat monitors: `state` (`pending`, `up`, `late`, `down`, `paused`), `lastPingAt`, `lastPingKind`, `lastStartAt`, `nextExpectedAt`, `graceMinutes`, `cron` and `timezone` (`null` for an interval monitor), `lastExitCode` |
 
@@ -110,6 +110,8 @@ Listed on every connection. Without the scope, a call returns `scope_required` (
 <Accordion title="Paging and filters" id="paging">
 
 List tools take `limit` (1 to 50, default 20) and `cursor`. When more results exist the response has `nextCursor`; pass it back as `cursor`. `id` and `cursor` values are UUIDs.
+
+`list_incidents` lists the most recently updated incidents first, like the dashboard and the REST API. Its `nextCursor` is opaque: pass it back unchanged. Editing the incident a cursor points at does not repeat earlier incidents on the next page. An incident you have not reached yet that is edited meanwhile moves to the top, so a paging run can miss it; read the first page again to pick it up. A malformed cursor is refused.
 
 `list_maintenance_windows` takes neither. It returns at most 200 matching windows with no cursor: live windows first (soonest start first), then past windows (most recently ended or cancelled first), whatever the `state` filter.
 
@@ -131,7 +133,7 @@ List tools take `limit` (1 to 50, default 20) and `cursor`. When more results ex
 | `forbidden` | Your role cannot view this kind of resource |
 | `not_found` | No such item in the connected project |
 | `internal_error` | The request failed; try again |
-| `rate_limited`, `daily_limit`, `unavailable`, `feature_disabled` | An `mcp:sre` start was refused by the same limits as the dashboard. `conflict` means a run of that kind is already in progress for the incident (poll it with `list_investigations`), or the organization is at its limit of active AI runs (retry when one finishes) |
+| `rate_limited`, `daily_limit`, `unavailable`, `feature_disabled` | An `mcp:sre` start was refused by the same limits as the dashboard. `conflict` means a run of that kind (triage, investigation or brief) is already in progress for the incident (poll it with `list_investigations`), or the organization is at its limit of active AI runs (retry when one finishes) |
 | `subscription_required` | Needs a paid plan or an active trial (Supercheck Cloud): an `mcp:sre` start, `create_incident`, `create_maintenance_window`, `update_maintenance_window` and `extend_maintenance_window`. Ending and cancelling windows, acknowledging and resolving incidents still work |
 | `invalid`, `conflict` | An incident or maintenance write was refused (for example an assignee who cannot act on incidents, or a window on a status page) |
 | `org_pending_deletion` | The organization is scheduled for deletion and is read-only. Read tools keep working; the owner can cancel the deletion in the app. `get_context` reports it as `organization.pendingDeletion` |

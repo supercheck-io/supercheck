@@ -197,13 +197,13 @@ API, CLI and config-as-code details:
 
 | Rule | Behavior |
 |---|---|
-| **One incident per source** | While one is open, further failures join it as linked alerts. A failure after a *recovered* note shows **Failure returned** in **Activity** |
+| **One incident per source** | While one is open, further failures join it as linked alerts. A failure after a *recovered* note shows **Failure returned** in **Activity**, and the next recovery is noted again |
 | **Severity** | *Auto* derives SEV1 to SEV4 from the alert type. A fixed level in the check's settings overrides it. A more severe joining or reopening alert raises it. Never lowered automatically, and not raised again after a person lowered it |
 | **Auto-resolve** | On recovery, an unacknowledged incident resolves itself with a note, even with recovery alerts off. An acknowledged one stays open with a *recovered* note and emails its participants. Recovery needs as many consecutive passes as the check's recovery threshold. Applies to monitor-down and job failed or timed-out alerts. SSL-expiry incidents stay open until resolved |
 | **Skipped alerts** | An alert from a paused or disabled monitor opens nothing. A delayed retry of an already absorbed alert, arriving after resolution, starts no AI triage and adds nothing |
 | **Deleted source** | Deleting a monitor or job resolves its open incidents, acknowledged ones included: *Resolved automatically: the deleted monitor or job's name was deleted.* |
 | **Safety sweep** | Every minute, Supercheck resolves or re-triages incidents that missed a recovery or triage signal, so a restart leaves none stuck. Hand-made incidents are never touched |
-| **Reopen** | A failure within 30 minutes of an automatic resolution reopens the incident and keeps its resolution summary. **Open incident** from delivery history follows the same rules (monitor-down, job failed or timed-out) and never duplicates. An alert older than 30 minutes only joins an open incident. Changing a resolved incident's status in **Edit** also reopens it and clears acknowledgement |
+| **Reopen** | A failure within 30 minutes of an automatic resolution reopens the same incident and clears the old resolution summary, root cause and confidence. **Open incident** from delivery history follows the same rules (monitor-down, job failed or timed-out): it joins the open incident or reopens a recently auto-resolved one, never a duplicate. An alert older than 30 minutes only joins an open incident. Changing a resolved incident's status in **Edit** also reopens it and clears its acknowledgement, resolution summary, root cause and confidence |
 
 Set per check under **Alert Settings → Incidents**: **Open an incident when this alerts**, **Severity** and **Resolve automatically on recovery if nobody acknowledged it** (both toggles on by default).
 

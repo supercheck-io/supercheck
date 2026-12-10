@@ -33,7 +33,7 @@ const environmentName = z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9._-]+
 export const recordDeploymentSchema = z
   .object({
     service: serviceName,
-    environment: environmentName.default("production"),
+    environment: environmentName.optional(),
     version: plainLine(128).optional(),
     commitSha: z.string().trim().regex(/^[0-9a-fA-F]{7,40}$/, "Use a 7 to 40 character commit SHA").transform((v) => v.toLowerCase()).optional(),
     commitMessage: z.string().max(2000).refine((v) => !CONTROL_EXCEPT_WHITESPACE.test(v), "Remove control characters").optional(),
@@ -127,12 +127,26 @@ export type RecordDeploymentResult =
 
 /**
  * Records a deploy of a service in the caller's project. With a `sourceRef`, a repeat call updates the same deploy
- * (CI posts "started" then "finished"); status only moves from in progress to a final state, and the environment of
- * the first call is kept. A `sourceRef` names one deploy: reusing it for a later release updates the old row.
+ * (CI posts "started" then "finished"); status only moves from in progress to a final state. A `sourceRef` names one
+ * deploy per environment: the same ref in another environment is a separate deploy, and reusing it for a later
+ * release in the same environment updates the old row.
  */
 export async function recordDeployment(scope: Scope, raw: z.output<typeof recordDeploymentSchema>): Promise<RecordDeploymentResult> {
   const service = await findService(scope, raw.service);
   if (!service) return { ok: false, code: "not_found", error: `Service "${raw.service}" was not found in this project` };
+
+  // A finish call that omits the environment (from a direct API caller) continues the one in-progress deploy
+  // with this reference; with none or several to choose from, it is a production deploy.
+  let environment = raw.environment;
+  if (!environment && raw.sourceRef && raw.status !== "in_progress") {
+    const open = await db
+      .select({ environment: sreServiceDeployments.environment })
+      .from(sreServiceDeployments)
+      .where(and(eq(sreServiceDeployments.serviceId, service.id), eq(sreServiceDeployments.sourceRef, raw.sourceRef), eq(sreServiceDeployments.status, "in_progress")))
+      .limit(2);
+    if (open.length === 1) environment = open[0].environment;
+  }
+  environment ??= "production";
 
   const now = new Date();
   // Defaults: a deploy without times started now (or when it finished); a final one without a finish time ends now,
@@ -151,7 +165,7 @@ export async function recordDeployment(scope: Scope, raw: z.output<typeof record
     prUrl: raw.url ?? null,
     source: raw.source,
     sourceRef: raw.sourceRef ?? null,
-    environment: raw.environment,
+    environment,
     version: raw.version ?? null,
     status: raw.status,
   };
@@ -167,7 +181,7 @@ export async function recordDeployment(scope: Scope, raw: z.output<typeof record
     .insert(t)
     .values(values)
     .onConflictDoUpdate({
-      target: [t.serviceId, t.sourceRef],
+      target: [t.serviceId, t.sourceRef, t.environment],
       targetWhere: sql`source_ref IS NOT NULL`,
       set: {
         status: sql`excluded.status`,
@@ -190,7 +204,7 @@ export async function recordDeployment(scope: Scope, raw: z.output<typeof record
   const [existing] = await db
     .select({ id: t.id, status: t.status })
     .from(t)
-    .where(and(eq(t.serviceId, service.id), eq(t.sourceRef, values.sourceRef)))
+    .where(and(eq(t.serviceId, service.id), eq(t.sourceRef, values.sourceRef), eq(t.environment, values.environment)))
     .limit(1);
   // Retention can remove the row between the skipped update and this read; record it again rather than fail.
   if (!existing) return recordDeployment(scope, raw);

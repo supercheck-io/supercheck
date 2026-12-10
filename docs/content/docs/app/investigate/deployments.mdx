@@ -63,13 +63,15 @@ deploy:
 </Tab>
 </Tabs>
 
-To show a deploy while it runs, record it twice in the same run: `--status in_progress` before, then `succeeded` or `failed` after. Both calls share a run reference, so they update one deploy. A repeated `in_progress` never undoes a finished deploy. Record the final status from a step that always runs, as above. Otherwise a cancelled job leaves the deploy **In progress**.
+To show a deploy while it runs, record it twice in the same run: `--status in_progress` before, then `succeeded` or `failed` after. Both calls share a run reference, so they update one deploy. A repeated `in_progress` never undoes a finished deploy. A later call that leaves out the environment continues the one in-progress deploy with that reference. Record the final status from a step that always runs, as above. Otherwise a cancelled job leaves the deploy **In progress**.
 
 <Accordions>
 <Accordion title="References" id="references">
-A reference names one deploy. With your own `--ref`, use a new value per deploy. Reusing one updates the earlier deploy. When one run deploys the same service to the same environment from several jobs (a matrix), pass `--ref` with the job name. References are not secrets.
+A reference names one deploy per environment: the same reference sent for `production` and `staging` makes two deploys. With your own `--ref`, use a new value per deploy. Reusing one updates the earlier deploy. When one run deploys the same service to the same environment from several jobs (a matrix), pass `--ref` with the job name. References are not secrets.
 </Accordion>
 </Accordions>
+
+Viewers can list deploys.
 
 ## Fields
 

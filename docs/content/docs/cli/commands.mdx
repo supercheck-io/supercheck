@@ -158,8 +158,8 @@ Deploy records returned IDs in `supercheck.state.json`. Share it with CI so late
 | `supercheck whoami` | Show the authenticated project, role and token details | — |
 | `supercheck logout` | Revoke the stored key, then clear stored credentials | `--keep-key` |
 
-- `whoami` prints User, Token, API URL, Project, Role, Expires and Last used when your role may view API keys. The organization appears only with `--json`. A project viewer cannot sign in with the CLI, so it cannot use `whoami`.
-- `logout` revokes the key on the server first. `--keep-key` only removes it locally. Logout still succeeds offline or when revocation fails, and says where to revoke the key.
+- `whoami` prints User, Token, API URL, Project, Role, Expires and Last used when your role may view API keys. The organization appears only with `--json`. A project viewer cannot sign in with the CLI, so it cannot use `whoami` either.
+- `logout` revokes the stored key, and the tokens and trigger keys created with it, on the server first. `--keep-key` only removes credentials locally. Logout still succeeds offline or when revocation fails, and says the key may still be valid and where to revoke it.
 
 <Accordions>
 <Accordion title="supercheck login: flags and browser sign-in" id="supercheck-login">
@@ -218,7 +218,7 @@ Edits only the `organization`, `project` and default API URL written by `init`, 
 |---|---|---|
 | `supercheck init` | Create `supercheck.config.ts` and the `_supercheck_/` folder | `--force`, `--skip-install`, `--skip-examples`, `--pm <manager>` (`npm`, `pnpm`, `yarn`, `bun`) |
 | `supercheck config validate` | Validate the config schema | `--offline` |
-| `supercheck validate` | Validate local scripts (Playground rules) | — |
+| `supercheck validate` | Validate local scripts (Playground rules) and check the config's monitors offline: target, timeout against interval, status codes, headers, locations and alert thresholds. Lists every problem; exits `3` if there is one | `--config` |
 | `supercheck config print` | Print the resolved config, variables expanded | `--offline` |
 
 `--offline` needs no credentials and skips project identity checks; a config file must exist. `config print` redacts webhook URLs and config headers.
@@ -358,7 +358,7 @@ supercheck requirement export --output requirements.csv
 | `monitor results <monitor-id>` | Check history | `--page` (1), `--limit` (20) |
 | `monitor stats <monitor-id>` | Performance stats | — |
 | `monitor create` | Create | `--name` (required), `--url`, `--type`, and the [flag table](#supercheck-monitor-create) |
-| `monitor update <monitor-id>` | Update | `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--cron`, `--timezone`, `--timeout`, `--method`, `--active`, AI endpoint and MCP monitor options, `--dry-run` |
+| `monitor update <monitor-id>` | Update | `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--cron`, `--timezone`, `--timeout`, `--method`, `--active`, `--location`, the request, SSL and alert flags, AI endpoint and MCP monitor options, `--dry-run` |
 | `monitor delete <monitor-id>` | Delete (confirms) | `--force` |
 | `monitor heartbeat-url <monitor-id>` | Show or replace the ping URL | `--rotate`, `--force` |
 | `heartbeat ping <url>` | Send one ping; no login | `--start`, `--fail`, `--exit-code` (CLI 0.7.0+) |
@@ -394,7 +394,7 @@ Without `alertConfig`, a monitor opens incidents on failure (`sev2`, auto-resolv
 | `--cron` | Heartbeat, instead of `--every` | — | 5-field cron for expected pings, such as `0 2 * * *`. The interval is derived from the schedule |
 | `--timezone` | No | `UTC` | IANA zone for `--cron`, such as `Europe/Berlin`. Needs `--cron`. On update, `--cron ""` or any interval flag switches a cron heartbeat back to an interval |
 | `--timeout` | No | `30` (`60` with preset) | Seconds (1-300; 5-120 preset; 5-60 MCP). At most `--interval-minutes` × 60. On update, only widening an existing excess is refused |
-| `--method` | No | `GET` | `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`. With `--preset`, only `POST` |
+| `--method` | No | `GET` (HTTP and website only) | `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`. With `--preset`, only `POST`; others are refused |
 | `--preset` | No | — | `ai-endpoint`: check an OpenAI-compatible chat-completions endpoint (`http_request` only) |
 | `--model` | With `--preset` | — | Model name to request |
 | `--secret` | No | — | Name of the project secret with the API key (preset) or MCP login (`mcp_server`); omit to send none. Never the value |
@@ -412,7 +412,39 @@ Without `alertConfig`, a monitor opens incidents on failure (`sev2`, auto-resolv
 | `--slow-ms` | No | — | `mcp_server`: warn if slower than this many ms for 3 checks in a row (100-60000) |
 | `--dry-run` | No | — | Preview without creating |
 
-`monitor update` takes `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--timeout`, `--method`, `--active` (`true`/`false`), `--dry-run` and the type options below. Only passed options change; options that do not fit the monitor are refused.
+**Locations.** Pass `--location <code>` once per location, or a comma list (`--location eu-central,us-east`), and `--location-strategy all|majority|any` (default `majority`). On update, `--location` replaces the list; `--location-strategy` alone changes the rule of a monitor that already has locations. Find codes with `supercheck locations` (the locations enabled for your project). Codes are checked against that list before anything is sent; if the list cannot be loaded, or with `--dry-run`, the check is skipped and the server validates on save. Heartbeat monitors take no location. The same settings in `supercheck.config.ts`:
+
+```ts
+config: {
+  locationConfig: {
+    enabled: true,
+    locations: ['<location-code>', '<other-location-code>'],
+    strategy: 'majority', // 'all', 'majority' or 'any', like Aggregation Strategy in the app
+    threshold: 50,        // percent of locations that must be up: 100 for 'all', 50 for 'majority', 1 for 'any'
+  },
+},
+```
+
+`supercheck monitor get <monitor-id>` shows the saved value.
+
+**Request, SSL and alert flags.** They write the same `config` and `alertConfig` fields as `supercheck.config.ts` and are checked before anything is sent (exit `3` with the reason).
+
+| Flag | Applies to | Description |
+|---|---|---|
+| `--ssl-check` / `--no-ssl-check` | `website` | Check the SSL certificate. Needs an `https://` URL |
+| `--ssl-warning-days <days>` | `website` | Warn this many days before the certificate expires (1-365). Turns the check on |
+| `--ssl-alert` / `--no-ssl-alert` | all but heartbeat | Alert when the certificate is about to expire (needs the SSL check and alerts on) |
+| `--request-header "Name: value"` | `http_request`, `website` | Request header. Repeat for several. On update, given headers are added or replaced |
+| `--body <text>` / `--body-file <path>` | `http_request` | Request body (up to 512 KiB) |
+| `--expected-status <codes>` | `http_request`, `website` | Status codes that count as up, such as `200-299,301,4xx` |
+| `--keyword <text>` / `--keyword-absent <text>` | `http_request`, `website` | The response body must contain, or must not contain, this text |
+| `--alerts` / `--no-alerts` | all | Turn alerts on or off |
+| `--failure-threshold <n>` / `--recovery-threshold <n>` | all but heartbeat | Failed checks in a row before alerting, and passing checks before recovery (1-100) |
+| `--notify <provider-id>` | all | Notification provider to alert (see `supercheck notification list`). Repeat or comma-separate. On create it turns alerts on; on update it replaces the list |
+| `--incident` / `--no-incident` | all | Open, or do not open, an incident when the monitor alerts |
+| `--incident-severity <sev>` | all | `sev1`, `sev2`, `sev3` or `sev4` |
+
+`monitor update` takes `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--timeout`, `--method`, `--active` (`true`/`false`), `--dry-run`, the flags above and the type options below. Only passed options change; options that do not fit the monitor are refused.
 
 - **AI endpoint:** `--model`, `--secret`, `--key-header`, `--prompt`, `--expect`, `--max-tokens`, `--first-token-timeout`, `--warn-first-token-ms`, `--warn-tokens`.
 - **MCP server:** `--secret`, `--header`, `--protocol`, `--require-tool` (replaces the list), `--call-tool` (a different tool starts with no arguments or expected text), `--call-args` (replaces the arguments; no `null` values), `--expect`, `--slow-ms`.
@@ -561,7 +593,7 @@ Uses your CLI token's project and your role's permissions. Aliases: `incidents`,
 | `incident unassign <ref>` | Clear the assignee (or commander) | `--commander` |
 | `incident ack <ref>` | Acknowledge | — |
 | `incident note <ref> "<text>"` | Add a timeline note (up to 2000 characters; never posts to a status page) | — |
-| `incident status <ref> <status>` | Set `triggered`, `investigating`, `identified`, `recommendations_ready`, `user_applying_fix` or `verifying`. To resolve, use `incident resolve` | — |
+| `incident status <ref> <status>` | Set `triggered`, `investigating`, `identified`, `recommendations_ready`, `user_applying_fix` or `verifying`. To resolve, use `incident resolve`. On a resolved incident it reopens it and clears the resolution summary, root cause and confidence | — |
 | `incident resolve <ref>` | Resolve with a required summary | `--summary` (`--comment` is an alias), `--force` |
 | `sre triage <ref>` | Classify | — |
 | `sre investigate <ref>` | Start an asynchronous deep investigation | `--live-connectors` |
