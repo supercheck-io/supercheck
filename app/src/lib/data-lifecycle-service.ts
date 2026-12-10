@@ -1364,7 +1364,7 @@ export class MonitorAggregationDailyStrategy implements ICleanupStrategy {
  * - Job runs (where jobId is not null)
  * - Playground runs (where jobId is null and metadata.source = 'playground')
  */
-/** Permanent tombstones cover PUTs that can commit after local failure or cleanup. */
+/** Tombstones cover PUTs that can commit after local failure or cleanup; each is dropped 7 days after its run was deleted. */
 export class RunArtifactsCleanupStrategy implements ICleanupStrategy {
   entityType: CleanupEntityType = "run_artifacts";
   constructor(public config: CleanupStrategyConfig) {}
@@ -1394,11 +1394,22 @@ export class RunArtifactsCleanupStrategy implements ICleanupStrategy {
         .set({ cleanupAt: new Date(Date.now() + 86400000) })
         .where(and(eq(runCallbacks.runId, callback.runId), sql`${runCallbacks.cleanupAt} <= now()`))
         .returning({ id: runCallbacks.runId });
-      if (!claimed.length || !callback.bucket) continue;
+      if (!claimed.length) continue;
+      // No bucket means nothing to sweep, so the tombstone has no job left.
+      if (!callback.bucket) {
+        await db.delete(runCallbacks).where(eq(runCallbacks.runId, callback.runId));
+        continue;
+      }
       try {
         const cleanup = await storage.deleteRunArtifacts(callback.bucket, callback.runId);
         result.s3ObjectsDeleted! += cleanup.deletedObjects.length;
         if (!cleanup.success) throw new Error("Storage cleanup failed");
+        // Keep the tombstone 7 days past revoke to catch late PUTs, then drop it. A run fenced earlier (revoked_at set before
+        // the delete) loses its tombstone on the first sweep after the delete; that only costs storage, not correctness.
+        await db.delete(runCallbacks).where(and(
+          eq(runCallbacks.runId, callback.runId),
+          sql`${runCallbacks.revokedAt} < now() - interval '7 days'`,
+        ));
       } catch (error) {
         result.success = false;
         result.errors.push(`Run ${callback.runId}: ${error instanceof Error ? error.message : String(error)}`);
@@ -1532,7 +1543,7 @@ export class JobRunsCleanupStrategy implements ICleanupStrategy {
       if (remaining > 0) {
         await this.cleanupRuns(this.playgroundCondition(
           new Date(Date.now() - this.playgroundMaxAgeHours * 3600000)
-        ), dryRun, remaining, result);
+        ), dryRun, remaining, result, undefined, context.signal);
       }
       result.details.playgroundRunsDeleted = result.recordsDeleted - before;
     };
@@ -1543,7 +1554,7 @@ export class JobRunsCleanupStrategy implements ICleanupStrategy {
         result.details.multiTenant = false;
         await this.cleanupRuns(and(sql`${runs.jobId} IS NOT NULL`, inArray(runs.status, TERMINAL_RUN_STATUSES), lt(runs.createdAt, new Date(
           Date.now() - this.config.retentionDays! * 86400000
-        )))!, dryRun, maxRecords, result);
+        )))!, dryRun, maxRecords, result, undefined, context.signal);
         await cleanPlayground();
       } else {
         const orgStats: Record<string, { deleted: number; s3Deleted: number; retentionDays: number }> = {};
@@ -1555,7 +1566,7 @@ export class JobRunsCleanupStrategy implements ICleanupStrategy {
         // Organizations stopped by the per-org cap, with where they stopped.
         const capped: Array<{ id: string; condition: SQL; cursor: RunCursor }> = [];
         for (const [index, orgRetention] of ordered.entries()) {
-          if (Number(result.details.recordsProcessed || 0) >= maxRecords) { exhausted = false; break; }
+          if (Number(result.details.recordsProcessed || 0) >= maxRecords || context.signal?.aborted) { exhausted = false; break; }
           lastReached = orgRetention.organizationId;
           const before = result.recordsDeleted;
           const beforeS3 = result.s3ObjectsDeleted!;
@@ -1566,7 +1577,7 @@ export class JobRunsCleanupStrategy implements ICleanupStrategy {
               inArray(runs.status, TERMINAL_RUN_STATUSES),
               lt(runs.createdAt, new Date(Date.now() - orgRetention.jobRetentionDays * 86400000))
             )!;
-            const stoppedAt = await this.cleanupRuns(condition, dryRun, index < ordered.length - 1 ? Math.min(JOB_RUNS_PER_ORG_CAP, budgetLeft) : budgetLeft, result);
+            const stoppedAt = await this.cleanupRuns(condition, dryRun, index < ordered.length - 1 ? Math.min(JOB_RUNS_PER_ORG_CAP, budgetLeft) : budgetLeft, result, undefined, context.signal);
             if (stoppedAt) capped.push({ id: orgRetention.organizationId, condition, cursor: stoppedAt });
           } catch (error) {
             result.success = false;
@@ -1584,11 +1595,11 @@ export class JobRunsCleanupStrategy implements ICleanupStrategy {
         // A dry run only counts (it cannot know which rows would fail), so it under-reports what a real run may delete.
         for (const org of capped) {
           const budgetLeft = maxRecords - Number(result.details.recordsProcessed || 0);
-          if (budgetLeft <= 0) break;
+          if (budgetLeft <= 0 || context.signal?.aborted) break;
           const before = result.recordsDeleted;
           const beforeS3 = result.s3ObjectsDeleted!;
           try {
-            await this.cleanupRuns(org.condition, dryRun, budgetLeft, result, org.cursor);
+            await this.cleanupRuns(org.condition, dryRun, budgetLeft, result, org.cursor, context.signal);
           } catch (error) {
             result.success = false;
             result.errors.push(error instanceof Error ? error.message : String(error));
@@ -1598,7 +1609,7 @@ export class JobRunsCleanupStrategy implements ICleanupStrategy {
         }
         result.details.organizationsProcessed = Object.keys(orgStats).length;
         result.details.orgStats = orgStats;
-        if (!dryRun) await context.cursor?.set(JOB_RUNS_CURSOR_KEY, exhausted ? null : lastReached);
+        if (!dryRun && !context.signal?.aborted) await context.cursor?.set(JOB_RUNS_CURSOR_KEY, exhausted ? null : lastReached);
       }
     } catch (error) {
       result.success = false;
@@ -1614,7 +1625,8 @@ export class JobRunsCleanupStrategy implements ICleanupStrategy {
     dryRun: boolean,
     maxRecords: number,
     result: CleanupOperationResult,
-    from?: RunCursor
+    from?: RunCursor,
+    signal?: AbortSignal
   ): Promise<RunCursor | undefined> {
     const batchSize = this.config.batchSize || 100;
     if (dryRun) {
@@ -1627,7 +1639,7 @@ export class JobRunsCleanupStrategy implements ICleanupStrategy {
     let processed = 0;
     // Keep PostgreSQL microseconds; Date truncation can reselect retained failures.
     let cursor = from;
-    while (processed < maxRecords) {
+    while (processed < maxRecords && !signal?.aborted) {
       const limit = Math.min(batchSize, maxRecords - processed);
       const oldRuns = await db.select({
         id: runs.id, createdAt: sql<string>`${runs.createdAt}::text`, reportS3Url: runs.reportS3Url, logsS3Url: runs.logsS3Url, metadata: runs.metadata,
@@ -1695,7 +1707,7 @@ export class JobRunsCleanupStrategy implements ICleanupStrategy {
       cursor = { createdAt: last.createdAt, id: last.id };
       result.recordsDeleted += validRunIds.length;
       if (oldRuns.length < limit) break;
-      if (processed < maxRecords) await new Promise(resolve => setTimeout(resolve, 100));
+      if (processed < maxRecords && !signal?.aborted) await new Promise(resolve => setTimeout(resolve, 100));
     }
     // Stopped by the row cap, so more rows may follow this one.
     return processed >= maxRecords ? cursor : undefined;

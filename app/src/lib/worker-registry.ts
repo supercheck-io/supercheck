@@ -4,6 +4,7 @@
  * Workers send periodic heartbeats to Redis keys with TTL.
  * This module scans those keys to determine which locations have active workers.
  */
+import type Redis from "ioredis";
 import { getRedisConnection } from "@/lib/queue";
 import {
   LOCAL_LOCATION_CODE,
@@ -11,6 +12,15 @@ import {
 } from "@/lib/location-registry";
 
 const HEARTBEAT_PREFIX = "supercheck:worker-heartbeat:";
+// ZSET id -> expiry ms, written by workers on every heartbeat (worker/src/common/heartbeat/heartbeat.service.ts).
+const HEARTBEAT_INDEX_KEY = "supercheck:worker-heartbeat-index";
+// shortcut: workers that predate the index never write it, so a keyspace SCAN for
+// heartbeat keys still runs once a minute (and on every refresh while the index is
+// empty) and its ids are unioned with the index. Remove the SCAN after the release
+// that ships the index has fully rolled out. The index scores come from the worker clock and are read with
+// this process's clock: when the SCAN goes, tolerate skew (for example by padding the cutoff) first.
+const LEGACY_SCAN_INTERVAL_MS = 60_000;
+let legacyScan: { at: number; ids: string[] } | null = null;
 
 export interface ActiveWorker {
   id: string;
@@ -51,57 +61,65 @@ export async function getActiveWorkers(): Promise<ActiveWorker[]> {
   return inflightScan;
 }
 
-async function scanActiveWorkers(): Promise<ActiveWorker[]> {
+async function listHeartbeatIds(redis: Redis, forceLegacy = false): Promise<string[]> {
+  const now = Date.now();
+  const indexed = await redis.zrangebyscore(HEARTBEAT_INDEX_KEY, now, "+inf");
+  await redis.zremrangebyscore(HEARTBEAT_INDEX_KEY, "-inf", `(${now}`);
+
+  const legacyAge = legacyScan ? now - legacyScan.at : -1;
+  if (forceLegacy || indexed.length === 0 || legacyAge < 0 || legacyAge >= LEGACY_SCAN_INTERVAL_MS) {
+    const ids: string[] = [];
+    let cursor = "0";
+    do {
+      const [nextCursor, keys] = await redis.scan(
+        cursor,
+        "MATCH",
+        `${HEARTBEAT_PREFIX}*`,
+        "COUNT",
+        100
+      );
+      cursor = nextCursor;
+      for (const key of keys) ids.push(key.slice(HEARTBEAT_PREFIX.length));
+    } while (cursor !== "0");
+    legacyScan = { at: now, ids };
+  }
+  return [...new Set([...indexed, ...(legacyScan?.ids ?? [])])];
+}
+
+async function scanActiveWorkers(forceLegacy = false): Promise<ActiveWorker[]> {
   const redis = await getRedisConnection();
   const workers: ActiveWorker[] = [];
 
-  let cursor = "0";
-  do {
-    const [nextCursor, keys] = await redis.scan(
-      cursor,
-      "MATCH",
-      `${HEARTBEAT_PREFIX}*`,
-      "COUNT",
-      100
-    );
-    cursor = nextCursor;
+  const ids = await listHeartbeatIds(redis, forceLegacy);
+  if (ids.length === 0) return workers;
 
-    if (keys.length === 0) continue;
-
-    const pipeline = redis.pipeline();
-    for (const key of keys) {
-      pipeline.get(key);
+  // A listed id whose key already expired reads null and is skipped.
+  const values = await redis.mget(ids.map((id) => `${HEARTBEAT_PREFIX}${id}`));
+  values.forEach((value, i) => {
+    if (!value) return;
+    try {
+      const data = JSON.parse(value);
+      workers.push({
+        id: ids[i],
+        location: data.location,
+        hostname: data.hostname,
+        startedAt: data.startedAt,
+        lastHeartbeat: data.lastHeartbeat,
+        queues: data.queues || [],
+        pid: data.pid,
+        capabilities: Array.isArray(data.capabilities) ? data.capabilities : [],
+      });
+    } catch {
+      // Skip malformed entries
     }
-    const results = await pipeline.exec();
-
-    if (results) {
-      for (let i = 0; i < keys.length; i++) {
-        const [err, value] = results[i] as [Error | null, string | null];
-        if (err || !value) continue;
-        try {
-          const data = JSON.parse(value);
-          workers.push({
-            id: keys[i].replace(HEARTBEAT_PREFIX, ""),
-            location: data.location,
-            hostname: data.hostname,
-            startedAt: data.startedAt,
-            lastHeartbeat: data.lastHeartbeat,
-            queues: data.queues || [],
-            pid: data.pid,
-            capabilities: Array.isArray(data.capabilities) ? data.capabilities : [],
-          });
-        } catch {
-          // Skip malformed entries
-        }
-      }
-    }
-  } while (cursor !== "0");
+  });
 
   return workers;
 }
 
-export async function getActiveWorkerQueueNames(): Promise<Set<string>> {
-  const workers = await getActiveWorkers();
+/** `fresh` skips the cache and rescans legacy heartbeat keys, for decisions made on a queue's absence. */
+export async function getActiveWorkerQueueNames(fresh = false): Promise<Set<string>> {
+  const workers = fresh ? await scanActiveWorkers(true) : await getActiveWorkers();
   const queueNames = new Set<string>();
 
   for (const worker of workers) {
@@ -123,7 +141,9 @@ export async function queuesMissingCapability(
   queueNames: readonly string[],
   capability: string
 ): Promise<string[]> {
-  const workers = await getActiveWorkers();
+  // Uncached with a fresh legacy SCAN: an old worker that has not written the index must never be missed here
+  // (it lacks the capability). Only agent-test enqueues call this, so the extra SCAN is rare.
+  const workers = await scanActiveWorkers(true);
   return queueNames.filter((queue) => {
     const consumers = workers.filter((w) => w.queues.includes(queue));
     return consumers.some((w) => !w.capabilities.includes(capability));
