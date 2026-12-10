@@ -11,6 +11,8 @@ jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: async () => ({ userId: id, organizationId: id, project: { id } }), isAuthError: () => false,
 }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => true }));
+const mockAudit = jest.fn();
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => mockAudit(...a) }));
 const mockDecrypt = jest.fn((config: unknown) => config);
 jest.mock("@/lib/notification-providers/crypto", () => ({
   decryptNotificationProviderConfig: (config: unknown) => mockDecrypt(config),
@@ -27,6 +29,11 @@ it("synchronizes config.name on a name-only update without replacing credentials
   expect(response.status).toBe(200);
   expect(encryptNotificationProviderConfig).toHaveBeenCalledWith({ ...config, name: "New name" }, id);
   expect(mockSet.mock.calls[0][0].name).toBe("New name");
+  expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
+    action: "notification_provider_updated", resource: "notification_provider", resourceId: id,
+    metadata: expect.objectContaining({ providerName: "New name", providerType: "discord" }),
+  }));
+  expect(JSON.stringify(mockAudit.mock.calls)).not.toContain("private-secret");
 });
 
 it("disables a provider whose stored config no longer decrypts", async () => {
@@ -38,6 +45,7 @@ it("disables a provider whose stored config no longer decrypts", async () => {
   expect(response.status).toBe(200);
   expect(mockSet.mock.calls[0][0]).toMatchObject({ isEnabled: false });
   expect(mockSet.mock.calls[0][0]).not.toHaveProperty("config");
+  expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "notification_provider_updated" }));
   mockDecrypt.mockImplementation((config: unknown) => config);
 });
 

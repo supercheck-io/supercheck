@@ -27,7 +27,8 @@ import {
 import { logAuditEvent } from "@/lib/audit-logger";
 import { retireOrphanedSubscribers } from "@/lib/incident-notifications/retire-orphaned-subscribers";
 import { checkStatusPageLimit, checkFeatureAvailability, checkResumeWithinPlan, withResumeWithinPlan } from "@/lib/middleware/plan-enforcement";
-import { insertWithinPlanLimit, notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
+import { publishedPage } from "@/lib/billing/plan-caps";
+import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
 import { statusAggregationService } from "@/lib/status-aggregation.service";
 import {
   getEffectiveStatusPageCnameTarget,
@@ -382,7 +383,7 @@ export async function createStatusPage(
         const [row] = await tx
           .select({ count: sql<number>`count(*)` })
           .from(statusPages)
-          .where(and(eq(statusPages.organizationId, organizationId), notInDeletedProject(statusPages.projectId)));
+          .where(publishedPage(organizationId));
         return Number(row?.count || 0);
       },
       insert: async (executor) => {

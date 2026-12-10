@@ -56,6 +56,8 @@ const insertWithinPlanLimit = jest.fn();
 jest.mock("@/lib/middleware/plan-limit-lock", () => ({
   insertWithinPlanLimit: (...a: unknown[]) => insertWithinPlanLimit(...a),
 }));
+const publishedPage = jest.fn((..._a: unknown[]) => "published-page-predicate");
+jest.mock("@/lib/billing/plan-caps", () => ({ publishedPage: (...a: unknown[]) => publishedPage(...a) }));
 const checkFeatureAvailability = jest.fn();
 const checkResumeWithinPlan = jest.fn(async (): Promise<{ allowed: boolean; error?: string }> => ({ allowed: true }));
 jest.mock("@/lib/middleware/plan-enforcement", () => ({
@@ -163,6 +165,18 @@ describe("status page service", () => {
       expect(JSON.stringify(result)).not.toContain("duplicate key");
       expect(spy).toHaveBeenCalled();
       spy.mockRestore();
+    });
+
+    it("counts published pages only (drafts take no slot), as the usage card and publish do", async () => {
+      const where = jest.fn(async () => [{ count: 2 }]);
+      const tx = { select: () => ({ from: () => ({ where }) }) };
+      insertWithinPlanLimit.mockImplementation(async (opts: { countRows: (t: unknown) => Promise<number> }) => {
+        expect(await opts.countRows(tx)).toBe(2);
+        return { ok: false, busy: false, check: { error: "x" } };
+      });
+      await createStatusPage(ctx, { name: "Acme" });
+      expect(publishedPage).toHaveBeenCalledWith(ctx.organizationId);
+      expect(where).toHaveBeenCalledWith("published-page-predicate");
     });
 
     it("maps a busy lock to busy", async () => {
