@@ -327,7 +327,7 @@ Response times show in ms below 1 s (`360 ms`) and in seconds above (`1.25 s`). 
 |--------|-------------|
 | **Status** | Up, Down, Paused, Pending or Error. A **Maintenance** badge appears beside it while a window covers the monitor |
 | **Interval** | How often checks run |
-| **Resp Time** | Response time of the latest check |
+| **Resp Time** | Response time of the latest check. With several locations, the average of the latest cycle's up results, one per location; the tooltip lists each location's time and the value says how many it averages |
 | **Uptime** (selected range) | Percentage of successful checks in the range. With several locations, a check counts once, as up or down by the monitor's location rule. Checks in a maintenance window are left out |
 | **Avg Resp** and **P95 Resp** (selected range) | Average and 95th percentile response time. P95 is the time 95% of checks complete within, which shows tail latency that averages hide |
 

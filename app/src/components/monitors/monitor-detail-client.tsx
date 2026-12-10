@@ -142,6 +142,8 @@ export interface MonitorResultItem {
   isStatusChange: boolean;
   /** Checked inside a maintenance window: muted and left out of uptime. */
   inMaintenance?: boolean;
+  /** One check cycle's results (one per location) share it. */
+  executionGroupId?: string | null;
   testExecutionId?: string | null;
   testReportS3Url?: string | null;
   location?: MonitoringLocation | string | null;
@@ -241,7 +243,7 @@ function MetricStat({
   /** On the value alone, for assertions on its exact text. */
   valueTestId?: string;
   /** Full text on hover or focus; replaces the native title. */
-  tooltip?: string;
+  tooltip?: React.ReactNode;
 }) {
   const text = value ?? <span className="text-muted-foreground">—</span>;
   return (
@@ -679,12 +681,56 @@ export function MonitorDetailClient({
   );
   const monitorTypeInfo = monitorTypes.find((t) => t.value === displayMonitorType(monitor));
 
+  // Several locations run one check per cycle: the newest row is only the region that finished last, so the
+  // "Current" time averages the latest cycle's up results (one per location). A single location, a location
+  // filter, or a row without a cycle keeps showing that check's own time.
+  const locationConfig = monitor.config?.locationConfig as { enabled?: boolean; locations?: unknown } | undefined;
+  const configuredLocationCodes = Array.isArray(locationConfig?.locations)
+    ? locationConfig.locations.filter((code): code is string => typeof code === "string")
+    : [];
+  const isMultiLocation =
+    selectedLocation === "all" && locationConfig?.enabled === true && configuredLocationCodes.length > 1;
+  const latestCycleResults = (() => {
+    if (!isMultiLocation || !latestResult?.executionGroupId) return null;
+    // Rows come newest first, so a location's retried check replaces its earlier attempt.
+    const byLocation = new Map<string, MonitorResultItem>();
+    for (const result of filteredLatestResults) {
+      if (result.executionGroupId !== latestResult.executionGroupId) continue;
+      const key = result.location ?? "";
+      if (!byLocation.has(key)) byLocation.set(key, result);
+    }
+    return [...byLocation.values()];
+  })();
+  const upCycleResults = latestCycleResults?.filter(
+    (result) => result.isUp && typeof result.responseTimeMs === "number"
+  ) ?? [];
+  const currentResponseTimeMs = latestCycleResults
+    ? upCycleResults.length > 0
+      ? upCycleResults.reduce((sum, result) => sum + (result.responseTimeMs as number), 0) / upCycleResults.length
+      : null
+    : latestResult?.responseTimeMs ?? null;
   const currentResponseTime =
-    latestResult &&
-      latestResult.responseTimeMs !== undefined &&
-      latestResult.responseTimeMs !== null
-      ? formatResponseTime(latestResult.responseTimeMs)
-      : "N/A";
+    currentResponseTimeMs != null ? formatResponseTime(currentResponseTimeMs) : "N/A";
+  const respTimeHint =
+    latestCycleResults && upCycleResults.length > 0
+      ? `avg of ${upCycleResults.length} ${upCycleResults.length === 1 ? "location" : "locations"}`
+      : undefined;
+  const respTimeTooltip = latestCycleResults ? (
+    <div className="space-y-0.5">
+      {latestCycleResults.map((result) => (
+        <div key={result.id} className="flex items-center justify-between gap-4">
+          <span>{getMetadataForLocation(result.location ?? "").name}</span>
+          <span className="font-medium">
+            {result.isUp
+              ? typeof result.responseTimeMs === "number"
+                ? formatResponseTime(result.responseTimeMs)
+                : "—"
+              : "Down"}
+          </span>
+        </div>
+      ))}
+    </div>
+  ) : undefined;
 
   // Heartbeat: the job pings us, so the stats are about pings, not checks (spec 4.6)
   const heartbeat = monitor.type === "heartbeat" ? monitor.heartbeat : undefined;
@@ -785,13 +831,6 @@ export function MonitorDetailClient({
       ]}
     />
   );
-  // With several locations the latest check is one location's: say which.
-  const latestLocation = latestResult?.location ? getMetadataForLocation(latestResult.location) : undefined;
-  const respTimeTooltip =
-    selectedLocation === "all" && availableLocations.length > 1 && latestResult && hydrated
-      ? `Latest check${latestLocation?.name || latestResult.location ? ` from ${latestLocation?.name ?? latestResult.location}` : ""}, ${formatDateTime(latestResult.checkedAt)}`
-      : undefined;
-  
   // AI endpoint preset: extra stats from the latest check; a plain HTTP monitor shows none of this
   const aiEndpoint = monitor.config?.aiEndpoint as { model?: string } | undefined;
   const latestAi = aiEndpoint ? aiDetails(latestResult) : undefined;
@@ -1532,7 +1571,9 @@ export function MonitorDetailClient({
               <MetricStat
                 icon={<Activity className="h-4 w-4 text-monitor" />}
                 label="Resp Time"
+                valueTestId="monitor-stat-resp-time"
                 value={currentResponseTime === "N/A" ? null : currentResponseTime}
+                hint={respTimeHint}
                 tooltip={respTimeTooltip}
               />
               <MetricStat
