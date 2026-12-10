@@ -468,6 +468,7 @@ describe('MonitorService', () => {
       sadd: jest.fn().mockResolvedValue(1),
       smembers: jest.fn().mockResolvedValue([]),
       expire: jest.fn().mockResolvedValue(1),
+      incr: jest.fn().mockResolvedValue(1),
       multi: jest.fn().mockImplementation(() => {
         const chain = {
           sadd: jest.fn().mockReturnThis(),
@@ -3337,6 +3338,56 @@ describe('MonitorService', () => {
           'token-1',
         );
         expect(mark).not.toHaveBeenCalled();
+      });
+
+      it('does not write the receipt after a failed delivery: releases the lease and retries', async () => {
+        const { release, mark, save } = run();
+        jest.spyOn(service as never, 'evaluateAndSendAlert').mockResolvedValue({
+          alertSent: false,
+          deliveryFailed: true,
+        } as never);
+        mockRedisService.getClient().incr.mockResolvedValue(1);
+        await expect(save()).rejects.toBeInstanceOf(
+          MonitorAggregationBusyError,
+        );
+        expect(release).toHaveBeenCalledWith(
+          mockMonitor.id,
+          'group-lease',
+          { kind: 'group' },
+          'token-1',
+        );
+        expect(mark).not.toHaveBeenCalled();
+      });
+
+      it('gives up after the bounded attempts and writes the receipt', async () => {
+        const { mark, save } = run();
+        jest.spyOn(service as never, 'evaluateAndSendAlert').mockResolvedValue({
+          alertSent: false,
+          deliveryFailed: true,
+        } as never);
+        mockRedisService.getClient().incr.mockResolvedValue(5);
+        await save();
+        expect(mark).toHaveBeenCalledTimes(1);
+      });
+
+      it('judges the expired-certificate notice on the status this check committed', async () => {
+        const { save } = run();
+        jest
+          .spyOn(service as never, 'evaluateAndSendAlert')
+          .mockResolvedValue({ alertSent: true } as never);
+        const evaluator = (
+          service as unknown as { evaluator: MonitorEvaluator }
+        ).evaluator;
+        const ssl = jest
+          .spyOn(evaluator, 'checkSslExpirationAlert')
+          .mockResolvedValue(undefined);
+        await save();
+        // The monitor row was read as 'up' before this failing check wrote 'down'.
+        expect(mockMonitor.status).not.toBe('down');
+        expect(ssl).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ status: 'down' }),
+        );
       });
     });
   });

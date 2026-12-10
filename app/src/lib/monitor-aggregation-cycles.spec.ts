@@ -1,4 +1,6 @@
 /** @jest-environment node */
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
 import {
   addToHistogram,
   cycleUpFromCounts,
@@ -220,6 +222,22 @@ describe("getCheckCountsForMonitors", () => {
     const few = await calls(2);
     expect(few).toBeLessThanOrEqual(5);
     expect(await calls(60)).toBe(few);
+  });
+
+  it("reads raw rows only a cycle margin past a past day's end, not up to now", async () => {
+    const { db } = jest.requireMock("@/utils/db") as { db: { execute: jest.Mock } };
+    queue.length = 0;
+    db.execute.mockClear();
+    await monitorAggregationService.getCheckCountsForMonitors(
+      ["m1"],
+      new Date("2026-10-10T00:00:00Z"),
+      new Date("2026-10-12T10:00:00Z"),
+      new Date("2026-10-11T00:00:00Z"),
+    );
+    const { params } = new PgDialect().sqlToQuery(db.execute.mock.calls[0][0] as SQL);
+    // A cycle that started just before midnight may finish up to an hour later; nothing after that is read.
+    expect(params).toContain("2026-10-11T01:00:00.000Z");
+    expect(params).not.toContain("2026-10-12T10:00:00.001Z");
   });
 
   it("sums completed-hour aggregates and the SQL cycle summary per monitor", async () => {

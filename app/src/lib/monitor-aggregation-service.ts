@@ -1662,7 +1662,8 @@ export class MonitorAggregationService {
     const shapes = await cycleShapes({
       monitorIds,
       base: and(inArray(monitorResults.monitorId, monitorIds), uptimeResults)!,
-      margin: [[from.getTime() - CYCLE_MARGIN_MS, now.getTime() + 1]],
+      // A cycle that started before `end` may finish after it: read a cycle margin past `end`, not all of today.
+      margin: [[from.getTime() - CYCLE_MARGIN_MS, Math.min(now.getTime() + 1, endMs + CYCLE_MARGIN_MS)]],
       firstAtFilter: sql`min(first_at) >= ${fromIso}::timestamptz AND min(first_at) < ${toIso}::timestamptz AND ${notCovered(sql`mid`, sql`min(first_at)`)}`,
       nowIso: now.toISOString(),
     });

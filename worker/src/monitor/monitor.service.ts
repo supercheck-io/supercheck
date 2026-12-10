@@ -137,6 +137,8 @@ const NO_CONNECT_CODES = new Set([
 ]);
 // The completed marker only guards late sibling completions within a job's lifetime (attempts x 15-min lock + backoff + busy retries, under ~80 min); later duplicates are still guarded by the persisted group receipt (monitor_group_evaluations) in the DB.
 export const AGGREGATION_COMPLETED_TTL_SECONDS = 2 * 60 * 60;
+/** Same bound as the cycle path's MAX_NOTIFY_ATTEMPTS (not imported: monitor-control depends on this module). */
+const MAX_GROUP_NOTIFY_ATTEMPTS = 5;
 
 function serializeResponseData(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -812,7 +814,7 @@ export class MonitorService {
     if (groupEvaluation && !claimToken) return;
     try {
       // Use consolidated alert evaluation method with threshold support
-      await this.evaluateAndSendAlert({
+      const outcome = await this.evaluateAndSendAlert({
         monitorId,
         monitor,
         previousStatus,
@@ -830,8 +832,23 @@ export class MonitorService {
           })),
         },
       });
+      // `monitor` was read before this check's status write: judge the expired-certificate notice on the new status.
+      const committed = { ...monitor, status: currentStatus };
       for (const result of results) {
-        await this.checkSslExpirationAlert(result, monitor);
+        await this.checkSslExpirationAlert(result, committed);
+      }
+      // A failed delivery (e.g. a recovery hold that could not be written) must not write the receipt: fail as busy
+      // so the job retries, bounded like the cycle path, then give up loudly.
+      if (groupEvaluation && outcome?.deliveryFailed) {
+        const redis = this.redisService.getClient();
+        const key = `monitor:group:notify-attempts:${monitorId}:${groupEvaluation.executionGroupId}`;
+        const attempts = await redis.incr(key);
+        await redis.expire(key, AGGREGATION_COMPLETED_TTL_SECONDS);
+        if (attempts < MAX_GROUP_NOTIFY_ATTEMPTS)
+          throw new MonitorAggregationBusyError();
+        this.logger.error(
+          `Giving up delivering the alert for group ${groupEvaluation.executionGroupId} after ${attempts} failed attempts`,
+        );
       }
     } catch (error) {
       if (groupEvaluation && claimToken)
