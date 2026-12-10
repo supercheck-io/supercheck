@@ -24,6 +24,7 @@ import { Requirement, coverageStatusConfig } from "./schema";
 import { priorities } from "./data";
 import { createdByColumn } from "@/components/ui/created-by-column";
 import { DateCell } from "@/components/ui/table-cells";
+import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import { ACTION_ICON } from "@/lib/action-icons";
 
 // Meta type for row actions (passed from parent)
@@ -34,62 +35,19 @@ export interface RequirementsTableMeta {
     canDelete?: boolean;
 }
 
-// Title with popover (matching tests pattern)
-function TitleWithPopover({ title }: { title: string }) {
-    const [isOpen, setIsOpen] = useState(false);
-    const isTruncated = title.length > 25;
-
-    if (!isTruncated) {
-        return (
-            <div className="flex space-x-2">
-                <span className="font-medium max-w-[160px] truncate">{title}</span>
-            </div>
-        );
-    }
-
-    return (
-        <Popover open={isOpen} onOpenChange={setIsOpen}>
-            <PopoverTrigger asChild>
-                <div
-                    className="flex space-x-2 cursor-pointer"
-                    onMouseEnter={() => setIsOpen(true)}
-                    onMouseLeave={() => setIsOpen(false)}
-                >
-                    <span className="max-w-[160px] truncate">{title}</span>
-                </div>
-            </PopoverTrigger>
-            <PopoverContent className="flex justify-center items-center w-auto max-w-[500px]">
-                <p className="text-xs text-muted-foreground">{title}</p>
-            </PopoverContent>
-        </Popover>
-    );
+// Title, with the full text only when it is clipped.
+function TitleCell({ title }: { title: string }) {
+    return <TruncatedTextWithTooltip text={title} className="font-medium" maxWidth="100%" />;
 }
 
-// Description with popover (matching tests pattern)
-function DescriptionWithPopover({ description }: { description: string | null }) {
-    const [isOpen, setIsOpen] = useState(false);
-    const displayText = description || "No description provided";
-    const isTruncated = displayText.length > 25;
-
-    if (!isTruncated) {
-        return <div className="max-w-[200px] truncate">{displayText}</div>;
-    }
-
+// Description, with the full text only when it is clipped.
+function DescriptionCell({ description }: { description: string | null }) {
     return (
-        <Popover open={isOpen} onOpenChange={setIsOpen}>
-            <PopoverTrigger asChild>
-                <div
-                    className="max-w-[160px] truncate cursor-pointer"
-                    onMouseEnter={() => setIsOpen(true)}
-                    onMouseLeave={() => setIsOpen(false)}
-                >
-                    {displayText}
-                </div>
-            </PopoverTrigger>
-            <PopoverContent className="flex justify-center items-center w-auto max-w-[500px]">
-                <p className="text-xs text-muted-foreground whitespace-pre-wrap">{displayText}</p>
-            </PopoverContent>
-        </Popover>
+        <TruncatedTextWithTooltip
+            text={description || "No description provided"}
+            className={description ? undefined : "text-muted-foreground"}
+            maxWidth="100%"
+        />
     );
 }
 
@@ -239,12 +197,13 @@ export const columns: ColumnDef<Requirement>[] = [
     // Title column
     {
         accessorKey: "title",
+        meta: { fill: true },
         header: ({ column }) => (
             <DataTableColumnHeader column={column} title="Title" />
         ),
         cell: ({ row }) => {
             const title = row.getValue("title") as string;
-            return <TitleWithPopover title={title} />;
+            return <TitleCell title={title} />;
         },
         enableGlobalFilter: true,
     },
@@ -252,12 +211,13 @@ export const columns: ColumnDef<Requirement>[] = [
     // Description column (matching tests)
     {
         accessorKey: "description",
+        meta: { fill: true },
         header: ({ column }) => (
             <DataTableColumnHeader column={column} title="Description" />
         ),
         cell: ({ row }) => {
             const description = row.getValue("description") as string | null;
-            return <DescriptionWithPopover description={description} />;
+            return <DescriptionCell description={description} />;
         },
     },
 

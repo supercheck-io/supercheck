@@ -80,15 +80,15 @@ export const notificationChannelColumns: ColumnDef<NotificationChannel>[] = [
   },
   {
     accessorKey: "name",
-    meta: { label: "Title" },
+    meta: { label: "Title", fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
     cell: ({ row }) => {
       const name = row.getValue("name") as string;
       return (
-        <div className="flex flex-wrap items-center gap-2">
-          <TruncatedTextWithTooltip text={name} className="font-medium" maxWidth="240px" maxLength={40} />
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <TruncatedTextWithTooltip text={name} className="font-medium" maxWidth="100%" />
           <ChannelHealthBadge health={row.original.health} />
         </div>
       );

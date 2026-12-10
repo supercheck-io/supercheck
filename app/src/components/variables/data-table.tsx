@@ -31,6 +31,7 @@ import { useFitPagination } from "@/hooks/use-fit-page-size";
 import { DataTableToolbar } from "./data-table-toolbar";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import { cn } from "@/lib/utils";
+import { fillColumnClass } from "@/components/ui/table-fill";
 
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
@@ -215,7 +216,7 @@ export function DataTable<TData, TValue>({
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => {
                   return (
-                    <TableHead key={header.id} colSpan={header.colSpan}>
+                    <TableHead key={header.id} colSpan={header.colSpan} className={fillColumnClass(header.column)}>
                       {header.isPlaceholder
                         ? null
                         : flexRender(
@@ -252,7 +253,7 @@ export function DataTable<TData, TValue>({
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
                 >
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id} className="py-2.5">
+                    <TableCell key={cell.id} className={cn("py-2.5", fillColumnClass(cell.column))}>
                       {flexRender(
                         cell.column.columnDef.cell,
                         cell.getContext()

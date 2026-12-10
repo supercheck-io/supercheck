@@ -27,4 +27,14 @@ describe("monitors DataTable paging", () => {
     await act(async () => {});
     expect(screen.getByText("Monitor 0")).toBeInTheDocument();
   });
+
+  it("gives a fill column the leftover width so the row fits its card", async () => {
+    const fillColumns: ColumnDef<Row>[] = [
+      { accessorKey: "name", meta: { fill: true }, header: "Name", cell: ({ getValue }) => getValue() },
+    ];
+    render(<DataTable columns={fillColumns} data={rows(1)} pageSize={10} hideToolbar />, { wrapper });
+    await act(async () => {});
+    expect(screen.getByRole("columnheader", { name: "Name" })).toHaveClass("w-full", "max-w-0");
+    expect(screen.getByRole("cell", { name: "Monitor 0" })).toHaveClass("w-full", "max-w-0");
+  });
 });

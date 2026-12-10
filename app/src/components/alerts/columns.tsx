@@ -116,19 +116,18 @@ export const columns: ColumnDef<AlertHistory>[] = [
   },
   {
     accessorKey: "targetName",
-    meta: { label: "Title" },
+    meta: { label: "Title", fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
     cell: ({ row }) => {
       const targetName = row.getValue("targetName") as string;
       return (
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <TruncatedTextWithTooltip
             text={targetName}
             className="font-medium"
-            maxWidth="200px"
-            maxLength={30}
+            maxWidth="100%"
           />
           {row.original.targetDeleted && (
             <TableBadge tone="neutral" compact data-testid="alert-target-deleted">
