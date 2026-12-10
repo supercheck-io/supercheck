@@ -1,6 +1,7 @@
+const mockAdd = jest.fn().mockResolvedValue({ id: "queued-job" });
 jest.mock("bullmq", () => ({
   Queue: jest.fn().mockImplementation(() => ({
-    add: jest.fn().mockResolvedValue({ id: "queued-job" }),
+    add: mockAdd,
     on: jest.fn(),
   })),
 }));
@@ -108,6 +109,22 @@ describe("enqueueSreAlertTriageJob", () => {
     // The queue is a module singleton, so assert on the returned job instead of the constructor.
     expect(await enqueueSreAlertTriageJob({ alertHistoryId: "018f0000-0000-7000-8000-000000000001" })).toEqual({ id: "queued-job" });
     expect(await enqueueSreAlertTriageJob({ alertHistoryId: "018f0000-0000-7000-8000-000000000002" })).toEqual({ id: "queued-job" });
+  });
+
+  it("gives up on an add that never settles (Redis offline queue), so callers do not hang", async () => {
+    mockIsSreBackgroundAlertTriageEnabled.mockReturnValue(true);
+    mockDb.select.mockReturnValueOnce(selectRows([mockAlertRow()]) as never);
+    mockAdd.mockReturnValueOnce(new Promise(() => {}));
+    jest.useFakeTimers();
+    try {
+      const settled = expect(enqueueSreAlertTriageJob({ alertHistoryId: "018f0000-0000-7000-8000-000000000001" })).rejects.toThrow(
+        "timed out",
+      );
+      await jest.advanceTimersByTimeAsync(5_000);
+      await settled;
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("skips non-sent alerts before they reach the background queue", async () => {

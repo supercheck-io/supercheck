@@ -10,6 +10,7 @@ import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import { db } from "@/utils/db";
 
 export const SRE_ALERT_TRIAGE_QUEUE_NAME = "sre-alert-triage";
+const ENQUEUE_TIMEOUT_MS = 5_000;
 
 const enqueueSchema = z.object({
   alertHistoryId: z.string().guid(),
@@ -130,10 +131,22 @@ export async function enqueueSreAlertTriageJob(input: SreAlertTriageQueueJob) {
   }
 
   const triageQueue = await getSreAlertTriageQueue();
-  return triageQueue.add("triage-alert-history", parsed.data, {
-      // BullMQ custom job IDs must not contain a colon.
-      jobId: `sre-alert-triage-${parsed.data.alertHistoryId}`,
-  });
+  // Bounded: while Redis is disconnected an add waits in the client's offline queue forever, which would hold the
+  // incident sweep's transaction and lock. The fixed jobId makes a timed-out add that lands later a no-op.
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      triageQueue.add("triage-alert-history", parsed.data, {
+        // BullMQ custom job IDs must not contain a colon.
+        jobId: `sre-alert-triage-${parsed.data.alertHistoryId}`,
+      }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("SRE alert triage enqueue timed out")), ENQUEUE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Queues a monitor failure for incident tracking. The job id is the worker's own, so a check signalled twice is one job. */
