@@ -134,7 +134,8 @@ async function dropDuplicateLegacyTick(jobId: string, tick: Job, cron: string | 
     if (!scheduler) return false;
     // Decided before the best-effort removal, and only on the first attempt: a retry was admitted already.
     // A legacy tick on a cron the job no longer has (left from before an edit) is never this job's slot.
-    const staleCron = !!tick.opts?.repeat?.pattern && tick.opts.repeat.pattern !== cron;
+    // A cleared cron is not stale: that tick goes on to the schedule_cleared cleanup.
+    const staleCron = !!cron && !!tick.opts?.repeat?.pattern && tick.opts.repeat.pattern !== cron;
     const duplicate = tick.attemptsMade === 0 && (staleCron || schedulerCoversTick(scheduler, tick));
     await jobSchedulerQueue.removeRepeatableByKey(tick.repeatJobKey).catch((error: unknown) => {
       logger.warn({ jobId, error }, 'Unable to remove a legacy repeatable next to the job scheduler');
