@@ -187,9 +187,11 @@ describe("initializeJobSchedulers", () => {
   });
 
   it("scans before it reads the rows, skips current schedulers, and schedules missing or past-due ones", async () => {
+    // One instant: the lost-tick re-check reads the schedulers again and must see the same past-due tick.
+    const pastDue = Date.now() - 6 * 60_000;
     queue.getJobSchedulers.mockImplementation(async () => {
       events.push("scan");
-      return [scheduler("a"), scheduler("b", { next: Date.now() - 6 * 60_000 })];
+      return [scheduler("a"), scheduler("b", { next: pastDue })];
     });
     selects.push([listed("a"), listed("b"), listed("c")], fresh(), [jobRow("b")], fresh(), [jobRow("c")]);
     await expect(initializeJobSchedulers()).resolves.toEqual({ success: true, initialized: 2, failed: 0 });
