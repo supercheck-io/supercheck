@@ -15,6 +15,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **CLI logout.** `supercheck logout` now revokes only the token it signed in with. Job trigger keys and tokens created with it keep working, so CI pipelines are not broken, and logout says how many it left active. Revoking or disabling a token from the dashboard still revokes everything created with it. Once a token has logged out it cannot be revoked from the dashboard, so revoke the keys it left active one by one, or revoke the token that created it.
 - **API input errors.** Request bodies that are not a JSON object get a 400 instead of an error or a silent no-op, oversized bodies get a 413 that names the limit, and any well-formed ID is looked up and answers 404 when missing.
 
 ## [1.7.0] - 2026-12-05

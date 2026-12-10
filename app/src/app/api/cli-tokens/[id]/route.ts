@@ -148,6 +148,7 @@ export async function PATCH(
       if (enabled === false) await lockProjectForKeyIssuance(tx, context.project.id);
       const children = enabled === false ? await lockKeyTree(tx, tokenId) : [];
       const [row] = await tx.update(apikey).set(updateData).where(eq(apikey.id, tokenId)).returning();
+      if (!row) return "gone" as const; // revoked (e.g. by logout) between the pre-read and now; leave its children alone
       if (children.length) {
         await tx.update(apikey).set({ enabled: false, updatedAt: new Date() }).where(inArray(apikey.id, children));
         cascaded.push(...children);
