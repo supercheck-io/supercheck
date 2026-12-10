@@ -27,7 +27,6 @@ import { isLegacyEntry, listSchedulerEntries, lostSchedulerKeys, removeLegacyEnt
 interface ScheduleOptions {
   name: string;
   cron: string;
-  timezone?: string;
   jobId: string;
   // queue: string; // This is now constant (JOB_EXECUTION_QUEUE)
   retryLimit?: number;
@@ -66,7 +65,8 @@ export async function scheduleJob(options: ScheduleOptions): Promise<string> {
     // IMPORTANT: Only store identifiers in the scheduler template.
     // Test scripts and variables are fetched at trigger time by processScheduledJob
     // to ensure executions always use the latest test content and variable values.
-    const tz = options.timezone || JOB_SCHEDULE_TZ;
+    // Always UTC: init and repair compare against it, so another zone would be rewritten to UTC on the next sweep.
+    const tz = JOB_SCHEDULE_TZ;
     // All schedules go to job-scheduler; the processor branches on the DB jobType.
     await upsertJobSchedule(
       jobSchedulerQueue,

@@ -126,14 +126,16 @@ async function removeOrphanedSchedule(jobId: string, reason: string, tick: Job):
  * fire, and their ticks have different ids (tick dedupe cannot see it), so the legacy one removes itself once the
  * scheduler exists. Returns true when the scheduler covers this tick's slot. Best effort: on error the tick runs.
  */
-async function dropDuplicateLegacyTick(jobId: string, tick: Job): Promise<boolean> {
+async function dropDuplicateLegacyTick(jobId: string, tick: Job, cron: string | null): Promise<boolean> {
   if (!tick.repeatJobKey || tick.repeatJobKey === jobSchedulerId(jobId)) return false;
   try {
     const { jobSchedulerQueue } = await getQueues();
     const scheduler = await jobSchedulerQueue.getJobScheduler(jobSchedulerId(jobId));
     if (!scheduler) return false;
     // Decided before the best-effort removal, and only on the first attempt: a retry was admitted already.
-    const duplicate = tick.attemptsMade === 0 && schedulerCoversTick(scheduler, tick);
+    // A legacy tick on a cron the job no longer has (left from before an edit) is never this job's slot.
+    const staleCron = !!tick.opts?.repeat?.pattern && tick.opts.repeat.pattern !== cron;
+    const duplicate = tick.attemptsMade === 0 && (staleCron || schedulerCoversTick(scheduler, tick));
     await jobSchedulerQueue.removeRepeatableByKey(tick.repeatJobKey).catch((error: unknown) => {
       logger.warn({ jobId, error }, 'Unable to remove a legacy repeatable next to the job scheduler');
     });
@@ -208,7 +210,7 @@ export async function processScheduledJob(
     }
 
     const jobRecord = jobData[0];
-    if (await dropDuplicateLegacyTick(jobId, job)) return { success: true };
+    if (await dropDuplicateLegacyTick(jobId, job, jobRecord.cronSchedule)) return { success: true };
     // Deletion in progress: a late tick does nothing and drops its own schedule (the purge also removes it).
     if (jobRecord.deletingAt) {
       await removeOrphanedSchedule(jobId, 'job_deleting', job);

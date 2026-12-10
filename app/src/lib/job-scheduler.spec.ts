@@ -116,10 +116,10 @@ describe("scheduleJob", () => {
     expect(updates).toEqual([{ nextRunAt: new Date("2026-01-01T00:00:00Z") }]);
   });
 
-  it("uses a given timezone", async () => {
+  it("always schedules in UTC, the zone init and repair keep", async () => {
     selects.push([jobRow("a")]);
-    await scheduleJob({ name: "Job a", cron: CRON, jobId: "a", timezone: "Europe/Berlin" });
-    expect(queue.upsertJobScheduler.mock.calls[0][1]).toEqual({ pattern: CRON, tz: "Europe/Berlin" });
+    await scheduleJob({ name: "Job a", cron: CRON, jobId: "a" });
+    expect(queue.upsertJobScheduler.mock.calls[0][1]).toEqual({ pattern: CRON, tz: "UTC" });
   });
 
   it("refuses a missing job and a job being deleted, without touching the queue", async () => {

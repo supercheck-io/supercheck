@@ -621,6 +621,15 @@ describe("legacy repeatables during the job scheduler rollout", () => {
     expect(deleteScheduledJob).toHaveBeenCalled(); // went on past the duplicate check (here: cron cleared)
   });
 
+  it("drops a legacy tick left on the cron the job had before an edit, even when the scheduler does not cover its slot", async () => {
+    schedulerQueue.getJobScheduler.mockResolvedValue({ key: "scheduled-job-job-1", iterationCount: 1, next: Date.now() + 3_600_000 });
+    (db.select as jest.Mock).mockReturnValueOnce(selectRows([{ id: "job-1", projectId: "project-1", organizationId: "org-1", cronSchedule: "*/5 * * * *" }]));
+    const stale = { ...legacyTick, opts: { delay: 0, repeat: { pattern: "0 * * * *" } } } as typeof legacyTick;
+    await expect(processScheduledJob(stale)).resolves.toEqual({ success: true });
+    expect(schedulerQueue.removeRepeatableByKey).toHaveBeenCalledWith("md5");
+    expect(db.select).toHaveBeenCalledTimes(1); // no run
+  });
+
   it("a scheduler tick never looks for a legacy duplicate", async () => {
     (db.select as jest.Mock).mockReturnValueOnce(selectRows([{ id: "job-1", projectId: "project-1", organizationId: "org-1", cronSchedule: "*/5 * * * *", deletingAt: new Date() }]));
     const tick = { ...scheduledJob, id: "repeat:scheduled-job-job-1:1", repeatJobKey: "scheduled-job-job-1" } as unknown as Parameters<typeof processScheduledJob>[0];
