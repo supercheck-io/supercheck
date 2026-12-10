@@ -1,9 +1,13 @@
 import { ExecutionQueueFairnessService } from './execution-queue-fairness.service';
 
-const queues: Array<{ name: string; close: jest.Mock }> = [];
+const queues: Array<{ name: string; on: jest.Mock; close: jest.Mock }> = [];
 jest.mock('bullmq', () => ({
   Queue: jest.fn().mockImplementation((name: string) => {
-    const queue = { name, close: jest.fn().mockResolvedValue(undefined) };
+    const queue = {
+      name,
+      on: jest.fn(),
+      close: jest.fn().mockResolvedValue(undefined),
+    };
     queues.push(queue);
     return queue;
   }),

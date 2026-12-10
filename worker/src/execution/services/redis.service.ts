@@ -12,10 +12,6 @@ import { PLAYWRIGHT_QUEUE } from '../constants';
 import { DbService } from './db.service';
 import { buildRedisOptions } from '../../common/redis/redis-options';
 
-// Constants for Redis TTL
-const REDIS_JOB_TTL = 7 * 24 * 60 * 60; // 7 days for job data
-const REDIS_CLEANUP_BATCH_SIZE = 100; // Process keys in smaller batches to reduce memory pressure
-
 /**
  * Redis Service for application-wide Redis operations and Bull queue cleanup
  *
@@ -60,8 +56,8 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
       await this.redisClient.ping();
       this.logger.log('Redis connection successful');
 
-      // Run initial cleanup on startup
-      await this.performRedisCleanup();
+      // Initial cleanup in the background so module init is not delayed by the scan
+      void this.performRedisCleanup();
     } catch (error) {
       this.logger.error('Redis connection failed:', error);
     }
@@ -120,22 +116,11 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
     this.logger.log('Running periodic Redis cleanup for queue data');
 
     try {
-      // 1. Clean up completed/failed jobs
-      await this.queue.clean(
-        REDIS_JOB_TTL * 1000,
-        REDIS_CLEANUP_BATCH_SIZE,
-        'completed',
-      );
-      await this.queue.clean(
-        REDIS_JOB_TTL * 1000,
-        REDIS_CLEANUP_BATCH_SIZE,
-        'failed',
-      );
-
-      // 2. Trim event streams to reduce memory usage
+      // Job retention is owned by removeOnComplete/removeOnFail on the queue
+      // Trim event streams to reduce memory usage
       await this.queue.trimEvents(1000);
 
-      // 3. Repair unsafe TTLs left by older cleanup code
+      // Repair unsafe TTLs left by older cleanup code
       await this.cleanupOrphanedKeys(PLAYWRIGHT_QUEUE);
 
       this.logger.log('Redis cleanup completed successfully');

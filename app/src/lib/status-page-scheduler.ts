@@ -21,6 +21,8 @@ let queue: Queue | undefined;
 // Cloud: once a day per replica, delete Cloudflare custom hostnames no page holds (missed or failed cleanups).
 const HOSTNAME_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 let lastHostnameSweepAt = 0;
+// Concurrency is 5 (deliveries), so a slow 10 s tick must not overlap the next one in this process.
+let tickRunning = false;
 
 export async function initializeStatusPageScheduler() {
   if (worker) return;
@@ -31,6 +33,9 @@ export async function initializeStatusPageScheduler() {
     "status-page-jobs",
     async (job) => {
       if (job.name === "tick") {
+        if (tickRunning) return;
+        tickRunning = true;
+        try {
         // Ticks every 10 s; the check-in is throttled to about one a minute.
         await checkedTick("status-page-reconcile", { type: "interval", value: 1, unit: "minute" }, reconcileStatusPages, (ran) => ran, 50_000);
         // Maintenance windows move to their next occurrence here (idempotent across replicas). A failure must not stop
@@ -92,6 +97,9 @@ export async function initializeStatusPageScheduler() {
             .then((removed) => { if (removed) console.info("Removed orphaned Cloudflare custom hostnames", { removed }); })
             .catch((error: unknown) =>
               console.error("Cloudflare custom hostname sweep failed", { error: error instanceof Error ? error.message : String(error) }));
+        }
+        } finally {
+          tickRunning = false;
         }
       } else if (job.name === "deliver") {
         await processDelivery(job.data.deliveryId);

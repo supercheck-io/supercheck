@@ -50,3 +50,27 @@ describe('BullMQ cleanup expiry repair', () => {
     expect(redis.expire).not.toHaveBeenCalled();
   });
 });
+
+describe('startup cleanup', () => {
+  it('does not block module init and leaves job retention to the queue', async () => {
+    let finishTrim!: () => void;
+    const queue = {
+      clean: jest.fn(),
+      trimEvents: jest.fn(
+        () => new Promise<void>((resolve) => (finishTrim = resolve)),
+      ),
+    };
+    const service = Object.assign(Object.create(RedisService.prototype), {
+      redisClient: { ping: jest.fn().mockResolvedValue('PONG') },
+      queue,
+      logger: { log: jest.fn(), error: jest.fn() },
+      cleanupOrphanedKeys: jest.fn().mockResolvedValue(undefined),
+    }) as RedisService;
+
+    await service.onModuleInit(); // resolves while trimEvents is still pending
+
+    expect(queue.trimEvents).toHaveBeenCalledTimes(1);
+    expect(queue.clean).not.toHaveBeenCalled();
+    finishTrim();
+  });
+});

@@ -142,6 +142,7 @@ describe("queue event hub refresh", () => {
       return client;
     });
     const hub = getQueueEventHub();
+    void hub.ready();
     for (let i = 0; i < 20; i++) await Promise.resolve();
     const initial = clients();
     expect(initial).toHaveLength(4);
@@ -155,6 +156,72 @@ describe("queue event hub refresh", () => {
     await refreshing;
     expect(mockQueueEvents).toHaveBeenCalledTimes(8);
     for (const client of initial) expect(client.close).toHaveBeenCalledTimes(1);
+    expectOneSourcePerQueue();
+  });
+
+  it("creates QueueEvents only on demand and closes them when the last subscriber leaves", async () => {
+    const hub = getQueueEventHub();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(mockQueueEvents).not.toHaveBeenCalled();
+    await invalidateQueueEventHub(); // No listeners: nothing to rebuild
+    expect(mockQueueEvents).not.toHaveBeenCalled();
+
+    await hub.ready();
+    const first = hub.subscribe(jest.fn());
+    const second = hub.subscribe(jest.fn());
+    first();
+    first(); // Idempotent
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expectOneSourcePerQueue();
+    second();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(clients().every((client) => client.closed)).toBe(true);
+
+    await hub.ready(); // Next subscriber starts fresh sources
+    expect(clients().filter((client) => !client.closed)).toHaveLength(4);
+  });
+
+  it("closes the sources of a caller that aborted between ready() and subscribe()", async () => {
+    jest.useFakeTimers();
+    try {
+      const hub = getQueueEventHub();
+      await hub.ready(); // never subscribes
+      expect(clients().filter((client) => !client.closed)).toHaveLength(4);
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(clients().every((client) => client.closed)).toBe(true);
+
+      await hub.ready();
+      hub.subscribe(jest.fn()); // a caller that does subscribe keeps them
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(clients().filter((client) => !client.closed)).toHaveLength(4);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("restarts sources when a subscriber arrives after an idle stop", async () => {
+    const hub = getQueueEventHub();
+    await hub.ready();
+    hub.subscribe(jest.fn())();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(clients().every((client) => client.closed)).toBe(true);
+    hub.subscribe(jest.fn()); // ready() was awaited before the stop
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(clients().filter((client) => !client.closed)).toHaveLength(4);
+  });
+
+  it("lets a subscriber arriving during a refresh join it without duplicate sources", async () => {
+    const hub = getQueueEventHub();
+    await hub.ready();
+    const first = clients()[0];
+    const closing = deferred<void>();
+    first.close.mockImplementation(async () => { await closing.promise; first.closed = true; });
+    const refreshing = invalidateQueueEventHub();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    hub.subscribe(jest.fn()); // arrives while old sources are still closing
+    closing.resolve(undefined);
+    await refreshing;
+    await hub.ready();
     expectOneSourcePerQueue();
   });
 

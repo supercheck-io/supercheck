@@ -25,6 +25,8 @@ import { getCurrentUser } from "@/lib/session";
 import { Role } from "@/lib/rbac/permissions";
 import { getSreAlertTriageQueue } from "@/sre/lib/background-alert-triage-queue";
 import { getStatusPageQueue } from "@/lib/status-page-scheduler";
+import { DELETION_QUEUE } from "@/lib/deletion/queue";
+import { SETUP_SCAN_QUEUE } from "@/lib/setup/scan";
 import { getIncidentRenotifyQueue } from "@/lib/sre/incident-renotify";
 
 import type { NextBullBoardAdapterState } from "@/lib/bull-board/next-adapter";
@@ -143,18 +145,21 @@ const initializeBullBoard = async (): Promise<NextBullBoardAdapterState> => {
         ([region, queue]) =>
           new BullMQAdapter(queue, {
             displayName: `Playwright Execution (${region})`,
+            readOnlyMode: true, // Clean/empty/remove would desync capacity counters
           })
       ),
       ...Object.entries(k6Queues).map(
         ([region, queue]) =>
           new BullMQAdapter(queue, {
             displayName: `k6 Execution (${region}${enabledCodes.includes(region) || region === "global" ? "" : "; disabled"})`,
+            readOnlyMode: true,
           })
       ),
       ...Object.entries(monitorExecutionQueue).map(
         ([region, queue]) =>
           new BullMQAdapter(queue, {
             displayName: `Monitor Execution (${region})`,
+            readOnlyMode: true,
           })
       ),
       new BullMQAdapter(jobSchedulerQueue, {
@@ -177,6 +182,8 @@ const initializeBullBoard = async (): Promise<NextBullBoardAdapterState> => {
       new BullMQAdapter(getIncidentRenotifyQueue() ?? (await boardOnlyQueue("sre-incident-renotify")), {
         displayName: "Incident Re-notify",
       }),
+      new BullMQAdapter(await boardOnlyQueue(DELETION_QUEUE), { displayName: "Deletion Purge" }),
+      new BullMQAdapter(await boardOnlyQueue(SETUP_SCAN_QUEUE), { displayName: "Setup Scan" }),
     ],
     serverAdapter,
     options: {
