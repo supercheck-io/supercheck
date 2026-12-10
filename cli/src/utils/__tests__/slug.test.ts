@@ -136,3 +136,11 @@ describe('agent import detection', () => {
     expect(scriptTestType("import '@supercheck/other'")).toBeUndefined()
   })
 })
+
+describe('slugify on Windows reserved names', () => {
+  it('suffixes device names so pull can write the file', () => {
+    expect(slugify('CON')).toBe('con-test')
+    expect(slugify('lpt1')).toBe('lpt1-test')
+    expect(slugify('console')).toBe('console')
+  })
+})

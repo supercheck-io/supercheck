@@ -10,7 +10,7 @@ import { createManualIncident, updateIncidentResources } from "@/lib/sre/manual-
 import { cancelMaintenanceWindow, createMaintenanceWindow, deleteMaintenanceWindow, endMaintenanceWindow, extendMaintenanceWindow, updateMaintenanceWindow } from "@/lib/maintenance/windows";
 import { acknowledgeIncident, addIncidentUpdate, assignIncident, MAX_INCIDENT_UPDATE_LENGTH, MAX_RESOLUTION_SUMMARY_LENGTH, resolveIncident } from "@/lib/sre/incident-lifecycle";
 import { editIncident, INCIDENT_EDIT_STATUSES, INCIDENT_SEVERITIES } from "@/lib/sre/incident-edit";
-import { expectedUpdatedAtSchema, postmortemSectionsSchema } from "@/lib/sre/postmortem-format";
+import { expectedUpdatedAtSchema, postmortemSaveSectionsSchema } from "@/lib/sre/postmortem-format";
 import { savePostmortem } from "@/lib/sre/postmortem-save";
 import { investigationGuidanceSchema } from "@/lib/sre/feedback-note";
 import { generateEvidenceBrief } from "@/lib/sre/evidence-brief-generator";
@@ -257,7 +257,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       return { incidentNumber: result.incident.incidentNumber, changed: result.changed !== false };
     });
   tool("save_incident_postmortem", "Save the post-mortem sections of a resolved incident. A section left out is saved empty, so pass every section you want to keep. Pass expectedUpdatedAt (the post-mortem updatedAt you read, null if there was none) to reject the save with a conflict when someone changed it since; without it the save overwrites." + UNTRUSTED, changing,
-    { id: idArg, sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema },
+    { id: idArg, sections: postmortemSaveSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema },
     async ({ id, sections, expectedUpdatedAt }) => {
       const limit = await checkSreIncidentUpdateRateLimit(ctx.userId, id);
       if (!limit.allowed) throw new McpToolFailure("rate_limited", "Too many incident updates. Try again shortly.");

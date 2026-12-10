@@ -740,6 +740,7 @@ Deploy pushes notification provider config and webhook body templates too. Renam
 
 - If `supercheck.config.ts` names a different API than the one in use, doctor says so and does not send your token to the URL in a repository. Set `SUPERCHECK_URL` (or run `supercheck login --url ...`) to verify against it.
 - Doctor verifies stored credentials against the server. Offline, `authenticated` and `ready` are `false` while `cloudCredentialsPresent` stays `true`.
+- Without `--strict`, `doctor` exits `3` only when a required dependency is missing.
 - `--strict` exits `3` for missing dependencies or config, `2` for rejected or missing credentials and `4` when the server is unreachable.
 - `--fix` installs missing Playwright browsers by running `npx playwright install` in the current directory, which uses the repository's own `node_modules`. Use it only in a repository you trust. For `@playwright/test` and `k6` it prints the install command.
 
