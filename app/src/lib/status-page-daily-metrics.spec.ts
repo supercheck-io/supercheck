@@ -86,7 +86,9 @@ describe("withDailyMetrics yesterday fallback", () => {
     expect((yesterdayCall[1] as Date).toISOString()).toBe(
       "2026-02-28T00:00:00.000Z",
     );
-    expect((yesterdayCall[2] as Date).toISOString()).toBe(
+    // Judged as of now (a cycle straddling midnight is whole), counted up to midnight exclusive.
+    expect((yesterdayCall[2] as Date).getTime()).toBeGreaterThan(Date.parse("2026-03-01T00:00:00.000Z"));
+    expect((yesterdayCall[3] as Date).toISOString()).toBe(
       "2026-03-01T00:00:00.000Z",
     );
     expect(

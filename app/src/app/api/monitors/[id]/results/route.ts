@@ -20,10 +20,9 @@ import { monitorAggregationService } from "@/lib/monitor-aggregation-service";
 import { excludeSupersededSyntheticResults } from "@/lib/monitor-result-filters";
 import type { MonitoringLocation } from "@/lib/location-service";
 import { buildMonitorResultsDateRange } from "./date-range";
+import { MAX_RESULT_WINDOW } from "@/lib/monitor-results-window";
 
 const MAX_TIMEZONE_OFFSET_MINUTES = 14 * 60;
-/** Deepest row a page may reach: OFFSET scans every skipped row, so page * limit is bounded. */
-const MAX_RESULT_WINDOW = 10_000;
 
 // "failed" is every check that was not up (down, error, timeout): the same `is_up` flag the table icon and uptime read.
 const statusFilterSchema = z.enum(["failed"]).optional();

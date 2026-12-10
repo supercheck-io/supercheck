@@ -139,7 +139,7 @@ export async function withDailyMetrics<T extends ComponentForMetrics>(
     ...new Set(links.filter((link) => !haveYesterday.has(link.monitorId)).map((link) => link.monitorId)),
   ];
   const yesterdayByMonitor = missingYesterday.length
-    ? await monitorAggregationService.getCheckCountsForMonitors(missingYesterday, yesterday, today)
+    ? await monitorAggregationService.getCheckCountsForMonitors(missingYesterday, yesterday, now, today)
     : new Map<string, { totalChecks: number; successfulChecks: number }>();
   const previous = links.flatMap((link) => {
     const metrics = haveYesterday.has(link.monitorId) ? undefined : yesterdayByMonitor.get(link.monitorId);

@@ -76,7 +76,7 @@ const locationConfig = (locations: string[], enabled = true) => ({
   strategy: "majority",
 });
 
-const existing = (type: string, config: object = {}) => ({
+const existing = (type: string, config: { locationConfig?: object; [key: string]: unknown } = {}) => ({
   id: "00000000-0000-4000-8000-000000000002",
   type,
   target: "https://example.com",
@@ -172,20 +172,26 @@ describe("monitor update location validation", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("PUT and PATCH let an edit form resend a saved selection that has since gone out of the project", async () => {
+  // The edit form resends the saved selection with a rename: both handlers must save it (200), not only skip the 400.
+  async function resendSaved(stored: ReturnType<typeof existing>) {
+    const saved = { ...stored, name: "Renamed" };
+    const returning = { set: () => ({ where: () => ({ returning: async () => [saved] }) }) };
+    transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => callback({ update: () => returning }));
+    update.mockReturnValue(returning);
+    findFirst.mockResolvedValue(stored);
     for (const [handler, method] of [[PUT, "PUT"], [PATCH, "PATCH"]] as const) {
-      findFirst.mockResolvedValue(existing("website", { locationConfig: locationConfig(["retired-region"]) }));
-      const response = await call(handler, method, { name: "Renamed", config: { locationConfig: locationConfig(["retired-region"]) } });
-      expect(response.status).not.toBe(400);
+      const response = await call(handler, method, { name: "Renamed", config: { locationConfig: stored.config.locationConfig } });
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({ name: "Renamed", config: { locationConfig: stored.config.locationConfig } });
     }
+  }
+
+  it("PUT and PATCH let an edit form resend a saved selection that has since gone out of the project", async () => {
+    await resendSaved(existing("website", { locationConfig: locationConfig(["retired-region"]) }));
   });
 
   it("PUT and PATCH let an edit form resend a synthetic selection whose region lost browser support", async () => {
-    for (const [handler, method] of [[PUT, "PUT"], [PATCH, "PATCH"]] as const) {
-      findFirst.mockResolvedValue(existing("synthetic_test", { locationConfig: locationConfig(["us-east"]) }));
-      const response = await call(handler, method, { name: "Renamed", config: { locationConfig: locationConfig(["us-east"]) } });
-      expect(response.status).not.toBe(400);
-    }
+    await resendSaved(existing("synthetic_test", { testId: "00000000-0000-4000-8000-000000000009", locationConfig: locationConfig(["us-east"]) }));
   });
 
   it("PATCH still checks a changed selection", async () => {

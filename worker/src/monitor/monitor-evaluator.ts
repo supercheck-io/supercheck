@@ -402,22 +402,39 @@ export class MonitorEvaluator {
     }
   }
 
-  private async persistSingleLocationRecoveryHold(
+  /**
+   * Merges only the hold into the current state, so a newer cycle that closed meanwhile keeps its counters and group
+   * id and still sees the hold. With `sameOutage` (multi-location, whose state carries the outage key) the hold lands
+   * only while that outage is still the current one. False only when the write failed.
+   */
+  private async persistRecoveryHold(
     monitorId: string,
     heldAt: string,
     outageKey: string | undefined,
-  ): Promise<void> {
+    sameOutage: boolean,
+  ): Promise<boolean> {
     try {
       await this.dbService.db
         .update(schema.monitors)
         .set({
           config: sql`jsonb_set(coalesce(${schema.monitors.config}, '{}'::jsonb), '{aggregatedAlertState}', (coalesce(${schema.monitors.config}->'aggregatedAlertState', '{}'::jsonb) - 'recoveryHeldKey') || jsonb_build_object('recoveryHeldAt', ${heldAt}::text) || ${JSON.stringify(outageKey ? { recoveryHeldKey: outageKey } : {})}::jsonb)`,
         })
-        .where(eq(schema.monitors.id, monitorId));
+        .where(
+          and(
+            eq(schema.monitors.id, monitorId),
+            ...(sameOutage && outageKey
+              ? [
+                  sql`${schema.monitors.config}->'aggregatedAlertState'->>'outageKey' = ${outageKey}`,
+                ]
+              : []),
+          ),
+        );
+      return true;
     } catch (error) {
       this.logger.error(
         `Failed to persist held recovery for monitor ${monitorId}: ${getErrorMessage(error)}`,
       );
+      return false;
     }
   }
 
@@ -813,20 +830,26 @@ export class MonitorEvaluator {
       // first up check after the window. One whose outage sent nothing has no alert to follow up.
       if (maintenanceSuppressed && alertedOutageRecovery) {
         const heldAt = new Date().toISOString();
-        if (isMultiLocationEvaluation && aggregatedAlertState) {
-          await this.persistAggregatedAlertState(monitorId, {
-            ...aggregatedAlertState,
-            recoveryHeldAt: heldAt,
-            ...(outageKey ? { recoveryHeldKey: outageKey } : {}),
-          });
-        } else {
-          await this.persistSingleLocationRecoveryHold(
-            monitorId,
-            heldAt,
-            outageKey,
-          );
-        }
-        return { alertSent: false };
+        // A manual run's state is not group-owned yet: it is written whole, with the hold.
+        const held =
+          isMultiLocationEvaluation &&
+          aggregatedAlertState &&
+          !options.preparedAlertState
+            ? await this.persistAggregatedAlertState(monitorId, {
+                ...aggregatedAlertState,
+                recoveryHeldAt: heldAt,
+                ...(outageKey ? { recoveryHeldKey: outageKey } : {}),
+              })
+            : await this.persistRecoveryHold(
+                monitorId,
+                heldAt,
+                outageKey,
+                isMultiLocationEvaluation,
+              );
+        // Without a durable hold a later check can fall past the retry bound and lose the recovery: retry this one.
+        return held
+          ? { alertSent: false }
+          : { alertSent: false, deliveryFailed: true };
       }
       const suppressed = maintenanceSuppressed;
       // The incident was opened or updated and no channel exists: count it as sent so reminders keep their cadence.
@@ -1309,10 +1332,14 @@ export class MonitorEvaluator {
           alertReason = `SSL certificate expires in ${daysUntilExpiration} days`;
         } else if (
           daysUntilExpiration <= 0 &&
-          !(!resultData.isUp && monitor?.alertConfig?.alertOnFailure)
+          !(
+            !resultData.isUp &&
+            monitor?.status === 'down' &&
+            monitor?.alertConfig?.alertOnFailure
+          )
         ) {
-          // An expired certificate fails the check (down), which already alerts as down when failure alerts
-          // are on: only without them does the notice still add information.
+          // An expired certificate fails the check, which already alerts as down when failure alerts are on and the
+          // monitor itself is down. A region failing alone (another keeps the monitor up) sends no down alert.
           shouldAlert = true;
           alertReason = 'SSL certificate has expired';
         }

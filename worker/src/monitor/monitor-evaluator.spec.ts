@@ -479,6 +479,72 @@ describe('MonitorEvaluator recovery alert retries', () => {
     },
   );
 
+  describe('writing a maintenance hold', () => {
+    const key = '11111111-1111-4111-8111-111111111111';
+    async function suppressedRecovery(write: () => void) {
+      const where = jest.fn(() => {
+        write();
+      });
+      const set = jest.fn(() => ({ where }));
+      const evaluator = new MonitorEvaluator(
+        { db: { update: jest.fn(() => ({ set })) } } as never,
+        {
+          sendNotification: jest.fn(async () => ({
+            delivered: false,
+            suppressed: true,
+            reason: 'maintenance',
+          })),
+          signalRecovery: jest.fn(),
+        } as never,
+      );
+      const persistFull = jest.spyOn(
+        evaluator as never,
+        'persistAggregatedAlertState',
+      );
+      const outcome = await evaluator.evaluateAndSendAlert({
+        monitorId: 'm1',
+        monitor: {
+          alertConfig: {
+            enabled: true,
+            alertOnRecovery: true,
+            failureThreshold: 1,
+            recoveryThreshold: 1,
+          },
+          config: {},
+        } as never,
+        previousStatus: 'down',
+        currentStatus: 'up',
+        reason: 'up',
+        metadata: { locationResults: [{}, {}] },
+        preparedAlertState: {
+          consecutiveFailureCount: 0,
+          consecutiveSuccessCount: 1,
+          alertsSentForFailure: 0,
+          alertsSentForRecovery: 0,
+          recoverySequence: true,
+          outageKey: key,
+          executionGroupId: 'cycle-1',
+        },
+      });
+      return { outcome, persistFull, set };
+    }
+
+    it("merges only the hold, matched on the outage, so a newer cycle's state keeps it", async () => {
+      const { outcome, persistFull, set } = await suppressedRecovery(() => {});
+      expect(outcome).toEqual({ alertSent: false });
+      // Not the whole state behind the cycle's group-id guard, which a newer cycle would have moved on.
+      expect(persistFull).not.toHaveBeenCalled();
+      expect(set).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries the cycle when the hold could not be written', async () => {
+      const { outcome } = await suppressedRecovery(() => {
+        throw new Error('connection lost');
+      });
+      expect(outcome).toEqual({ alertSent: false, deliveryFailed: true });
+    });
+  });
+
   describe('a recovery held by maintenance', () => {
     const key = '11111111-1111-4111-8111-111111111111';
     async function evaluateAfterWindow(
@@ -1449,7 +1515,7 @@ describe('MonitorEvaluator.checkSslExpirationAlert', () => {
       alertService as never,
     );
     jest.spyOn(evaluator, 'getLastSslAlert').mockResolvedValue(null);
-    const check = (alertOnFailure: boolean) =>
+    const check = (alertOnFailure: boolean, status = 'down') =>
       evaluator.checkSslExpirationAlert(
         {
           monitorId: 'm1',
@@ -1457,6 +1523,7 @@ describe('MonitorEvaluator.checkSslExpirationAlert', () => {
           isUp: false,
         } as never,
         {
+          status,
           alertConfig: {
             enabled: true,
             alertOnSslExpiration: true,
@@ -1469,6 +1536,35 @@ describe('MonitorEvaluator.checkSslExpirationAlert', () => {
     expect(alertService.sendSslExpirationNotification).not.toHaveBeenCalled();
     // Without failure alerts nothing else tells the user: the expiry notice goes out.
     await check(false);
+    expect(alertService.sendSslExpirationNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it('still sends the expired-certificate notice when only one region fails and the monitor stays up', async () => {
+    const alertService = {
+      sendSslExpirationNotification: jest.fn(async () => true),
+    };
+    const evaluator = new MonitorEvaluator(
+      { db: {} } as never,
+      alertService as never,
+    );
+    jest.spyOn(evaluator, 'getLastSslAlert').mockResolvedValue(null);
+    await evaluator.checkSslExpirationAlert(
+      {
+        monitorId: 'm1',
+        details: { sslCertificate: { valid: false, daysRemaining: -3 } },
+        isUp: false,
+      } as never,
+      {
+        // Strategy "any": a healthy region keeps the monitor up, so no down alert covers this region's expiry.
+        status: 'up',
+        alertConfig: {
+          enabled: true,
+          alertOnSslExpiration: true,
+          alertOnFailure: true,
+        },
+        config: { enableSslCheck: true },
+      } as never,
+    );
     expect(alertService.sendSslExpirationNotification).toHaveBeenCalledTimes(1);
   });
 

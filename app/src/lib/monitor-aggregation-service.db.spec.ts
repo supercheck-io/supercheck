@@ -491,6 +491,26 @@ it("counts today's checks for several monitors in one pass, matching getWindowMe
   expect(batch.get(other.id)).toEqual({ totalChecks: 2, successfulChecks: 1 });
 });
 
+it("counts a past day up to its midnight only, judging a cycle that straddles midnight as of now", async () => {
+  const [base] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
+  const [m] = await mockDatabase.insert(schema.monitors).values({
+    organizationId: base.organizationId, projectId: base.projectId, name: "Midnight", type: "http_request", target: "https://example.org", status: "up",
+    config: { locationConfig: { enabled: true, locations: ["a", "b"], strategy: "all", threshold: 100 } },
+  }).returning();
+  const midnight = new Date(); midnight.setUTCHours(0, 0, 0, 0); midnight.setUTCDate(midnight.getUTCDate() - 3);
+  const at = (seconds: number) => new Date(midnight.getTime() + seconds * 1000);
+  await mockDatabase.insert(schema.monitorResults).values([
+    // One cycle: region a reports before midnight, b after.
+    { monitorId: m.id, executionGroupId: "mid", checkedAt: at(-10), location: "a", status: "down" as const, isUp: false, details: { expectedLocations: ["a", "b"] } },
+    { monitorId: m.id, executionGroupId: "mid", checkedAt: at(10), location: "b", status: "up" as const, isUp: true, responseTimeMs: 5, details: { expectedLocations: ["a", "b"] } },
+    // A check exactly at midnight belongs to the next day.
+    { monitorId: m.id, checkedAt: at(0), location: "local", status: "up" as const, isUp: true, responseTimeMs: 5 },
+  ]);
+  const day = new Date(midnight.getTime() - 24 * 3_600_000);
+  const counts = await monitorAggregationService.getCheckCountsForMonitors([m.id], day, at(20), midnight);
+  expect(counts.get(m.id)).toEqual({ totalChecks: 1, successfulChecks: 0 });
+});
+
 it("keeps the latest duplicate, archives superseded rows and cascades their deletion", async () => {
   await client`DROP INDEX monitor_aggregates_combined_unique_idx`;
   await client`DROP TABLE monitor_aggregate_dedup_audit`;
