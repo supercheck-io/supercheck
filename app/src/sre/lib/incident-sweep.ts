@@ -379,6 +379,7 @@ export async function openUnsignalledFailures(now = new Date(), deadline = Infin
       and coalesce(i.last_alert_at, i.created_at) >= ${monitors.lastStatusChangeAt}`;
   const refreshBefore = new Date(now.getTime() - INCIDENT_REFRESH_MS).toISOString();
   const graceCutoff = new Date(now.getTime() - SIGNAL_GRACE_MS).toISOString();
+  const recentCutoff = new Date(now.getTime() - RECOVERY_MAX_AGE_MS).toISOString();
   const aggregated = sql`${monitors.config}->'aggregatedAlertState'`;
   const candidates = await db
     .select({ id: monitors.id, lastCheckAt: monitors.lastCheckAt })
@@ -389,12 +390,14 @@ export async function openUnsignalledFailures(now = new Date(), deadline = Infin
         eq(monitors.enabled, true),
         liveMonitor(),
         isNotNull(monitors.lastCheckAt),
-        // Leaves the regional worker time to deliver its own signal for the same check first. An earlier check of this
-        // outage that already counted an alert is past that: without it, a monitor whose checks land just before each
-        // tick would never be signalled.
+        // Leaves the regional worker time to deliver its own signal for the same check first. Not needed when that is
+        // past: a multi-location cycle closes in the control plane, which never signals, and an earlier check of this
+        // outage already counted an alert. Without this, a monitor whose checks land just before each tick never opens.
         sql`(${monitors.lastCheckAt} < ${graceCutoff}::timestamptz
+          or ${multiLocation}
           or exists (select 1 from ${monitorResults} r where r.monitor_id = ${monitors.id}
-            and r.checked_at >= ${monitors.lastStatusChangeAt} and r.checked_at < ${graceCutoff}::timestamptz
+            and r.checked_at >= greatest(${monitors.lastStatusChangeAt}, ${recentCutoff}::timestamptz)
+            and r.checked_at < ${graceCutoff}::timestamptz
             and r.alerts_sent_for_failure >= 1))`,
         // A recent outage, or one whose open incident needs its daily refresh (below). Older outages are never backfilled.
         sql`(${monitors.lastStatusChangeAt} >= ${new Date(now.getTime() - RECOVERY_MAX_AGE_MS).toISOString()}::timestamptz

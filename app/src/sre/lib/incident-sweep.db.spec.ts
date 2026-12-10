@@ -378,6 +378,35 @@ describe("unsignalled monitor failures", () => {
     expect(await monitorIncidents(t)).toHaveLength(1);
   });
 
+  it("keeps the grace when the only earlier alerted check is from a previous outage or itself inside the grace", async () => {
+    // Flapped: alerted three minutes ago in the last outage, down again since this check.
+    const flapped = await tenant();
+    await mockDatabase.insert(schema.monitorResults).values({
+      monitorId: flapped.monitorId, checkedAt: minutesAgo(3), status: "down", isUp: false, consecutiveFailureCount: 3, alertsSentForFailure: 1,
+    });
+    await failing(flapped, { failures: 1, downMinutesAgo: 0, checkedAt: new Date(Date.now() - 9_000) });
+
+    const fresh = await tenant();
+    await mockDatabase.insert(schema.monitorResults).values({
+      monitorId: fresh.monitorId, checkedAt: new Date(Date.now() - 20_000), status: "down", isUp: false, consecutiveFailureCount: 3, alertsSentForFailure: 1,
+    });
+    await failing(fresh, { failures: 4, checkedAt: new Date(Date.now() - 9_000) });
+
+    expect(await sweepAndProcess()).toBe(0);
+  });
+
+  it("signals a multi-location monitor whose cycles close just before the tick (the control plane never signals)", async () => {
+    const t = await tenant();
+    const locationConfig = { enabled: true, locations: ["eu-central", "us-east"] };
+    await failing(t, {
+      alertsSent: 0,
+      checkedAt: new Date(Date.now() - 9_000),
+      config: { locationConfig, aggregatedAlertState: { alertsSentForFailure: 1, consecutiveFailureCount: 5 } },
+    });
+    expect(await sweepAndProcess()).toBe(1);
+    expect(await monitorIncidents(t)).toHaveLength(1);
+  });
+
   it("waits for the worker to count the alert: below the failure threshold nothing opens", async () => {
     const t = await tenant();
     await failing(t, { alertConfig: { ...incidentOnly, failureThreshold: 3 }, failures: 2, alertsSent: 0 });
