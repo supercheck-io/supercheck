@@ -30,6 +30,7 @@ import {
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { UserTableToolbar } from "./user-table-toolbar";
 import { cn } from "@/lib/utils";
+import { fillColumnClass, fillColumnStyle } from "@/components/ui/table-fill";
 import { useFitPagination } from "@/hooks/use-fit-page-size";
 
 interface AdminDataTableProps<TData, TValue> {
@@ -302,7 +303,8 @@ export function AdminDataTable<TData, TValue>({
                 className="hover:bg-transparent border-b"
               >
                 {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id}>
+                  <TableHead key={header.id} className={fillColumnClass(header.column)}
+                      style={fillColumnStyle(header)}>
                     {header.isPlaceholder
                       ? null
                       : flexRender(
@@ -324,7 +326,11 @@ export function AdminDataTable<TData, TValue>({
                   onClick={() => onRowClick?.(row)}
                 >
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id} className="py-2.5">
+                    <TableCell
+                      key={cell.id}
+                      style={fillColumnStyle(cell)}
+                      className={cn("py-2.5", fillColumnClass(cell.column))}
+                    >
                       {flexRender(
                         cell.column.columnDef.cell,
                         cell.getContext()

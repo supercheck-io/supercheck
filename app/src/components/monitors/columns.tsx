@@ -67,7 +67,7 @@ export const columns: ColumnDef<Monitor>[] = [
   },
   {
     accessorKey: "name",
-    meta: { label: "Title" },
+    meta: { label: "Title", fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -75,19 +75,17 @@ export const columns: ColumnDef<Monitor>[] = [
       const name = row.getValue("name") as string;
 
       return (
-        <div className="flex items-center space-x-2">
-          <TruncatedTextWithTooltip
-            text={name}
-            className="font-medium"
-            maxWidth="160px"
-            maxLength={20}
-          />
-        </div>
+        <TruncatedTextWithTooltip
+          text={name}
+          className="font-medium"
+          maxWidth="100%"
+        />
       );
     },
   },
   {
     accessorKey: "target",
+    meta: { fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Target" />
     ),
@@ -109,8 +107,7 @@ export const columns: ColumnDef<Monitor>[] = [
         <TruncatedTextWithTooltip
           text={displayValue}
           className={`block text-sm ${isHeartbeat ? "" : "font-mono"}`}
-          maxWidth="200px"
-          maxLength={30}
+          maxWidth="100%"
         />
       );
     },

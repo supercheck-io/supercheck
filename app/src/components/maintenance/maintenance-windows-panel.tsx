@@ -93,11 +93,12 @@ function RowActions({ window, meta }: { window: MaintenanceWindowItem; meta: Tab
 const columns: ColumnDef<MaintenanceWindowItem>[] = [
   {
     accessorKey: "title",
+    meta: { fill: true },
     header: "Title",
     cell: ({ row }) => (
       <div className="min-w-0" data-testid="maintenance-row">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="line-clamp-2 max-w-[24rem] whitespace-normal break-words font-medium" title={row.original.title}>{row.original.title}</span>
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="min-w-0 truncate font-medium" title={row.original.title}>{row.original.title}</span>
           {row.original.published && <TableBadge tone="info" compact>On status page</TableBadge>}
         </div>
       </div>
