@@ -58,7 +58,20 @@ jest.mock("@/lib/execution-rate-limiter", () => ({ checkExecutionRateLimit: jest
 import { POST } from "./route";
 import { addJobToQueue } from "@/lib/queue";
 
+const JOB_ID = "11111111-1111-4111-8111-111111111111";
+
 describe("POST /api/jobs/run", () => {
+  it("answers 404, not 500, for a malformed job id", async () => {
+    const res = await POST(
+      new NextRequest("http://localhost/api/jobs/run", {
+        method: "POST",
+        body: JSON.stringify({ jobId: "nope", trigger: "remote", tests: [{ id: "t" }] }),
+      }),
+    );
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Job not found" });
+  });
+
   it("runs the job's saved tests, not the caller-supplied ids", async () => {
     tables.jobs = [{ organizationId: "org-1", projectId: "p1", jobType: "playwright", name: "J" }];
     tables.jobTests = [{ id: "saved-test" }];
@@ -68,7 +81,7 @@ describe("POST /api/jobs/run", () => {
     const res = await POST(
       new NextRequest("http://localhost/api/jobs/run", {
         method: "POST",
-        body: JSON.stringify({ jobId: "j1", trigger: "manual", tests: [{ id: "attacker-test" }, { id: "attacker-test" }] }),
+        body: JSON.stringify({ jobId: JOB_ID, trigger: "manual", tests: [{ id: "attacker-test" }, { id: "attacker-test" }] }),
       }),
     );
 
@@ -84,7 +97,7 @@ describe("POST /api/jobs/run", () => {
     tables.tests = [{ id: "saved-test", title: "Saved", script: "s", type: "agent" }];
     (addJobToQueue as jest.Mock).mockRejectedValueOnce(new ExecutionQueueError("agent_workers_pending", "pending"));
 
-    const res = await POST(new NextRequest("http://localhost/api/jobs/run", { method: "POST", body: JSON.stringify({ jobId: "j1", trigger: "manual", tests: [{ id: "x" }] }) }));
+    const res = await POST(new NextRequest("http://localhost/api/jobs/run", { method: "POST", body: JSON.stringify({ jobId: JOB_ID, trigger: "manual", tests: [{ id: "x" }] }) }));
 
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBeTruthy();
