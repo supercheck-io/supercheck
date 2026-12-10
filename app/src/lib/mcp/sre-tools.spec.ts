@@ -87,6 +87,7 @@ import { SreInvestigationBillingError as FakeBillingError } from "@/lib/sre/inve
 import { registerMcpTools } from "./tools";
 import { MCP_PERMISSIONS } from "./config";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { MCP_OUTPUT_SCHEMAS } from "./output-schemas";
 import { registerSreTools, type ToolRegistrar } from "./sre-tools";
 import type { McpCallContext } from "./context";
 import { assertCan, McpAccessDeniedError, McpScopeRequiredError } from "./context";
@@ -95,9 +96,18 @@ type Run = (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 const id = "00000000-0000-7000-8000-000000000001";
 const base: McpCallContext = { userId: "u", clientId: "c", organizationId: "o", projectId: "p", role: "project_editor", orgPendingDeletion: false, scopes: ["mcp:read"] };
 
+const validatedTools = new Set<string>();
 function setup(scopes: string[]) {
   const tools = new Map<string, { gate: { scope: string; action: string }; run: Run; description: string }>();
-  const reg = ((name: string, description: string, gate: { scope: string; action: string }, _s: unknown, run: Run) => tools.set(name, { gate, run, description })) as unknown as ToolRegistrar;
+  // A success is checked against the tool's outputSchema, as the SDK does; a refusal throws and is not.
+  const checked = (name: string, run: Run): Run => async (args) => {
+    const out = await run(args);
+    const parsed = MCP_OUTPUT_SCHEMAS[name]?.safeParse(out);
+    if (!parsed?.success) throw new Error(`${name} output does not match its outputSchema: ${JSON.stringify(parsed?.error)}`);
+    validatedTools.add(name);
+    return out;
+  };
+  const reg = ((name: string, description: string, gate: { scope: string; action: string }, _s: unknown, run: Run) => tools.set(name, { gate, run: checked(name, run), description })) as unknown as ToolRegistrar;
   registerSreTools(reg, { ...base, scopes });
   return tools;
 }
@@ -649,5 +659,24 @@ describe("incident and window ids", () => {
     for (const name of ["update_incident_resources", "acknowledge_incident", "delete_maintenance_window"]) {
       expect(shapes.get(name)!.id.parse(upper)).toBe(upper.toLowerCase());
     }
+  });
+});
+
+describe("output schemas", () => {
+  it("covers the lifecycle and window tools no other test reaches", async () => {
+    const tools = setup(["mcp:read", "mcp:incidents:write"]);
+    const done = { ok: true, incident: { id, incidentNumber: 7 }, changed: false };
+    assignIncident.mockResolvedValue(done);
+    acknowledgeIncident.mockResolvedValue(done);
+    await tools.get("assign_incident")!.run({ id, assigneeUserId: null, role: "assignee" });
+    await tools.get("acknowledge_incident")!.run({ id });
+    const window = { id, state: "active", occurrenceStartsAt: new Date("2026-12-01T02:00:00Z"), occurrenceEndsAt: null };
+    mockWindows.extendMaintenanceWindow.mockResolvedValue({ ok: true, window, overlapsWith: [{ id, title: "Other" }] });
+    mockWindows.cancelMaintenanceWindow.mockResolvedValue({ ok: true, window });
+    await tools.get("extend_maintenance_window")!.run({ id, byMinutes: 10 });
+    await tools.get("cancel_maintenance_window")!.run({ id });
+  });
+  it("every write and AI SRE tool returned a result that matched its outputSchema in this file", () => {
+    expect([...setup(["mcp:read"]).keys()].filter((n) => !validatedTools.has(n))).toEqual([]);
   });
 });
