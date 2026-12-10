@@ -101,7 +101,7 @@ const comparisonFeatures: { category: string; description: string; icon: LucideI
             { name: 'Queued runs', plus: `${Number(catalog.plus.limits.queuedCapacity).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.queuedCapacity).toLocaleString("en-US")}`, enterprise: CUSTOM },
             { name: 'Minimum check interval', plus: minutes(catalog.plus.limits.minCheckIntervalMinutes), pro: minutes(catalog.pro.limits.minCheckIntervalMinutes), enterprise: CUSTOM },
             { name: 'Minimum synthetic check interval', plus: `${catalog.syntheticMinIntervalMinutes} minutes`, pro: `${catalog.syntheticMinIntervalMinutes} minutes`, enterprise: CUSTOM },
-            { name: 'HTTP, SSL, ping, port and MCP monitoring locations', plus: 'Europe, US East, Asia Pacific', pro: 'Europe, US East, Asia Pacific', enterprise: CUSTOM },
+            { name: 'HTTP, SSL, ping, port and MCP monitoring locations', plus: 'Europe, US East, Asia Pacific (Singapore)', pro: 'Europe, US East, Asia Pacific (Singapore)', enterprise: CUSTOM },
             { name: 'Browser checks, Playwright tests and k6 execution', plus: 'Europe', pro: 'Europe', enterprise: CUSTOM },
         ]
     },
@@ -169,10 +169,6 @@ function ComparisonCell({ value }: { value: string }) {
 const trial = catalog.trial;
 
 const faqs = [
-    {
-        question: 'Can I try Supercheck before I pay?',
-        answer: `Yes. Eligible new Cloud accounts get a ${catalog.trial.durationDays}-day free trial, no card required. You can also click through the live demo without signing up.`,
-    },
     ...trialFaqs(),
     ...SHARED_PRICING_FAQS,
     {

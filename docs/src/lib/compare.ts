@@ -47,7 +47,7 @@ const SELF_HOST = {
   supercheck: "Server is AGPL-3.0; CLI and recorder are Apache-2.0. Self-hosting on your own Linux server is free",
 };
 
-const INTERVALS = `${catalog.plus.limits.minCheckIntervalMinutes} minute for HTTP, website, ping and port monitors on paid plans; ${MIN_SYNTHETIC_INTERVAL_MINUTES} minutes for browser monitors`;
+const INTERVALS = `${catalog.plus.limits.minCheckIntervalMinutes} minute for HTTP, website, ping, port and MCP monitors on paid plans; ${MIN_SYNTHETIC_INTERVAL_MINUTES} minutes for browser monitors`;
 
 const CLOUD_REGION = {
   name: "Where browser checks run",
@@ -283,7 +283,7 @@ export const comparisons: Comparison[] = [
     ],
     chooseVendor: [
       "You want on-call, logs and telemetry in the same open-source product",
-      "Your Playwright monitors fit its scripting limits (no page.on listeners, no page.request)",
+      "Your Playwright monitors fit its scripting limits (check OneUptime's docs before migrating)",
       "You prefer the Apache 2.0 license for the self-hosted edition",
     ],
     faq: [

@@ -112,10 +112,6 @@ export default function PrivacyPage() {
                             <li><strong>AI services:</strong> Inputs you submit or authorize for test generation, analysis, and
                                 investigations, such as test code, logs, error messages, and selected connector evidence.
                                 Avoid including secrets in these inputs.</li>
-                            <li><strong>AI assistants you connect:</strong> When you connect an assistant such as ChatGPT or
-                                Claude over MCP, it receives the results of the tools it calls, which can include monitor,
-                                run, incident and service details from the project you chose. That provider handles the data
-                                under its own terms. Disconnect an assistant at any time under Connected apps.</li>
                             <li><strong>Payment processor:</strong> For subscription billing</li>
                             <li><strong>Email list provider:</strong> Stores the email addresses of people who sign up for product updates and sends those updates</li>
                             <li><strong>Notification services:</strong> Email, Slack, Discord, Telegram, Microsoft Teams, and webhooks for alerts you configure</li>

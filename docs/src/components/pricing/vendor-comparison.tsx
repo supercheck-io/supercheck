@@ -398,10 +398,6 @@ export function VendorComparison() {
             about {formatCount(CROSSOVER_MINUTES)} browser minutes a month. Browser checks share the monitor limit with HTTP, ping, and port
             monitors.
           </li>
-          <li>
-            Not priced here: Resolve AI sells AI agents for production operations and does not
-            publish prices.
-          </li>
           {COMPETITORS.map((competitor) => (
             <li key={competitor.id}>
               <span className="font-medium">{competitor.name}</span>

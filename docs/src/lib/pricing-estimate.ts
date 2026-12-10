@@ -63,6 +63,7 @@ export function estimateCosts(workload: Workload): EstimateResult {
   // Billing rounds each run to four decimal places in minutes, so a 5 s run is 0.0833 min.
   const minutesPerRun = Math.round((workload.durationSeconds / 60) * 10_000) / 10_000;
   const playwrightMinutes = runsPerMonth * minutesPerRun;
+  const betterStackMinutes = runsPerMonth * Math.max(minutesPerRun, 0.5);
   const notices: string[] = [];
   const estimates: Estimate[] = [];
 
@@ -141,8 +142,9 @@ export function estimateCosts(workload: Workload): EstimateResult {
     id: 'betterstack',
     name: 'Better Stack',
     isSupercheck: false,
-    monthlyCost: playwrightMinutes * BETTERSTACK_PER_MINUTE,
-    detail: `${formatCount(playwrightMinutes)} Playwright min at $1 per 100 (excludes monitor fees)`,
+    // Better Stack bills each Playwright run for at least 30 seconds.
+    monthlyCost: betterStackMinutes * BETTERSTACK_PER_MINUTE,
+    detail: `${formatCount(betterStackMinutes)} Playwright min at $1 per 100, 30 s minimum per run (excludes monitor fees)`,
   });
 
   // Average concurrent executions if every run starts on schedule.
