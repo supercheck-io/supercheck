@@ -27,6 +27,13 @@ describe("Microsoft Teams connection test", () => {
     expect(body.error).toContain("check the webhook URL");
   });
 
+  it("fails a 200 whose body reports a failed delivery", async () => {
+    mockFetch.mockResolvedValue(response(200, "Webhook message delivery failed with error: Microsoft Teams endpoint returned HTTP error 410 with ContextId tcid=0"));
+    const body = await (await testTeamsConnection(config)).json();
+    expect(body.success).toBe(false);
+    expect(body.error).toContain("check the webhook URL");
+  });
+
   it("passes a real webhook's 200 + \"1\" and a Workflows 202", async () => {
     mockFetch.mockResolvedValueOnce(response(200, "1"));
     expect(await (await testTeamsConnection(config)).json()).toMatchObject({ success: true });

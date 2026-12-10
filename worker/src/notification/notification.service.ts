@@ -1974,8 +1974,13 @@ export class NotificationService implements OnApplicationShutdown {
       );
 
       if (result.success) {
-        // Microsoft's proxy answers 200 for a webhook that does not exist, flagged only by this header.
-        if (result.data?.headers?.get?.('x-proxyerrormessage')) {
+        // Teams answers 200 for a webhook it could not deliver to: the failure is in the body
+        // ("Webhook message delivery failed ...") or, for a missing webhook, the x-proxyerrormessage
+        // header. Success is "1" (connector) or 202 with no body (Workflows).
+        if (
+          result.data?.headers?.get?.('x-proxyerrormessage') ||
+          /webhook message delivery failed/i.test(result.lastResponseBody ?? '')
+        ) {
           const rejected =
             'Microsoft Teams did not accept the message: check the webhook URL';
           this.logger.error(`Failed to send Teams notification: ${rejected}`);
