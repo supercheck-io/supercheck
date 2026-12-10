@@ -320,7 +320,14 @@ export async function requeueMissedAlerts(now = new Date(), deadline = Infinity)
             and i.project_id = coalesce(m.project_id, j.project_id)
             and e.source_type = case when ah.monitor_id is not null then 'monitor' else 'job' end
             and e.source_id = coalesce(ah.monitor_id, ah.job_id)
-            and coalesce(i.last_alert_at, i.created_at) >= ah.sent_at
+            -- A failure absorbed by an incident resolved at or after it fired: the processor answers resolved_incident,
+            -- so requeueing only loops. Recoverable types only; an SSL notice still needs its own incident.
+            and (
+              coalesce(i.last_alert_at, i.created_at) >= ah.sent_at
+              or (i.status = 'resolved' and i.resolved_at >= ah.sent_at
+                -- Only the incident the processor would find (and skip as resolved): its event identity ends with this alert's type.
+                and e.dedup_key = concat_ws(':', coalesce(m.project_id, j.project_id), case when ah.monitor_id is not null then 'monitor' else 'job' end, coalesce(ah.monitor_id, ah.job_id), ah.type))
+            )
         )
     ) c
     where rn <= ${MISSED_ALERT_PER_PROJECT}
@@ -367,6 +374,8 @@ export async function openUnsignalledFailures(now = new Date(), deadline = Infin
       and e.project_id = ${monitors.projectId}
       and e.source_type = 'monitor'
       and e.source_id = ${monitors.id}
+      -- Only failure incidents: an open SSL incident is not one this signal can join, so it must not cover or refresh it.
+      and e.dedup_key = concat_ws(':', ${monitors.projectId}::text, 'monitor', ${monitors.id}::text, 'monitor_failure')
       and coalesce(i.last_alert_at, i.created_at) >= ${monitors.lastStatusChangeAt}`;
   const refreshBefore = new Date(now.getTime() - INCIDENT_REFRESH_MS).toISOString();
   const aggregated = sql`${monitors.config}->'aggregatedAlertState'`;
@@ -396,11 +405,12 @@ export async function openUnsignalledFailures(now = new Date(), deadline = Infin
             else false end
           else coalesce((select r.alerts_sent_for_failure from ${monitorResults} r
             where r.monitor_id = ${monitors.id} order by r.checked_at desc limit 1), 0) >= 1 end`,
-        // Covered: an incident of this outage that a person resolved, or an open one alerted within the refresh interval.
-        // The daily refresh keeps a long outage's incident inside the recovery reconcile's window, since no other signal
-        // reaches it from the control plane.
+        // Covered: an open incident of this outage alerted within the refresh interval, or one a person resolved while no
+        // later incident of the outage is open (that later one still needs its refresh). The daily refresh keeps a long
+        // outage's incident inside the recovery reconcile's window, since no other signal reaches it from the control plane.
         sql`not exists (${outageIncidents}
-          and (i.status = 'resolved' or coalesce(i.last_alert_at, i.created_at) >= ${refreshBefore}::timestamptz))`,
+          and i.status <> 'resolved' and coalesce(i.last_alert_at, i.created_at) >= ${refreshBefore}::timestamptz)`,
+        sql`(exists (${outageIncidents} and i.status <> 'resolved') or not exists (${outageIncidents} and i.status = 'resolved'))`,
       ),
     )
     .orderBy(sql`random()`)

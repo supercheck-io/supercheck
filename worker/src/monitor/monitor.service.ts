@@ -2362,7 +2362,10 @@ export class MonitorService {
         codes.every((code) => NO_CONNECT_CODES.has(code));
       if (isTimeoutError(error) || noAddressAccepted) {
         // A filtered port drops the SYN, but so does a powered-off host: only pass if the host answers elsewhere.
-        const hostAlive = aliveProbe ? await aliveProbe : false;
+        // An address that refused already proves the host is up.
+        const hostAlive =
+          codes.includes('ECONNREFUSED') ||
+          (aliveProbe ? await aliveProbe : false);
         responseTimeMs = Math.round(
           Number(process.hrtime.bigint() - startTime) / 1000000,
         );

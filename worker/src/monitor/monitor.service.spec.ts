@@ -91,6 +91,7 @@ jest.mock('net', () => {
       | 'timeout'
       | 'timeout-aggregate'
       | 'timeout-unreachable'
+      | 'refused-timeout'
       | 'enotfound',
     // Per-attempt outcomes for createConnection (ping), consumed in order before `behavior`.
     attempts: [] as Array<{
@@ -156,6 +157,21 @@ jest.mock('net', () => {
                 }),
               ]),
               { code: 'ETIMEDOUT' },
+            ),
+          );
+        else if (state.behavior === 'refused-timeout')
+          this.emit(
+            'error',
+            Object.assign(
+              new AggregateError([
+                Object.assign(new Error('connect ECONNREFUSED 192.0.2.1:81'), {
+                  code: 'ECONNREFUSED',
+                }),
+                Object.assign(new Error('connect ETIMEDOUT 2001:db8::1:81'), {
+                  code: 'ETIMEDOUT',
+                }),
+              ]),
+              { code: 'ECONNREFUSED' },
             ),
           );
         else if (state.behavior === 'enotfound')
@@ -2194,6 +2210,15 @@ describe('MonitorService', () => {
             'No address accepted the connection (ETIMEDOUT, ENETUNREACH)',
           );
         });
+      });
+
+      it('passes expectClosed when one address refuses and another times out, even if 443/80 are silent', async () => {
+        // The refusal proves the host is up and nothing accepted, so the probe must not turn it into "host unreachable".
+        netState.behavior = 'refused-timeout';
+        netState.attempts.push({ outcome: 'timeout' }, { outcome: 'timeout' });
+        const result = await runCheck(portJob({ expectClosed: true }));
+        expect(result).toMatchObject({ status: 'up', isUp: true });
+        expect(result?.details).toMatchObject({ expectClosed: true });
       });
 
       it('reports a DNS failure as down, even with expectClosed', async () => {

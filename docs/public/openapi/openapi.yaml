@@ -4329,6 +4329,9 @@ paths:
                     - job
                 provider:
                   type: string
+                  format: uuid
+                  description: ID of the notification channel that delivered the alert. It must be
+                    one of the project's channels.
                 status:
                   type: string
                   enum:
@@ -4363,7 +4366,8 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          description: The target monitor or job was not found.
+          description: The target monitor or job, or the notification channel, was not
+            found.
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":

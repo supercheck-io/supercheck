@@ -6088,7 +6088,9 @@
                     ]
                   },
                   "provider": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "ID of the notification channel that delivered the alert. It must be one of the project's channels."
                   },
                   "status": {
                     "type": "string",
@@ -6153,7 +6155,7 @@
             "$ref": "#/components/responses/PayloadTooLarge"
           },
           "404": {
-            "description": "The target monitor or job was not found."
+            "description": "The target monitor or job, or the notification channel, was not found."
           }
         }
       }
