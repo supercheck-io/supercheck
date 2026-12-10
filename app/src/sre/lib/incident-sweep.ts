@@ -320,8 +320,12 @@ export async function requeueMissedAlerts(now = new Date(), deadline = Infinity)
             and i.project_id = coalesce(m.project_id, j.project_id)
             and e.source_type = case when ah.monitor_id is not null then 'monitor' else 'job' end
             and e.source_id = coalesce(ah.monitor_id, ah.job_id)
-            -- Resolved at or after the alert: the processor answers resolved_incident, so requeueing only loops.
-            and (coalesce(i.last_alert_at, i.created_at) >= ah.sent_at or i.resolved_at >= ah.sent_at)
+            -- A failure absorbed by an incident resolved at or after it fired: the processor answers resolved_incident,
+            -- so requeueing only loops. Recoverable types only; an SSL notice still needs its own incident.
+            and (
+              coalesce(i.last_alert_at, i.created_at) >= ah.sent_at
+              or (i.status = 'resolved' and i.resolved_at >= ah.sent_at and ah.type in ('monitor_failure', 'job_failed', 'job_timeout'))
+            )
         )
     ) c
     where rn <= ${MISSED_ALERT_PER_PROJECT}
