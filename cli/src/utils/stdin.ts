@@ -10,7 +10,7 @@ export async function readValueFromStdin(): Promise<string> {
     const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
     totalBytes += buf.length
     if (totalBytes > MAX_STDIN_BYTES) {
-      throw new CLIError('Stdin input exceeds 1 MB limit.', ExitCode.GeneralError)
+      throw new CLIError('Stdin input exceeds 1 MB limit.', ExitCode.ConfigError)
     }
     chunks.push(buf)
   }

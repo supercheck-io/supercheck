@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, ne, or, sql } from "drizzle-orm";
 
 import {
   sreAlertEvents,
@@ -217,4 +217,50 @@ export function similarIncidentPromptLines(incidents: SimilarIncident[]): string
       .filter(Boolean)
       .join("; "),
   );
+}
+
+export type OpenSimilarIncident = Pick<SimilarIncident, "id" | "incidentNumber" | "title"> & { status: string };
+
+/**
+ * Other open incidents in the project that look like the same outage: the same primary service,
+ * or at least two shared title tokens. Used to warn when a new incident may be a duplicate.
+ */
+export async function findOpenSimilarIncidents(
+  scope: SimilarIncidentScope & { title: string; primaryServiceId: string | null },
+  limit = 3,
+): Promise<OpenSimilarIncident[]> {
+  const tokens = tokenizeTitle(scope.title);
+  if (!scope.primaryServiceId && tokens.length === 0) return [];
+  const rows = await db
+    .select({
+      id: sreIncidents.id,
+      incidentNumber: sreIncidents.incidentNumber,
+      title: sreIncidents.title,
+      status: sreIncidents.status,
+      resolvedAt: sreIncidents.resolvedAt,
+      primaryServiceId: sreIncidents.primaryServiceId,
+    })
+    .from(sreIncidents)
+    .where(
+      and(
+        eq(sreIncidents.organizationId, scope.organizationId),
+        eq(sreIncidents.projectId, scope.projectId),
+        ne(sreIncidents.status, "resolved"),
+        ne(sreIncidents.id, scope.incidentId),
+        // Match before the limit, so newer unrelated incidents cannot hide a duplicate. Tokens are [a-z0-9] only.
+        or(
+          scope.primaryServiceId ? eq(sreIncidents.primaryServiceId, scope.primaryServiceId) : undefined,
+          ...tokens.map((token) => ilike(sreIncidents.title, `%${token}%`)),
+        ),
+      ),
+    )
+    .orderBy(desc(sreIncidents.createdAt))
+    .limit(50);
+  const context = { serviceId: scope.primaryServiceId, tokens, signatureIds: new Set<string>() };
+  return rows
+    .map((row) => ({ row, ...scoreCandidate(row, context) }))
+    .filter(({ score, matchedOn }) => matchedOn.includes("service") || score >= 2)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map(({ row }) => ({ id: row.id, incidentNumber: row.incidentNumber, title: row.title, status: row.status }));
 }

@@ -234,7 +234,8 @@ function formatValue(value: unknown, column?: OutputColumn, row?: Record<string,
   if (dateForString) return dateForString
 
   // Check if this looks like a status value
-  if (STATUS_COLORS[strValue.toLowerCase()]) {
+  // A reason explains a status; it is text, not a status pill.
+  if (column?.key !== 'reason' && STATUS_COLORS[strValue.toLowerCase()]) {
     return formatStatus(strValue)
   }
 

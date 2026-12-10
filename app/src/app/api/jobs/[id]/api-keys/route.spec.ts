@@ -14,6 +14,8 @@ const mockRequireAuth = jest.fn();
 const mockImpersonated = jest.fn();
 const mockCheckPermission = jest.fn();
 
+const mockParentUsable = jest.fn();
+jest.mock("@/lib/auth/cli-key-service", () => ({ lockParentKeyShared: (...a: unknown[]) => mockParentUsable(...a) }));
 const mockExecute = jest.fn(async () => undefined);
 const mockTx = {
   select: () => chain(),
@@ -82,6 +84,18 @@ describe("POST /api/jobs/[id]/api-keys", () => {
     mockRequireAuth.mockResolvedValue({ ...context, isCliAuth: true, cliTokenExpiresAt: parentExpiry });
     expect((await post({ name: "ci" })).status).toBe(201);
     expect(inserted[0].expiresAt).toEqual(parentExpiry);
+  });
+
+  it("records the minting CLI token as the key's parent, and refuses when that token was revoked meanwhile", async () => {
+    mockParentUsable.mockResolvedValue(true);
+    mockRequireAuth.mockResolvedValue({ ...context, isCliAuth: true, cliTokenId: "cli-1" });
+    expect((await post({ name: "ci" })).status).toBe(201);
+    expect(inserted[0].metadata).toEqual({ parentKeyId: "cli-1" });
+    mockParentUsable.mockResolvedValue(false);
+    inserted.length = 0;
+    selects.push([{ id: jobId, organizationId: "o1", projectId: "p1", name: "Job" }], [], []);
+    expect((await post({ name: "ci2" })).status).toBe(401);
+    expect(inserted).toHaveLength(0);
   });
 
   it("refuses when the authenticating CLI token has expired", async () => {
