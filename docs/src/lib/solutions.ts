@@ -154,7 +154,7 @@ claude mcp add --transport http supercheck \\
     steps: [
       {
         title: "Monitor as often as every minute",
-        body: "Run HTTP, website, ping and port monitors with check intervals down to one minute on paid plans. Supercheck Cloud runs them from US East and Asia Pacific (Singapore).",
+        body: "Run HTTP, website, ping and port monitors with check intervals down to one minute on paid plans. Supercheck Cloud runs them from Europe, US East and Asia Pacific (Singapore).",
         bullets: [
           "Website monitors track SSL certificate expiry",
           "Failure and recovery thresholds from 1 to 5 consecutive checks",
