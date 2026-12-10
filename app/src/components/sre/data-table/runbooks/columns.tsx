@@ -42,31 +42,30 @@ export const columns: ColumnDef<SreDiagnosticQueryListItem>[] = [
   },
   {
     accessorKey: "name",
-    meta: { label: "Title" },
+    meta: { label: "Title", fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
     cell: ({ row }) => (
       <TruncatedTextWithTooltip
         text={row.original.name}
-        maxLength={26}
-        maxWidth="200px"
+        maxWidth="100%"
         className="font-medium"
       />
     ),
   },
   {
     id: "template",
+    meta: { fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Template" />
     ),
     cell: ({ row }) => (
-      <div
-        className="max-w-[200px] truncate font-mono text-xs text-muted-foreground"
-        title={row.original.template}
-      >
-        {row.original.template}
-      </div>
+      <TruncatedTextWithTooltip
+        text={row.original.template}
+        maxWidth="100%"
+        className="font-mono text-xs text-muted-foreground"
+      />
     ),
   },
   {

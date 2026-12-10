@@ -405,7 +405,7 @@ export class MonitorEvaluator {
   /**
    * Merges only the hold into the current state, so a newer cycle that closed meanwhile keeps its counters and group
    * id and still sees the hold. With `sameOutage` (multi-location, whose state carries the outage key) the hold lands
-   * only while that outage is still the current one. False only when the write failed.
+   * only while that outage is still the current one (a keyless evaluation: while the state is still keyless). False only when the write failed.
    */
   private async persistRecoveryHold(
     monitorId: string,
@@ -422,9 +422,13 @@ export class MonitorEvaluator {
         .where(
           and(
             eq(schema.monitors.id, monitorId),
-            ...(sameOutage && outageKey
+            // Multi-location only. Keyless (legacy state) lands only while the stored state is still keyless too,
+            // so it cannot stamp or clear a newer outage's hold.
+            ...(sameOutage
               ? [
-                  sql`${schema.monitors.config}->'aggregatedAlertState'->>'outageKey' = ${outageKey}`,
+                  outageKey
+                    ? sql`${schema.monitors.config}->'aggregatedAlertState'->>'outageKey' = ${outageKey}`
+                    : sql`${schema.monitors.config}->'aggregatedAlertState'->>'outageKey' IS NULL`,
                 ]
               : []),
           ),

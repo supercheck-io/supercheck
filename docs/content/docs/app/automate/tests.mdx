@@ -83,7 +83,7 @@ Project-scoped, color-coded tags filter tests. Select several tests to apply or 
 
 ## Flaky rate
 
-The **Flaky (30d)** column shows how often a test passed only after a retry in [job](/docs/app/automate/jobs) runs of the last 30 days. A rate needs at least 5 recorded runs and turns amber from 10%. Playground runs and runs from before retries were recorded are not counted.
+The **Flaky (30d)** column on the Tests list shows how often a test passed only after a retry in [job](/docs/app/automate/jobs) runs of the last 30 days. Each cell reads like **8% of 24 runs**. Below 5 runs the rate is shown muted, because it is too few runs to rely on; from 5 runs it turns amber at 10%. A dash means there is no rate to show: the test has no job runs in the last 30 days, or the statistics could not be loaded. Hover it for the reason. Performance (k6) tests have no retries, so they are not tracked. Runs from before retries were recorded, and runs from the Playground, are not counted.
 
 ## Execution limits
 

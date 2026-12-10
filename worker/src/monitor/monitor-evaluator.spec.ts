@@ -543,6 +543,39 @@ describe('MonitorEvaluator recovery alert retries', () => {
       });
       expect(outcome).toEqual({ alertSent: false, deliveryFailed: true });
     });
+
+    it.each([
+      [key, true, "->>'outageKey' = $2"],
+      // Legacy state without an outage key: lands only while the stored state is keyless too.
+      [undefined, true, "->>'outageKey' IS NULL"],
+      [undefined, false, undefined],
+    ])(
+      'guards the hold write (key=%s, multi-location=%s)',
+      async (outageKey, sameOutage, expected) => {
+        const where = jest.fn();
+        const evaluator = new MonitorEvaluator(
+          {
+            db: { update: jest.fn(() => ({ set: () => ({ where }) })) },
+          } as never,
+          {} as never,
+        );
+        await (
+          evaluator as unknown as {
+            persistRecoveryHold: (...args: unknown[]) => Promise<boolean>;
+          }
+        ).persistRecoveryHold(
+          'm1',
+          new Date().toISOString(),
+          outageKey,
+          sameOutage,
+        );
+        const { sql } = new PgDialect().sqlToQuery(
+          where.mock.calls[0][0] as SQL,
+        );
+        if (expected) expect(sql).toContain(expected);
+        else expect(sql).not.toContain('outageKey');
+      },
+    );
   });
 
   describe('a recovery held by maintenance', () => {
