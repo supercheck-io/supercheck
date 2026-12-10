@@ -225,6 +225,16 @@ describe("initializeJobSchedulers", () => {
     expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
   });
 
+  it("keeps a past-due scheduler whose tick is still waiting even with a legacy repeatable next to it, and drops the legacy one", async () => {
+    const next = Date.now() - 10 * 60_000;
+    queue.getJobSchedulers.mockResolvedValue([scheduler("a", { next }), { key: "md5:a", name: "scheduled-job-a", pattern: "*/5 * * * *", next }]);
+    queue.getJobState.mockImplementation(async (id: string) => (id === `repeat:scheduled-job-a:${next}` ? "waiting" : "unknown"));
+    selects.push([listed("a")]);
+    await initializeJobSchedulers();
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
+    expect(queue.removeRepeatableByKey).toHaveBeenCalledWith("md5:a");
+  });
+
   it("reschedules a scheduler on a stale cron or an unrecorded scheduledJobId", async () => {
     queue.getJobSchedulers.mockResolvedValue([scheduler("a", { pattern: "*/5 * * * *" }), scheduler("b")]);
     selects.push([listed("a"), listed("b", { scheduledJobId: null })], fresh(), [jobRow("a")], fresh(), [jobRow("b")]);

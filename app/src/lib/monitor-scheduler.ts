@@ -8,7 +8,7 @@ import type { Redis } from "ioredis";
 import type { Queue } from "bullmq";
 import { createHash, randomUUID } from "crypto";
 import { checkedTick } from '@/lib/sentry-lazy';
-import { isLegacyEntry, isPastDue, listSchedulerEntries, lostSchedulerKeys, removeLegacyEntry, removeOrphanDelayedRepeats, type SchedulerEntry } from "./scheduler/scheduler-entries";
+import { isLegacyEntry, listSchedulerEntries, lostSchedulerKeys, removeLegacyEntry, removeOrphanDelayedRepeats, type SchedulerEntry } from "./scheduler/scheduler-entries";
 
 interface ScheduleMonitorOptions {
   monitorId: string;
@@ -173,9 +173,11 @@ async function syncMonitorSchedules(
 ): Promise<{ scheduled: number; failed: number; lockLost: boolean }> {
   // On a failed scan every active monitor is upserted, which is idempotent (what each start did before).
   let entries: SchedulerEntry[] = [];
+  let lost = new Set<string>();
   try {
     entries = await listSchedulerEntries(queue);
-    entries = await removeOrphanedMonitorSchedules(queue, entries);
+    lost = await lostSchedulerKeys(queue, entries).catch(() => new Set<string>());
+    entries = await removeOrphanedMonitorSchedules(queue, entries, lost);
   } catch (cleanupError) {
     console.error('[MonitorScheduler] Failed to clean up orphaned monitor schedules:', cleanupError);
   }
@@ -192,7 +194,6 @@ async function syncMonitorSchedules(
     .from(monitorSchemaDb)
     .where(and(gt(monitorSchemaDb.frequencyMinutes, 0), eq(monitorSchemaDb.enabled, true), ne(monitorSchemaDb.status, 'paused'), ne(monitorSchemaDb.type, 'heartbeat'), liveMonitor(monitorSchemaDb), notInPendingOrganization(monitorSchemaDb.organizationId)))
     .orderBy(monitorSchemaDb.id);
-  const lost = await lostSchedulerKeys(queue, entries).catch(() => new Set<string>());
   const needsRepair = active.filter((row) => row.scheduledJobId == null || legacyByMonitor.has(row.id) || !schedulerIsCurrent(current.get(row.id), row, lost));
   // Never-scheduled monitors first; within each group continue after the last id of the previous sweep,
   // so rows that keep failing cannot starve the rest of the batch.
@@ -353,7 +354,7 @@ export async function initializeMonitorSchedulers(): Promise<{ success: boolean;
  * A paused monitor resumed concurrently is not lost: resume commits its status before upserting, and the sync reads
  * active monitors only after these removals and re-schedules them.
  */
-async function removeOrphanedMonitorSchedules(queue: Queue, entries: SchedulerEntry[]): Promise<SchedulerEntry[]> {
+async function removeOrphanedMonitorSchedules(queue: Queue, entries: SchedulerEntry[], lost = new Set<string>()): Promise<SchedulerEntry[]> {
   const monitorIdOf = (entry: SchedulerEntry) => entry.name?.match(MONITOR_SCHEDULER_NAME)?.[1];
   const monitorIds = [...new Set(entries.map(monitorIdOf).filter((id): id is string => !!id))];
   if (monitorIds.length === 0) return entries;
@@ -366,8 +367,8 @@ async function removeOrphanedMonitorSchedules(queue: Queue, entries: SchedulerEn
       .where(inArray(monitorSchemaDb.id, monitorIds.slice(i, i + ID_CHUNK)));
     for (const row of rows) monitorsById.set(row.id, row);
   }
-  // A past-due scheduler may have lost its tick: its legacy repeatable stays until the sync re-upserts it.
-  const hasScheduler = new Set(entries.filter((entry) => !isLegacyEntry(entry) && !isPastDue(entry)).map(monitorIdOf));
+  // A scheduler that lost its tick cannot fire: its legacy repeatable stays until the sync re-upserts it.
+  const hasScheduler = new Set(entries.filter((entry) => !isLegacyEntry(entry) && !lost.has(entry.key)).map(monitorIdOf));
 
   const orphaned = entries.filter((entry) => {
     const monitorId = monitorIdOf(entry);

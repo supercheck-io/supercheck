@@ -22,7 +22,7 @@ import {
   upsertJobSchedule,
   type ScheduledJobData,
 } from "./scheduler/job-scheduler";
-import { isLegacyEntry, isPastDue, listSchedulerEntries, lostSchedulerKeys, removeLegacyEntry, removeOrphanDelayedRepeats, type SchedulerEntry } from "./scheduler/scheduler-entries";
+import { isLegacyEntry, listSchedulerEntries, lostSchedulerKeys, removeLegacyEntry, removeOrphanDelayedRepeats, type SchedulerEntry } from "./scheduler/scheduler-entries";
 
 interface ScheduleOptions {
   name: string;
@@ -180,8 +180,9 @@ async function syncJobSchedules(
     .from(jobs)
     .where(scheduledJobsWhere())
     .orderBy(jobs.id);
+  const lost = await lostSchedulerKeys(queue, entries).catch(() => new Set<string>());
   try {
-    entries = await removeOrphanedJobSchedules(queue, entries, new Set(candidates.map((job) => job.id)));
+    entries = await removeOrphanedJobSchedules(queue, entries, new Set(candidates.map((job) => job.id)), lost);
   } catch (cleanupError) {
     console.error("[JobScheduler] Failed to clean up orphaned job schedules:", cleanupError);
   }
@@ -194,7 +195,6 @@ async function syncJobSchedules(
     else current.set(jobId, entry);
   }
 
-  const lost = await lostSchedulerKeys(queue, entries).catch(() => new Set<string>());
   const needsRepair = candidates.filter((job) => !!job.cron && (job.scheduledJobId !== job.id || legacyByJob.has(job.id) || !schedulerIsCurrent(current.get(job.id), job.cron, lost)));
   const cursor = options.cursor ?? "";
   const at = needsRepair.findIndex((job) => job.id > cursor);
@@ -243,9 +243,9 @@ async function syncJobSchedules(
  * scheduled it (a job scheduled by a replica of the previous release mid-rollout must not be left unscheduled).
  * `entries` must be scanned before `live` is read. Returns the entries that remain.
  */
-async function removeOrphanedJobSchedules(queue: Queue, entries: SchedulerEntry[], live: Set<string>): Promise<SchedulerEntry[]> {
-  // A past-due scheduler may have lost its tick: its legacy repeatable stays until the sync re-upserts it.
-  const hasScheduler = new Set(entries.filter((entry) => !isLegacyEntry(entry) && !isPastDue(entry)).map((entry) => entry.name?.match(JOB_SCHEDULER_NAME)?.[1]));
+async function removeOrphanedJobSchedules(queue: Queue, entries: SchedulerEntry[], live: Set<string>, lost = new Set<string>()): Promise<SchedulerEntry[]> {
+  // A scheduler that lost its tick cannot fire: its legacy repeatable stays until the sync re-upserts it.
+  const hasScheduler = new Set(entries.filter((entry) => !isLegacyEntry(entry) && !lost.has(entry.key)).map((entry) => entry.name?.match(JOB_SCHEDULER_NAME)?.[1]));
   const orphaned = entries.filter((entry) => {
     const jobId = entry.name?.match(JOB_SCHEDULER_NAME)?.[1];
     if (!jobId || !live.has(jobId)) return true;

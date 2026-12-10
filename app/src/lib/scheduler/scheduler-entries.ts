@@ -50,6 +50,11 @@ type SchedulerState = { next?: number | null; iterationCount?: number | null; ev
  * its first fire was. A tick whose slot came before the scheduler's first fire (it waited behind a backlog) is not
  * covered: it still runs, once. The first fire is found from the fired count (`iterationCount - 1`) and the cadence.
  */
+const MAX_WALK = 10_000;
+
+// shortcut: the first fire is estimated from the fired count and today's cadence; a cadence change or a lost-tick gap
+// since then (BullMQ keeps the count across upserts) can make a late legacy tick run once more, never miss one.
+// Upgrade by recording the scheduler's creation time if duplicates show up.
 export function schedulerCoversTick(scheduler: SchedulerState, tick: { timestamp: number; delay?: number; opts?: { delay?: number } }): boolean {
   const tickFireAt = tick.timestamp + (tick.opts?.delay ?? tick.delay ?? 0);
   const next = scheduler.next ?? Infinity;
@@ -59,9 +64,14 @@ export function schedulerCoversTick(scheduler: SchedulerState, tick: { timestamp
   if (scheduler.every != null) return next - fired * Number(scheduler.every) <= tickFireAt;
   if (!scheduler.pattern) return false;
   // Walk back from the pending fire; stops at the first slot not after the tick, so a recent tick costs a few steps.
-  const slots = CronExpressionParser.parse(scheduler.pattern, { currentDate: new Date(next), tz: scheduler.tz ?? undefined });
-  for (let i = 0; i < fired; i++) if (slots.prev().getTime() <= tickFireAt) return true;
-  return false;
+  // A tick older than MAX_WALK slots counts as covered (it waited behind a backlog far longer than the scheduler lived).
+  try {
+    const slots = CronExpressionParser.parse(scheduler.pattern, { currentDate: new Date(next), tz: scheduler.tz ?? undefined });
+    for (let i = 0; i < Math.min(fired, MAX_WALK); i++) if (slots.prev().getTime() <= tickFireAt) return true;
+    return fired > MAX_WALK;
+  } catch {
+    return false; // a pattern this parser rejects: let the tick run rather than drop it
+  }
 }
 
 /** A legacy repeatable: its key is an md5 of the repeat options, not the job name. */
