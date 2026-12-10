@@ -4,6 +4,7 @@ import { DataTableColumnHeader } from "./data-table-column-header";
 import { DataTableRowActions } from "./data-table-row-actions";
 import { Test } from "./schema";
 import { UUIDField } from "@/components/ui/uuid-field";
+import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import { toast } from "sonner";
 import { useState } from "react";
 import {
@@ -22,76 +23,7 @@ interface TestsTableMeta {
 import { priorities, types } from "./data";
 import { createdByColumn } from "@/components/ui/created-by-column";
 import { DateCell } from "@/components/ui/table-cells";
-import { FlakyRateCell } from "./flaky-rate-cell";
-
-// Separate component for title with popover
-function TitleWithPopover({ title }: { title: string }) {
-  const [isOpen, setIsOpen] = useState(false);
-
-  // Check if text is likely to be truncated (rough estimate)
-  const isTruncated = title.length > 40; // Approximate character limit for 280px width
-
-  if (!isTruncated) {
-    return (
-      <div className="flex space-x-2">
-        <span className="font-medium max-w-[280px] truncate">{title}</span>
-      </div>
-    );
-  }
-
-  return (
-    <Popover open={isOpen} onOpenChange={setIsOpen}>
-      <PopoverTrigger asChild>
-        <div
-          className="flex space-x-2 cursor-pointer"
-          onMouseEnter={() => setIsOpen(true)}
-          onMouseLeave={() => setIsOpen(false)}
-        >
-          <span className="max-w-[280px] truncate">{title}</span>
-        </div>
-      </PopoverTrigger>
-      <PopoverContent className="flex justify-center items-center w-auto max-w-[500px]">
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">{title}</p>
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-// Separate component for description with popover
-function DescriptionWithPopover({
-  description,
-}: {
-  description: string | null;
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const displayText = description || "No description provided";
-  const isTruncated = displayText.length > 40; // Approximate character limit
-
-  if (!isTruncated) {
-    return <div className="max-w-[280px] truncate">{displayText}</div>;
-  }
-
-  return (
-    <Popover open={isOpen} onOpenChange={setIsOpen}>
-      <PopoverTrigger asChild>
-        <div
-          className="max-w-[280px] truncate cursor-pointer"
-          onMouseEnter={() => setIsOpen(true)}
-          onMouseLeave={() => setIsOpen(false)}
-        >
-          {displayText}
-        </div>
-      </PopoverTrigger>
-      <PopoverContent className="flex justify-center items-center w-auto max-w-[500px]">
-        <p className="text-xs text-muted-foreground whitespace-pre-wrap">
-          {displayText}
-        </p>
-      </PopoverContent>
-    </Popover>
-  );
-}
+import { FlakyRateCell, FlakyRateInfo } from "./flaky-rate-cell";
 
 // Separate component for tags cell to fix React hooks issue
 export const TagsCell = ({
@@ -210,26 +142,32 @@ export const columns: ColumnDef<Test>[] = [
   },
   {
     accessorKey: "title",
-    meta: { label: "Title" },
+    meta: { label: "Title", fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
     cell: ({ row }) => {
       const title = row.getValue("title") as string;
 
-      return <TitleWithPopover title={title} />;
+      return <TruncatedTextWithTooltip text={title} className="font-medium" maxWidth="100%" />;
     },
   },
   {
     accessorKey: "description",
-    meta: { label: "Description" },
+    meta: { label: "Description", fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Description" />
     ),
     cell: ({ row }) => {
       const description = row.getValue("description") as string | null;
 
-      return <DescriptionWithPopover description={description} />;
+      return (
+        <TruncatedTextWithTooltip
+          text={description || "No description provided"}
+          className={description ? undefined : "text-muted-foreground"}
+          maxWidth="100%"
+        />
+      );
     },
   },
   {
@@ -325,7 +263,10 @@ export const columns: ColumnDef<Test>[] = [
     id: "flaky",
     meta: { label: "Flaky (30d)" },
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="Flaky (30d)" />
+      <div className="flex items-center gap-0.5">
+        <DataTableColumnHeader column={column} title="Flaky (30d)" />
+        <FlakyRateInfo />
+      </div>
     ),
     // No data is undefined, which sortUndefined keeps last in either direction.
     accessorFn: (test) =>
@@ -335,6 +276,7 @@ export const columns: ColumnDef<Test>[] = [
       <FlakyRateCell
         runs={row.original.flakyWindowRuns}
         flakyRuns={row.original.flakyRuns ?? 0}
+        type={row.original.type}
       />
     ),
   },
