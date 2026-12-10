@@ -4,8 +4,9 @@ const findIncident = jest.fn();
 const findService = jest.fn();
 const returning = jest.fn();
 const insertValues = jest.fn().mockResolvedValue(undefined);
+const updateSet = jest.fn();
 const tx = {
-  update: () => ({ set: () => ({ where: () => ({ returning }) }) }),
+  update: () => ({ set: (values: unknown) => { updateSet(values); return { where: () => ({ returning }) }; } }),
   insert: () => ({ values: insertValues }),
 };
 jest.mock("@/utils/db", () => ({
@@ -76,6 +77,17 @@ describe("editIncident", () => {
     await editIncident(actor, { id: incidentId, severity: "sev1" });
     expect(clearOwners).not.toHaveBeenCalled();
     expect(lockOwners).not.toHaveBeenCalled();
+  });
+
+  it("clears the old resolution, root cause and confidence when a resolved incident is reopened, and only then", async () => {
+    findIncident.mockResolvedValue({ ...current, status: "resolved", resolvedAt: new Date() });
+    await editIncident(actor, { id: incidentId, status: "triggered" });
+    expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ status: "triggered", resolvedAt: null, resolutionSummary: null, rootCauseSummary: null, confidenceScore: null }));
+    updateSet.mockClear();
+    findIncident.mockResolvedValue({ ...current });
+    await editIncident(actor, { id: incidentId, status: "identified" });
+    expect(updateSet.mock.calls[0]![0]).not.toHaveProperty("resolutionSummary");
+    expect(updateSet.mock.calls[0]![0]).not.toHaveProperty("rootCauseSummary");
   });
 
   it("refuses a reopen that hits the one-open-incident-per-source index instead of throwing", async () => {
