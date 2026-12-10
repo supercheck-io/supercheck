@@ -23,6 +23,7 @@ import { pruneAvatars } from '@/lib/user-avatar';
 import { readOrgPendingOn } from '@/lib/deletion/org-state';
 import { OrganizationMembershipChangedError, requestOrganizationDeletion, soleMemberOrganizations } from '@/lib/deletion/organization';
 import { isImpersonatedSession } from '@/lib/rbac/middleware';
+import { invalidateUserSessions } from '@/lib/rbac/super-admin';
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
@@ -144,6 +145,10 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     // A demoted super admin must not keep acting through live impersonation sessions.
     if (before?.role === 'super_admin' && updatedUser.role !== 'super_admin') {
       await db.delete(session).where(eq(session.impersonatedBy, resolvedParams.id));
+    }
+    // A newly promoted user signs in again, so a session someone else already holds does not gain admin power.
+    if (before?.role !== 'super_admin' && updatedUser.role === 'super_admin') {
+      await invalidateUserSessions(resolvedParams.id, 'role_elevated_to_super_admin');
     }
 
     await logAdminEvent(currentAdmin.id, 'user_updated', resolvedParams.id, 'user', resolvedParams.id, {
@@ -419,6 +424,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         return NextResponse.json(
           { success: false, error: 'Target user not found' },
           { status: 404 }
+        );
+      }
+
+      // Acting as another super admin would skip their two-factor check and file admin actions under their name.
+      if (targetUser.role === 'super_admin') {
+        return NextResponse.json(
+          { success: false, error: 'Super admins cannot be impersonated' },
+          { status: 403 }
         );
       }
 
