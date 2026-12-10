@@ -48,7 +48,7 @@ export default async function AdminLayout({
           <div className="max-w-md space-y-3 rounded-lg border bg-card p-6 text-card-foreground">
             <h1 className="text-lg font-semibold">Turn on two-factor authentication</h1>
             <p className="text-sm text-muted-foreground">
-              Super Admin needs two-factor authentication. Open your account menu, select Account, then Security, and set it up. Then come back to this page.
+              Super Admin needs two-factor authentication. Go to the app, open your account menu, select Account, then Security, and set it up. Then come back to this page.
             </p>
             <Link href="/" className="text-sm font-medium underline underline-offset-4">Go to the app</Link>
           </div>
