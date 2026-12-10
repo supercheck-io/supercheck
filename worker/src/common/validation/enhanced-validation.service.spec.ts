@@ -51,6 +51,9 @@ describe('EnhancedValidationService configuration', () => {
   // The app saves these as the defaults (2xx, GET), and the check reads them that way.
   it.each([
     [{ expectedStatusCodes: '' }],
+    [{ expectedStatusCodes: '  ' }],
+    [{ expectedStatusCodes: null }],
+    [{ method: null }],
     [{ method: '' }],
     [{ method: 'post' }],
   ])('accepts %j as the check would run it', (config) => {

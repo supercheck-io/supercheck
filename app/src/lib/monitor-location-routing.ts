@@ -169,7 +169,10 @@ export async function findLocationsOutsideProject(
   // code with enabled:false), so a code that later becomes unavailable must not
   // block unrelated edits. It is re-resolved to the project's defaults at runtime.
   if (!locationConfig?.enabled) return [];
-  const selected = Array.isArray(locationConfig.locations) ? locationConfig.locations : [];
+  // Non-string entries of a stored legacy list are ignored, as at runtime.
+  const selected = Array.isArray(locationConfig.locations)
+    ? locationConfig.locations.filter((code): code is string => typeof code === "string")
+    : [];
   if (selected.length === 0) return [];
   const allowed = new Set(await getProjectAvailableLocationCodes(projectId));
   return selected.filter((code) => !allowed.has(code));

@@ -410,10 +410,13 @@ export class EnhancedValidationService {
       }
 
       // Validate status codes
-      // Blank means the default (2xx), as the check itself treats it.
+      // Blank or null means the default (2xx), as the check itself treats it.
       if (
-        config.expectedStatusCodes !== undefined &&
-        config.expectedStatusCodes !== ''
+        config.expectedStatusCodes != null &&
+        !(
+          typeof config.expectedStatusCodes === 'string' &&
+          config.expectedStatusCodes.trim() === ''
+        )
       ) {
         const rawCodes = config.expectedStatusCodes;
         const result = this.validateStatusCodes(
@@ -431,7 +434,7 @@ export class EnhancedValidationService {
       }
 
       // Validate method
-      if (config.method !== undefined) {
+      if (config.method != null) {
         const allowedMethods = [
           'GET',
           'POST',
