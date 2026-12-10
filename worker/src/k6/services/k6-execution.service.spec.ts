@@ -1441,6 +1441,11 @@ describe('K6ExecutionService', () => {
           ([file]: [string]) => file === '/tmp/safe-path/report/index.html',
         );
         expect(reportWrite?.[1]).toContain('http_reqs');
+        // The app opens report.html, so the fallback writes that name too.
+        const exportWrite = fs.writeFile.mock.calls.find(
+          ([file]: [string]) => file === '/tmp/safe-path/report/report.html',
+        );
+        expect(exportWrite?.[1]).toBe(reportWrite?.[1]);
         expect(storeReportMetadata).toHaveBeenCalledWith(
           expect.objectContaining({
             reportPath: 'run-1/report',

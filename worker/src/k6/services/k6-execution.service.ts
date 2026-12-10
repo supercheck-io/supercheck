@@ -679,12 +679,15 @@ export class K6ExecutionService {
       // k6 still writes summary.json: render it as the run's report instead.
       if (!hasHtmlReport && summary) {
         try {
+          const summaryHtml = renderK6SummaryReportHtml(summary);
+          // The app opens report.html (a normal k6 report dir holds both names).
+          await fs.writeFile(htmlReportPath, summaryHtml, 'utf8');
+          hasHtmlReport = true;
           await fs.writeFile(
-            htmlReportPath,
-            renderK6SummaryReportHtml(summary),
+            path.join(reportDir, htmlExportFileName),
+            summaryHtml,
             'utf8',
           );
-          hasHtmlReport = true;
           this.logger.warn(
             `[${runId}] k6 web-dashboard wrote no HTML report; using the summary report`,
           );
