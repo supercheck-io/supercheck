@@ -37,6 +37,7 @@ it("synchronizes config.name on a name-only update without replacing credentials
 });
 
 it("disables a provider whose stored config no longer decrypts", async () => {
+  mockAudit.mockClear();
   mockDecrypt.mockImplementation(() => { throw new Error("bad key"); });
   mockSet.mockClear();
   mockSelect.mockReturnValue({ from: jest.fn().mockReturnThis(), where: jest.fn().mockResolvedValue([{ id, name: "Ops", type: "discord", createdByUserId: id, config: "garbled" }]) });
