@@ -333,6 +333,18 @@ it("leaves no empty bucket for a 30 minute monitor whose checks jitter", async (
   expect(settled.every((b) => b.total >= 1)).toBe(true);
 });
 
+it("keeps the newest bucket on 7d in a +05:30 zone when now is before the next local edge", async () => {
+  const id = await addMonitor("Kolkata now", 5);
+  // An even UTC hour + 15 min: the next local two-hour edge (+05:30) is 15 minutes away, at hh:30Z.
+  let at = Math.floor(now / (2 * HOUR)) * 2 * HOUR + 15 * MIN;
+  if (at > now) at -= 2 * HOUR;
+  await mockDatabase.insert(schema.monitorResults).values([10, 5].map((ago) => ({ monitorId: id, checkedAt: new Date(at - ago * MIN), location: "a" as MonitoringLocation, status: "up" as const, isUp: true, responseTimeMs: 100, executionGroupId: randomUUID() })));
+  const history = await monitorAggregationService.getHistory(id, "7d", new Date(at), { intervalMinutes: 5, timeZone: "Asia/Kolkata" });
+  const last = history.buckets[history.buckets.length - 1];
+  expect(last.t).toBe(at - 15 * MIN);
+  expect(last.total).toBe(2);
+});
+
 it("puts every hourly aggregate in its own bucket in a +05:30 zone on 7d", async () => {
   const id = await addMonitor("Kolkata", 30);
   const rows: (typeof schema.monitorResults.$inferInsert)[] = [];

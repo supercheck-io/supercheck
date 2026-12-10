@@ -768,7 +768,7 @@ export function MonitorDetailClient({
       description={isHeartbeat ? "One bar per expected ping, oldest on the left." : "One bar per time slot, oldest on the left."}
       bullets={
         isHeartbeat
-          ? ["Green: the ping arrived on time.", "Red: the run was missed or reported a failure."]
+          ? ["Green: a success ping was received.", "Red: the run was missed or reported a failure."]
           : ["Green: every check passed.", "Amber: some checks failed.", "Red: every check failed.", "Grey: no checks ran.", "Shaded bands are maintenance windows."]
       }
     />
@@ -1648,7 +1648,7 @@ export function MonitorDetailClient({
                         emptyDescription: failuresOnly
                           ? selectedDate
                             ? `No failed or missed pings on ${format(selectedDate, "MMMM d, yyyy")}.`
-                            : "Every ping in the kept history arrived on time."
+                            : "No failed or missed pings in the kept history."
                           : "Pick another day or clear the date filter.",
                       }
                     : undefined

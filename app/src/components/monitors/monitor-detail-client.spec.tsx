@@ -78,9 +78,9 @@ jest.mock("@/components/monitors/response-time-line-chart", () => ({
 let availabilityProps: { data: { t: number; outside?: string }[]; description?: string } | null = null;
 jest.mock("./AvailabilityBarChart", () => ({
   formatPointTime: ({ t }: { t: number }) => new Date(t).toISOString(),
-  AvailabilityBarChart: (props: { headerActions?: React.ReactNode; footer?: React.ReactNode; data: { t: number; outside?: string }[]; description?: string }) => {
+  AvailabilityBarChart: (props: { titleInfo?: React.ReactNode; headerActions?: React.ReactNode; footer?: React.ReactNode; data: { t: number; outside?: string }[]; description?: string }) => {
     availabilityProps = props;
-    return <>{props.headerActions}{props.footer}</>;
+    return <>{props.titleInfo}{props.headerActions}{props.footer}</>;
   },
 }));
 jest.mock("./location-filter-dropdown", () => ({
@@ -580,6 +580,13 @@ describe("heartbeat monitor detail", () => {
     const missed = { ...runRow, id: "r0", isUp: false, responseTimeMs: null, details: { heartbeat: { kind: "missed" } } };
     render(<MonitorDetailClient monitor={heartbeatMonitor("down", pinged(), [missed, runRow])} />);
     expect(screen.getByTestId("heartbeat-stat-duration")).toHaveTextContent("4 min 08 s");
+  });
+
+  it("explains a green availability bar as a received success ping, not a punctual one", async () => {
+    render(<MonitorDetailClient monitor={heartbeatMonitor("up", pinged())} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "About availability" })[0]);
+    expect(await screen.findByText("Green: a success ping was received.")).toBeInTheDocument();
+    expect(screen.queryByText(/arrived on time/)).not.toBeInTheDocument();
   });
 
   it("shows how long a heartbeat has been down, next to its badge", () => {

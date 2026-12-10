@@ -1441,7 +1441,11 @@ export class MonitorAggregationService {
     const end = nowMs + 1;
     // Hourly aggregates (7d, 30d) cannot be split, so in a part-hour zone (India +5:30, Nepal +5:45) each local edge
     // moves back to the UTC hour it falls in: every bucket then holds exactly the hours it is labelled with.
-    const starts = localBucketStarts(from, end, bucketMs, options.timeZone ?? "UTC").map((t) => (range === "24h" ? t : Math.floor(t / HOUR_MS) * HOUR_MS));
+    // Floor before trimming at end: a local edge up to an hour past now still floors to an hour that holds the newest checks.
+    const hourly = range !== "24h";
+    const starts = localBucketStarts(from, hourly ? end + HOUR_MS : end, bucketMs, options.timeZone ?? "UTC")
+      .map((t) => (hourly ? Math.floor(t / HOUR_MS) * HOUR_MS : t))
+      .filter((t) => t < end);
     // Start of the bucket holding t (the last start <= t).
     const bucketOf = (t: number) => {
       let lo = 0;
