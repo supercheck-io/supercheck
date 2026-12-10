@@ -12,6 +12,7 @@ import { useProjectContext } from "@/hooks/use-project-context";
 import {
   getSreIncidentDetailQueryKey,
   getSreIncidentsQueryKey,
+  getSreIncidentTimelineQueryKey,
 } from "@/lib/sre/query-keys";
 
 type GenerateEvidenceBriefButtonProps = {
@@ -173,6 +174,9 @@ export function GenerateEvidenceBriefButton({
       }),
       queryClient.invalidateQueries({
         queryKey: getSreIncidentsQueryKey(projectId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: getSreIncidentTimelineQueryKey(projectId, incidentId),
       }),
     ]);
 
