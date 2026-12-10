@@ -1,6 +1,6 @@
 ---
 title: Self-hosted deployment
-description: Install Supercheck on one Linux server with a single command. Check prerequisites, verify health, set optional configuration, upgrade and run backups.
+description: Install Supercheck on one Linux server with a single command, check its health, upgrade it and back it up.
 icon: Container
 ---
 
@@ -55,7 +55,7 @@ flowchart TB
 
 | Requirement | Details |
 |-------------|---------|
-| OS | Ubuntu 22.04+ or Debian 12+ (x86_64 or arm64). Linux only: the sandbox needs the Linux kernel, so macOS, Windows, WSL2 and Docker Desktop are not supported |
+| OS | Ubuntu 22.04+ or Debian 12+ (x86_64 or arm64). Linux only: macOS, Windows, WSL2 and Docker Desktop are not supported |
 | Resources | 2 vCPU and 4 GB RAM minimum; 10 GB free disk minimum, 15 GB to start, 30–50 GB for regular use |
 | Access | `sudo` and outbound internet. Docker and Compose are installed for you |
 | Public HTTPS only | A domain pointing at the server, inbound ports 80 and 443, and an email address for certificate notices. Status pages on subdomains also need a wildcard DNS record and a [wildcard certificate](#status-page-https) |
@@ -71,7 +71,7 @@ flowchart TB
 curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.0/deploy/docker/install.sh -o install.sh
 ```
 
-Use the same release in the URL and `--version`. Add `--dry-run` in the next step to preview the plan.
+Use the same release in the URL and `--version`. Add `--dry-run` to preview the plan.
 
 </Step>
 <Step>
@@ -84,14 +84,7 @@ Use the same release in the URL and `--version`. Add `--dry-run` in the next ste
     sudo bash install.sh --version 1.8.0
     ```
 
-    The installer asks only what it cannot detect:
-
-    | Prompt | Default | Notes |
-    |--------|---------|-------|
-    | `Choose` | `1` | `1` = try it on this server (HTTP on localhost); `2` = public server (HTTPS) |
-    | `Domain for Supercheck` | none | Public only. A hostname such as `app.example.com`, not an IP address or URL |
-    | `Email for Let's Encrypt notices` | none | Public only |
-    | `Continue?` | Yes | Last confirmation before anything is installed |
+    The installer asks for the domain and the certificate email on a public install, and confirms before it starts.
   </Tab>
   <Tab value="Local, no prompts">
     ```bash
@@ -105,7 +98,7 @@ Use the same release in the URL and `--version`. Add `--dry-run` in the next ste
   </Tab>
 </Tabs>
 
-This takes about 10 minutes. Re-running is safe: it keeps your `.env` and secrets.
+This takes about 10 minutes. Re-running is safe: it keeps your `.env` and secrets. Run `sudo bash install.sh --help` for every option.
 
 </Step>
 <Step>
@@ -114,7 +107,7 @@ This takes about 10 minutes. Re-running is safe: it keeps your `.env` and secret
 
 Open the URL the installer prints: `https://<your-domain>`, or `http://localhost:3000` for a local install (from your laptop: `ssh -L 3000:localhost:3000 <user>@<server>`). The HTTPS certificate can take a minute on first visit.
 
-A local install accepts sign-in only from the URL the installer printed (`http://localhost:3000` unless you set `APP_HOST_PORT`); any other address fails with `Invalid origin`. To serve it on another hostname or IP, set `NEXT_PUBLIC_APP_URL`, `APP_URL` and `BETTER_AUTH_URL` in `.env` to that URL, then run `sudo docker compose up -d --force-recreate app worker`. For a public HTTPS install, use `--domain` instead.
+A local install accepts sign-in only from the URL the installer prints (`http://localhost:3000` unless you set `APP_HOST_PORT`). To serve it on another hostname or IP, set `NEXT_PUBLIC_APP_URL`, `APP_URL` and `BETTER_AUTH_URL` in `.env` to that URL, then run `sudo docker compose up -d --force-recreate app worker`. For a public HTTPS install, use `--domain`.
 
 </Step>
 </Steps>
@@ -122,28 +115,6 @@ A local install accepts sign-in only from the URL the installer printed (`http:/
 <Callout type="warn">
 On a public server, sign-up is open to anyone who can reach the URL. Create your account, then set `SIGNUP_ENABLED=false` in `.env` (or restrict it with `ALLOWED_EMAIL_DOMAINS`) and recreate the app. See [Optional configuration](#optional-configuration).
 </Callout>
-
-<Accordions>
-<Accordion title="Installer options" id="installer-options">
-
-| Option | Purpose |
-|--------|---------|
-| `--local` | Evaluate on this server (HTTP on localhost, port 3000) |
-| `--domain <host>` / `--email <address>` | Public HTTPS install; both are required together |
-| `--status-domain <host>` | Domain for status pages (default: same as `--domain`) |
-| `--yes`, `-y` | Never prompt; fail with a clear message if a value is missing |
-| `--dry-run` | Run read-only checks and print the plan; change nothing |
-| `--version <x.y.z>` | Release to install (default: the version bundled with the script) |
-| `--upgrade` | Upgrade an existing install to `--version` (default: the script's release). See [Upgrade](#upgrade) |
-| `--dir <path>` | Install location (default: `/opt/supercheck`) |
-| `--no-prewarm` | Skip importing the ~3 GB worker image into the sandbox; the first test run downloads it |
-| `--docker-group` | Add the invoking sudo user to the `docker` group (root-equivalent access) |
-| `--ignore-minio` | Skip the stop for a leftover volume from the retired MinIO storage, without migrating it. Storage that MinIO held is not carried over; an existing RustFS volume or a custom S3 endpoint is used as it is. Remove the old MinIO container first and keep its volume for recovery |
-| `--no-color` | Disable colour output (also honours `NO_COLOR`) |
-| `--help`, `-h` | Show all options |
-
-</Accordion>
-</Accordions>
 
 ## Verify
 
@@ -168,16 +139,16 @@ All services should be healthy and the endpoint should return `{"status":"ok"...
 | `rustfs` | S3-compatible artifact storage | `127.0.0.1:9000` (`RUSTFS_BIND_ADDR`, `RUSTFS_HOST_PORT`) |
 | `traefik` | HTTPS reverse proxy (HTTPS profile only) | `80`, `443` |
 
-Never publish Postgres, Redis or RustFS on a public IP: keep the default `127.0.0.1` binds (or a private interface) and firewall their ports. Cloud-hosted installs also get a host rule that stops pods reaching the instance-metadata address `169.254.169.254`; it applies to the Compose containers on that host too, so they cannot use instance-role credentials.
+Never publish Postgres, Redis or RustFS on a public IP: keep the default `127.0.0.1` binds and firewall their ports.
 
-Test runs can reach public addresses but not private networks (RFC1918, link-local, CGNAT, tailnet), mail ports (25, 465, 587, 2525) or the host's Kubernetes control ports. Monitors also refuse hosts that resolve to a private address by default. Use a [Private Agent](/docs/app/deployment/private-agent) for services inside another network.
+Test runs reach public addresses, not private networks. Use a [Private Agent](/docs/app/deployment/private-agent) for services inside another network.
 
 </Accordion>
 </Accordions>
 
 ## Optional configuration
 
-Edit `.env` in `deploy/docker`, then run `sudo docker compose up -d --force-recreate app worker` (add `monitor-control` if you enabled it).
+Edit `.env` in `deploy/docker`, then run `sudo docker compose up -d --force-recreate app worker`. There is no subscription, billing or plan limit on self-hosted installs.
 
 <Accordions>
 <Accordion title="Common settings" id="common-settings">
@@ -186,27 +157,13 @@ Edit `.env` in `deploy/docker`, then run `sudo docker compose up -d --force-recr
 |----------|---------|---------|
 | `SIGNUP_ENABLED` | `true` | `false` disables open registration (invited users still work) |
 | `ALLOWED_EMAIL_DOMAINS` | empty | Comma-separated signup allowlist, for example `acme.com,acme.org` |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL`, `SMTP_USER`, `SMTP_PASSWORD` | unset (`SMTP_PORT` `587`) | Email for alerts and invitations (disabled without `SMTP_HOST`). `SMTP_FROM_EMAIL` is required; set `SMTP_USER` and `SMTP_PASSWORD` only when the server requires authentication. Works with Resend, SendGrid, Mailgun, Amazon SES, Gmail and Office 365 |
-| `ORG_DELETION_GRACE_DAYS` | `14` | Days an owner can cancel a requested organization deletion before the data is purged (0 to 365). The organization is read-only during the window. `0` removes the window (self-hosted only): the purge is queued at once and runs in the background, and if queueing fails the deletion sweep picks it up |
-| `ORG_DELETION_REAUTH_MINUTES` | `10` | Minutes a session may be old before an owner must sign in again to request an organization deletion (1 to 60) |
-| `AUDIT_EMAIL_SCRUB_DAYS` | `30` | Days before email addresses in audit log details are replaced by a hash. Audit logs are removed after 12 months |
-| `SMTP_FROM_NAME`, `SMTP_REPLY_TO` | `Supercheck`, unset | Display name for the From address and an optional Reply-To address on every email |
-| `SMTP_BLOCKED_RECIPIENT_DOMAINS` | unset | Extra recipient domains never emailed (`example.com`, `example.net`, `example.org` and anything under `.example`, `.invalid`, `.test` or `.localhost` are always skipped) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL`, `SMTP_USER`, `SMTP_PASSWORD` | unset (`SMTP_PORT` `587`) | Email for alerts and invitations. `SMTP_FROM_EMAIL` is required; set `SMTP_USER` and `SMTP_PASSWORD` only when the server requires authentication |
 | `AI_PROVIDER`, `AI_MODEL`, `OPENAI_API_KEY` | `openai`, `gpt-6-luna`, unset | AI features and AI SRE. Other providers: [Docker environment reference](https://github.com/supercheck-io/supercheck/blob/v1.8.0/deploy/docker/README.md#environment-variables) |
-| `SRE_AUTOMATION_ENABLED` | `false` | AI triage of alert incidents; can incur provider charges. Incidents open from alerts without it. Set in the app (the worker only needs `SRE_ENABLED`) |
-| `SRE_ENABLED` | `true` | Turns AI SRE (triage, investigations, chat) and opening incidents from alerts on or off. With `false`, alerts still notify but open no incidents |
-| `SRE_DAILY_TOKEN_LIMIT_PER_ORG` | `2000000` | Daily AI token limit per organization for AI SRE (UTC day). `0` disables. Playground AI Create and AI Fix have no limits on self-hosted installs |
 | `ALLOW_INTERNAL_TARGETS` | `false` | `true` lets monitors target private, loopback and reserved addresses (cloud metadata and link-local addresses stay blocked) |
-| `RUNNING_CAPACITY` | `1` | Maximum runs executing at once. Set it to the number of worker replicas (`WORKER_REPLICAS`) |
-| `QUEUED_CAPACITY` | `10` | Maximum runs waiting in the queue |
-| `WORKER_SHUTDOWN_DRAIN_MS` | `20000` | How long a stopping worker waits for in-flight runs before deleting their execution Jobs (max `3900000`, enough for a 60-minute run). During the wait it takes no new jobs and reports not-ready on `/health/ready`. A run that had started and is deleted at the end is recorded with "Interrupted by worker restart" (status `failed` for Playwright, `error` for k6), is not re-run and sends no failure alert; a run that had not started is delayed and run by another worker. Keep it below the orchestrator grace period: the bundled Compose files set `stop_grace_period: 30s`; on Kubernetes raise `terminationGracePeriodSeconds` first |
-| `DEVICE_AUTH_ENABLED` | `false` | Browser sign-in for `supercheck login`. Needs HTTPS (or localhost) |
-| `TRUSTED_PROXY_HOPS` | `0` | Extra trusted proxies in front of Traefik, such as a CDN. Sign-in and other auth rate limits key on the client IP this resolves |
-| `TRUST_CF_CONNECTING_IP` | `false` | `true` only if the server is reachable exclusively through Cloudflare |
+| `SRE_ENABLED` | `true` | Turns AI SRE on or off |
 
-To run more tests at once, raise `WORKER_REPLICAS` and set `RUNNING_CAPACITY` to the same value. An unset or invalid value falls back to the default.
+Every other setting is commented in [`app/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/app/.env.example) and [`worker/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/worker/.env.example).
 
-Advanced tunables are commented in [`app/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/app/.env.example) and [`worker/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/worker/.env.example).
 </Accordion>
 <Accordion title="Super Admin access" id="super-admin-access">
 
@@ -217,44 +174,21 @@ sudo docker compose exec app node scripts/bootstrap-admin.js your-email@example.
 </Accordion>
 <Accordion title="Connecting AI tools (MCP)" id="connecting-ai-tools-mcp-off-by-default">
 
-Off by default. Set `MCP_SERVER_ENABLED=true` and recreate the app to let [MCP clients](/docs/mcp) such as Claude, Cursor and VS Code connect over OAuth. `BETTER_AUTH_URL` must be the public HTTPS URL (Docker derives it from `APP_DOMAIN`).
-
-Two optional settings: `MCP_DYNAMIC_CLIENT_REGISTRATION` (default `true`) accepts clients that register themselves; set it to `false` to refuse them (clients that publish a Client ID Metadata Document can still connect). `MCP_JWKS_URL` sets where the server loads its own token-signing keys; it defaults to `http://localhost:$PORT/api/auth/jwks` in the same process, and an override must serve this app's own keys. `MCP_ALLOWED_ORIGINS` adds browser origins allowed to call `/api/mcp` besides the app URL: comma-separated exact origins such as `https://tools.example.com`, default ports omitted, no wildcards or paths.
-
-Connect clients to `https://<your-domain>/api/mcp`. If `/api/mcp` returns `404 not_found`, MCP is off. If the app crashes on start with a `BETTER_AUTH_URL` error, set it to the public HTTPS URL (`http://localhost:3000` is accepted locally). Behind a proxy, pass the `Authorization` header through to `/api/mcp`. The concurrency caps (4 requests per app, 8 per user) apply per app replica; rate limits are shared through Redis, and `503 rate_limiter_unavailable` means Redis is unreachable.
+Off by default. Set `MCP_SERVER_ENABLED=true` and recreate the app to let [MCP clients](/docs/mcp) such as Claude, Cursor and VS Code connect over OAuth. Connect them to `https://<your-domain>/api/mcp`.
 
 </Accordion>
 <Accordion title="CLI and recorder" id="cli-and-recorder">
 
-**CLI.** Point it at your server with `SUPERCHECK_URL=https://<your-domain>` or `supercheck login --url https://<your-domain>`. Browser sign-in needs `DEVICE_AUTH_ENABLED=true`; without it, use `supercheck login --token`. In CI, set a `SUPERCHECK_URL` variable; a called GitHub workflow does not inherit the caller's `env`, so pass the `supercheck-url` input. Behind Cloudflare's proxy, use SSL mode **Full (strict)**.
+**CLI.** Point it at your server with `SUPERCHECK_URL=https://<your-domain>` or `supercheck login --url https://<your-domain>`. Browser sign-in needs `DEVICE_AUTH_ENABLED=true`; without it, use `supercheck login --token`.
 
-**Recorder.** Open the extension's **Options**, expand **Self-hosted instance**, enter your HTTPS URL (`http://localhost` also works) and select **Save**, then sign in to that instance in the same browser profile. Saving the URL is the trust decision: the extension talks only to that exact origin. Changing it clears the previous credential, and keys never leave their instance. If the extension is not detected, save the exact origin and reload the tab; if the instance is unreachable, check its certificate and network access.
-
-</Accordion>
-<Accordion title="Self-hosted behavior" id="self-hosted-behavior">
-
-- **Internal targets:** `ALLOW_INTERNAL_TARGETS=true` lets monitors reach private hosts, such as an Ollama or vLLM server. Webhook channels may use internal hosts and `http://` only when `SELF_HOSTED=true` is also set; Slack, Teams, Discord and Telegram never do. Cloud metadata and link-local addresses such as `169.254.169.254` stay blocked.
-- **AI SRE connectors:** Direct mode can reach internal HTTP and HTTPS endpoints, including localhost and private ranges. It blocks `169.254.0.0/16`, `100.100.100.200`, `168.63.129.16`, `192.0.0.192`, `fe80::/10` and `fd00:ec2::254`. Use a [Private Agent](/docs/app/deployment/private-agent) for networks the server cannot reach.
-- **Two-factor authentication:** secrets and backup codes are encrypted with `BETTER_AUTH_SECRET`. Changing it signs everyone out and locks out every 2FA user until a Super Admin resets them; if the Super Admin also uses 2FA, restore the previous value.
-- **Organization deletion:** a Super Admin can end the deletion window early with **Purge now**, for example for a legal erasure request. Without SMTP, no deletion emails are sent.
-- **Background removals:** a Super Admin can see and retry removals that kept failing.
-- **Capacity:** `503 EXECUTION_QUEUE_UNAVAILABLE` means no worker is ready: check that one is running and has finished starting, then check Redis and the app's connection settings. Scaling: [Docker scaling reference](https://github.com/supercheck-io/supercheck/blob/main/deploy/docker/README.md#scaling-workers).
-- **Heartbeat URLs** use the public app URL; no extra setting is needed.
-- **Plans:** there is no subscription, billing or plan limit, and the subscription and billing checks are skipped.
+**Recorder.** Open the extension's **Options**, expand **Self-hosted instance**, enter your HTTPS URL (`http://localhost` also works) and select **Save**, then sign in to that instance in the same browser profile.
 
 </Accordion>
 <Accordion title="Changing the encryption key" id="encryption-key">
 
-Secrets are encrypted with the instance's `SECRET_ENCRYPTION_KEY`. Secrets saved from this version on record which key encrypted them. To rotate, do it in two steps so every process can read the new key before anything is written with it:
+Set `OLD_KEY,NEW_KEY` in `SECRET_ENCRYPTION_KEY` on the app and every worker and restart them, then set `NEW_KEY,OLD_KEY` everywhere and restart again. The first key encrypts; any listed key decrypts.
 
-1. Set `OLD_KEY,NEW_KEY` on the app and every worker, and restart them. Nothing changes yet: the first key still encrypts.
-2. Set `NEW_KEY,OLD_KEY` everywhere and restart again. New and edited secrets now use the new key, and existing secrets stay readable through the old one.
-
-The first key in the list encrypts; any listed key decrypts. Only the current key and one previous key are accepted.
-
-If you replace the key without keeping the old one, existing secrets can no longer be decrypted and runs that use them fail. Re-enter each secret in that case.
-
-Upgrade the app and every worker before you rotate: earlier versions read the whole value as one key. Nothing moves to the new key on its own: an item moves when you re-enter its value and save. This covers every encrypted item, not only variables: connector credentials, notification channel secrets, status page webhook secrets, heartbeat URLs and the MCP endpoint secret. Keep the old key in the list until you have re-saved all of them, and treat it as permanent until then. If the old key was exposed, remove it once you have re-saved everything, because anyone who can write to the database could forge secrets under a key that is still listed. Unsubscribe links in status page emails stay valid after a rotation while the old key is listed.
+Keep the old key listed until you have re-saved every secret: connector credentials, notification channels, status page webhooks, heartbeat URLs and the MCP endpoint secret. If you drop it too early, existing secrets can no longer be decrypted and runs that use them fail.
 
 </Accordion>
 <Accordion title="Status page HTTPS" id="status-page-https">
@@ -271,7 +205,7 @@ To issue the wildcard certificate with DNS-01, work from `deploy/docker`:
 <Steps>
 <Step>
 
-Add a wildcard DNS record `*.STATUS_PAGE_DOMAIN` pointing at the server (`STATUS_PAGE_DOMAIN` defaults to your app domain). Other names under `STATUS_PAGE_DOMAIN` that are not the app host or a status page ID answer 404.
+Add a wildcard DNS record `*.STATUS_PAGE_DOMAIN` pointing at the server (`STATUS_PAGE_DOMAIN` defaults to your app domain).
 
 </Step>
 <Step>
@@ -301,9 +235,9 @@ Check `sudo docker compose logs traefik | grep -i acme`, then open `https://<id>
 </Step>
 </Steps>
 
-To turn it off, remove both lines from `.env` and run `sudo docker compose up -d`.
+Remove both lines from `.env` and run `sudo docker compose up -d` to turn it off.
 
-For custom domains, point the CNAME target shown in **Settings** (`STATUS_PAGE_CNAME_TARGET`) at the app with an A/AAAA record (omit it if the wildcard covers it), and keep custom hostnames outside `STATUS_PAGE_DOMAIN`. The `status-custom` router routes verified hostnames but issues no certificate, so either add one to Traefik's dynamic TLS configuration (or your own proxy at `127.0.0.1:${APP_HOST_PORT}`), or use Cloudflare: verify first, then turn on the proxy with SSL/TLS **Full**. **Full (strict)** fails against Traefik's default certificate; add a Configuration Rule for the hostname if the zone uses it.
+For a custom domain, point the CNAME from **Settings** at the app and add a certificate to Traefik, or put the host behind Cloudflare with SSL **Full**.
 
 </Accordion>
 </Accordions>
@@ -317,13 +251,9 @@ curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.0/dep
 sudo bash install.sh --upgrade
 ```
 
-Replace `v1.8.0` with the target release. The upgrade backs up the database, updates Supercheck and checks health, with a few minutes of downtime. Keep your settings in `.env`: the upgrade stops if other tracked files were edited. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers).
+Replace `v1.8.0` with the target release. The upgrade backs up the database, updates Supercheck and checks health, with a few minutes of downtime. Keep your settings in `.env`. If the upgrade log says two tests or two jobs in a project share a name, rename one of them in the app and run `sudo docker compose restart app` from the install directory. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers).
 
-If the upgrade log reports that two tests or two jobs in one project share a name, rename one of each pair in the app, then restart the app from the install directory (`cd /opt/supercheck/deploy/docker`, or your `--dir`, then `sudo docker compose restart app`).
-
-Upgrading from a release before 1.6.0, including MinIO installs before 1.4.0? Follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first.
-
-Upgrading to 1.8.0: run `sudo bash backup.sh` first. To roll back, restore that backup with `backup.sh --restore` onto an installation of the previous release. The first start can take a few extra minutes on a large database. Upgrade the main server before remote workers. `supercheck deployments` needs CLI 0.8.0 or later.
+Run `sudo bash backup.sh` before the upgrade, so you can restore it with `backup.sh --restore` if you need to roll back. Upgrading from a release before 1.6.0? Follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first.
 
 <Callout type="warn">
 Never run `docker compose down -v`: it deletes the database and stored reports. Upgrading to 1.7.0 or later turns data retention on: the first cleanup deletes run results, job runs, alert history and telemetry older than the fixed retention windows, so back up first if you need that history.
@@ -337,7 +267,7 @@ From `deploy/docker`:
 sudo bash backup.sh
 ```
 
-This saves the database, storage, `.env` and certificates to `/var/backups/supercheck/<UTC time>/`, stopping the services that write data (app, worker, RustFS and, when enabled, monitor-control and private-agent) for about a minute. Copy backups off the server and keep them private: they contain your secrets.
+This saves the database, storage, `.env` and certificates to `/var/backups/supercheck/<UTC time>/`, stopping the services that write data for about a minute. Copy backups off the server and keep them private: they contain your secrets.
 
 To restore, install the same release as the backup (on a new server, install it first), stop remote workers, then run this. It permanently replaces the current `.env`, storage and database:
 
@@ -375,7 +305,7 @@ Let's Encrypt must reach the server on port 80 at your domain's A record.
 
 - Check that the domain resolves to this server: `getent ahostsv4 app.example.com`.
 - Allow inbound 80 and 443 in your cloud firewall or security group.
-- With Cloudflare's proxy on, make sure it forwards `/.well-known/acme-challenge/` to the server, or switch the record to DNS-only until the certificate is issued.
+- With Cloudflare's proxy on, switch the record to DNS-only until the certificate is issued.
 - Read the reason: `sudo docker compose logs --tail=100 traefik | grep -i acme`.
 
 Repeated failures hit Let's Encrypt rate limits; fix the cause before restarting Traefik again. Browser warnings on status-page subdomains mean the wildcard certificate is missing: see [Status page HTTPS](#status-page-https).
@@ -389,58 +319,12 @@ sudo systemctl status k3s --no-pager
 sudo journalctl -u k3s -n 100 --no-pager
 ```
 
-Re-running `sudo bash setup-k3s.sh` is safe. If the server's IP address changed, the re-run adds the new address to the k3s API certificate and rewrites the worker kubeconfig; then run `sudo docker compose up -d --force-recreate worker`.
-
-</Accordion>
-<Accordion title="Run fails with an infrastructure error" id="isolation-check">
-
-`Infrastructure error: execution network isolation not enforced; the run was not started` means the pod could still reach the Kubernetes API, so the run was refused before any test code ran. It is not billed and not a test failure. The usual cause is an outdated `execution-egress` NetworkPolicy or a CNI that does not enforce it. Re-run `sudo bash setup-k3s.sh --execution-plane-only`, then retry.
-
-`Infrastructure error: Execution pod was rejected by the cluster: ...` means Kubernetes admission control denied the execution pod; the message names the policy. Fix or relax that policy for the `supercheck-execution` namespace.
-
-`Unable to verify Kubernetes execution state for <run> after N attempts: ...` means the worker could not reach the Kubernetes API. With `N` of 3 and `connect ECONNREFUSED`, the API has not answered since the worker started, so no cluster is listening: run `sudo bash setup-k3s.sh`, confirm the worker kubeconfig is mounted, then retry. Once the API has answered, the worker waits for 30 failed checks before giving up, so a k3s restart does not fail runs.
-
-</Accordion>
-<Accordion title="gVisor sandbox check fails" id="gvisor-check">
-
-`setup-k3s.sh` ends by running a test pod with the gVisor runtime. If it fails, inspect the pod events:
-
-```bash
-sudo k3s kubectl describe pod gvisor-test -n supercheck-execution
-runsc --version
-```
-
-Fix the reported cause and re-run `sudo bash setup-k3s.sh`. Do not disable the sandbox: `EXECUTION_RUNTIME_CLASS_NAME=none` is for local development only, runs untrusted test code without isolation and makes the worker log `Sandbox isolation is DISABLED`.
-
-</Accordion>
-<Accordion title="First test run times out" id="image-pull-timeout">
-
-The ~3 GB worker image must be in the sandbox before a run starts. If the installer's import was skipped (`--no-prewarm`) or failed, re-run the installer or import it yourself, using the `SUPERCHECK_VERSION` in your `.env`:
-
-```bash
-sudo k3s ctr -n k8s.io images ls -q | grep supercheck/worker
-# The image tag Compose resolved (honours SUPERCHECK_VERSION in .env).
-WORKER_IMAGE=$(sudo docker compose config --images | grep '/worker:' | head -n1)
-sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE" | sudo k3s ctr -n k8s.io images import -
-```
-
-Keep `WORKER_IMAGE` on the same version as the worker. Agent tests are turned off automatically when the tag starts with a full version that is not exactly the worker's version (such as `1.6.0`, or `1.8.0-custom` on a `1.8.0` worker). Floating or named tags (`1.6`, `prod`, `latest`) and digests are trusted, so check those yourself.
-
-</Accordion>
-<Accordion title="Runs stay queued after Redis restarted" id="queue-stalled">
-
-After a Redis restart or failover, the app and worker detect queue consumers that stopped fetching jobs and reconnect them. If a consumer cannot recover within 5 minutes, `/health/live` on the worker and `/api/health/live` on the app return `503`. The Compose health checks use `/api/health` and `/health/ready`, so they do not restart the container. If runs stay queued with nothing active, restart the services:
-
-```bash
-sudo docker compose restart app worker
-```
-
-A Redis or database outage alone never fails these endpoints.
+Re-running `sudo bash setup-k3s.sh` is safe.
 
 </Accordion>
 <Accordion title="Compose says a secret is missing from .env" id="missing-secret">
 
-`docker-compose.yml` refuses to start without `DB_PASSWORD`, `REDIS_PASSWORD`, `BETTER_AUTH_SECRET` and the storage keys. On a new install, run `./init-secrets.sh`. On an existing install, restore the `.env` you installed with (the installer keeps `.env.bak-*` copies next to it, and each backup has one). Never generate new secrets for existing data: the database password and encryption key would no longer match, and a new `BETTER_AUTH_SECRET` signs everyone out and locks out every user with [two-factor authentication](/docs/app/admin/two-factor) until the super admin resets them (if the super admin uses 2FA too, restore the previous value).
+`docker-compose.yml` refuses to start without `DB_PASSWORD`, `REDIS_PASSWORD`, `BETTER_AUTH_SECRET` and the storage keys. On a new install, run `./init-secrets.sh`. On an existing install, restore the `.env` you installed with (the installer keeps `.env.bak-*` copies next to it, and each backup has one). Never generate new secrets for existing data: the database password and encryption key would no longer match, and a new `BETTER_AUTH_SECRET` signs everyone out and locks out every user with [two-factor authentication](/docs/app/admin/two-factor) until the super admin resets them.
 
 </Accordion>
 </Accordions>
