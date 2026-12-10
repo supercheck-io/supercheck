@@ -80,7 +80,16 @@ describe("SubscriptionTab", () => {
   it("shows fractional minutes, real period availability, and an owner portal action", async () => {
     render(<SubscriptionTab currentUserRole="org_owner" />);
     expect(await screen.findByText("$30.25")).toBeInTheDocument();
-    expect(screen.getByText("Billing period unavailable")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Plan details" }));
+    expect(await screen.findByText("Billing period unavailable")).toBeInTheDocument();
+    expect(screen.getByText(/Check details kept/)).toBeInTheDocument();
+    expect(screen.getByText(/Hourly charts kept/)).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "About this estimate" }));
+    expect(await screen.findByText("Estimate at list prices, in USD before tax")).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "About resource limits" }));
+    expect(await screen.findByText(/Need more than \d+ members\? Pro includes/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Manage subscription" })).toBeEnabled();
     expect(screen.getByRole("progressbar", { name: "Playwright minutes" }))
       .toHaveAttribute("aria-valuetext", "0.0833 used of 100 included");
@@ -101,7 +110,8 @@ describe("SubscriptionTab", () => {
     render(<SubscriptionTab currentUserRole="org_owner" />);
     // $99 plan + 5 extra members at $8 + $1.25 overage.
     expect(await screen.findByText("$140.25")).toBeInTheDocument();
-    expect(screen.getByText(/\$99\.00 plan \+ \$40\.00 extra members/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "About this estimate" }));
+    expect(await screen.findByText(/\$99\.00 plan \+ \$40\.00 extra members/)).toBeInTheDocument();
   });
 
   it.each([true, false])("keeps the portal for an existing customer without a plan (active trial: %s)", async (active) => {
@@ -248,8 +258,19 @@ describe("SubscriptionTab", () => {
     expect(await screen.findByText(/Pro would cost about \$122.50/)).toHaveTextContent("$206.50 less");
     expect(screen.getByRole("link", { name: "Compare plans" })).toHaveAttribute("href", "/subscribe");
     // A click is what a touch tap dispatches; hover/focus-only UI fails here.
-    fireEvent.click(screen.getByRole("button", { name: "How billing works" }));
+    fireEvent.click(screen.getByRole("button", { name: "Plan details" }));
     expect(await screen.findByText(/this organization only/)).toBeInTheDocument();
+  });
+
+  it("shows retention in plan details without billing bullets on the unlimited plan", async () => {
+    fetchMock.mockImplementation(async (url: string) => ({ ok: true, json: async () =>
+      url.endsWith("/current") ? { ...billing, subscription: { ...subscription, plan: "unlimited", basePriceCents: null } }
+        : url.endsWith("/pricing") ? pricing : { organizationId: "org_1", spending: { currentDollars: 0 } },
+    }));
+    render(<SubscriptionTab currentUserRole="org_owner" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Plan details" }));
+    expect(await screen.findByText(/Check details kept/)).toBeInTheDocument();
+    expect(screen.queryByText(/this organization only/)).not.toBeInTheDocument();
   });
 
   it("does not overstate Pro K6 cost at a floating-point boundary", async () => {

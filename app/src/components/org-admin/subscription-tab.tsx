@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { SpendingLimits } from "@/components/billing/spending-limits";
-import { MemberSeats, type TeamMemberSeats } from "@/components/billing/member-seats";
+import { MemberSeats, plusUpgradeHint, type TeamMemberSeats } from "@/components/billing/member-seats";
 import { HardStopAlert } from "@/components/billing/hard-stop-alert";
 import { PlaywrightLogo } from "@/components/logo/playwright-logo";
 import { K6Logo } from "@/components/logo/k6-logo";
@@ -341,16 +341,38 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
                   : STATUS_LABELS[data.subscription.status] ?? data.subscription.status}
               </Badge>
               {/* Popover, not tooltip: tooltips do not open on touch taps. */}
-              {hasSubscription && data.subscription.plan !== "unlimited" && (
+              {hasSubscription && (
                 <InfoPopover
-                  label="How billing works"
-                  title="How billing works"
+                  label="Plan details"
+                  title="Plan details"
                   side="top"
-                  bullets={[
+                  items={[
+                    {
+                      icon: Calendar,
+                      iconClassName: "text-primary",
+                      title: "Billing period",
+                      description: daysRemaining === null ? "Billing period unavailable"
+                        : daysRemaining === 0 ? "Billing period ended, renewal pending"
+                        : `${daysRemaining} ${daysRemaining === 1 ? "day" : "days"} left in this billing period`,
+                    },
+                    {
+                      icon: Database,
+                      iconClassName: "text-primary",
+                      title: "Check details",
+                      description: `Check details kept ${retentionLabel(data.planFeatures.dataRetentionDays)}`,
+                    },
+                    {
+                      icon: TrendingUp,
+                      iconClassName: "text-primary",
+                      title: "Charts and uptime",
+                      description: `Hourly charts kept ${retentionLabel(data.planFeatures.aggregatedDataRetentionDays)}, daily uptime ${retentionLabel(Math.max(data.planFeatures.aggregatedDataRetentionDays, catalog.minDailyAggregateRetentionDays))}`,
+                    },
+                  ]}
+                  bullets={data.subscription.plan !== "unlimited" ? [
                     "This monthly subscription and its allowances cover this organization only.",
                     "k6 usage is peak VUs × execution minutes, rounded up per run. AI credits are a hard limit.",
                     "Discounts, credits, and plan-change proration can change your invoice. Invoices and payment details are in Manage subscription.",
-                  ]}
+                  ] : undefined}
                 />
               )}
               {/* Hard Stop Alert - Inline with status */}
@@ -362,44 +384,26 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
                 />
               )}
             </div>
-            {hasSubscription && (
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground mt-1.5">
-                <span className="flex items-center gap-2">
-                  <Calendar className="h-4 w-4" />
-                  {daysRemaining === null ? "Billing period unavailable"
-                    : daysRemaining === 0 ? "Billing period ended, renewal pending"
-                    : `${daysRemaining} ${daysRemaining === 1 ? "day" : "days"} left in this billing period`}
-                </span>
-                <span className="flex items-center gap-2">
-                  <Database className="h-4 w-4" />
-                  Check details kept {retentionLabel(data.planFeatures.dataRetentionDays)}
-                </span>
-                <span className="flex items-center gap-2">
-                  <TrendingUp className="h-4 w-4" />
-                  Hourly charts kept {retentionLabel(data.planFeatures.aggregatedDataRetentionDays)}, daily uptime{" "}
-                  {retentionLabel(Math.max(data.planFeatures.aggregatedDataRetentionDays, catalog.minDailyAggregateRetentionDays))}
-                </span>
-              </div>
-            )}
           </div>
         </div>
         {data.subscription.plan !== "unlimited" && (
           <div className="flex flex-wrap items-center gap-4">
             {/* Current Period Estimate - Minimal display */}
             {hasSubscription && <div className="text-right">
-              <p className="text-xs text-muted-foreground">
-                Estimate at list prices, in USD before tax
-              </p>
-              <p className="text-lg font-semibold">
+              <p className="flex items-center justify-end gap-1 text-lg font-semibold">
                 {estimatedTotal === null
                   ? "Usage estimate unavailable"
                   : `$${estimatedTotal.toFixed(2)}`}
-                {currentOverage !== undefined && (currentOverage > 0 || seatPrice > 0) && (
-                  <span className="text-xs font-normal text-muted-foreground ml-1">
-                    (${planPrice.toFixed(2)} plan{seatPrice > 0 ? ` + $${seatPrice.toFixed(2)} extra members` : ""}
-                    {currentOverage > 0 ? ` + $${currentOverage.toFixed(2)} overage` : ""})
-                  </span>
-                )}
+                <InfoPopover
+                  label="About this estimate"
+                  title="About this estimate"
+                  description="Estimate at list prices, in USD before tax"
+                  align="end"
+                  side="top"
+                  bullets={currentOverage !== undefined && (currentOverage > 0 || seatPrice > 0) ? [
+                    `$${planPrice.toFixed(2)} plan${seatPrice > 0 ? ` + $${seatPrice.toFixed(2)} extra members` : ""}${currentOverage > 0 ? ` + $${currentOverage.toFixed(2)} overage` : ""}`,
+                  ] : undefined}
+                />
               </p>
             </div>}
             {/* Only organization owners can open the organization's billing portal. */}
@@ -512,8 +516,15 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
           {/* Resource Limits - Compact */}
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base font-medium">
+              <CardTitle className="flex items-center gap-1 text-base font-medium">
                 Resource limits
+                {data.subscription.plan === "plus" && (
+                  <InfoPopover
+                    label="About resource limits"
+                    title="Resource limits"
+                    description={plusUpgradeHint(data.limits.teamMembers.limit)}
+                  />
+                )}
               </CardTitle>
             </CardHeader>
             <CardContent className="text-sm">
@@ -543,7 +554,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
                   limit={data.limits.teamMembers.limit}
                 />
               </div>
-              <div className="mt-3">
+              <div className={data.subscription.plan === "pro" ? "mt-3" : undefined}>
                 <MemberSeats
                   organizationId={data.organizationId}
                   plan={data.subscription.plan}
