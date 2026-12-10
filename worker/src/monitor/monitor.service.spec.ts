@@ -471,6 +471,7 @@ describe('MonitorService', () => {
       multi: jest.fn().mockImplementation(() => {
         const chain = {
           sadd: jest.fn().mockReturnThis(),
+          incr: jest.fn().mockReturnThis(),
           expire: jest.fn().mockReturnThis(),
           exec: jest.fn().mockResolvedValue([]),
         };
@@ -3338,6 +3339,115 @@ describe('MonitorService', () => {
         );
         expect(mark).not.toHaveBeenCalled();
       });
+
+      it('does not write the receipt after a failed delivery: releases the lease and retries', async () => {
+        const { release, mark, save } = run();
+        jest.spyOn(service as never, 'evaluateAndSendAlert').mockResolvedValue({
+          alertSent: false,
+          deliveryFailed: true,
+        } as never);
+        mockRedisService.getClient().multi.mockReturnValueOnce({
+          incr: jest.fn().mockReturnThis(),
+          expire: jest.fn().mockReturnThis(),
+          exec: jest.fn().mockResolvedValue([
+            [null, 1],
+            [null, 1],
+          ]),
+        });
+        await expect(save()).rejects.toBeInstanceOf(
+          MonitorAggregationBusyError,
+        );
+        expect(release).toHaveBeenCalledWith(
+          mockMonitor.id,
+          'group-lease',
+          { kind: 'group' },
+          'token-1',
+        );
+        expect(mark).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['an aborted transaction', null],
+        [
+          'a failed command',
+          [
+            [new Error('READONLY'), null],
+            [null, 1],
+          ],
+        ],
+      ])(
+        'does not write the receipt when counting attempts hits %s',
+        async (_label, replies) => {
+          const { release, mark, save } = run();
+          jest
+            .spyOn(service as never, 'evaluateAndSendAlert')
+            .mockResolvedValue({
+              alertSent: false,
+              deliveryFailed: true,
+            } as never);
+          mockRedisService.getClient().multi.mockReturnValueOnce({
+            incr: jest.fn().mockReturnThis(),
+            expire: jest.fn().mockReturnThis(),
+            exec: jest.fn().mockResolvedValue(replies),
+          });
+          await expect(save()).rejects.toThrow();
+          expect(release).toHaveBeenCalled();
+          expect(mark).not.toHaveBeenCalled();
+        },
+      );
+
+      it('gives up after the bounded attempts and writes the receipt', async () => {
+        const { mark, save } = run();
+        jest.spyOn(service as never, 'evaluateAndSendAlert').mockResolvedValue({
+          alertSent: false,
+          deliveryFailed: true,
+        } as never);
+        const tx = {
+          incr: jest.fn().mockReturnThis(),
+          expire: jest.fn().mockReturnThis(),
+          exec: jest.fn().mockResolvedValue([
+            [null, 5],
+            [null, 1],
+          ]),
+        };
+        mockRedisService.getClient().multi.mockReturnValueOnce(tx);
+        await save();
+        expect(mark).toHaveBeenCalledTimes(1);
+        // The budget is per monitor and group, and expires.
+        const key = `monitor:group:notify-attempts:${mockMonitor.id}:group-lease`;
+        expect(tx.incr).toHaveBeenCalledWith(key);
+        expect(tx.expire).toHaveBeenCalledWith(key, 2 * 60 * 60);
+      });
+
+      it.each([
+        [
+          'a down alert was just sent',
+          { alertSent: true, alertType: 'failure' },
+          'down',
+        ],
+        ['no alert is due yet', { alertSent: false }, mockMonitor.status],
+      ])(
+        'judges the expired-certificate notice when %s',
+        async (_label, outcome, status) => {
+          const { save } = run();
+          jest
+            .spyOn(service as never, 'evaluateAndSendAlert')
+            .mockResolvedValue(outcome as never);
+          const evaluator = (
+            service as unknown as { evaluator: MonitorEvaluator }
+          ).evaluator;
+          const ssl = jest
+            .spyOn(evaluator, 'checkSslExpirationAlert')
+            .mockResolvedValue(undefined);
+          await save();
+          // The monitor row was read as 'up' before this failing check wrote 'down'.
+          expect(mockMonitor.status).not.toBe('down');
+          expect(ssl).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({ status }),
+          );
+        },
+      );
     });
   });
 
