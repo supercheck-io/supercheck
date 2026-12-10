@@ -124,7 +124,7 @@ describe("AI create dialog", () => {
 
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith("Subscription required", {
-          description: "An active subscription is required to use AI create.",
+          description: "Subscription required to use AI features",
         })
       );
       expect(toast.error).not.toHaveBeenCalledWith(
