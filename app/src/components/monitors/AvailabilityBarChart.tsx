@@ -12,6 +12,10 @@ import { ChartContainer } from "@/components/ui/chart";
 import { formatUptime } from "./monitor-actions";
 import { useHydrated } from "@/hooks/use-hydrated";
 
+// Phones: the date row plus a legend of five entries that wraps to two lines (3 lines of ~16.5px + 2 x 4px gaps + 12px bottom padding, border-box).
+// The loading placeholder and the real legend share it, so the card does not grow when data arrives. Wide screens keep one line.
+const LEGEND_MIN_HEIGHT = "min-h-[4.4rem] sm:min-h-0"
+
 /** One bar: a single check (no `end`) or a time bucket of checks. */
 export interface AvailabilityPoint {
   t: number;
@@ -299,15 +303,9 @@ export function AvailabilityBarChart({
       {header}
       <CardContent className={bodyClass}>{body}</CardContent>
       {/* Without bars (loading, empty, error) the legend rows are reserved, so the card keeps one height. */}
-      {!hasChecks && (
-        // Same rows as the legend: one line on wide screens, two on phones where the key wraps below.
-        <div className="flex flex-wrap gap-y-1 px-4 pb-3 text-[11px]" aria-hidden="true">
-          <span>&nbsp;</span>
-          <span className="w-full sm:hidden">&nbsp;</span>
-        </div>
-      )}
+      {!hasChecks && <div className={`px-4 pb-3 text-[11px] ${LEGEND_MIN_HEIGHT}`} aria-hidden="true">&nbsp;</div>}
       {hasChecks && (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 pb-3 text-[11px] text-muted-foreground">
+        <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 pb-3 text-[11px] text-muted-foreground ${LEGEND_MIN_HEIGHT}`}>
           <span className="tabular-nums">{startLabel ?? (hydrated ? format(new Date(rows[0].t), "MMM d, HH:mm") : "")}</span>
           <ul className="order-last flex w-full flex-wrap items-center gap-x-3 gap-y-1 sm:order-none sm:w-auto" aria-label="Legend">
             {bands.length > 0 && (
