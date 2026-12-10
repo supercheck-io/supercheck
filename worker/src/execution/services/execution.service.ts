@@ -2376,6 +2376,13 @@ export class ExecutionService implements OnModuleDestroy {
 
   function redactValue(value) {
     if (typeof value === 'string') return redactText(value);
+    // Keep errors printable: a plain-object copy would log as {} and lose the message and stack.
+    if (value instanceof Error) {
+      const copy = new Error(redactText(value.message));
+      copy.name = value.name;
+      copy.stack = redactText(value.stack);
+      return copy;
+    }
     if (Array.isArray(value)) return value.map(redactValue);
     if (value && typeof value === 'object') {
       const clone = {};
