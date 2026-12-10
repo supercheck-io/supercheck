@@ -358,6 +358,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: parsedFields.error.issues[0].message }, { status: 400 });
     }
     jobData.name = parsedFields.data.name;
+    if (jobData.jobType !== undefined && jobData.jobType !== "playwright" && jobData.jobType !== "k6") {
+      return NextResponse.json({ success: false, error: "jobType must be playwright or k6" }, { status: 400 });
+    }
 
     const cronError = validateJobCron(jobData.cronSchedule);
     const thresholdError = alertThresholdError(jobData.alertConfig);
@@ -728,6 +731,9 @@ export async function PUT(request: Request) {
 
     if (!isUuid(targetJobId)) {
       return NextResponse.json({ success: false, error: "Job not found" }, { status: 404 });
+    }
+    if (jobData.jobType !== undefined && jobData.jobType !== "playwright" && jobData.jobType !== "k6") {
+      return NextResponse.json({ success: false, error: "jobType must be playwright or k6" }, { status: 400 });
     }
 
     // Validate required fields

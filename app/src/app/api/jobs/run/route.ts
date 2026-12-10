@@ -36,6 +36,7 @@ import { isDeletingError } from "@/lib/deletion/errors";
 
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { isUuid } from "@/lib/uuid";
 export async function POST(request: NextRequest) {
   let jobId: string | null = null;
   let runId: string | null = null;
@@ -84,6 +85,11 @@ export async function POST(request: NextRequest) {
         { error: "Invalid job data. Job ID and tests are required." },
         { status: 400 }
       );
+    }
+
+    // A malformed id cannot name a job: answer like an unknown one instead of failing the lookup.
+    if (!isUuid(jobId)) {
+      return NextResponse.json({ error: "Job not found" }, { status: 404 });
     }
 
     // Fetch job details to get the organization and project ID
