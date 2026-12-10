@@ -180,6 +180,12 @@ describe("init sync against concurrent edits", () => {
     expect(queue.add).not.toHaveBeenCalled();
   });
 
+  it("does not schedule a monitor that was marked for deletion after the list was read", async () => {
+    selects.push([activeRow(A)], [{ ...activeRow(A), deletingAt: new Date() }]);
+    await initializeMonitorSchedulers();
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+
   it("renews the init lock during a long sync and stops when it was lost", async () => {
     jest.useFakeTimers({ now: 0 });
     try {
@@ -289,6 +295,13 @@ describe("periodic repair sweep", () => {
   it("skips a monitor deleted between the list and the re-read", async () => {
     queue.getRepeatableJobs.mockResolvedValue([]);
     selects.push([{ id: A, scheduledJobId: null }], []);
+    await expect(repairMonitorSchedules()).resolves.toEqual({ repaired: 0, failed: 0 });
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  it("skips a monitor marked for deletion between the list and the re-read", async () => {
+    queue.getRepeatableJobs.mockResolvedValue([]);
+    selects.push([{ id: A, scheduledJobId: null }], [{ ...activeRow(A), deletingAt: new Date() }]);
     await expect(repairMonitorSchedules()).resolves.toEqual({ repaired: 0, failed: 0 });
     expect(queue.add).not.toHaveBeenCalled();
   });

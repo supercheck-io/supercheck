@@ -149,6 +149,40 @@ describe("GET /api/monitors/[id]/results validation", () => {
     expect(response.status).toBe(400);
     expect((await response.json()).error).toContain("page * limit");
     expect(mockRequireAuthContext).not.toHaveBeenCalled();
+    expect(mockDb.query.monitors.findFirst).not.toHaveBeenCalled();
+    expect(mockDb.select).not.toHaveBeenCalled();
+  });
+
+  it("never offers a page past the result window", async () => {
+    const chain = (rows: unknown[]) => {
+      const c: Record<string, unknown> = {};
+      for (const key of ["from", "orderBy", "limit", "offset"]) c[key] = () => c;
+      c.where = () => c;
+      c.then = (resolve: (v: unknown) => unknown) =>
+        Promise.resolve(rows).then(resolve);
+      return c;
+    };
+    mockDb.query.monitors.findFirst.mockResolvedValue({
+      id: "00000000-0000-4000-8000-000000000001",
+      organizationId: "org-1",
+      projectId: "project-1",
+    });
+    mockDb.select
+      .mockReturnValueOnce(chain([{ count: 100_000 }]))
+      .mockReturnValueOnce(chain([]));
+
+    const response = await GET(
+      new NextRequest(
+        "http://localhost/api/monitors/00000000-0000-4000-8000-000000000001/results?page=1&limit=30",
+      ),
+      { params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000001" }) },
+    );
+
+    expect(response.status).toBe(200);
+    // 100000 rows need 3334 pages, but no page may reach past the 10000-row window: floor(10000 / 30).
+    expect((await response.json()).pagination).toEqual(
+      expect.objectContaining({ total: 100_000, totalPages: 333, hasNextPage: true }),
+    );
   });
 
   it("rejects out-of-range timezone offsets", async () => {
