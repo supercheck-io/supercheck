@@ -676,7 +676,48 @@ describe("output schemas", () => {
     await tools.get("extend_maintenance_window")!.run({ id, byMinutes: 10 });
     await tools.get("cancel_maintenance_window")!.run({ id });
   });
-  it("every write and AI SRE tool returned a result that matched its outputSchema in this file", () => {
-    expect([...setup(["mcp:read"]).keys()].filter((n) => !validatedTools.has(n))).toEqual([]);
+  it("every write and AI SRE tool returned a result that matched its outputSchema", async () => {
+    const tools = setup(["mcp:read", "mcp:incidents:write", "mcp:sre"]);
+    const done = { ok: true, incident: { id, incidentNumber: 7 }, changed: true };
+    const window = { ok: true, window: { id, state: "scheduled", occurrenceStartsAt: new Date("2026-12-01T02:00:00Z"), occurrenceEndsAt: null } };
+    assignIncident.mockResolvedValue(done);
+    acknowledgeIncident.mockResolvedValue(done);
+    resolveIncident.mockResolvedValue(done);
+    addIncidentUpdate.mockResolvedValue(done);
+    editIncident.mockResolvedValue({ success: true, changed: true, incident: { id, incidentNumber: 7 } });
+    savePostmortem.mockResolvedValue({ ok: true, postmortem: {} });
+    updateIncidentResources.mockResolvedValue({ ok: true, added: 0, removed: 0 });
+    createManualIncident.mockResolvedValue({ ok: true, incident: { id, incidentNumber: 9, title: "t" } });
+    for (const m of ["createMaintenanceWindow", "updateMaintenanceWindow", "endMaintenanceWindow", "extendMaintenanceWindow", "cancelMaintenanceWindow"] as const) mockWindows[m].mockResolvedValue(window);
+    mockWindows.deleteMaintenanceWindow.mockResolvedValue({ ok: true });
+    startSreIncidentTriage.mockResolvedValue({ success: true, investigationRunId: "run-t" });
+    startSreIncidentInvestigation.mockResolvedValue({ success: true, investigationRunId: "run1", incident: { id } });
+    startSreEvidenceBrief.mockResolvedValue({ success: true, run: { id: "brief-run" }, collection: {}, startedAt: 0 });
+    const calls: [string, Record<string, unknown>][] = [
+      ["create_incident", { title: "t", affectedServiceIds: [], affectedMonitorIds: [] }],
+      ["assign_incident", { id, assigneeUserId: null }],
+      ["acknowledge_incident", { id }],
+      ["resolve_incident", { id, resolutionSummary: "done" }],
+      ["add_incident_note", { id, text: "note" }],
+      ["update_incident", { id, status: "identified" }],
+      ["save_incident_postmortem", { id, sections: {} }],
+      ["update_incident_resources", { id, addServiceIds: [], addMonitorIds: [], removeServiceIds: [], removeMonitorIds: [] }],
+      ["create_maintenance_window", { title: "Deploy", scope: "project", serviceIds: [], monitorIds: [], recurrence: "once", timezone: "UTC", startsOn: "2026-12-01", localStartTime: "01:00", durationMinutes: 30 }],
+      ["update_maintenance_window", { id, title: "Renamed" }],
+      ["end_maintenance_window", { id }],
+      ["extend_maintenance_window", { id, byMinutes: 10 }],
+      ["cancel_maintenance_window", { id }],
+      ["delete_maintenance_window", { id }],
+      ["triage_incident", { incidentId: id }],
+      ["investigate_incident", { incidentId: id, useLiveConnectors: false }],
+      ["generate_incident_brief", { incidentId: id }],
+    ];
+    // Call each tool here, so the assertion does not depend on earlier tests in this file having run.
+    const incidentLookups = new Set(["triage_incident", "investigate_incident", "generate_incident_brief"]);
+    for (const [name, args] of calls) {
+      if (incidentLookups.has(name)) dbRows.push([{ id }]);
+      await tools.get(name)!.run(args);
+    }
+    expect([...tools.keys()].filter((n) => !validatedTools.has(n))).toEqual([]);
   });
 });

@@ -732,10 +732,14 @@ describe("MCP tool output schemas", () => {
     expect(res.isError).toBeUndefined();
   });
 
-  it("every tool declares an outputSchema, and every read tool matched it in this file", () => {
+  it("every tool declares an outputSchema, and every read tool matches it", async () => {
     // Write tools (gatedTool) are checked in sre-tools.spec.ts.
-    const gated = (n: string) => !validated.has(n) && descriptions.get(n)!.includes("Needs the ");
-    expect([...handlers.keys()].filter((n) => !validated.has(n) && !gated(n))).toEqual([]);
+    const gated = (n: string) => descriptions.get(n)!.includes("Needs the ");
+    loadProviderHealth.mockResolvedValue({ health: new Map(), lastUsed: new Map() });
+    const reads = [...handlers.keys()].filter((n) => !gated(n));
+    // Call each read tool here, so the assertion does not depend on earlier tests in this file having run.
+    for (const name of reads) await handlers.get(name)!({ id: id(1), incidentId: id(1), limit: 1 });
+    expect(reads.filter((n) => !validated.has(n))).toEqual([]);
   });
 
   it("every error result, with its scope_required extras, matches the schema", async () => {
