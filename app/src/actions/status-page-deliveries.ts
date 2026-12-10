@@ -86,6 +86,7 @@ export async function retryStatusPageDelivery(
     const queue = new Queue("status-page-jobs", {
       connection: await getRedisConnection(),
     });
+    queue.on("error", (error) => console.error("status-page-jobs queue error:", error));
     try {
       const job = await queue.getJob(deliveryId);
       if (job && (await job.getState()) === "active")
