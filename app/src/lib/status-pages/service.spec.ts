@@ -55,13 +55,15 @@ jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => log
 const insertWithinPlanLimit = jest.fn();
 jest.mock("@/lib/middleware/plan-limit-lock", () => ({
   insertWithinPlanLimit: (...a: unknown[]) => insertWithinPlanLimit(...a),
+  notInDeletedProject: () => "live-project-predicate",
 }));
+const checkStatusPageLimit = jest.fn();
 const publishedPage = jest.fn((..._a: unknown[]) => "published-page-predicate");
 jest.mock("@/lib/billing/plan-caps", () => ({ publishedPage: (...a: unknown[]) => publishedPage(...a) }));
 const checkFeatureAvailability = jest.fn();
 const checkResumeWithinPlan = jest.fn(async (): Promise<{ allowed: boolean; error?: string }> => ({ allowed: true }));
 jest.mock("@/lib/middleware/plan-enforcement", () => ({
-  checkStatusPageLimit: jest.fn(),
+  checkStatusPageLimit: (...a: unknown[]) => checkStatusPageLimit(...a),
   checkFeatureAvailability: (...a: unknown[]) => checkFeatureAvailability(...a),
   checkResumeWithinPlan: (...a: unknown[]) => checkResumeWithinPlan(...(a as [])),
 }));
@@ -177,6 +179,44 @@ describe("status page service", () => {
       await createStatusPage(ctx, { name: "Acme" });
       expect(publishedPage).toHaveBeenCalledWith(ctx.organizationId);
       expect(where).toHaveBeenCalledWith("published-page-predicate");
+    });
+
+    describe("total page ceiling (drafts + published, not archived)", () => {
+      // Runs the creation callbacks the way insertWithinPlanLimit does: check, then insert under the lock.
+      const run = async (existing: number, limit: number | undefined) => {
+        checkStatusPageLimit.mockResolvedValue({ allowed: true, limit });
+        const insertRow = jest.fn(() => ({ values: () => ({ returning: async () => [{ id: "sp-1", subdomain: "s" }] }) }));
+        const executor = {
+          select: () => ({ from: () => ({ where: async () => [{ count: existing }] }) }),
+          insert: insertRow,
+        };
+        insertWithinPlanLimit.mockImplementation(async (opts: {
+          check: (o: string, n: number) => Promise<unknown>; insert: (e: unknown) => Promise<unknown>;
+        }) => {
+          await opts.check("org-1", 0);
+          return { ok: true, row: await opts.insert(executor) };
+        });
+        return { result: await createStatusPage(ctx, { name: "Acme" }), insertRow };
+      };
+
+      it("refuses at 3x the plan cap with a clear message and inserts nothing", async () => {
+        const { result, insertRow } = await run(6, 2);
+        expect(result).toEqual({
+          ok: false, code: "forbidden",
+          message: "You have too many draft status pages. Delete unused drafts to create a new one.",
+        });
+        expect(insertRow).not.toHaveBeenCalled();
+      });
+
+      it("allows creation just below the ceiling", async () => {
+        const { result, insertRow } = await run(5, 2);
+        expect(result).toMatchObject({ ok: true });
+        expect(insertRow).toHaveBeenCalled();
+      });
+
+      it("applies no ceiling when no plan limit applies", async () => {
+        expect((await run(1000, undefined)).result).toMatchObject({ ok: true });
+      });
     });
 
     it("maps a busy lock to busy", async () => {
