@@ -477,6 +477,8 @@ export class ExecutionService implements OnModuleDestroy {
       filterSecretVariablesToUsedKeys(runtimeSecrets, [code]),
       filePaths,
     );
+    // Failure text is rebuilt from the report after the container redacts, so redact it here with the encoded map too.
+    const redactionSecrets = withEncodedSecretsBlob(runtimeSecrets, runtimeEnv);
 
     // Check concurrency limits (unless bypassed for monitors)
     if (
@@ -592,15 +594,15 @@ export class ExecutionService implements OnModuleDestroy {
       containerRan = execResult.started === true || billableMs > 0;
       execResult.stdout = this.redactSecretsFromText(
         execResult.stdout,
-        runtimeSecrets,
+        redactionSecrets,
       );
       execResult.stderr = this.redactSecretsFromText(
         execResult.stderr,
-        runtimeSecrets,
+        redactionSecrets,
       );
       execResult.error = this.redactSecretsFromText(
         execResult.error,
-        runtimeSecrets,
+        redactionSecrets,
       );
 
       const wasCancelled = execResult.cancelled === true;
@@ -635,7 +637,7 @@ export class ExecutionService implements OnModuleDestroy {
           ? await this.readAgentTests(
               extractedReportsDir,
               task.runId,
-              withEncodedSecretsBlob(runtimeSecrets, runtimeEnv),
+              redactionSecrets,
             )
           : undefined;
 
@@ -652,7 +654,7 @@ export class ExecutionService implements OnModuleDestroy {
             s3ReportKeyPrefix,
             entityType,
             processReportFiles: true,
-            secrets: withEncodedSecretsBlob(runtimeSecrets, runtimeEnv),
+            secrets: redactionSecrets,
           });
 
           if (uploadResult.success) {
@@ -721,7 +723,7 @@ export class ExecutionService implements OnModuleDestroy {
           s3ReportKeyPrefix,
           entityType,
           processReportFiles: true,
-          secrets: withEncodedSecretsBlob(runtimeSecrets, runtimeEnv),
+          secrets: redactionSecrets,
         });
 
         if (uploadResult.success) {

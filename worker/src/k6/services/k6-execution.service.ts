@@ -475,6 +475,10 @@ export class K6ExecutionService {
         filterSecretVariablesToUsedKeys(runtimeSecrets, [script]),
         filePaths,
       );
+      const redactionSecrets = withEncodedSecretsBlob(
+        runtimeSecrets,
+        variableRuntimeEnv,
+      );
       for (let attempt = 1; attempt <= maxDashboardAttempts; attempt++) {
         const dashboardPort = this.useDashboardPortPool
           ? await this.allocateDashboardPort(runId)
@@ -570,15 +574,15 @@ export class K6ExecutionService {
 
       execResult.stdout = this.redactSecretsFromText(
         execResult.stdout,
-        runtimeSecrets,
+        redactionSecrets,
       );
       execResult.stderr = this.redactSecretsFromText(
         execResult.stderr,
-        runtimeSecrets,
+        redactionSecrets,
       );
       execResult.error = this.redactSecretsFromText(
         execResult.error,
-        runtimeSecrets,
+        redactionSecrets,
       );
 
       const timedOut = execResult.timedOut;
@@ -727,10 +731,7 @@ export class K6ExecutionService {
       // Drop anything the script wrote that is not an expected k6 artifact, before scrubbing reads it.
       await pruneK6Output(extractedReportsDir);
       // Fail closed: a scrub error aborts the upload.
-      await scrubSecretsFromReportDir(
-        extractedReportsDir,
-        withEncodedSecretsBlob(runtimeSecrets, variableRuntimeEnv),
-      );
+      await scrubSecretsFromReportDir(extractedReportsDir, redactionSecrets);
       await this.s3Service.uploadDirectory(
         extractedReportsDir,
         s3KeyPrefix,

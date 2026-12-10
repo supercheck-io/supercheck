@@ -23,6 +23,23 @@ describe('secret console stream', () => {
       expect(chunks.join('')).toBe('before [SECRET] after');
     }
   });
+  it('does not hold live output back for the length of a long secret', async () => {
+    const blob = 'eyJ'.concat('A'.repeat(1500));
+    const chunks: string[] = [];
+    const stream = createSecretStream(
+      { TOKEN: 'private-token', 'encoded secrets': blob },
+      async (text) => {
+        chunks.push(text);
+      },
+    );
+    await stream.write('step 1 done\n');
+    expect(chunks.join('')).toBe('step 1 done\n');
+    await stream.write(`dump ${blob.slice(0, 40)}`);
+    expect(chunks.join('')).toBe('step 1 done\ndump ');
+    await stream.write(`${blob.slice(40)}\n`);
+    await stream.flush();
+    expect(chunks.join('')).toBe('step 1 done\ndump [SECRET]\n');
+  });
   it('forwards immediately without secrets and handles overlapping values', async () => {
     const emit = jest.fn(async () => undefined);
     const plain = createSecretStream({}, emit);

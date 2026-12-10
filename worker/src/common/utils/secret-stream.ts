@@ -2,7 +2,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { crc32, deflateRawSync, inflateRawSync } from 'zlib';
 
-/** Keep only a secret-length tail so matches across transport chunks stay private. */
+/** Hold back only a trailing partial secret, so matches across transport chunks stay private. */
 export function createSecretStream(
   secrets: Record<string, string>,
   emit: (text: string) => Promise<void>,
@@ -10,7 +10,26 @@ export function createSecretStream(
   const values = [...new Set(Object.values(secrets).filter(Boolean))].sort(
     (a, b) => b.length - a.length,
   );
-  const tailSize = Math.max(0, ...values.map((value) => value.length - 1));
+  // Longest suffix of the text that starts a secret: only that may still grow into a match. A fixed
+  // longest-secret tail would stall live output for as long as the encoded secrets map.
+  const heldSuffix = (text: string) => {
+    let held = 0;
+    for (const value of values) {
+      for (
+        let i = Math.max(0, text.length - value.length + 1);
+        i < text.length;
+        i++
+      ) {
+        if (
+          text.length - i > held &&
+          text[i] === value[0] &&
+          value.startsWith(text.slice(i))
+        )
+          held = text.length - i;
+      }
+    }
+    return held;
+  };
   let pending = '';
   const redact = (text: string) => {
     for (const value of values) text = text.split(value).join('[SECRET]');
@@ -19,7 +38,7 @@ export function createSecretStream(
   return {
     async write(chunk: string) {
       pending += chunk;
-      let end = Math.max(0, pending.length - tailSize);
+      let end = pending.length - heldSuffix(pending);
       let previousEnd: number;
       do {
         previousEnd = end;
