@@ -354,7 +354,10 @@ function LocationConfigSectionComponent({
                                 {monitorType === "synthetic_test"
                                   ? "Browser checks are not available in this region."
                                   : "Uptime checks are not available in this region."}
-                                {isSelected && " Remove it to save this monitor."}
+                                {isSelected &&
+                                  (monitorType === "synthetic_test"
+                                    ? " Remove it to save this monitor."
+                                    : " Checks do not run here.")}
                               </p>
                             )}
                           </div>

@@ -30,7 +30,7 @@ it("shows an uptime-disabled region as unselectable for uptime monitors", () => 
   expect(onChange).not.toHaveBeenCalled();
 });
 
-it("keeps a saved uptime-disabled selection deselectable and says how to save", () => {
+it("keeps a saved uptime-disabled selection deselectable and says checks do not run there", () => {
   const onChange = jest.fn();
   render(
     <LocationConfigSection
@@ -39,7 +39,7 @@ it("keeps a saved uptime-disabled selection deselectable and says how to save", 
       monitorType="website"
     />,
   );
-  expect(screen.getByText(/Uptime checks are not available in this region\. Remove it to save this monitor\./)).toBeInTheDocument();
+  expect(screen.getByText(/Uptime checks are not available in this region\. Checks do not run here\./)).toBeInTheDocument();
   fireEvent.click(screen.getByText("EU Central"));
   expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ locations: ["us-east"] }));
 });
