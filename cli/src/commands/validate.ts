@@ -11,9 +11,10 @@ import { logger } from '../utils/logger.js'
 import { jobCronWarning } from '../utils/cron.js'
 import { extractUuidFromFilename } from '../utils/slug.js'
 import { withSpinner } from '../utils/spinner.js'
+import { monitorDefinitionProblems } from '../utils/monitor-definition.js'
 
 export const validateCommand = new Command('validate')
-  .description('Validate local test scripts against Supercheck rules')
+  .description('Validate local test scripts and the monitors, jobs and other resources in the config (monitors are checked offline)')
   .option('--config <path>', 'Path to config file')
   .action(async (options: { config?: string }) => {
     const cwd = process.cwd()
@@ -42,10 +43,19 @@ export const validateCommand = new Command('validate')
       }
     }
 
+    // Monitors: the API's offline rules (target, timeout, status codes, locations, alert thresholds), reported together.
+    const monitors = localResources.filter((r) => r.type === 'monitor')
+    const monitorFailures = monitors.flatMap((monitor) => monitorDefinitionProblems(monitor.definition).map((problem) => `monitor/${monitor.name}: ${problem}`))
+    if (monitorFailures.length > 0) {
+      for (const failure of monitorFailures) logger.error(`${pc.red('✗')} ${failure}`)
+      throw new CLIError(`Validation failed for ${monitorFailures.length} monitor problem(s).`, ExitCode.ConfigError)
+    }
+    if (monitors.length > 0) logger.info(pc.green(`  ✓ ${monitors.length} monitor(s) valid`))
+
     if (tests.length === 0) {
       // Jobs/status pages alone were still checked structurally above; an empty project validated nothing.
       if (localResources.length === 0) throw new CLIError('No local tests or resources found to validate. Check tests.*.testMatch in supercheck.config.ts.', ExitCode.ConfigError)
-      logger.warn('No local tests found to validate.')
+      logger.success(`No local tests to validate. Checked ${localResources.length} resource(s) in the config.`)
       return
     }
 

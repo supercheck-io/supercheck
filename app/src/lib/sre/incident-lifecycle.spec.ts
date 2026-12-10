@@ -420,10 +420,10 @@ describe("reopenRecentlyAutoResolved", () => {
       stale: false,
     });
     expect(inserts[0]).toMatchObject({ eventData: { state: "reopened" }, actorType: "system" });
-    // The previous resolution summary is kept across the reopen.
+    // The old resolution, root cause and confidence are cleared, as for a manual reopen.
     const set = (executor.update as jest.Mock).mock.results[0].value.set.mock.calls[0][0];
     expect(set).toMatchObject({ status: "triggered", resolvedAt: null, renotifiedAt: null, renotifyCount: 0, renotifyStoppedAt: null, escalatedAt: null });
-    expect(set).not.toHaveProperty("resolutionSummary");
+    expect(set).toMatchObject({ resolutionSummary: null, rootCauseSummary: null, confidenceScore: null });
     // The owner's membership rows are share-locked (member, then project member) before the incident is updated.
     expect(locks.slice(0, 2)).toEqual(["share", "share"]);
     expect((executor.select as jest.Mock).mock.invocationCallOrder[3]).toBeLessThan((executor.update as jest.Mock).mock.invocationCallOrder[0]!);
