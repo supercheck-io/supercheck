@@ -80,4 +80,36 @@ describe("website monitor SSL check while creating", () => {
       global.fetch = originalFetch;
     }
   });
+
+  it("accepts a bracketed IPv6 URL target", async () => {
+    const onSave = jest.fn();
+    render(<MonitorForm hideAlerts monitorType="website" onSave={onSave} />);
+
+    fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "IPv6 site" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "http://[2001:db8::1]:8080/health" } });
+    fireEvent.click(screen.getByRole("button", { name: /next/i }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0][0].apiData.target).toBe("http://[2001:db8::1]:8080/health");
+  });
+
+  it("saves once when submit is clicked twice quickly", async () => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ id: "m1" }) });
+    const originalFetch = global.fetch;
+    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      render(<MonitorForm hideAlerts monitorType="website" />);
+      fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "My site" } });
+      fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+      const submit = screen.getByRole("button", { name: /next/i });
+      fireEvent.click(submit);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      // The finished save still owns the buttons until the page navigates, so the second click is ignored.
+      await waitFor(() => expect(submit).toBeDisabled());
+      fireEvent.click(submit);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
 });

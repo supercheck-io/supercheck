@@ -603,6 +603,14 @@ describe("overlaps and identical windows (SC-392)", () => {
     expect(row!.n).toBe(1);
   });
 
+  it("does not take a monitors window that lost its last target for an identical project window", async () => {
+    const emptied = await createMaintenanceWindow(actor, oneOff(120, 60), "api");
+    if (!emptied.ok) throw new Error(emptied.error);
+    // Deleting the monitor drops its targets, leaving the window with none, as a project window has.
+    await client`DELETE FROM maintenance_window_targets WHERE window_id = ${emptied.window.id}`;
+    expect(await createMaintenanceWindow(actor, oneOff(120, 60, { scope: "project", targets: {} }), "api")).toMatchObject({ ok: true });
+  });
+
   it("allows an overlap and returns it as overlapsWith", async () => {
     const first = await createMaintenanceWindow(actor, oneOff(120, 60), "api");
     if (!first.ok) throw new Error(first.error);

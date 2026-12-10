@@ -59,8 +59,11 @@ export async function resolveMonitorLocations(
     return resolveDefaultMonitorLocations(projectId, options);
   }
 
-  const configuredLocations = locationConfig.locations;
-  if (!configuredLocations || configuredLocations.length === 0) {
+  // Stored data may predate validation: anything but a list of codes counts as no selection.
+  const configuredLocations = Array.isArray(locationConfig.locations)
+    ? locationConfig.locations.filter((code): code is string => typeof code === "string")
+    : [];
+  if (configuredLocations.length === 0) {
     return resolveDefaultMonitorLocations(projectId, options);
   }
 
@@ -133,6 +136,15 @@ export async function resolveDefaultMonitorLocations(
   return Array.from(new Set(resolved));
 }
 
+/** True when an update resends the saved location selection: a code disabled or limited since it was saved must not block an unrelated edit. */
+export function sameLocationSelection(nextConfig: unknown, storedConfig: unknown): boolean {
+  const pick = (config: unknown) => {
+    const lc = (config as { locationConfig?: { enabled?: unknown; locations?: unknown } | null } | null | undefined)?.locationConfig;
+    return JSON.stringify([Boolean(lc?.enabled), Array.isArray(lc?.locations) ? lc.locations : null]);
+  };
+  return pick(nextConfig) === pick(storedConfig);
+}
+
 /**
  * Save-time check: which explicitly selected locations cannot run this monitor type.
  * Only applies when the location config is enabled (a disabled config falls back to
@@ -144,9 +156,13 @@ export async function findUnsupportedMonitorLocations(
 ): Promise<string[]> {
   const workload = getMonitorWorkload(monitorType);
   if (workload === "monitor") return [];
-  if (!locationConfig?.enabled || !locationConfig.locations?.length) return [];
+  // Stored data may predate validation: anything but a list of codes counts as no selection, as at runtime.
+  const selected = Array.isArray(locationConfig?.locations)
+    ? locationConfig.locations.filter((code): code is string => typeof code === "string")
+    : [];
+  if (!locationConfig?.enabled || selected.length === 0) return [];
   const capable = new Set(await getWorkloadCapableLocationCodes(workload));
-  return locationConfig.locations.filter((code) => !capable.has(code));
+  return selected.filter((code) => !capable.has(code));
 }
 
 /**
@@ -162,7 +178,10 @@ export async function findLocationsOutsideProject(
   // code with enabled:false), so a code that later becomes unavailable must not
   // block unrelated edits. It is re-resolved to the project's defaults at runtime.
   if (!locationConfig?.enabled) return [];
-  const selected = locationConfig.locations ?? [];
+  // Non-string entries of a stored legacy list are ignored, as at runtime.
+  const selected = Array.isArray(locationConfig.locations)
+    ? locationConfig.locations.filter((code): code is string => typeof code === "string")
+    : [];
   if (selected.length === 0) return [];
   const allowed = new Set(await getProjectAvailableLocationCodes(projectId));
   return selected.filter((code) => !allowed.has(code));

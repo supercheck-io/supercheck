@@ -141,7 +141,7 @@ export interface NotificationPayload {
   };
 }
 
-interface FormattedNotification {
+export interface FormattedNotification {
   title: string;
   message: string;
   fields: Array<{
@@ -233,7 +233,54 @@ function escapeSlack(value: string): string {
 }
 
 function clip(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+  if (value.length <= max) return value;
+  let end = max - 1;
+  // Never cut between the halves of a surrogate pair: a lone half is invalid UTF-8 for the provider.
+  const last = value.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+  return `${value.slice(0, Math.max(0, end))}…`;
+}
+
+/** Discord rejects an embed whose title, description, fields and footer total more than 6000 characters. */
+const DISCORD_EMBED_TOTAL_LIMIT = 6000;
+
+/** The embed content, each part within its own limit and the sum within the total. */
+export function buildDiscordEmbedContent(formatted: FormattedNotification) {
+  const title = clip(escapeMarkdown(formatted.title), 256);
+  const footer = formatted.footer?.trim() || 'Supercheck';
+  const rawDescription = escapeDiscordDescription(formatted.message);
+  // The description keeps room for up to 2000 characters of its own before fields take the rest.
+  let remaining =
+    DISCORD_EMBED_TOTAL_LIMIT -
+    title.length -
+    footer.length -
+    Math.min(rawDescription.length, 2000);
+  const fields: { name: string; value: string; inline: boolean }[] = [];
+  for (const field of formatted.fields.slice(0, 25)) {
+    const name = clip(escapeMarkdown(field.title), 256);
+    const value = clip(
+      field.raw ? field.value || '-' : escapeMarkdown(field.value || '-'),
+      1024,
+    );
+    if (name.length + value.length > remaining) break;
+    remaining -= name.length + value.length;
+    fields.push({ name, value, inline: field.short || false });
+  }
+  const fieldsLength = fields.reduce(
+    (sum, f) => sum + f.name.length + f.value.length,
+    0,
+  );
+  const description = clip(
+    rawDescription,
+    Math.min(
+      4096,
+      Math.max(
+        1,
+        DISCORD_EMBED_TOTAL_LIMIT - title.length - footer.length - fieldsLength,
+      ),
+    ),
+  );
+  return { title, description, fields, footer };
 }
 
 /** When the problem was observed, if the payload carries it; otherwise the payload time. */
@@ -1724,6 +1771,7 @@ export class NotificationService implements OnApplicationShutdown {
       assertAllowedHost(webhookUrl, DISCORD_HOSTS, 'Discord');
 
       const retryConfig = createRetryConfig();
+      const embed = buildDiscordEmbedContent(formatted);
 
       const result = await fetchWithRetry(
         webhookUrl,
@@ -1739,23 +1787,11 @@ export class NotificationService implements OnApplicationShutdown {
             content: clip(escapeMarkdown(formatted.title), 2000),
             embeds: [
               {
-                title: clip(escapeMarkdown(formatted.title), 256),
-                description: clip(
-                  escapeDiscordDescription(formatted.message),
-                  4096,
-                ),
+                title: embed.title,
+                description: embed.description,
                 color: parseInt(formatted.color.replace('#', ''), 16),
-                fields: formatted.fields.slice(0, 25).map((field) => ({
-                  name: clip(escapeMarkdown(field.title), 256),
-                  value: clip(
-                    field.raw
-                      ? field.value || '-'
-                      : escapeMarkdown(field.value || '-'),
-                    1024,
-                  ),
-                  inline: field.short || false,
-                })),
-                footer: { text: formatted.footer?.trim() || 'Supercheck' },
+                fields: embed.fields,
+                footer: { text: embed.footer },
                 timestamp: new Date(formatted.timestamp * 1000).toISOString(),
               },
             ],

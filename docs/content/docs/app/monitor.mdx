@@ -82,7 +82,7 @@ Checks availability, status code, response time and body content of APIs and web
 | Option | Details |
 |---|---|
 | **HTTP Method** | GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS |
-| **Custom Headers** | Tokens, API keys, any header |
+| **Custom Headers** | Tokens, API keys, any header. A header value can be up to 8,192 characters, and all headers together up to 16,384 |
 | **Request Body** | JSON or form data for POST/PUT |
 | **Authentication** | Basic Auth or Bearer Token. Pick the token or password from a project secret (recommended), or type it inline |
 | **Expected Status** | Codes (`200`), ranges (`200-299`) or classes (`2xx`), comma-separated. Malformed entries are rejected when you save; a stored malformed entry never matches |
@@ -410,7 +410,7 @@ If a monitor's locations have no live worker, or the execution cluster cannot be
 
 ## Check intervals
 
-Available intervals: 1, 5, 10, 15 and 30 minutes, and 1, 3, 12 and 24 hours. Shorter intervals detect failures sooner and use more resources.
+The form offers 1, 5, 10, 15 and 30 minutes, and 1, 3, 12 and 24 hours (Playwright monitors start at 5 minutes). Through the API or CLI you can set any whole number of minutes from 1 to 1440 (from 5 for Playwright monitors). Heartbeat monitors take their expected ping interval from the schedule instead. Shorter intervals detect failures sooner and use more resources.
 
 MCP and AI endpoint monitors have timeout fields in the form. For other types the timeout is set through the API or CLI (the form keeps the stored value). It must not exceed the interval, for example 60 s at 1 minute; the form rejects an interval shorter than the stored timeout.
 

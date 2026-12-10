@@ -12,7 +12,7 @@ import {
   reports,
   k6PerformanceRuns,
 } from "@/db/schema";
-import { eq, gte, and, count, sql, sum, inArray } from "drizzle-orm";
+import { eq, gt, gte, and, count, sql, sum, inArray } from "drizzle-orm";
 import { subDays, subHours } from "date-fns";
 import { getQueueStats } from "@/lib/queue-stats";
 import { excludeSyntheticResults } from "@/lib/monitor-result-filters";
@@ -310,6 +310,8 @@ export async function getDashboardPayload(context: AuthContext): Promise<Record<
         .where(and(
           gte(monitorResults.checkedAt, last24Hours),
           eq(monitorResults.isUp, true),
+          // Up checks with a measured time only, as the monitor page's response-time stats.
+          gt(monitorResults.responseTimeMs, 0),
           eq(monitors.projectId, targetProjectId),
           eq(monitors.organizationId, context.organizationId),
           liveMonitor()

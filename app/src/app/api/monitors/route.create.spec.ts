@@ -411,6 +411,11 @@ describe("collection write paths", () => {
     monitorResumeBlockedResponse.mockResolvedValue(null);
   });
 
+  it.each([["a string", "hello"], ["an array", ["a"]], ["a number", 5]])("POST rejects config that is %s", async (_label, config) => {
+    const res = await postBody({ name: "x", type: "http_request", target: "https://example.com", config });
+    expect(res.status).toBe(400);
+  });
+
   it("PUT without alertConfig leaves alert settings and delivery rows alone (B1)", async () => {
     const res = await put({ name: "renamed" });
     expect(res.status).toBe(200);

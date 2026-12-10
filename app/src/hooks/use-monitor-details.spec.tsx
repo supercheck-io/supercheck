@@ -71,6 +71,30 @@ describe("useMonitorResults page size change", () => {
   });
 });
 
+describe("useMonitorResults deep page", () => {
+  const originalFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it("asks for the last page inside the result window when a larger page size pushes the last page past it", async () => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ data: [], pagination: { total: 0 } }) });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    function Rows() {
+      // Page 1000 of 10 rows was the last page; the panel then fits 11 rows a page.
+      useMonitorResults("m1", { page: 1000, limit: 11, location: "all" });
+      return null;
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Rows />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls[0][0]).toContain("page=909");
+  });
+});
+
 describe("useMonitorResults failures-only filter", () => {
   const originalFetch = global.fetch;
   afterEach(() => {

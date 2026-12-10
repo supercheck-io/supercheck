@@ -154,12 +154,13 @@ it("counts failed k6 job runs in the 24h and 7d failure signals", async () => {
   expect(jobs.failedRuns7d.manual).toBe(7);
 });
 
-it("keeps a 0 ms response time and computes uptime over every monitor with checks", async () => {
+it("leaves a 0 ms response time out of the response stats and computes uptime over every monitor with checks", async () => {
   const { monitors } = await (await GET()).json();
   // 1 up check (Active) + 2 down checks (Paused): history is not rewritten by current monitor state
   expect(monitors.uptime).toBeCloseTo(33.33, 1);
-  expect(monitors.responseTime.min).toBe(0);
-  expect(monitors.responseTime.max).toBe(0);
+  // Only the monitor page's rule applies: up checks with a measured time (> 0 ms).
+  expect(monitors.responseTime.min).toBeNull();
+  expect(monitors.responseTime.max).toBeNull();
 });
 
 it("counts monitors under an active maintenance window while their status stays real", async () => {

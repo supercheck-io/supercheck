@@ -30,6 +30,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import * as nodemailer from 'nodemailer';
 import {
   NotificationService,
+  buildDiscordEmbedContent,
   buildEmailFields,
   emailResourceLink,
   formatAlertType,
@@ -2902,5 +2903,46 @@ describe('NotificationService', () => {
         'monitor:monitor-123',
       );
     });
+  });
+});
+
+describe('buildDiscordEmbedContent', () => {
+  const base = {
+    color: '#ff0000',
+    footer: 'Supercheck',
+    timestamp: 1,
+  };
+  const total = (e: ReturnType<typeof buildDiscordEmbedContent>) =>
+    e.title.length +
+    e.description.length +
+    e.footer.length +
+    e.fields.reduce((s, f) => s + f.name.length + f.value.length, 0);
+
+  it('keeps the whole embed within 6000 characters', () => {
+    const embed = buildDiscordEmbedContent({
+      ...base,
+      title: 'T'.repeat(500),
+      message: 'm'.repeat(10000),
+      fields: Array.from({ length: 25 }, (_, i) => ({
+        title: `f${i}`.repeat(100),
+        value: 'v'.repeat(2000),
+      })),
+    });
+    expect(total(embed)).toBeLessThanOrEqual(6000);
+    expect(embed.description.length).toBeGreaterThan(0);
+  });
+
+  it('does not split a surrogate pair when clipping', () => {
+    const embed = buildDiscordEmbedContent({
+      ...base,
+      title: 'x',
+      message: '😀'.repeat(3000),
+      fields: [],
+    });
+    expect(embed.description.endsWith('…')).toBe(true);
+    // A lone surrogate would not round-trip through UTF-8.
+    expect(Buffer.from(embed.description, 'utf8').toString('utf8')).toBe(
+      embed.description,
+    );
   });
 });
