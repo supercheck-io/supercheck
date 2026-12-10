@@ -309,6 +309,9 @@ suite("reserveSlot (real Redis)", () => {
     expect(await running()).toBe(0);
     expect(await manager.reserveSlot(org, run)).toBe(1);
     expect(await running()).toBe(1);
+    // The second slot's release counts too: the first release's marker must not swallow it.
+    await manager.releaseRunningSlot(org, run);
+    expect(await running()).toBe(0);
   });
 
   it("drops an organization from the queued index only once its queue is empty", async () => {

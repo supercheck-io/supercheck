@@ -242,6 +242,8 @@ export class CapacityManager {
         redis.call('EXPIRE', runningKey, ttl)
         if jobId ~= '' then
           redis.call('SET', outcomeKey, '1', 'EX', outcomeTtl)
+          -- A new slot is owned anew: an earlier release's marker must not swallow this slot's release.
+          redis.call('DEL', KEYS[5])
         end
         return 1
       end
@@ -273,11 +275,12 @@ export class CapacityManager {
 
         const result = await redis.eval(
           luaScript,
-          4,
+          5,
           runningKey,
           queuedKey,
           KEYS.reserved(jobId || ''),
           KEYS.queuedOrgs,
+          KEYS.released(jobId || ''),
           limits.runningCapacity,
           limits.queuedCapacity,
           KEY_TTL,

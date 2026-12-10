@@ -370,11 +370,12 @@ describe('CapacityManager', () => {
           
           expect(mockRedisEval).toHaveBeenCalledWith(
             expect.any(String),
-            4,
+            5,
             'capacity:running:global',
             'capacity:queued:global',
             expect.any(String),
             'capacity:queued-orgs',
+            expect.any(String),
             expect.any(Number),
             expect.any(Number),
             expect.any(Number),
@@ -392,11 +393,12 @@ describe('CapacityManager', () => {
           
           expect(mockRedisEval).toHaveBeenCalledWith(
             expect.any(String),
-            4,
+            5,
             `capacity:running:${testOrgId}`,
             `capacity:queued:${testOrgId}`,
             expect.any(String),
             'capacity:queued-orgs',
+            expect.any(String),
             expect.any(Number),
             expect.any(Number),
             expect.any(Number),
@@ -418,11 +420,12 @@ describe('CapacityManager', () => {
           
           expect(mockRedisEval).toHaveBeenCalledWith(
             expect.any(String),
-            4,
+            5,
             expect.any(String),
             expect.any(String),
             expect.any(String),
             'capacity:queued-orgs',
+            expect.any(String),
             10,
             100,
             86400,
@@ -511,11 +514,12 @@ describe('CapacityManager', () => {
           
           expect(mockRedisEval).toHaveBeenCalledWith(
             expect.any(String),
-            4,
+            5,
             expect.any(String),
             expect.any(String),
             expect.any(String),
             'capacity:queued-orgs',
+            expect.any(String),
             expect.any(Number),
             expect.any(Number),
             86400,
@@ -921,11 +925,12 @@ describe('CapacityManager', () => {
         // Empty string falls back to 'global' default in the function
         expect(mockRedisEval).toHaveBeenCalledWith(
           expect.any(String),
-          4,
+          5,
           'capacity:running:',
           'capacity:queued:',
           expect.any(String),
           'capacity:queued-orgs',
+          expect.any(String),
           expect.any(Number),
           expect.any(Number),
           expect.any(Number),
@@ -944,11 +949,12 @@ describe('CapacityManager', () => {
         
         expect(mockRedisEval).toHaveBeenCalledWith(
           expect.any(String),
-          4,
+          5,
           `capacity:running:${specialId}`,
           `capacity:queued:${specialId}`,
           expect.any(String),
           'capacity:queued-orgs',
+          expect.any(String),
           expect.any(Number),
           expect.any(Number),
           expect.any(Number),
