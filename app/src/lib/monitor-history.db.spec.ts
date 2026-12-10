@@ -405,13 +405,24 @@ it("leaves out cancelled windows, shows project-wide and once windows, and never
   const base = { organizationId: scope.organizationId, projectId: scope.projectId, timezone: "UTC", localStartTime: "03:00", durationMinutes: 60, startsOn: "2020-01-01" };
   const to = Date.now();
   const from = to - 3 * 24 * HOUR;
-  // Cancelled: no band. Project-wide once window: one band.
-  await mockDatabase.insert(schema.maintenanceWindows).values({ ...base, title: "Cancelled", scope: "project", recurrence: "daily", localStartTime: "06:00", cancelledAt: new Date() });
-  await mockDatabase.insert(schema.maintenanceWindows).values({ ...base, title: "One-off", scope: "project", recurrence: "once", occurrenceStartsAt: new Date(to - 2 * HOUR), occurrenceEndsAt: new Date(to - HOUR) });
+  // Project-wide once window, created before it started: one band.
+  await mockDatabase.insert(schema.maintenanceWindows).values({ ...base, title: "One-off", scope: "project", recurrence: "once", occurrenceStartsAt: new Date(to - 2 * HOUR), occurrenceEndsAt: new Date(to - HOUR), createdAt: new Date(to - 3 * HOUR) });
   const spans = await listMonitorMaintenanceSpans(scope, from, to);
   // Covered, not equal: around 04:00-06:00 UTC it merges with the earlier test's daily 03:00 window.
   expect(spans.some((s) => s.start <= to - 2 * HOUR && s.end >= to - HOUR)).toBe(true);
-  expect(spans.some((s) => new Date(s.start).getUTCHours() === 6)).toBe(false);
+  // Cancelled: adds no band, whatever the hour the test runs at.
+  await mockDatabase.insert(schema.maintenanceWindows).values({ ...base, title: "Cancelled", scope: "project", recurrence: "daily", localStartTime: "06:00", cancelledAt: new Date() });
+  expect(await listMonitorMaintenanceSpans(scope, from, to)).toEqual(spans);
+  // A one-off created while already running shades only from its creation on (15:00-16:00 UTC two days ago, created 15:30).
+  const day = Math.floor(to / (24 * HOUR)) * 24 * HOUR - 2 * 24 * HOUR;
+  await mockDatabase.insert(schema.maintenanceWindows).values({ ...base, title: "Late one-off", scope: "project", recurrence: "once", occurrenceStartsAt: new Date(day + 15 * HOUR), occurrenceEndsAt: new Date(day + 16 * HOUR), createdAt: new Date(day + 15.5 * HOUR) });
+  const late = await listMonitorMaintenanceSpans(scope, from, to);
+  const covered = (t: number) => late.some((s) => s.start <= t && s.end > t);
+  expect(covered(day + 15.75 * HOUR)).toBe(true);
+  expect(covered(day + 15.25 * HOUR)).toBe(false);
+  // A recurring window whose stored next occurrence is still ahead adds no (inverted) span.
+  await mockDatabase.insert(schema.maintenanceWindows).values({ ...base, title: "Upcoming", scope: "project", recurrence: "daily", localStartTime: "23:00", occurrenceStartsAt: new Date(to + 6 * HOUR), occurrenceEndsAt: new Date(to + 7 * HOUR), createdAt: new Date(to - 60_000) });
+  expect((await listMonitorMaintenanceSpans(scope, from, to)).every((s) => s.end > s.start)).toBe(true);
   // A daily window created just now with an old startsOn must not cover the days before it existed.
   const [recent] = await mockDatabase.select().from(schema.maintenanceWindows).where(eq(schema.maintenanceWindows.title, "One-off"));
   await mockDatabase.update(schema.maintenanceWindows).set({ recurrence: "daily", localStartTime: "09:00", createdAt: new Date(to - 12 * HOUR) }).where(eq(schema.maintenanceWindows.id, recent.id));

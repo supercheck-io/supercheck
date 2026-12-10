@@ -64,8 +64,10 @@ export async function listMonitorMaintenanceSpans(
     if (end > from && start < to) spans.push({ start: Math.max(start, from), end: Math.min(end, to) });
   };
   for (const row of rows) {
+    // Never before the window existed: a window created today with an old startsOn did not cover past outages.
+    const createdAt = row.createdAt.getTime();
     if (row.recurrence === "once") {
-      if (row.occurrenceStartsAt && row.occurrenceEndsAt) add(row.occurrenceStartsAt.getTime(), row.occurrenceEndsAt.getTime());
+      if (row.occurrenceStartsAt && row.occurrenceEndsAt) add(Math.max(row.occurrenceStartsAt.getTime(), createdAt), row.occurrenceEndsAt.getTime());
       continue;
     }
     const schedule: WindowSchedule = {
@@ -78,11 +80,11 @@ export async function listMonitorMaintenanceSpans(
       weekdays: row.weekdays,
       monthDay: row.monthDay,
     };
-    // Never before the window existed: a window created today with an old startsOn did not cover past outages.
-    const floor = Math.max(from, row.createdAt.getTime());
+    const floor = Math.max(from, createdAt);
     // The stored occurrence has the real times (ended or extended early included): it replaces the rebuilt one.
     const stored = row.occurrenceStartsAt && row.occurrenceEndsAt ? { start: row.occurrenceStartsAt.getTime(), end: row.occurrenceEndsAt.getTime() } : null;
-    if (stored && stored.end > floor) spans.push({ start: Math.max(stored.start, floor), end: Math.min(stored.end, to) });
+    // A stored future occurrence starts after the range: add() keeps only the overlapping part, if any.
+    if (stored) add(Math.max(stored.start, floor), stored.end);
     // shortcut: earlier occurrences are rebuilt from the current schedule (none are stored), so a schedule edit moves them; keep a history table if that matters.
     let cursor = new Date(floor);
     for (let i = 0; i < MAX_OCCURRENCES_PER_WINDOW; i++) {

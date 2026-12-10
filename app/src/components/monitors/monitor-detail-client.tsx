@@ -744,7 +744,11 @@ export function MonitorDetailClient({
         ? `for ${formatSpan(clockNow - lastChangeAt.getTime())}`
         : `since ${formatSince(lastChangeAt, clockNow)}`
       : undefined;
-  const lastCheckAt = toValidDate(monitor.lastCheckedAt) ?? toValidDate(latestResult?.checkedAt);
+  // A selected location shows its own last check; "all" the monitor's latest.
+  const lastCheckAt =
+    selectedLocation === "all"
+      ? toValidDate(monitor.lastCheckedAt) ?? toValidDate(latestResult?.checkedAt)
+      : toValidDate(latestResult?.checkedAt);
   // Where this monitor measures: Playwright and agent checks time a run, ping a round trip, port a TCP connect.
   const metricTitle =
     monitor.type === "synthetic_test" ? "Run duration" : monitor.type === "ping_host" ? "Latency" : monitor.type === "port_check" ? "Connect time" : "Response time";
@@ -1163,7 +1167,8 @@ export function MonitorDetailClient({
                 </h1>
                 <div className={isHeartbeat ? "flex flex-wrap items-center gap-x-2 gap-y-1" : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 lg:flex-nowrap"}>
                   {heartbeat && <HeartbeatStateBadge state={heartbeat.state} />}
-                  {heartbeat && (heartbeat.state === "up" || heartbeat.state === "down") && statusHint && (
+                  {/* Only when the badge and the stored status agree: an unswept /fail shows Down before the status moves. */}
+                  {heartbeat && heartbeat.state === currentActualStatus && (heartbeat.state === "up" || heartbeat.state === "down") && statusHint && (
                     <span className="text-sm text-muted-foreground" data-testid="heartbeat-status-hint">{statusHint}</span>
                   )}
                   {/* Needs the project context, which the notification view has none of. */}

@@ -25,6 +25,17 @@ describe("ResponseTimeBarChart states", () => {
     expect(screen.getByText("No response times in this range")).toBeInTheDocument();
   });
 
+  it("still draws the chart, with its red markers, when every check in the range failed", () => {
+    render(
+      <ResponseTimeBarChart
+        data={[{ name: "10:00", time: null, total: 3, up: 0 }, { name: "11:00", time: null, total: 2, up: 0 }]}
+        empty={{ heading: "No response times in this range", hint: "Only checks that were up have a response time." }}
+      />,
+    );
+    expect(screen.queryByText("No response times in this range")).not.toBeInTheDocument();
+    expect(screen.getByText(/Red dots: periods with failed checks\./)).toBeInTheDocument();
+  });
+
   it("explains the dashed line when first token is drawn", () => {
     render(<ResponseTimeBarChart data={[{ name: "10:00", time: 120, firstToken: 40 }]} description="Average of up checks per hour." showFirstToken />);
     expect(screen.getByText("Average of up checks per hour. Solid: total time. Dashed: first token.")).toBeInTheDocument();
@@ -107,6 +118,12 @@ describe("timeTicks", () => {
     const ticks = timeTicks("7d", at(3, 14), at(10, 14));
     expect(new Set(ticks.map((t) => new Date(t).getHours()))).toEqual(new Set([0, 12]));
     expect(ticks).toHaveLength(14);
+  });
+
+  // Run with TZ=America/New_York to exercise the DST change; in UTC it checks the boundaries only.
+  it("keeps 7d ticks on local 00:00 and 12:00 across the March DST change", () => {
+    const ticks = timeTicks("7d", new Date(2026, 2, 6, 14).getTime(), new Date(2026, 2, 11, 14).getTime());
+    expect(new Set(ticks.map((t) => new Date(t).getHours()))).toEqual(new Set([0, 12]));
   });
 
   it("ticks 30d once a day, so a date never repeats", () => {

@@ -588,6 +588,12 @@ describe("heartbeat monitor detail", () => {
     expect(screen.getByTestId("heartbeat-status-hint")).toHaveTextContent(/^since /);
   });
 
+  it("hides the hint while the badge shows a /fail the sweep has not turned into the stored status yet", () => {
+    const changed = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    render(<MonitorDetailClient monitor={{ ...(heartbeatMonitor("down", pinged()) as object), status: "up", lastStatusChangeAt: changed } as never} />);
+    expect(screen.queryByTestId("heartbeat-status-hint")).toBeNull();
+  });
+
   it("does not show a run in progress for a /start older than one interval plus grace", () => {
     render(<MonitorDetailClient monitor={heartbeatMonitor("down", pinged({ lastStartAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), lastPingAt: new Date(Date.now() - 3 * 3_600_000).toISOString() }), [runRow])} />);
     expect(screen.getByTestId("heartbeat-stat-duration")).toHaveTextContent("4 min 08 s");
@@ -871,6 +877,14 @@ describe("time range", () => {
     } finally {
       mockHistoryError = null;
     }
+  });
+
+  it("shows the selected location's own last check, not the monitor-wide one", () => {
+    const result = (location: string, msAgo: number) => ({ id: location, monitorId: "m1", checkedAt: new Date(Date.now() - msAgo).toISOString(), isUp: true, responseTimeMs: 100, location, status: "up" });
+    render(<MonitorDetailClient monitor={{ ...(monitor as object), status: "up", lastCheckedAt: new Date(Date.now() - 20_000).toISOString(), recentResults: [result("us-east", 20_000), result("eu-central", 2 * 3_600_000)] } as never} />);
+    expect(screen.getByTestId("monitor-stat-last-checked")).toHaveTextContent(/\d+s ago/);
+    act(() => (locationFilterProps as unknown as { onLocationChange: (code: string) => void }).onLocationChange("eu-central"));
+    expect(screen.getByTestId("monitor-stat-last-checked")).toHaveTextContent(/2h/);
   });
 
   it("hides the range group and switch in the notification view", () => {

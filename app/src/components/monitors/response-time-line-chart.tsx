@@ -85,7 +85,14 @@ export function timeTicks(range: "24h" | "7d" | "30d", first: number, last: numb
   while (cursor.getTime() < first || (range !== "30d" && cursor.getHours() % step !== 0)) {
     cursor = range === "30d" ? addDays(cursor, 1) : addHours(cursor, 1);
   }
-  for (; cursor.getTime() <= last; cursor = range === "30d" ? addDays(cursor, 1) : addHours(cursor, step)) ticks.push(cursor.getTime());
+  // Next local boundary, not a fixed number of hours: across a DST change the ticks stay on 00:00, 03:00, ...
+  const next = (at: Date) => {
+    if (range === "30d") return addDays(at, 1);
+    let n = addHours(at, 1);
+    while (n.getHours() % step !== 0) n = addHours(n, 1);
+    return n;
+  };
+  for (; cursor.getTime() <= last; cursor = next(cursor)) ticks.push(cursor.getTime());
   return ticks;
 }
 
@@ -201,7 +208,8 @@ export function ResponseTimeBarChart({
       </Frame>
     );
   }
-  if (times.length === 0) {
+  // Buckets whose checks all failed have no time but still get their red marker on the axis.
+  if (times.length === 0 && !points.some((p) => p.total !== undefined && p.up !== undefined && p.up < p.total)) {
     return (
       <Frame title={title} titleInfo={titleInfo} description={empty?.description ?? caption} headerActions={headerActions}>
         <CardContent className="flex flex-1 items-center justify-center">

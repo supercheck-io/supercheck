@@ -108,7 +108,7 @@ export function HeartbeatPingHistory({
               label="About ping history"
               title="Ping history"
               description="Every ping your job sent and every run it missed, newest first."
-              bullets={["OK: the job finished and pinged on time.", "Failed: the job reported a failure.", "Missed: no ping arrived before the deadline plus grace."]}
+              bullets={["OK: a success ping was received.", "Failed: the job reported a failure.", "Missed: no ping arrived before the deadline plus grace."]}
             />
           </div>
           {headerActions}
