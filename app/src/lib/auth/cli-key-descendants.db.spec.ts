@@ -190,6 +190,19 @@ describe("revoking a token through the routes", () => {
     expect(row.permissions).toEqual(["cli:full"]);
   });
 
+  it("after a middle token logs out, revoking the top token still reaches the orphaned grandchild", async () => {
+    const { root, child, grandchild, authAs } = await setup();
+    authAs(child);
+    expect((await selfRevoke()).status).toBe(200);
+    expect(await exists(child)).toBe(false);
+    expect(await exists(grandchild)).toBe(true);
+    expect(await descendantKeyIds(mockDatabase, root)).toEqual([grandchild]);
+    authAs(null);
+    const request = new NextRequest(`https://app.example.com/api/cli-tokens/${root}`, { method: "DELETE" });
+    expect((await adminRevoke(request, { params: Promise.resolve({ id: root }) })).status).toBe(200);
+    expect(await exists(grandchild)).toBe(false);
+  });
+
   it("an admin revoke still removes the token and everything minted under it", async () => {
     const { root, child, grandchild, authAs } = await setup();
     authAs(null);

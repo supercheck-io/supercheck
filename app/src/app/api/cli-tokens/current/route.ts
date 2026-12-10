@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/utils/db";
-import { apikey } from "@/db/schema";
-import { eq } from "drizzle-orm";
-import { descendantKeyIds } from "@/lib/auth/cli-key-service";
+import { deleteKeyKeepingChildren, lockProjectForKeyIssuance } from "@/lib/auth/cli-key-service";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { createLogger } from "@/lib/logger/pino-config";
@@ -30,8 +28,11 @@ export async function DELETE() {
     const tokenId = context.cliTokenId;
     // Only this token goes. Keys it minted (CI keys, trigger keys) keep working under their own permissions
     // and project; the cascade belongs to an admin revoke or disable (a possible compromise), not to logout.
-    const kept = await descendantKeyIds(db, tokenId);
-    await db.delete(apikey).where(eq(apikey.id, tokenId));
+    // Same project lock as every other tree change, so concurrent revokes of nested tokens cannot deadlock.
+    const kept = await db.transaction(async (tx) => {
+      await lockProjectForKeyIssuance(tx, context.project.id);
+      return deleteKeyKeepingChildren(tx, tokenId);
+    });
 
     await logAuditEvent({
       userId: context.userId,

@@ -190,3 +190,19 @@ export async function lockKeyTree(tx: Pick<typeof db, "select" | "execute">, roo
     for (const id of fresh) locked.add(id);
   }
 }
+
+/**
+ * Self-revoke (logout): deletes only `tokenId` and re-parents its direct children onto its own parent (or makes them
+ * roots), so an admin revoke or disable of an ancestor still reaches them. Returns the kept descendant ids.
+ */
+export async function deleteKeyKeepingChildren(tx: DbTransaction, tokenId: string): Promise<string[]> {
+  const kept = await lockKeyTree(tx, tokenId);
+  await tx.execute(sql`
+    UPDATE ${apikey} AS k SET metadata = CASE
+      WHEN p.pid IS NULL THEN k.metadata - 'parentKeyId'
+      ELSE jsonb_set(k.metadata, '{parentKeyId}', to_jsonb(p.pid)) END
+    FROM (SELECT metadata->>'parentKeyId' AS pid FROM ${apikey} WHERE id = ${tokenId}) p
+    WHERE k.metadata->>'parentKeyId' = ${tokenId.toLowerCase()}`);
+  await tx.delete(apikey).where(eq(apikey.id, tokenId));
+  return kept;
+}

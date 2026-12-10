@@ -4,20 +4,15 @@ import { NextRequest } from "next/server";
 const deletes: unknown[] = [];
 const mockRequireAuth = jest.fn();
 
-jest.mock("drizzle-orm", () => ({
-  eq: (_column: unknown, id: unknown) => ({ id }),
+jest.mock("@/lib/auth/cli-key-service", () => ({
+  lockProjectForKeyIssuance: async () => undefined,
+  deleteKeyKeepingChildren: async (_tx: unknown, id: string) => {
+    deletes.push({ id });
+    return ["44444444-4444-4444-8444-444444444444"];
+  },
 }));
-jest.mock("@/lib/auth/cli-key-service", () => ({ descendantKeyIds: async () => ["44444444-4444-4444-8444-444444444444"] }));
-jest.mock("@/db/schema", () => ({ apikey: { id: "apikey-id" } }));
 const mockAudit = jest.fn();
-const mockDb = {
-  delete: () => ({
-    where: async (condition: unknown) => {
-      deletes.push(condition);
-    },
-  }),
-};
-jest.mock("@/utils/db", () => ({ get db() { return mockDb; } }));
+jest.mock("@/utils/db", () => ({ db: { transaction: async (fn: (t: unknown) => unknown) => fn({}) } }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => mockAudit(...a) }));
 jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: (...a: unknown[]) => mockRequireAuth(...a),
