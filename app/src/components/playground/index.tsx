@@ -54,7 +54,6 @@ import {
   PerformanceLocation,
 } from "./location-selection-dialog";
 import { getSoleK6Location } from "./performance-locations";
-import { InfoPopover } from "@/components/ui/info-popover";
 import { TemplateDialog } from "./template-dialog";
 import { useAvailableLocations } from "@/hooks/use-locations";
 import type { TestPriority, TestType } from "@/db/schema/types";
@@ -1519,17 +1518,6 @@ const Playground: React.FC<PlaygroundProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    {isPerformanceMode && soleK6Location && (
-                      <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                        {soleK6Location.flag && <span aria-hidden>{soleK6Location.flag}</span>}
-                        <span>Runs in {soleK6Location.name}</span>
-                        <InfoPopover
-                          label="About the run location"
-                          title="One run location"
-                          description="Performance tests run from one location, so results can be compared run to run."
-                        />
-                      </div>
-                    )}
                     <div className="relative">
                       {/* Run Button - always visible */}
                       <Button

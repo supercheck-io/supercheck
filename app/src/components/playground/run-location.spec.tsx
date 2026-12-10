@@ -72,7 +72,6 @@ describe("Playground k6 run location", () => {
   it("runs directly in the only k6 location, with no dialog", async () => {
     setLocations([eu, us]);
     render(<Playground initialTestData={perf} initialTestId="t1" />);
-    expect(screen.getByText("Runs in EU Central")).toBeInTheDocument();
     await clickRun();
     await waitFor(() => expect(testRunBody()).toBeDefined());
     expect(testRunBody().location).toBe("eu-central");
@@ -90,7 +89,6 @@ describe("Playground k6 run location", () => {
   it("opens the dialog when several locations can run k6", async () => {
     setLocations([eu, eu2, us]);
     render(<Playground initialTestData={perf} initialTestId="t1" />);
-    expect(screen.queryByText(/Runs in/)).not.toBeInTheDocument();
     await clickRun();
     await waitFor(() => expect(screen.getByText("location dialog")).toBeInTheDocument());
     expect(testRunBody()).toBeUndefined();
