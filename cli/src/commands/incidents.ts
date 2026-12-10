@@ -218,16 +218,23 @@ incidentCommand.command('resolve <id>')
   .description('Resolve an incident by number or UUID with a resolution summary')
   .option('--summary <summary>', 'Resolution summary')
   .option('--comment <comment>', 'Alias for --summary')
+  .option('--publish', 'Also publish the resolution to status pages with an open incident (off by default)')
   .option('--force', 'Skip confirmation')
-  .action(async (id: string, options: { summary?: string; comment?: string; force?: boolean }) => {
+  .action(async (id: string, options: { summary?: string; comment?: string; publish?: boolean; force?: boolean }) => {
     const summary = options.summary?.trim() || options.comment?.trim()
     if (!summary) throw new CLIError('A resolution summary is required: pass --summary "<text>".', ExitCode.ConfigError)
     const label = /^\d+$/.test(id) ? `#${id}` : id
     id = await resolveIncidentId(id)
     if (!options.force) await confirmPrompt(`Resolve incident ${label}?`, { default: false })
-    const { data } = await withSpinner('Resolving incident', () => createAuthenticatedClient().post<Record<string, unknown>>(`/api/sre/incidents/${encodeURIComponent(id)}/resolve`, { resolutionSummary: summary, comment: summary }, { retries: 0 }))
+    const body = { resolutionSummary: summary, comment: summary, ...(options.publish ? { publishToStatusPages: true } : {}) }
+    const { data } = await withSpinner('Resolving incident', () => createAuthenticatedClient().post<Record<string, unknown>>(`/api/sre/incidents/${encodeURIComponent(id)}/resolve`, body, { retries: 0 }))
     if (data.alreadyResolved === true) logger.info(typeof data.message === 'string' ? data.message : 'Incident was already resolved')
     else logger.success('Incident resolved')
+    // The status-page result carries published/failed page names; JSON already includes it on the object.
+    if (options.publish && getOutputFormat() !== 'json') {
+      if (typeof data.statusPageMessage === 'string' && data.statusPageMessage) logger.success(data.statusPageMessage)
+      if (typeof data.warning === 'string' && data.warning) logger.warn(data.warning)
+    }
     // A false "Already Resolved" row in the table reads like a failure; JSON keeps the flag.
     const { alreadyResolved, ...rest } = data
     outputDetail(getOutputFormat() === 'json' || alreadyResolved === true ? data : rest)

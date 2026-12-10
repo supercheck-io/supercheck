@@ -70,6 +70,9 @@ describe('AI SRE CLI Commands', () => {
     outputFormat = 'table'
     const create = monitorCommand.commands.find((command) => command.name() === 'create')!
     for (const option of create.options) create.setOptionValue(option.attributeName(), option.defaultValue)
+    // Commander keeps boolean flags between parses; --publish must not leak into the next test.
+    const resolve = incidentCommand.commands.find((command) => command.name() === 'resolve')!
+    for (const option of resolve.options) resolve.setOptionValue(option.attributeName(), option.defaultValue)
   })
 
   describe('incident commands', () => {
@@ -145,6 +148,32 @@ describe('AI SRE CLI Commands', () => {
       mockPost.mockResolvedValueOnce({ data: { success: true } })
       await incidentCommand.parseAsync(['node', 'incident', 'resolve', id, '--summary', 'Rolled back', '--force'])
       expect(mockPost).toHaveBeenCalledWith(`/api/sre/incidents/${id}/resolve`, { resolutionSummary: 'Rolled back', comment: 'Rolled back' }, { retries: 0 })
+    })
+
+    it('resolve --publish asks to publish and reports the status-page result', async () => {
+      mockPost.mockResolvedValueOnce({
+        data: {
+          success: true, alreadyResolved: false, status: 'resolved',
+          statusPages: { published: ['Public status'], failed: ['Enterprise status'], forbidden: false },
+          statusPageMessage: 'Resolution posted to Public status',
+          warning: 'The resolution could not be posted to Enterprise status. Post it from the status page.',
+        },
+      })
+      await incidentCommand.parseAsync(['node', 'incident', 'resolve', id, '--summary', 'Rolled back', '--publish', '--force'])
+      expect(mockPost).toHaveBeenCalledWith(`/api/sre/incidents/${id}/resolve`, { resolutionSummary: 'Rolled back', comment: 'Rolled back', publishToStatusPages: true }, { retries: 0 })
+      expect(mockSuccess).toHaveBeenCalledWith('Resolution posted to Public status')
+      expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('could not be posted to Enterprise status'))
+      expect(mockOutputDetail).toHaveBeenCalledWith(expect.objectContaining({ statusPages: expect.objectContaining({ published: ['Public status'] }) }))
+    })
+
+    it('resolve --publish keeps the status-page result in JSON output', async () => {
+      outputFormat = 'json'
+      mockPost.mockResolvedValueOnce({ data: { success: true, alreadyResolved: false, statusPages: { published: ['Public status'], failed: [], forbidden: false }, statusPageMessage: 'Resolution posted to Public status' } })
+      await incidentCommand.parseAsync(['node', 'incident', 'resolve', id, '--summary', 'x', '--publish', '--force'])
+      expect(mockOutputDetail).toHaveBeenCalledWith(expect.objectContaining({
+        statusPages: { published: ['Public status'], failed: [], forbidden: false },
+        statusPageMessage: 'Resolution posted to Public status',
+      }))
     })
 
     it('resolve requires a summary', async () => {
