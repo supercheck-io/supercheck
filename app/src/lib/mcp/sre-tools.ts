@@ -10,7 +10,7 @@ import { createManualIncident, updateIncidentResources } from "@/lib/sre/manual-
 import { cancelMaintenanceWindow, createMaintenanceWindow, deleteMaintenanceWindow, endMaintenanceWindow, extendMaintenanceWindow, updateMaintenanceWindow } from "@/lib/maintenance/windows";
 import { acknowledgeIncident, addIncidentUpdate, assignIncident, MAX_INCIDENT_UPDATE_LENGTH, MAX_RESOLUTION_SUMMARY_LENGTH, resolveIncident } from "@/lib/sre/incident-lifecycle";
 import { editIncident, INCIDENT_EDIT_STATUSES, INCIDENT_SEVERITIES } from "@/lib/sre/incident-edit";
-import { expectedUpdatedAtSchema, postmortemSectionsSchema } from "@/lib/sre/postmortem-format";
+import { expectedUpdatedAtSchema, postmortemSaveSectionsSchema } from "@/lib/sre/postmortem-format";
 import { savePostmortem } from "@/lib/sre/postmortem-save";
 import { investigationGuidanceSchema } from "@/lib/sre/feedback-note";
 import { generateEvidenceBrief } from "@/lib/sre/evidence-brief-generator";
@@ -114,10 +114,10 @@ const POLL = "Poll with list_investigations (incidentId) and get_investigation; 
 export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void {
   const actor = { organizationId: ctx.organizationId, projectId: ctx.projectId, userId: ctx.userId };
   const write = { resource: "sre_incident", action: "update", scope: MCP_INCIDENTS_WRITE_SCOPE } as const;
-  // These can email participants and post to the project's notification channels.
-  const notifying = { ...write, openWorld: true } as const;
-  // Replaces every post-mortem section; a section left out is saved empty.
-  const overwriting = { ...write, destructive: true } as const;
+  // OpenAI plugin guideline 6.3: only additive writes are non-destructive. Overwrites, status changes and sends that cannot be unsent are destructive.
+  const changing = { ...write, destructive: true } as const;
+  // These email participants and post to the project's notification channels.
+  const notifying = { ...changing, openWorld: true } as const;
 
   async function lifecycle<T extends { ok: boolean }>(incidentId: string, run: () => Promise<T>) {
     const limit = await checkSreIncidentUpdateRateLimit(ctx.userId, incidentId);
@@ -131,7 +131,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
     { id: idArg, assigneeUserId: idArg.nullable(), role: z.enum(["assignee", "commander"]).default("assignee") },
     ({ id, assigneeUserId, role }) => lifecycle(id, () => assignIncident(actor, id, assigneeUserId, role)));
   tool("create_incident", "Declare an incident by hand, for an outage no monitor caught (for example a user report). Sends the project's incident notifications. Optionally list affected services and monitors: their next alerts join this incident. It never posts to a public status page." + UNTRUSTED,
-    { resource: "sre_incident", action: "create", scope: MCP_INCIDENTS_WRITE_SCOPE, openWorld: true },
+    { resource: "sre_incident", action: "create", scope: MCP_INCIDENTS_WRITE_SCOPE, openWorld: true, destructive: true },
     {
       title: z.string().trim().min(1).max(500),
       severity: z.enum(["sev1", "sev2", "sev3", "sev4"]).default("sev3"),
@@ -151,7 +151,8 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!result.ok) throw new McpToolFailure(result.code === "forbidden" ? "forbidden" : result.code, result.error);
       return { id: result.incident.id, incidentNumber: result.incident.incidentNumber, ...(result.warning ? { warning: result.warning } : {}) };
     });
-  const windowWrite = { resource: "monitor", action: "update", scope: MCP_INCIDENTS_WRITE_SCOPE } as const;
+  // Creating a window mutes alerts and incidents for what it covers, so every window tool is destructive too.
+  const windowWrite = { resource: "monitor", action: "update", scope: MCP_INCIDENTS_WRITE_SCOPE, destructive: true } as const;
   const windowActor = () => ({ userId: ctx.userId, organizationId: ctx.organizationId, orgPendingDeletion: ctx.orgPendingDeletion, project: { id: ctx.projectId, userRole: ctx.role } });
   const windowOut = (result: { ok: true; window: { id: string; state: string; occurrenceStartsAt: Date | null; occurrenceEndsAt: Date | null }; overlapsWith?: Array<{ id: string; title: string }> } | { ok: false; code: string; error: string }) => {
     if (!result.ok) throw new McpToolFailure(result.code, result.error);
@@ -215,7 +216,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!result.ok) throw new McpToolFailure(result.code, result.error);
       return { id, deleted: true };
     });
-  tool("update_incident_resources", "Add or remove the services and monitors an incident affects. Their next alerts join this incident." + UNTRUSTED, write,
+  tool("update_incident_resources", "Add or remove the services and monitors an incident affects. Their next alerts join this incident." + UNTRUSTED, changing,
     {
       id: idArg,
       addServiceIds: z.array(idArg).max(50).default([]),
@@ -255,8 +256,8 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!result.success) throw new McpToolFailure(result.notFound ? "not_found" : result.stale || result.conflict ? "conflict" : "invalid", result.error);
       return { incidentNumber: result.incident.incidentNumber, changed: result.changed !== false };
     });
-  tool("save_incident_postmortem", "Save the post-mortem sections of a resolved incident. A section left out is saved empty, so pass every section you want to keep. Pass expectedUpdatedAt (the post-mortem updatedAt you read, null if there was none) to reject the save with a conflict when someone changed it since; without it the save overwrites." + UNTRUSTED, overwriting,
-    { id: idArg, sections: postmortemSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema },
+  tool("save_incident_postmortem", "Save the post-mortem sections of a resolved incident. A section left out is saved empty, so pass every section you want to keep. Pass expectedUpdatedAt (the post-mortem updatedAt you read, null if there was none) to reject the save with a conflict when someone changed it since; without it the save overwrites." + UNTRUSTED, changing,
+    { id: idArg, sections: postmortemSaveSectionsSchema, expectedUpdatedAt: expectedUpdatedAtSchema },
     async ({ id, sections, expectedUpdatedAt }) => {
       const limit = await checkSreIncidentUpdateRateLimit(ctx.userId, id);
       if (!limit.allowed) throw new McpToolFailure("rate_limited", "Too many incident updates. Try again shortly.");
@@ -271,8 +272,10 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
     ({ id, resolutionSummary }) => lifecycle(id, () => resolveIncident(actor, id, resolutionSummary)));
 
   const sre = { resource: "sre_incident", action: "investigate", scope: MCP_SRE_SCOPE } as const;
-  // Findings are sent to notification channels, and investigations can query live connectors.
-  const sreNotifying = { ...sre, openWorld: true } as const;
+  // Each run overwrites incident fields (root-cause headline, status or triage pointer): destructive.
+  const sreStart = { ...sre, destructive: true } as const;
+  // Triage and investigation findings are sent to notification channels, and investigations can query live connectors.
+  const sreNotifying = { ...sreStart, openWorld: true } as const;
   tool("triage_incident", "Start AI triage of an incident. " + POLL + UNTRUSTED, sreNotifying, { incidentId: idArg }, async ({ incidentId }) => {
     await startGate(ctx, "triage", incidentId);
     // Detached: triage can outlive the request. The run row is created inside, so it shows up in list_investigations.
@@ -293,7 +296,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       }, (error) => logger.error({ err: error, incidentId, investigationRunId: started.investigationRunId }, "MCP investigation failed")));
       return { accepted: true, investigationRunId: started.investigationRunId, next: POLL };
     });
-  tool("generate_incident_brief", "Generate an AI evidence brief for an incident. Needs a paid plan. " + POLL + UNTRUSTED, sre, { incidentId: idArg }, async ({ incidentId }) => {
+  tool("generate_incident_brief", "Generate an AI evidence brief for an incident. Needs a paid plan. " + POLL + UNTRUSTED, sreStart, { incidentId: idArg }, async ({ incidentId }) => {
     await startGate(ctx, "brief", incidentId);
     after(() => runSreEvidenceBriefGeneration({ ...actor, incidentId, generateBrief: generateEvidenceBrief }).then((r) => {
       if (!r.success) return logger.error({ incidentId }, "MCP evidence brief did not complete");

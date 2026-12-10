@@ -313,13 +313,20 @@ describe("MCP tools", () => {
   });
 
   it("list_runs orders newest first by createdAt and pages by (createdAt, id)", async () => {
-    queue.push([{ id: id(3) }, { id: id(2) }]);
+    const at = new Date("2026-12-01T00:00:00Z");
+    queue.push([{ createdAt: at, id: id(4) }], [{ id: id(3) }, { id: id(2) }]);
     await handlers.get("list_runs")!({ limit: 1, cursor: id(4) });
     const order = new PgDialect().sqlToQuery(([...(calls as [string, unknown[]][])].reverse().find(([m]) => m === "orderBy")![1][0]) as SQL);
     expect(order.sql).toContain("created_at");
     expect(lastWhere().sql).toContain("created_at");
     expect(lastWhere().params).toContain(id(4));
-    expect(lastWhere().sql).toContain('from "runs" "cursor_run" where');
+    expect(lastWhere().sql).not.toContain("cursor_run"); // the saved position is used, not a second lookup
+  });
+
+  it("list_runs refuses a cursor whose run was deleted instead of returning an empty last page", async () => {
+    queue.push([]);
+    const res = await handlers.get("list_runs")!({ limit: 1, cursor: id(4) });
+    expect(res).toMatchObject({ isError: true, structuredContent: { code: "invalid" } });
   });
 
   it("list_incidents filters by severity and list_tests by type, priority and search", async () => {
@@ -537,7 +544,7 @@ describe("MCP tools", () => {
     queue.push([{ id: id(5), title: "t", type: "browser" }]);
     queue.push([{ name: "a" }, { name: "b" }]);
     const res = await handlers.get("get_requirement")!({ id: id(1) });
-    expect(res.structuredContent.requirement).toMatchObject({ tags: ["a", "b"], externalUrl: "https://jira.example.com", coverage: { status: "covered", linkedTestCount: 1 }, tests: [{ id: id(5), title: "t", type: "browser" }] });
+    expect(res.structuredContent.requirement).toMatchObject({ tags: ["a", "b"], externalUrl: "https://jira.example.com/browse/J-1", coverage: { status: "covered", linkedTestCount: 1 }, tests: [{ id: id(5), title: "t", type: "browser" }] });
     expect(JSON.stringify(res)).not.toContain("token=Z");
     expect(JSON.stringify(res)).not.toContain("stale-legacy");
   });

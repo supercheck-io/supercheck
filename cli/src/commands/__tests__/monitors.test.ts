@@ -150,6 +150,7 @@ describe('monitor create --type heartbeat with --cron', () => {
 
   it('needs --every or --cron, and --timezone needs --cron', async () => {
     await expect(run('create', '--name', 'N', '--type', 'heartbeat')).rejects.toThrow('--every or --cron')
+    await expect(run('create', '--name', 'N', '--type', 'heartbeat', '--every', '1h', '--cron', '0 2 * * *')).rejects.toThrow('not both')
     await expect(run('create', '--name', 'N', '--type', 'heartbeat', '--every', '1h', '--timezone', 'UTC')).rejects.toThrow('--timezone needs --cron')
     expect(mockPost).not.toHaveBeenCalled()
   })

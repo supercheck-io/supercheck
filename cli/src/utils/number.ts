@@ -52,3 +52,10 @@ export function parseBooleanStrict(value: string, name: string): boolean {
     ExitCode.ConfigError,
   )
 }
+
+/** `--idle-timeout` seconds for streaming commands, at least 10; returns milliseconds. */
+export function parseIdleTimeout(value: string): number {
+  const seconds = Number(value)
+  if (!Number.isFinite(seconds) || seconds < 10) throw new CLIError('--idle-timeout must be a number of seconds >= 10.', ExitCode.ConfigError)
+  return seconds * 1000
+}

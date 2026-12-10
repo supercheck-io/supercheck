@@ -3,7 +3,6 @@ import { WEBHOOK_PRESET_IDS } from "@/lib/notification-providers/webhook-presets
 import { liveJob, liveMonitor, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { RUN_STATUS_FILTERS, runCancelledSql, runStatusCondition } from "@/lib/run-status-filter";
 import { and, asc, desc, eq, exists, gte, ilike, inArray, isNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
@@ -39,11 +38,11 @@ import { MONITOR_STATUS_VALUES } from "@/db/schema/types";
 import { TEST_PRIORITIES } from "@/lib/validations/common";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { assertCan, assertCanView, MCP_ORG_PENDING_REASON, McpAccessDeniedError, McpScopeRequiredError, type McpCallContext } from "./context";
-import { MCP_HOW_TO_ENABLE, MCP_OPTIONAL_SCOPES, MCP_READ_SCOPE, UNTRUSTED } from "./config";
+import { getMcpResourceUrl, MCP_HOW_TO_ENABLE, MCP_OPTIONAL_SCOPES, MCP_READ_SCOPE, UNTRUSTED } from "./config";
 import { assertNoNul, McpToolFailure, registerSreTools, type ToolRegistrar } from "./sre-tools";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
-import { safeJson, safeTarget, safeText } from "./redact";
+import { safeExternalUrl, safeJson, safeTarget, safeText } from "./redact";
 import { listDeployments } from "@/lib/sre/deployments";
 import { incidentsEnabled } from "@/lib/incident-settings";
 import { getNotificationPolicy } from "@/lib/sre/notification-policy";
@@ -121,6 +120,13 @@ const statusPageDto = (p: { id: string; name: string; status: string; subdomain:
   headline: safeText(p.headline, 255),
 });
 
+/** RFC 6750 insufficient_scope challenge, pointing at the protected-resource metadata the 401 challenge also names. */
+function scopeChallenge(...scopes: string[]): string {
+  const resource = new URL(getMcpResourceUrl());
+  const metadata = `${resource.origin}/.well-known/oauth-protected-resource${resource.pathname}`;
+  return `Bearer resource_metadata="${metadata}", error="insufficient_scope", scope="${scopes.join(" ")}", error_description="Reconnect and allow the ${scopes[scopes.length - 1]} permission"`;
+}
+
 /** ChatGPT reads each tool's OAuth requirement from `_meta.securitySchemes` to decide when to show its sign-in UI. */
 const securitySchemes = (...scopes: string[]) => ({ securitySchemes: [{ type: "oauth2", scopes }] });
 
@@ -176,7 +182,6 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   const gatedTool: ToolRegistrar = (name, description, gate, shape, run) => {
     server.registerTool(
       name,
-      // Removing incident resources only unlinks them, so only a delete or a full overwrite is marked destructive.
       { title: toolTitle(name), description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, annotations: { ...WRITE_ANNOTATIONS, ...(gate.destructive && { destructiveHint: true }), ...(gate.openWorld && { openWorldHint: true }), title: toolTitle(name) }, _meta: securitySchemes(MCP_READ_SCOPE, gate.scope) },
       (async (args: never) => {
         const started = Date.now();
@@ -189,7 +194,15 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
           success = false;
           if (error instanceof McpAccessDeniedError && error.reason === MCP_ORG_PENDING_REASON) return fail("org_pending_deletion", "This organization is scheduled for deletion and is read-only. The owner can cancel the deletion.");
           if (error instanceof McpScopeRequiredError) {
-            return fail("scope_required", `This connection was not granted the ${error.scope} scope. ${MCP_HOW_TO_ENABLE}`, { requiredScope: error.scope, howToEnable: MCP_HOW_TO_ENABLE });
+            const result = fail("scope_required", `This connection was not granted the ${error.scope} scope. ${MCP_HOW_TO_ENABLE}`, { requiredScope: error.scope, howToEnable: MCP_HOW_TO_ENABLE });
+            // ChatGPT shows its reconnect prompt only when a tool error carries a WWW-Authenticate challenge.
+            let challenge: string | undefined;
+            try {
+              challenge = scopeChallenge(MCP_READ_SCOPE, error.scope);
+            } catch {
+              // No public URL configured (in-app callers): plain scope_required.
+            }
+            return challenge ? { ...result, _meta: { "mcp/www_authenticate": [challenge] } } : result;
           }
           if (error instanceof McpAccessDeniedError) return fail("forbidden", "You cannot do this in this project");
           if (error instanceof McpToolFailure) return fail(error.code, error.message);
@@ -306,10 +319,13 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     },
     async ({ limit, cursor, status, jobId, since: from, until: to }) => {
     // Run ids are random v4 uuids, so order by createdAt; the cursor stays the last run id and is resolved to its (createdAt, id) position.
-    const cur = alias(runs, "cursor_run");
-    const after = cursor
-      ? sql`(${runs.createdAt}, ${runs.id}) < (select ${cur.createdAt}, ${cur.id} from "runs" "cursor_run" where ${cur.id} = ${cursor} and ${cur.projectId} = ${ctx.projectId})`
-      : undefined;
+    // Resolve the cursor once and page from that saved position, so a run deleted meanwhile cannot end the list early.
+    let after: SQL | undefined;
+    if (cursor) {
+      const [pos] = await db.select({ createdAt: runs.createdAt, id: runs.id }).from(runs).where(and(eq(runs.id, cursor), eq(runs.projectId, ctx.projectId))).limit(1);
+      if (!pos) throw new McpToolFailure("invalid", "The cursor run no longer exists. List again without a cursor.");
+      after = sql`(${runs.createdAt}, ${runs.id}) < (${pos.createdAt}, ${pos.id})`;
+    }
     const rows = await db
       .select(runColumns)
       .from(runs)
@@ -380,7 +396,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     const rows = await db
       .select({ id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, primaryServiceId: sreIncidents.primaryServiceId, primaryServiceName: sreServices.name, createdAt: sreIncidents.createdAt, resolvedAt: sreIncidents.resolvedAt, ...incidentLifecycle })
       .from(sreIncidents)
-      .leftJoin(sreServices, eq(sreIncidents.primaryServiceId, sreServices.id))
+      .leftJoin(sreServices, and(eq(sreIncidents.primaryServiceId, sreServices.id), eq(sreServices.organizationId, ctx.organizationId), eq(sreServices.projectId, ctx.projectId)))
       .where(scope(sreIncidents, [cursor ? lt(sreIncidents.id, cursor) : undefined, status === "open" ? ne(sreIncidents.status, "resolved") : status ? eq(sreIncidents.status, status) : undefined, severity ? eq(sreIncidents.severity, severity) : undefined, assigneeFilter, number ? eq(sreIncidents.incidentNumber, number) : undefined, search ? ilike(sreIncidents.title, likePattern(search)) : undefined, from ? gte(sreIncidents.createdAt, new Date(from)) : undefined]))
       .orderBy(desc(sreIncidents.id))
       .limit(limit + 1);
@@ -392,7 +408,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     const [i] = await db
       .select({ id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, primaryServiceId: sreIncidents.primaryServiceId, primaryServiceName: sreServices.name, rootCauseSummary: sreIncidents.rootCauseSummary, resolutionSummary: sreIncidents.resolutionSummary, createdAt: sreIncidents.createdAt, resolvedAt: sreIncidents.resolvedAt, alertCount: sreIncidents.alertCount, lastAlertAt: sreIncidents.lastAlertAt, postmortem: sreIncidents.postmortem, ...incidentLifecycle })
       .from(sreIncidents)
-      .leftJoin(sreServices, eq(sreIncidents.primaryServiceId, sreServices.id))
+      .leftJoin(sreServices, and(eq(sreIncidents.primaryServiceId, sreServices.id), eq(sreServices.organizationId, ctx.organizationId), eq(sreServices.projectId, ctx.projectId)))
       .where(scope(sreIncidents, [eq(sreIncidents.id, id)]))
       .limit(1);
     if (!i) throw new NotFoundError("Incident not found");
@@ -671,7 +687,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
         priority: r.priority,
         tags: tagRows.map((t) => safeText(t.name, 100)),
         externalId: safeText(r.externalId, 255),
-        externalUrl: r.externalUrl ? safeTarget(r.externalUrl) : null,
+        externalUrl: r.externalUrl ? safeExternalUrl(r.externalUrl) : null,
         updatedAt: iso(r.updatedAt),
         coverage: {
           status: r.coverageStatus ?? "missing",

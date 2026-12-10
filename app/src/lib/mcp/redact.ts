@@ -1,3 +1,4 @@
+import { isIPv6 } from "node:net";
 import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 
 const MAX_FIELD_CHARS = 4 * 1024;
@@ -53,6 +54,17 @@ export function safeJson(value: unknown, max = MAX_FIELD_CHARS): string {
   return text.length > max ? `${text.slice(0, max)}… [truncated]` : text;
 }
 
+/** A link to an external tracker (Jira, GitHub): origin and path only. Credentials, query and fragment are dropped. */
+export function safeExternalUrl(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (url.protocol === "http:" || url.protocol === "https:") return safeText(`${url.protocol}//${url.host}${url.pathname}`, 2048);
+  } catch {
+    // not a URL
+  }
+  return null;
+}
+
 /**
  * A monitor target reduced to scheme and host. Credentials, path and query are dropped: webhook-style
  * URLs often carry their secret in the path. Anything that is not a plain http(s) URL gets host only.
@@ -65,5 +77,7 @@ export function safeTarget(target: string): string {
     // fall through: host[:port] style targets (ping, port checks)
   }
   const hostPort = target.replace(/^.*@/, "").split(/[/?#\s]/)[0];
-  return safeText(hostPort, 256) ?? "";
+  // scp-style git remotes (`git@github.com:acme/repo.git`) put the path after a colon: keep the host only.
+  const host = hostPort.startsWith("[") || isIPv6(hostPort) ? hostPort : hostPort.replace(/:(?!\d+$).*$/, "");
+  return safeText(host, 256) ?? "";
 }

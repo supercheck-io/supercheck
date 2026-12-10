@@ -75,6 +75,7 @@ jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: (...a: u
 
 import { SreInvestigationBillingError as FakeBillingError } from "@/lib/sre/investigation-billing";
 import { registerMcpTools } from "./tools";
+import { MCP_PERMISSIONS } from "./config";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerSreTools, type ToolRegistrar } from "./sre-tools";
 import type { McpCallContext } from "./context";
@@ -298,8 +299,11 @@ describe("write tools through registerMcpTools (the gate the server really uses)
     for (const fn of services()) expect(fn).not.toHaveBeenCalled();
   });
   it.each(calls)("%s is listed without the write scope but answers scope_required and never reaches the service", async (name, args) => {
+    process.env.BETTER_AUTH_URL ??= "https://app.example.com";
     const res = await server(["mcp:read"]).get(name)!(args);
     expect(res).toMatchObject({ isError: true, structuredContent: { code: "scope_required", requiredScope: "mcp:incidents:write", howToEnable: expect.stringMatching(/Connected apps/) } });
+    // ChatGPT's reconnect prompt needs an insufficient_scope challenge on the tool error.
+    expect((res as { _meta?: Record<string, string[]> })._meta?.["mcp/www_authenticate"]?.[0]).toMatch(/^Bearer resource_metadata="https?:\/\/[^"]+\/\.well-known\/oauth-protected-resource\/api\/mcp", error="insufficient_scope", scope="mcp:read mcp:incidents:write", error_description="[^"]+"$/);
     for (const fn of services()) expect(fn).not.toHaveBeenCalled();
     expect(limiters.update).not.toHaveBeenCalled();
   });
@@ -430,13 +434,14 @@ describe("maintenance window get, update and delete", () => {
     return handlers;
   }
 
-  it("marks only a delete or a full overwrite as destructive, and every tool that can notify as open-world", () => {
-    const annotations = new Map<string, { destructiveHint: boolean; openWorldHint: boolean }>();
-    registerMcpTools({ registerTool: (n: string, c: { annotations: { destructiveHint: boolean; openWorldHint: boolean } }) => annotations.set(n, c.annotations) } as unknown as McpServer, { ...base, scopes: ["mcp:read", "mcp:incidents:write", "mcp:sre"] });
-    const destructive = ["delete_maintenance_window", "save_incident_postmortem"];
+  it("marks every write tool as destructive (OpenAI plugin guideline 6.3), and every tool that can notify as open-world", () => {
+    const annotations = new Map<string, { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean }>();
+    registerMcpTools({ registerTool: (n: string, c: { annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean } }) => annotations.set(n, c.annotations) } as unknown as McpServer, { ...base, scopes: ["mcp:read", "mcp:incidents:write", "mcp:sre"] });
+    const writes = new Set<string>(MCP_PERMISSIONS.filter((p) => p.scope !== "mcp:read").flatMap((p) => [...p.tools]));
     const openWorld = ["create_incident", "assign_incident", "acknowledge_incident", "resolve_incident", "add_incident_note", "update_incident", "triage_incident", "investigate_incident"];
     for (const [name, a] of annotations) {
-      expect([name, a.destructiveHint]).toEqual([name, destructive.includes(name)]);
+      expect([name, a.readOnlyHint]).toEqual([name, !writes.has(name)]);
+      expect([name, a.destructiveHint]).toEqual([name, writes.has(name)]);
       expect([name, a.openWorldHint]).toEqual([name, openWorld.includes(name)]);
     }
     expect(annotations.size).toBeGreaterThanOrEqual(44);

@@ -126,6 +126,11 @@ export default function PrivacyPage() {
                                 error occurs in the web app, it may also receive a short recording of the screen with all
                                 text and form inputs masked and images blocked. We do not send request contents,
                                 cookies, test scripts, or run output. Scrubbing is automated and best effort.</li>
+                            <li><strong>AI assistants you connect:</strong> When you connect an AI assistant such as ChatGPT
+                                or Claude to Supercheck through MCP, the assistant's provider receives the results of the
+                                tools you or the assistant call, under that provider's own privacy policy. The assistant
+                                sees only the project you approved, and you can disconnect it at any time under
+                                Connected apps in the user menu.</li>
                         </ul>
                         <p className="mb-4">
                             We do not sell your personal information to third parties.
