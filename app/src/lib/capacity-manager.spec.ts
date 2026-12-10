@@ -1479,20 +1479,21 @@ describe('Unserved-queue sweep', () => {
     expect(mockLogger.error).toHaveBeenCalledWith(expect.objectContaining({ jobId: 'j1' }), expect.stringContaining('could not finish failing its run'));
   });
 
-  it('falls back to the stored organization mapping, and leaves a job whose organization is unknown', async () => {
+  it('falls back to the stored organization mapping, and never releases a guessed slot for an unknown organization', async () => {
     const queue = makeQueue('k6-nowhere-6', { j1: makeJob({ data: { runId: 'run-1' } }) });
     mockRedisGet.mockResolvedValue('org-mapped');
     await failRunsOnUnservedQueues([queue]);
     await failRunsOnUnservedQueues([queue]);
     expect(release).toHaveBeenCalledWith('org-mapped', 'j1');
     release.mockClear();
-    // Never the global counter: that would release another tenant's slot. Reconciliation fixes the drift.
+    // The job is still removed and its run failed; only the slot is left to reconciliation.
+    where.mockReturnValue({ returning: jest.fn().mockResolvedValue([{ id: 'run-2', jobId: null }]) });
     const unknown = makeJob({ data: { runId: 'run-2' } });
     const queue2 = makeQueue('k6-nowhere-7', { j2: unknown });
     mockRedisGet.mockResolvedValue(null);
     await failRunsOnUnservedQueues([queue2]);
-    expect(await failRunsOnUnservedQueues([queue2])).toBe(0);
-    expect(unknown.remove).not.toHaveBeenCalled();
+    expect(await failRunsOnUnservedQueues([queue2])).toBe(1);
+    expect(unknown.remove).toHaveBeenCalledTimes(1);
     expect(release).not.toHaveBeenCalled();
   });
 

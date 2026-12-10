@@ -1462,13 +1462,9 @@ export async function failRunsOnUnservedQueues(
         if (Date.now() - job.timestamp < UNSERVED_QUEUE_WAIT_MS) continue;
         // A paused queue is waiting on purpose (reconcile keeps those slots too).
         if (await queue.isPaused()) break;
-        // Never the 'global' counter: an unknown organization would release another tenant's slot. Left for
-        // reconciliation instead, as the completion handler does.
+        // Never guessed as 'global': with no known organization the slot is left to reconciliation, as the completion
+        // handler does. The job is still removed and its run failed, so it cannot block later ticks.
         const orgId = (job.data?.organizationId as string | undefined) || (await manager.getJobOrganization(id));
-        if (!orgId) {
-          logger.warn({ jobId: id, queue: queue.name }, "Skipped a job on an unserved queue: its organization is unknown");
-          continue;
-        }
         // Removing first guarantees no worker can pick it up while its run is marked failed; a job that went
         // active in the meantime is locked and cannot be removed.
         await job.remove();
@@ -1494,7 +1490,8 @@ export async function failRunsOnUnservedQueues(
         } catch (error) {
           logger.error({ err: error, jobId: id, queue: queue.name }, "Removed a job from an unserved queue but could not finish failing its run");
         } finally {
-          await manager.releaseRunningSlot(orgId, id);
+          if (orgId) await manager.releaseRunningSlot(orgId, id);
+          else logger.warn({ jobId: id, queue: queue.name }, "Failed a job on an unserved queue whose organization is unknown; left its slot to reconciliation");
         }
       } catch (error) {
         // Most likely the job went active (locked) between the read and the removal.
