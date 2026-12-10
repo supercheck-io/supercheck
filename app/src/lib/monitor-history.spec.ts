@@ -24,11 +24,16 @@ describe("pickBucketMs", () => {
     expect(HISTORY_RANGES["30d"] / pickBucketMs("30d", 1)).toBe(120);
   });
 
-  it("never goes narrower than the check interval, so a sparse monitor has no false gaps", () => {
-    expect(pickBucketMs("24h", 60)).toBe(60 * MIN);
+  it("is strictly wider than the check interval, so jitter never leaves an empty bucket", () => {
+    expect(pickBucketMs("24h", 15)).toBe(30 * MIN);
+    expect(pickBucketMs("24h", 30)).toBe(60 * MIN);
+    expect(pickBucketMs("24h", 60)).toBe(120 * MIN);
+    expect(pickBucketMs("7d", 120)).toBe(180 * MIN);
     expect(pickBucketMs("24h", 20)).toBe(30 * MIN);
     expect(pickBucketMs("7d", 240)).toBe(360 * MIN);
+    // Past the top rung the widest bar is used.
     expect(pickBucketMs("30d", 5000)).toBe(1440 * MIN);
+    expect(pickBucketMs("24h", 1440)).toBe(1440 * MIN);
     expect(pickBucketMs("24h", null)).toBe(15 * MIN);
   });
 
@@ -129,6 +134,13 @@ describe("localBucketStarts", () => {
       "2026-11-01T17:00:00.000Z",
       "2026-11-01T23:00:00.000Z", // the next bucket starts at 00:00 EST (05:00Z), the exclusive end
     ]);
+  });
+
+  it("gives the hour a fall-back repeats its own 15-minute buckets", () => {
+    // 01:00-02:00 local happens twice on 2026-11-01 in New York (05:00Z-07:00Z): eight buckets of 15 minutes, not one of 75.
+    const starts = localBucketStarts(Date.UTC(2026, 10, 1, 5), Date.UTC(2026, 10, 1, 7), 15 * 60_000, "America/New_York");
+    expect(starts).toHaveLength(8);
+    expect(starts.every((t, i) => i === 0 || t - starts[i - 1] === 15 * 60_000)).toBe(true);
   });
 
   it("skips the wall hour a spring-forward change removes", () => {

@@ -128,10 +128,25 @@ it("hydrates a heartbeat monitor whose last ping crosses a minute between render
   expect(await hydrateLater(monitor, 2_000)).toEqual([]);
 });
 
+it("keeps the up-for and last-checked text out of the server HTML, and hydrates it without a mismatch", async () => {
+  const monitor = {
+    id: "m1", name: "Api", type: "http_request", target: "https://example.test/health", url: "https://example.test/health", status: "up", active: true, enabled: true,
+    frequencyMinutes: 1, createdAt: iso(serverNow - 40 * 86_400_000), lastCheckedAt: iso(serverNow - 59_000), lastStatusChangeAt: iso(serverNow - 3 * 86_400_000 - 4 * 3_600_000), recentResults: results,
+    config: { method: "GET", expectedStatusCodes: "200-299", timeoutSeconds: 30, incidentsEnabled: true },
+  } as never;
+  jest.useFakeTimers({ now: serverNow, advanceTimers: true });
+  const html = renderToString(page(monitor, newClient()));
+  expect(html).not.toMatch(/for 3d/);
+  expect(html).not.toMatch(/\d+s ago/);
+  jest.useRealTimers();
+  // The client's clock is a minute boundary later than the server's: the "s ago" text must not break hydration.
+  expect(await hydrateLater(monitor, 2_000)).toEqual([]);
+});
+
 it("hydrates an http monitor with recent results and enabled alerts", async () => {
   const monitor = {
     id: "m1", name: "Api", type: "http_request", target: "https://example.test/health", url: "https://example.test/health", status: "up", active: true, enabled: true,
-    frequencyMinutes: 1, createdAt: iso(serverNow - 40 * 86_400_000), lastCheckedAt: results[0].checkedAt, recentResults: results,
+    frequencyMinutes: 1, createdAt: iso(serverNow - 40 * 86_400_000), lastCheckedAt: results[0].checkedAt, lastStatusChangeAt: iso(serverNow - 3 * 86_400_000 - 4 * 3_600_000), recentResults: results,
     alertConfig: { enabled: true, alertOnFailure: true, alertOnRecovery: true, failureThreshold: 1, recoveryThreshold: 1, customMessage: "" },
     config: { method: "GET", expectedStatusCodes: "200-299", timeoutSeconds: 30, incidentsEnabled: true },
   } as never;

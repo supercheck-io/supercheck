@@ -53,6 +53,7 @@ const getMonitorDetailsDirectly = cache(async (id: string): Promise<MonitorWithR
           createdAt: monitors.createdAt,
           updatedAt: monitors.updatedAt,
           lastCheckAt: monitors.lastCheckAt,
+          lastStatusChangeAt: monitors.lastStatusChangeAt,
           config: monitors.config,
           alertConfig: monitors.alertConfig,
           // Runtime state only; the token columns are never selected here
@@ -122,6 +123,7 @@ const getMonitorDetailsDirectly = cache(async (id: string): Promise<MonitorWithR
       createdAt: monitor.createdAt ? new Date(monitor.createdAt).toISOString() : undefined,
       updatedAt: monitor.updatedAt ? new Date(monitor.updatedAt).toISOString() : undefined,
       lastCheckedAt: monitor.lastCheckAt ? new Date(monitor.lastCheckAt).toISOString() : undefined,
+      lastStatusChangeAt: monitor.lastStatusChangeAt ? new Date(monitor.lastStatusChangeAt).toISOString() : null,
       responseTime: mappedRecentResults[0]?.responseTimeMs ?? undefined,
       uptime: undefined,
       recentResults: mappedRecentResults,

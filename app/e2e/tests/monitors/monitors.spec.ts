@@ -63,6 +63,6 @@ test.describe('Monitors UI lifecycle @monitors', () => {
     const filtered = page.waitForRequest((req) => req.url().includes(`/api/monitors/${created.id}/results?`) && req.url().includes('status=failed'));
     await page.getByRole('switch', { name: 'Failures only' }).click();
     await filtered;
-    await expect(page.getByText(/^Showing \d+ of \d+ recent failed checks\.$/)).toBeVisible();
+    await expect(page.getByText(/^Showing [\d,]+ of [\d,]+ failed checks$/)).toBeVisible();
   });
 });
