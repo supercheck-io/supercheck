@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { apikey } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { descendantKeyIds } from "@/lib/auth/cli-key-service";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { createLogger } from "@/lib/logger/pino-config";
@@ -29,6 +30,7 @@ export async function DELETE() {
     const tokenId = context.cliTokenId;
     // Only this token goes. Keys it minted (CI keys, trigger keys) keep working under their own permissions
     // and project; the cascade belongs to an admin revoke or disable (a possible compromise), not to logout.
+    const kept = await descendantKeyIds(db, tokenId);
     await db.delete(apikey).where(eq(apikey.id, tokenId));
 
     await logAuditEvent({
@@ -37,7 +39,7 @@ export async function DELETE() {
       action: "cli_token_revoked",
       resource: "api_key",
       resourceId: tokenId,
-      metadata: { projectId: context.project.id, self: true },
+      metadata: { projectId: context.project.id, self: true, keptChildren: kept },
       success: true,
     });
 

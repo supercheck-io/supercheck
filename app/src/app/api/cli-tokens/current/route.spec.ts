@@ -7,6 +7,7 @@ const mockRequireAuth = jest.fn();
 jest.mock("drizzle-orm", () => ({
   eq: (_column: unknown, id: unknown) => ({ id }),
 }));
+jest.mock("@/lib/auth/cli-key-service", () => ({ descendantKeyIds: async () => ["44444444-4444-4444-8444-444444444444"] }));
 jest.mock("@/db/schema", () => ({ apikey: { id: "apikey-id" } }));
 const mockAudit = jest.fn();
 const mockDb = {
@@ -51,7 +52,7 @@ describe("DELETE /api/cli-tokens/current", () => {
     expect(response.status).toBe(200);
     expect(deletes).toEqual([{ id: tokenId }]); // only the token; what it minted stays
     expect(mockAudit).toHaveBeenCalledTimes(1);
-    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ resourceId: tokenId, metadata: expect.objectContaining({ self: true }) }));
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ resourceId: tokenId, metadata: expect.objectContaining({ self: true, keptChildren: ["44444444-4444-4444-8444-444444444444"] }) }));
   });
 
   it("cannot target another key, whatever the request asks for", async () => {
