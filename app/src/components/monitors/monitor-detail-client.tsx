@@ -262,7 +262,7 @@ function MetricStat({
           text
         )}
       </div>
-      {hint && <div className="truncate text-xs text-muted-foreground" data-testid={valueTestId ? `${valueTestId}-hint` : undefined}>{hint}</div>}
+      {hint !== undefined && <div className="min-h-4 truncate text-xs text-muted-foreground" data-testid={valueTestId ? `${valueTestId}-hint` : undefined}>{hint}</div>}
     </div>
   );
 }
@@ -738,8 +738,9 @@ export function MonitorDetailClient({
   }, [isHeartbeat]);
   // Wall-clock text waits for hydration (the server's clock is behind the browser's, #418).
   const lastChangeAt = selectedLocation === "all" ? toValidDate(monitor.lastStatusChangeAt) : null;
+  const hasStatusHint = Boolean(lastChangeAt) && (currentActualStatus === "up" || currentActualStatus === "down");
   const statusHint =
-    hydrated && lastChangeAt && (currentActualStatus === "up" || currentActualStatus === "down")
+    hydrated && lastChangeAt && hasStatusHint
       ? currentActualStatus === "up"
         ? `for ${formatSpan(clockNow - lastChangeAt.getTime())}`
         : `since ${formatSince(lastChangeAt, clockNow)}`
@@ -1513,7 +1514,8 @@ export function MonitorDetailClient({
                 icon={<StatusHeaderIcon status={currentActualStatus} />}
                 label="Status"
                 valueTestId="monitor-stat-status"
-                hint={statusHint}
+                // Before hydration the line is reserved (empty), so the cards do not grow once it appears.
+                hint={statusHint ?? (hasStatusHint ? "" : undefined)}
                 value={
                   statusInfo?.label ??
                   (currentActualStatus
@@ -1668,7 +1670,7 @@ export function MonitorDetailClient({
                 description={
                   !showRange
                     ? `Latest ${availabilityTimelineData.length} checks`
-                    : rangeCharts ? `Uptime ${rangeCharts.per}, ${shownRangeInfo.label.toLowerCase()}` : undefined
+                    : rangeCharts ? `Uptime ${rangeCharts.per}, ${shownRangeInfo.label.toLowerCase()}` : `Uptime, ${shownRangeInfo.label.toLowerCase()}`
                 }
                 startLabel={showRange ? `${shownRangeInfo.short} ago` : undefined}
                 maintenance={showRange ? history?.maintenance : undefined}
@@ -1700,8 +1702,8 @@ export function MonitorDetailClient({
                           meta={mcpMeta}
                         />
                       )}
-                      {locationFilter}
                       {showRange && <MonitorRangeSwitch value={range} onChange={changeRange} />}
+                      {locationFilter}
                   </div>
                 }
               />
@@ -1720,7 +1722,7 @@ export function MonitorDetailClient({
                     ? `Latest ${responseTimeData.length} checks.`
                     : rangeCharts
                       ? `Average of up checks ${rangeCharts.per}.${aiEndpoint && range !== "24h" ? " First token is charted on 24h only." : ""}`
-                      : undefined
+                      : "Average of up checks."
                 }
                 showFirstToken={Boolean(aiEndpoint) && (!showRange || range === "24h")}
                 loading={showRange && historyLoading}
@@ -2065,13 +2067,11 @@ export function MonitorDetailClient({
                   </table>
                 </div>
               </div>
-              {/* Always shown once there are results, so the reserved pager height is never an empty gap. */}
-              {paginatedTableResults &&
-                paginatedTableResults.length > 0 &&
-                paginationMeta && (
+              {/* Shown while rows load and once there are results, so the pager never appears late and moves the rows. */}
+              {(showResultsSkeleton || (paginatedTableResults.length > 0 && paginationMeta)) && (
                   <div className="flex items-center justify-between px-4 py-3 border-t flex-shrink-0 bg-card rounded-b-lg" data-fit-pager="">
-                    <div className="text-sm text-muted-foreground">
-                      Page {currentPage} of {totalPages}
+                    <div className="text-sm text-muted-foreground tabular-nums">
+                      {totalPages > 0 ? `Page ${currentPage} of ${totalPages}` : "\u00a0"}
                     </div>
                     <div className="flex items-center space-x-2">
                       <Button
@@ -2080,7 +2080,7 @@ export function MonitorDetailClient({
                         onClick={() =>
                           setCurrentPage((prev) => Math.max(1, prev - 1))
                         }
-                        disabled={currentPage === 1 || isLoadingResults}
+                        disabled={currentPage === 1 || isLoadingResults || showResultsSkeleton}
                         className="min-w-[80px]"
                       >
                         Previous
@@ -2094,7 +2094,7 @@ export function MonitorDetailClient({
                           )
                         }
                         disabled={
-                          currentPage === totalPages || isLoadingResults
+                          currentPage === totalPages || isLoadingResults || showResultsSkeleton
                         }
                         className="min-w-[60px]"
                       >

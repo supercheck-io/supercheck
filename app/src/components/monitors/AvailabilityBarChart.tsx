@@ -295,6 +295,8 @@ export function AvailabilityBarChart({
     <Card className={fill ? "flex h-full flex-col shadow-sm" : "shadow-sm"}>
       {header}
       <CardContent className={bodyClass}>{body}</CardContent>
+      {/* While loading the legend row is reserved, so the card does not grow when the bars arrive. */}
+      {loading && !hasChecks && !error && <div className="px-4 pb-3 text-[11px]" aria-hidden="true">&nbsp;</div>}
       {hasChecks && (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 pb-3 text-[11px] text-muted-foreground">
           <span className="tabular-nums">{startLabel ?? (hydrated ? format(new Date(rows[0].t), "MMM d, HH:mm") : "")}</span>

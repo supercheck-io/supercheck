@@ -42,6 +42,14 @@ describe("AvailabilityBarChart", () => {
     expect(screen.getByLabelText("Loading availability")).toBeInTheDocument();
   });
 
+  it("reserves the legend row while loading, so the card keeps its height when the bars arrive", () => {
+    const { container, rerender } = render(<AvailabilityBarChart data={[]} loading />);
+    const rowsWhileLoading = container.querySelector("[data-slot=card]")?.childElementCount ?? container.firstElementChild?.childElementCount;
+    rerender(<AvailabilityBarChart data={[{ t, end: t + 60_000, total: 1, up: 1 }]} />);
+    const rowsLoaded = container.querySelector("[data-slot=card]")?.childElementCount ?? container.firstElementChild?.childElementCount;
+    expect(rowsWhileLoading).toBe(rowsLoaded);
+  });
+
   it("offers a retry when loading fails", () => {
     const onRetry = jest.fn();
     render(<AvailabilityBarChart data={[]} error="Couldn't load this range." onRetry={onRetry} />);
