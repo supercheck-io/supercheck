@@ -468,10 +468,10 @@ describe('MonitorService', () => {
       sadd: jest.fn().mockResolvedValue(1),
       smembers: jest.fn().mockResolvedValue([]),
       expire: jest.fn().mockResolvedValue(1),
-      incr: jest.fn().mockResolvedValue(1),
       multi: jest.fn().mockImplementation(() => {
         const chain = {
           sadd: jest.fn().mockReturnThis(),
+          incr: jest.fn().mockReturnThis(),
           expire: jest.fn().mockReturnThis(),
           exec: jest.fn().mockResolvedValue([]),
         };
@@ -3346,7 +3346,14 @@ describe('MonitorService', () => {
           alertSent: false,
           deliveryFailed: true,
         } as never);
-        mockRedisService.getClient().incr.mockResolvedValue(1);
+        mockRedisService.getClient().multi.mockReturnValueOnce({
+          incr: jest.fn().mockReturnThis(),
+          expire: jest.fn().mockReturnThis(),
+          exec: jest.fn().mockResolvedValue([
+            [null, 1],
+            [null, 1],
+          ]),
+        });
         await expect(save()).rejects.toBeInstanceOf(
           MonitorAggregationBusyError,
         );
@@ -3359,13 +3366,50 @@ describe('MonitorService', () => {
         expect(mark).not.toHaveBeenCalled();
       });
 
+      it.each([
+        ['an aborted transaction', null],
+        [
+          'a failed command',
+          [
+            [new Error('READONLY'), null],
+            [null, 1],
+          ],
+        ],
+      ])(
+        'does not write the receipt when counting attempts hits %s',
+        async (_label, replies) => {
+          const { release, mark, save } = run();
+          jest
+            .spyOn(service as never, 'evaluateAndSendAlert')
+            .mockResolvedValue({
+              alertSent: false,
+              deliveryFailed: true,
+            } as never);
+          mockRedisService.getClient().multi.mockReturnValueOnce({
+            incr: jest.fn().mockReturnThis(),
+            expire: jest.fn().mockReturnThis(),
+            exec: jest.fn().mockResolvedValue(replies),
+          });
+          await expect(save()).rejects.toThrow();
+          expect(release).toHaveBeenCalled();
+          expect(mark).not.toHaveBeenCalled();
+        },
+      );
+
       it('gives up after the bounded attempts and writes the receipt', async () => {
         const { mark, save } = run();
         jest.spyOn(service as never, 'evaluateAndSendAlert').mockResolvedValue({
           alertSent: false,
           deliveryFailed: true,
         } as never);
-        mockRedisService.getClient().incr.mockResolvedValue(5);
+        mockRedisService.getClient().multi.mockReturnValueOnce({
+          incr: jest.fn().mockReturnThis(),
+          expire: jest.fn().mockReturnThis(),
+          exec: jest.fn().mockResolvedValue([
+            [null, 5],
+            [null, 1],
+          ]),
+        });
         await save();
         expect(mark).toHaveBeenCalledTimes(1);
       });

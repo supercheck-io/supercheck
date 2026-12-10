@@ -1589,8 +1589,8 @@ export class MonitorAggregationService {
     monitorIds: string[],
     from: Date,
     now: Date,
-    /** Exclusive end of the counted period (a past day's midnight); defaults to now, inclusive. Cycles are still
-     * read and judged up to `now`, so one that started before `end` and finished after it counts in full. */
+    /** Exclusive end of the counted period (a past day's midnight); defaults to now, inclusive. Cycles are read
+     * and judged up to `end` plus one cycle margin, so one that started before `end` and finished after it counts in full. */
     end?: Date,
   ): Promise<Map<string, { totalChecks: number; successfulChecks: number }>> {
     const endMs = end ? end.getTime() : now.getTime() + 1;

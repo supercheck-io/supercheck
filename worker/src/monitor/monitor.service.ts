@@ -842,8 +842,19 @@ export class MonitorService {
       if (groupEvaluation && outcome?.deliveryFailed) {
         const redis = this.redisService.getClient();
         const key = `monitor:group:notify-attempts:${monitorId}:${groupEvaluation.executionGroupId}`;
-        const attempts = await redis.incr(key);
-        await redis.expire(key, AGGREGATION_COMPLETED_TTL_SECONDS);
+        // One transaction, so a crash between the two cannot leave the counter without a TTL.
+        const replies = await redis
+          .multi()
+          .incr(key)
+          .expire(key, AGGREGATION_COMPLETED_TTL_SECONDS)
+          .exec();
+        const failed = replies?.find(([error]) => error);
+        if (!replies || failed)
+          throw (
+            failed?.[0] ??
+            new Error(`Counting notify attempts for ${key} failed`)
+          );
+        const attempts = Number(replies[0][1]);
         if (attempts < MAX_GROUP_NOTIFY_ATTEMPTS)
           throw new MonitorAggregationBusyError();
         this.logger.error(
