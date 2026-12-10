@@ -147,6 +147,33 @@ describe('CLI authentication', () => {
       expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({ authenticated: false, removedStoredCredentials: true, keyRevoked: true })
       expect(warn.mock.calls.flat().join(' ')).not.toMatch(/may still be valid/)
     })
+    it('says how many keys created with the token stay active and where to revoke them', async () => {
+      storedToken = 'sck_live_stored'
+      remove.mockResolvedValue({ data: { success: true, kept: { tokens: 2, triggerKeys: 1 } } })
+      await logoutCommand.parseAsync(['node', 'logout'])
+      expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({ keyRevoked: true, kept: { tokens: 2, triggerKeys: 1 } })
+      expect(info.mock.calls.flat().join(' ')).toMatch(/2 CLI token\(s\) under Organization → CLI Tokens and 1 trigger key\(s\) in each job's CI\/CD settings/)
+    })
+    it('says nothing about kept keys when none were created', async () => {
+      storedToken = 'sck_live_stored'
+      remove.mockResolvedValue({ data: { success: true, kept: { tokens: 0, triggerKeys: 0 } } })
+      await logoutCommand.parseAsync(['node', 'logout'])
+      expect(info.mock.calls.flat().join(' ')).not.toMatch(/Left active/)
+      expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({ kept: { tokens: 0, triggerKeys: 0 } })
+    })
+    it('names only the kinds of key it kept', async () => {
+      storedToken = 'sck_live_stored'
+      remove.mockResolvedValue({ data: { success: true, kept: { tokens: 2, triggerKeys: 0 } } })
+      await logoutCommand.parseAsync(['node', 'logout'])
+      const said = info.mock.calls.flat().join(' ')
+      expect(said).toMatch(/Left active: 2 CLI token\(s\) under Organization → CLI Tokens\. /)
+      expect(said).not.toMatch(/trigger key/)
+    })
+    it('leaves kept out of the JSON when the server does not report it', async () => {
+      storedToken = 'sck_live_stored'
+      await logoutCommand.parseAsync(['node', 'logout'])
+      expect(JSON.parse(String(output.mock.calls[0][0]))).not.toHaveProperty('kept')
+    })
     it('revokes against the persisted URL, ignoring SUPERCHECK_URL', async () => {
       storedToken = 'sck_live_stored'
       process.env.SUPERCHECK_URL = 'https://other.example.com'

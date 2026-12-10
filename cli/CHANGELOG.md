@@ -13,6 +13,10 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Monitor flags.** `monitor create` and `monitor update` take `--location` and `--location-strategy`, website SSL flags (`--ssl-check`, `--ssl-warning-days`, `--ssl-alert`), `--request-header`, `--body`, `--body-file`, `--expected-status`, `--keyword`, `--keyword-absent`, and alert flags (`--alerts`, `--failure-threshold`, `--recovery-threshold`, `--notify`, `--incident`, `--incident-severity`).
 - **`validate` checks monitors.** `supercheck validate` also checks the monitors in the config offline and lists every problem.
 
+### Changed
+
+- **`logout` reports kept keys.** `logout` says how many CLI tokens and trigger keys created with the token stay active and where to revoke them; `logout --json` adds them as `kept`. Needs a server that reports them.
+
 ### Fixed
 
 - **Monitor method.** `monitor create` no longer adds `method` to ping, port and synthetic monitors.

@@ -173,7 +173,7 @@ describe("revoking a token through the routes", () => {
     const grandchild = await mint("grandchild", child);
     const authAs = (cliTokenId: string | null) =>
       mockAuth.mockResolvedValue({ userId: owner.id, organizationId: org.id, project: { id: project.id }, isCliAuth: cliTokenId !== null, cliTokenId });
-    return { root, child, grandchild, authAs };
+    return { root, child, grandchild, authAs, org, project, owner };
   };
   const exists = async (id: string) => (await mockDatabase.select({ id: schema.apikey.id }).from(schema.apikey).where(eq(schema.apikey.id, id))).length === 1;
 
@@ -188,6 +188,46 @@ describe("revoking a token through the routes", () => {
     expect(row.enabled).toBe(true);
     expect(row.projectId).toBeTruthy(); // still bound to its own project
     expect(row.permissions).toEqual(["cli:full"]);
+  });
+
+  it("a logout re-parents a trigger key and reports what it kept", async () => {
+    const { root, child, authAs, org, project, owner } = await setup();
+    const [job] = await mockDatabase.insert(schema.jobs).values({ organizationId: org.id, projectId: project.id, name: "J" }).returning();
+    const old = new Date(Date.now() - 60_000);
+    const [trigger] = await mockDatabase.insert(schema.apikey).values({
+      id: randomUUID(), key: randomUUID(), referenceId: owner.id, createdAt: old, updatedAt: old,
+      jobId: job.id, permissions: [`trigger:${job.id}`], metadata: { parentKeyId: root },
+    }).returning();
+    // An expired trigger key no longer works, so it is not reported as left active.
+    await mockDatabase.insert(schema.apikey).values({
+      id: randomUUID(), key: randomUUID(), referenceId: owner.id, createdAt: old, updatedAt: old, expiresAt: old,
+      jobId: job.id, permissions: [`trigger:${job.id}`], metadata: { parentKeyId: root },
+    });
+    authAs(root);
+    const response = await selfRevoke();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ kept: { tokens: 2, triggerKeys: 1 } }); // child, grandchild; trigger
+    const [t] = await mockDatabase.select().from(schema.apikey).where(eq(schema.apikey.id, trigger.id));
+    expect(t.metadata).not.toHaveProperty("parentKeyId");
+    expect(t.updatedAt.getTime()).toBeGreaterThan(old.getTime());
+    const [c] = await mockDatabase.select().from(schema.apikey).where(eq(schema.apikey.id, child));
+    expect(c.metadata).not.toHaveProperty("parentKeyId");
+  });
+
+  it("a logout refuses, changing nothing, when a child sits outside the token's project", async () => {
+    const { root, child, authAs, org, owner } = await setup();
+    const [otherProject] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "Other" }).returning();
+    const [stray] = await mockDatabase.insert(schema.apikey).values({
+      id: randomUUID(), key: randomUUID(), referenceId: owner.id, createdAt: new Date(), updatedAt: new Date(),
+      projectId: otherProject.id, metadata: { parentKeyId: root },
+    }).returning();
+    authAs(root);
+    expect((await selfRevoke()).status).toBe(500);
+    expect(await exists(root)).toBe(true);
+    const [c] = await mockDatabase.select().from(schema.apikey).where(eq(schema.apikey.id, child));
+    expect(c.metadata).toHaveProperty("parentKeyId", root);
+    const [s] = await mockDatabase.select().from(schema.apikey).where(eq(schema.apikey.id, stray.id));
+    expect(s.metadata).toEqual({ parentKeyId: root });
   });
 
   it("after a middle token logs out, revoking the top token still reaches the orphaned grandchild", async () => {

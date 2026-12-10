@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/utils/db";
+import { apikey } from "@/db/schema";
+import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { deleteKeyKeepingChildren, lockProjectForKeyIssuance } from "@/lib/auth/cli-key-service";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
@@ -31,7 +33,18 @@ export async function DELETE() {
     // Same project lock as every other tree change, so concurrent revokes of nested tokens cannot deadlock.
     const kept = await db.transaction(async (tx) => {
       await lockProjectForKeyIssuance(tx, context.project.id);
-      return deleteKeyKeepingChildren(tx, tokenId);
+      const keptIds = await deleteKeyKeepingChildren(tx, tokenId, {
+        projectId: context.project.id,
+        organizationId: context.organizationId,
+      });
+      const keptRows = keptIds.length
+        ? await tx.select({ jobId: apikey.jobId }).from(apikey).where(and(
+            inArray(apikey.id, keptIds),
+            eq(apikey.enabled, true),
+            or(isNull(apikey.expiresAt), gt(apikey.expiresAt, new Date())),
+          )) // only keys that still work count as left active
+        : [];
+      return { ids: keptIds, triggerKeys: keptRows.filter((r) => r.jobId).length, tokens: keptRows.filter((r) => !r.jobId).length };
     });
 
     await logAuditEvent({
@@ -40,7 +53,7 @@ export async function DELETE() {
       action: "cli_token_revoked",
       resource: "api_key",
       resourceId: tokenId,
-      metadata: { projectId: context.project.id, self: true, keptChildren: kept },
+      metadata: { projectId: context.project.id, self: true, keptChildren: kept.ids },
       success: true,
     });
 
@@ -49,6 +62,8 @@ export async function DELETE() {
     return NextResponse.json({
       success: true,
       message: "CLI token revoked successfully",
+      // Keys this token created stay active; the CLI tells the user where to revoke them.
+      kept: { tokens: kept.tokens, triggerKeys: kept.triggerKeys },
     });
   } catch (error) {
     if (isAuthError(error)) {
