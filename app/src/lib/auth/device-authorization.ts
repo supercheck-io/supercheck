@@ -299,14 +299,16 @@ export async function approveDeviceGrant(input: {
 
 export async function denyDeviceGrant(input: {
   userCode: string;
+  userId: string;
   now?: Date;
 }): Promise<DecisionResult> {
   const now = input.now ?? new Date();
   return db.transaction(async (tx): Promise<DecisionResult> => {
     const grant = await lockGrantByUserCode(tx, input.userCode);
     if (!grant) return { ok: false, reason: "invalid_code" };
-    // An approval can still be revoked until the CLI exchanges it.
-    if (grant.status !== "pending" && grant.status !== "approved") {
+    // An approval can still be revoked until the CLI exchanges it, but only by the user who approved it:
+    // anyone else holding the code could otherwise cancel another user's login.
+    if (grant.status !== "pending" && !(grant.status === "approved" && grant.approvedUserId === input.userId)) {
       return { ok: false, reason: "not_pending" };
     }
     if (grant.expiresAt <= now) return { ok: false, reason: "expired" };

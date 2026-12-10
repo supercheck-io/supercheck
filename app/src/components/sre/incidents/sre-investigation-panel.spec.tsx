@@ -85,7 +85,10 @@ describe("SreInvestigationPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "may still be running",
     );
-    await waitFor(() => expect(mockInvalidateQueries).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mockInvalidateQueries).toHaveBeenCalledTimes(3));
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["sre", "incident-timeline", "project-1", "incident-1"],
+    });
   });
 
   it("sends one request for a double click", async () => {
@@ -111,6 +114,15 @@ describe("SreInvestigationPanel", () => {
 
     finish({ ok: true, status: 200, json: async () => ({ summary: "done" }) });
     await screen.findByRole("button", { name: "Run investigation" });
+  });
+
+  it("refreshes Activity once the polled investigation stops running", () => {
+    const base = { incidentId: "incident-2", hasPrimaryService: true, serviceMappingHref: "/x", canInvestigate: true };
+    const run = (status: "running" | "completed") => ({ id: "run-1", status, summary: null, completedAt: null });
+    const { rerender } = render(<SreInvestigationPanel {...base} latestInvestigation={run("running")} />);
+    mockInvalidateQueries.mockClear();
+    rerender(<SreInvestigationPanel {...base} latestInvestigation={run("completed")} />);
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: expect.arrayContaining(["incident-2"]) });
   });
 
   it("disables another run when the server reports an active investigation", () => {

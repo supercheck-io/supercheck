@@ -1,6 +1,6 @@
 jest.mock("@/utils/db", () => ({ db: {} }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
-import { windowState } from "./windows";
+import { windowInputSchema, windowState } from "./windows";
 
 const at = (m: number) => new Date(Date.UTC(2026, 10, 20, 1, m));
 const row = (extra = {}) => ({ recurrence: "once", cancelledAt: null, completedAt: null, occurrenceStartsAt: at(0), occurrenceEndsAt: at(60), ...extra });
@@ -19,5 +19,15 @@ describe("windowState", () => {
     [row({ recurrence: "weekly", cancelledAt: at(70) }), at(80), "cancelled"],
   ])("%j at %s is %s", (value, now, state) => {
     expect(windowState(value as never, now)).toBe(state);
+  });
+});
+
+describe("window dates", () => {
+  const base = { title: "t", scope: "project", recurrence: "once", timezone: "UTC", localStartTime: "23:59", durationMinutes: 60 };
+  it("rejects a start after 2100 with a clear message instead of failing later", () => {
+    const parsed = windowInputSchema.safeParse({ ...base, startsOn: "9999-12-31" });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues[0].message).toBe("Use a date before 2101");
+    expect(windowInputSchema.safeParse({ ...base, startsOn: "2100-12-31" }).success).toBe(true);
   });
 });
