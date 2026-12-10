@@ -2,6 +2,7 @@ import { useHydrated } from "@/hooks/use-hydrated";
 import { useQuery, useQueryClient, useIsRestoring, keepPreviousData } from "@tanstack/react-query";
 import type { MonitorResultItem } from "@/components/monitors/monitor-detail-client";
 import { Role } from "@/lib/rbac/permissions-client";
+import { pageWithinResultWindow } from "@/lib/monitor-results-window";
 
 export interface MonitorStats {
   period24h: {
@@ -236,12 +237,14 @@ export function useMonitorResults(
       : undefined;
   const timezoneOffset = dayOffset(0);
   const timezoneOffsetEnd = dayOffset(1);
+  // A larger fitted page size must not turn a deep page into a 400 that no retry recovers from.
+  const page = pageWithinResultWindow(options.page, options.limit);
 
   const query = useQuery({
     queryKey: [
       ...MONITOR_RESULTS_KEY,
       monitorId,
-      options.page,
+      page,
       options.limit,
       dateString,
       options.location,
@@ -249,7 +252,7 @@ export function useMonitorResults(
     ],
     queryFn: () =>
       fetchMonitorResults(monitorId, {
-        page: options.page,
+        page,
         limit: options.limit,
         date: dateString,
         timezoneOffset,

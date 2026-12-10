@@ -16200,6 +16200,34 @@
         "required": [
           "name",
           "type"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "heartbeat"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "frequencyMinutes": {
+                  "maximum": 44640
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "frequencyMinutes": {
+                  "maximum": 1440
+                }
+              }
+            }
+          }
         ]
       },
       "MonitorUpdateRequest": {

@@ -77,7 +77,7 @@ import {
   resolvePublicAddress,
   vettedLookup,
 } from '../common/utils/pinned-monitor-request';
-import type { LookupFunction } from 'node:net';
+import { isIP, type LookupFunction } from 'node:net';
 import { allowInternalMonitorTargets } from '../common/utils/url-validator';
 import {
   AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS,
@@ -346,6 +346,7 @@ export class MonitorService {
             expectedStatusCodes:
               jobData.config?.expectedStatusCodes || '200-299',
           };
+          const websiteStartedAt = Date.now();
           ({ status, details, responseTimeMs, isUp } =
             await this.executeHttpRequest(
               jobData.target,
@@ -385,13 +386,24 @@ export class MonitorService {
 
             if (shouldCheckSsl) {
               try {
+                // The probe shares the check's time budget, so a slow site cannot take twice the timeout.
+                const budgetMs =
+                  checkTimeoutSeconds(
+                    jobData.config.timeoutSeconds,
+                    TIMEOUTS_SECONDS.HTTP_REQUEST_DEFAULT,
+                  ) * 1000;
+                const remainingSeconds =
+                  Math.max(1000, budgetMs - (Date.now() - websiteStartedAt)) /
+                  1000;
                 const sslResult = await this.executeSslCheck(jobData.target, {
                   sslDaysUntilExpirationWarning:
                     jobData.config.sslDaysUntilExpirationWarning ??
                     SECURITY.SSL_DEFAULT_WARNING_DAYS,
-                  timeoutSeconds:
+                  timeoutSeconds: Math.min(
                     jobData.config.timeoutSeconds ??
-                    TIMEOUTS_SECONDS.SSL_CHECK_DEFAULT,
+                      TIMEOUTS_SECONDS.SSL_CHECK_DEFAULT,
+                    remainingSeconds,
+                  ),
                 });
 
                 // Stamp only when a certificate was read, so a failed handshake is retried next check.
@@ -770,9 +782,14 @@ export class MonitorService {
           ? 'Monitor has recovered'
           : `Monitor has recovered (${upCount}/${locationCount} locations up)`;
 
-    const avgResponseTime =
-      results.reduce((sum, r) => sum + (r.responseTimeMs || 0), 0) /
-      results.length;
+    // Up regions only (> 0 ms), like the stored response-time stats: a failed region's time is not a response.
+    const respondingTimes = results
+      .filter((r) => r.isUp && (r.responseTimeMs ?? 0) > 0)
+      .map((r) => r.responseTimeMs as number);
+    const avgResponseTime = respondingTimes.length
+      ? respondingTimes.reduce((sum, ms) => sum + ms, 0) /
+        respondingTimes.length
+      : 0;
 
     if (previousStatus !== currentStatus) {
       this.logger.log(
@@ -1469,7 +1486,10 @@ export class MonitorService {
           return {
             status: 'error',
             details: {
-              errorMessage: error.actionable.userMessage,
+              // The reason names the field (e.g. an oversized header), never its value.
+              errorMessage: configValidation.error
+                ? `Invalid monitor configuration: ${configValidation.error.slice(0, 300)}`
+                : error.actionable.userMessage,
               errorType: 'validation_error',
               correlationId: error.correlationId,
             },
@@ -2472,9 +2492,11 @@ export class MonitorService {
         }
       }
 
+      // An IPv6 literal arrives bracketed from the URL parser; dialling and lookups need the bare address.
+      hostname = hostname.replace(/^\[|\]$/g, '');
       // Dial only vetted addresses: a second lookup could rebind to a private host.
       const lookup = await vettedLookup(
-        hostname.replace(/^\[|\]$/g, ''),
+        hostname,
         allowInternalMonitorTargets(),
       );
 
@@ -2491,7 +2513,8 @@ export class MonitorService {
             lookup, // Node's default autoSelectFamily falls back across the vetted addresses
             port: port,
             rejectUnauthorized: false, // Allow connection to inspect invalid/expired certificates
-            servername: hostname, // SNI support for proper certificate validation
+            // SNI is for names only (RFC 6066): a literal IP sends none.
+            ...(isIP(hostname) ? {} : { servername: hostname }),
             secureProtocol: 'TLS_method', // Use modern TLS
             // Don't set socket timeout here to avoid dual timeout issue
           },
@@ -2640,16 +2663,21 @@ export class MonitorService {
         `SSL Check to ${target} failed: ${getErrorMessage(error)}`,
       );
 
-      if (getErrorMessage(error).includes('timeout')) {
+      // Codes can sit inside an AggregateError (multi-address connect) with an empty message.
+      const sslCodes = networkErrorCodes(error);
+      if (isTimeoutError(error)) {
         status = 'timeout';
         details.errorMessage = `SSL connection timeout after ${timeout}ms`;
-      } else if ((error as NodeJS.ErrnoException).code === 'ECONNREFUSED') {
+      } else if (sslCodes.includes('ECONNREFUSED')) {
         status = 'down';
         details.errorMessage = 'Connection refused - SSL service not available';
-      } else if ((error as NodeJS.ErrnoException).code === 'EHOSTUNREACH') {
+      } else if (
+        sslCodes.includes('EHOSTUNREACH') ||
+        sslCodes.includes('ENETUNREACH')
+      ) {
         status = 'down';
         details.errorMessage = 'Host unreachable';
-      } else if ((error as NodeJS.ErrnoException).code === 'ENOTFOUND') {
+      } else if (isDnsError(error)) {
         status = 'down';
         details.errorMessage = 'Host not found';
       } else if (getErrorMessage(error).includes('handshake')) {

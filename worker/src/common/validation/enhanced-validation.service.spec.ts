@@ -44,3 +44,31 @@ describe('EnhancedValidationService URL validation', () => {
     ).toMatchObject({ valid: true });
   });
 });
+
+describe('EnhancedValidationService configuration', () => {
+  const service = new EnhancedValidationService();
+
+  // The app saves these as the defaults (2xx, GET), and the check reads them that way.
+  it.each([
+    [{ expectedStatusCodes: '' }],
+    [{ expectedStatusCodes: '  ' }],
+    [{ expectedStatusCodes: null }],
+    [{ method: null }],
+    [{ method: '' }],
+    [{ method: 'post' }],
+    [{ expectedStatusCodes: '2XX' }],
+    [{ expectedStatusCodes: '200, 3Xx' }],
+  ])('accepts %j as the check would run it', (config) => {
+    expect(service.validateConfiguration(config)).toEqual({ valid: true });
+  });
+
+  it.each([
+    [{ expectedStatusCodes: 'abc' }],
+    [{ method: 'TRACE' }],
+    [{ method: 5 }],
+  ])('still rejects %j', (config) => {
+    expect(service.validateConfiguration(config)).toMatchObject({
+      valid: false,
+    });
+  });
+});

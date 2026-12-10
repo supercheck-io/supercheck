@@ -1589,7 +1589,11 @@ export class MonitorAggregationService {
     monitorIds: string[],
     from: Date,
     now: Date,
+    /** Exclusive end of the counted period (a past day's midnight); defaults to now, inclusive. Cycles are still
+     * read and judged up to `now`, so one that started before `end` and finished after it counts in full. */
+    end?: Date,
   ): Promise<Map<string, { totalChecks: number; successfulChecks: number }>> {
+    const endMs = end ? end.getTime() : now.getTime() + 1;
     const out = new Map<string, { totalChecks: number; successfulChecks: number }>();
     if (monitorIds.length === 0) return out;
     const add = (id: string, total: number, up: number) => {
@@ -1613,7 +1617,7 @@ export class MonitorAggregationService {
           inArray(monitorAggregates.monitorId, monitorIds),
           eq(monitorAggregates.periodType, "hourly"),
           gte(monitorAggregates.periodStart, from),
-          lt(monitorAggregates.periodStart, new Date(lastHour)),
+          lt(monitorAggregates.periodStart, new Date(Math.min(lastHour, endMs))),
         ),
       );
     // One logical row per (monitor, hour): the combined row, else the location rollups.
@@ -1654,7 +1658,7 @@ export class MonitorAggregationService {
         : sql`NOT ((${mid}, to_timestamp(floor(extract(epoch from ${at}) / 3600) * 3600)) IN (
             SELECT c.m, c.h FROM jsonb_to_recordset(${coveredJson}::jsonb) AS c(m uuid, h timestamptz)))`;
     const fromIso = from.toISOString();
-    const toIso = new Date(now.getTime() + 1).toISOString();
+    const toIso = new Date(endMs).toISOString();
     const shapes = await cycleShapes({
       monitorIds,
       base: and(inArray(monitorResults.monitorId, monitorIds), uptimeResults)!,
@@ -1684,7 +1688,7 @@ export class MonitorAggregationService {
           uptimeResults,
           sql`${monitorResults.executionGroupId} IS NULL`,
           gte(monitorResults.checkedAt, from),
-          lt(monitorResults.checkedAt, new Date(now.getTime() + 1)),
+          lt(monitorResults.checkedAt, new Date(endMs)),
           notCovered(sql`${monitorResults.monitorId}`, sql`${monitorResults.checkedAt}`),
         ),
       )
