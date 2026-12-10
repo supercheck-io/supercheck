@@ -43,6 +43,14 @@ describe('k6DeadlineFromScript', () => {
     ],
     ['empty stages', `{ stages: [] }`],
     ['dynamic stage', `{ stages: [{ duration: d, target: 1 }] }`],
+    [
+      'stage spread',
+      `{ stages: [{ duration: '1m', ...{ duration: '30m' }, target: 1 }] }`,
+    ],
+    [
+      'stage computed key',
+      `{ stages: [{ duration: '1m', ['dura' + 'tion']: '30m', target: 1 }] }`,
+    ],
   ])('returns undefined for %s', (_n, opts) => {
     expect(k6DeadlineFromScript(wrap(opts))).toBeUndefined();
   });

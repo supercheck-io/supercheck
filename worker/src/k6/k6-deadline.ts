@@ -63,18 +63,8 @@ export function k6DeadlineFromScript(script: string): number | undefined {
   });
   if (mentions !== 1) return undefined;
   if (!options) return undefined;
-  const props = new Map<string, acorn.Expression | acorn.Pattern>();
-  for (const p of options.properties) {
-    if (p.type !== 'Property' || p.computed) return undefined;
-    const key =
-      p.key.type === 'Identifier'
-        ? p.key.name
-        : p.key.type === 'Literal'
-          ? String(p.key.value)
-          : undefined;
-    if (key === undefined) return undefined;
-    props.set(key, p.value);
-  }
+  const props = literalProps(options);
+  if (!props) return undefined;
   if (UNMODELLED.some((k) => props.has(k))) return undefined;
 
   let planned: number | undefined;
@@ -85,19 +75,10 @@ export function k6DeadlineFromScript(script: string): number | undefined {
     if (stages.elements.length === 0) return undefined; // k6 runs one iteration, not a timed plan
     planned = 0;
     for (const el of stages.elements) {
-      const dur =
-        el?.type === 'ObjectExpression'
-          ? [...el.properties]
-              .reverse()
-              .find(
-                (p) =>
-                  p.type === 'Property' &&
-                  !p.computed &&
-                  p.key.type === 'Identifier' &&
-                  p.key.name === 'duration',
-              )
-          : undefined;
-      const ms = dur?.type === 'Property' ? durationMs(dur.value) : undefined;
+      // Same strict reading as options: a spread or computed key could override duration.
+      const stage =
+        el?.type === 'ObjectExpression' ? literalProps(el) : undefined;
+      const ms = stage ? durationMs(stage.get('duration')) : undefined;
       if (ms === undefined) return undefined;
       planned += ms;
     }
@@ -113,4 +94,23 @@ export function k6DeadlineFromScript(script: string): number | undefined {
   if (planned === undefined || setup === undefined || teardown === undefined)
     return undefined;
   return planned + setup + teardown + 2 * K6_GRACEFUL_MS + DEADLINE_MARGIN_MS;
+}
+
+/** Last-wins plain keys of an object literal, or undefined if any spread or computed key could change them. */
+function literalProps(
+  obj: acorn.ObjectExpression,
+): Map<string, acorn.Expression | acorn.Pattern> | undefined {
+  const props = new Map<string, acorn.Expression | acorn.Pattern>();
+  for (const p of obj.properties) {
+    if (p.type !== 'Property' || p.computed) return undefined;
+    const key =
+      p.key.type === 'Identifier'
+        ? p.key.name
+        : p.key.type === 'Literal'
+          ? String(p.key.value)
+          : undefined;
+    if (key === undefined) return undefined;
+    props.set(key, p.value);
+  }
+  return props;
 }
