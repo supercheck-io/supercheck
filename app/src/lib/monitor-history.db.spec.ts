@@ -366,7 +366,16 @@ it("puts every hourly aggregate in its own bucket in a +05:30 zone on 7d", async
   expect(settled.every((b) => b.total === 4 && b.t % HOUR === 0)).toBe(true);
 });
 
+// The span tests share one monitor: each starts from no windows, so another test's daily window can never merge into
+// its spans (whether they touch depends on the hour the suite runs).
+async function clearMaintenance() {
+  const [row] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
+  await mockDatabase.delete(schema.maintenanceWindows).where(eq(schema.maintenanceWindows.organizationId, row.organizationId!));
+  await mockDatabase.delete(schema.statusPages).where(eq(schema.statusPages.organizationId, row.organizationId!));
+}
+
 it("lists maintenance spans of this monitor only: its project's windows, expanded for a daily series, none from another project or monitor", async () => {
+  await clearMaintenance();
   const [row] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
   const existing = { organizationId: row.organizationId!, projectId: row.projectId! };
   const [otherProject] = await mockDatabase.insert(schema.projects).values({ organizationId: existing.organizationId, name: "Other" }).returning();
@@ -390,6 +399,7 @@ it("lists maintenance spans of this monitor only: its project's windows, expande
 });
 
 it("shades status-page scheduled maintenance over the monitor's components, until it was resolved", async () => {
+  await clearMaintenance();
   const [row] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
   const scope = { organizationId: row.organizationId!, projectId: row.projectId!, monitorId };
   const to = Date.now();
@@ -412,6 +422,7 @@ it("shades status-page scheduled maintenance over the monitor's components, unti
 });
 
 it("leaves out cancelled windows, shows project-wide and once windows, and never shades before a window was created", async () => {
+  await clearMaintenance();
   const [row] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
   const scope = { organizationId: row.organizationId!, projectId: row.projectId!, monitorId };
   const base = { organizationId: scope.organizationId, projectId: scope.projectId, timezone: "UTC", localStartTime: "03:00", durationMinutes: 60, startsOn: "2020-01-01" };
@@ -443,6 +454,7 @@ it("leaves out cancelled windows, shows project-wide and once windows, and never
 });
 
 it("uses a recurring window's stored occurrence times, starts a clipped occurrence at creation, and is not crowded out by old one-off windows", async () => {
+  await clearMaintenance();
   const [row] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
   const projectId = row.projectId!;
   const organizationId = row.organizationId!;
