@@ -33,7 +33,7 @@ function message(error: unknown): string {
 export function isTimeoutError(error: unknown): boolean {
   const codes = networkErrorCodes(error);
   if (codes.length > 0) return codes.every((code) => code === 'ETIMEDOUT');
-  return /timeout|timed out/i.test(message(error));
+  return /timeout|timed out|etimedout/i.test(message(error));
 }
 
 export function isDnsError(error: unknown): boolean {
