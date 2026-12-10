@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
-import { apikey } from "@/db/schema";
+import { apikey, jobs } from "@/db/schema";
 import { clampExpiry } from "@/lib/auth/cli-token-expiry";
 import {
   generateCliToken,
@@ -189,4 +189,31 @@ export async function lockKeyTree(tx: Pick<typeof db, "select" | "execute">, roo
     await tx.select({ id: apikey.id }).from(apikey).where(inArray(apikey.id, fresh)).for("update");
     for (const id of fresh) locked.add(id);
   }
+}
+
+/**
+ * Self-revoke (logout): deletes only `tokenId` and re-parents its direct children onto its own parent (or makes them
+ * roots), so an admin revoke or disable of an ancestor still reaches them. Returns the kept descendant ids.
+ */
+export async function deleteKeyKeepingChildren(
+  tx: DbTransaction,
+  tokenId: string,
+  scope: { projectId: string; organizationId: string },
+): Promise<string[]> {
+  const kept = await lockKeyTree(tx, tokenId);
+  // Children live in the token's project: CLI keys carry it, trigger keys reach it through their job.
+  await tx.execute(sql`
+    UPDATE ${apikey} AS k SET updated_at = now(), metadata = CASE
+      WHEN p.pid IS NULL THEN k.metadata - 'parentKeyId'
+      ELSE jsonb_set(k.metadata, '{parentKeyId}', to_jsonb(p.pid)) END
+    FROM (SELECT metadata->>'parentKeyId' AS pid FROM ${apikey} WHERE id = ${tokenId}) p
+    WHERE k.metadata->>'parentKeyId' = ${tokenId.toLowerCase()}
+      AND (k.project_id = ${scope.projectId}
+        OR k.job_id IN (SELECT id FROM ${jobs} WHERE project_id = ${scope.projectId} AND organization_id = ${scope.organizationId}))`);
+  // A child outside the project would be orphaned and escape ancestor revokes, so refuse (the transaction rolls back).
+  const [orphan] = await tx.select({ id: apikey.id }).from(apikey)
+    .where(sql`${apikey.metadata}->>'parentKeyId' = ${tokenId.toLowerCase()}`).limit(1);
+  if (orphan) throw new Error(`CLI key ${tokenId} has a child outside its project; refusing to orphan it`);
+  await tx.delete(apikey).where(eq(apikey.id, tokenId));
+  return kept;
 }
