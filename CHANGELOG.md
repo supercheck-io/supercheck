@@ -10,42 +10,48 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ## [1.8.0] - 2026-12-11
 
-This release adds two-factor authentication, deploy tracking, status page incident automation and a Help menu, and makes runs, monitors, incidents and billing more reliable.
+This release adds two-factor authentication, deploy tracking, status page incidents from CI and a setup guide, and makes runs, monitors and alerts more reliable.
 
 ### Added
 
 - **Two-factor authentication.** Protect your account with an authenticator app and backup codes. Turn it on under **Account → Security**.
 - **Deploy tracking.** Record deploys from CI, the API or `supercheck deployments` (CLI 0.8.0). Service pages list recent deploys, and AI SRE investigations take them into account.
-- **HTTPS for custom status page domains.** Status pages on your own domain get a certificate automatically. Point the domain's CNAME at the address shown in the status page settings, then select **Verify DNS**.
-- **Status page incidents from CI.** Post, update and resolve public status page incidents from the API or `supercheck status-incident` (CLI 0.8.0), and record a past outage with its start and end times. Automatic incidents take an impact level and a subscriber-notification choice per component.
+- **Status page incidents from CI.** Post, update and resolve status page incidents from the API or `supercheck status-incident` (CLI 0.8.0), and record a past outage with its start and end times.
+- **Automatic status page incidents.** Set an impact level and a subscriber-notification choice for each component.
+- **HTTPS for custom status page domains.** Status pages on your own domain get a certificate automatically. Point the domain's CNAME at the address in the status page settings, then select **Verify DNS**.
+- **Setup guide.** A **Setup guide** button in the top bar shows your setup progress and opens the checklist in a side panel, in place of the dashboard card.
 - **Help menu.** The sidebar's Help menu links to the docs and the changelog and shows the app version.
-- **Setup guide.** Project setup moves from the dashboard card to a **Setup guide** button in the top bar, which shows your progress and opens the checklist in a side panel.
+
+### Changed
+
+- **Monitor response time.** For a monitor checked from several locations, **Current** shows the average of the latest check in each location, and a tooltip lists them.
+- **CLI logout.** `supercheck logout` revokes only the token it signed in with. Job trigger keys and tokens created with it keep working, so CI pipelines are not broken.
+- **API requests.** A request body must be a JSON object, an oversized body answers `413` with the limit, and a well-formed ID that does not exist answers `404`.
+- **Check timeouts.** Monitor check timeouts are capped at 300 seconds.
+- **MCP tools.** Every MCP tool describes the shape of its result.
 
 ### Fixed
 
 - **Run status.** Cancelled runs show as cancelled, and failed runs show a readable reason instead of a false report timeout.
-- **Heartbeat state.** A heartbeat monitor shows up or down as soon as a ping arrives, including a `/fail` ping, instead of waiting for the next check.
-- **Monitor checks.** A check always uses the monitor's current target, a slow AI endpoint or website check is no longer marked missing in a region, and monitors created through the API or CLI get the default incident settings.
-- **Monitor input.** Monitor names, request headers and URLs with embedded credentials are checked when you save, not when the check runs.
-- **Incidents and maintenance.** Incident numbers, maintenance targets and removed monitors are handled consistently in the app, API and MCP, and past maintenance windows list in the order they ended.
-- **API requests.** A request body must be a JSON object, an oversized body answers `413` with the limit, and any well-formed ID that does not exist answers `404`.
+- **k6 runs.** Very short k6 runs have a report and console log, and a k6 script that never ends is stopped at its planned duration.
+- **Heartbeat state.** A heartbeat monitor shows up or down as soon as a ping arrives, including a `/fail` ping.
+- **Monitor checks.** A check always uses the monitor's current target, and a slow AI endpoint or website check is no longer marked missing in a region.
+- **Monitor input.** Names, request headers and URLs with embedded credentials are checked when you save the monitor.
+- **Monitor page.** The monitor detail page loads without shifting.
+- **Incidents and maintenance.** Incident numbers, maintenance targets and removed monitors are handled the same way in the app, API and MCP.
 - **Status page notifications.** Subscriber notifications retry for about 30 minutes, so a short outage of the receiving endpoint no longer drops them.
-- **Connector errors.** A failed connector check shows a short TLS message instead of raw OpenSSL text.
-- **Requirement coverage.** Coverage refreshes after a k6 job runs.
+- **Microsoft Teams.** A Teams channel whose webhook no longer exists fails **Test connection** and alert delivery with a clear message.
 - **Alert history.** Alerts from a deleted monitor or job stay in the alert history.
 - **Run details.** Run details link to the console log, and the failure reason names the first failing test.
-- **Check timeouts.** Monitor check timeouts are capped at 300 seconds.
-- **Supercheck Cloud.** Plan limits, usage reporting, seat changes and account recovery are more reliable.
-- **Monitor response time.** For a monitor checked from several locations, **Current** now shows the average of the latest check in each location, and a tooltip lists them.
-- **Monitor page.** The monitor detail page no longer shifts while its data loads, and the filters and alert form are tidier.
-- **Microsoft Teams.** A Teams channel whose webhook URL no longer exists now fails **Test connection** and alert delivery with a clear message instead of reporting success.
-- **k6 runs.** Very short k6 runs now have a report and console log, a k6 script that never ends is stopped at its planned duration, and the Playground runs k6 directly when only one location can run it.
+- **Requirement coverage.** Coverage refreshes after a k6 job runs.
+- **Connector errors.** A failed connector check shows a short TLS message instead of raw OpenSSL text.
+- **Audit log.** Notification channel changes and test runs started from the API or CLI are recorded.
+- **Limits and usage.** Draft status pages no longer count toward the status page limit, and usage no longer counts deleted projects.
+- **Speed.** Pages that refresh often, such as an open monitor, respond faster.
+
+### Security
+
 - **Secrets in logs.** A script that prints its environment no longer writes encoded secrets to the run log.
-- **Super Admin.** On Supercheck Cloud, Super Admin access requires two-factor authentication, and a super admin can no longer impersonate another super admin.
-- **Audit and limits.** Notification channel changes and test runs started through the API or CLI are in the audit log, draft status pages no longer count toward the status page limit, and usage no longer counts deleted projects.
-- **Database connections.** Pages that refresh often, such as an open monitor, respond faster.
-- **MCP tools.** Every MCP tool now describes its result shape, so clients can read it.
-- **CLI logout.** `supercheck logout` now revokes only the token it signed in with. Job trigger keys and tokens created with it keep working, so CI pipelines are not broken, and logout says how many it left active. Revoking or disabling a token from the dashboard still revokes everything created with it. Once a token has logged out it cannot be revoked from the dashboard, so revoke the keys it left active one by one, or revoke the token that created it.
 
 ## [1.7.0] - 2026-12-05
 
