@@ -47,7 +47,7 @@ export const products: Product[] = [
       },
       {
         title: "History you can read at a glance",
-        body: "Each monitor shows uptime, average response time and P95 response time over the last 24 hours, 7 days or 30 days, plus the last 100 checks and a paginated results table.",
+        body: "Each monitor shows uptime, average response time and P95 response time over the last 24 hours, 7 days or 30 days, plus the last 100 checks and a paginated results table. Heartbeat monitors show 24-hour and 30-day uptime and their pings.",
       },
     ],
     steps: [
