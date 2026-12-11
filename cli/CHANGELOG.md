@@ -16,13 +16,11 @@ This release adds deploy tracking, status page incident commands and monitor fla
 
 ### Added
 
-- **Status page incidents.** `status-incident create`, `update` and `resolve` post and update public incidents, notifying subscribers only with `--notify`. `create --started-at --resolved-at` records an outage that already ended, without notifying subscribers. `maintenance create --start now` starts a window immediately. Needs a server with status page incident updates.
+- **Status page incidents.** `status-incident create`, `update` and `resolve` post and update public incidents, notifying subscribers only with `--notify`. `create --started-at --resolved-at` records an outage that already ended, without notifying subscribers. Needs a server with status page incident updates.
 - **`incident resolve --publish`.** Also publish the resolution to every linked status page with an open public incident, and print the pages that updated. Off by default; needs a server with status page publishing.
 
 - **Deploy tracking.** `deployments record` records a deploy of a service, filling in the commit, author, run link and run reference in GitHub Actions and GitLab CI. `deployments list` lists recorded deploys. Needs a server with deploy tracking.
 - **Monitor flags.** `monitor create` and `monitor update` take `--location` and `--location-strategy`, website SSL flags (`--ssl-check`, `--ssl-warning-days`, `--ssl-alert`), `--request-header`, `--body`, `--body-file`, `--expected-status`, `--keyword`, `--keyword-absent`, and alert flags (`--alerts`, `--failure-threshold`, `--recovery-threshold`, `--notify`, `--incident`, `--incident-severity`).
-- **Status page incidents.** `status-incident create`, `update` and `resolve` post and manage public status page incidents from CI, with `--notify` for subscribers. `--started-at` and `--resolved-at` record an incident that already ended.
-- **Publish on resolve.** `incident resolve --publish` also posts the resolution to the incident's linked status pages.
 - **Start now.** `maintenance create --start now` starts the window immediately, and `--json` returns its `id`.
 - **`validate` checks monitors.** `supercheck validate` also checks the monitors in the config offline and lists every problem.
 
