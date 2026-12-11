@@ -281,7 +281,7 @@ Monitors reference project secrets by name, so a pulled config holds no credenti
 }
 ```
 
-`config.mcpState` (tool-list baseline and change history) belongs to the worker. `deploy` ignores it; `pull` and `diff` drop it, as they do `aiEndpointState`.
+`config.mcpState` (tool-list baseline and change history) is runtime state set by checks. `deploy` ignores it; `pull` and `diff` drop it, as they do `aiEndpointState`.
 
 **Heartbeat monitors**
 
