@@ -245,7 +245,7 @@ Run `supercheck config validate`, preview with `supercheck diff`, apply with `su
 
 Jobs have no `tags` field; a config containing one fails validation.
 
-### Secrets and the AI endpoint preset in `config`
+**Secrets and the AI endpoint preset in `config`**
 
 Monitors reference project secrets by name, so a pulled config holds no credentials.
 
@@ -283,7 +283,7 @@ Monitors reference project secrets by name, so a pulled config holds no credenti
 
 `config.mcpState` (tool-list baseline and change history) belongs to the worker. `deploy` ignores it; `pull` and `diff` drop it, as they do `aiEndpointState`.
 
-### Heartbeat monitors
+**Heartbeat monitors**
 
 ```ts
 {
@@ -304,7 +304,7 @@ Monitors reference project secrets by name, so a pulled config holds no credenti
 
 The ping URL is a secret and never part of the config. `deploy` prints it once when it creates a heartbeat monitor (not with `--json` or `--quiet`); `supercheck monitor heartbeat-url <id>` shows it again. `pull` never writes the URL or runtime state (last ping, late or down), and `diff` ignores them. See [Heartbeat monitors](/docs/app/heartbeat).
 
-### Incident fields in `alertConfig`
+**Incident fields in `alertConfig`**
 
 | Field | Type | Default | Description |
 |---|---|---|---|

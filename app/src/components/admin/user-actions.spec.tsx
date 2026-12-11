@@ -39,3 +39,10 @@ it("never offers a super admin a reset of their own account", async () => {
   expect(await screen.findByText("Can't Delete Yourself")).toBeInTheDocument();
   expect(screen.queryByText("Reset two-factor")).not.toBeInTheDocument();
 });
+
+it("disables impersonation for a super admin row", async () => {
+  render(<UserActions user={{ ...user("u2", false), role: "super_admin" }} onUserUpdate={jest.fn()} />);
+  openMenu();
+  const item = await screen.findByText("Can't Impersonate a Super Admin");
+  expect(item.closest("[role=menuitem]")).toHaveAttribute("aria-disabled", "true");
+});

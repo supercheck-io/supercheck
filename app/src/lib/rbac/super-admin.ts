@@ -7,17 +7,19 @@
 
 import { cache } from "react";
 import { db } from "@/utils/db";
-import { user } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { session, user } from "@/db/schema";
+import { and, eq, isNull, ne, or } from "drizzle-orm";
+import { revokeUserApiCredentials } from "@/lib/security/password-reset-cleanup";
 import { auth } from "@/utils/auth";
 import { Role } from "./permissions";
 import { normalizeRole } from "./role-normalizer";
+import { hasSuperAdminPower } from "./super-admin-power";
 
 async function loadIsSuperAdmin(userId: string): Promise<boolean> {
   try {
     // Query the user's role directly from the database
     const userRecord = await db
-      .select({ role: user.role })
+      .select({ role: user.role, twoFactorEnabled: user.twoFactorEnabled })
       .from(user)
       .where(eq(user.id, userId))
       .limit(1);
@@ -26,7 +28,7 @@ async function loadIsSuperAdmin(userId: string): Promise<boolean> {
       return false;
     }
 
-    return userRecord[0].role === "super_admin";
+    return hasSuperAdminPower(userRecord[0].role, userRecord[0].twoFactorEnabled);
   } catch (error) {
     console.error("Error checking super admin status:", error);
     return false;
@@ -64,6 +66,24 @@ export async function getSuperAdmins(): Promise<
 }
 
 /**
+ * Sets the super_admin role and, in the same transaction, signs the user out and revokes their CLI tokens and
+ * connected apps, so nothing issued before promotion gains admin power. No-op if already a super admin.
+ */
+async function promoteToSuperAdmin(userId: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const promoted = await tx
+      .update(user)
+      .set({ role: "super_admin" })
+      .where(and(eq(user.id, userId), or(isNull(user.role), ne(user.role, "super_admin"))))
+      .returning({ id: user.id });
+    if (promoted.length === 0) return false;
+    await tx.delete(session).where(eq(session.userId, userId));
+    await revokeUserApiCredentials(tx, userId);
+    return true;
+  });
+}
+
+/**
  * Grant super admin role to a user (requires existing super admin)
  */
 export async function grantSuperAdmin(
@@ -81,13 +101,10 @@ export async function grantSuperAdmin(
     }
 
     // Update the target user's role
-    await db
-      .update(user)
-      .set({ role: "super_admin" })
-      .where(eq(user.id, targetUserId));
-
-    // Invalidate all sessions for the target user to force re-authentication
-    await invalidateUserSessions(targetUserId, "role_elevated_to_super_admin");
+    // Already a super admin (or not found): nothing changed, so nobody is signed out.
+    if (!(await promoteToSuperAdmin(targetUserId))) {
+      return { success: false, error: "User not found or already a super admin" };
+    }
 
     // Log the action
     await logAdminAction({
@@ -205,10 +222,7 @@ export async function bootstrapFirstSuperAdmin(
     }
 
     // Grant super admin role
-    await db
-      .update(user)
-      .set({ role: "super_admin" })
-      .where(eq(user.id, existingUser[0].id));
+    if (existingUser[0].role !== "super_admin") await promoteToSuperAdmin(existingUser[0].id);
 
     // Log the bootstrap action (with script context)
     try {
@@ -256,7 +270,6 @@ async function invalidateUserSessions(
     // Note: Better Auth doesn't provide a bulk session revocation API by userId,
     // so we use direct database access for this admin operation
     const { db } = await import("@/utils/db");
-    const { session } = await import("@/db/schema");
     const { eq } = await import("drizzle-orm");
 
     const deletedSessions = await db
