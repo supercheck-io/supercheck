@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemberSeats, PENDING_REFRESH_MS, seatChangePreview } from "./member-seats";
+import { MemberSeats, PENDING_REFRESH_MS, plusUpgradeHint, seatChangePreview } from "./member-seats";
 
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 
@@ -28,7 +28,9 @@ describe("MemberSeats", () => {
 
   it("tells Plus organizations what Pro offers", () => {
     render(<MemberSeats plan="plus" seats={{ current: 5, limit: 5 }} canManage onSaved={jest.fn()} />);
-    expect(screen.getByText(/Need more than 5 members\? Pro includes 25, and extra members are \$8 per member per month, up to 100 members/)).toBeInTheDocument();
+    // The upgrade hint lives in the Resource limits info popover (subscription tab).
+    expect(plusUpgradeHint(5)).toBe("Need more than 5 members? Pro includes 25, and extra members are $8 per member per month, up to 100 members.");
+    expect(screen.queryByText(/Need more than/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 

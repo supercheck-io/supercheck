@@ -11,6 +11,7 @@ import {
   auditLogs, member, verification,
 } from '@/db/schema';
 import { requireAdmin } from '@/lib/admin';
+import { revokeUserApiCredentials } from '@/lib/security/password-reset-cleanup';
 import { adminDeniedResponse } from '@/lib/admin-errors';
 import { getCurrentUser } from '@/lib/session';
 import { auth } from '@/utils/auth';
@@ -130,6 +131,18 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         );
       }
       updatedUser = outcome;
+    } else if (before && before.role !== 'super_admin' && changes.role === 'super_admin') {
+      // Promotion and sign-out commit together: a session someone else already holds must never gain admin
+      // power, and the row lock orders this against a concurrent impersonation of the same user.
+      updatedUser = await db.transaction(async (tx) => {
+        const [promoted] = await applyChanges(tx);
+        if (promoted) {
+          await tx.delete(session).where(eq(session.userId, resolvedParams.id));
+          // CLI tokens, MCP connections and pending device logins resolve their owner's super-admin power too.
+          await revokeUserApiCredentials(tx, resolvedParams.id);
+        }
+        return promoted;
+      });
     } else {
       [updatedUser] = await applyChanges(db);
     }
@@ -409,42 +422,58 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
       // Verify target user exists
       if (!isUuid((await params).id)) return NextResponse.json({ error: "User not found" }, { status: 404 });
-      const [targetUser] = await db
-        .select()
-        .from(user)
-        .where(eq(user.id, resolvedParams.id))
-        .limit(1);
+      // The target row stays locked until the session switch commits, so a concurrent promotion either
+      // finishes first (and is seen below) or waits and then signs this session out with the user's others.
+      const outcome = await db.transaction(async (tx) => {
+        const [targetUser] = await tx
+          .select()
+          .from(user)
+          .where(eq(user.id, resolvedParams.id))
+          .limit(1)
+          .for('update');
       
-      if (!targetUser) {
-        return NextResponse.json(
-          { success: false, error: 'Target user not found' },
-          { status: 404 }
-        );
-      }
+        if (!targetUser) {
+          return NextResponse.json(
+            { success: false, error: 'Target user not found' },
+            { status: 404 }
+          );
+        }
 
-      // Note: We don't create defaults during impersonation
-      // This allows admins to impersonate invited users without creating unwanted organizations
+        // Acting as another super admin would skip their two-factor check and file admin actions under their name.
+        if (targetUser.role === 'super_admin') {
+          return NextResponse.json(
+            { success: false, error: 'Super admins cannot be impersonated' },
+            { status: 403 }
+          );
+        }
 
-      // Update session to impersonate the target user
-      // Store the original user ID in impersonatedBy field and optionally set organization context
-      const impersonated = await db
-        .update(session)
-        .set({
-          userId: targetUser.id,
-          impersonatedBy: sessionData.user.id,
-          activeOrganizationId: organizationId || null, // Set specific organization if provided
-          activeProjectId: null, // Clear project context to force default project selection
-          updatedAt: new Date()
-        })
-        // Only from a session that is not already impersonating: atomic with the check above.
-        .where(and(eq(session.token, sessionData.session.token), isNull(session.impersonatedBy)))
-        .returning({ id: session.id });
-      if (!impersonated.length) {
-        return NextResponse.json(
-          { success: false, error: 'Stop the current impersonation first' },
-          { status: 400 }
-        );
-      }
+        // Note: We don't create defaults during impersonation
+        // This allows admins to impersonate invited users without creating unwanted organizations
+
+        // Update session to impersonate the target user
+        // Store the original user ID in impersonatedBy field and optionally set organization context
+        const impersonated = await tx
+          .update(session)
+          .set({
+            userId: targetUser.id,
+            impersonatedBy: sessionData.user.id,
+            activeOrganizationId: organizationId || null, // Set specific organization if provided
+            activeProjectId: null, // Clear project context to force default project selection
+            updatedAt: new Date()
+          })
+          // Only from a session that is not already impersonating: atomic with the check above.
+          .where(and(eq(session.token, sessionData.session.token), isNull(session.impersonatedBy)))
+          .returning({ id: session.id });
+        if (!impersonated.length) {
+          return NextResponse.json(
+            { success: false, error: 'Stop the current impersonation first' },
+            { status: 400 }
+          );
+        }
+        return targetUser;
+      });
+      if (outcome instanceof NextResponse) return outcome;
+      const targetUser = outcome;
       
       // Log the impersonation event for audit trail
       await logImpersonationEvent(
