@@ -28,7 +28,7 @@ describe("monitors DataTable paging", () => {
     expect(screen.getByText("Monitor 0")).toBeInTheDocument();
   });
 
-  it("gives fill columns a shrinking share and spaces the other columns evenly", async () => {
+  it("gives fill columns two shares and every other data column one", async () => {
     const fillColumns: ColumnDef<Row>[] = [
       { accessorKey: "name", meta: { fill: true }, header: "Name", cell: ({ getValue }) => getValue() },
       { id: "target", meta: { fill: true }, header: "Target", cell: () => "https://example.com" },
@@ -38,16 +38,16 @@ describe("monitors DataTable paging", () => {
     ];
     render(<DataTable columns={fillColumns} data={rows(1)} pageSize={10} hideToolbar />, { wrapper });
     await act(async () => {});
-    // Two other data columns: fills share 76%, the rest 24% between Type and Status.
+    // Two fills and two other columns: 6 shares, so 33.33% per fill and 16.67% per other column.
     for (const [header, cell] of [["Name", "Monitor 0"], ["Target", "https://example.com"]]) {
       expect(screen.getByRole("columnheader", { name: header })).toHaveClass("max-w-0", "min-w-28");
-      expect(screen.getByRole("columnheader", { name: header })).toHaveStyle({ width: "38%" });
-      expect(screen.getByRole("cell", { name: cell })).toHaveStyle({ width: "38%" });
+      expect(screen.getByRole("columnheader", { name: header })).toHaveStyle({ width: "33.33%" });
+      expect(screen.getByRole("cell", { name: cell })).toHaveStyle({ width: "33.33%" });
     }
     for (const [header, cell] of [["Type", "HTTP"], ["Status", "Up"]]) {
       expect(screen.getByRole("columnheader", { name: header })).not.toHaveClass("max-w-0");
-      expect(screen.getByRole("columnheader", { name: header })).toHaveStyle({ width: "12%" });
-      expect(screen.getByRole("cell", { name: cell })).toHaveStyle({ width: "12%" });
+      expect(screen.getByRole("columnheader", { name: header })).toHaveStyle({ width: "16.67%" });
+      expect(screen.getByRole("cell", { name: cell })).toHaveStyle({ width: "16.67%" });
     }
     // The row menu keeps its natural width.
     expect(screen.getByRole("cell", { name: "menu" }).getAttribute("style")).toBeNull();
