@@ -120,7 +120,7 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
                           [TriangleAlert, "Keep in mind", option.limits],
                           [ServerCog, "Self-hosting", option.selfHost],
                         ] as const
-                      ).map(([Icon, term, value]) => (
+                      ).filter(([, , value]) => value).map(([Icon, term, value]) => (
                         <div key={term}>
                           <dt className="flex items-center gap-1.5 font-medium">
                             <Icon className="size-3.5 text-fd-muted-foreground" aria-hidden="true" />
