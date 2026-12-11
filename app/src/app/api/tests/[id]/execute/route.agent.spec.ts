@@ -35,6 +35,8 @@ jest.mock("@/lib/location-registry", () => ({
 jest.mock("@/lib/variable-resolver", () => ({ resolveProjectVariables: async () => ({ variables: {}, secrets: {}, files: [] }) }));
 jest.mock("@/lib/test-script", () => ({ decodeStoredTestScript: (s: string) => s }));
 jest.mock("@/lib/k6-validator", () => ({ validateK6Script: jest.fn() }));
+const logAuditEvent = jest.fn();
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => logAuditEvent(...a) }));
 const addTestToQueue = jest.fn();
 jest.mock("@/lib/queue", () => ({ addTestToQueue: (...a: unknown[]) => addTestToQueue(...a), addK6TestToQueue: jest.fn() }));
 const findFirst = jest.fn();
@@ -70,6 +72,7 @@ beforeEach(() => {
   findFirst.mockReset().mockResolvedValue(agentTest);
   addTestToQueue.mockReset().mockResolvedValue({ status: "queued", position: 1 });
   insert.mockClear();
+  logAuditEvent.mockReset().mockResolvedValue(undefined);
 });
 
 describe("POST /api/tests/[id]/execute for an agent test", () => {
@@ -78,6 +81,28 @@ describe("POST /api/tests/[id]/execute for an agent test", () => {
     const res = await post();
     expect(res.status).toBe(200);
     expect(addTestToQueue).toHaveBeenCalledWith(expect.objectContaining({ testId: ID, testType: "agent" }));
+  });
+
+  it("records playground_test_executed for an admitted run, and survives an audit failure", async () => {
+    requireAuthContext.mockResolvedValue(ctx("project_editor"));
+    expect((await post()).status).toBe(200);
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({
+      userId: "u1", organizationId: "org-1", action: "playground_test_executed", resourceId: ID,
+      metadata: expect.objectContaining({ projectId: "p1", runId: "run-1", testType: "agent" }),
+    }));
+    logAuditEvent.mockRejectedValue(new Error("audit down"));
+    const spy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    expect((await post()).status).toBe(200);
+    spy.mockRestore();
+  });
+
+  it("does not audit a run the queue rejected", async () => {
+    requireAuthContext.mockResolvedValue(ctx("project_editor"));
+    addTestToQueue.mockRejectedValue(new Error("boom"));
+    const spy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    await post();
+    spy.mockRestore();
+    expect(logAuditEvent).not.toHaveBeenCalled();
   });
 
   it("leaves testType off for a browser test", async () => {

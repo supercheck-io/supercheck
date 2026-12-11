@@ -103,6 +103,7 @@ describe("SpendingLimits loading recovery", () => {
     render(<SpendingLimits organizationId="org_1" />);
     expect(await screen.findByText(/Remove 2 recipient\(s\) to save/)).toBeInTheDocument();
     expect(screen.getByText("user11@example.com")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "About the monthly overage cap" }));
     expect(screen.getByText("No cap. All overage is billed.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(fetchMock.mock.calls.some((call) => call[1]?.method === "PATCH")).toBe(false);
@@ -224,6 +225,7 @@ describe("SpendingLimits loading recovery", () => {
     expect(await screen.findByRole("switch", { name: "Monthly overage cap" })).toBeDisabled();
     expect(screen.getByRole("spinbutton", { name: "Monthly overage cap in USD" })).toBeDisabled();
     expect(screen.getByText("Only the organization owner can change the cap. You can change alerts.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "About the hard stop" }));
     expect(screen.getByText("Usage keeps running and is billed at overage rates. Alerts still go out.")).toBeInTheDocument();
     expect(screen.getByText("HTTP, website, ping, port, heartbeat and MCP monitors keep running.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save alerts" }));
@@ -232,5 +234,35 @@ describe("SpendingLimits loading recovery", () => {
     expect(body).not.toHaveProperty("enableSpendingLimit");
     expect(body).not.toHaveProperty("monthlySpendingLimitDollars");
     expect(body).not.toHaveProperty("hardStopOnLimit");
+  });
+});
+
+describe("SpendingLimits help popovers", () => {
+  const originalFetch = global.fetch;
+  afterEach(() => { global.fetch = originalFetch; });
+
+  it("keeps the explanations reachable from the info buttons", async () => {
+    global.fetch = jest.fn(async (url: string) => ({
+      ok: true,
+      json: async () => String(url).endsWith("/settings")
+        ? {
+          id: "s1", organizationId: "org_1", monthlySpendingLimitCents: 7000, monthlySpendingLimitDollars: 70,
+          enableSpendingLimit: true, hardStopOnLimit: true, notifyAt50Percent: false, notifyAt80Percent: true,
+          notifyAt90Percent: true, notifyAt100Percent: true, notificationEmails: [],
+        }
+        : { organizationId: "org_1", spending: null },
+    })) as unknown as typeof fetch;
+    render(<SpendingLimits organizationId="org_1" />);
+    const cases: [string, RegExp][] = [
+      ["About overage cap and alerts", /choose who gets usage emails/],
+      ["About the monthly overage cap", /Excludes your subscription fee and taxes/],
+      ["About the hard stop", /MCP monitors keep running/],
+      ["About usage alerts", /owners and admins always get alerts/],
+    ];
+    for (const [name, text] of cases) {
+      fireEvent.click(await screen.findByRole("button", { name }));
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    }
   });
 });

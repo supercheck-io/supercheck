@@ -77,7 +77,7 @@ export async function GET() {
         db
           .select({ count: sql<number>`count(*)` })
           .from(projects)
-          .where(eq(projects.organizationId, organizationId)),
+          .where(and(eq(projects.organizationId, organizationId), ne(projects.status, "deleted"))),
         db
           .select({ count: sql<number>`count(*)` })
           .from(member)

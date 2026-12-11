@@ -863,6 +863,30 @@ describe('K6ExecutionService', () => {
       expect(writtenContent).not.toContain('super-secret-value');
     });
 
+    it('should redact the encoded secrets map when a script logs its env', async () => {
+      const blob = Buffer.from(
+        JSON.stringify({ API_TOKEN: 'super-secret-value' }),
+      ).toString('base64');
+      mockContainerExecutorService.executeInContainer.mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: `ENVB64=${blob}`,
+        stderr: '',
+        error: null,
+        timedOut: false,
+      });
+
+      const result = await service['executeK6Binary'](
+        ['run', 'test.js'],
+        'export default function() {}',
+        '/tmp/k6-test',
+        'run-123',
+        'run-123-abc',
+        { SUPERCHECK_SECRETS_B64: blob },
+      );
+
+      expect(result.stdout).toBe('ENVB64=[SECRET]');
+    });
+
     it('should redact literal secrets containing regex chars and overlapping values', () => {
       const redacted = (service as any).redactSecretsFromText(
         'a.b[c] then abc then ab',
@@ -1377,11 +1401,86 @@ describe('K6ExecutionService', () => {
               ? null
               : 'k6 exited with code 1 before producing a summary',
           );
-        expect(result.reportUrl).toBeNull();
+        expect(result.reportUrl).toBe(
+          exitCode === 1 ? null : 'https://example.com/run/index.html',
+        );
+        // The console log is uploaded and linked even when no report was generated.
+        expect(result.logsUrl).toBe('https://example.com/run/console.log');
         expect(result.summaryUrl).toBe('https://example.com/run/summary.json');
         fs.access.mockResolvedValue(undefined);
       },
     );
+
+    it('writes the summary as the report and links the console log when the dashboard wrote no HTML', async () => {
+      const fs = jest.requireMock('fs/promises');
+      const { pathExists } = jest.requireMock('../../common/utils/file-search');
+      fs.access.mockRejectedValue(new Error('missing HTML'));
+      fs.readFile.mockResolvedValue(
+        '{"metrics":{"http_reqs":{"count":2,"rate":1.5}}}',
+      );
+      fs.rename = jest.fn().mockResolvedValue(undefined);
+      fs.copyFile = jest.fn().mockResolvedValue(undefined);
+      fs.writeFile.mockClear();
+      pathExists.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+      Object.assign(mockS3Service, {
+        prepareFileVariables: jest
+          .fn()
+          .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
+        getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
+        uploadDirectory: jest.fn().mockResolvedValue(undefined),
+        getBaseUrlForEntity: jest
+          .fn()
+          .mockReturnValue('https://example.com/run'),
+      });
+      const storeReportMetadata = jest.fn().mockResolvedValue(undefined);
+      Object.assign(mockDbService, { storeReportMetadata });
+      jest
+        .spyOn(service, 'allocateDashboardPort' as never)
+        .mockResolvedValue(0 as never);
+      jest.spyOn(service, 'executeK6Binary' as never).mockResolvedValue({
+        exitCode: 0,
+        billableMs: 1000,
+        stdout: 'running (01.0s), 1/1 VUs',
+        stderr: '',
+        error: null,
+        timedOut: false,
+      } as never);
+
+      try {
+        const result = await service.runK6Test({
+          runId: 'run-1',
+          testId: 'test-1',
+          organizationId: 'org-1',
+          projectId: 'project-1',
+          tests: [],
+          script: 'export default function() {}',
+          location: 'local',
+        });
+
+        // The run ends with a report the UI can show, even without dashboard HTML.
+        expect(result.reportUrl).toBe('https://example.com/run/index.html');
+        expect(result.consoleUrl).toBe('https://example.com/run/console.log');
+        expect(result.logsUrl).toBe('https://example.com/run/console.log');
+        const reportWrite = fs.writeFile.mock.calls.find(
+          ([file]: [string]) => file === '/tmp/safe-path/report/index.html',
+        );
+        expect(reportWrite?.[1]).toContain('http_reqs');
+        // The app opens report.html, so the fallback writes that name too.
+        const exportWrite = fs.writeFile.mock.calls.find(
+          ([file]: [string]) => file === '/tmp/safe-path/report/report.html',
+        );
+        expect(exportWrite?.[1]).toBe(reportWrite?.[1]);
+        expect(storeReportMetadata).toHaveBeenCalledWith(
+          expect.objectContaining({
+            reportPath: 'run-1/report',
+            s3Url: 'https://example.com/run/index.html',
+          }),
+        );
+      } finally {
+        fs.access.mockResolvedValue(undefined);
+        pathExists.mockResolvedValue(true);
+      }
+    });
 
     describe.each([
       ['never started because of a worker restart', 0, true, false],

@@ -8,6 +8,7 @@ jest.mock("@/lib/session-security", () => ({ checkAdminRateLimit: jest.fn(async 
 jest.mock("@/lib/rbac/middleware", () => ({ isImpersonatedSession: jest.fn(async () => false) }));
 import { isImpersonatedSession } from "@/lib/rbac/middleware";
 jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), transaction: jest.fn(), update: jest.fn() } }));
+jest.mock("@/lib/security/password-reset-cleanup", () => ({ revokeUserApiCredentials: jest.fn() }));
 jest.mock("@/lib/user-avatar", () => ({ pruneAvatars: jest.fn() }));
 jest.mock("@/lib/deletion/org-state");
 jest.mock("@/lib/deletion/organization", () => {
@@ -21,7 +22,8 @@ import { db } from "@/utils/db";
 import { getCurrentUser } from "@/lib/session";
 import { logAdminEvent } from "@/lib/audit-logger";
 import { pruneAvatars } from "@/lib/user-avatar";
-import { verification } from "@/db/schema";
+import { session, verification } from "@/db/schema";
+import { revokeUserApiCredentials } from "@/lib/security/password-reset-cleanup";
 import { DELETE, POST, PUT } from "./route";
 beforeEach(() => {
   jest.clearAllMocks();
@@ -85,7 +87,10 @@ it("refuses when a concurrent request already turned the session into an imperso
   const { auth } = jest.requireMock("@/utils/auth") as { auth: { api: { getSession: jest.Mock } } };
   auth.api.getSession.mockResolvedValueOnce({ session: { id: "s1", token: "t1" }, user: { id: "admin" } });
   const update = { set: () => update, where: () => update, returning: async () => [] };
-  (db.update as jest.Mock).mockReturnValueOnce(update);
+  (db.transaction as jest.Mock).mockImplementation(async (fn) => fn({
+    select: () => ({ from: () => ({ where: () => ({ limit: () => ({ for: async () => [{ id: "0c11ab1e-7460-5139-b3b8-920f69f95082", role: "project_viewer" }] }) }) }) }),
+    update: () => update,
+  }));
   const request = new NextRequest("http://localhost/api/admin/users/target", {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "impersonate" }),
   });
@@ -93,6 +98,25 @@ it("refuses when a concurrent request already turned the session into an imperso
   expect(response.status).toBe(400);
   const { logImpersonationEvent } = jest.requireMock("@/lib/audit-logger") as { logImpersonationEvent: jest.Mock };
   expect(logImpersonationEvent).not.toHaveBeenCalled();
+});
+
+it("refuses to impersonate another super admin", async () => {
+  const { auth } = jest.requireMock("@/utils/auth") as { auth: { api: { getSession: jest.Mock } } };
+  auth.api.getSession.mockResolvedValueOnce({ session: { id: "s1", token: "t1" }, user: { id: "admin" } });
+  const locks: string[] = [];
+  const update = jest.fn();
+  (db.transaction as jest.Mock).mockImplementation(async (fn) => fn({
+    // The target is read under a row lock, so a concurrent promotion cannot slip in before the session switch.
+    select: () => ({ from: () => ({ where: () => ({ limit: () => ({ for: async (mode: string) => { locks.push(mode); return [{ id: "0c11ab1e-7460-5139-b3b8-920f69f95082", role: "super_admin" }]; } }) }) }) }),
+    update,
+  }));
+  const request = new NextRequest("http://localhost/api/admin/users/target", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "impersonate" }),
+  });
+  const response = await POST(request, { params: Promise.resolve({ id: "0c11ab1e-7460-5139-b3b8-920f69f95082" }) });
+  expect(response.status).toBe(403);
+  expect(locks).toEqual(["update"]);
+  expect(update).not.toHaveBeenCalled();
 });
 
 describe("organizations where the user is the only member", () => {
@@ -184,8 +208,27 @@ describe("PUT validation and audit", () => {
       expect((await demote()).status).toBe(200);
     });
   });
-  it("audits a super-admin grant", async () => {
+  it("audits a super-admin grant and signs the user out and revokes their CLI tokens in the same transaction", async () => {
+    const deleted: unknown[] = [];
+    (db.transaction as jest.Mock).mockReset().mockImplementation(async (fn) => fn({
+      update: () => ({ set: () => ({ where: () => ({ returning: async () => [{ id: "0c11ab1e-7460-5139-b3b8-920f69f95082", role: "super_admin" }] }) }) }),
+      delete: (table: unknown) => { deleted.push(table); return { where: async () => undefined }; },
+    }));
     expect((await put({ role: "super_admin" })).status).toBe(200);
     expect(logAdminEvent).toHaveBeenCalledWith("admin", "user_updated", "0c11ab1e-7460-5139-b3b8-920f69f95082", "user", "0c11ab1e-7460-5139-b3b8-920f69f95082", { changedFields: ["role"], previousRole: null, newRole: "super_admin" });
+    // Sessions the user already had must not gain admin power.
+    expect(deleted).toEqual([session]);
+    expect(revokeUserApiCredentials).toHaveBeenCalledWith(expect.anything(), "0c11ab1e-7460-5139-b3b8-920f69f95082");
+    expect(db.update).not.toHaveBeenCalled();
+  });
+  it("fails the promotion when signing the user out fails", async () => {
+    (db.transaction as jest.Mock).mockReset().mockRejectedValue(new Error("delete failed"));
+    expect((await put({ role: "super_admin" })).status).toBe(500);
+    expect(logAdminEvent).not.toHaveBeenCalled();
+  });
+  it("keeps the sessions of an existing super admin on a name change", async () => {
+    (db.select as jest.Mock).mockReset().mockReturnValue({ from: () => ({ where: () => ({ limit: async () => [{ name: "T", email: "t@example.test", role: "super_admin" }] }) }) });
+    expect((await put({ name: "New" })).status).toBe(200);
+    expect(db.transaction).not.toHaveBeenCalled();
   });
 });

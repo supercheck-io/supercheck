@@ -657,7 +657,7 @@ describe("plan enforcement for an organization on a free trial", () => {
   });
 
   it.each([
-    ["status pages", () => checkStatusPageLimit("org-1", 1), "Your free trial allows 1 status pages"],
+    ["status pages", () => checkStatusPageLimit("org-1", 1), "Your free trial allows 1 published status pages"],
     ["team members", () => checkTeamMemberLimit("org-1", 3), "Your free trial allows 3 team members"],
     ["projects", () => checkProjectLimit("org-1", 1), "Your free trial allows 1 projects"],
     ["subscribers", () => checkSubscriberLimit("org-1", 50), "Your free trial allows 50 subscribers"],
