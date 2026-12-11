@@ -162,7 +162,7 @@ describe("email consistency", () => {
   });
 
   it("trial email shows a Manage billing link only when a billing URL is given", () => {
-    const t = { organizationName: "A", kind: "midway" as const, daysRemaining: 7, subscribeUrl: "https://app.io/subscribe" };
+    const t = { organizationName: "A", kind: "ending" as const, daysRemaining: 3, subscribeUrl: "https://app.io/subscribe" };
     expect(render(<TrialNotificationEmail {...t} />)).not.toContain("Manage billing");
     const html = render(<TrialNotificationEmail {...t} manageBillingUrl="https://app.io/b" />);
     expect(html).toContain("Manage billing");
@@ -219,7 +219,7 @@ describe("email shell rules", () => {
 
   it("usage, trial and deletion emails say why they were sent", () => {
     expect(render(<UsageNotificationEmail organizationName="A" notificationType="usage_80_percent" resourceType="playwright" usageAmount={8} usageLimit={10} usagePercentage={80} billingPageUrl="https://x.io/b" periodEndDate="Dec 1" />)).toContain("you manage billing for this organization");
-    expect(render(<TrialNotificationEmail organizationName="A" kind="midway" daysRemaining={7} subscribeUrl="https://x.io/s" />)).toContain("you manage billing for this organization");
+    expect(render(<TrialNotificationEmail organizationName="A" kind="ending" daysRemaining={3} subscribeUrl="https://x.io/s" />)).toContain("you manage billing for this organization");
     expect(render(<OrganizationDeletionEmail organizationName="A" kind="requested" />)).toContain("owner or admin of this organization");
   });
 
@@ -264,7 +264,7 @@ describe("email shell rules", () => {
   it("every action email uses the shared primary button", () => {
     const primary = (html: string, href: string) => html.match(new RegExp(`<a[^>]*href="${href}"[^>]*>`))?.[0] ?? "";
     const usage = render(<UsageNotificationEmail organizationName="A" notificationType="usage_80_percent" resourceType="playwright" usageAmount={8} usageLimit={10} usagePercentage={80} billingPageUrl="https://x.io/b" periodEndDate="Dec 1" />);
-    const trial = render(<TrialNotificationEmail organizationName="A" kind="midway" daysRemaining={7} subscribeUrl="https://x.io/s" />);
+    const trial = render(<TrialNotificationEmail organizationName="A" kind="ending" daysRemaining={3} subscribeUrl="https://x.io/s" />);
     expect(primary(usage, "https://x.io/b")).toContain("background-color:#111827");
     expect(primary(trial, "https://x.io/s")).toContain("background-color:#111827");
   });

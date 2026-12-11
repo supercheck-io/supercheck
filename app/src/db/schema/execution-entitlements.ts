@@ -53,7 +53,7 @@ export const executionEntitlements = pgTable(
     trialStartedAt: timestamp("trial_started_at", { withTimezone: true }),
     /** Set once the trial-end job has paused and archived the organization's resources. */
     lifecycleEndedAt: timestamp("lifecycle_ended_at", { withTimezone: true }),
-    /** Set when the matching reminder email was sent, so each is sent at most once. */
+    /** Set when the matching reminder email was sent, so each is sent at most once. The midway email is no longer sent; its column keeps the history. */
     midwayNotifiedAt: timestamp("midway_notified_at", { withTimezone: true }),
     endingNotifiedAt: timestamp("ending_notified_at", { withTimezone: true }),
     endedNotifiedAt: timestamp("ended_notified_at", { withTimezone: true }),

@@ -249,7 +249,7 @@ export async function renderUsageNotificationEmail(params: {
 }
 
 /**
- * Free trial reminder (midway, ending, ended)
+ * Free trial email (welcome, day-3 tip, ending, ended, browser usage)
  */
 export async function renderTrialNotificationEmail(params: {
   organizationName: string;
@@ -257,6 +257,7 @@ export async function renderTrialNotificationEmail(params: {
   daysRemaining: number;
   browserMinutes?: number;
   subscribeUrl: string;
+  ctaUrl?: string;
   manageBillingUrl?: string;
 }): Promise<RenderedEmail> {
   const component = TrialNotificationEmail(params);

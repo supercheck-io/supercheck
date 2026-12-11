@@ -180,7 +180,7 @@ it("keeps draining batches past 50 organizations", async () => {
   expect(await monitorStatus(orgs[51].monitor.id)).toBe("paused");
 });
 
-it("sends the midway reminder halfway through each trial's own length", async () => {
+it("sends the welcome, day-3 tip and 3-days-left reminders only inside their windows", async () => {
   const { sendTrialReminders } = await import("./trial-lifecycle");
   const trial = async (lengthDays: number, elapsedDays: number) => {
     const [org] = await mockDatabase.insert(schema.organization).values({ name: "Trial", createdAt: new Date() }).returning();
@@ -191,15 +191,19 @@ it("sends the midway reminder halfway through each trial's own length", async ()
     return org.id;
   };
   const cases = [
-    { id: await trial(14, 1), midway: false }, // a 14-day trial granted before the change is not halfway after one day
-    { id: await trial(14, 8), midway: true },
-    { id: await trial(30, 10), midway: false },
-    { id: await trial(30, 16), midway: true },
-    { id: await trial(30, 29.5), midway: false }, // inside the last day only the ending reminder applies
+    { id: await trial(30, 0.5), welcome: true, day3Tip: false, ending: false }, // started after the deploy
+    { id: await trial(30, 1.5), welcome: false, day3Tip: false, ending: false }, // started before the deploy: no welcome
+    { id: await trial(30, 3.5), welcome: false, day3Tip: true, ending: false },
+    { id: await trial(30, 5), welcome: false, day3Tip: true, ending: false },
+    { id: await trial(30, 10), welcome: false, day3Tip: false, ending: false }, // too far along for a "day 3" tip
+    { id: await trial(30, 26), welcome: false, day3Tip: false, ending: false }, // 4 days left
+    { id: await trial(30, 27.5), welcome: false, day3Tip: false, ending: true }, // 2.5 days left
+    { id: await trial(30, 30.5), welcome: false, day3Tip: false, ending: false }, // already over
+    { id: await trial(14, 12), welcome: false, day3Tip: false, ending: true }, // a shorter legacy trial
   ];
   await sendTrialReminders({ deliver: jest.fn(async () => true), now: NOW });
-  for (const { id, midway } of cases) {
+  for (const { id, ...expected } of cases) {
     const [row] = await mockDatabase.select().from(schema.executionEntitlements).where(eq(schema.executionEntitlements.organizationId, id));
-    expect({ id, midway: row.midwayNotifiedAt !== null }).toEqual({ id, midway });
+    expect({ id, welcome: row.welcomeNotifiedAt !== null, day3Tip: row.day3TipNotifiedAt !== null, ending: row.endingNotifiedAt !== null }).toEqual({ id, ...expected });
   }
 });

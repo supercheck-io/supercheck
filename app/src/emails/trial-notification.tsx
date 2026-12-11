@@ -4,7 +4,10 @@ import { BaseLayout, EmailButton, ManageBillingLink } from "./base-layout";
 // The JSON catalog, not trial-limits: that module loads the database client into every email render.
 import catalog from "@/lib/billing/plan-catalog.json";
 
-export type TrialNotificationKind = "midway" | "ending" | "ended" | "browserHalf" | "browserFull";
+export type TrialNotificationKind = "welcome" | "day3Tip" | "ending" | "ended" | "browserHalf" | "browserFull";
+
+/** Onboarding emails teach the product; they carry no billing footer. */
+const isOnboarding = (kind: TrialNotificationKind) => kind === "welcome" || kind === "day3Tip";
 
 interface TrialNotificationEmailProps {
   organizationName: string;
@@ -13,6 +16,8 @@ interface TrialNotificationEmailProps {
   /** Browser-minute allowance, named in the usage emails. */
   browserMinutes?: number;
   subscribeUrl: string;
+  /** Where the button goes when it is not the plan page (welcome and tip emails). */
+  ctaUrl?: string;
   /** Billing page; adds a "Manage billing" footer link. */
   manageBillingUrl?: string;
 }
@@ -26,18 +31,27 @@ const COPY: Record<
     cta: string;
   }
 > = {
-  midway: (days) => ({
-    title: "Your trial is halfway through",
-    heading: `${days} days left in your free trial`,
-    body: "Make the most of it: add your monitors, publish a status page, and try an AI SRE investigation. When you are ready to keep going, choose a plan and everything stays exactly as you set it up.",
-    cta: "Choose a plan",
+  welcome: () => ({
+    title: "Get your first monitor running in 5 minutes",
+    heading: `Your ${catalog.trial.durationDays}-day trial has started`,
+    body: "Create a monitor for your website or API and Supercheck starts checking it right away. It takes about 5 minutes. When you are ready, add a Playwright test to check a full user journey.",
+    cta: "Create your first monitor",
   }),
-  ending: () => ({
-    title: "Your trial ends tomorrow",
-    heading: "Your free trial ends within a day",
-    body: "Subscribe to keep your monitors running and your status pages online. If the trial ends first, your monitors are paused and your status pages are archived. Nothing is deleted, and subscribing restores them.",
-    cta: "Keep everything running",
+  day3Tip: () => ({
+    title: "Tip: run a Playwright test as a monitor",
+    heading: "Turn a Playwright test into a monitor",
+    body: "If you have a Playwright test, save it in Supercheck and create a synthetic monitor from it. It runs on a schedule and alerts you when a login, signup or checkout breaks.",
+    cta: "See how synthetic monitors work",
   }),
+  ending: (days) => {
+    const left = `${days} ${days === 1 ? "day" : "days"}`;
+    return {
+      title: `Your trial ends in ${left}`,
+      heading: `Your free trial ends in ${left}`,
+      body: "Subscribe to keep your monitors running and your status pages online. If the trial ends first, your monitors are paused and your status pages are archived. Nothing is deleted, and subscribing restores them.",
+      cta: "Keep everything running",
+    };
+  },
   ended: () => ({
     title: "Your trial has ended",
     heading: "Your free trial has ended",
@@ -70,10 +84,11 @@ export function trialNotificationSubject(
 
 export const TrialNotificationEmail = ({
   organizationName = "Acme Corp",
-  kind = "midway",
-  daysRemaining = 7,
+  kind = "welcome",
+  daysRemaining = 30,
   browserMinutes = 1000,
   subscribeUrl = "https://app.supercheck.io/subscribe",
+  ctaUrl,
   manageBillingUrl,
 }: TrialNotificationEmailProps) => {
   const copy = COPY[kind](daysRemaining, browserMinutes);
@@ -82,7 +97,7 @@ export const TrialNotificationEmail = ({
       preview={copy.heading}
       title="Free trial"
       reason="You received this because you manage billing for this organization."
-      footer={<ManageBillingLink href={manageBillingUrl} />}
+      footer={isOnboarding(kind) ? undefined : <ManageBillingLink href={manageBillingUrl} />}
     >
       <Section style={contentSection}>
         <Text style={heading}>{copy.heading}</Text>
@@ -91,7 +106,7 @@ export const TrialNotificationEmail = ({
         </Text>
         <Text style={paragraph}>{copy.body}</Text>
         <Section style={buttonContainer}>
-          <EmailButton href={subscribeUrl}>{copy.cta}</EmailButton>
+          <EmailButton href={ctaUrl ?? subscribeUrl}>{copy.cta}</EmailButton>
         </Section>
       </Section>
     </BaseLayout>
