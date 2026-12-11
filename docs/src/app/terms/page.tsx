@@ -39,7 +39,7 @@ export default function TermsPage() {
                             <li>AI-powered test creation and fix suggestions</li>
                             <li>AI-assisted SRE root cause analysis and incident investigation</li>
                             <li>Public status pages</li>
-                            <li>Alert notifications via email, Slack, Discord, Telegram, and webhooks</li>
+                            <li>Alert notifications via email, Slack, Microsoft Teams, Discord, Telegram, and webhooks</li>
                         </ul>
                         <p className="mb-4">
                             Supercheck Cloud is available at app.supercheck.io with a 30-day free trial and no card

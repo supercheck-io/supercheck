@@ -197,18 +197,18 @@ describe("SetupPage view selection", () => {
     expect(await screen.findByTestId("setup-wizard")).toBeTruthy();
   });
 
-  it("explains a dismissed setup and Dismiss moves an open one there", async () => {
+  it("explains a dismissed setup and Hide guide moves an open one there", async () => {
     setupBody = makeResponse({}, { status: "dismissed" });
     const first = renderPage();
-    expect(await screen.findByText(/Getting started was dismissed/)).toBeTruthy();
+    expect(await screen.findByText(/setup guide was hidden/)).toBeTruthy();
     first.unmount();
 
     setupBody = makeResponse({}, { status: "not_started", updatedAt: "t1" });
     useProjectContext.mockReturnValue(project("project_editor"));
     renderPage();
     setupBody = makeResponse({}, { status: "dismissed", updatedAt: "t2" });
-    fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
-    expect(await screen.findByText(/Getting started was dismissed/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Hide guide" }));
+    expect(await screen.findByText(/setup guide was hidden/)).toBeTruthy();
   });
 
   it("asks a signed-out user to sign in again, without a Retry", async () => {

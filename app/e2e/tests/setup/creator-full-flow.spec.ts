@@ -36,7 +36,7 @@ test.describe('Project setup creator flow @setup', SIGN_UP_GATED, () => {
     await context.close();
   });
 
-  test('persona, app URL, email channel, monitors and status page create, then the dashboard card ticks @critical', async () => {
+  test('persona, app URL, email channel, monitors and status page create, then the Setup guide updates @critical', async () => {
     await expect(page).toHaveURL(/\/setup/);
     await chooseProfile(page, 'SRE and platform');
 
@@ -71,16 +71,24 @@ test.describe('Project setup creator flow @setup', SIGN_UP_GATED, () => {
       await expect(page.getByTestId(`setup-create-item-${index}`)).toContainText('Created', { timeout: 60_000 });
     }
 
-    // Created items tick the dashboard card while setup is still open.
+    // Created items leave the Setup guide while setup is still open.
     await page.goto('/');
     await waitForHydration(page);
-    const card = page.getByTestId('getting-started-card');
-    await expect(card).toBeVisible();
+    const launcher = page.getByTestId('getting-started-launcher');
+    await expect(launcher).toBeVisible();
+    // A project that already started setup opens collapsed.
+    await expect(launcher).toHaveAttribute('aria-expanded', 'false');
+    await launcher.click();
+    const panel = page.getByTestId('getting-started-panel');
+    await expect(panel).toBeVisible();
+    // Done items stay listed as text, not links; an item that is still open stays a link.
     for (const title of ['Uptime and SSL monitors', 'Alert channel', 'Status page']) {
-      await expect(card.getByRole('link', { name: new RegExp(title) })).toContainText('(done)');
+      await expect(panel.getByRole('link', { name: new RegExp(title) })).toHaveCount(0);
     }
+    await expect(panel.getByText('Alert channel').locator('xpath=..')).toContainText('(done)');
+    await expect(panel.getByRole('link', { name: /^Tests/ })).toBeVisible();
 
-    // Running Create again adopts every item instead of duplicating it; then finishing hides the card.
+    // Running Create again adopts every item instead of duplicating it; then finishing hides the launcher.
     await page.goto('/setup');
     await waitForHydration(page);
     await expectStep(page, 'review');
@@ -93,6 +101,6 @@ test.describe('Project setup creator flow @setup', SIGN_UP_GATED, () => {
     await expect(page.getByText('Setup is finished.')).toBeVisible();
     await page.goto('/');
     await waitForHydration(page);
-    await expect(page.getByTestId('getting-started-card')).toHaveCount(0);
+    await expect(page.getByTestId('getting-started-launcher')).toHaveCount(0);
   });
 });

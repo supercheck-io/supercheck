@@ -132,7 +132,7 @@ In human-readable mode the CLI warns when a `.env` sets a protected variable (JS
 </Accordion>
 <Accordion title="Rate limits" id="rate-limits">
 
-Trigger keys default to 100 requests per 60 seconds; administrators can set a limit per key. On `429`, the CLI backs off exponentially, honors `Retry-After` and retries idempotent requests.
+Trigger keys default to 100 requests per 60 seconds; administrators can set a limit per key. On `429`, the CLI backs off exponentially and waits for `Retry-After` up to 60 seconds before retrying; a longer wait, and the requests that are sent once (see [Retry behavior](/docs/api/errors#retry-behavior)), fail at once.
 
 </Accordion>
 </Accordions>

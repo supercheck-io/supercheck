@@ -56,7 +56,6 @@ const sections = [
             ...developersMenu.groups[0].items
                 .filter((item) => item.href !== "/tools")
                 .map((item) => ({ name: item.title, href: item.href })),
-            { name: "Self-hosting", href: "/docs/app/deployment/self-hosted" },
             { name: "Chrome extension", href: "https://chromewebstore.google.com/detail/supercheck-recorder/gfmbcelfhhfmifdkccnbgdadibdfhioe" },
             { name: "Edge extension", href: "https://microsoftedge.microsoft.com/addons/detail/supercheck-recorder/ngmlkgfgmdnfpddohcbfdgihennolnem" },
         ],

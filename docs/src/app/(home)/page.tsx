@@ -24,7 +24,7 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION, images: [OG_IMAGE] },
 };
 
-// Organization and software facts for search results. Free to self-host, so the offer price is 0.
+// Organization and software facts for search results. The trial is free, so the offer price is 0.
 const jsonLd = {
   "@context": "https://schema.org",
   "@graph": [
@@ -51,7 +51,7 @@ const jsonLd = {
       applicationCategory: "DeveloperApplication",
       operatingSystem: "Linux",
       license: "https://www.gnu.org/licenses/agpl-3.0.html",
-      offers: { "@type": "Offer", price: "0", priceCurrency: "USD", availability: "https://schema.org/InStock", description: "30-day free trial of Supercheck Cloud, no card required. Free to self-host under AGPL-3.0." },
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD", availability: "https://schema.org/InStock", description: "30-day free trial of Supercheck Cloud, no card required." },
       publisher: { "@id": "https://supercheck.io/#organization" },
     },
   ],
@@ -84,7 +84,7 @@ const products = [
     items: [
       "HTTP, website, ping and port checks",
       "MCP server, AI endpoint and heartbeat monitors",
-      "Checks as often as every minute on paid plans",
+      "Uptime checks as often as every minute on paid plans",
       "Synthetic monitors that replay Playwright journeys",
       "Thresholds that cut noisy alerts",
     ],
@@ -93,7 +93,7 @@ const products = [
     title: "Respond",
     area: "respond" as Area,
     icon: Siren,
-    summary: "Failing checks with alerts on open an incident you can work from.",
+    summary: "A failing monitor or job with incident creation on opens an incident you can work from.",
     href: "/docs/app/investigate",
     shot: { src: "/screenshots/site/incident-workspace-overview.webp", alt: "Incident workspace for a Checkout API outage with an AI summary" },
     items: [
@@ -120,7 +120,7 @@ const products = [
 ];
 
 const flow: { step: string; body: string; area: Area; icon: typeof Globe }[] = [
-  { step: "Check", body: "A monitor or job with alerts on fails past its threshold.", area: "monitor", icon: Globe },
+  { step: "Check", body: "A monitor or job with alerts enabled fails past its threshold.", area: "monitor", icon: Globe },
   { step: "Alert", body: "Your channels are notified.", area: "communicate", icon: BellRing },
   { step: "Incident", body: "An incident opens with its alerts.", area: "respond", icon: Siren },
   { step: "Investigate", body: "AI SRE investigates and cites evidence. You decide the fix.", area: "ai", icon: Sparkles },
@@ -167,8 +167,8 @@ const runOptions = [
   },
   {
     title: "Open source",
-    body: "The core is open source under AGPLv3, so your team can read the code behind every check, or run it on your own servers.",
-    link: { href: "/docs/app/deployment/self-hosted", label: "Self-host Supercheck" },
+    body: "The core is open source under AGPLv3, so your team can read the code behind every check.",
+    link: { href: "https://github.com/supercheck-io/supercheck", label: "View the source on GitHub" },
   },
 ];
 
