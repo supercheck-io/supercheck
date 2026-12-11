@@ -12,6 +12,27 @@
 require('dotenv').config();
 const postgres = require('postgres');
 
+/**
+ * Promotes a user and, in the same transaction, signs them out and revokes their CLI tokens and connected
+ * apps, so nothing issued before promotion gains super admin power. Mirrors revokeUserApiCredentials in
+ * src/lib/security/password-reset-cleanup.ts (job trigger keys are kept). Returns false if already super admin.
+ */
+async function promoteToSuperAdmin(sql, userId) {
+  return sql.begin(async (tx) => {
+    const promoted = await tx`
+      UPDATE "user" SET role = 'super_admin' WHERE id = ${userId} AND role IS DISTINCT FROM 'super_admin' RETURNING id
+    `;
+    if (promoted.length === 0) return false;
+    await tx`DELETE FROM session WHERE user_id = ${userId}`;
+    await tx`DELETE FROM oauth_access_token WHERE user_id = ${userId}`;
+    await tx`DELETE FROM oauth_refresh_token WHERE user_id = ${userId}`;
+    await tx`DELETE FROM oauth_consent WHERE user_id = ${userId}`;
+    await tx`DELETE FROM device_authorizations WHERE approved_user_id = ${userId} AND status IN ('pending', 'approved')`;
+    await tx`DELETE FROM apikey WHERE user_id = ${userId} AND job_id IS NULL`;
+    return true;
+  });
+}
+
 async function main() {
   // Prioritize CLI arg, fallback to env var
   const adminEmailInput = process.argv[2] || process.env.SUPER_ADMIN_EMAIL;
@@ -79,11 +100,11 @@ async function main() {
     const user = users[0];
 
     // 3. Promote user
-    await sql`
-      UPDATE "user" SET role = 'super_admin' WHERE id = ${user.id}
-    `;
-
-    console.log(`✅ Successfully promoted ${adminEmail} to super_admin.`);
+    if (await promoteToSuperAdmin(sql, user.id)) {
+      console.log(`✅ Successfully promoted ${adminEmail} to super_admin. Existing sessions and API credentials were revoked.`);
+    } else {
+      console.log(`✅ User ${adminEmail} is already the super admin.`);
+    }
 
   } catch (error) {
     console.error('❌ Error bootstrapping super admin:', error);
@@ -93,4 +114,6 @@ async function main() {
   }
 }
 
-main();
+if (require.main === module) main();
+
+module.exports = { promoteToSuperAdmin };
