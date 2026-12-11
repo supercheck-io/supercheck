@@ -253,7 +253,7 @@ sudo bash install.sh --upgrade
 
 Replace `v1.8.0` with the target release. The upgrade backs up the database, updates Supercheck and checks health, with a few minutes of downtime. Keep your settings in `.env`. If the upgrade log says two tests or two jobs in a project share a name, rename one of them in the app and run `sudo docker compose restart app` from the install directory. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers).
 
-Run `sudo bash backup.sh` before the upgrade, so you can restore it with `backup.sh --restore` if you need to roll back. Upgrading from a release before 1.6.0? Follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first.
+Run `sudo bash backup.sh` before the upgrade. A backup restores only onto the release it was taken on, so to roll back, put the install back on the previous release first: from `/opt/supercheck` run `sudo git checkout v1.7.0`, set `SUPERCHECK_VERSION=1.7.0` in `deploy/docker/.env`, then run `sudo bash backup.sh --restore /var/backups/supercheck/<UTC time>` from `deploy/docker`. Upgrading from a release before 1.6.0? Follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first.
 
 <Callout type="warn">
 Never run `docker compose down -v`: it deletes the database and stored reports. Upgrading to 1.7.0 or later turns data retention on: the first cleanup deletes run results, job runs, alert history and telemetry older than the fixed retention windows, so back up first if you need that history.
