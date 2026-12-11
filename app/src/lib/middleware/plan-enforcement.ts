@@ -268,7 +268,7 @@ export async function checkStatusPageLimit(
     if (currentCount >= plan.maxStatusPages) {
       return {
         allowed: false,
-        error: `Status page limit reached. Your ${planLabel(plan)} allows ${plan.maxStatusPages} status pages.`,
+        error: `Status page limit reached. Your ${planLabel(plan)} allows ${plan.maxStatusPages} published status pages.`,
         limit: plan.maxStatusPages,
         currentCount,
       };
