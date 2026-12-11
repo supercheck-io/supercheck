@@ -28,7 +28,7 @@ const ONE_PLACE =
 const PRIVACY_FAQ = {
   question: "Do you store the URL I check?",
   answer:
-    "Results sit in a 10-minute cache. Logs keep the host and the first path segment, never the full URL or query string, and never your IP address.",
+    "Results sit in a 10-minute cache. Logs keep the host, never the path or query string, and a keyed hash of your IP address. Rate limits use the IP address itself, or its /64 prefix for IPv6.",
 };
 const OPT_OUT_FAQ = {
   question: "Can I stop my site from being checked?",
