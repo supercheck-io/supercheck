@@ -49,9 +49,11 @@ describe("externalReferrerHost", () => {
   it("returns an outside host", () => {
     expect(externalReferrerHost("https://www.linkedin.com/feed", "app.supercheck.io")).toBe("www.linkedin.com");
   });
-  it("ignores the app's own host, sign-in providers and bad referrers", () => {
+  it("keeps ordinary GitHub referrals", () => {
+    expect(externalReferrerHost("https://github.com/supercheck-io/supercheck", "app.supercheck.io")).toBe("github.com");
+  });
+  it("ignores the app's own host and bad referrers", () => {
     expect(externalReferrerHost("https://app.supercheck.io/x", "app.supercheck.io")).toBeUndefined();
-    expect(externalReferrerHost("https://github.com/login/oauth", "app.supercheck.io")).toBeUndefined();
     expect(externalReferrerHost("not a url", "app.supercheck.io")).toBeUndefined();
     expect(externalReferrerHost("", "app.supercheck.io")).toBeUndefined();
   });
