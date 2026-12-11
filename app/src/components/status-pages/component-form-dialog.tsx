@@ -76,6 +76,8 @@ type Component = {
     | "weighted_average";
   failureThreshold?: number;
   autoCreateIncidents?: boolean;
+  autoIncidentImpact?: "minor" | "major" | "critical";
+  autoIncidentNotify?: boolean;
   serviceId?: string | null;
   showcase: boolean;
   onlyShowIfDegraded: boolean;
@@ -119,6 +121,8 @@ const componentFormSchema = z.object({
   ]),
   failureThreshold: z.number().int().min(1).max(100),
   autoCreateIncidents: z.boolean(),
+  autoIncidentImpact: z.enum(["minor", "major", "critical"]),
+  autoIncidentNotify: z.boolean(),
   serviceId: z.string(),
 });
 
@@ -211,6 +215,8 @@ export function ComponentFormDialog({
       aggregationMethod: "worst_case",
       failureThreshold: 1,
       autoCreateIncidents: false,
+      autoIncidentImpact: "major",
+      autoIncidentNotify: true,
       serviceId: "",
     },
   });
@@ -250,6 +256,8 @@ export function ComponentFormDialog({
         aggregationMethod: component?.aggregationMethod ?? "worst_case",
         failureThreshold: component?.failureThreshold ?? 1,
         autoCreateIncidents: component?.autoCreateIncidents ?? false,
+        autoIncidentImpact: component?.autoIncidentImpact ?? "major",
+        autoIncidentNotify: component?.autoIncidentNotify ?? true,
         serviceId: component?.serviceId ?? "",
       });
       setIsMonitorPickerOpen(false);
@@ -295,6 +303,8 @@ export function ComponentFormDialog({
           aggregationMethod: data.aggregationMethod,
           failureThreshold: data.failureThreshold,
           autoCreateIncidents: data.autoCreateIncidents,
+          autoIncidentImpact: data.autoIncidentImpact,
+          autoIncidentNotify: data.autoIncidentNotify,
           serviceId: data.serviceId || null,
         };
 
@@ -323,6 +333,8 @@ export function ComponentFormDialog({
           aggregationMethod: data.aggregationMethod,
           failureThreshold: data.failureThreshold,
           autoCreateIncidents: data.autoCreateIncidents,
+          autoIncidentImpact: data.autoIncidentImpact,
+          autoIncidentNotify: data.autoIncidentNotify,
           serviceId: data.serviceId || null,
         };
 
@@ -829,6 +841,50 @@ export function ComponentFormDialog({
                       </p>
                     </div>
                   </div>
+
+                  {watch("autoCreateIncidents") && (
+                    <div className="grid gap-3 pl-7 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="component-auto-impact">Incident impact</Label>
+                        <Controller
+                          control={control}
+                          name="autoIncidentImpact"
+                          render={({ field }) => (
+                            <Select
+                              value={field.value}
+                              onValueChange={field.onChange}
+                              disabled={isSubmitting}
+                            >
+                              <SelectTrigger id="component-auto-impact">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="minor">Minor</SelectItem>
+                                <SelectItem value="major">Major</SelectItem>
+                                <SelectItem value="critical">Critical</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          )}
+                        />
+                      </div>
+                      <div className="flex items-start gap-3 sm:pt-6">
+                        <Checkbox
+                          id="component-auto-notify"
+                          checked={watch("autoIncidentNotify")}
+                          onCheckedChange={(value) =>
+                            setValue("autoIncidentNotify", value === true, {
+                              shouldDirty: true,
+                            })
+                          }
+                          disabled={isSubmitting}
+                          className="mt-0.5"
+                        />
+                        <Label htmlFor="component-auto-notify" className="font-medium">
+                          Notify subscribers
+                        </Label>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </section>

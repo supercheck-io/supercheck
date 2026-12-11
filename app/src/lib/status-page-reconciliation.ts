@@ -454,9 +454,9 @@ export async function reconcileStatusPages(): Promise<boolean> {
               component: component.name,
             }),
             status: "investigating",
-            impact: "major",
+            impact: (["minor", "major", "critical"] as const).find((impact) => impact === component.autoIncidentImpact) ?? "major",
             body: messages.autoOutageBody,
-            deliverNotifications: true,
+            deliverNotifications: component.autoIncidentNotify,
           })
           .returning();
         if (page) {
@@ -481,17 +481,18 @@ export async function reconcileStatusPages(): Promise<boolean> {
             incidentId: incident.id,
             status: "investigating",
             body: incident.body!,
-            deliverNotifications: true,
+            deliverNotifications: component.autoIncidentNotify,
             displayAt: new Date(),
           })
           .returning();
-        await tx
-          .insert(statusPageNotificationEvents)
-          .values({
-            incidentId: incident.id,
-            updateId: update.id,
-            isCreation: true,
-          });
+        if (component.autoIncidentNotify)
+          await tx
+            .insert(statusPageNotificationEvents)
+            .values({
+              incidentId: incident.id,
+              updateId: update.id,
+              isCreation: true,
+            });
       } else if (!failing && automatic && calculated === "operational") {
         await tx
           .update(incidents)
@@ -508,13 +509,15 @@ export async function reconcileStatusPages(): Promise<boolean> {
             incidentId: automatic.id,
             status: "resolved",
             body: messages.recoveryBody,
-            deliverNotifications: true,
+            // Recovery follows what the outage notice did: subscribers told of an outage hear it ended.
+            deliverNotifications: automatic.deliverNotifications ?? true,
             displayAt: new Date(),
           })
           .returning();
-        await tx
-          .insert(statusPageNotificationEvents)
-          .values({ incidentId: automatic.id, updateId: update.id });
+        if (update.deliverNotifications)
+          await tx
+            .insert(statusPageNotificationEvents)
+            .values({ incidentId: automatic.id, updateId: update.id });
       }
     }
     return true;

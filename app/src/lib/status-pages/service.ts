@@ -200,6 +200,8 @@ export const createComponentFieldsSchema = z.object({
   position: z.number().int().min(0).max(1000).default(0),
   aggregationMethod: aggregationMethodEnum.default("worst_case"),
   autoCreateIncidents: z.boolean().optional(),
+  autoIncidentImpact: z.enum(["minor", "major", "critical"]).optional(),
+  autoIncidentNotify: z.boolean().optional(),
   serviceId: z.string().guid().nullable().optional(),
   monitorWeights: monitorWeightMap.optional(),
   failureThreshold: z.number().int().min(1).max(100).default(1),
@@ -215,6 +217,8 @@ export const updateComponentFieldsSchema = z.object({
   position: z.number().int().min(0).max(1000).optional(),
   aggregationMethod: aggregationMethodEnum.optional(),
   autoCreateIncidents: z.boolean().optional(),
+  autoIncidentImpact: z.enum(["minor", "major", "critical"]).optional(),
+  autoIncidentNotify: z.boolean().optional(),
   serviceId: z.string().guid().nullable().optional(),
   monitorWeights: monitorWeightMap.optional(),
   failureThreshold: z.number().int().min(1).max(100).optional(),
@@ -265,6 +269,8 @@ export interface ComponentDto {
   aggregationMethod: string;
   failureThreshold: number;
   autoCreateIncidents: boolean;
+  autoIncidentImpact: string;
+  autoIncidentNotify: boolean;
   serviceId: string | null;
 }
 
@@ -281,6 +287,8 @@ export function toComponentDto(row: ComponentRow, monitorIds: string[]): Compone
     aggregationMethod: row.aggregationMethod,
     failureThreshold: row.failureThreshold,
     autoCreateIncidents: row.autoCreateIncidents,
+    autoIncidentImpact: row.autoIncidentImpact,
+    autoIncidentNotify: row.autoIncidentNotify,
     serviceId: row.serviceId ?? null,
   };
 }
@@ -828,6 +836,8 @@ export async function createComponent(
           aggregationMethod: validatedData.aggregationMethod,
           failureThreshold: validatedData.failureThreshold,
           autoCreateIncidents: validatedData.autoCreateIncidents ?? false,
+          autoIncidentImpact: validatedData.autoIncidentImpact ?? "major",
+          autoIncidentNotify: validatedData.autoIncidentNotify ?? true,
           serviceId: validatedData.serviceId,
           createdAt: new Date(),
           updatedAt: new Date(),
@@ -935,6 +945,10 @@ export async function updateComponent(
       updateData.failureThreshold = validatedData.failureThreshold;
     if (validatedData.autoCreateIncidents !== undefined)
       updateData.autoCreateIncidents = validatedData.autoCreateIncidents;
+    if (validatedData.autoIncidentImpact !== undefined)
+      updateData.autoIncidentImpact = validatedData.autoIncidentImpact;
+    if (validatedData.autoIncidentNotify !== undefined)
+      updateData.autoIncidentNotify = validatedData.autoIncidentNotify;
     if (validatedData.serviceId !== undefined) updateData.serviceId = validatedData.serviceId;
 
     // Row update and link replacement commit together, so a failed insert cannot leave a half-applied component.

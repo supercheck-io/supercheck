@@ -20,6 +20,9 @@ import { eq, and, inArray, notInArray, sql } from "drizzle-orm";
 import { hasPendingMaintenanceNotices, writeStatusPageIncidentUpdate } from "@/lib/status-page-incident-update";
 import { updateIncidentStatusSchema, type UpdateIncidentStatusData } from "@/lib/validations/incident-status";
 
+/** A Date, or an ISO 8601 string that carries its own offset or Z: a string without one would be read in the server's zone. */
+export const isoInstant = z.union([z.date(), z.string().datetime({ offset: true }).transform((value) => new Date(value))]);
+
 export const createIncidentSchema = z.object({
   sreIncidentId: z.string().guid().optional(),
   scheduledFor: z.coerce.date().optional(),
@@ -57,7 +60,31 @@ export const createIncidentSchema = z.object({
     ])
     .default("partial_outage"),
   deliverNotifications: z.boolean().default(false),
+  // Retrospective: an incident that already ended. Both or neither; see retrospectiveError.
+  startedAt: isoInstant.optional(),
+  resolvedAt: isoInstant.optional(),
 });
+
+/** How far back a retrospective incident may start. */
+export const RETROSPECTIVE_MAX_AGE_DAYS = 90;
+
+/** Why a retrospective window is not acceptable, or null (also null when the incident is not retrospective). */
+export function retrospectiveError(
+  data: Pick<CreateIncidentData, "startedAt" | "resolvedAt" | "status" | "deliverNotifications">,
+  now = new Date(),
+): string | null {
+  const { startedAt, resolvedAt } = data;
+  if (!startedAt && !resolvedAt) return null;
+  if (!startedAt || !resolvedAt) return "startedAt and resolvedAt must be sent together";
+  if (data.status !== "resolved") return "A retrospective incident must have status resolved";
+  if (data.deliverNotifications) return "A retrospective incident never notifies subscribers";
+  // Uptime bars read an interval under a minute as "never open", so a shorter outage would not show.
+  if (resolvedAt.getTime() - startedAt.getTime() < 60_000) return "A retrospective incident must last at least one minute";
+  if (resolvedAt > now) return "resolvedAt cannot be in the future";
+  if (startedAt.getTime() < now.getTime() - RETROSPECTIVE_MAX_AGE_DAYS * 86_400_000)
+    return `startedAt cannot be more than ${RETROSPECTIVE_MAX_AGE_DAYS} days ago`;
+  return null;
+}
 
 // Safe to show as is: the message names no data beyond what the caller already sent.
 class IncidentLinkError extends Error {}
@@ -175,9 +202,9 @@ export async function insertStatusPageIncident(
           deliverNotifications: validatedData.deliverNotifications,
           ...extra,
           // Posted already resolved (a retrospective): it is over, so uptime and bars never treat it as open.
-          resolvedAt: validatedData.status === "resolved" ? new Date() : null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          resolvedAt: validatedData.status === "resolved" ? (validatedData.resolvedAt ?? new Date()) : null,
+          createdAt: validatedData.startedAt ?? new Date(),
+          updatedAt: validatedData.resolvedAt ?? new Date(),
         })
         .returning();
 
@@ -208,9 +235,10 @@ export async function insertStatusPageIncident(
             ),
           status: validatedData.status,
           deliverNotifications: validatedData.deliverNotifications,
-          displayAt: new Date(),
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          // A retrospective has one update, dated when it ended.
+          displayAt: validatedData.resolvedAt ?? new Date(),
+          createdAt: validatedData.resolvedAt ?? new Date(),
+          updatedAt: validatedData.resolvedAt ?? new Date(),
         })
         .returning();
 
@@ -289,6 +317,9 @@ export async function createStatusPageIncident(
     }
     // Validate the data
     const validatedData = createIncidentSchema.parse(data);
+
+    const retrospective = retrospectiveError(validatedData);
+    if (retrospective) return { success: false, message: retrospective };
 
     if (validatedData.sreIncidentId && !can("sre_incident", "view")) {
       return { success: false, message: "SRE incident not found or access denied" };
@@ -424,7 +455,7 @@ export type UpdateStatusPageIncidentResult =
 export async function updateStatusPageIncident(
   actor: StatusPageIncidentActor,
   data: UpdateIncidentStatusData,
-  options?: { expectedStatus?: string },
+  options?: { expectedStatus?: string; restoreWhenOpen?: boolean },
 ): Promise<UpdateStatusPageIncidentResult> {
   const { userId, organizationId, project } = actor;
   try {
@@ -460,8 +491,10 @@ export async function updateStatusPageIncident(
       return { success: false, message: "Only scheduled or in-progress maintenance has start and end notices to change" };
     }
 
+    // A caller that sent no explicit choice restores components only when this update first resolves the incident.
+    const toWrite = options?.restoreWhenOpen && existingIncident.status !== "resolved" ? { ...validatedData, restoreComponentStatus: true } : validatedData;
     const result = await db.transaction((tx) =>
-      writeStatusPageIncidentUpdate(tx, existingIncident, validatedData, userId, options?.expectedStatus),
+      writeStatusPageIncidentUpdate(tx, existingIncident, toWrite, userId, options?.expectedStatus),
     );
     if (!result) {
       return { success: false, message: "The public incident changed since it was read; refresh and try again" };
@@ -568,4 +601,12 @@ export function describeStatusPagePublish(result: StatusPagePublishResult): { no
   return result.failed.length
     ? { note, warning: `The resolution could not be posted to ${result.failed.join(", ")}. Post it from the status page.` }
     : { note };
+}
+
+/** HTTP status for a failed create/update result, so every route reports the same failure the same way. */
+export function httpStatusForIncidentFailure(result: { forbidden?: boolean; message: string }): number {
+  if (result.forbidden) return 403;
+  if (/not found/i.test(result.message)) return 404;
+  if (/changed since/i.test(result.message)) return 409;
+  return /^Failed to/.test(result.message) ? 500 : 400;
 }
