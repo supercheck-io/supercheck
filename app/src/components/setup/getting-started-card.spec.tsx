@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { FEATURES, makeResponse } from "./test-fixtures";
 import { createWrapper } from "./test-wrapper";
@@ -59,6 +59,18 @@ describe("ChecklistLauncher", () => {
     expect(screen.queryByTestId("getting-started-panel")).toBeNull();
   });
 
+  it("does not take focus when it opens itself, and skips the automatic open on small screens", () => {
+    const { unmount } = render(<ChecklistLauncher checklist={{ ...checklist, done: 0 }} status="not_started" canEdit projectId="p-1" />);
+    expect(screen.getByTestId("getting-started-panel")).toBeTruthy();
+    expect(screen.getByRole("dialog").getAttribute("aria-labelledby")).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
+    unmount();
+    localStorage.clear();
+    window.matchMedia = jest.fn().mockReturnValue({ matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn() }) as unknown as typeof window.matchMedia;
+    render(<ChecklistLauncher checklist={{ ...checklist, done: 0 }} status="not_started" canEdit projectId="p-1" />);
+    expect(screen.queryByTestId("getting-started-panel")).toBeNull();
+  });
+
   it("closes and remembers it when a link is followed", () => {
     render(<ChecklistLauncher checklist={checklist} status="in_progress" canEdit projectId="p-1" />);
     fireEvent.click(screen.getByRole("button", { name: /Getting started/ }));
@@ -95,6 +107,14 @@ describe("DashboardGettingStarted", () => {
   const fallback = <p>Empty state</p>;
   const reply = (response: ReturnType<typeof makeResponse>) => fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => response });
   const launcher = () => screen.queryByTestId("getting-started-launcher");
+  // Fetch called is not enough: wait until the response has been parsed and the query settled.
+  const settled = async () => {
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await waitFor(() => expect(fetchMock.mock.results.every((r) => r.type === "return")).toBe(true));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+  };
   beforeEach(() => {
     localStorage.clear();
     window.matchMedia = jest.fn().mockReturnValue({ matches: false, addEventListener: jest.fn(), removeEventListener: jest.fn() }) as unknown as typeof window.matchMedia;
@@ -112,14 +132,14 @@ describe("DashboardGettingStarted", () => {
     reply(makeResponse({}, { status }));
     render(<DashboardGettingStarted fallback={fallback} />, { wrapper: createWrapper().Wrapper });
     expect(await screen.findByText("Empty state")).toBeTruthy();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await settled();
     expect(launcher()).toBeNull();
   });
 
   it("follows the sidebar rule: not started shows the launcher only when the project is empty", async () => {
     reply({ ...makeResponse({}, { status: "not_started" }), projectEmpty: false });
     const first = render(<DashboardGettingStarted fallback={fallback} />, { wrapper: createWrapper().Wrapper });
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await settled();
     expect(launcher()).toBeNull();
     first.unmount();
     reply({ ...makeResponse({}, { status: "not_started" }), projectEmpty: true });

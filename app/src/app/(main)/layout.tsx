@@ -280,7 +280,7 @@ export default async function MainLayout({
                       <NavUser />
                     </div>
                   </header>
-                  <ShellMain className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                  <ShellMain className="flex min-h-0 flex-1 flex-col overflow-y-auto [body[data-setup-launcher]_&]:pb-16">
                     {org && <PendingDeletionBanner organizationId={org.id} pending={orgPendingDeletion} isOwner={isOrgOwner} />}
                     <TrialBanner initialTrial={initialSubscriptionStatus?.trial ?? null} />
                     <SpendingCapBanner enabled={showSpendingCap} canEditCap={canEditSpendingCap} />

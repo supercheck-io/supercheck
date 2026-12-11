@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { IconChip } from "@/components/ui/icon-chip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Progress } from "@/components/ui/progress";
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useProjectContextSafe } from "@/hooks/use-project-context";
@@ -100,25 +100,38 @@ export function ChecklistLauncher(props: ChecklistLauncherProps) {
   const mobile = useMediaQuery("(max-width: 639px)");
   // Open once on the first visit to a project that has not started; after that, remember the last choice per browser.
   // The launcher mounts only after the setup query resolves in the browser, so reading storage here is safe.
-  const [open, setOpenState] = useState(() => {
+  // The automatic first open skips small screens, and never takes focus from the page.
+  const [initial] = useState(() => {
     try {
       const saved = localStorage.getItem(openKey(projectId));
-      return saved === null ? !started : saved === "1";
+      if (saved === null) return { open: !started && !mobile, auto: !started && !mobile };
+      return { open: saved === "1", auto: false };
     } catch {
-      return false; // storage blocked: stay collapsed
+      return { open: false, auto: false }; // storage blocked: stay collapsed
     }
   });
+  const [open, setOpenState] = useState(initial.open);
+  const [autoOpened, setAutoOpened] = useState(initial.auto);
   const titleId = useId();
 
   useEffect(() => {
     try {
-      if (localStorage.getItem(openKey(projectId)) === null) localStorage.setItem(openKey(projectId), started ? "0" : "1");
+      if (localStorage.getItem(openKey(projectId)) === null) localStorage.setItem(openKey(projectId), initial.auto ? "1" : "0");
     } catch {
       /* ignore */
     }
-  }, [projectId, started]);
+  }, [projectId, initial.auto]);
+
+  // Leave room under the dashboard so the last row can scroll clear of the pill (see ShellMain in the main layout).
+  useEffect(() => {
+    document.body.dataset.setupLauncher = "1";
+    return () => {
+      delete document.body.dataset.setupLauncher;
+    };
+  }, []);
 
   const setOpen = (next: boolean) => {
+    setAutoOpened(false);
     setOpenState(next);
     try {
       localStorage.setItem(openKey(projectId), next ? "1" : "0");
@@ -133,7 +146,6 @@ export function ChecklistLauncher(props: ChecklistLauncherProps) {
       data-testid="getting-started-launcher"
       aria-expanded={open}
       aria-label={`Getting started, ${done} of ${total} done`}
-      onClick={mobile ? () => setOpen(!open) : undefined}
       className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-30 flex items-center gap-2 rounded-full border bg-background py-2 pr-4 pl-3 text-sm font-medium shadow-md transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:left-[calc(var(--sidebar-width)+1rem)] [body:has([data-slot=sidebar][data-state=collapsed])_&]:md:left-[calc(3rem+1rem)]"
     >
       <ProgressRing percent={percent} />
@@ -146,10 +158,10 @@ export function ChecklistLauncher(props: ChecklistLauncherProps) {
   if (mobile) {
     return (
       <>
-        {pill}
         <Sheet open={open} onOpenChange={setOpen}>
-          <SheetContent side="bottom" className="gap-3 p-4">
-            <SheetTitle>Getting started</SheetTitle>
+          <SheetTrigger asChild>{pill}</SheetTrigger>
+          <SheetContent side="bottom" aria-labelledby={titleId} className="gap-3 p-4" data-testid="getting-started-panel">
+            <SheetTitle id={titleId}>Getting started</SheetTitle>
             <SheetDescription className="sr-only">Your setup checklist</SheetDescription>
             {panel}
           </SheetContent>
@@ -160,7 +172,7 @@ export function ChecklistLauncher(props: ChecklistLauncherProps) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{pill}</PopoverTrigger>
-      <PopoverContent aria-labelledby={titleId} onOpenAutoFocus={(e) => e.preventDefault()} side="top" align="start" sideOffset={8} className="w-[360px] max-w-[calc(100vw-2rem)] space-y-3 p-4" data-testid="getting-started-panel">
+      <PopoverContent aria-labelledby={titleId} onOpenAutoFocus={(e) => autoOpened && e.preventDefault()} side="top" align="start" sideOffset={8} className="w-[360px] max-w-[calc(100vw-2rem)] space-y-3 p-4" data-testid="getting-started-panel">
         <h2 id={titleId} className="text-base font-semibold">Getting started</h2>
         {panel}
       </PopoverContent>
@@ -197,7 +209,7 @@ export function DashboardGettingStarted({ fallback }: { fallback: ReactNode }) {
     } catch (error) {
       // A 409 means the state moved on; refetch so the retry carries the current updatedAt.
       void queryClient.invalidateQueries({ queryKey: getProjectSetupQueryKey(project.id) });
-      toast.error(setupWriteErrorMessage(error, "Could not dismiss. Try again."));
+      toast.error(setupWriteErrorMessage(error, "Could not hide the checklist. Try again."));
     } finally {
       setDismissing(false);
     }
