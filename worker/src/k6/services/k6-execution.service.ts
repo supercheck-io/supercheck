@@ -13,6 +13,7 @@ import {
 import {
   createSecretStream,
   scrubSecretsFromReportDir,
+  withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -42,6 +43,7 @@ import {
   filterFileVariablesToUsedKeys,
 } from '../../common/utils/script-analysis';
 import { pruneK6Output } from '../../common/utils/k6-output';
+import { renderK6SummaryReportHtml } from '../../common/utils/k6-summary-report';
 import { VariableResolverService } from '../../common/services/variable-resolver.service';
 
 // Utility function to safely get error message
@@ -468,6 +470,16 @@ export class K6ExecutionService {
         billableMs?: number;
         billingVirtualUsers?: number;
       } | null = null;
+      // Built once: every attempt runs with the same env, and the report scrub needs its encoded secrets map.
+      const variableRuntimeEnv = this.buildVariableRuntimeEnv(
+        runtimeVariables,
+        filterSecretVariablesToUsedKeys(runtimeSecrets, [script]),
+        filePaths,
+      );
+      const redactionSecrets = withEncodedSecretsBlob(
+        runtimeSecrets,
+        variableRuntimeEnv,
+      );
       for (let attempt = 1; attempt <= maxDashboardAttempts; attempt++) {
         const dashboardPort = this.useDashboardPortPool
           ? await this.allocateDashboardPort(runId)
@@ -480,11 +492,7 @@ export class K6ExecutionService {
           K6_WEB_DASHBOARD_PORT: dashboardPort.toString(), // Use unique port
           K6_WEB_DASHBOARD_ADDR: this.dashboardBindAddress,
           K6_NO_COLOR: '1', // Disable ANSI colors in output
-          ...this.buildVariableRuntimeEnv(
-            runtimeVariables,
-            filterSecretVariablesToUsedKeys(runtimeSecrets, [script]),
-            filePaths,
-          ),
+          ...variableRuntimeEnv,
         };
 
         try {
@@ -567,15 +575,15 @@ export class K6ExecutionService {
 
       execResult.stdout = this.redactSecretsFromText(
         execResult.stdout,
-        runtimeSecrets,
+        redactionSecrets,
       );
       execResult.stderr = this.redactSecretsFromText(
         execResult.stderr,
-        runtimeSecrets,
+        redactionSecrets,
       );
       execResult.error = this.redactSecretsFromText(
         execResult.error,
-        runtimeSecrets,
+        redactionSecrets,
       );
 
       const timedOut = execResult.timedOut;
@@ -674,6 +682,30 @@ export class K6ExecutionService {
         }
       }
 
+      // The dashboard may write no HTML export (a very short run has none; a timeout or kill can too).
+      // k6 still writes summary.json: render it as the run's report instead.
+      if (!hasHtmlReport && summary) {
+        try {
+          const summaryHtml = renderK6SummaryReportHtml(summary);
+          // The app opens report.html (a normal k6 report dir holds both names).
+          await fs.writeFile(htmlReportPath, summaryHtml, 'utf8');
+          await fs.writeFile(
+            path.join(reportDir, htmlExportFileName),
+            summaryHtml,
+            'utf8',
+          );
+          // Only advertise the report once both names exist: the app opens report.html.
+          hasHtmlReport = true;
+          this.logger.warn(
+            `[${runId}] k6 web-dashboard wrote no HTML report; using the summary report`,
+          );
+        } catch (error) {
+          this.logger.warn(
+            `[${runId}] Failed to write the summary report: ${getErrorMessage(error)}`,
+          );
+        }
+      }
+
       // 5c. Console output is already persisted by executeK6InContainer
       // Just get the path for later use
       const consolePath = path.join(extractedReportsDir, 'console.log');
@@ -724,7 +756,7 @@ export class K6ExecutionService {
       // Drop anything the script wrote that is not an expected k6 artifact, before scrubbing reads it.
       await pruneK6Output(extractedReportsDir);
       // Fail closed: a scrub error aborts the upload.
-      await scrubSecretsFromReportDir(extractedReportsDir, runtimeSecrets);
+      await scrubSecretsFromReportDir(extractedReportsDir, redactionSecrets);
       await this.s3Service.uploadDirectory(
         extractedReportsDir,
         s3KeyPrefix,
@@ -1036,7 +1068,10 @@ export class K6ExecutionService {
       }
 
       // Execute in container with inline script
-      const runtimeSecrets = this.decodeSecretsFromRuntimeEnv(overrideEnv);
+      const runtimeSecrets = withEncodedSecretsBlob(
+        this.decodeSecretsFromRuntimeEnv(overrideEnv),
+        overrideEnv,
+      );
       const consoleStream = createSecretStream(runtimeSecrets, async (text) => {
         try {
           await this.redisService
