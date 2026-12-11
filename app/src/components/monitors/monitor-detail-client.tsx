@@ -684,14 +684,8 @@ export function MonitorDetailClient({
   // Several locations run one check per cycle: the newest row is only the region that finished last, so the
   // "Current" time averages the latest cycle's up results (one per location). A single location, a location
   // filter, or a row without a cycle keeps showing that check's own time.
-  const locationConfig = monitor.config?.locationConfig as { enabled?: boolean; locations?: unknown } | undefined;
-  const configuredLocationCodes = Array.isArray(locationConfig?.locations)
-    ? locationConfig.locations.filter((code): code is string => typeof code === "string")
-    : [];
-  const isMultiLocation =
-    selectedLocation === "all" && locationConfig?.enabled === true && configuredLocationCodes.length > 1;
   const latestCycleResults = (() => {
-    if (!isMultiLocation || !latestResult?.executionGroupId) return null;
+    if (selectedLocation !== "all" || !latestResult?.executionGroupId) return null;
     // Rows come newest first, so a location's retried check replaces its earlier attempt.
     const byLocation = new Map<string, MonitorResultItem>();
     for (const result of filteredLatestResults) {
@@ -699,7 +693,8 @@ export function MonitorDetailClient({
       const key = result.location ?? "";
       if (!byLocation.has(key)) byLocation.set(key, result);
     }
-    return [...byLocation.values()];
+    // Several locations ran this cycle, whether picked explicitly or inherited from the defaults.
+    return byLocation.size > 1 ? [...byLocation.values()] : null;
   })();
   const upCycleResults = latestCycleResults?.filter(
     (result) => result.isUp && typeof result.responseTimeMs === "number"
