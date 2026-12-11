@@ -25,6 +25,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { useAdminStatus } from "@/hooks/use-admin-status";
+import { useSession } from "@/utils/auth-client";
 import { NAV } from "@/lib/nav-areas";
 import type { CreateCapabilities } from "@/lib/create-actions";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -134,6 +135,10 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
     isOrgAdmin,
     isLoading: isAdminStatusLoading,
   } = useAdminStatus();
+  // A Cloud super admin without two-factor is not admin yet; keep the link so /super-admin can tell them why.
+  const { data: authSession } = useSession();
+  const superAdminNeedsTwoFactor =
+    authSession?.user?.role === "super_admin" && !authSession.user.twoFactorEnabled;
 
   // Status is loaded when mounted AND not loading
   // On server/initial render: isMounted=false, so isAdminStatusLoaded=false
@@ -170,12 +175,12 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
       baseSettings.push(...(data.OrgAdmin as AdminItem[]));
     }
 
-    if (isAdmin) {
+    if (isAdmin || superAdminNeedsTwoFactor) {
       baseSettings.push(...(data.SuperAdmin as AdminItem[]));
     }
 
     return baseSettings;
-  }, [isAdmin, isOrgAdmin, isAdminStatusLoaded]);
+  }, [isAdmin, isOrgAdmin, isAdminStatusLoaded, superAdminNeedsTwoFactor]);
 
   // On mobile the sidebar is a sheet: close it when a link inside is followed, so the new page is not hidden under it.
   const { isMobile, setOpenMobile } = useSidebar();

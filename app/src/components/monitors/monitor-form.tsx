@@ -1443,7 +1443,7 @@ export function MonitorForm({
               Configure alert notifications for this monitor
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-6">
+          <CardContent className="space-y-4">
             <AlertSettings
               value={alertConfig}
               onChange={(config) =>

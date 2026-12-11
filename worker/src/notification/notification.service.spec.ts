@@ -1730,6 +1730,85 @@ describe('NotificationService', () => {
       );
     });
 
+    it('accepts a 200 with an empty body when no proxy error is flagged', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: { get: () => null },
+        text: jest.fn().mockResolvedValue(''),
+      });
+
+      expect(await service.sendNotification(teamsProvider, basePayload)).toBe(
+        true,
+      );
+    });
+
+    it('accepts a real incoming webhook 200 with body "1"', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: { get: () => null },
+        text: jest.fn().mockResolvedValue('1'),
+      });
+
+      expect(await service.sendNotification(teamsProvider, basePayload)).toBe(
+        true,
+      );
+    });
+
+    it('rejects a 200 carrying x-proxyerrormessage even with a "1" body', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: {
+          get: (name: string) =>
+            name.toLowerCase() === 'x-proxyerrormessage'
+              ? 'webhook not found'
+              : null,
+        },
+        text: jest.fn().mockResolvedValue('1'),
+      });
+
+      expect(await service.sendNotification(teamsProvider, basePayload)).toBe(
+        false,
+      );
+    });
+
+    it('rejects a 200 whose body reports a failed Teams delivery', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: { get: () => null },
+        text: jest
+          .fn()
+          .mockResolvedValue(
+            'Webhook message delivery failed with error: Microsoft Teams endpoint returned HTTP error 410 with ContextId tcid=0',
+          ),
+      });
+
+      expect(await service.sendNotification(teamsProvider, basePayload)).toBe(
+        false,
+      );
+    });
+
+    it('accepts a Workflows 202 with an empty body', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 202,
+        statusText: 'Accepted',
+        headers: { get: () => null },
+        text: jest.fn().mockResolvedValue(''),
+      });
+
+      expect(await service.sendNotification(teamsProvider, basePayload)).toBe(
+        true,
+      );
+    });
+
     it('should include Adaptive Card payload', async () => {
       await service.sendNotification(teamsProvider, basePayload);
 

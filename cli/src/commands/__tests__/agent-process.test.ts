@@ -189,6 +189,13 @@ describe('CLI agent workflows through the real entrypoint', () => {
     expect(read().requests).toHaveLength(1)
   })
 
+  it('reports whoami\'s rejected status at the top level like an API error', () => {
+    fixture('context-denied')
+    const result = run('whoami')
+    expect(result.status).toBe(2)
+    expect(JSON.parse(result.stderr)).toMatchObject({ status: 401, exitCode: 2, code: 'TOKEN_INVALID' })
+  })
+
   it('rejects a different project before sending mutations', () => {
     fixture('wrong-context')
     const result = run('deploy', '--force')

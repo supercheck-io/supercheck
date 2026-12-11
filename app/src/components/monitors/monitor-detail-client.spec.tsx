@@ -996,7 +996,12 @@ describe("time range", () => {
     mockHistoryStale = true;
     try {
       render(<MonitorDetailClient monitor={monitor} />);
-      expect(screen.getByTestId("range-stat-uptime")).toHaveTextContent("—");
+      // The old totals stay hidden and the loading bar shows, never a dash.
+      for (const id of ["range-stat-uptime", "range-stat-failed"]) {
+        expect(screen.getByTestId(id)).not.toHaveTextContent("—");
+        expect(screen.getByTestId(id).querySelector('[aria-label="Loading"]')).not.toBeNull();
+      }
+      expect(screen.getByTestId("range-stat-uptime")).not.toHaveTextContent("100");
     } finally {
       mockHistoryStale = false;
     }

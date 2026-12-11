@@ -87,6 +87,7 @@ import { SreInvestigationBillingError as FakeBillingError } from "@/lib/sre/inve
 import { registerMcpTools } from "./tools";
 import { MCP_PERMISSIONS } from "./config";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { MCP_OUTPUT_SCHEMAS } from "./output-schemas";
 import { registerSreTools, type ToolRegistrar } from "./sre-tools";
 import type { McpCallContext } from "./context";
 import { assertCan, McpAccessDeniedError, McpScopeRequiredError } from "./context";
@@ -95,9 +96,18 @@ type Run = (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 const id = "00000000-0000-7000-8000-000000000001";
 const base: McpCallContext = { userId: "u", clientId: "c", organizationId: "o", projectId: "p", role: "project_editor", orgPendingDeletion: false, scopes: ["mcp:read"] };
 
+const validatedTools = new Set<string>();
 function setup(scopes: string[]) {
   const tools = new Map<string, { gate: { scope: string; action: string }; run: Run; description: string }>();
-  const reg = ((name: string, description: string, gate: { scope: string; action: string }, _s: unknown, run: Run) => tools.set(name, { gate, run, description })) as unknown as ToolRegistrar;
+  // A success is checked against the tool's outputSchema, as the SDK does; a refusal throws and is not.
+  const checked = (name: string, run: Run): Run => async (args) => {
+    const out = await run(args);
+    const parsed = MCP_OUTPUT_SCHEMAS[name]?.safeParse(out);
+    if (!parsed?.success) throw new Error(`${name} output does not match its outputSchema: ${JSON.stringify(parsed?.error)}`);
+    validatedTools.add(name);
+    return out;
+  };
+  const reg = ((name: string, description: string, gate: { scope: string; action: string }, _s: unknown, run: Run) => tools.set(name, { gate, run: checked(name, run), description })) as unknown as ToolRegistrar;
   registerSreTools(reg, { ...base, scopes });
   return tools;
 }
@@ -649,5 +659,65 @@ describe("incident and window ids", () => {
     for (const name of ["update_incident_resources", "acknowledge_incident", "delete_maintenance_window"]) {
       expect(shapes.get(name)!.id.parse(upper)).toBe(upper.toLowerCase());
     }
+  });
+});
+
+describe("output schemas", () => {
+  it("covers the lifecycle and window tools no other test reaches", async () => {
+    const tools = setup(["mcp:read", "mcp:incidents:write"]);
+    const done = { ok: true, incident: { id, incidentNumber: 7 }, changed: false };
+    assignIncident.mockResolvedValue(done);
+    acknowledgeIncident.mockResolvedValue(done);
+    await tools.get("assign_incident")!.run({ id, assigneeUserId: null, role: "assignee" });
+    await tools.get("acknowledge_incident")!.run({ id });
+    const window = { id, state: "active", occurrenceStartsAt: new Date("2026-12-01T02:00:00Z"), occurrenceEndsAt: null };
+    mockWindows.extendMaintenanceWindow.mockResolvedValue({ ok: true, window, overlapsWith: [{ id, title: "Other" }] });
+    mockWindows.cancelMaintenanceWindow.mockResolvedValue({ ok: true, window });
+    await tools.get("extend_maintenance_window")!.run({ id, byMinutes: 10 });
+    await tools.get("cancel_maintenance_window")!.run({ id });
+  });
+  it("every write and AI SRE tool returned a result that matched its outputSchema", async () => {
+    const tools = setup(["mcp:read", "mcp:incidents:write", "mcp:sre"]);
+    const done = { ok: true, incident: { id, incidentNumber: 7 }, changed: true };
+    const window = { ok: true, window: { id, state: "scheduled", occurrenceStartsAt: new Date("2026-12-01T02:00:00Z"), occurrenceEndsAt: null } };
+    assignIncident.mockResolvedValue(done);
+    acknowledgeIncident.mockResolvedValue(done);
+    resolveIncident.mockResolvedValue(done);
+    addIncidentUpdate.mockResolvedValue(done);
+    editIncident.mockResolvedValue({ success: true, changed: true, incident: { id, incidentNumber: 7 } });
+    savePostmortem.mockResolvedValue({ ok: true, postmortem: {} });
+    updateIncidentResources.mockResolvedValue({ ok: true, added: 0, removed: 0 });
+    createManualIncident.mockResolvedValue({ ok: true, incident: { id, incidentNumber: 9, title: "t" } });
+    for (const m of ["createMaintenanceWindow", "updateMaintenanceWindow", "endMaintenanceWindow", "extendMaintenanceWindow", "cancelMaintenanceWindow"] as const) mockWindows[m].mockResolvedValue(window);
+    mockWindows.deleteMaintenanceWindow.mockResolvedValue({ ok: true });
+    startSreIncidentTriage.mockResolvedValue({ success: true, investigationRunId: "run-t" });
+    startSreIncidentInvestigation.mockResolvedValue({ success: true, investigationRunId: "run1", incident: { id } });
+    startSreEvidenceBrief.mockResolvedValue({ success: true, run: { id: "brief-run" }, collection: {}, startedAt: 0 });
+    const calls: [string, Record<string, unknown>][] = [
+      ["create_incident", { title: "t", affectedServiceIds: [], affectedMonitorIds: [] }],
+      ["assign_incident", { id, assigneeUserId: null }],
+      ["acknowledge_incident", { id }],
+      ["resolve_incident", { id, resolutionSummary: "done" }],
+      ["add_incident_note", { id, text: "note" }],
+      ["update_incident", { id, status: "identified" }],
+      ["save_incident_postmortem", { id, sections: {} }],
+      ["update_incident_resources", { id, addServiceIds: [], addMonitorIds: [], removeServiceIds: [], removeMonitorIds: [] }],
+      ["create_maintenance_window", { title: "Deploy", scope: "project", serviceIds: [], monitorIds: [], recurrence: "once", timezone: "UTC", startsOn: "2026-12-01", localStartTime: "01:00", durationMinutes: 30 }],
+      ["update_maintenance_window", { id, title: "Renamed" }],
+      ["end_maintenance_window", { id }],
+      ["extend_maintenance_window", { id, byMinutes: 10 }],
+      ["cancel_maintenance_window", { id }],
+      ["delete_maintenance_window", { id }],
+      ["triage_incident", { incidentId: id }],
+      ["investigate_incident", { incidentId: id, useLiveConnectors: false }],
+      ["generate_incident_brief", { incidentId: id }],
+    ];
+    // Call each tool here, so the assertion does not depend on earlier tests in this file having run.
+    const incidentLookups = new Set(["triage_incident", "investigate_incident", "generate_incident_brief"]);
+    for (const [name, args] of calls) {
+      if (incidentLookups.has(name)) dbRows.push([{ id }]);
+      await tools.get(name)!.run(args);
+    }
+    expect([...tools.keys()].filter((n) => !validatedTools.has(n))).toEqual([]);
   });
 });

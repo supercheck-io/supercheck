@@ -12,6 +12,8 @@ const getUserOrgRole = jest.fn();
 jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: (...args: unknown[]) => getUserOrgRole(...args) }));
 const getTrialSummary = jest.fn();
 jest.mock("@/lib/execution/trial-limits", () => ({ getTrialSummary: (...args: unknown[]) => getTrialSummary(...args) }));
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
 import { GET } from "./route";
 import { db } from "@/utils/db";
 import { requireUserAuthContext } from "@/lib/auth-context";
@@ -115,6 +117,17 @@ describe("current billing subscription display", () => {
     (subscriptionService.getSubscriptionAccessStatus as jest.Mock).mockResolvedValue({ isActive: true, plan: "plus", status: "active" });
     const body = await (await GET()).json();
     expect(body.limits.teamMembers).toMatchObject({ current: 5, remaining: 1 });
+  });
+
+  it("does not count deleted projects toward the project limit", async () => {
+    const wheres: unknown[] = [];
+    (db.select as jest.Mock).mockImplementation(() => ({ from: () => ({ where: async (w: unknown) => { wheres.push(w); return [{ count: 0 }]; } }) }));
+    (subscriptionService.getSubscriptionAccessStatus as jest.Mock).mockResolvedValue({ isActive: true, plan: "plus", status: "active" });
+    await GET();
+    // Resource counts run in order: monitors, status pages, projects (index 2), members, invitations.
+    const { sql: text, params } = new PgDialect().sqlToQuery(wheres[2] as SQL);
+    expect(text).toContain("<>");
+    expect(params).toContain("deleted");
   });
 
   it.each([
