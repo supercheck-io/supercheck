@@ -4,10 +4,10 @@ import { notFound } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { SiteHeader } from "../../../components/site-header";
 import { SiteFooter } from "../../../components/site-footer";
-import { StepVisual, CheckList, primaryButton, secondaryButton, textLink } from "../../../components/landing/ui";
+import { StepVisual, CheckList, primaryButton, textLink } from "../../../components/landing/ui";
 import { getProduct, products } from "../../../lib/products";
 import { tools } from "../../../lib/tools";
-import { DEMO_URL, SIGN_UP_URL } from "../../../lib/site-nav";
+import { SIGN_UP_URL } from "../../../lib/site-nav";
 import { breadcrumbJsonLd, pageMetadata } from "../../../lib/page-metadata";
 import { JsonLd } from "../../../components/json-ld";
 
@@ -53,9 +53,6 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
             <a href={SIGN_UP_URL} className={primaryButton}>
               Start free
               <ArrowRight className="size-4" aria-hidden="true" />
-            </a>
-            <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
-              Try the live demo
             </a>
             <Link href={product.guide.href} className={`${textLink} sm:ml-3 sm:self-center`}>
               {product.guide.label}
@@ -152,9 +149,6 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
               <a href={SIGN_UP_URL} className={primaryButton}>
                 Start free
                 <ArrowRight className="size-4" aria-hidden="true" />
-              </a>
-              <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
-                Open the live demo
               </a>
             </div>
           </div>

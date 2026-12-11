@@ -5,9 +5,9 @@ import { notFound } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { SiteHeader } from "../../../components/site-header";
 import { SiteFooter } from "../../../components/site-footer";
-import { CheckList, Screenshot, SolutionCards, StepVisual, primaryButton, secondaryButton, textLink } from "../../../components/landing/ui";
+import { CheckList, Screenshot, SolutionCards, StepVisual, primaryButton, textLink } from "../../../components/landing/ui";
 import { getSolution, solutions } from "../../../lib/solutions";
-import { DEMO_URL, SIGN_UP_URL } from "../../../lib/site-nav";
+import { SIGN_UP_URL } from "../../../lib/site-nav";
 import { JsonLd } from "../../../components/json-ld";
 import { breadcrumbJsonLd } from "../../../lib/page-metadata";
 
@@ -63,9 +63,6 @@ export default async function SolutionPage({ params }: { params: Promise<{ perso
             <a href={SIGN_UP_URL} className={primaryButton}>
               Start free
               <ArrowRight className="size-4" aria-hidden="true" />
-            </a>
-            <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
-              Try the live demo
             </a>
             <Link href={solution.guide.href} className={`${textLink} sm:ml-3 sm:self-center`}>
               {solution.guide.label}
@@ -124,9 +121,6 @@ export default async function SolutionPage({ params }: { params: Promise<{ perso
               <a href={SIGN_UP_URL} className={primaryButton}>
                 Start free
                 <ArrowRight className="size-4" aria-hidden="true" />
-              </a>
-              <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
-                Open the live demo
               </a>
             </div>
           </div>
