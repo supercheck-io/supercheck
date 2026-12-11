@@ -43,15 +43,15 @@ const CLOUD = {
 };
 
 const SELF_HOST = {
-  name: "Open source and self-hosting",
-  supercheck: "Server is AGPL-3.0; CLI and recorder are Apache-2.0. Self-hosting on your own Linux server is free",
+  name: "Open source",
+  supercheck: "Server is AGPL-3.0; CLI and recorder are Apache-2.0",
 };
 
 const INTERVALS = `${catalog.plus.limits.minCheckIntervalMinutes} minute for HTTP, website, ping, port and MCP monitors on paid plans; ${MIN_SYNTHETIC_INTERVAL_MINUTES} minutes for browser monitors`;
 
 const CLOUD_REGION = {
   name: "Where browser checks run",
-  supercheck: "Europe on Supercheck Cloud; uptime monitors (HTTP, SSL, ping, port, MCP) also run from US East and Asia Pacific (Singapore); self-hosted workers run wherever you place them",
+  supercheck: "Europe on Supercheck Cloud; uptime monitors (HTTP, SSL, ping, port, MCP) also run from US East and Asia Pacific (Singapore)",
 };
 
 /** A shared capability row for a vendor outside the pricing table: Supercheck's cell from pricing-data.ts, the vendor's as read. */
@@ -66,11 +66,11 @@ const sharedFaq = (name: string, { playwright = true } = {}) => [
   {
     question: "Is Supercheck open source?",
     answer:
-      "Yes. The app, worker and docs are AGPL-3.0-only, and the CLI and recorder are Apache-2.0. Supercheck Cloud runs it for you; you can also self-host it on a Linux server at no license cost.",
+      "Yes. The app, worker and docs are AGPL-3.0-only, and the CLI and recorder are Apache-2.0. Supercheck Cloud runs it for you.",
   },
   {
     question: "Does Supercheck have a free plan?",
-    answer: `Supercheck Cloud has no free plan: it starts with a ${catalog.trial.durationDays}-day free trial with no card required, then the Plus or Pro plan. Self-hosting is free.`,
+    answer: `Supercheck Cloud has no free plan: it starts with a ${catalog.trial.durationDays}-day free trial with no card required, then the Plus or Pro plan.`,
   },
   ...(playwright ? [{
     question: `Can I bring my Playwright tests from ${name}?`,
@@ -107,7 +107,7 @@ export const comparisons: Comparison[] = [
       "You want k6 load tests, status pages and AI investigations in one plan instead of separate modules",
       "You trace tests back to requirements, or record tests with a browser extension",
       "You want the same Playwright tests to run as CI jobs, scheduled jobs and monitors",
-      "You need the source code under an open-source license, with the option to self-host",
+      "You need the source code under an open-source license",
     ],
     chooseVendor: [
       "You need browser checks from many regions today (22 locations on Team)",
@@ -141,7 +141,7 @@ export const comparisons: Comparison[] = [
       "You want to run your own Playwright and k6 scripts",
       "You want status pages and AI investigations included rather than priced as other products",
       "You want a monthly plan with usage included rather than per-run billing",
-      "You need the source code under an open-source license, with the option to self-host",
+      "You need the source code under an open-source license",
     ],
     chooseVendor: [
       "Your team already runs Datadog APM, logs and RUM, and wants synthetic results beside them",
@@ -178,7 +178,7 @@ export const comparisons: Comparison[] = [
       "You want Playwright tests that also run as scheduled jobs and from CI, not only as monitors",
       "You track which requirements your tests cover",
       "You want load testing in the same tool",
-      "You need the source code under an open-source license, with the option to self-host",
+      "You need the source code under an open-source license",
     ],
     chooseVendor: [
       "You need 30-second checks",
@@ -196,7 +196,6 @@ export const comparisons: Comparison[] = [
   },
   {
     slug: "uptime-kuma",
-    guide: { href: "/blog/self-hosted-uptime-monitoring-and-status-pages", label: "Read the self-hosted uptime monitoring guide" },
     name: "Uptime Kuma",
     metaTitle: "Supercheck vs Uptime Kuma",
     metaDescription:
@@ -329,7 +328,7 @@ export const comparisons: Comparison[] = [
     chooseSupercheck: [
       "You want browser checks written in Playwright rather than k6 browser",
       "You want status pages and incidents next to your tests",
-      "You want the option to self-host the whole product, including the scheduler",
+      "You want the source of the whole product, including the scheduler, under an open-source license",
     ],
     chooseVendor: [
       "You already run Grafana Cloud for metrics, logs and traces",
@@ -379,7 +378,7 @@ export const comparisons: Comparison[] = [
     chooseSupercheck: [
       "You need to test logins, checkouts and other user journeys in a real browser",
       "You want load testing and incident investigation in the same tool",
-      "You need the source code under an open-source license, with the option to self-host",
+      "You need the source code under an open-source license",
     ],
     chooseVendor: [
       "You only need uptime checks, and a free plan with 50 monitors covers you",
@@ -417,7 +416,7 @@ export function comparisonRows(c: Comparison) {
 
 export const ROW_STYLE: Record<string, { icon: ComponentType<{ className?: string }>; area: Area; chip?: string }> = {
   "Hosted service": { icon: Cloud, area: "monitor" },
-  "Open source and self-hosting": { icon: Server, area: "automate" },
+  "Open source": { icon: Server, area: "automate" },
   "Where browser checks run": { icon: Globe, area: "monitor" },
   "Shortest check interval": { icon: Timer, area: "monitor" },
   "Scheduled production monitoring": { icon: Globe, area: "monitor" },

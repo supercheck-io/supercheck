@@ -33,7 +33,7 @@ import { requireAuth, hasPermissionForUser, checkPermissionWithContext } from '@
 import { GET as list } from '@/app/api/monitors/route';
 import { GET as detail } from '@/app/api/monitors/[id]/route';
 import { GET as results } from '@/app/api/monitors/[id]/results/route';
-import MainPage from '@/app/(main)/monitors/[id]/page';
+import MainPage from '@/app/(main)/monitors/[id]/(detail)/page';
 import NotificationPage from '@/app/(notification)/notification-monitor/[id]/page';
 
 const stored = {
