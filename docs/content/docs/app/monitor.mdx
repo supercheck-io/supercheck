@@ -82,11 +82,11 @@ Checks status code, response time and body content of an API or web service.
 | Option | Details |
 |---|---|
 | **HTTP Method** | GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS |
-| **Custom Headers** | Tokens, API keys, any header. A header value can be up to 8,192 characters, and all headers together up to 16,384 |
-| **Request Body** | JSON or form data for POST/PUT |
+| **HTTP Headers** | Tokens, API keys, any header. A header value can be up to 8,192 characters, and all headers together up to 16,384 |
+| **HTTP Body** | JSON or form data for POST, PUT or PATCH |
 | **Authentication** | Basic Auth or Bearer Token. Pick the token or password from a project secret (recommended), or type it inline |
-| **Expected Status** | Codes (`200`), ranges (`200-299`) or classes (`2xx`), comma-separated. Malformed entries are rejected on save; a stored malformed entry never matches |
-| **Keyword Validation** | Text must be present or absent in the response |
+| **Expected Status Codes** | Codes (`200`), ranges (`200-299`) or classes (`2xx`), comma-separated. Malformed entries are rejected on save; a stored malformed entry never matches |
+| **Keyword** and **Keyword Should Be** | Text must be present or absent in the response |
 
 ![Create HTTP Monitor](/screenshots/create-http-monitor.webp)
 
@@ -98,7 +98,7 @@ Checks a chat-completions API the way your app calls it. Each check sends one sh
 
 | Field | Default | Notes |
 |---|---|---|
-| Endpoint URL | `https://api.openai.com/v1/chat/completions` | Any OpenAI-compatible chat-completions URL |
+| Target | `https://api.openai.com/v1/chat/completions` | Any OpenAI-compatible chat-completions URL |
 | API key secret | — | Name of a project secret (**Variables**). The key is never stored on the monitor. Tick **No key (endpoint needs none)** for an open endpoint |
 | Key header | `Authorization` | Sends `Bearer <key>`. Any other header name (for example Azure `api-key`) sends the raw key |
 | Model | — | Required |
@@ -141,9 +141,9 @@ Checks page availability, with optional SSL tracking.
 
 | Check | Details |
 |---|---|
-| **Status** | Expected status code (2xx by default) |
-| **SSL** | Certificate is valid; expiration date |
-| **Keyword** | Optional text on the page |
+| **Expected Status Codes** | Expected status code (2xx by default) |
+| **SSL Check** | Certificate is valid; expiration date |
+| **Keyword** and **Keyword Should Be** | Optional text on the page |
 
 Custom headers and Basic or Bearer authentication are supported. The form always sends `GET` with no body; use an HTTP monitor for another method or a body.
 
