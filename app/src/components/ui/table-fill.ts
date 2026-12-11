@@ -11,18 +11,26 @@ export function fillColumnClass<TData>(column: Column<TData, unknown>): string |
   return column.columnDef.meta?.fill ? "max-w-0 min-w-28" : undefined;
 }
 
+// Row controls (menu, checkbox) keep their natural width and take no share.
+const CONTROL_COLUMNS = new Set(["actions", "select"]);
+
 /**
- * Even share of the leftover width for a fill column. Two `width: 100%` columns would hand it all to the first, so
- * each visible fill column gets 100% divided by their count.
+ * Width share of a list-table column. Fill columns split a share that shrinks as the table gains columns (all of it
+ * with none beside them, at least 30%); every other data column gets an equal part of the rest, so columns start at
+ * even intervals instead of crowding at the right. A column's content still sets its minimum width.
  */
 export function fillColumnStyle<TData>(item: {
   column: Column<TData, unknown>;
   getContext: () => { table: Table<TData> };
 }): CSSProperties | undefined {
-  if (!item.column.columnDef.meta?.fill) return undefined;
-  const fills = item
+  if (CONTROL_COLUMNS.has(item.column.id)) return undefined;
+  const data = item
     .getContext()
     .table.getVisibleLeafColumns()
-    .filter((c) => c.columnDef.meta?.fill).length;
-  return { width: `${100 / Math.max(fills, 1)}%` };
+    .filter((c) => !CONTROL_COLUMNS.has(c.id));
+  const fills = data.filter((c) => c.columnDef.meta?.fill).length;
+  const others = data.length - fills;
+  const fillTotal = fills === 0 ? 0 : others === 0 ? 100 : Math.max(30, 100 - 12 * others);
+  const share = item.column.columnDef.meta?.fill ? fillTotal / fills : (100 - fillTotal) / others;
+  return { width: `${Math.round(share * 100) / 100}%` };
 }
