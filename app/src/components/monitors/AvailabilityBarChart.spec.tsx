@@ -42,6 +42,21 @@ describe("AvailabilityBarChart", () => {
     expect(screen.getByLabelText("Loading availability")).toBeInTheDocument();
   });
 
+  it("reserves the legend rows while loading with the same min-height as the real legend", () => {
+    const { container, rerender } = render(<AvailabilityBarChart data={[]} loading />);
+    const reserved = container.querySelector("div[aria-hidden=true][class*=min-h]");
+    expect(reserved).not.toBeNull();
+    const heightClasses = (el: Element) => Array.from(el.classList).filter((c) => c.includes("min-h"));
+    const loadingClasses = heightClasses(reserved as Element);
+    expect(loadingClasses.length).toBeGreaterThan(0);
+    // The placeholder keeps one text line on wide screens, where the min-height is off.
+    expect(reserved).toHaveClass("text-[11px]");
+    expect(reserved?.textContent).not.toBe("");
+    rerender(<AvailabilityBarChart data={[{ t, end: t + 60_000, total: 1, up: 1 }]} />);
+    const legendRow = screen.getByLabelText("Legend").parentElement as Element;
+    expect(heightClasses(legendRow)).toEqual(loadingClasses);
+  });
+
   it("offers a retry when loading fails", () => {
     const onRetry = jest.fn();
     render(<AvailabilityBarChart data={[]} error="Couldn't load this range." onRetry={onRetry} />);

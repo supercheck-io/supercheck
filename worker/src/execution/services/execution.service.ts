@@ -23,7 +23,10 @@ import {
   filterSecretVariablesToUsedKeys,
   filterFileVariablesToUsedKeys,
 } from '../../common/utils/script-analysis';
-import { createSecretStream } from '../../common/utils/secret-stream';
+import {
+  createSecretStream,
+  withEncodedSecretsBlob,
+} from '../../common/utils/secret-stream';
 import { decodeStoredTestScript } from '../../common/utils/test-script';
 import {
   ExecutionAdmissionService,
@@ -474,6 +477,8 @@ export class ExecutionService implements OnModuleDestroy {
       filterSecretVariablesToUsedKeys(runtimeSecrets, [code]),
       filePaths,
     );
+    // Failure text is rebuilt from the report after the container redacts, so redact it here with the encoded map too.
+    const redactionSecrets = withEncodedSecretsBlob(runtimeSecrets, runtimeEnv);
 
     // Check concurrency limits (unless bypassed for monitors)
     if (
@@ -589,15 +594,15 @@ export class ExecutionService implements OnModuleDestroy {
       containerRan = execResult.started === true || billableMs > 0;
       execResult.stdout = this.redactSecretsFromText(
         execResult.stdout,
-        runtimeSecrets,
+        redactionSecrets,
       );
       execResult.stderr = this.redactSecretsFromText(
         execResult.stderr,
-        runtimeSecrets,
+        redactionSecrets,
       );
       execResult.error = this.redactSecretsFromText(
         execResult.error,
-        runtimeSecrets,
+        redactionSecrets,
       );
 
       const wasCancelled = execResult.cancelled === true;
@@ -632,7 +637,7 @@ export class ExecutionService implements OnModuleDestroy {
           ? await this.readAgentTests(
               extractedReportsDir,
               task.runId,
-              runtimeSecrets,
+              redactionSecrets,
             )
           : undefined;
 
@@ -649,7 +654,7 @@ export class ExecutionService implements OnModuleDestroy {
             s3ReportKeyPrefix,
             entityType,
             processReportFiles: true,
-            secrets: runtimeSecrets,
+            secrets: redactionSecrets,
           });
 
           if (uploadResult.success) {
@@ -718,7 +723,7 @@ export class ExecutionService implements OnModuleDestroy {
           s3ReportKeyPrefix,
           entityType,
           processReportFiles: true,
-          secrets: runtimeSecrets,
+          secrets: redactionSecrets,
         });
 
         if (uploadResult.success) {
@@ -1067,6 +1072,11 @@ export class ExecutionService implements OnModuleDestroy {
       const { additionalFiles: fileAdditionalFiles, filePaths } =
         await this.prepareFileVariables(filteredJobFiles);
       Object.assign(additionalFiles, fileAdditionalFiles);
+      const jobEnv = this.buildVariableRuntimeEnv(
+        task.variables ?? {},
+        filterSecretVariablesToUsedKeys(task.secrets ?? {}, rawDecodedScripts),
+        filePaths,
+      );
 
       // Check for cancellation signal before executing Playwright
       if (await this.cancellationService.isCancelled(runId)) {
@@ -1085,18 +1095,11 @@ export class ExecutionService implements OnModuleDestroy {
         true,
         additionalFiles, // Pass additional test files to execute in container
         runId, // Pass runId for cancellation tracking
-        this.buildVariableRuntimeEnv(
-          task.variables ?? {},
-          filterSecretVariablesToUsedKeys(
-            task.secrets ?? {},
-            rawDecodedScripts,
-          ),
-          filePaths,
-        ),
+        jobEnv,
         reservation,
       );
 
-      const taskSecrets = task.secrets ?? {};
+      const taskSecrets = withEncodedSecretsBlob(task.secrets ?? {}, jobEnv);
       jobBillableMs = execResult.billableMs ?? 0;
       jobStarted = execResult.started === true || jobBillableMs > 0;
       execResult.stdout = this.redactSecretsFromText(
@@ -2065,7 +2068,10 @@ export class ExecutionService implements OnModuleDestroy {
     error?: string;
   }> {
     const startTime = Date.now();
-    const runtimeSecrets = this.decodeRuntimeSecretsFromEnv(options.env);
+    const runtimeSecrets = withEncodedSecretsBlob(
+      this.decodeRuntimeSecretsFromEnv(options.env),
+      options.env,
+    );
 
     // Validate execution mode: either scriptPath OR inlineScriptContent must be provided
     const useInlineScript = !!options.inlineScriptContent;
@@ -2354,6 +2360,10 @@ export class ExecutionService implements OnModuleDestroy {
   const __scVariables = parseMap('SUPERCHECK_VARIABLES_B64');
   const __scSecrets = parseMap('SUPERCHECK_SECRETS_B64');
   const __scSecretValues = Object.values(__scSecrets).filter((v) => typeof v === 'string' && v.length > 0);
+  // The encoded map itself would reveal every secret if a test logs process.env.
+  if (__scSecretValues.length > 0) __scSecretValues.push(env.SUPERCHECK_SECRETS_B64);
+  // Longest first: a short secret replaced inside the map (or a longer secret) would break its match.
+  __scSecretValues.sort((a, b) => b.length - a.length);
 
   function redactText(text) {
     if (typeof text !== 'string' || __scSecretValues.length === 0) return text;
@@ -2366,6 +2376,13 @@ export class ExecutionService implements OnModuleDestroy {
 
   function redactValue(value) {
     if (typeof value === 'string') return redactText(value);
+    // Keep errors printable: a plain-object copy would log as {} and lose the message and stack.
+    if (value instanceof Error) {
+      const copy = new Error(redactText(value.message));
+      copy.name = value.name;
+      copy.stack = redactText(value.stack);
+      return copy;
+    }
     if (Array.isArray(value)) return value.map(redactValue);
     if (value && typeof value === 'object') {
       const clone = {};
@@ -2378,7 +2395,7 @@ export class ExecutionService implements OnModuleDestroy {
   }
 
   if (typeof console !== 'undefined' && !(console).__scSecretPatched) {
-    const methods = ['log', 'info', 'warn', 'error', 'debug'];
+    const methods = ['log', 'info', 'warn', 'error', 'debug', 'dir', 'table', 'trace'];
     for (const method of methods) {
       if (typeof console[method] !== 'function') continue;
       const original = console[method].bind(console);

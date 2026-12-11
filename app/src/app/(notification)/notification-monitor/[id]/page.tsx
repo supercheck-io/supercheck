@@ -97,6 +97,7 @@ const getMonitorDetailsDirectly = cache(async (
         details: monitorResultForRead(r).details,
         isUp: r.isUp,
         isStatusChange: r.isStatusChange,
+        executionGroupId: r.executionGroupId ?? undefined,
         testExecutionId: r.testExecutionId ?? undefined,
         testReportS3Url: monitorResultForRead(r).testReportS3Url ?? undefined,
         location: r.location ?? null,

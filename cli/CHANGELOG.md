@@ -9,6 +9,8 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 ### Added
 
 - **Status page incidents.** `status-incident create`, `update` and `resolve` post and update public incidents, notifying subscribers only with `--notify`. `create --started-at --resolved-at` records an outage that already ended, without notifying subscribers. `maintenance create --start now` starts a window immediately. Needs a server with status page incident updates.
+- **`incident resolve --publish`.** Also publish the resolution to every linked status page with an open public incident, and print the pages that updated. Off by default; needs a server with status page publishing.
+
 - **Deploy tracking.** `deployments record` records a deploy of a service, filling in the commit, author, run link and run reference in GitHub Actions and GitLab CI. `deployments list` lists recorded deploys. Needs a server with deploy tracking.
 
 - **Monitor flags.** `monitor create` and `monitor update` take `--location` and `--location-strategy`, website SSL flags (`--ssl-check`, `--ssl-warning-days`, `--ssl-alert`), `--request-header`, `--body`, `--body-file`, `--expected-status`, `--keyword`, `--keyword-absent`, and alert flags (`--alerts`, `--failure-threshold`, `--recovery-threshold`, `--notify`, `--incident`, `--incident-severity`).

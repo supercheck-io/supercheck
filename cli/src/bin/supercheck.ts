@@ -222,9 +222,7 @@ async function main(): Promise<void> {
   try {
     await program.parseAsync(process.argv)
   } catch (err) {
-    // An option value outside its choices (run list --status nope) is bad input: exit 3, like other validation.
-    const invalidChoice = err && typeof err === 'object' && 'code' in err && err.code === 'commander.invalidArgument'
-    const code = err instanceof DependencyError || invalidChoice ? ExitCode.ConfigError
+    const code = err instanceof DependencyError ? ExitCode.ConfigError
       : err instanceof CLIError ? err.exitCode
       : err && typeof err === 'object' && 'exitCode' in err && typeof err.exitCode === 'number'
         ? err.exitCode : ExitCode.GeneralError
@@ -238,6 +236,8 @@ async function main(): Promise<void> {
         error: err instanceof Error ? err.message : String(err),
         exitCode: code,
         ...(err instanceof ApiRequestError ? { status: err.statusCode, details: err.responseBody } : {}),
+        // whoami rethrows a rejected request as a CLIError carrying the status in `details`; report it like an API error.
+        ...(err instanceof CLIError && !(err instanceof ApiRequestError) && typeof (err.details as { status?: unknown } | undefined)?.status === 'number' ? { status: (err.details as { status: number }).status } : {}),
         ...(err instanceof CLIError && err.details !== undefined ? { details: err.details } : {}),
         code: err instanceof Error && /^[A-Z_]+:/.test(err.message) ? err.message.split(':')[0] : classified?.code,
         ...(classified ? { retryable: classified.retryable, nextActions: classified.nextActions } : {}),

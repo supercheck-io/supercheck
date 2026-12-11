@@ -87,6 +87,7 @@ export function UserActions({ user, onUserUpdate }: UserActionsProps) {
 
   const currentUser = session?.user;
   const isCurrentUser = currentUser?.id === user.id;
+  const isSuperAdminRow = user.role === "super_admin";
 
   const handleUnban = async () => {
     setIsUnbanning(true);
@@ -110,10 +111,11 @@ export function UserActions({ user, onUserUpdate }: UserActionsProps) {
           <DropdownMenuLabel>Actions</DropdownMenuLabel>
           <DropdownMenuItem
             onClick={() => setImpersonateDialogOpen(true)}
-            disabled={isCurrentUser}
+            disabled={isCurrentUser || isSuperAdminRow}
+            title={isSuperAdminRow ? "Super admins can't be impersonated" : undefined}
           >
             <UserCheck className="mr-2 h-4 w-4" />
-            {isCurrentUser ? "Can't Impersonate Yourself" : "Impersonate"}
+            {isCurrentUser ? "Can't Impersonate Yourself" : isSuperAdminRow ? "Can't Impersonate a Super Admin" : "Impersonate"}
           </DropdownMenuItem>
           {user.twoFactorEnabled && !isCurrentUser && (
             <DropdownMenuItem onClick={() => setResetDialogOpen(true)} variant="destructive">

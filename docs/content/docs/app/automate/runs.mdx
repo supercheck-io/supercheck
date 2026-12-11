@@ -13,8 +13,8 @@ Every test or job execution creates a run with results, logs and artifacts.
 | Status | Description |
 |--------|-------------|
 | **Passed** | All tests completed successfully |
-| **Failed** | One or more tests failed |
-| **Error** | Execution error (timeout, crash, infrastructure) |
+| **Failed** | One or more tests failed, or a Playwright run hit its time limit |
+| **Error** | Execution error (k6 time limit, crash, infrastructure) |
 | **Cancelled** | Stopped by a user before it finished (stored as an error run, shown as Cancelled) |
 | **Running** | Currently executing |
 | **Queued** | Waiting to execute |

@@ -37,20 +37,20 @@ Returned text (titles, error excerpts, summaries, findings) is **untrusted data*
 | `get_monitor` | monitors | `id` | One monitor with `target` (scheme and host only), `status`, `enabled`, `frequencyMinutes`, `locations`, `settings` and `alerts`. See [get_run and get_monitor details](#tool-details). No headers, auth, request body, notification channels or heartbeat ping URL |
 | `list_requirements` | requirements | `limit`, `cursor`, `coverageStatus` | `id`, `title`, `priority`, `coverageStatus` (`covered`, `failing`, `missing`), `linkedTestCount`, `updatedAt` |
 | `get_requirement` | requirements | `id` | Description, tags, external ID and link, coverage counts, up to 100 linked tests |
-| `list_status_pages` | status pages | `limit`, `cursor` | `name`, `status`, `subdomain`, `customDomain`, `customDomainVerified`, `headline` |
+| `list_status_pages` | status pages | `limit`, `cursor` | `id`, `name`, `status`, `subdomain`, `customDomain`, `customDomainVerified`, `headline` |
 | `get_status_page` | status pages | `id` | The page, its components and their monitor IDs. Never subscribers |
-| `list_services` | services | `limit`, `cursor` | `name`, `description`, `tier`, `environment`, `ownerTeam`, `tags`, `status` |
+| `list_services` | services | `limit`, `cursor` | `id`, `name`, `description`, `tier`, `environment`, `ownerTeam`, `tags`, `status` |
 | `get_service` | services | `id` | The service, dependencies in both directions, owning teams, repository host, latest health |
-| `list_deployments` | services | `service`, `environment`, `since`, `limit` | Newest first: `service`, `environment`, `version`, `status`, `commitSha`, `commitMessage`, `author`, `url` (scheme and host only), `source`, `deployedAt`, `finishedAt`; `truncated` when more exist |
-| `list_variables` | variables | `limit`, `cursor` | `key`, `type`, `isSecret`, `description`, `updatedAt`. Never values |
-| `list_incidents` | incidents | `limit`, `cursor`, `status`, `severity`, `assignee`, `number`, `search`, `since` | `incidentNumber` (also sent as `number`, deprecated), `title`, `severity`, `status`, `statusLabel`, `primaryServiceId`, `primaryServiceName` (`null` when none), `createdAt`, `updatedAt`, `resolvedAt`, `assigneeUserId`, `commanderUserId`, `acknowledgedAt`, `acknowledgedByUserId`, `mitigatedAt` |
+| `list_deployments` | services | `service`, `environment`, `since`, `limit` | Newest first: `id`, `service`, `environment`, `version`, `status`, `commitSha`, `commitMessage`, `author`, `url` (scheme and host only), `source`, `deployedAt`, `finishedAt`; `truncated` when more exist |
+| `list_variables` | variables | `limit`, `cursor` | `id`, `key`, `type`, `isSecret`, `description`, `updatedAt`. Never values |
+| `list_incidents` | incidents | `limit`, `cursor`, `status`, `severity`, `assignee`, `number`, `search`, `since` | `id`, `incidentNumber` (also sent as `number`, deprecated), `title`, `severity`, `status`, `statusLabel`, `primaryServiceId`, `primaryServiceName` (`null` when none), `createdAt`, `updatedAt`, `resolvedAt`, `assigneeUserId`, `commanderUserId`, `acknowledgedAt`, `acknowledgedByUserId`, `mitigatedAt` |
 | `get_incident` | incidents | `id` | `incidentNumber` (also `number`, deprecated), `statusLabel`, `updatedAt`, primary service (`primaryServiceId`, `primaryServiceName`), root-cause summary, `postmortem` (`sections`, `generatedAt`, `updatedAt`; `null` until written), `resolutionSummary` (`null` unless resolved), assignment, acknowledgement, `alertCount` (opening alert plus repeats while open), `lastAlertAt` |
 | `get_incident_timeline` | incidents | `incidentId` | Newest 500 events, oldest first: `id`, `eventType`, `actorType`, `actorUserId`, `createdAt`, `data` (redacted JSON text) |
 | `list_maintenance_windows` | monitors | `state` (`active`, `scheduled`, `past`), `monitorId`, `serviceId` | `id`, `title`, `state`, `scope`, `recurrence`, `timezone`, `occurrenceStartsAt`, `occurrenceEndsAt`, `targets` |
 | `get_maintenance_window` | monitors | `id` | `title`, `description`, `state`, `scope`, `recurrence`, `timezone`, `startsOn`, `endsOn`, `localStartTime`, `durationMinutes`, `weekdays`, `monthDay`, current occurrence, `targets`, `onStatusPage` |
 | `list_notification_channels` | notifications | `limit`, `cursor` | `id`, `name`, `type`, `preset` (webhooks only), `enabled`, `health`. Never configuration, URLs or credentials |
 | `get_incident_policy` | project | none | `channelIds`, `renotifyUnackedMinutes` (first reminder), `renotifyRepeatMinutes`, `renotifyMax`, `escalateAfterMinutes`, `escalateChannelId` or `escalateUserId`, `emailServiceOwnersOnSev12`, `autoInvestigateOnOpen`. IDs only. Change it in the app or with `supercheck incident policy set` |
-| `list_investigations` | investigations | `limit`, `cursor`, `incidentId` | `agentType`, `status`, start, end, `durationMs`, `confidenceScore` |
+| `list_investigations` | investigations | `limit`, `cursor`, `incidentId` | `id`, `agentType`, `status`, start, end, `durationMs`, `confidenceScore` |
 | `get_investigation` | investigations | `id` | Root-cause hypothesis and recommendations. For an evidence brief run, `briefSummary` is the brief's text (`null` for other runs) |
 | `prepare_local_authoring` | project | none | CLI commands to create or edit tests, requirements and status pages (this server does not author tests) |
 
@@ -90,7 +90,7 @@ Listed on every connection. Without the scope, a call returns `scope_required` (
 
 **`get_run`**
 
-- On Supercheck Cloud, a run that failed without a report returns a safe `error`: the generic message ("The run failed without producing a report...") or a curated app or worker message such as a timeout. A failed run with a report keeps its test failure text.
+- On Supercheck Cloud, a run that failed without a report returns a safe `error`: the generic message ("The run failed without producing a report...") or a curated platform message such as a timeout. A failed run with a report keeps its test failure text.
 - `logsUrl` is a path project members can open.
 - Agent tests also return pass rate, attempts, token totals, slowest attempt, tool names and failure messages. Failure messages are clipped to 200 characters and may quote the agent's reply. Prompts and replies are never returned.
 

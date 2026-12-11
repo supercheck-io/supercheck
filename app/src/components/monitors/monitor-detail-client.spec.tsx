@@ -851,12 +851,52 @@ describe("time range", () => {
     expect(within(header.container).getByRole("group", { name: "Time range" })).toBeInTheDocument();
   });
 
-  it("names the latest check's location in the response time tooltip when several locations run", async () => {
-    const multi = { ...(monitor as object), config: { locationConfig: { enabled: true, locations: ["eu-central", "us-east"] } }, recentResults: [{ id: "r1", monitorId: "m1", checkedAt: new Date().toISOString(), isUp: true, status: "up", responseTimeMs: 90, location: "eu-central" }] } as never;
+  it("keeps the latest check's response time for a single location, with no average hint", () => {
     mockHistory = history();
+    const row = { id: "r1", monitorId: "m1", checkedAt: new Date().toISOString(), isUp: true, status: "up", responseTimeMs: 120, location: "us-east", executionGroupId: "g1" };
+    render(<MonitorDetailClient monitor={{ ...(monitor as object), config: { locationConfig: { enabled: true, locations: ["us-east"] } }, recentResults: [row] } as never} />);
+    expect(screen.getByTestId("monitor-stat-resp-time")).toHaveTextContent("120 ms");
+    expect(screen.queryByTestId("monitor-stat-resp-time-hint")).toBeNull();
+  });
+
+  it("averages the latest cycle's up results across locations and lists each one", async () => {
+    mockHistory = history();
+    const now = Date.now();
+    const row = (location: string, msAgo: number, responseTimeMs: number | null, executionGroupId: string, isUp = true) => ({
+      id: `${location}-${executionGroupId}`, monitorId: "m1", checkedAt: new Date(now - msAgo).toISOString(),
+      isUp, status: isUp ? "up" : "down", responseTimeMs, location, executionGroupId,
+    });
+    const multi = {
+      ...(monitor as object),
+      config: { locationConfig: { enabled: true, locations: ["eu-central", "us-east", "asia-pacific"] } },
+      recentResults: [
+        row("asia-pacific", 1_000, 483, "g2"),
+        row("us-east", 2_000, 227, "g2"),
+        row("eu-central", 3_000, 63, "g2"),
+        row("eu-central", 5 * 60_000, 100, "g1"),
+      ],
+    } as never;
     render(<MonitorDetailClient monitor={multi} />);
-    fireEvent.focus(screen.getByText("90 ms"));
-    expect((await screen.findAllByText(/Latest check from/)).length).toBeGreaterThan(0);
+    expect(screen.getByTestId("monitor-stat-resp-time")).toHaveTextContent("258 ms");
+    expect(screen.getByTestId("monitor-stat-resp-time-hint")).toHaveTextContent("avg of 3 locations");
+    fireEvent.focus(screen.getByText("258 ms"));
+    expect(await screen.findByText("Eu Central")).toBeInTheDocument();
+    expect(screen.getByText("63 ms")).toBeInTheDocument();
+    expect(screen.getByText("Us East")).toBeInTheDocument();
+    expect(screen.getByText("227 ms")).toBeInTheDocument();
+    expect(screen.getByText("Asia Pacific")).toBeInTheDocument();
+    expect(screen.getByText("483 ms")).toBeInTheDocument();
+    // An older cycle's result is in neither the average nor the list.
+    expect(screen.queryByText("100 ms")).toBeNull();
+  });
+
+  it("shows the dash when every location in the latest cycle is down", () => {
+    mockHistory = history();
+    const now = Date.now();
+    const row = (location: string, msAgo: number) => ({ id: location, monitorId: "m1", checkedAt: new Date(now - msAgo).toISOString(), isUp: false, status: "down", responseTimeMs: null, location, executionGroupId: "g2" });
+    render(<MonitorDetailClient monitor={{ ...(monitor as object), config: { locationConfig: { enabled: true, locations: ["eu-central", "us-east"] } }, recentResults: [row("eu-central", 1_000), row("us-east", 2_000)] } as never} />);
+    expect(screen.getByTestId("monitor-stat-resp-time")).toHaveTextContent("—");
+    expect(screen.queryByTestId("monitor-stat-resp-time-hint")).toBeNull();
   });
 
   it("shows a dash with an explanation for the range stats when the range fails to load", () => {
@@ -956,7 +996,12 @@ describe("time range", () => {
     mockHistoryStale = true;
     try {
       render(<MonitorDetailClient monitor={monitor} />);
-      expect(screen.getByTestId("range-stat-uptime")).toHaveTextContent("—");
+      // The old totals stay hidden and the loading bar shows, never a dash.
+      for (const id of ["range-stat-uptime", "range-stat-failed"]) {
+        expect(screen.getByTestId(id)).not.toHaveTextContent("—");
+        expect(screen.getByTestId(id).querySelector('[aria-label="Loading"]')).not.toBeNull();
+      }
+      expect(screen.getByTestId("range-stat-uptime")).not.toHaveTextContent("100");
     } finally {
       mockHistoryStale = false;
     }

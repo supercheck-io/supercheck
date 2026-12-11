@@ -6,9 +6,15 @@ import { Bar, BarChart, ReferenceArea, XAxis, YAxis, ResponsiveContainer, Cell, 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ChartNoAxesColumn, TriangleAlert } from "lucide-react";
+import { PanelState } from "./panel-state";
 import { ChartContainer } from "@/components/ui/chart";
 import { formatUptime } from "./monitor-actions";
 import { useHydrated } from "@/hooks/use-hydrated";
+
+// Phones: the date row plus a legend of five entries that wraps to two lines (3 lines of ~16.5px + 2 x 4px gaps + 12px bottom padding, border-box).
+// The loading placeholder and the real legend share it, so the card does not grow when data arrives. Wide screens keep one line.
+const LEGEND_MIN_HEIGHT = "min-h-[4.4rem] sm:min-h-0"
 
 /** One bar: a single check (no `end`) or a time bucket of checks. */
 export interface AvailabilityPoint {
@@ -226,23 +232,24 @@ export function AvailabilityBarChart({
   let body: React.ReactNode;
   if (error && !hasChecks) {
     body = (
-      <div className="flex h-full flex-col items-center justify-center gap-2 text-center" role="alert">
-        <p className="text-sm text-muted-foreground">{error}</p>
-        {onRetry && (
-          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-            Try again
-          </Button>
-        )}
-      </div>
+      <PanelState
+        compact={!fill}
+        icon={TriangleAlert}
+        role="alert"
+        title={error}
+        action={onRetry ? <Button type="button" variant="outline" size="sm" onClick={onRetry}>Try again</Button> : undefined}
+      />
     );
   } else if (loading && rows.length === 0) {
     body = <Skeleton className="h-full w-full" role="status" aria-label="Loading availability" />;
   } else if (!hasChecks) {
     body = (
-      <div className="flex h-full flex-col items-center justify-center text-center">
-        <p className="font-medium text-muted-foreground">{empty?.heading ?? "No availability data"}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{empty?.hint ?? "Availability will appear here after the first check."}</p>
-      </div>
+      <PanelState
+        compact={!fill}
+        icon={ChartNoAxesColumn}
+        title={empty?.heading ?? "No availability data"}
+        hint={empty?.hint ?? "Availability will appear here after the first check."}
+      />
     );
   } else {
     body = (
@@ -295,8 +302,10 @@ export function AvailabilityBarChart({
     <Card className={fill ? "flex h-full flex-col shadow-sm" : "shadow-sm"}>
       {header}
       <CardContent className={bodyClass}>{body}</CardContent>
+      {/* Without bars (loading, empty, error) the legend rows are reserved, so the card keeps one height. */}
+      {!hasChecks && <div className={`px-4 pb-3 text-[11px] ${LEGEND_MIN_HEIGHT}`} aria-hidden="true">&nbsp;</div>}
       {hasChecks && (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 pb-3 text-[11px] text-muted-foreground">
+        <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 pb-3 text-[11px] text-muted-foreground ${LEGEND_MIN_HEIGHT}`}>
           <span className="tabular-nums">{startLabel ?? (hydrated ? format(new Date(rows[0].t), "MMM d, HH:mm") : "")}</span>
           <ul className="order-last flex w-full flex-wrap items-center gap-x-3 gap-y-1 sm:order-none sm:w-auto" aria-label="Legend">
             {bands.length > 0 && (
