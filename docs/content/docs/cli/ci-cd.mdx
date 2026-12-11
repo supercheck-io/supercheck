@@ -87,7 +87,7 @@ Any non-zero [exit code](#exit-codes) fails the step, so a failed, blocked or ti
 </Tab>
 <Tab value="GitLab CI">
 
-### Basic template
+**Basic template**
 
 ```yaml title=".gitlab-ci.yml"
 stages:
@@ -109,7 +109,7 @@ supercheck:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 ```
 
-### With Monitoring-as-Code deploy
+**With Monitoring-as-Code deploy**
 
 Commit `supercheck.state.json` so CI maps local resources to IDs from earlier deploys. Never commit `supercheck.state.json.lock`.
 
@@ -162,7 +162,7 @@ docker run --rm \
   node:20-slim sh -c "npm install -g @supercheck/cli && supercheck deploy --force"
 ```
 
-### Docker Compose
+**Docker Compose**
 
 ```yaml title="docker-compose.yml"
 services:
