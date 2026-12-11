@@ -34,6 +34,8 @@ interface SignupFormProps {
   error: string | null;
   inviteData: InviteData | null;
   inviteToken: string | null;
+  /** Sign-in link that keeps the campaign tags of the page. */
+  signInHref?: string;
   /** Callback when CAPTCHA token changes (null when expired/failed) */
   onCaptchaToken?: (token: string | null) => void;
   /** Ref to pass to the TurnstileCaptcha for on-demand token execution */
@@ -62,6 +64,7 @@ export function SignupForm({
   error,
   inviteData,
   inviteToken,
+  signInHref = "/sign-in",
   onCaptchaToken,
   captchaRef: externalCaptchaRef,
   isSelfHosted = false,
@@ -273,7 +276,7 @@ export function SignupForm({
             <p className="text-center text-sm text-muted-foreground">
               Already have an account?{" "}
               <Link
-                href={inviteToken ? `/sign-in?invite=${inviteToken}` : "/sign-in"}
+                href={inviteToken ? `/sign-in?invite=${inviteToken}` : signInHref}
                 className="font-medium text-foreground underline underline-offset-4"
               >
                 Sign in instead

@@ -13,7 +13,7 @@ const fetchMock = jest.fn();
 beforeEach(() => {
   fetchMock.mockReset();
   toast.error.mockReset();
-  useAppConfig.mockReturnValue({ setupFeatures: FEATURES });
+  useAppConfig.mockReturnValue({ setupFeatures: FEATURES, isFetched: true });
   global.fetch = fetchMock as unknown as typeof fetch;
 });
 const respond = (body: unknown, status = 200) => fetchMock.mockResolvedValue({ ok: status < 400, status, json: async () => body });
@@ -136,5 +136,75 @@ describe("Welcome", () => {
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Could not save your choice. Try again."));
     expect(onDone).not.toHaveBeenCalled();
+  });
+
+  describe("how did you hear about us", () => {
+    afterEach(() => window.history.pushState({}, "", "/"));
+    beforeAll(() => {
+      // Radix Select needs these in jsdom.
+      Element.prototype.hasPointerCapture = Element.prototype.hasPointerCapture || (() => false);
+      Element.prototype.scrollIntoView = Element.prototype.scrollIntoView || (() => {});
+    });
+
+    it("is optional: skipping without an answer sends no answer", async () => {
+      respond({ persona: null, seen: true });
+      const { Wrapper } = createWrapper();
+      render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: Wrapper });
+      expect(screen.getByLabelText(/How did you hear about us/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/me/preferences");
+    });
+
+    it("is not asked when changing the focus later", () => {
+      const { Wrapper } = createWrapper();
+      render(<Welcome mode="change" projectName="Web App" onDone={jest.fn()} />, { wrapper: Wrapper });
+      expect(screen.queryByLabelText(/How did you hear about us/)).toBeNull();
+    });
+
+    it("sends the campaign tags from the page query once, and never on self-hosted", async () => {
+      respond({ ok: true });
+      window.history.pushState({}, "", "/setup?utm_source=x&utm_medium=social&ref=t.co");
+      const { Wrapper } = createWrapper();
+      // Until the app config has loaded, a self-hosted install cannot be told apart: nothing is sent.
+      useAppConfig.mockReturnValue({ setupFeatures: FEATURES, isFetched: false });
+      const { rerender, unmount } = render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: Wrapper });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText(/How did you hear about us/)).toBeNull();
+      useAppConfig.mockReturnValue({ setupFeatures: FEATURES, isFetched: true });
+      rerender(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/me/heard-about");
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ attribution: { source: "x", medium: "social", referrerHost: "t.co" } });
+      // The effect runs again for a new mode; only the ref stops a second send.
+      rerender(<Welcome mode="member" projectName="Web App" onDone={jest.fn()} />);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      unmount();
+      window.history.pushState({}, "", "/setup?ref=t.co");
+      fetchMock.mockClear();
+      useAppConfig.mockReturnValue({ setupFeatures: FEATURES, isFetched: true });
+      const referrerOnly = render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: createWrapper().Wrapper });
+      expect(fetchMock).not.toHaveBeenCalled(); // a referrer without a utm_source is not a campaign
+      referrerOnly.unmount();
+      fetchMock.mockClear();
+      useAppConfig.mockReturnValue({ setupFeatures: FEATURES, isSelfHosted: true, isFetched: true });
+      render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: createWrapper().Wrapper });
+      expect(screen.queryByLabelText(/How did you hear about us/)).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("saves the chosen answer after the persona", async () => {
+      respond({ persona: null, seen: true });
+      const onDone = jest.fn();
+      const { Wrapper } = createWrapper();
+      render(<Welcome mode="creator" projectName="Web App" onDone={onDone} />, { wrapper: Wrapper });
+      fireEvent.keyDown(screen.getByTestId("heard-about"), { key: "ArrowDown" });
+      fireEvent.click(await screen.findByRole("option", { name: "Hacker News" }));
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      const answer = fetchMock.mock.calls.find((call) => call[0] === "/api/me/heard-about");
+      expect(JSON.parse(answer[1].body)).toEqual({ heardAbout: "hacker_news" });
+    });
   });
 });

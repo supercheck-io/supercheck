@@ -39,7 +39,7 @@ const strategy = () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockSendTrialReminders.mockResolvedValue({ midway: 0, ending: 0, ended: 0 });
+  mockSendTrialReminders.mockResolvedValue({ welcome: 0, day3Tip: 0, ending: 0, ended: 0 });
   mockSuspendLapsed.mockResolvedValue({ organizations: 0, monitorsPaused: 0, statusPagesArchived: 0 });
   mockReconcile.mockResolvedValue({ organizations: 0, monitorsResumed: 0, statusPagesRestored: 0 });
 });
@@ -93,12 +93,12 @@ it("sends reminders after ending trials and reports them", async () => {
     monitorsPaused: 2,
     statusPagesArchived: 1,
   });
-  mockSendTrialReminders.mockResolvedValue({ midway: 3, ending: 1, ended: 1 });
+  mockSendTrialReminders.mockResolvedValue({ welcome: 3, day3Tip: 2, ending: 1, ended: 1 });
   const result = await strategy().execute();
   expect(result.success).toBe(true);
   expect(result.details).toMatchObject({
     organizations: 1,
-    reminders: { midway: 3, ending: 1, ended: 1 },
+    reminders: { welcome: 3, day3Tip: 2, ending: 1, ended: 1 },
   });
   expect(mockSendTrialReminders).toHaveBeenCalledWith({
     deliver: expect.any(Function),

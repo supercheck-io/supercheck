@@ -76,3 +76,6 @@ export * from "./deletion";
 
 // Project setup (onboarding) state and user preferences
 export * from "./project-setup";
+
+// How users found Supercheck (campaign tags and the optional signup question)
+export * from "./user-attribution";

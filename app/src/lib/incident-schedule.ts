@@ -78,10 +78,11 @@ export function formatMaintenanceWindow(
     year: "numeric",
     month: "short",
     day: "numeric",
-    hour: "2-digit",
+    hour: "numeric",
     minute: "2-digit",
     timeZone: statusPageTimeZone(timeZone),
     timeZoneName: "short",
   });
-  return `${fmt.format(new Date(scheduledFor))} – ${fmt.format(new Date(scheduledUntil))}`;
+  // formatRange names the shared date and zone once: "Dec 11, 2026, 12:41 – 1:41 PM UTC".
+  return fmt.formatRange(new Date(scheduledFor), new Date(scheduledUntil));
 }

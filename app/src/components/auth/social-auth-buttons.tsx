@@ -11,11 +11,14 @@ import { useAppConfig } from "@/hooks/use-app-config";
 
 interface SocialAuthButtonsProps {
   callbackUrl?: string;
+  /** Where an account created by this sign-in continues; others use `callbackUrl`. */
+  newUserCallbackUrl?: string;
   disabled?: boolean;
 }
 
 export function SocialAuthButtons({
   callbackUrl = "/",
+  newUserCallbackUrl,
   disabled = false,
 }: SocialAuthButtonsProps) {
   const [isGithubLoading, setIsGithubLoading] = useState(false);
@@ -48,6 +51,7 @@ export function SocialAuthButtons({
       await signIn.social({
         provider: "github",
         callbackURL: callbackUrl,
+        newUserCallbackURL: newUserCallbackUrl,
       });
     } catch (err) {
       console.error("GitHub sign in error:", err);
@@ -64,6 +68,7 @@ export function SocialAuthButtons({
       await signIn.social({
         provider: "google",
         callbackURL: callbackUrl,
+        newUserCallbackURL: newUserCallbackUrl,
       });
     } catch (err) {
       console.error("Google sign in error:", err);

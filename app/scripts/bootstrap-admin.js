@@ -11,6 +11,7 @@
 
 require('dotenv').config();
 const postgres = require('postgres');
+const { getDatabaseSSLConfig } = require('./db-ssl.js');
 
 /**
  * Promotes a user and, in the same transaction, signs them out and revokes their CLI tokens and connected
@@ -63,7 +64,7 @@ async function main() {
   console.log(`🔐 Bootstrapping super admin for: ${adminEmail}`);
 
   const sql = postgres(process.env.DATABASE_URL, {
-    ssl: process.env.DATABASE_SSL === 'true' ? 'require' : false,
+    ssl: getDatabaseSSLConfig(),
     max: 1
   });
 

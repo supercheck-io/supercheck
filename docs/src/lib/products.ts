@@ -47,7 +47,7 @@ export const products: Product[] = [
       },
       {
         title: "History you can read at a glance",
-        body: "Each monitor shows uptime, average response time and P95 response time over 24 hours and 30 days, plus the last 100 checks and a paginated results table.",
+        body: "Each monitor shows uptime, average response time and P95 response time over the last 24 hours, 7 days or 30 days, plus the last 100 checks and a paginated results table. Heartbeat monitors show 24-hour and 30-day uptime and their pings.",
       },
     ],
     steps: [
@@ -103,11 +103,6 @@ export const products: Product[] = [
       {
         question: "Which alert channels are supported?",
         answer: "Email, Slack, Discord, Telegram, Microsoft Teams and webhooks.",
-      },
-      {
-        question: "Can I run it on my own servers?",
-        answer:
-          "Yes. Supercheck core is open source under AGPLv3 and can be self-hosted. Supercheck Cloud runs it for you, with nothing to install.",
       },
       {
         question: "Does AI Analyze need extra setup?",
@@ -301,7 +296,7 @@ export const products: Product[] = [
       {
         question: "Which AI provider does it use?",
         answer:
-          "Supercheck Cloud provides the model. Full investigations use investigation units from your plan; triage and chat are included.",
+          "Supercheck Cloud provides the model. Full investigations use investigation units from your plan; AI triage, chat and evidence briefs do not.",
       },
       {
         question: "Who can run investigations?",

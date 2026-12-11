@@ -50,7 +50,7 @@ describe("render* functions", () => {
     ["cancelled maintenance", () => renderIncidentNotificationEmail({ statusPageName: "Acme Status", statusPageUrl: "https://s.io", incidentName: "DB upgrade", incidentStatus: "cancelled", incidentImpact: "minor", incidentDescription: "This maintenance was cancelled.", affectedComponents: [], updateTimestamp: "2026-01-01T00:00:00Z", unsubscribeUrl: "https://s.io/unsub/7", maintenance: true }), "[CANCELLED] DB upgrade - Acme Status", "DB upgrade"],
     ["test email", () => renderTestEmail({ testMessage: "hello world" }), "[Supercheck] Test email", "hello world"],
     ["usage notification", () => renderUsageNotificationEmail({ organizationName: "Acme", notificationType: "usage_80_percent", resourceType: "playwright", usageAmount: 80, usageLimit: 100, usagePercentage: 80, billingPageUrl: "https://app.io/billing", periodEndDate: "2026-02-01" }), "[Supercheck] Usage at 80% of your plan: Acme", "Acme"],
-    ["trial notification", () => renderTrialNotificationEmail({ organizationName: "Acme", kind: "midway", daysRemaining: 7, subscribeUrl: "https://app.io/subscribe" }), /^\[Supercheck\] .+: Acme$/, "https://app.io/subscribe"],
+    ["trial notification", () => renderTrialNotificationEmail({ organizationName: "Acme", kind: "ending", daysRemaining: 3, subscribeUrl: "https://app.io/subscribe" }), /^\[Supercheck\] .+: Acme$/, "https://app.io/subscribe"],
   ];
 
   it.each(cases)("%s returns subject, html and text wired to its props", async (_name, run, subject, marker) => {

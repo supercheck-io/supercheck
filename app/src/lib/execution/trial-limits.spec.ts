@@ -38,6 +38,8 @@ const entitlement = (expiresAt: Date) => ({
   browserFullNotifiedAt: null,
   endingNotifiedAt: null,
   endedNotifiedAt: null,
+  welcomeNotifiedAt: null,
+  day3TipNotifiedAt: null,
 });
 
 describe("trial limits", () => {

@@ -89,6 +89,10 @@ function subscriptionAccessFixture() {
   };
 }
 
+/** A plan line whose leading amount is in its own bold span: match the element that holds the whole line. */
+const featureLine = (text: string) => (_: string, element: Element | null) =>
+  element?.textContent === text && ![...element.children].some((child) => child.textContent === text);
+
 describe("signup plan selection", () => {
   const originalFetch = global.fetch;
   const mockFetch = jest.fn();
@@ -131,17 +135,17 @@ describe("signup plan selection", () => {
       screen.getByRole("heading", { name: "Plus", level: 2 }),
     ).toBeVisible();
     expect(
-      screen.getAllByText("500 AI credits/month, fair use"),
+      screen.getAllByText(featureLine("500 AI credits/month, fair use")),
     ).toHaveLength(2);
     expect(
-      screen.getAllByText("100 completed AI SRE investigations/month"),
+      screen.getAllByText(featureLine("100 completed AI SRE investigations/month")),
     ).toHaveLength(2);
     expect(screen.queryByText("Most Popular")).not.toBeInTheDocument();
     expect(screen.queryByText("Popular")).not.toBeInTheDocument();
-    expect(screen.getAllByText("5 status pages with custom domains, 1,000 subscribers each")).toHaveLength(2);
-    expect(screen.getAllByText("5 concurrent runs")).toHaveLength(2);
-    expect(screen.getByText("$70 default overage cap")).toBeVisible();
-    expect(screen.getByText("$300 default overage cap")).toBeVisible();
+    expect(screen.getAllByText(featureLine("5 status pages with custom domains, 1,000 subscribers each"))).toHaveLength(2);
+    expect(screen.getAllByText(featureLine("5 concurrent runs"))).toHaveLength(2);
+    expect(screen.getByText(featureLine("$70 default overage cap"))).toBeVisible();
+    expect(screen.getByText(featureLine("$300 default overage cap"))).toBeVisible();
     expect(screen.getAllByText(/^Overage: \$0\.01\/min Playwright, \$2\.00 per 1,000 VU-min k6, \$0\.25\/investigation AI SRE/)).toHaveLength(2);
     expect(screen.getByText(/Priced per organization/)).toBeVisible();
     expect(screen.getByText(/Prices in USD, before tax/)).toBeVisible();

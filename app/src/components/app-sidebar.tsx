@@ -103,7 +103,7 @@ function AppSidebarWithPrefs(props: AppSidebarProps) {
   const { setupFeatures } = useAppConfig();
   const projectId = useProjectContextSafe()?.currentProject?.id ?? null;
   const { data: setup } = useProjectSetupSummary(setupFeatures.setup ? projectId : null);
-  // Same rule as the dashboard card: in progress, or not started on a project that is still empty (so an upgrade does not nag existing projects).
+  // Same rule as the top-bar Setup guide: in progress, or not started on a project that is still empty (so an upgrade does not nag existing projects).
   const open = setup && (setup.status === "in_progress" || (setup.status === "not_started" && setup.projectEmpty));
   const badges = useSidebarBadges();
   return (

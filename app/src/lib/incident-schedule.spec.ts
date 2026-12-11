@@ -1,11 +1,20 @@
-import { formatMaintenanceWindow, pageDayKey, statusPageTimeZone } from "./incident-schedule";
+import { formatMaintenanceWindow as formatWindow, pageDayKey, statusPageTimeZone } from "./incident-schedule";
+
+// ICU puts thin and narrow no-break spaces in ranges; compare with plain spaces.
+const formatMaintenanceWindow = (...args: Parameters<typeof formatWindow>) => formatWindow(...args).replace(/\s/g, " ");
 
 const start = "2030-01-05T02:00:00Z";
 const end = "2030-01-05T04:00:00Z";
 
 it("formats a maintenance window in the status page's time zone and names the zone", () => {
-  expect(formatMaintenanceWindow("en-US", start, end, "Asia/Kolkata")).toBe("Jan 5, 2030, 07:30 AM GMT+5:30 – Jan 5, 2030, 09:30 AM GMT+5:30");
-  expect(formatMaintenanceWindow("en-US", start, end)).toBe("Jan 5, 2030, 02:00 AM UTC – Jan 5, 2030, 04:00 AM UTC");
+  expect(formatMaintenanceWindow("en-US", start, end, "Asia/Kolkata")).toBe("Jan 5, 2030, 7:30 – 9:30 AM GMT+5:30");
+  expect(formatMaintenanceWindow("en-US", start, end)).toBe("Jan 5, 2030, 2:00 – 4:00 AM UTC");
+});
+
+it("names both days when a maintenance window crosses midnight", () => {
+  expect(formatMaintenanceWindow("en-US", "2030-01-05T23:00:00Z", "2030-01-06T01:00:00Z")).toBe(
+    "Jan 5, 2030, 11:00 PM UTC – Jan 6, 2030, 1:00 AM UTC",
+  );
 });
 
 it("falls back to UTC for an unset or unknown time zone", () => {

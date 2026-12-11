@@ -11,7 +11,7 @@ import {
 } from "@/db/schema";
 import type { TrialNotificationKind } from "@/emails";
 import { db } from "@/utils/db";
-import { hasPaidAccess, TRIAL_DURATION_DAYS } from "@/lib/execution/trial-limits";
+import { hasPaidAccess } from "@/lib/execution/trial-limits";
 import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
 import { HEARTBEAT_ANCHOR_ON_RESUME } from "@/lib/monitor-response";
 
@@ -506,7 +506,8 @@ export type DeliverTrialReminder = (
 ) => Promise<boolean>;
 
 export interface TrialReminderResult {
-  midway: number;
+  welcome: number;
+  day3Tip: number;
   ending: number;
   ended: number;
   browserHalf: number;
@@ -517,7 +518,8 @@ const DAY_MS = 86_400_000;
 const REMINDER_BATCH_SIZE = 50;
 
 const REMINDER_COLUMN = {
-  midway: executionEntitlements.midwayNotifiedAt,
+  welcome: executionEntitlements.welcomeNotifiedAt,
+  day3Tip: executionEntitlements.day3TipNotifiedAt,
   ending: executionEntitlements.endingNotifiedAt,
   ended: executionEntitlements.endedNotifiedAt,
   browserHalf: executionEntitlements.browserHalfNotifiedAt,
@@ -527,18 +529,31 @@ const REMINDER_COLUMN = {
 /** Trials that currently qualify for the reminder, never one already sent. */
 function reminderCondition(kind: TrialNotificationKind, now: Date) {
   const ends = executionEntitlements.expiresAt;
-  if (kind === "midway") {
+  const started = executionEntitlements.trialStartedAt;
+  // The welcome goes to a trial that started in the last two days, so a few missed runs do not lose it. The migration
+  // marked every trial that existed at deploy as welcomed, so only trials created after it are ever sent one.
+  if (kind === "welcome") {
     return and(
-      gt(ends, new Date(now.getTime() + DAY_MS)),
-      // Halfway through this trial's own length, so trials granted under an older duration are not told "halfway" early.
-      sql`${ends} - (${ends} - coalesce(${executionEntitlements.trialStartedAt}, ${ends} - make_interval(days => ${TRIAL_DURATION_DAYS}))) / 2 <= ${now.toISOString()}::timestamptz`,
-      isNull(executionEntitlements.midwayNotifiedAt),
+      gt(ends, now),
+      isNotNull(started),
+      gt(started, new Date(now.getTime() - 2 * DAY_MS)),
+      isNull(executionEntitlements.welcomeNotifiedAt),
+    );
+  }
+  // Day 3 to day 6: a missed run still delivers it, and a trial that is already further along never gets a "day 3" tip.
+  if (kind === "day3Tip") {
+    return and(
+      gt(ends, now),
+      isNotNull(started),
+      lte(started, new Date(now.getTime() - 3 * DAY_MS)),
+      gt(started, new Date(now.getTime() - 6 * DAY_MS)),
+      isNull(executionEntitlements.day3TipNotifiedAt),
     );
   }
   if (kind === "ending") {
     return and(
       gt(ends, now),
-      lte(ends, new Date(now.getTime() + DAY_MS)),
+      lte(ends, new Date(now.getTime() + 3 * DAY_MS)),
       isNull(executionEntitlements.endingNotifiedAt),
     );
   }
@@ -590,8 +605,8 @@ async function markSentAfterDelivery(mark: () => PromiseLike<unknown>, organizat
 }
 
 /**
- * Emails the organization owners at the middle of the trial, in its last day,
- * and after it ends. Each reminder is sent at most once, only to verified
+ * Emails the organization owners when the trial starts, on day 3, in its last
+ * three days, and after it ends. Each reminder is sent at most once, only to verified
  * owners, and never to an organization that has since subscribed. A reminder
  * that could not be delivered is retried on the next run.
  */
@@ -602,9 +617,9 @@ export async function sendTrialReminders(options: {
 }): Promise<TrialReminderResult> {
   const now = options.now ?? new Date();
   const database = options.database ?? db;
-  const result: TrialReminderResult = { midway: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 };
+  const result: TrialReminderResult = { welcome: 0, day3Tip: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 };
 
-  for (const kind of ["midway", "ending", "ended", "browserHalf", "browserFull"] as const) {
+  for (const kind of ["welcome", "day3Tip", "ending", "ended", "browserHalf", "browserFull"] as const) {
     const due = await database
       .select({
         organizationId: executionEntitlements.organizationId,
@@ -683,7 +698,8 @@ export async function sendTrialReminders(options: {
 
 function columnKey(kind: TrialNotificationKind) {
   return {
-    midway: "midwayNotifiedAt",
+    welcome: "welcomeNotifiedAt",
+    day3Tip: "day3TipNotifiedAt",
     ending: "endingNotifiedAt",
     ended: "endedNotifiedAt",
     browserHalf: "browserHalfNotifiedAt",

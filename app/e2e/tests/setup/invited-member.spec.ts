@@ -38,11 +38,11 @@ test.describe('Project setup invited members @setup', () => {
     await openSetup(page);
 
     await expect(page.getByText('You have view access. A project admin can finish setup.')).toBeVisible();
-    await expect(page.getByRole('button', { name: /^(Start setup|Continue|Dismiss|Run setup again)$/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^(Start setup|Continue|Hide guide|Run setup again)$/ })).toHaveCount(0);
     await expect(page.getByTestId('setup-wizard')).toHaveCount(0);
     await expect(page.getByTestId('setup-checklist')).toBeVisible();
     await expect(page.getByTestId('checklist-item-monitors')).toBeVisible();
-    // The shared project already has data, so the dashboard card only appears once setup is in progress.
+    // The shared project already has data, so the top-bar Setup guide only appears once setup is in progress.
   });
 
   test('an editor sees the repeat-until-ack card disabled with "Ask a project admin" @critical', async ({ editorPage: page }) => {

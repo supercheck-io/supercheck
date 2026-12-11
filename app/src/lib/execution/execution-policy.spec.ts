@@ -56,6 +56,8 @@ const trial = {
   browserFullNotifiedAt: null,
   endingNotifiedAt: null,
   endedNotifiedAt: null,
+  welcomeNotifiedAt: null,
+  day3TipNotifiedAt: null,
 };
 beforeEach(() => {
   jest.clearAllMocks();

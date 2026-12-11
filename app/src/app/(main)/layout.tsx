@@ -7,6 +7,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { ParallelThreads } from "@/components/parallel-threads";
+import { SetupGuideButton } from "@/components/setup/setup-guide";
 import { BreadcrumbProvider } from "@/components/breadcrumb-context";
 import { BreadcrumbDisplay } from "@/components/breadcrumb-display";
 import { JobProvider } from "@/components/jobs/job-context";
@@ -271,6 +272,7 @@ export default async function MainLayout({
                     <div className="flex shrink-0 items-center gap-1 px-2 sm:gap-4 sm:px-4">
                       {/* From md up the sidebar has its own Search entry that opens this palette. */}
                       <CommandSearch {...commandSearchCapabilities} className="md:hidden" />
+                      <SetupGuideButton />
                       <div className="hidden xl:block">
                         <ParallelThreads />
                       </div>
