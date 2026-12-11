@@ -293,6 +293,28 @@ describe("chat payloads", () => {
     expect(card.content.actions[0]).toMatchObject({ type: "Action.OpenUrl", url: "https://app.example.com/incidents/inc-1" });
   });
 
+  it("does not count a Teams 200 that reports a failed delivery as reached", async () => {
+    fetchPublicEndpoint.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      text: async () => "Webhook message delivery failed with error: Microsoft Teams endpoint returned HTTP error 410",
+    });
+    selectQueue.push([incident], people, source, [{ id: "p1", projectId: "project-1", type: "teams", config: { envelope: { teamsWebhookUrl: "https://example.webhook.office.com/x" } } }]);
+    await notifyIncidentEvent({ ...base, event: "acknowledged", assigneeUserId: null });
+    expect(mockWarn).toHaveBeenCalledWith(expect.objectContaining({ providerId: "p1", error: expect.stringContaining("did not accept") }), "Incident notification delivery failed");
+  });
+
+  it("counts a Teams 200 with a \"1\" body or a 202 with no body as reached", async () => {
+    for (const [status, text] of [[200, "1"], [202, ""]] as const) {
+      mockWarn.mockClear();
+      fetchPublicEndpoint.mockResolvedValueOnce({ ok: true, status, headers: { get: () => null }, text: async () => text });
+      selectQueue.push([incident], people, source, [{ id: "p1", projectId: "project-1", type: "teams", config: { envelope: { teamsWebhookUrl: "https://example.webhook.office.com/x" } } }]);
+      await notifyIncidentEvent({ ...base, event: "acknowledged", assigneeUserId: null });
+      expect(mockWarn).not.toHaveBeenCalledWith(expect.anything(), "Incident notification delivery failed");
+    }
+  });
+
   it("sends Discord an embed that cannot mention everyone", async () => {
     const body = await send({ type: "discord", config: { envelope: { discordWebhookUrl: "https://discord.com/api/webhooks/1/x" } } }, "@everyone down");
     expect(body.allowed_mentions).toEqual({ parse: [] });
