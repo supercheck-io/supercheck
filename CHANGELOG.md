@@ -21,6 +21,8 @@ This release adds two-factor authentication, deploy tracking, status page incide
 - **HTTPS for custom status page domains.** Status pages on your own domain get a certificate automatically. Point the domain's CNAME at the address in the status page settings, then select **Verify DNS**.
 - **Setup guide.** A **Setup guide** button in the top bar shows your setup progress and opens the checklist in a side panel, in place of the dashboard card.
 - **Help menu.** The sidebar's Help menu links to the docs and the changelog and shows the app version.
+- **Trial emails.** A new trial gets a welcome email, a tip on day 3 and a reminder 3 days before it ends, in place of the halfway email.
+- **Sign-up question.** The welcome step asks how you heard about Supercheck. Answering is optional.
 
 ### Changed
 
@@ -29,6 +31,7 @@ This release adds two-factor authentication, deploy tracking, status page incide
 - **API requests.** A request body must be a JSON object, an oversized body answers `413` with the limit, and a well-formed ID that does not exist answers `404`.
 - **Check timeouts.** Monitor check timeouts are capped at 300 seconds.
 - **MCP tools.** Every MCP tool describes the shape of its result.
+- **Maintenance windows.** A maintenance window shows as one compact time range, with the date and time zone named once.
 
 ### Fixed
 
@@ -38,6 +41,7 @@ This release adds two-factor authentication, deploy tracking, status page incide
 - **Monitor checks.** A check always uses the monitor's current target, and a slow AI endpoint or website check is no longer marked missing in a region.
 - **Monitor input.** Names, request headers and URLs with embedded credentials are checked when you save the monitor.
 - **Monitor page.** The monitor detail page loads without shifting.
+- **Tables.** List tables size their columns to fit the page, so the title no longer takes most of the width and desktop tables do not scroll sideways.
 - **Incidents and maintenance.** Incident numbers, maintenance targets and removed monitors are handled the same way in the app, API and MCP.
 - **Status page notifications.** Subscriber notifications retry for about 30 minutes, so a short outage of the receiving endpoint no longer drops them.
 - **Microsoft Teams.** A Teams channel whose webhook no longer exists fails **Test connection** and alert delivery with a clear message.

@@ -202,7 +202,7 @@ export function SetupGuide({ projectId, summary }: SetupGuideProps) {
             </Link>
           </Button>
           {canEdit ? (
-            <Button variant="ghost" onClick={hide} disabled={hiding}>
+            <Button variant="ghost" onClick={hide} disabled={hiding || !data}>
               Hide guide
             </Button>
           ) : null}

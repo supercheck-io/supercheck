@@ -37,11 +37,11 @@ export const TagsCell = ({
     return <div className="text-muted-foreground text-sm">No tags</div>;
   }
 
-  const displayTags = tags.slice(0, 2);
-  const remainingCount = tags.length - 2;
+  // One tag inline keeps the column narrow; the rest open in the popover.
+  const displayTags = tags.slice(0, 1);
+  const remainingCount = tags.length - 1;
 
-  // Only show popover if there are more than 2 tags
-  if (tags.length <= 2) {
+  if (tags.length <= 1) {
     return (
       <div className="flex items-center gap-1 min-h-[24px]">
         {tags.map((tag) => (
@@ -264,7 +264,7 @@ export const columns: ColumnDef<Test>[] = [
     meta: { label: "Flaky (30d)" },
     header: ({ column }) => (
       <div className="flex items-center gap-0.5">
-        <DataTableColumnHeader column={column} title="Flaky (30d)" />
+        <DataTableColumnHeader column={column} title="Flaky" />
         <FlakyRateInfo />
       </div>
     ),

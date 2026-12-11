@@ -66,7 +66,7 @@ export function NotificationChannelsDataTable<TData, TValue>({
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = React.useState("");
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
-  const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>({ id: false, createdAt: false });
+  const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>({ id: false });
   const [rowSelection, setRowSelection] = React.useState<Record<string, boolean>>({});
 
   // Set mounted to true after initial render
