@@ -5,6 +5,7 @@ let mockPersona: string | null = null;
 let mockSetup: unknown = undefined;
 let mockSetupOn = true;
 let mockBadges = { monitorsDown: 0, openIncidents: 0, activeRuns: 0 };
+jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: null }) }));
 jest.mock("@/hooks/use-admin-status", () => ({ useAdminStatus: () => ({ isAdmin: false, isOrgAdmin: false, isLoading: false }) }));
 jest.mock("@/hooks/use-project-setup", () => ({
   useUserPreferences: () => ({ data: mockPersona ? { persona: mockPersona, seen: true } : undefined }),
