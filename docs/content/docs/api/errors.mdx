@@ -43,7 +43,7 @@ Some add context:
 
 ## Retry behavior
 
-The CLI retries rate-limited requests and selected transient errors. It never replays `POST` or `PATCH` after server or network failures.
+The CLI retries `429` for every method. It also retries connect-phase failures (connect timeout, refused, DNS) before any request is sent. It never replays `POST` or `PATCH` after a server error or a failure that may have reached the server.
 
 | Error | What to do |
 |---|---|
