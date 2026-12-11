@@ -336,6 +336,7 @@ function SignUpPageContent() {
       error={error}
       inviteData={inviteData}
       inviteToken={inviteToken}
+      signInHref={nextPath?.startsWith("/setup?utm_") ? `/sign-in?${nextPath.slice("/setup?".length)}` : "/sign-in"}
       onCaptchaToken={handleCaptchaToken}
       captchaRef={captchaRef}
       isSelfHosted={isSelfHosted}

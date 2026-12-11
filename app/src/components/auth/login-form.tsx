@@ -30,8 +30,8 @@ import { isOAuthResumePath } from "@/lib/auth/safe-next-path";
 import catalog from "@/lib/billing/plan-catalog.json";
 
 /** The sign-up link keeps whichever continuation the visitor arrived with. */
-function signUpHref(nextPath: string | null): string {
-  if (!nextPath) return "/sign-up";
+function signUpHref(nextPath: string | null, attributionPath: string | null): string {
+  if (!nextPath) return attributionPath ? `/sign-up?next=${encodeURIComponent(attributionPath)}` : "/sign-up";
   // An MCP authorization request travels as its own signed query, which the sign-up page re-reads.
   if (isOAuthResumePath(nextPath)) return `/sign-up?${nextPath.slice(nextPath.indexOf("?") + 1)}`;
   return `/sign-up?next=${encodeURIComponent(nextPath)}`;
@@ -54,6 +54,8 @@ interface LoginFormProps {
   emailVerified?: boolean;
   /** Sanitized local continuation path (already allowlisted by the page). */
   nextPath?: string | null;
+  /** /setup with the campaign tags: where a new social account continues. */
+  attributionPath?: string | null;
   /** Callback when CAPTCHA token changes (null when expired/failed) */
   onCaptchaToken?: (token: string | null) => void;
   /** Ref to the TurnstileCaptcha so the page can request a fresh single-use token per attempt */
@@ -72,6 +74,7 @@ export function LoginForm({
   isFromNotification = false,
   emailVerified = false,
   nextPath = null,
+  attributionPath = null,
   onCaptchaToken,
   captchaRef: externalCaptchaRef,
   startTrial = false,
@@ -150,7 +153,7 @@ export function LoginForm({
                   </>
                 ) : isSelfHosted && isSignupEnabled ? (
                   <>
-                    Don&apos;t have an account? <Link href={signUpHref(nextPath)}>Create account</Link>
+                    Don&apos;t have an account? <Link href={signUpHref(nextPath, attributionPath)}>Create account</Link>
                   </>
                 ) : isSelfHosted && !isSignupEnabled ? (
                   "Contact your administrator for an account"
@@ -179,6 +182,7 @@ export function LoginForm({
               <>
                 <SocialAuthButtons
                   callbackUrl={inviteToken ? `/invite/${inviteToken}` : (nextPath ?? "/")}
+                  newUserCallbackUrl={attributionPath ?? undefined}
                   disabled={isLoading}
                 />
 

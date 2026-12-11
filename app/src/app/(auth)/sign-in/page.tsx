@@ -54,9 +54,13 @@ function SignInPageContent() {
     // `sanitizeChallengeNext` also keeps an OAuth resume carried in `next` by "Sign in again" on the 2FA challenge.
     () =>
       buildOAuthResumePath(searchParams) ??
-      sanitizeChallengeNext(searchParams.get("next")) ??
-      attributionNextPath(searchParams.toString(), referrerHost),
-    [searchParams, referrerHost],
+      sanitizeChallengeNext(searchParams.get("next")),
+    [searchParams],
+  );
+  // Where a brand-new GitHub/Google account continues so the welcome step gets the campaign tags; returning users keep their usual landing page.
+  const attributionPath = useMemo(
+    () => (nextPath || inviteToken ? null : attributionNextPath(searchParams.toString(), referrerHost)),
+    [nextPath, inviteToken, searchParams, referrerHost],
   );
 
   const getInviteSignInGuidance = useCallback((message?: string) => {
@@ -195,6 +199,7 @@ function SignInPageContent() {
   return (
     <LoginForm
       nextPath={nextPath}
+      attributionPath={attributionPath}
       onSubmit={handleSubmit}
       isLoading={isLoading}
       error={error}

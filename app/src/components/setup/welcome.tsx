@@ -73,7 +73,7 @@ interface WelcomeProps {
 export function Welcome({ mode, projectName, organizationName, initialPersona = null, onDone }: WelcomeProps) {
   // Change mode always has a current choice: the saved persona, or "A bit of everything" when there is none.
   const [choice, setChoice] = useState<Choice | null>(mode === "change" ? initialPersona ?? "default" : null);
-  const { isSelfHosted } = useAppConfig();
+  const { isSelfHosted, isFetched: configLoaded } = useAppConfig();
   const [heardAbout, setHeardAbout] = useState("");
   const save = useSavePersona();
   const saveAttribution = useSaveAttribution();
@@ -81,12 +81,13 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
   const sentTags = useRef(false);
   const { mutate: sendAttribution } = saveAttribution;
   useEffect(() => {
-    if (sentTags.current || mode === "change" || isSelfHosted) return;
+    // Wait for the config: until it loads, a self-hosted install looks like the cloud.
+    if (sentTags.current || mode === "change" || !configLoaded || isSelfHosted) return;
     const attribution = attributionFromQuery(new URLSearchParams(window.location.search));
     if (!attribution) return;
     sentTags.current = true;
     sendAttribution({ attribution });
-  }, [mode, isSelfHosted, sendAttribution]);
+  }, [mode, isSelfHosted, configLoaded, sendAttribution]);
 
   const submit = (value: UserPersona | null) =>
     save.mutate(value, {

@@ -13,7 +13,7 @@ const fetchMock = jest.fn();
 beforeEach(() => {
   fetchMock.mockReset();
   toast.error.mockReset();
-  useAppConfig.mockReturnValue({ setupFeatures: FEATURES });
+  useAppConfig.mockReturnValue({ setupFeatures: FEATURES, isFetched: true });
   global.fetch = fetchMock as unknown as typeof fetch;
 });
 const respond = (body: unknown, status = 200) => fetchMock.mockResolvedValue({ ok: status < 400, status, json: async () => body });
@@ -175,7 +175,7 @@ describe("Welcome", () => {
 
       unmount();
       fetchMock.mockClear();
-      useAppConfig.mockReturnValue({ setupFeatures: FEATURES, isSelfHosted: true });
+      useAppConfig.mockReturnValue({ setupFeatures: FEATURES, isSelfHosted: true, isFetched: true });
       render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: createWrapper().Wrapper });
       expect(screen.queryByLabelText(/How did you hear about us/)).toBeNull();
       expect(fetchMock).not.toHaveBeenCalled();

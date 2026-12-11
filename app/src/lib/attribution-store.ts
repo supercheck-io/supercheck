@@ -5,14 +5,17 @@ import { db } from "@/utils/db";
 import type { Attribution } from "@/lib/attribution";
 
 /**
- * Saves a user's campaign tags and/or "how did you hear" answer. First touch wins per column: a value that is
- * already stored is never replaced, so repeating the call is harmless.
+ * Saves a user's campaign tags and/or "how did you hear" answer. First touch wins: tags and the answer that are
+ * already stored are never replaced, so repeating the call is harmless.
  */
 export async function saveUserAttribution(
   userId: string,
   input: { attribution?: Attribution | null; heardAbout?: string },
 ): Promise<void> {
   const tags = input.attribution;
+  // The tags are one unit: they are written only while none is stored, so tags from two different links never mix.
+  const noTags = `coalesce("user_attribution"."source", "user_attribution"."medium", "user_attribution"."campaign", "user_attribution"."content", "user_attribution"."term", "user_attribution"."referrer_host") is null`;
+  const tag = (column: { name: string }) => sql.raw(`case when ${noTags} then excluded."${column.name}" else "user_attribution"."${column.name}" end`);
   const keep = (column: { name: string }) => sql.raw(`coalesce("user_attribution"."${column.name}", excluded."${column.name}")`);
   await db
     .insert(userAttribution)
@@ -29,12 +32,12 @@ export async function saveUserAttribution(
     .onConflictDoUpdate({
       target: userAttribution.userId,
       set: {
-        source: keep(userAttribution.source),
-        medium: keep(userAttribution.medium),
-        campaign: keep(userAttribution.campaign),
-        content: keep(userAttribution.content),
-        term: keep(userAttribution.term),
-        referrerHost: keep(userAttribution.referrerHost),
+        source: tag(userAttribution.source),
+        medium: tag(userAttribution.medium),
+        campaign: tag(userAttribution.campaign),
+        content: tag(userAttribution.content),
+        term: tag(userAttribution.term),
+        referrerHost: tag(userAttribution.referrerHost),
         heardAbout: keep(userAttribution.heardAbout),
       },
     });
