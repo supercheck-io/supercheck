@@ -70,7 +70,7 @@ const sharedFaq = (name: string, { playwright = true } = {}) => [
   },
   {
     question: "Does Supercheck have a free plan?",
-    answer: `Supercheck Cloud has no free plan: it starts with a ${catalog.trial.durationDays}-day free trial with no card required, then the Plus or Pro plan. Self-hosting is free, and the live demo shows sample data.`,
+    answer: `Supercheck Cloud has no free plan: it starts with a ${catalog.trial.durationDays}-day free trial with no card required, then the Plus or Pro plan. Self-hosting is free.`,
   },
   ...(playwright ? [{
     question: `Can I bring my Playwright tests from ${name}?`,

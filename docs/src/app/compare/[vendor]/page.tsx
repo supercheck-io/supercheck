@@ -4,12 +4,12 @@ import { ArrowRight } from "lucide-react";
 import { SiteHeader } from "../../../components/site-header";
 import { SiteFooter } from "../../../components/site-footer";
 import { JsonLd } from "../../../components/json-ld";
-import { CheckList, primaryButton, secondaryButton, textLink } from "../../../components/landing/ui";
+import { CheckList, primaryButton, textLink } from "../../../components/landing/ui";
 import { comparisons, comparisonRows, getComparison, rowStyle, vendorPricing } from "../../../lib/compare";
 import { AREA_SOFT, ComparisonCards, FaqAccordion, SupercheckTile, VendorTile } from "../../../components/marketing-cards";
 import { SUPERCHECK_PLANS } from "../../../lib/pricing-data";
 import { breadcrumbJsonLd, faqJsonLd, pageMetadata } from "../../../lib/page-metadata";
-import { DEMO_URL, SIGN_UP_URL } from "../../../lib/site-nav";
+import { SIGN_UP_URL } from "../../../lib/site-nav";
 
 export const dynamicParams = false;
 
@@ -63,9 +63,6 @@ export default async function ComparePage({ params }: { params: Promise<{ vendor
             <a href={SIGN_UP_URL} className={primaryButton}>
               Start free
               <ArrowRight className="size-4" aria-hidden="true" />
-            </a>
-            <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
-              Try the live demo
             </a>
           </div>
         </section>
