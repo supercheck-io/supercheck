@@ -34,6 +34,7 @@ This release adds two-factor authentication, deploy tracking and a Help menu, an
 - **Run details.** Run details link to the console log, and the failure reason names the first failing test.
 - **Check timeouts.** Monitor check timeouts are capped at 300 seconds.
 - **Supercheck Cloud.** Plan limits, usage reporting, seat changes and account recovery are more reliable.
+- **CLI logout.** `supercheck logout` now revokes only the token it signed in with. Job trigger keys and tokens created with it keep working, so CI pipelines are not broken, and logout says how many it left active. Revoking or disabling a token from the dashboard still revokes everything created with it. Once a token has logged out it cannot be revoked from the dashboard, so revoke the keys it left active one by one, or revoke the token that created it.
 
 ## [1.7.0] - 2026-12-05
 

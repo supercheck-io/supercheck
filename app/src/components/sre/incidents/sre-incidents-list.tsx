@@ -28,6 +28,7 @@ import { IncidentsFirstRunChecklist } from "@/components/sre/incidents/incidents
 import { DataTable } from "@/components/sre/data-table/data-table";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { DateCell } from "@/components/ui/table-cells";
+import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -114,15 +115,18 @@ const columns: ColumnDef<SreIncidentListItem>[] = [
   },
   {
     accessorKey: "title",
+    meta: { fill: true },
     header: ({ column }) => <DataTableColumnHeader column={column} title="Title" />,
     cell: ({ row }) => (
-      <Link
-        href={`/incidents/${row.original.id}`}
-        className="block max-w-[100px] truncate rounded-sm sm:max-w-[170px] min-[90rem]:max-w-[240px] 2xl:max-w-[360px] font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        title={row.original.title}
-      >
-        {row.original.title}
-      </Link>
+      <div className="flex min-w-0">
+        <Link
+          href={`/incidents/${row.original.id}`}
+          className="min-w-0 truncate rounded-sm font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          title={row.original.title}
+        >
+          {row.original.title}
+        </Link>
+      </div>
     ),
   },
   {
@@ -165,12 +169,11 @@ const columns: ColumnDef<SreIncidentListItem>[] = [
   },
   {
     id: "primaryServiceName",
+    meta: { fill: true },
     accessorFn: (incident) => incident.primaryServiceName ?? "No service linked",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Service" />,
     cell: ({ getValue }) => (
-      <span className="block max-w-[120px] truncate min-[90rem]:max-w-[180px]" title={getValue<string>()}>
-        {getValue<string>()}
-      </span>
+      <TruncatedTextWithTooltip text={getValue<string>()} maxWidth="100%" />
     ),
   },
   {

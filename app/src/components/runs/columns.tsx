@@ -10,13 +10,8 @@ import { UUIDField } from "@/components/ui/uuid-field";
 import { toast } from "sonner";
 import { JobStatus } from "./job-status";
 import { DataTableRowActions } from "./data-table-row-actions";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import { describeCron } from "@/lib/describe-cron";
 import { PlaywrightLogo } from "@/components/logo/playwright-logo";
 import { K6Logo } from "@/components/logo/k6-logo";
@@ -66,37 +61,16 @@ function mapDbStatusToDisplayStatus(
 }
 
 
-// Separate component for job name with popover
-function JobNameWithPopover({ jobName }: { jobName: string | undefined }) {
-  const [isOpen, setIsOpen] = useState(false);
+// Job name, with the full name only when it is clipped.
+function JobNameCell({ jobName }: { jobName: string | undefined }) {
   const displayName = jobName || "Unknown Job";
 
-  // Check if text is likely to be truncated
-  const isTruncated = displayName.length > 40;
-
-  if (!isTruncated) {
-    return (
-      <div className="font-medium max-w-[250px] truncate">{displayName}</div>
-    );
-  }
-
   return (
-    <Popover open={isOpen} onOpenChange={setIsOpen}>
-      <PopoverTrigger asChild>
-        <div
-          className="font-medium max-w-[250px] truncate cursor-pointer"
-          onMouseEnter={() => setIsOpen(true)}
-          onMouseLeave={() => setIsOpen(false)}
-        >
-          {displayName}
-        </div>
-      </PopoverTrigger>
-      <PopoverContent className="flex justify-center items-center w-auto max-w-[500px]">
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">{displayName}</p>
-        </div>
-      </PopoverContent>
-    </Popover>
+    <TruncatedTextWithTooltip
+      text={displayName}
+      className={jobName ? "font-medium" : "font-medium text-muted-foreground"}
+      maxWidth="100%"
+    />
   );
 }
 
@@ -153,14 +127,14 @@ export const createColumns = (
     // },
     {
       accessorKey: "jobName",
-      meta: { label: "Job" },
+      meta: { label: "Job", fill: true },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Job" />
       ),
       cell: ({ row }) => {
         const jobName = row.getValue("jobName") as string | undefined;
 
-        return <JobNameWithPopover jobName={jobName} />;
+        return <JobNameCell jobName={jobName} />;
       },
     },
     {

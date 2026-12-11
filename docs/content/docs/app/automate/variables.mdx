@@ -1,6 +1,6 @@
 ---
 title: Variables
-description: Store configuration, secrets and data files as Supercheck project variables. Use them in tests, protect secrets and manage them through the API.
+description: Store configuration, secrets and data files as Supercheck project variables, use them in tests, protect secrets and manage them through the API.
 icon: Variable
 ---
 
@@ -12,34 +12,27 @@ Variables give your tests configuration, credentials and test data at runtime.
 
 | Choose | Use for | Read in a test | Visibility |
 |---|---|---|---|
-| **Variable** | URLs, timeouts, configuration | `getVariable('KEY')` | Plain text in the dashboard and output. |
-| **Secret** | Passwords, API keys, tokens | `getSecret('KEY')` | Encrypted at rest; revealing requires permission. Avoid logging it. |
-| **File** | CSV, JSON, YAML, XML, TSV, or text fixtures up to 5 MB | Playwright: `readFile('KEY')`; k6: `open(getFile('KEY'))` during init | Uploaded test data; do not include credentials. |
-
+| **Variable** | URLs, timeouts, configuration | `getVariable('KEY')` | Plain text in the dashboard and output |
+| **Secret** | Passwords, API keys, tokens | `getSecret('KEY')` | Encrypted at rest; revealing needs permission |
+| **File** | CSV, JSON, YAML, XML, TSV or text fixtures up to 5 MB | Playwright: `readFile('KEY')`. k6: `open(getFile('KEY'))` during init | Test data; keep credentials out |
 
 ## Add a variable
 
 <Steps>
 <Step>
+### Open the form
 
-Open your project's **Variables** page and select **Add variable**.
-
+Open **Variables** and select **Add variable**.
 </Step>
 <Step>
+### Set the type, name and value
 
-Choose the **Type**, then enter a **Variable Name** and its value.
-
-| Type | Key example | Value |
-|---|---|---|
-| **Variable** (default) | `BASE_URL` | Plain text, e.g. `https://staging.example.com` |
-| **Secret** | `API_KEY` | Text, encrypted and masked |
-| **File** | `TEST_DATA` | Upload CSV, JSON, YAML, XML, TSV or plain text, max 5 MB |
-
+Choose the **Type** (default **Variable**), then enter a **Variable Name** and value, or upload a file.
 </Step>
 <Step>
+### Save
 
-Optionally add a **description** for your team, then select **Add Variable**.
-
+Optionally add a **description**, then select **Add Variable**.
 </Step>
 </Steps>
 
@@ -47,9 +40,7 @@ Optionally add a **description** for your team, then select **Add Variable**.
 
 ![Add a variable with Type set to Secret and a masked value](/screenshots/add-secret.webp)
 
-Secret values are masked in the UI. Users with secret-view permission can reveal a value with the audited reveal action, which is refused in an impersonated session. Converting a secret back to a variable requires a replacement value.
-
-In k6, prefer `SharedArray` for file datasets shared across VUs. To rotate a dataset without changing scripts, keep the key and upload a replacement file.
+Secrets are masked in the UI. Users with secret-view permission can reveal one (audited; refused while impersonating). Converting a secret back to a variable needs a new value. To rotate a file, keep the key and upload a replacement.
 
 ## Use variables in tests
 
@@ -57,12 +48,7 @@ In k6, prefer `SharedArray` for file datasets shared across VUs. To rotate a dat
 <Tab value="getVariable()">
 
 ```javascript
-
-// Basic usage
 const baseUrl = getVariable('BASE_URL');
-const timeout = getVariable('TIMEOUT');
-
-// Navigate using variable
 await page.goto(baseUrl + '/login');
 ```
 
@@ -70,36 +56,25 @@ await page.goto(baseUrl + '/login');
 <Tab value="getSecret()">
 
 ```javascript
-
-// API authentication
 const apiKey = getSecret('API_KEY');
-await page.setExtraHTTPHeaders({
-  'Authorization': `Bearer ${apiKey}`
-});
-
-// Form login
-const password = getSecret('TEST_PASSWORD');
-await page.fill('#password', password);
-
-// Database connection
-const dbPassword = getSecret('DB_PASSWORD');
+await page.setExtraHTTPHeaders({ 'Authorization': `Bearer ${apiKey}` });
+await page.fill('#password', getSecret('TEST_PASSWORD'));
 ```
 
 </Tab>
 <Tab value="readFile()">
 
-Returns the uploaded file contents as a string in Playwright and other Node.js-based execution.
+Returns the file contents as a string in Playwright and other Node.js execution.
 
 ```javascript
-const playwrightCsvContent = readFile('TEST_DATA');
-
-const rows = playwrightCsvContent
+const csv = readFile('USER_DATA');
+const users = csv
   .split('\n')
-  .slice(1)
+  .slice(1) // skip header row
   .filter(Boolean)
   .map((row) => row.split(','));
 
-for (const [name, email] of rows) {
+for (const [name, email] of users) {
   await page.fill('#name', name);
   await page.fill('#email', email);
 }
@@ -108,104 +83,66 @@ for (const [name, email] of rows) {
 </Tab>
 <Tab value="getFile()">
 
-Returns the resolved file path. In k6, load it during init:
+Returns the resolved file path. In k6, load it during init. Prefer `SharedArray` for datasets shared across VUs.
 
 ```javascript
-
 // k6
-const k6CsvContent = open(getFile('TEST_DATA'));
+const csv = open(getFile('TEST_DATA'));
 
-// Playwright path-based usage
+// Playwright, path-based
 const configPath = getFile('CONFIG_FILE');
 ```
 
 </Tab>
 </Tabs>
 
-<Callout type="warn">
-`readFile()` is for Playwright and other Node.js-based execution. k6 does not support `readFile()`. For k6, always use `open(getFile('KEY'))` during init context.
+<Callout type="info">
+k6 does not support `readFile()`. Use `open(getFile('KEY'))` in the init context.
 </Callout>
 
 ### Secret protection
 
-Execution output masks secret values, but do not log them on purpose. Secrets work normally in Playwright actions, HTTP headers and bodies, URL parameters and comparisons.
+Execution output masks secrets. Do not log them on purpose.
 
 <Callout type="warn">
-Masking covers console output, error messages, and text report files (`.html`, `.json`, `.txt`, `.md`, `.xml`, up to 20 MB each). The Playwright HTML report is masked too, including the test data stored compressed inside the page; a report that could not be masked is not uploaded. Short secrets are an exception (see [What is masked](#secret-masking)). Masking does not cover traces, screenshots, videos, or other text files over 20 MB. A Playwright HTML report is masked up to 100 MB; a larger one is not uploaded. If a test types a secret into a page, the secret can appear in those artifacts. Do not type secrets into pages whose reports you share.
+Masking does not cover traces, screenshots, videos, or text files over 20 MB. If a test types a secret into a page, it can appear in those artifacts. Do not type secrets into pages whose reports you share.
 </Callout>
 
 <Accordions>
 <Accordion title="What is masked" id="secret-masking">
 
-- Secret values are replaced with `[SECRET]` in console output and errors. They are also replaced in `.html`, `.json`, `.txt`, `.md`, and `.xml` report files, including base64, URL-encoded, and JSON-escaped forms of each value. Files over 20 MB are not masked.
-- Secrets shorter than 6 characters are not masked in report files, because replacing short strings would damage unrelated output. Console output masks any length. Use longer secrets.
-- If a script uses a secret that cannot be decrypted, the run fails with a message naming the key. k6 runs, and scripts that call `getSecret` with a non-literal key, read every project secret, so any undecryptable secret can fail them.
+- Console output and errors: any secret length, replaced with `[SECRET]`.
+- `.html`, `.json`, `.txt`, `.md` and `.xml` report files up to 20 MB: base64, URL-encoded and JSON-escaped forms too. Secrets shorter than 6 characters are skipped here, so use longer secrets.
+- The Playwright HTML report, including the test data compressed inside it, up to 100 MB. A report that cannot be masked, or is larger, is not uploaded.
+- A script that uses an undecryptable secret fails with a message naming the key. k6 runs, and scripts that call `getSecret` with a non-literal key, read every project secret, so any undecryptable secret can fail them.
 
 </Accordion>
 </Accordions>
 
-## Common patterns
-
-<Tabs items={['Environment-based', 'Data-driven (file)']}>
-<Tab value="Environment-based">
-
-```javascript
-const env = getVariable('ENVIRONMENT'); // 'staging' or 'production'
-const baseUrl = getVariable(`${env.toUpperCase()}_URL`);
-
-await page.goto(baseUrl);
-```
-
-</Tab>
-<Tab value="Data-driven (file)">
-
-```javascript
-const csv = readFile('USER_DATA');
-const users = csv
-  .split('\n')
-  .slice(1) // Skip header row
-  .filter(line => line.trim())
-  .map(line => {
-    const [name, email, role] = line.split(',');
-    return { name, email, role };
-  });
-
-// Test each user from the data file
-for (const user of users) {
-  await page.goto(getVariable('BASE_URL') + '/admin/users');
-  await page.click('button:has-text("Add User")');
-  await page.fill('#name', user.name);
-  await page.fill('#email', user.email);
-  await page.selectOption('#role', user.role);
-  await page.click('button[type="submit"]');
-  await expect(page.locator('.toast-success')).toBeVisible();
-}
-```
-
-</Tab>
-</Tabs>
-
 ## Project variable API
 
-Every endpoint is project-scoped at `/api/projects/{projectId}/variables`. Use a browser session or a CLI token for that project; a token scoped to another project gets `403`. Permissions match the access-control table under [Security](#security).
+Endpoints live under `/api/projects/{projectId}/variables`. Use a browser session or a CLI token for that project; a token for another project gets `403`. Permissions match the [access-control table](#security).
 
 | Endpoint | Permission | Use |
 |---|---|---|
-| `GET /api/projects/{projectId}/variables` | `variable:view` | List the project's variables. Secret values are left out of the response. |
-| `GET /api/projects/{projectId}/variables/{variableId}` | `variable:view` | One variable. A secret returns `value: "[ENCRYPTED]"`; file variables include `fileName`, `fileSize` and `mimeType`. |
-| `POST /api/projects/{projectId}/variables` | `variable:create` | Create a variable or secret from JSON. Create a file variable with `multipart/form-data` and the fields `key`, `file` and optional `description`. |
-| `PUT /api/projects/{projectId}/variables/{variableId}` | `variable:update` | Update a text variable or secret from JSON. Update a file variable with `multipart/form-data`; `file`, `key` and `description` are all optional. |
-| `DELETE /api/projects/{projectId}/variables/{variableId}` | `variable:delete` | Delete the variable. For a file variable the stored file is removed too, best effort: a storage error is logged and the delete still succeeds. |
-| `GET /api/projects/{projectId}/variables/{variableId}/download` | `variable:view` | File variables only. Streams the file with its `Content-Type` and a `Content-Disposition` attachment header. |
-| `POST /api/projects/{projectId}/variables/{variableId}/decrypt` | `variable:view_secrets` | Secrets only. Returns the plaintext value. File variables are not secrets and cannot be decrypted. |
+| `GET .../variables` | `variable:view` | List variables. Secret values are left out. |
+| `GET .../variables/{variableId}` | `variable:view` | One variable. A secret returns `value: "[ENCRYPTED]"`; files include `fileName`, `fileSize` and `mimeType`. |
+| `POST .../variables` | `variable:create` | Create from JSON. For a file, send `multipart/form-data` with `key`, `file` and optional `description`. |
+| `PUT .../variables/{variableId}` | `variable:update` | Update from JSON. For a file, send `multipart/form-data`; `file`, `key` and `description` are optional. |
+| `DELETE .../variables/{variableId}` | `variable:delete` | Delete. A file's stored copy is removed best effort: a storage error is logged and the delete still succeeds. |
+| `GET .../variables/{variableId}/download` | `variable:view` | Files only. Streams the file as an attachment. |
+| `POST .../variables/{variableId}/decrypt` | `variable:view_secrets` | Secrets only. Returns the plaintext. |
+
+The list response adds `canCreate`, `canDelete` and `canViewSecrets` (plus the older `canCreateEdit` and `canManage`) for the current user.
 
 ### File variable limits
 
-File variables accept `.csv`, `.json`, `.txt`, `.tsv`, `.xml`, `.yaml` and `.yml`, up to **5 MB** per file. The file name is capped at 255 characters and the description at 300. The key follows the [naming rules](#variable-naming-conventions). A `POST` or `PUT` that declares a `Content-Length` over 5 MB plus 1 MB of form overhead is rejected with `413` before it is buffered; an upload without that header is read and then rejected with `400` if the file is over 5 MB.
+- Types: `.csv`, `.json`, `.txt`, `.tsv`, `.xml`, `.yaml`, `.yml`. Max **5 MB** per file.
+- File name up to 255 characters, description up to 300. The key follows the [naming rules](#variable-naming-conventions).
+- A `POST` or `PUT` declaring a `Content-Length` over 5 MB plus 1 MB of form overhead gets `413` before it is buffered. Without that header, a file over 5 MB gets `400`.
+- Send file variables as `multipart/form-data`. JSON with `type: "file"` returns `400` (`File variables must be created using multipart/form-data upload`). A JSON update of an existing file variable also returns `400`.
 
-Send file variables as `multipart/form-data`. Sending `type: "file"` as JSON returns `400` with `File variables must be created using multipart/form-data upload`. Once a variable is a file variable, update it only with `multipart/form-data`; a JSON update returns `400`.
-
-Creation and update responses strip `storagePath` and `encryptedValue`:
+Create and update responses strip `storagePath` and `encryptedValue`:
 
 ```json
 {
@@ -224,55 +161,37 @@ Creation and update responses strip `storagePath` and `encryptedValue`:
 }
 ```
 
-The list response adds `canCreate`, `canDelete` and `canViewSecrets` (plus the older names `canCreateEdit` and `canManage`) for the current user.
-
 ### Reveal a secret
 
-`POST .../decrypt` returns `{ "success": true, "data": { "id", "key", "value", "description" } }`. It requires `variable:view_secrets` and organization membership: a super admin who is not a member gets `404`. It is limited to 10 requests per minute per client IP on each app instance (requests without a trusted client IP share one limit), refuses a browser session that is impersonating a user, and reveals, including refused ones, are written to the audit log on a best-effort basis. A request for an unknown project or variable, or from a super admin who is not a member, returns `404` without an audit entry.
+`POST .../decrypt` returns `{ "success": true, "data": { "id", "key", "value", "description" } }`.
+
+- Needs `variable:view_secrets` and organization membership (a non-member super admin gets `404`).
+- 10 requests per minute per client IP per app instance; requests without a trusted IP share one limit.
+- Refused while impersonating.
+- Reveals, including refused ones, are audited best-effort. `404` cases write no audit entry.
 
 ### Errors
 
 | Status | When |
 |---|---|
-| `400` | A key that already exists, an invalid key, description, file type or file size, a file variable sent as JSON, a non-file download, or decrypting a variable that is not a secret |
+| `400` | Duplicate or invalid key, description, file type or size; file sent as JSON; download of a non-file; decrypt of a non-secret |
 | `401` | Missing or invalid session or token |
-| `403` | Missing permission, a CLI token for another project, or an impersonated session trying to decrypt |
+| `403` | Missing permission, token for another project, or impersonated decrypt |
 | `404` | Unknown project or variable |
-| `409` | Deleting, renaming or making non-secret a secret that a monitor still references |
-| `413` | Upload whose `Content-Length` is over 5 MB plus 1 MB of form overhead |
-| `429` | More than 10 decrypt attempts per minute from one IP on one app instance |
-| `500` | Server error or a decryption failure |
+| `409` | Deleting, renaming or un-secreting a secret a monitor still references |
+| `413` | `Content-Length` over 5 MB plus 1 MB overhead |
+| `429` | Over 10 decrypts per minute per IP per app instance |
+| `500` | Server error or decryption failure |
 
 ## Reference
 
 <Accordions>
-<Accordion title="File variable best practices" id="file-variable-best-practices">
-
-- Use file variables for reusable datasets and fixtures, not secrets or credentials
-- Keep files small and text-based. Prefer JSON for nested data and CSV or TSV for tables
-- Validate and parse uploaded content defensively, and avoid logging full datasets
-
-</Accordion>
 <Accordion title="Variable naming conventions" id="variable-naming-conventions">
 
-Names must follow these rules:
-
 - 4 to 20 characters.
-- Start with an uppercase letter, then use only uppercase letters, numbers, and underscores.
-- Cannot start with `SUPERCHECK_`, which is reserved.
-- Cannot be `PATH`, `HOME`, `USER`, `NODE_ENV`, or `PORT`.
-
-Recommended names:
-
-| Variable | Description |
-|----------|-------------|
-| `BASE_URL` | Application base URL |
-| `API_URL` | API endpoint base URL |
-| `TIMEOUT` | Default timeout in milliseconds |
-| `TEST_USER_EMAIL` | Test account email |
-| `TEST_USER_PASSWORD` | Test account password (secret) |
-| `API_KEY` | API authentication key (secret) |
-| `DB_CONNECTION_STRING` | Database connection (secret) |
+- Start with an uppercase letter, then use uppercase letters, numbers and underscores only.
+- Cannot start with `SUPERCHECK_` (reserved).
+- Cannot be `PATH`, `HOME`, `USER`, `NODE_ENV` or `PORT`.
 
 </Accordion>
 </Accordions>
@@ -282,27 +201,21 @@ Recommended names:
 <Tabs items={['Encryption', 'Access control', 'Audit trail']}>
 <Tab value="Encryption">
 
-Store credentials as **Secrets** to encrypt saved values. Editing a secret starts with an empty value field; leave it blank to keep the current value, or select **Reveal current value** to view it. Keep secrets out of uploaded data files.
-
+Store credentials as **Secrets** to encrypt saved values. Editing a secret starts with an empty value field. Leave it blank to keep the current value, or select **Reveal current value**.
 
 </Tab>
 <Tab value="Access control">
 
-Variables follow your project's role-based permissions:
-
-| Role | View | Create | Edit | Delete | View Secret Values |
+| Role | View | Create | Edit | Delete | View secret values |
 |------|------|--------|------|--------|-------------------|
-| **Super Admin** (platform operators) | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Org Owner** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Org Admin** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Project Admin** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Project Editor** | ✅ | ✅ | ✅ | ❌ | ✅ |
-| **Project Viewer** | ✅ | ❌ | ❌ | ❌ | ❌ |
+| **Super Admin** (platform operators), **Org Owner**, **Org Admin**, **Project Admin** | Yes | Yes | Yes | Yes | Yes |
+| **Project Editor** | Yes | Yes | Yes | No | Yes |
+| **Project Viewer** | Yes | No | No | No | No |
 
 </Tab>
 <Tab value="Audit trail">
 
-Creating, updating, renaming, deleting, and converting variables, in the app or through the CLI and API, is recorded in the audit log as `variable_created`, `variable_updated`, or `variable_deleted`. Each entry records who made the change, when, the project, the variable key (plus the previous key on a rename), and whether it is a secret. Values are never recorded. Revealing a secret is audited separately.
+Creating, updating, renaming, deleting and converting variables, in the app, CLI or API, is logged as `variable_created`, `variable_updated` or `variable_deleted`. Each entry records who, when, the project, the key (plus the previous key on a rename) and whether it is a secret. Values are never recorded. Revealing a secret is audited separately.
 
 </Tab>
 </Tabs>

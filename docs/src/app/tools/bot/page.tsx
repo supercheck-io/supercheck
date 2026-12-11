@@ -1,17 +1,15 @@
 import type { Metadata } from "next";
-import { OG_IMAGE } from '../../../lib/assets';
 import Link from "next/link";
 import { SiteHeader } from "../../../components/site-header";
 import { SiteFooter } from "../../../components/site-footer";
 import { JsonLd } from "../../../components/json-ld";
-import { breadcrumbJsonLd } from "../../../lib/page-metadata";
+import { breadcrumbJsonLd, pageMetadata } from "../../../lib/page-metadata";
 
-export const metadata: Metadata = {
-  title: { absolute: "SupercheckBot | Supercheck" },
+export const metadata: Metadata = pageMetadata({
+  title: "SupercheckBot | Supercheck",
   description: "SupercheckBot runs the Supercheck free tools. What it requests, how to recognise it and how to opt your site out.",
-  alternates: { canonical: "/tools/bot" },
-  openGraph: { title: 'SupercheckBot | Supercheck', description: 'SupercheckBot runs the Supercheck free tools. What it requests, how to recognise it and how to opt your site out.', url: '/tools/bot', siteName: 'Supercheck', type: 'website', images: [OG_IMAGE] },
-};
+  path: "/tools/bot",
+});
 
 // An existing, monitored mailbox; the ops runbook covers replies.
 const ABUSE = "hello@supercheck.io";

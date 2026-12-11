@@ -27,12 +27,13 @@ const sources = {
   'blog index': read('../src/app/blog/page.tsx'),
   'blog post page': read('../src/app/blog/[slug]/page.tsx'),
   'changelog page': read('../src/app/changelog/page.tsx'),
+  'support page': read('../src/app/support/page.tsx'),
 };
 const blogDir = new URL('../content/blog/', import.meta.url);
 const blogPosts = readdirSync(blogDir).filter((f) => f.endsWith('.mdx'));
 for (const file of blogPosts) sources[`blog/${file}`] = readFileSync(new URL(file, blogDir), 'utf8');
 // Site routes outside the docs that marketing pages may link to.
-const siteRoutes = new Set(['/', '/pricing', '/privacy', '/security', '/terms', '/tools', '/tools/bot', '/blog', '/compare', '/alternatives', '/changelog']);
+const siteRoutes = new Set(['/', '/pricing', '/privacy', '/security', '/support', '/terms', '/tools', '/tools/bot', '/blog', '/compare', '/alternatives', '/changelog']);
 
 const slug = (heading) =>
   heading.toLowerCase().replace(/[`*]/g, '').replace(/[^a-z0-9 -]/g, '').trim().replace(/\s+/g, '-');

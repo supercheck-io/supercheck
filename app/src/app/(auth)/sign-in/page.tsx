@@ -192,6 +192,7 @@ function SignInPageContent() {
       isFromNotification={isFromNotification}
       emailVerified={emailVerified}
       captchaRef={captchaRef}
+      startTrial={searchParams.get("intent") === "start"}
     />
   );
 }

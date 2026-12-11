@@ -1,7 +1,7 @@
 import crypto from "crypto";
-import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
-import { apikey } from "@/db/schema";
+import { apikey, jobs } from "@/db/schema";
 import { clampExpiry } from "@/lib/auth/cli-token-expiry";
 import {
   generateCliToken,
@@ -22,6 +22,8 @@ export interface IssueCliKeyInput {
   expiresInSeconds?: number | null;
   /** Hard upper bound for the key's expiry, e.g. the CLI token that is minting it. */
   notAfter?: Date | null;
+  /** Id of the CLI token minting this key: the key is revoked and disabled together with it. */
+  parentKeyId?: string | null;
 }
 
 export type IssueCliKeyResult =
@@ -100,6 +102,10 @@ export async function issueCliApiKey(
     .limit(1);
   if (existing) return { ok: false, reason: "name_conflict" };
 
+  if (input.parentKeyId && !(await lockParentKeyShared(tx, input.parentKeyId))) {
+    return { ok: false, reason: "parent_expired" };
+  }
+
   const plaintext = generateCliToken(false); // sck_live_*
   const start = getApiKeyPrefix(plaintext);
   const now = new Date();
@@ -130,6 +136,7 @@ export async function issueCliApiKey(
     metadata: {
       tokenType: "cli_live",
       organizationId: input.organizationId,
+      ...(input.parentKeyId ? { parentKeyId: input.parentKeyId } : {}),
     },
   });
 
@@ -144,4 +151,69 @@ export function issueCliApiKeyAtomically(
   input: IssueCliKeyInput,
 ): Promise<IssueCliKeyResult> {
   return db.transaction((tx) => issueCliApiKey(tx, input));
+}
+
+/** Ids of every key minted, directly or through other minted keys, by `rootId` (not including `rootId`). */
+export async function descendantKeyIds(tx: Pick<typeof db, "execute">, rootId: string): Promise<string[]> {
+  const rows = await tx.execute<{ id: string }>(sql`
+    WITH RECURSIVE tree(id) AS (
+      SELECT id::text FROM ${apikey} WHERE metadata->>'parentKeyId' = ${rootId.toLowerCase()}
+      UNION
+      SELECT k.id::text FROM ${apikey} k JOIN tree ON k.metadata->>'parentKeyId' = tree.id
+    ) SELECT id FROM tree`);
+  return Array.from(rows, (r) => r.id);
+}
+
+/**
+ * Called by a mint inside its transaction: share-locks the minting token's row until the mint commits and reports
+ * whether it is still enabled. A revoke or disable takes the same row FOR UPDATE (lockKeyTree), so the two serialise:
+ * either the child commits first and the revoke sees it, or the revoke commits first and the mint is refused.
+ */
+export async function lockParentKeyShared(tx: Pick<typeof db, "select">, parentId: string): Promise<boolean> {
+  const [parent] = await tx.select({ enabled: apikey.enabled }).from(apikey).where(eq(apikey.id, parentId)).limit(1).for("share");
+  return parent?.enabled === true;
+}
+
+/**
+ * Locks a token and everything minted under it (FOR UPDATE), waiting for mints in flight, and returns the descendant
+ * ids as they stand after the locks. Call it inside the transaction that revokes or disables the token.
+ */
+export async function lockKeyTree(tx: Pick<typeof db, "select" | "execute">, rootId: string): Promise<string[]> {
+  await tx.select({ id: apikey.id }).from(apikey).where(eq(apikey.id, rootId)).for("update");
+  const locked = new Set<string>();
+  for (;;) {
+    const all = await descendantKeyIds(tx, rootId);
+    const fresh = all.filter((id) => !locked.has(id));
+    if (fresh.length === 0) return all;
+    // A mint under one of these holds a share lock on it, so this waits for that mint; the next pass then sees its row.
+    await tx.select({ id: apikey.id }).from(apikey).where(inArray(apikey.id, fresh)).for("update");
+    for (const id of fresh) locked.add(id);
+  }
+}
+
+/**
+ * Self-revoke (logout): deletes only `tokenId` and re-parents its direct children onto its own parent (or makes them
+ * roots), so an admin revoke or disable of an ancestor still reaches them. Returns the kept descendant ids.
+ */
+export async function deleteKeyKeepingChildren(
+  tx: DbTransaction,
+  tokenId: string,
+  scope: { projectId: string; organizationId: string },
+): Promise<string[]> {
+  const kept = await lockKeyTree(tx, tokenId);
+  // Children live in the token's project: CLI keys carry it, trigger keys reach it through their job.
+  await tx.execute(sql`
+    UPDATE ${apikey} AS k SET updated_at = now(), metadata = CASE
+      WHEN p.pid IS NULL THEN k.metadata - 'parentKeyId'
+      ELSE jsonb_set(k.metadata, '{parentKeyId}', to_jsonb(p.pid)) END
+    FROM (SELECT metadata->>'parentKeyId' AS pid FROM ${apikey} WHERE id = ${tokenId}) p
+    WHERE k.metadata->>'parentKeyId' = ${tokenId.toLowerCase()}
+      AND (k.project_id = ${scope.projectId}
+        OR k.job_id IN (SELECT id FROM ${jobs} WHERE project_id = ${scope.projectId} AND organization_id = ${scope.organizationId}))`);
+  // A child outside the project would be orphaned and escape ancestor revokes, so refuse (the transaction rolls back).
+  const [orphan] = await tx.select({ id: apikey.id }).from(apikey)
+    .where(sql`${apikey.metadata}->>'parentKeyId' = ${tokenId.toLowerCase()}`).limit(1);
+  if (orphan) throw new Error(`CLI key ${tokenId} has a child outside its project; refusing to orphan it`);
+  await tx.delete(apikey).where(eq(apikey.id, tokenId));
+  return kept;
 }

@@ -15,6 +15,8 @@ import { checkCapacityLimits } from "./middleware/plan-enforcement";
  * - capacity:job:{jobId} - Hash storing job data for queued jobs
  * - capacity:org:{jobId} - String mapping jobId to organizationId
  * - capacity:released:{jobId} - Flag indicating slot was already released (prevents double-decrement)
+ * - capacity:reserved:{jobId} - Outcome of a reserveSlot call, so a retried call cannot take a second slot
+ * - capacity:queued-orgs - Set of organizations that may have queued jobs (index; replaces a keyspace SCAN)
  */
 const KEYS = {
   running: (orgId: string) => `capacity:running:${orgId}`,
@@ -23,6 +25,8 @@ const KEYS = {
   jobOrg: (jobId: string) => `capacity:org:${jobId}`,
   released: (jobId: string) => `capacity:released:${jobId}`,
   promoteFailures: (jobId: string) => `capacity:promote-failures:${jobId}`,
+  reserved: (jobId: string) => `capacity:reserved:${jobId}`,
+  queuedOrgs: 'capacity:queued-orgs',
 } as const;
 
 // TTL for Redis keys (24 hours)
@@ -41,6 +45,17 @@ const PROMOTION_FAILURE_TTL = 3600;
 const PROMOTED_PAYLOAD_GRACE_MS = 15 * 60_000;
 // Queue processor interval (5 seconds)
 const QUEUE_PROCESSOR_INTERVAL_MS = 5000;
+// A reserve outcome is remembered this long: it only has to outlive the in-process retries (RESERVE_SLOT_MAX_RETRIES).
+const RESERVE_OUTCOME_TTL = 60;
+// shortcut: replicas that predate the queued-organization index never write it, so a keyspace SCAN for
+// capacity:queued:* still runs once a minute, and what it finds
+// joins the index. Remove the SCAN after the release that ships the index has fully rolled out.
+const LEGACY_QUEUED_SCAN_INTERVAL_MS = 60_000;
+// A waiting run on a queue that no worker heartbeats for is failed after this long. It must exceed KEDA
+// scale-from-zero, node provisioning, image pull and startup, and a rolling deploy gap, by a wide margin.
+export const UNSERVED_QUEUE_WAIT_MS = 30 * 60_000;
+// Runs failed per queue in one sweep (the sweep runs every reconcile pass, so a larger backlog drains over passes).
+const UNSERVED_SWEEP_BATCH = 100;
 
 // =============================================================================
 // TYPES
@@ -156,6 +171,7 @@ export class CapacityManager {
   private redis: Redis;
   private processorInterval: NodeJS.Timeout | null = null;
   private isProcessing = false;
+  private legacyQueuedScanAt = 0;
 
   constructor(redis: Redis) {
     this.redis = redis;
@@ -200,33 +216,53 @@ export class CapacityManager {
     const luaScript = `
       local runningKey = KEYS[1]
       local queuedKey = KEYS[2]
+      local outcomeKey = KEYS[3]
+      local orgsKey = KEYS[4]
       local runningCapacity = tonumber(ARGV[1])
       local queuedCapacity = tonumber(ARGV[2])
       local ttl = tonumber(ARGV[3])
       local jobId = ARGV[4]
       local queuedAt = tonumber(ARGV[5])
-      
-      local running = tonumber(redis.call('GET', runningKey) or '0')
-      local queued = redis.call('ZCARD', queuedKey)
-      
-      -- Check if queue is full
-      if queued >= queuedCapacity then
-        return 0
+      local outcomeTtl = tonumber(ARGV[6])
+      local orgId = ARGV[7]
+
+      -- A retried call for the same run (reply lost to a failover) must not take a second slot.
+      if jobId ~= '' then
+        local prior = redis.call('GET', outcomeKey)
+        if prior then
+          return tonumber(prior)
+        end
       end
-      
-      -- Check if can run immediately
+
+      local running = tonumber(redis.call('GET', runningKey) or '0')
+
+      -- Free running slots admit even when the queued capacity is 0
       if running < runningCapacity then
         redis.call('INCR', runningKey)
         redis.call('EXPIRE', runningKey, ttl)
+        if jobId ~= '' then
+          redis.call('SET', outcomeKey, '1', 'EX', outcomeTtl)
+          -- A new slot is owned anew: an earlier release's marker must not swallow this slot's release.
+          redis.call('DEL', KEYS[5])
+        end
         return 1
       end
-      
+
+      -- Check if queue is full
+      local queued = redis.call('ZCARD', queuedKey)
+      if queued >= queuedCapacity then
+        return 0
+      end
+
       -- Must wait in queue
-      if not jobId or jobId == '' then
+      if jobId == '' then
         return 0
       end
       redis.call('ZADD', queuedKey, 'NX', queuedAt, jobId)
       redis.call('EXPIRE', queuedKey, ttl)
+      redis.call('SADD', orgsKey, orgId)
+      redis.call('EXPIRE', orgsKey, ttl)
+      redis.call('SET', outcomeKey, '2', 'EX', outcomeTtl)
       return 2
     `;
 
@@ -239,14 +275,19 @@ export class CapacityManager {
 
         const result = await redis.eval(
           luaScript,
-          2,
+          5,
           runningKey,
           queuedKey,
+          KEYS.reserved(jobId || ''),
+          KEYS.queuedOrgs,
+          KEYS.released(jobId || ''),
           limits.runningCapacity,
           limits.queuedCapacity,
           KEY_TTL,
           jobId || '',
-          queuedAt
+          queuedAt,
+          RESERVE_OUTCOME_TTL,
+          organizationId
         ) as number;
 
         return result;
@@ -299,6 +340,8 @@ export class CapacityManager {
       // Add to sorted set with timestamp as score (FIFO)
       pipeline.zadd(queuedKey, jobData.queuedAt, jobData.jobId);
       pipeline.expire(queuedKey, KEY_TTL);
+      pipeline.sadd(KEYS.queuedOrgs, organizationId);
+      pipeline.expire(KEYS.queuedOrgs, KEY_TTL);
       
       // Store job data
       pipeline.set(jobDataKey, JSON.stringify(jobData), 'EX', JOB_DATA_TTL);
@@ -350,7 +393,10 @@ export class CapacityManager {
         local releasedKey = KEYS[1]
         local runningKey = KEYS[2]
         local ttl = tonumber(ARGV[1])
-        
+
+        -- The slot is gone: a later reserve for this id must take a new one.
+        redis.call('DEL', KEYS[3])
+
         -- Try to set the released flag (returns 0 if already exists)
         local wasSet = redis.call('SETNX', releasedKey, '1')
         
@@ -370,9 +416,10 @@ export class CapacityManager {
       
       const result = await redis.eval(
         luaScript,
-        2,
+        3,
         releasedKey,
         runningKey,
+        KEYS.reserved(jobId),
         KEY_TTL
       ) as number;
       
@@ -501,24 +548,55 @@ export class CapacityManager {
   async processQueuedJobs(): Promise<void> {
     try {
       const redis = await this.getRedis();
-      // Find all organizations with queued jobs using SCAN (non-blocking)
-      const keys: string[] = [];
-      let cursor = '0';
-      do {
-        const [nextCursor, batch] = await redis.scan(
-          cursor, 'MATCH', 'capacity:queued:*', 'COUNT', 100
-        );
-        cursor = nextCursor;
-        keys.push(...batch);
-      } while (cursor !== '0');
-      
-      for (const key of keys) {
-        const orgId = key.replace('capacity:queued:', '');
+      const orgIds = new Set(await redis.smembers(KEYS.queuedOrgs));
+      const sinceScan = Date.now() - this.legacyQueuedScanAt;
+      if (sinceScan < 0 || sinceScan >= LEGACY_QUEUED_SCAN_INTERVAL_MS) {
+        const found = await this.scanQueuedOrganizations(redis);
+        this.legacyQueuedScanAt = Date.now();
+        const missing = found.filter((orgId) => !orgIds.has(orgId));
+        if (missing.length > 0) {
+          await redis.sadd(KEYS.queuedOrgs, ...missing);
+          await redis.expire(KEYS.queuedOrgs, KEY_TTL);
+          missing.forEach((orgId) => orgIds.add(orgId));
+        }
+      }
+
+      for (const orgId of orgIds) {
         await this.processOrganizationQueue(orgId);
+        // Atomic with the emptiness check, so a reserve that adds a job right now keeps its entry.
+        await redis.eval(
+          `if redis.call('ZCARD', KEYS[1]) == 0 then redis.call('SREM', KEYS[2], ARGV[1]) end return 0`,
+          2,
+          KEYS.queued(orgId),
+          KEYS.queuedOrgs,
+          orgId,
+        );
       }
     } catch (error) {
       logger.error({ err: error }, "Failed to process queued jobs");
     }
+  }
+
+  /** Legacy discovery of organizations with queued jobs by keyspace SCAN (non-blocking); see LEGACY_QUEUED_SCAN_INTERVAL_MS. */
+  private async scanQueuedOrganizations(redis: Redis): Promise<string[]> {
+    const orgIds: string[] = [];
+    let cursor = '0';
+    do {
+      const [nextCursor, batch] = await redis.scan(
+        cursor, 'MATCH', 'capacity:queued:*', 'COUNT', 100
+      );
+      cursor = nextCursor;
+      orgIds.push(...batch.map((key) => key.replace('capacity:queued:', '')));
+    } while (cursor !== '0');
+    return orgIds;
+  }
+
+  /** Puts a queued entry back, and its organization with it, after a failed bookkeeping write. */
+  private async requeue(redis: Redis, organizationId: string, score: number, jobId: string): Promise<void> {
+    await redis.pipeline()
+      .zadd(KEYS.queued(organizationId), score, jobId)
+      .sadd(KEYS.queuedOrgs, organizationId)
+      .exec();
   }
 
   /**
@@ -586,7 +664,7 @@ export class CapacityManager {
             await db.update(runs).set({ status: 'failed', completedAt: new Date(), errorDetails: reason })
               .where(and(eq(runs.id, runId), inArray(runs.status, ['queued'])));
           } catch (dbError) {
-            await redis.zadd(KEYS.queued(organizationId), Date.now(), jobId);
+            await this.requeue(redis, organizationId, Date.now(), jobId);
             throw dbError;
           }
           await this.cleanupJobData(jobId);
@@ -703,7 +781,7 @@ export class CapacityManager {
               await db.update(runs).set({ status: 'failed', completedAt: new Date(), errorDetails: error.message })
                 .where(and(eq(runs.id, jobData.runId), eq(runs.status, 'queued')));
             } catch (recordError) {
-              await redis.zadd(queuedKey, jobData.queuedAt, jobId);
+              await this.requeue(redis, organizationId, jobData.queuedAt, jobId);
               throw recordError;
             }
             await this.cleanupJobData(jobId);
@@ -764,7 +842,7 @@ export class CapacityManager {
         await db.update(runs).set({ status: 'failed', completedAt: new Date(), errorDetails: reason })
           .where(and(eq(runs.id, jobId), eq(runs.status, 'queued')));
       } catch (recordError) {
-        await redis.zadd(KEYS.queued(organizationId), Date.now(), jobId);
+        await this.requeue(redis, organizationId, Date.now(), jobId);
         throw recordError;
       }
       await this.cleanupJobData(jobId);
@@ -1217,53 +1295,62 @@ export async function reconcileCapacityCounters(
       ...Object.values(queues.k6Queues),
     ].filter(Boolean);
 
-    // 1. Count actual jobs that have consumed running slots per organization from BullMQ
-    // Every admitted unfinished execution retains its slot, including retries
-    // in backoff and work waiting on a disabled or paused region.
-    const actualRunningByOrg: Record<string, number> = {};
-    
-    for (const queue of executionQueues) {
-      const seen = new Set<string>();
-      for (let offset = 0; ; offset += 250) {
-        const jobs = await queue.getJobs(['active', 'waiting', 'delayed', 'paused', 'prioritized', 'waiting-children'], offset, offset + 249);
-        for (const job of jobs) {
-          if (job.id && seen.has(job.id)) continue;
-          if (job.id) seen.add(job.id);
-          const orgId = job.data?.organizationId || 'global';
-          actualRunningByOrg[orgId] = (actualRunningByOrg[orgId] || 0) + 1;
-        }
-        if (jobs.length < 250) break;
-      }
-    }
-
-    // 2. Get all Redis capacity counters using non-blocking SCAN (not KEYS!)
+    // 1. Read the Redis counters first. The BullMQ pass below is the slow one; a counter read after it could
+    // include a job admitted meanwhile and, with the compare-and-set below, wrongly lower the counter.
     const { getRedisConnection } = await import('./queue');
     const redis = await getRedisConnection();
-    
+
     const redisRunningByOrg: Record<string, number> = {};
     let cursor = '0';
-    
+
     // SCAN is non-blocking and iterates incrementally
     do {
       const [nextCursor, batch] = await redis.scan(
-        cursor, 
-        'MATCH', 'capacity:running:*', 
+        cursor,
+        'MATCH', 'capacity:running:*',
         'COUNT', 100
       );
       cursor = nextCursor;
-      
+
       // Fetch values for this batch in parallel
       if (batch.length > 0) {
         const values = await Promise.all(
           batch.map(key => redis.get(key))
         );
-        
+
         batch.forEach((key, i) => {
           const orgId = key.replace('capacity:running:', '');
           redisRunningByOrg[orgId] = parseInt(values[i] || '0', 10);
         });
       }
     } while (cursor !== '0');
+
+    // 2. Count actual jobs that have consumed running slots per organization from BullMQ
+    // Every admitted unfinished execution retains its slot, including retries
+    // in backoff and work waiting on a disabled or paused region.
+    // Only ids are read; the organization comes from the capacity:org mapping, and a job without one
+    // (promoted ones lose it until they go active) is loaded individually.
+    const actualRunningByOrg: Record<string, number> = {};
+
+    for (const queue of executionQueues) {
+      const seen = new Set<string>();
+      for (let offset = 0; ; offset += 250) {
+        const ids = await queue.getRanges(['active', 'waiting', 'delayed', 'paused', 'prioritized', 'waiting-children'], offset, offset + 249);
+        const fresh = ids.filter((id) => !seen.has(id));
+        fresh.forEach((id) => seen.add(id));
+        const mapped = fresh.length > 0 ? await redis.mget(fresh.map((id) => KEYS.jobOrg(id))) : [];
+        for (let i = 0; i < fresh.length; i++) {
+          let orgId: string | null | undefined = mapped[i];
+          if (!orgId) {
+            const job = await queue.getJob(fresh[i]);
+            if (!job) continue; // finished or removed since the id was read
+            orgId = (job.data?.organizationId as string | undefined) || 'global';
+          }
+          actualRunningByOrg[orgId] = (actualRunningByOrg[orgId] || 0) + 1;
+        }
+        if (ids.length < 250) break;
+      }
+    }
 
     // 3. Compare and fix drift for all organizations
     const allOrgIds = new Set([
@@ -1311,7 +1398,110 @@ export async function reconcileCapacityCounters(
       activeJobsTotal: Object.values(actualRunningByOrg).reduce((a, b) => a + b, 0) 
     }, "Capacity reconciliation completed");
 
+    if (autoCorrect) {
+      await failRunsOnUnservedQueues(executionQueues).catch((error) =>
+        logger.error({ err: error }, "Unserved-queue sweep failed")
+      );
+    }
+
   } catch (error) {
     logger.error({ err: error }, "Capacity reconciliation failed");
   }
+}
+
+// =============================================================================
+// RUNS ON QUEUES NO WORKER SERVES
+// =============================================================================
+
+// Queues seen without a live consumer by the previous pass; a queue is acted on only when two passes in a row agree.
+let unservedLastPass = new Set<string>();
+
+/**
+ * Fails runs that have waited UNSERVED_QUEUE_WAIT_MS in an execution queue no worker heartbeats for, and releases
+ * their capacity slots, so an organization is not held at its limit by work nothing will consume (a location with
+ * no deployment, a worker outage). Only never-started jobs are touched. The consumer check reads the worker
+ * registry, which unions the maintained heartbeat index with the legacy heartbeat keys, so workers that predate the
+ * index (a rolling deploy) still count as present. Enqueue is deliberately not rejected: a queue's consumers may be
+ * at zero replicas (autoscaling) or not started yet, and the job is what makes them start.
+ * @returns number of runs failed
+ */
+export async function failRunsOnUnservedQueues(
+  executionQueues: import('bullmq').Queue[]
+): Promise<number> {
+  const { getActiveWorkerQueueNames } = await import('./worker-registry');
+  let served: Set<string>;
+  try {
+    served = await getActiveWorkerQueueNames(true); // fresh: acting on a queue's absence
+  } catch (error) {
+    // Cannot tell: never fail work on a guess.
+    logger.warn({ err: error }, "Could not read worker heartbeats; skipping unserved-queue sweep");
+    return 0;
+  }
+
+  const unservedNow = new Set<string>();
+  const confirmed: import('bullmq').Queue[] = [];
+  for (const queue of executionQueues) {
+    if (served.has(queue.name)) continue;
+    unservedNow.add(queue.name);
+    if (unservedLastPass.has(queue.name)) confirmed.push(queue);
+  }
+  unservedLastPass = unservedNow;
+  if (confirmed.length === 0) return 0;
+
+  const manager = await getCapacityManager();
+  const { db } = await import('@/utils/db');
+  const { runs } = await import('@/db/schema');
+  const { and, eq, inArray, isNull, ne, or, sql } = await import('drizzle-orm');
+  const { RUN_CANCELLATION_MARKER } = await import('./run-cancellation-marker');
+  const { UNSERVED_QUEUE_RUN_MESSAGE } = await import('./execution-errors');
+
+  let failedRuns = 0;
+  for (const queue of confirmed) {
+    const ids = await queue.getRanges(['waiting', 'prioritized'], 0, UNSERVED_SWEEP_BATCH - 1, true);
+    for (const id of ids) {
+      try {
+        const job = await queue.getJob(id);
+        if (!job || job.attemptsStarted > 0) continue; // gone, or a worker already started it
+        if (Date.now() - job.timestamp < UNSERVED_QUEUE_WAIT_MS) continue;
+        // A paused queue is waiting on purpose (reconcile keeps those slots too).
+        if (await queue.isPaused()) break;
+        // Never guessed as 'global': with no known organization the slot is left to reconciliation, as the completion
+        // handler does. The job is still removed and its run failed, so it cannot block later ticks.
+        const orgId = (job.data?.organizationId as string | undefined) || (await manager.getJobOrganization(id));
+        // Removing first guarantees no worker can pick it up while its run is marked failed; a job that went
+        // active in the meantime is locked and cannot be removed.
+        await job.remove();
+        // The job is gone either way, so its slot is released whether or not the run update succeeds (idempotent).
+        try {
+          const updated = await db.update(runs).set({
+            status: 'failed',
+            durationMs: 0,
+            completedAt: new Date(),
+            errorDetails: UNSERVED_QUEUE_RUN_MESSAGE,
+          }).where(and(
+            eq(runs.id, (job.data?.runId as string | undefined) ?? id),
+            inArray(runs.status, ['queued', 'running']),
+            or(isNull(runs.errorDetails), ne(runs.errorDetails, RUN_CANCELLATION_MARKER)),
+            sql`${runs.metadata}->>'executionClaimedAt' IS NULL`,
+          )).returning({ id: runs.id, jobId: runs.jobId });
+          if (updated?.length) {
+            failedRuns++;
+            // The parent job shows running until its status is recomputed (a worker outage means no repair runs).
+            const { syncJobStatusFromRuns } = await import('./job-status-sync');
+            if (updated[0].jobId) await syncJobStatusFromRuns(db, updated[0].jobId);
+          }
+        } catch (error) {
+          logger.error({ err: error, jobId: id, queue: queue.name }, "Removed a job from an unserved queue but could not finish failing its run");
+        } finally {
+          if (orgId) await manager.releaseRunningSlot(orgId, id);
+          else logger.warn({ jobId: id, queue: queue.name }, "Failed a job on an unserved queue whose organization is unknown; left its slot to reconciliation");
+        }
+      } catch (error) {
+        // Most likely the job went active (locked) between the read and the removal.
+        logger.debug({ err: error, jobId: id, queue: queue.name }, "Skipped a job on an unserved queue");
+      }
+    }
+  }
+  if (failedRuns > 0) logger.warn({ failedRuns, queues: confirmed.map((q) => q.name) }, "Failed runs waiting on queues with no live worker");
+  return failedRuns;
 }

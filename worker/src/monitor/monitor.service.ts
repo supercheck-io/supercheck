@@ -77,7 +77,7 @@ import {
   resolvePublicAddress,
   vettedLookup,
 } from '../common/utils/pinned-monitor-request';
-import type { LookupFunction } from 'node:net';
+import { isIP, type LookupFunction } from 'node:net';
 import { allowInternalMonitorTargets } from '../common/utils/url-validator';
 import {
   AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS,
@@ -128,8 +128,17 @@ export const isForeignKeyViolation = (error: unknown): boolean => {
 const RESULT_SAVE_BACKOFF_MS = 250;
 // How long a UDP probe waits for a reply or an ICMP port-unreachable before reporting open|filtered.
 const UDP_SILENCE_WAIT_MS = 2000;
+// Connect failures in which the port accepted nothing (a TCP check that tried several addresses).
+const NO_CONNECT_CODES = new Set([
+  'ETIMEDOUT',
+  'ECONNREFUSED',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+]);
 // The completed marker only guards late sibling completions within a job's lifetime (attempts x 15-min lock + backoff + busy retries, under ~80 min); later duplicates are still guarded by the persisted group receipt (monitor_group_evaluations) in the DB.
 export const AGGREGATION_COMPLETED_TTL_SECONDS = 2 * 60 * 60;
+/** Same bound as the cycle path's MAX_NOTIFY_ATTEMPTS (not imported: monitor-control depends on this module). */
+const MAX_GROUP_NOTIFY_ATTEMPTS = 5;
 
 function serializeResponseData(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -339,6 +348,7 @@ export class MonitorService {
             expectedStatusCodes:
               jobData.config?.expectedStatusCodes || '200-299',
           };
+          const websiteStartedAt = Date.now();
           ({ status, details, responseTimeMs, isUp } =
             await this.executeHttpRequest(
               jobData.target,
@@ -378,13 +388,24 @@ export class MonitorService {
 
             if (shouldCheckSsl) {
               try {
+                // The probe shares the check's time budget, so a slow site cannot take twice the timeout.
+                const budgetMs =
+                  checkTimeoutSeconds(
+                    jobData.config.timeoutSeconds,
+                    TIMEOUTS_SECONDS.HTTP_REQUEST_DEFAULT,
+                  ) * 1000;
+                const remainingSeconds =
+                  Math.max(1000, budgetMs - (Date.now() - websiteStartedAt)) /
+                  1000;
                 const sslResult = await this.executeSslCheck(jobData.target, {
                   sslDaysUntilExpirationWarning:
                     jobData.config.sslDaysUntilExpirationWarning ??
                     SECURITY.SSL_DEFAULT_WARNING_DAYS,
-                  timeoutSeconds:
+                  timeoutSeconds: Math.min(
                     jobData.config.timeoutSeconds ??
-                    TIMEOUTS_SECONDS.SSL_CHECK_DEFAULT,
+                      TIMEOUTS_SECONDS.SSL_CHECK_DEFAULT,
+                    remainingSeconds,
+                  ),
                 });
 
                 // Stamp only when a certificate was read, so a failed handshake is retried next check.
@@ -763,9 +784,14 @@ export class MonitorService {
           ? 'Monitor has recovered'
           : `Monitor has recovered (${upCount}/${locationCount} locations up)`;
 
-    const avgResponseTime =
-      results.reduce((sum, r) => sum + (r.responseTimeMs || 0), 0) /
-      results.length;
+    // Up regions only (> 0 ms), like the stored response-time stats: a failed region's time is not a response.
+    const respondingTimes = results
+      .filter((r) => r.isUp && (r.responseTimeMs ?? 0) > 0)
+      .map((r) => r.responseTimeMs as number);
+    const avgResponseTime = respondingTimes.length
+      ? respondingTimes.reduce((sum, ms) => sum + ms, 0) /
+        respondingTimes.length
+      : 0;
 
     if (previousStatus !== currentStatus) {
       this.logger.log(
@@ -788,7 +814,7 @@ export class MonitorService {
     if (groupEvaluation && !claimToken) return;
     try {
       // Use consolidated alert evaluation method with threshold support
-      await this.evaluateAndSendAlert({
+      const outcome = await this.evaluateAndSendAlert({
         monitorId,
         monitor,
         previousStatus,
@@ -806,8 +832,38 @@ export class MonitorService {
           })),
         },
       });
+      // `monitor` was read before this check's status write. When this check just sent the down alert, that alert
+      // covers the expired certificate; below the failure threshold no alert went out, so the notice still does.
+      const committed =
+        outcome?.alertSent && outcome.alertType === 'failure'
+          ? { ...monitor, status: currentStatus }
+          : monitor;
       for (const result of results) {
-        await this.checkSslExpirationAlert(result, monitor);
+        await this.checkSslExpirationAlert(result, committed);
+      }
+      // A failed delivery (e.g. a recovery hold that could not be written) must not write the receipt: fail as busy
+      // so the job retries, bounded like the cycle path, then give up loudly.
+      if (groupEvaluation && outcome?.deliveryFailed) {
+        const redis = this.redisService.getClient();
+        const key = `monitor:group:notify-attempts:${monitorId}:${groupEvaluation.executionGroupId}`;
+        // One transaction, so a crash between the two cannot leave the counter without a TTL.
+        const replies = await redis
+          .multi()
+          .incr(key)
+          .expire(key, AGGREGATION_COMPLETED_TTL_SECONDS)
+          .exec();
+        const failed = replies?.find(([error]) => error);
+        if (!replies || failed)
+          throw (
+            failed?.[0] ??
+            new Error(`Counting notify attempts for ${key} failed`)
+          );
+        const attempts = Number(replies[0][1]);
+        if (attempts < MAX_GROUP_NOTIFY_ATTEMPTS)
+          throw new MonitorAggregationBusyError();
+        this.logger.error(
+          `Giving up delivering the alert for group ${groupEvaluation.executionGroupId} after ${attempts} failed attempts`,
+        );
       }
     } catch (error) {
       if (groupEvaluation && claimToken)
@@ -1462,7 +1518,10 @@ export class MonitorService {
           return {
             status: 'error',
             details: {
-              errorMessage: error.actionable.userMessage,
+              // The reason names the field (e.g. an oversized header), never its value.
+              errorMessage: configValidation.error
+                ? `Invalid monitor configuration: ${configValidation.error.slice(0, 300)}`
+                : error.actionable.userMessage,
               errorType: 'validation_error',
               correlationId: error.correlationId,
             },
@@ -2320,13 +2379,25 @@ export class MonitorService {
       // Every address must agree: one refusing and another unreachable is not a closed port.
       const inner = (error as { errors?: NodeJS.ErrnoException[] }).errors;
       const innerCodes = new Set((inner ?? []).map((e) => e.code));
-      const errorCode: string | undefined =
-        (error as NodeJS.ErrnoException).code ??
-        (innerCodes.size === 1 ? [...innerCodes][0] : undefined);
+      // Node copies the first attempt's code onto the AggregateError, so the inner codes decide when present.
+      const errorCode: string | undefined = inner?.length
+        ? innerCodes.size === 1
+          ? [...innerCodes][0]
+          : undefined
+        : (error as NodeJS.ErrnoException).code;
+      const codes = networkErrorCodes(error);
 
-      if (isTimeoutError(error)) {
+      // Addresses disagree (some timed out, others refused or unreachable): no address accepted, judged like a timeout.
+      const noAddressAccepted =
+        !errorCode &&
+        codes.includes('ETIMEDOUT') &&
+        codes.every((code) => NO_CONNECT_CODES.has(code));
+      if (isTimeoutError(error) || noAddressAccepted) {
         // A filtered port drops the SYN, but so does a powered-off host: only pass if the host answers elsewhere.
-        const hostAlive = aliveProbe ? await aliveProbe : false;
+        // An address that refused already proves the host is up.
+        const hostAlive =
+          codes.includes('ECONNREFUSED') ||
+          (aliveProbe ? await aliveProbe : false);
         responseTimeMs = Math.round(
           Number(process.hrtime.bigint() - startTime) / 1000000,
         );
@@ -2342,6 +2413,10 @@ export class MonitorService {
           isUp = false;
           details.errorMessage =
             'Host unreachable: the port did not answer and the host did not respond on ports 443 or 80';
+        } else if (noAddressAccepted) {
+          status = 'down';
+          details.errorMessage = `No address accepted the connection (${[...new Set(codes)].join(', ')})`;
+          isUp = false;
         } else {
           status = 'timeout';
           details.errorMessage = `Connection timeout after ${timeout}ms`;
@@ -2449,9 +2524,11 @@ export class MonitorService {
         }
       }
 
+      // An IPv6 literal arrives bracketed from the URL parser; dialling and lookups need the bare address.
+      hostname = hostname.replace(/^\[|\]$/g, '');
       // Dial only vetted addresses: a second lookup could rebind to a private host.
       const lookup = await vettedLookup(
-        hostname.replace(/^\[|\]$/g, ''),
+        hostname,
         allowInternalMonitorTargets(),
       );
 
@@ -2468,7 +2545,8 @@ export class MonitorService {
             lookup, // Node's default autoSelectFamily falls back across the vetted addresses
             port: port,
             rejectUnauthorized: false, // Allow connection to inspect invalid/expired certificates
-            servername: hostname, // SNI support for proper certificate validation
+            // SNI is for names only (RFC 6066): a literal IP sends none.
+            ...(isIP(hostname) ? {} : { servername: hostname }),
             secureProtocol: 'TLS_method', // Use modern TLS
             // Don't set socket timeout here to avoid dual timeout issue
           },
@@ -2617,16 +2695,21 @@ export class MonitorService {
         `SSL Check to ${target} failed: ${getErrorMessage(error)}`,
       );
 
-      if (getErrorMessage(error).includes('timeout')) {
+      // Codes can sit inside an AggregateError (multi-address connect) with an empty message.
+      const sslCodes = networkErrorCodes(error);
+      if (isTimeoutError(error)) {
         status = 'timeout';
         details.errorMessage = `SSL connection timeout after ${timeout}ms`;
-      } else if ((error as NodeJS.ErrnoException).code === 'ECONNREFUSED') {
+      } else if (sslCodes.includes('ECONNREFUSED')) {
         status = 'down';
         details.errorMessage = 'Connection refused - SSL service not available';
-      } else if ((error as NodeJS.ErrnoException).code === 'EHOSTUNREACH') {
+      } else if (
+        sslCodes.includes('EHOSTUNREACH') ||
+        sslCodes.includes('ENETUNREACH')
+      ) {
         status = 'down';
         details.errorMessage = 'Host unreachable';
-      } else if ((error as NodeJS.ErrnoException).code === 'ENOTFOUND') {
+      } else if (isDnsError(error)) {
         status = 'down';
         details.errorMessage = 'Host not found';
       } else if (getErrorMessage(error).includes('handshake')) {

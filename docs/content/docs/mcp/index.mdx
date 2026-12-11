@@ -1,12 +1,14 @@
 ---
 title: MCP overview
-description: Let AI tools such as Claude, Cursor and VS Code work with one Supercheck project
+description: Let AI tools such as Claude, Cursor and VS Code work with one Supercheck project through the MCP server.
 icon: Blocks
 ---
 
-The Supercheck MCP server lets an AI tool that supports the [Model Context Protocol](https://modelcontextprotocol.io) read one project: tests, jobs, runs, monitors, requirements and coverage, status pages, services, variable names, incidents and AI SRE investigations. Ask "which runs failed overnight?" or "what did the last investigation recommend?" without copying data between tabs.
+The Supercheck MCP server lets an AI tool that supports the [Model Context Protocol](https://modelcontextprotocol.io) read one project: tests, jobs, runs, monitors, requirements and coverage, status pages, services, variable names, incidents and AI SRE investigations. Ask "which runs failed overnight?" without copying data between tabs.
 
-The server is **read-only** by default. Two optional permissions, ticked on the approval screen, let the tool work incidents and maintenance windows (`mcp:incidents:write`) or start AI SRE analysis (`mcp:sre`). Creating, changing or deploying tests and monitors always goes through the [CLI](/docs/cli).
+It is **read-only** by default. Two optional permissions, ticked on the approval screen, let the tool work incidents and maintenance windows (`mcp:incidents:write`) or start AI SRE analysis (`mcp:sre`). Creating, changing or deploying tests and monitors goes through the [CLI](/docs/cli).
+
+<DemoVideo id="vFDTPEQ3Yzw" title="Supercheck in ChatGPT and Claude" label="Watch the demo · 2 min" poster="/videos/mcp-demo-poster.webp" />
 
 ## At a glance
 
@@ -14,7 +16,7 @@ The server is **read-only** by default. Two optional permissions, ticked on the 
 |---|---|
 | Endpoint | `https://app.supercheck.io/api/mcp` |
 | Transport | Streamable HTTP |
-| Sign-in | OAuth 2.1 with PKCE; you approve each connection in the browser |
+| Sign-in | OAuth 2.1 with PKCE; you approve each connection |
 | Access | One project per connection. Scope `mcp:read`, plus optional `mcp:incidents:write` and `mcp:sre` |
 
 ## How a connection works
@@ -35,12 +37,12 @@ sequenceDiagram
 
 ## What the AI tool can and cannot do
 
-- **Can see:** names, types, priorities, statuses, schedules, run outcomes, durations, a short redacted error excerpt, monitor hosts and non-secret check settings, requirement coverage and linked tests, status page components, services and dependencies, variable names (never values), incident titles, root-cause summaries and investigation recommendations.
-- **Cannot see:** test scripts, variable or secret values, notification channel settings (only name, type, preset and health), monitor credentials, headers and request bodies, status page subscribers, API keys, other projects or organizations.
-- **Read-only connection:** cannot write, trigger a run or start AI SRE work.
-- **With `mcp:incidents:write`:** declares, assigns, acknowledges and resolves incidents (these notify your team), and schedules, edits, ends, extends, cancels and deletes maintenance windows, as you. It never posts to a status page.
-- **With `mcp:sre`:** starts triage, investigations and evidence briefs.
-- It never creates, edits or deletes tests, monitors, jobs or variables.
+| Access | Can do |
+|---|---|
+| **Read** (always) | See names, types, priorities, statuses, schedules, run outcomes, durations, a short redacted error excerpt, monitor hosts and non-secret check settings, requirement coverage and linked tests, status page components, services and dependencies, variable names (never values), incident titles, root-cause summaries and investigation recommendations |
+| **`mcp:incidents:write`** | Declare, assign, acknowledge and resolve incidents (these notify your team), and schedule, edit, end, extend, cancel and delete maintenance windows, as you. Never posts to a status page |
+| **`mcp:sre`** | Start triage, investigations and evidence briefs |
+| **Never** | See test scripts, variable or secret values, notification channel settings (only name, type, preset and health), monitor credentials, headers and request bodies, status page subscribers, API keys, other projects or organizations. Create, edit or delete tests, monitors, jobs or variables |
 
 Your role still applies. If your role loses access to a resource, the tool call is refused.
 

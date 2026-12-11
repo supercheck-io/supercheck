@@ -4,7 +4,7 @@ description: Write custom TypeScript or JavaScript tests in Supercheck for scena
 icon: SquareFunction
 ---
 
-Write TypeScript or JavaScript tests for scenarios that do not fit the browser, API or database types. Custom tests run in an isolated environment with the Playwright, HTTP, data and database packages included.
+Write TypeScript or JavaScript tests for scenarios that do not fit the browser, API or database types, such as multi-step workflows, complex data validation and integration tests across services.
 
 ## Create a custom test
 
@@ -13,7 +13,7 @@ Write TypeScript or JavaScript tests for scenarios that do not fit the browser, 
 Go to **Create → Test → Custom Test**.
 </Step>
 <Step>
-Write your script, then **Run** and debug it.
+Write your script, then select **Run** and debug it.
 </Step>
 <Step>
 Select **Save** when it passes.
@@ -29,7 +29,7 @@ import { expect, test } from '@playwright/test';
 
 const API_URL = getVariable('API_URL');
 
-// Use serial mode to share state (createdId) between tests
+// Serial mode shares state (createdId) between tests
 test.describe.serial('posts CRUD', () => {
   let createdId: number | undefined;
 
@@ -45,9 +45,8 @@ test.describe.serial('posts CRUD', () => {
   });
 
   test('fetches the created post', async ({ request }) => {
-    // Skip if creation failed
     test.skip(!createdId, 'create step failed');
-    
+
     const response = await request.get(API_URL + '/posts/' + createdId);
     expect(response.ok()).toBeTruthy();
     const json = await response.json();
@@ -64,10 +63,9 @@ test.describe.serial('posts CRUD', () => {
 
 ## Reference
 
-- Sandboxed TypeScript and JavaScript execution
-- Approved packages including Playwright, Axios, Zod, date-fns, Faker and supported database drivers
-- `getVariable()` and `getSecret()` for variables and secrets, `readFile()` and `getFile()` for uploaded files
-- Good fits: multi-step workflows, complex data validation, integration tests across services
+- Sandboxed TypeScript and JavaScript execution.
+- Approved packages: Playwright, Axios, Zod, date-fns, Faker and supported database drivers.
+- `getVariable()` and `getSecret()` read variables and secrets. `readFile()` returns an uploaded file's contents; `getFile()` returns its local path.
 
 <Callout>
 Tests can reach public hosts over TCP. Private-network destinations are blocked. The filesystem is read-only except `/tmp`.

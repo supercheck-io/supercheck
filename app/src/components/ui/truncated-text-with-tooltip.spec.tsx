@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { TruncatedTextWithTooltip } from "./truncated-text-with-tooltip";
 
 // jsdom has no layout, so fake the rendered widths: `clipped` decides whether text overflows.
@@ -23,8 +23,10 @@ it("shows the full text for short text that is still clipped, on hover and on ke
   expect(await screen.findAllByText("EU Central")).toHaveLength(2);
   fireEvent.mouseLeave(trigger);
 
-  fireEvent.focus(trigger);
+  act(() => trigger.focus());
   expect(await screen.findAllByText("EU Central")).toHaveLength(2);
+  // Focus stays on the trigger, so the popover does not close itself by blurring it.
+  expect(trigger).toHaveFocus();
 });
 
 it("adds no popover or tab stop for long text that fits", () => {

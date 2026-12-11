@@ -92,7 +92,7 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
   },
   {
     accessorKey: "name",
-    meta: { label: "Title" },
+    meta: { label: "Title", fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -101,8 +101,7 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
       return (
         <TruncatedTextWithTooltip
           text={connector.name}
-          maxLength={26}
-          maxWidth="200px"
+          maxWidth="100%"
           className="font-medium"
         />
       );

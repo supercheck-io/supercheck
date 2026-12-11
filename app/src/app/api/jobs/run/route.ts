@@ -36,6 +36,7 @@ import { isDeletingError } from "@/lib/deletion/errors";
 
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { isUuid } from "@/lib/uuid";
 export async function POST(request: NextRequest) {
   let jobId: string | null = null;
   let runId: string | null = null;
@@ -86,6 +87,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // A malformed id cannot name a job: answer like an unknown one instead of failing the lookup.
+    if (!isUuid(jobId)) {
+      return NextResponse.json({ error: "Job not found" }, { status: 404 });
+    }
+
     // Fetch job details to get the organization and project ID
     const jobDetails = await db
       .select({ 
@@ -111,7 +117,7 @@ export async function POST(request: NextRequest) {
     if (jobDetails[0].projectId !== project.id) {
       console.error("Job does not belong to current project:", { jobId, jobProjectId: jobDetails[0].projectId, currentProjectId: project.id });
       return NextResponse.json(
-        { error: "Job not found in current project" },
+        { error: "Job not found" },
         { status: 404 }
       );
     }

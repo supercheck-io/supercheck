@@ -9,7 +9,7 @@ const title = "Blog | Supercheck";
 const description =
   "Guides to Playwright synthetic monitoring, k6 load testing, uptime monitoring, status pages and incident response with open-source Supercheck.";
 
-export const metadata = pageMetadata({ title, description, path: "/blog" });
+export const metadata = pageMetadata({ title, description, path: "/blog", blogFeed: true });
 
 export default function BlogIndex() {
   const posts = getBlogPosts().map(postSummary);

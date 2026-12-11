@@ -30,6 +30,7 @@ import {
   type DailyCheckCounts,
   type UptimeDay,
 } from "@/lib/status-page-uptime";
+import { formatUptime } from "@/lib/format-uptime";
 import { StatusPageBranding } from "./status-page-branding";
 import { formatMaintenanceWindow, pageDayKey, statusPageTimeZone } from "@/lib/incident-schedule";
 import { bannerColors, resolveBranding } from "@/lib/status-page-branding";
@@ -386,7 +387,7 @@ export function PublicStatusPage({
       <div className="space-y-1.5">
         {day.uptime !== null ? (
           <div>
-            {day.uptime.toFixed(2)}% {t.uptime}
+            {formatUptime(day.uptime)} {t.uptime}
           </div>
         ) : day.incidents.length === 0 ? (
           <div className="text-gray-300">{t.noDowntimeRecorded}</div>
@@ -703,7 +704,7 @@ export function PublicStatusPage({
                         <span className="text-center" suppressHydrationWarning>
                           {uptimePercentage === null
                             ? t.legendNoData
-                            : `${uptimePercentage.toFixed(2)}% ${t.uptime}`}
+                            : `${formatUptime(uptimePercentage)} ${t.uptime}`}
                           {/* Grey days are left out of the percentage, so say how many days it covers. */}
                           {uptimePercentage !== null && daysWithData < 90 && (
                             <span className="hidden sm:inline">

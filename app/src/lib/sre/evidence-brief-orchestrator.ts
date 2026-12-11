@@ -27,6 +27,7 @@ import {
   type NativeEvidenceCollection,
   type NativeEvidenceWindow,
 } from "@/lib/sre/native-evidence-collector";
+import { insertSreRun, SreOrgConcurrencyError } from "@/sre/lib/run-insert";
 import { db } from "@/utils/db";
 import {
   failStaleSreInvestigationRunsForIncident,
@@ -330,30 +331,30 @@ export async function startSreEvidenceBrief(input: BriefScope): Promise<StartedS
   await failStaleSreInvestigationRunsForIncident(input);
   let run: typeof sreInvestigationRuns.$inferSelect | undefined;
   try {
-    [run] = await db
-      .insert(sreInvestigationRuns)
-      .values({
-        organizationId: input.organizationId,
-        projectId: input.projectId,
-        incidentId: input.incidentId,
-        agentType: "sre_ai",
-        status: "running",
-        modelId,
-        promptInput: {
-          mode: "native_evidence_brief",
-          evidenceWindow: {
-            since: collection.window.since.toISOString(),
-            until: collection.window.until.toISOString(),
-            source: collection.window.source,
-            confidence: collection.window.confidence,
-          },
-          candidateEvidenceCount: collection.evidence.length,
+    // Admitted through the same per-organization in-flight cap as every other run.
+    [run] = await insertSreRun(db, {
+      organizationId: input.organizationId,
+      projectId: input.projectId,
+      incidentId: input.incidentId,
+      agentType: "sre_ai",
+      status: "running",
+      modelId,
+      promptInput: {
+        mode: "native_evidence_brief",
+        evidenceWindow: {
+          since: collection.window.since.toISOString(),
+          until: collection.window.until.toISOString(),
+          source: collection.window.source,
+          confidence: collection.window.confidence,
         },
-        createdByUserId: input.userId,
-        createdAt: new Date(),
-      })
-      .returning();
+        candidateEvidenceCount: collection.evidence.length,
+      },
+      createdByUserId: input.userId,
+      startedAt: new Date(),
+      createdAt: new Date(),
+    });
   } catch (error) {
+    if (error instanceof SreOrgConcurrencyError) return { success: false, error: error.message, conflict: true };
     if (isActiveIncidentRunConflict(error)) {
       return {
         success: false,

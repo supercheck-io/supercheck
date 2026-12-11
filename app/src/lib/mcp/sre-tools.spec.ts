@@ -78,6 +78,8 @@ const mockWindows = { createMaintenanceWindow: jest.fn(), endMaintenanceWindow: 
 jest.mock("@/lib/maintenance/windows", () => new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mockWindows as Record<string, jest.Mock>)[k]?.(...a) }));
 const createManualIncident = jest.fn();
 const updateIncidentResources = jest.fn();
+const findOpenSimilarIncidents = jest.fn().mockResolvedValue([]);
+jest.mock("@/lib/sre/similar-incidents", () => ({ findOpenSimilarIncidents: (...a: unknown[]) => findOpenSimilarIncidents(...a) }));
 jest.mock("@/lib/sre/manual-incident", () => ({ createManualIncident: (...a: unknown[]) => createManualIncident(...a), updateIncidentResources: (...a: unknown[]) => updateIncidentResources(...a) }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: (...a: unknown[]) => permission(...a), resolveProjectPermissionContext: jest.fn() }));
 
@@ -107,6 +109,8 @@ beforeEach(() => {
   sreEnabled = true;
   permission.mockReturnValue(true);
   requireSreSubscription.mockResolvedValue(null);
+  startSreEvidenceBrief.mockReset().mockResolvedValue({ success: true, run: { id: "brief-run" }, collection: {}, startedAt: 0 });
+  completeSreEvidenceBrief.mockReset().mockResolvedValue({ success: true });
   assertCanStartSreInvestigation.mockResolvedValue(undefined);
   withSreTriageAdmission.mockResolvedValue(null);
   checkSreDailyTokenLimit.mockResolvedValue(allow);
@@ -268,6 +272,18 @@ describe("AI SRE tools", () => {
     expect(limiters.brief).not.toHaveBeenCalled();
     expect(afterCallbacks).toHaveLength(0);
   });
+  it("a brief refused at admission (organization run cap, active brief) is reported to the caller, not accepted", async () => {
+    found();
+    startSreEvidenceBrief.mockResolvedValue({ success: false, conflict: true, error: "Too many AI runs are in progress in this organization (limit 10). Try again when one finishes." });
+    await expect(tools().get("generate_incident_brief")!.run({ incidentId: id })).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("Too many AI runs") });
+    expect(afterCallbacks).toHaveLength(0);
+    expect(completeSreEvidenceBrief).not.toHaveBeenCalled();
+  });
+  it("an admitted brief returns its run id and generates in the background", async () => {
+    found();
+    await expect(tools().get("generate_incident_brief")!.run({ incidentId: id })).resolves.toMatchObject({ accepted: true, investigationRunId: "brief-run" });
+    expect(afterCallbacks).toHaveLength(1);
+  });
   it("briefs need a plan, not a trial", async () => {
     found();
     startSreEvidenceBrief.mockResolvedValue({ success: true, run: { id: "r" } });
@@ -398,6 +414,18 @@ describe("create_incident", () => {
       { title: "Checkout down", severity: "sev2", affected: { serviceIds: [], monitorIds: [id] }, statusPage: null },
       "mcp",
     );
+  });
+  it("names open incidents that look like the same outage, and still creates the new one", async () => {
+    createManualIncident.mockResolvedValue({ ok: true, incident: { id, incidentNumber: 48, title: "Checkout API returning 404" } });
+    findOpenSimilarIncidents.mockResolvedValueOnce([{ id: "i47", incidentNumber: 47, title: "Checkout API returning 404", status: "acknowledged" }]);
+    const out = await tools().get("create_incident")!.run({ title: "Checkout API returning 404", affectedServiceIds: [], affectedMonitorIds: [] });
+    expect(out).toMatchObject({ id, incidentNumber: 48, similarOpen: [{ id: "i47", incidentNumber: 47, status: "acknowledged" }] });
+    expect(findOpenSimilarIncidents).toHaveBeenCalledWith({ organizationId: "o", projectId: "p", incidentId: id, title: "Checkout API returning 404", primaryServiceId: null });
+  });
+  it("still returns the new incident when the similar lookup fails", async () => {
+    createManualIncident.mockResolvedValue({ ok: true, incident: { id, incidentNumber: 9, title: "t" } });
+    findOpenSimilarIncidents.mockRejectedValueOnce(new Error("db"));
+    await expect(tools().get("create_incident")!.run({ title: "t", affectedServiceIds: [], affectedMonitorIds: [] })).resolves.toEqual({ id, incidentNumber: 9 });
   });
   it.each(["rate_limited", "not_found", "invalid", "forbidden", "subscription_required"])("passes a %s core result through as a tool failure", async (code) => {
     createManualIncident.mockResolvedValue({ ok: false, code, error: "nope" });

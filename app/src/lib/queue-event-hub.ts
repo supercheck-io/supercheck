@@ -14,6 +14,8 @@ import { runs } from "@/db/schema";
 import { createLogger } from "./logger/index";
 import { watchConsumer } from "./consumer-watchdog";
 
+// Long enough for a caller to subscribe after ready(); short enough that an aborted request does not hold Redis connections.
+const READY_IDLE_GRACE_MS = 30_000;
 // UUID validation regex - defined once to avoid duplication
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -61,10 +63,6 @@ class QueueEventHub extends EventEmitter {
   constructor() {
     super();
     this.setMaxListeners(0);
-    this.readyPromise = this.initialize().catch((error) => {
-      eventHubLogger.error({ err: error }, "Fatal error during initialization");
-      throw error;
-    });
 
     // Only attach process listeners once per application lifecycle
     // This prevents MaxListenersExceededWarning in development with hot reloading
@@ -81,6 +79,27 @@ class QueueEventHub extends EventEmitter {
         void this.closeAll();
       });
     }
+  }
+
+  /** QueueEvents exist only on demand: started by ready(), closed when the last subscriber leaves. */
+  private start(): Promise<void> {
+    this.readyPromise ??= this.initialize().catch((error) => {
+      eventHubLogger.error({ err: error }, "Fatal error during initialization");
+      this.readyPromise = null; // Let the next ready() retry
+      this.initialized = false;
+      throw error;
+    });
+    return this.readyPromise;
+  }
+
+  private async stopIfIdle(): Promise<void> {
+    await this.readyPromise?.catch(() => undefined);
+    // A subscriber may have arrived while initialization was pending.
+    if (this.listenerCount("event") > 0 || this.closing || !this.readyPromise) return;
+    this.readyPromise = null;
+    this.initialized = false;
+    this.runMetaCache.clear();
+    await this.closeQueueEvents();
   }
 
   /**
@@ -228,20 +247,23 @@ class QueueEventHub extends EventEmitter {
   }
 
   private async refreshSources(): Promise<void> {
-    if (this.closing) return;
+    // Nothing listens right now: the next ready() builds sources from fresh queue maps.
+    if (this.closing || !this.readyPromise) return;
 
     eventHubLogger.info({}, "Refreshing queue event sources for updated locations");
 
-    // Close existing QueueEvents without setting closing flag
-    await this.closeQueueEvents();
-
-    // Clear meta cache — stale entries won't match new queue layout
-    this.runMetaCache.clear();
-
-    // Allow re-initialization
-    this.initialized = false;
-    this.readyPromise = this.initialize().catch((error) => {
+    // One promise covers close and rebuild, assigned before any await: a subscriber arriving meanwhile joins it
+    // through start() instead of creating a second set of sources.
+    this.readyPromise = (async () => {
+      await this.closeQueueEvents();
+      // Stale entries won't match the new queue layout
+      this.runMetaCache.clear();
+      this.initialized = false;
+      await this.initialize();
+    })().catch((error) => {
       eventHubLogger.error({ err: error }, "Failed to refresh queue event sources");
+      this.readyPromise = null; // Let the next ready() retry
+      this.initialized = false;
       throw error;
     });
 
@@ -433,15 +455,27 @@ class QueueEventHub extends EventEmitter {
   }
 
   async ready(): Promise<void> {
-    if (this.readyPromise) {
-      await this.readyPromise;
-    }
+    await this.start();
+    // A caller that aborts between ready() and subscribe() never unsubscribes: close the sources if nobody subscribed.
+    setTimeout(() => {
+      if (this.listenerCount("event") === 0) {
+        void this.stopIfIdle().catch((error) => eventHubLogger.error({ err: error }, "Failed to stop idle queue events"));
+      }
+    }, READY_IDLE_GRACE_MS).unref();
   }
 
   subscribe(listener: (event: NormalizedQueueEvent) => void): () => void {
     this.on("event", listener);
+    // An idle stop may have closed the sources between the caller's ready() and this subscribe.
+    if (!this.readyPromise && !this.closing) void this.start().catch(() => undefined);
+    let active = true;
     return () => {
+      if (!active) return;
+      active = false;
       this.off("event", listener);
+      if (this.listenerCount("event") === 0) {
+        void this.stopIfIdle().catch((error) => eventHubLogger.error({ err: error }, "Failed to stop idle queue events"));
+      }
     };
   }
 }

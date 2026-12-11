@@ -388,8 +388,8 @@ export function VendorComparison() {
           <li>
             Runs per month = checks × runs per day, over a 30-day month, from one location.
             Browser checks run only in Europe, and we price every vendor for the same
-            single-location workload. HTTP, SSL, ping and port monitoring from Europe, North
-            America and Asia Pacific does not use browser minutes. If browser checks are enabled in more
+            single-location workload. HTTP, SSL, ping and port monitoring does not use browser
+            minutes. If browser checks are enabled in more
             locations later, each location counts as a separate run.
           </li>
           <li>
@@ -397,10 +397,6 @@ export function VendorComparison() {
             For workloads that fit Plus ({formatCount(SUPERCHECK_PLANS[0].maxMonitors)} monitors or fewer), Pro costs less than Plus above
             about {formatCount(CROSSOVER_MINUTES)} browser minutes a month. Browser checks share the monitor limit with HTTP, ping, and port
             monitors.
-          </li>
-          <li>
-            Not priced here: Resolve AI sells AI agents for production operations and does not
-            publish prices.
           </li>
           {COMPETITORS.map((competitor) => (
             <li key={competitor.id}>

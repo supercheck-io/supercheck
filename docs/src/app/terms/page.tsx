@@ -1,14 +1,13 @@
+import { pageMetadata } from "../../lib/page-metadata";
 import type { Metadata } from 'next';
-import { OG_IMAGE } from '../../lib/assets';
 import Link from 'next/link';
 import { SiteHeader } from '../../lib/layout.shared';
 
-export const metadata: Metadata = {
-    title: { absolute: 'Terms of Service | Supercheck' },
-    alternates: { canonical: '/terms' },
-    description: 'Terms of Service for Supercheck - Open-source testing, monitoring, and AI SRE — as code.',
-    openGraph: { title: 'Terms of Service | Supercheck', description: 'Terms of Service for Supercheck - Open-source testing, monitoring, and AI SRE — as code.', url: '/terms', siteName: 'Supercheck', type: 'website', images: [OG_IMAGE] },
-};
+export const metadata: Metadata = pageMetadata({
+  title: "Terms of Service | Supercheck",
+  description: "The terms that govern your use of Supercheck Cloud and the Supercheck website: accounts, plans, acceptable use and liability.",
+  path: "/terms",
+});
 
 export default function TermsPage() {
     return (
@@ -17,7 +16,7 @@ export default function TermsPage() {
 
             <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 md:py-16">
                 <h1 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">Terms of Service</h1>
-                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-10-16">October 16, 2026</time></p>
+                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-09">December 9, 2026</time></p>
 
                 <div className="leading-7">
                     <section className="mb-10">
@@ -43,8 +42,8 @@ export default function TermsPage() {
                             <li>Alert notifications via email, Slack, Discord, Telegram, and webhooks</li>
                         </ul>
                         <p className="mb-4">
-                            Supercheck is available to self-host on your own infrastructure. Supercheck Cloud is
-                            coming soon; Cloud signups and paid subscriptions are not open yet.
+                            Supercheck Cloud is available at app.supercheck.io with a 30-day free trial and no card
+                            required. Supercheck is also available to self-host on your own infrastructure.
                         </p>
                     </section>
 
@@ -90,8 +89,7 @@ export default function TermsPage() {
                     <section className="mb-10">
                         <h2 className="text-2xl font-semibold mb-4">6. Cloud Subscription Plans</h2>
                         <p className="mb-4">
-                            When Supercheck Cloud launches, paid plans will include specific usage limits and features
-                            shown on the <Link href="/pricing" className="text-fd-primary hover:underline">pricing page</Link>.
+                            Paid plans include the usage limits and features shown on the <Link href="/pricing" className="text-fd-primary hover:underline">pricing page</Link>.
                             Subscription terms include:
                         </p>
                         <ul className="mb-4 list-disc space-y-2 pl-6">

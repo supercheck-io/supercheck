@@ -1,7 +1,7 @@
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
-import { and, eq, gte, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull, ne, sql } from "drizzle-orm";
 
-import { alertHistory, jobs, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
+import { alertHistory, jobs, monitorResults, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
 import { recoverableTrigger } from "@/lib/sre/incident-lifecycle";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
@@ -11,7 +11,8 @@ import {
   startAutomaticIncidentTriage,
 } from "@/sre/lib/background-alert-triage";
 import { STALE_RUN_AFTER_MS, failStaleSreInvestigationRunsForIncident, failStaleSreRuns } from "@/sre/lib/stale-run-recovery";
-import { enqueueSreAlertTriageJob } from "@/sre/lib/background-alert-triage-queue";
+import { enqueueSreAlertTriageJob, enqueueSreSourceFailure } from "@/sre/lib/background-alert-triage-queue";
+import { isMonitorInMaintenance } from "@/lib/maintenance/predicate";
 import { db } from "@/utils/db";
 
 const logger = createLogger({ module: "sre-incident-sweep" }) as {
@@ -31,11 +32,16 @@ const RECOVERY_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 // Only recent incidents are re-triaged: a late-enabled gate must not spend AI credits on old ones.
 const RETRIAGE_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 
-// Alerts older than the grace are past the worker's own enqueue retries; older than the window are left alone.
-const MISSED_ALERT_GRACE_MS = 10 * 60 * 1000;
+// Alerts older than the grace are past the worker's own enqueue retries (seconds); older than the window are left
+// alone. Short on purpose: a worker that cannot reach the queue (monitor-control) relies on this sweep for every alert.
+const MISSED_ALERT_GRACE_MS = 60 * 1000;
 const MISSED_ALERT_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 // Per project, so one noisy project cannot crowd out the rest.
 const MISSED_ALERT_PER_PROJECT = 10;
+// Unsignalled failures: the wait before the sweep signals a check itself, and how often an open incident of a continuing
+// outage is refreshed (one repeat alert) so the recovery reconcile, which only looks back RECOVERY_MAX_AGE_MS, still sees it.
+const SIGNAL_GRACE_MS = 30_000;
+const INCIDENT_REFRESH_MS = 24 * 60 * 60 * 1000;
 const MISSED_ALERT_TYPES = ["monitor_failure", "job_failed", "job_timeout", "ssl_expiring"];
 
 type AlertConfig = { autoResolveIncident?: boolean; recoveryThreshold?: number } | null;
@@ -73,7 +79,11 @@ export async function sweepSreIncidents(now = new Date()) {
       logger.error({ error }, "Missed alert requeue failed");
       return 0;
     });
-    return { failedStale, reconciled, retriaged, requeued };
+    const signalled = await openUnsignalledFailures(now, Date.now() + TICK_BUDGET_MS / 2).catch((error) => {
+      logger.error({ error }, "Unsignalled failure sweep failed");
+      return 0;
+    });
+    return { failedStale, reconciled, retriaged, requeued, signalled };
   });
 }
 
@@ -310,7 +320,14 @@ export async function requeueMissedAlerts(now = new Date(), deadline = Infinity)
             and i.project_id = coalesce(m.project_id, j.project_id)
             and e.source_type = case when ah.monitor_id is not null then 'monitor' else 'job' end
             and e.source_id = coalesce(ah.monitor_id, ah.job_id)
-            and coalesce(i.last_alert_at, i.created_at) >= ah.sent_at
+            -- A failure absorbed by an incident resolved at or after it fired: the processor answers resolved_incident,
+            -- so requeueing only loops. Recoverable types only; an SSL notice still needs its own incident.
+            and (
+              coalesce(i.last_alert_at, i.created_at) >= ah.sent_at
+              or (i.status = 'resolved' and i.resolved_at >= ah.sent_at
+                -- Only the incident the processor would find (and skip as resolved): its event identity ends with this alert's type.
+                and e.dedup_key = concat_ws(':', coalesce(m.project_id, j.project_id), case when ah.monitor_id is not null then 'monitor' else 'job' end, coalesce(ah.monitor_id, ah.job_id), ah.type))
+            )
         )
     ) c
     where rn <= ${MISSED_ALERT_PER_PROJECT}
@@ -324,6 +341,108 @@ export async function requeueMissedAlerts(now = new Date(), deadline = Infinity)
     } catch (error) {
       // Redis is still down: the rest would fail the same way; the next tick retries.
       logger.error({ error }, "Missed alert requeue stopped");
+      break;
+    }
+  }
+  return count;
+}
+
+/**
+ * Opens the incident of a monitor whose failure the worker counted as alerted (its first alert window is used) but that
+ * has no incident for the current outage. Monitor cycles close in a process with no queue access, so this is how
+ * their failures (with or without channels) reach incidents; it also recovers a lost worker enqueue. The worker counts
+ * a failure only once it is past the threshold, outside maintenance and with failure alerts or incidents on, so no
+ * threshold logic is repeated here. firedAt is the latest check: the same job id as the worker's own signal for it.
+ */
+export async function openUnsignalledFailures(now = new Date(), deadline = Infinity): Promise<number> {
+  // Mirrors the worker's isMultiLocationEvaluation (several configured locations, or a cycle with results from several
+  // regions, as default regions give): multi-location counters live on the monitor, single-location ones on the latest row.
+  const locations = sql`${monitors.config}->'locationConfig'->'locations'`;
+  const multiLocation = sql`((${monitors.config}->'locationConfig'->>'enabled' = 'true'
+    and jsonb_typeof(${locations}) = 'array'
+    and (select count(distinct l) from jsonb_array_elements_text(case when jsonb_typeof(${locations}) = 'array' then ${locations} else '[]'::jsonb end) l) > 1)
+    or (select count(distinct g.location) from ${monitorResults} g
+      where g.monitor_id = ${monitors.id}
+        and g.execution_group_id = (select r.execution_group_id from ${monitorResults} r
+          where r.monitor_id = ${monitors.id} order by r.checked_at desc limit 1)) > 1)`;
+  // Incidents of this monitor that took an alert since the current outage began.
+  const outageIncidents = sql`select 1 from ${sreIncidentAlerts} ia
+    join ${sreIncidents} i on i.id = ia.incident_id
+    join ${sreAlertEvents} e on e.id = ia.alert_event_id
+    where i.organization_id = ${monitors.organizationId}
+      and i.project_id = ${monitors.projectId}
+      and e.project_id = ${monitors.projectId}
+      and e.source_type = 'monitor'
+      and e.source_id = ${monitors.id}
+      -- Only failure incidents: an open SSL incident is not one this signal can join, so it must not cover or refresh it.
+      and e.dedup_key = concat_ws(':', ${monitors.projectId}::text, 'monitor', ${monitors.id}::text, 'monitor_failure')
+      and coalesce(i.last_alert_at, i.created_at) >= ${monitors.lastStatusChangeAt}`;
+  const refreshBefore = new Date(now.getTime() - INCIDENT_REFRESH_MS).toISOString();
+  const graceCutoff = new Date(now.getTime() - SIGNAL_GRACE_MS).toISOString();
+  const recentCutoff = new Date(now.getTime() - RECOVERY_MAX_AGE_MS).toISOString();
+  const aggregated = sql`${monitors.config}->'aggregatedAlertState'`;
+  const candidates = await db
+    .select({ id: monitors.id, lastCheckAt: monitors.lastCheckAt })
+    .from(monitors)
+    .where(
+      and(
+        eq(monitors.status, "down"),
+        eq(monitors.enabled, true),
+        liveMonitor(),
+        isNotNull(monitors.lastCheckAt),
+        // Leaves the regional worker time to deliver its own signal for the same check first. Not needed when that is
+        // past: a multi-location cycle closes in the control plane, which never signals, and an earlier check of this
+        // outage already counted an alert. Without this, a monitor whose checks land just before each tick never opens.
+        sql`(${monitors.lastCheckAt} < ${graceCutoff}::timestamptz
+          or ${multiLocation}
+          or exists (select 1 from ${monitorResults} r where r.monitor_id = ${monitors.id}
+            and r.checked_at >= greatest(${monitors.lastStatusChangeAt}, ${recentCutoff}::timestamptz)
+            and r.checked_at < ${graceCutoff}::timestamptz
+            and r.alerts_sent_for_failure >= 1))`,
+        // A recent outage, or one whose open incident needs its daily refresh (below). Older outages are never backfilled.
+        sql`(${monitors.lastStatusChangeAt} >= ${new Date(now.getTime() - RECOVERY_MAX_AGE_MS).toISOString()}::timestamptz
+          or exists (${outageIncidents} and i.status <> 'resolved'))`,
+        // incidentsEnabled (app/src/lib/incident-settings.ts): on by default with alerts, opt-in without.
+        sql`case when ${monitors.alertConfig}->>'enabled' = 'true'
+          then ${monitors.alertConfig}->>'incidentEnabled' is distinct from 'false'
+          else ${monitors.alertConfig}->>'incidentEnabled' = 'true' end`,
+        sql`case when ${multiLocation}
+          then case when jsonb_typeof(${aggregated}->'alertsSentForFailure') = 'number'
+              and jsonb_typeof(${aggregated}->'consecutiveFailureCount') = 'number'
+            then (${aggregated}->>'alertsSentForFailure')::numeric >= 1
+              and (${aggregated}->>'consecutiveFailureCount')::numeric > 0
+            else false end
+          else coalesce((select r.alerts_sent_for_failure from ${monitorResults} r
+            where r.monitor_id = ${monitors.id} order by r.checked_at desc limit 1), 0) >= 1 end`,
+        // Covered: an open incident of this outage alerted within the refresh interval, or one a person resolved while no
+        // later incident of the outage is open (that later one still needs its refresh). The daily refresh keeps a long
+        // outage's incident inside the recovery reconcile's window, since no other signal reaches it from the control plane.
+        sql`not exists (${outageIncidents}
+          and i.status <> 'resolved' and coalesce(i.last_alert_at, i.created_at) >= ${refreshBefore}::timestamptz)`,
+        sql`(exists (${outageIncidents} and i.status <> 'resolved') or not exists (${outageIncidents} and i.status = 'resolved'))`,
+      ),
+    )
+    .orderBy(sql`random()`)
+    .limit(BATCH);
+
+  let count = 0;
+  for (const monitor of candidates) {
+    if (Date.now() > deadline) break;
+    if (!monitor.lastCheckAt) continue;
+    try {
+      // Muted at the processor too; skipping here keeps a monitor in maintenance from queueing a job every tick.
+      if (await isMonitorInMaintenance(monitor.id, monitor.lastCheckAt)) continue;
+      const job = await enqueueSreSourceFailure({
+        sourceType: "monitor",
+        sourceId: monitor.id,
+        type: "monitor_failure",
+        message: "Monitor is down",
+        firedAt: monitor.lastCheckAt.toISOString(),
+      });
+      if (job) count++;
+    } catch (error) {
+      // Redis is down: the rest would fail the same way; the next tick retries.
+      logger.error({ error, sourceId: monitor.id }, "Unsignalled failure enqueue stopped");
       break;
     }
   }

@@ -10,12 +10,22 @@ import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import { db } from "@/utils/db";
 
 export const SRE_ALERT_TRIAGE_QUEUE_NAME = "sre-alert-triage";
+const ENQUEUE_TIMEOUT_MS = 5_000;
 
 const enqueueSchema = z.object({
   alertHistoryId: z.string().guid(),
 });
 
-export type SreAlertTriageQueueJob = z.infer<typeof enqueueSchema>;
+/** A monitor failure with no alert row behind it; same shape as the worker's source-failure job. */
+export type SreSourceFailure = {
+  sourceType: "monitor";
+  sourceId: string;
+  type: "monitor_failure";
+  message: string;
+  firedAt: string;
+};
+
+export type SreAlertTriageQueueJob = z.infer<typeof enqueueSchema> | { sourceFailure: SreSourceFailure };
 
 let queue: Queue<SreAlertTriageQueueJob> | null = null;
 
@@ -121,8 +131,37 @@ export async function enqueueSreAlertTriageJob(input: SreAlertTriageQueueJob) {
   }
 
   const triageQueue = await getSreAlertTriageQueue();
-  return triageQueue.add("triage-alert-history", parsed.data, {
-      // BullMQ custom job IDs must not contain a colon.
-      jobId: `sre-alert-triage-${parsed.data.alertHistoryId}`,
-  });
+  // BullMQ custom job IDs must not contain a colon.
+  return addBounded(triageQueue.add("triage-alert-history", parsed.data, { jobId: `sre-alert-triage-${parsed.data.alertHistoryId}` }));
+}
+
+/**
+ * While Redis is disconnected an add waits in the client's offline queue forever, which would hold the incident
+ * sweep's transaction and lock. Both adds use fixed job ids, so one that times out and lands later is a no-op.
+ */
+async function addBounded<T>(add: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      add,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("SRE alert triage enqueue timed out")), ENQUEUE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Queues a monitor failure for incident tracking. The job id is the worker's own, so a check signalled twice is one job. */
+export async function enqueueSreSourceFailure(failure: SreSourceFailure) {
+  if (!isSreBackgroundAlertTriageEnabled()) return null;
+  const triageQueue = await getSreAlertTriageQueue();
+  return addBounded(
+    triageQueue.add(
+      "source-failure",
+      { sourceFailure: failure },
+      { jobId: `sre-failure-${failure.sourceType}-${failure.sourceId}-${Date.parse(failure.firedAt)}` },
+    ),
+  );
 }

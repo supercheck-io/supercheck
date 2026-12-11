@@ -14,7 +14,7 @@ import { db } from '@/utils/db';
 import { jobs, runs, projects } from '@/db/schema';
 import { eq, and, gte, inArray, desc, sql } from 'drizzle-orm';
 import { validateK6Script } from '@/lib/k6-validator';
-import { addJobToQueue, addK6JobToQueue, assertExecutionQueueReady, JobExecutionTask, K6ExecutionTask, queueLogger } from '@/lib/queue';
+import { addJobToQueue, addK6JobToQueue, assertExecutionQueueReady, getQueues, JobExecutionTask, K6ExecutionTask, queueLogger } from '@/lib/queue';
 import { prepareJobTestScripts } from '@/lib/job-execution-utils';
 import { getNextRunDate } from './cron-utils';
 import {
@@ -28,28 +28,36 @@ import {
 import { polarUsageService } from '@/lib/services/polar-usage.service';
 import { getSafeExecutionQueueErrorDetails } from '@/lib/execution-api-responses';
 import { isDeletingError } from '@/lib/deletion/errors';
+import { schedulerCoversTick } from './scheduler-entries';
 
 const logger = queueLogger;
 
+/** Job scheduler id (and template job name) of a scheduled job. */
+export const jobSchedulerId = (jobId: string) => `scheduled-job-${jobId}`;
+/** Every job schedule runs in UTC (the previous release's legacy repeatables did too, so their md5 keys match). */
+export const JOB_SCHEDULE_TZ = 'UTC';
+
 /**
- * Adds the cron repeatable for a scheduled job. The deterministic jobId makes
- * re-adding the same schedule idempotent and removal by key easy.
+ * Creates or updates the cron job scheduler of a scheduled job. The deterministic id makes the upsert idempotent and
+ * atomic (it replaces the previous cron and its next delayed tick), and removal by id O(1).
  */
-export function addJobRepeatable(
+export function upsertJobSchedule(
   queue: Queue,
-  schedulerJobName: string,
+  schedulerId: string,
   data: Record<string, unknown>,
   pattern: string,
   tz: string
 ) {
-  return queue.add(schedulerJobName, data, {
-    repeat: { pattern, tz },
-    removeOnComplete: true,
-    removeOnFail: 100,
-    jobId: schedulerJobName,
-    attempts: 3,
-    backoff: { type: "exponential", delay: 5000 },
+  return queue.upsertJobScheduler(schedulerId, { pattern, tz }, {
+    name: schedulerId,
+    data,
+    opts: { removeOnComplete: true, removeOnFail: 100, attempts: 3, backoff: { type: "exponential", delay: 5000 } },
   });
+}
+
+/** Removes the legacy (pre-job-scheduler) repeatable of a job at the given cron; its key is an md5 of the options. */
+export function removeLegacyJobRepeatable(queue: Queue, schedulerId: string, pattern: string, tz: string) {
+  return queue.removeRepeatable(schedulerId, { pattern, tz }, schedulerId);
 }
 
 // A run queued this long never reached the worker; stop it blocking future ticks.
@@ -101,11 +109,43 @@ async function insertTickRunInner(
   });
 }
 
-async function removeOrphanedSchedule(jobId: string, reason: string): Promise<void> {
+async function removeOrphanedSchedule(jobId: string, reason: string, tick: Job): Promise<void> {
   // Dynamic import: lib/job-scheduler imports this module.
   const { deleteScheduledJob } = await import('@/lib/job-scheduler');
   const removed = await deleteScheduledJob(jobId, { throwOnError: true });
+  // The tick's own schedule too: a legacy repeatable (md5 key) is not found by the scheduler id.
+  if (tick.repeatJobKey && tick.repeatJobKey !== jobSchedulerId(jobId)) {
+    const { jobSchedulerQueue } = await getQueues();
+    await jobSchedulerQueue.removeRepeatableByKey(tick.repeatJobKey);
+  }
   logger.warn({ jobId, removed, reason }, 'Removed schedule for job that should no longer run');
+}
+
+/**
+ * Mid-rollout a replica of the previous release can add a legacy repeatable next to the job's scheduler. Both would
+ * fire, and their ticks have different ids (tick dedupe cannot see it), so the legacy one removes itself once the
+ * scheduler exists. Returns true when the scheduler covers this tick's slot. Best effort: on error the tick runs.
+ */
+async function dropDuplicateLegacyTick(jobId: string, tick: Job, cron: string | null): Promise<boolean> {
+  if (!tick.repeatJobKey || tick.repeatJobKey === jobSchedulerId(jobId)) return false;
+  try {
+    const { jobSchedulerQueue } = await getQueues();
+    const scheduler = await jobSchedulerQueue.getJobScheduler(jobSchedulerId(jobId));
+    if (!scheduler) return false;
+    // Decided before the best-effort removal, and only on the first attempt: a retry was admitted already.
+    // A legacy tick on a cron the job no longer has (left from before an edit) is never this job's slot.
+    // A cleared cron is not stale: that tick goes on to the schedule_cleared cleanup.
+    const staleCron = !!cron && !!tick.opts?.repeat?.pattern && tick.opts.repeat.pattern !== cron;
+    const duplicate = tick.attemptsMade === 0 && (staleCron || schedulerCoversTick(scheduler, tick));
+    await jobSchedulerQueue.removeRepeatableByKey(tick.repeatJobKey).catch((error: unknown) => {
+      logger.warn({ jobId, error }, 'Unable to remove a legacy repeatable next to the job scheduler');
+    });
+    logger.warn({ jobId, duplicate }, 'Legacy repeatable found next to the job scheduler');
+    return duplicate;
+  } catch (error) {
+    logger.warn({ jobId, error }, 'Unable to check for a duplicate legacy job schedule');
+    return false;
+  }
 }
 
 /**
@@ -166,14 +206,15 @@ export async function processScheduledJob(
 
     if (jobData.length === 0) {
       logger.error({ jobId }, 'Job not found');
-      await removeOrphanedSchedule(jobId, 'job_not_found');
+      await removeOrphanedSchedule(jobId, 'job_not_found', job);
       return { success: false };
     }
 
     const jobRecord = jobData[0];
+    if (await dropDuplicateLegacyTick(jobId, job, jobRecord.cronSchedule)) return { success: true };
     // Deletion in progress: a late tick does nothing and drops its own schedule (the purge also removes it).
     if (jobRecord.deletingAt) {
-      await removeOrphanedSchedule(jobId, 'job_deleting');
+      await removeOrphanedSchedule(jobId, 'job_deleting', job);
       return { success: true };
     }
     // Pending organization deletion: the tick does nothing. Quiescing already removed the schedule; it is deliberately not
@@ -201,7 +242,7 @@ export async function processScheduledJob(
       .limit(1);
 
     if (!jobRecord.cronSchedule || project?.status === 'deleted') {
-      await removeOrphanedSchedule(jobId, jobRecord.cronSchedule ? 'project_deleted' : 'schedule_cleared');
+      await removeOrphanedSchedule(jobId, jobRecord.cronSchedule ? 'project_deleted' : 'schedule_cleared', job);
       return { success: true };
     }
 

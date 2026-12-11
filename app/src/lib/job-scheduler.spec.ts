@@ -1,758 +1,364 @@
-jest.mock("@/lib/deletion/org-state");
+/** @jest-environment node */
 /**
- * Job Scheduler Tests
- *
- * Comprehensive test coverage for BullMQ-based job scheduling
- *
- * Test Categories:
- * - Schedule Job (create/update scheduled jobs)
- * - Delete Scheduled Job (remove from queue)
- * - Initialize Job Schedulers (startup initialization)
- * - Handle Scheduled Job Trigger (job execution)
- * - Cleanup Job Scheduler (shutdown cleanup)
- * - Error Handling (database errors, queue errors)
- * - Edge Cases (missing jobs, concurrent operations)
+ * Job schedules are BullMQ job schedulers under `scheduled-job-<id>`: schedule and unschedule touch one id; init and
+ * the periodic repair scan the queue once, migrate legacy repeatables and skip schedules that are already current.
  */
-
 import type { Job } from "bullmq";
 
-const mockQueueAdd = jest.fn();
-const mockQueueGetRepeatableJobs = jest.fn();
-const mockQueueRemoveRepeatableByKey = jest.fn();
-
-// Mock Redis client for distributed locking
-const mockRedisClient = {
-  ping: jest.fn().mockResolvedValue('PONG'),
-  set: jest.fn().mockResolvedValue('OK'), // Simulate lock acquired
-  eval: jest.fn().mockResolvedValue(1),
+const redis = { ping: jest.fn(), set: jest.fn(), eval: jest.fn(), exists: jest.fn(), zrange: jest.fn(), zscore: jest.fn(), hget: jest.fn() };
+const queue = {
+  getJobSchedulers: jest.fn(),
+  upsertJobScheduler: jest.fn(),
+  removeJobScheduler: jest.fn(),
+  removeRepeatable: jest.fn(),
+  removeRepeatableByKey: jest.fn(),
+  remove: jest.fn(),
+  getJobState: jest.fn(),
+  getJobScheduler: jest.fn(),
+  keys: { delayed: "q:delayed", repeat: "q:repeat" },
+  toKey: (key: string) => `q:${key}`,
+  client: Promise.resolve(redis),
 };
-
-const mockQueuesModule = {
-  assertExecutionQueueReady: jest.fn().mockResolvedValue(undefined),
-  getQueues: jest.fn().mockResolvedValue({
-    jobSchedulerQueue: {
-      add: mockQueueAdd,
-      getRepeatableJobs: mockQueueGetRepeatableJobs,
-      removeRepeatableByKey: mockQueueRemoveRepeatableByKey,
-      client: Promise.resolve(mockRedisClient),
-    },
-    redisConnection: {},
-  }),
-};
-
-const mockDbModule = {
-  select: jest.fn(),
-  insert: jest.fn(),
-  update: jest.fn(),
-};
+const mockAssertReady = jest.fn();
+const selects: unknown[][] = [];
+const updates: unknown[] = [];
+const events: string[] = [];
 
 jest.mock("./queue", () => ({
-  assertExecutionQueueReady: () => mockQueuesModule.assertExecutionQueueReady(),
-  getQueues: () => mockQueuesModule.getQueues(),
+  assertExecutionQueueReady: () => mockAssertReady(),
+  getQueues: async () => ({ jobSchedulerQueue: queue, redisConnection: {} }),
 }));
-
+/** A drizzle-like builder: every step returns itself; awaiting it yields the next queued select result. */
+function chain(result: unknown[]) {
+  const builder: Record<string, unknown> = {};
+  for (const step of ["from", "where", "orderBy", "limit"]) builder[step] = () => builder;
+  builder.then = (resolve: (value: unknown[]) => unknown, reject: (reason: unknown) => unknown) => {
+    events.push("select");
+    return Promise.resolve(result).then(resolve, reject);
+  };
+  return builder;
+}
 jest.mock("@/utils/db", () => ({
   db: {
-    select: () => mockDbModule.select(),
-    insert: () => mockDbModule.insert(),
-    update: () => mockDbModule.update(),
+    select: () => chain(selects.shift() ?? []),
+    update: () => ({ set: (v: unknown) => ({ where: () => Object.assign(Promise.resolve().then(() => void updates.push(v)), { catch: () => Promise.resolve() }) }) }),
   },
 }));
-
-jest.mock("drizzle-orm", () => ({
-  eq: jest.fn(),
-  and: jest.fn(),
-  isNotNull: jest.fn(),
-  isNull: jest.fn(),
-  sql: jest.fn(),
-}));
-
-jest.mock("@/db/schema", () => ({
-  jobs: {},
-  projects: {},
-  runs: {},
-  JobTrigger: { schedule: "schedule" },
-}));
-
-jest.mock("@/lib/cron-utils", () => ({
-  getNextRunDate: jest.fn().mockReturnValue(new Date("2025-12-01T00:00:00Z")),
-}));
-
-jest.mock("./data-lifecycle-service", () => ({
-  createDataLifecycleService: jest.fn().mockReturnValue({
-    initialize: jest.fn(),
-    getStatus: jest.fn().mockResolvedValue({
-      enabledStrategies: [],
-      queueStatus: "active",
-    }),
-    shutdown: jest.fn(),
-  }),
-  setDataLifecycleInstance: jest.fn(),
-  getDataLifecycleService: jest.fn(),
-}));
-
 jest.mock("./scheduler/job-scheduler", () => ({
-  addJobRepeatable: (queue: { add: (...a: unknown[]) => unknown }, name: string, data: unknown, pattern: string, tz: string) =>
-    queue.add(name, data, { repeat: { pattern, tz }, removeOnComplete: true, removeOnFail: 100, jobId: name, attempts: 3, backoff: { type: "exponential", delay: 5000 } }),
+  jobSchedulerId: (id: string) => `scheduled-job-${id}`,
+  JOB_SCHEDULE_TZ: "UTC",
+  upsertJobSchedule: (q: typeof queue, id: string, data: unknown, pattern: string, tz: string) =>
+    q.upsertJobScheduler(id, { pattern, tz }, { name: id, data, opts: { removeOnComplete: true, removeOnFail: 100, attempts: 3, backoff: { type: "exponential", delay: 5000 } } }),
+  removeLegacyJobRepeatable: (q: typeof queue, id: string, pattern: string, tz: string) => q.removeRepeatable(id, { pattern, tz }, id),
   processScheduledJob: jest.fn(),
 }));
+jest.mock("./data-lifecycle-service", () => ({ createDataLifecycleService: jest.fn(), setDataLifecycleInstance: jest.fn() }));
+jest.mock("@/lib/sentry-lazy", () => ({ checkedTick: jest.fn() }));
+jest.mock("@/lib/middleware/plan-limit-lock", () => ({ notInDeletedProject: jest.fn() }));
+jest.mock("@/lib/deletion/visibility", () => ({ liveJob: jest.fn(), notInPendingOrganization: jest.fn() }));
+jest.mock("@/lib/cron-utils", () => ({ getNextRunDate: jest.fn(() => new Date("2026-01-01T00:00:00Z")) }));
 
-jest.mock("crypto", () => ({
-  randomUUID: jest.fn().mockReturnValue("mock-uuid-123"),
-}));
-
-// Import after mocks
-import {
-  scheduleJob,
-  deleteScheduledJob,
-  initializeJobSchedulers,
-  handleScheduledJobTrigger,
-  cleanupJobScheduler,
-} from "./job-scheduler";
-import { getNextRunDate } from "@/lib/cron-utils";
+import { cleanupJobScheduler, deleteScheduledJob, handleScheduledJobTrigger, initializeJobSchedulers, scheduleJob } from "./job-scheduler";
 import { processScheduledJob } from "./scheduler/job-scheduler";
 
-const mockGetNextRunDate = getNextRunDate as jest.Mock;
-const mockSchedulerProcessor = processScheduledJob as jest.Mock;
+type Mod = typeof import("./job-scheduler");
+let repairJobSchedules: Mod["repairJobSchedules"];
 
-describe("Job Scheduler", () => {
-  const testJobId = "job-123";
-  const testProjectId = "project-456";
-  const testOrgId = "org-789";
+const CRON = "0 * * * *";
+const jobRow = (id: string, over: Record<string, unknown> = {}) => ({ id, name: `Job ${id}`, projectId: "p", organizationId: "o", cronSchedule: CRON, deletingAt: null, ...over });
+const listed = (id: string, over: Record<string, unknown> = {}) => ({ id, name: `Job ${id}`, cron: CRON, scheduledJobId: id, ...over });
+const fresh = (cron = CRON) => [{ cron, deletingAt: null }];
+const scheduler = (id: string, over: Record<string, unknown> = {}) => ({ key: `scheduled-job-${id}`, name: `scheduled-job-${id}`, pattern: CRON, tz: "UTC", next: Date.now() + 60_000, ...over });
+const legacy = (id: string, key = `md5:${id}`, pattern = CRON) => ({ key, name: `scheduled-job-${id}`, pattern, tz: "UTC", next: Date.now() + 60_000 });
+const upserted = () => queue.upsertJobScheduler.mock.calls.map(([id]) => id);
 
-  const mockJob = {
-    id: testJobId,
-    name: "Test Job",
-    projectId: testProjectId,
-    organizationId: testOrgId,
-    cronSchedule: "0 * * * *",
-    jobType: "playwright",
-    scheduledJobId: null,
-    status: "idle",
-  };
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.isolateModules(() => {
+    repairJobSchedules = jest.requireActual<Mod>("./job-scheduler").repairJobSchedules; // fresh in-memory cursor per test
+  });
+  selects.length = 0;
+  updates.length = 0;
+  events.length = 0;
+  jest.spyOn(console, "log").mockImplementation(() => {});
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  jest.spyOn(console, "warn").mockImplementation(() => {});
+  mockAssertReady.mockResolvedValue(undefined);
+  redis.ping.mockResolvedValue("PONG");
+  redis.set.mockResolvedValue("OK");
+  redis.eval.mockResolvedValue(1);
+  redis.exists.mockResolvedValue(0);
+  queue.getJobState.mockResolvedValue("unknown");
+  redis.zrange.mockResolvedValue([]);
+  redis.zscore.mockResolvedValue(null);
+  redis.hget.mockResolvedValue(null);
+  queue.getJobSchedulers.mockResolvedValue([]);
+  // The lost-tick re-check reads the scheduler again: by default it has not moved since the scan.
+  queue.getJobScheduler.mockImplementation(async (key: string) => ((await queue.getJobSchedulers()) as { key: string }[]).find((entry) => entry.key === key));
+  queue.upsertJobScheduler.mockResolvedValue({});
+  queue.removeJobScheduler.mockResolvedValue(true);
+  queue.removeRepeatable.mockResolvedValue(false);
+  queue.removeRepeatableByKey.mockResolvedValue(true);
+  queue.remove.mockResolvedValue(1);
+});
 
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockSchedulerProcessor.mockResolvedValue({ success: true });
-
-    // Reset Redis client mocks for distributed locking
-    mockRedisClient.ping.mockResolvedValue('PONG');
-    mockRedisClient.set.mockResolvedValue('OK'); // Simulate lock acquired
-    mockRedisClient.eval.mockResolvedValue(1);
-
-    // Default mock implementations
-    mockQueueGetRepeatableJobs.mockResolvedValue([]);
-    mockQueueAdd.mockResolvedValue({ id: "queue-job-id" });
-    mockQueueRemoveRepeatableByKey.mockResolvedValue(true);
-
-    // Default db mock chain
-    const selectChain = {
-      from: jest.fn().mockReturnThis(),
-      where: jest.fn().mockReturnThis(),
-      limit: jest.fn().mockResolvedValue([mockJob]),
-    };
-    mockDbModule.select.mockReturnValue(selectChain);
-
-    const insertChain = {
-      values: jest.fn().mockResolvedValue(undefined),
-    };
-    mockDbModule.insert.mockReturnValue(insertChain);
-
-    const updateChain = {
-      set: jest.fn().mockReturnThis(),
-      where: jest.fn().mockResolvedValue(undefined),
-    };
-    mockDbModule.update.mockReturnValue(updateChain);
+describe("scheduleJob", () => {
+  it("upserts the job's cron scheduler with an identifier-only payload, then removes a legacy repeatable for the same cron", async () => {
+    selects.push([jobRow("a")]);
+    await expect(scheduleJob({ name: "Job a", cron: CRON, jobId: "a" })).resolves.toBe("a");
+    expect(queue.upsertJobScheduler).toHaveBeenCalledWith("scheduled-job-a", { pattern: CRON, tz: "UTC" }, {
+      name: "scheduled-job-a",
+      data: { jobId: "a", name: "Job a", retryLimit: 3, projectId: "p", organizationId: "o" },
+      opts: { removeOnComplete: true, removeOnFail: 100, attempts: 3, backoff: { type: "exponential", delay: 5000 } },
+    });
+    expect(queue.removeRepeatable).toHaveBeenCalledWith("scheduled-job-a", { pattern: CRON, tz: "UTC" }, "scheduled-job-a");
+    expect(queue.upsertJobScheduler.mock.invocationCallOrder[0]).toBeLessThan(queue.removeRepeatable.mock.invocationCallOrder[0]);
+    expect(updates).toEqual([{ nextRunAt: new Date("2026-01-01T00:00:00Z") }]);
   });
 
-  // ==========================================================================
-  // SCHEDULE JOB TESTS
-  // ==========================================================================
-
-  describe("scheduleJob", () => {
-    describe("Positive Cases", () => {
-      it("should schedule a new job successfully", async () => {
-        const options = {
-          name: "Test Job",
-          cron: "0 * * * *",
-          jobId: testJobId,
-          timezone: "UTC",
-        };
-
-        const result = await scheduleJob(options);
-
-        expect(result).toBe(testJobId);
-        expect(mockQueueAdd).toHaveBeenCalled();
-      });
-
-      it("should remove existing scheduled job before creating new one", async () => {
-        mockQueueGetRepeatableJobs.mockResolvedValue([
-          {
-            id: testJobId,
-            key: `scheduled-job-${testJobId}`,
-            name: `scheduled-job-${testJobId}`,
-          },
-        ]);
-
-        const options = {
-          name: "Test Job",
-          cron: "0 * * * *",
-          jobId: testJobId,
-        };
-
-        await scheduleJob(options);
-
-        expect(mockQueueRemoveRepeatableByKey).toHaveBeenCalled();
-        expect(mockQueueAdd).toHaveBeenCalled();
-      });
-
-      it("should use correct timezone", async () => {
-        const options = {
-          name: "Test Job",
-          cron: "0 * * * *",
-          jobId: testJobId,
-          timezone: "America/New_York",
-        };
-
-        await scheduleJob(options);
-
-        expect(mockQueueAdd).toHaveBeenCalledWith(
-          expect.any(String),
-          expect.any(Object),
-          expect.objectContaining({
-            repeat: expect.objectContaining({
-              tz: "America/New_York",
-            }),
-          })
-        );
-      });
-
-      it("should default to UTC timezone", async () => {
-        const options = {
-          name: "Test Job",
-          cron: "0 * * * *",
-          jobId: testJobId,
-        };
-
-        await scheduleJob(options);
-
-        expect(mockQueueAdd).toHaveBeenCalledWith(
-          expect.any(String),
-          expect.any(Object),
-          expect.objectContaining({
-            repeat: expect.objectContaining({
-              tz: "UTC",
-            }),
-          })
-        );
-      });
-
-      it("should update nextRunAt in database", async () => {
-        const updateChain = {
-          set: jest.fn().mockReturnThis(),
-          where: jest.fn().mockResolvedValue(undefined),
-        };
-        mockDbModule.update.mockReturnValue(updateChain);
-
-        await scheduleJob({
-          name: "Test Job",
-          cron: "0 * * * *",
-          jobId: testJobId,
-        });
-
-        expect(updateChain.set).toHaveBeenCalledWith(
-          expect.objectContaining({
-            nextRunAt: expect.any(Date),
-          })
-        );
-      });
-    });
-
-    describe("Negative Cases", () => {
-      it("rejects fast without touching the queue when Redis is not ready", async () => {
-        mockQueuesModule.assertExecutionQueueReady.mockRejectedValueOnce(new Error("queue_unavailable"));
-        await expect(scheduleJob({ name: "Test Job", cron: "0 * * * *", jobId: testJobId })).rejects.toThrow("queue_unavailable");
-        expect(mockQueuesModule.getQueues).not.toHaveBeenCalled();
-        expect(mockQueueGetRepeatableJobs).not.toHaveBeenCalled();
-        expect(mockQueueRemoveRepeatableByKey).not.toHaveBeenCalled();
-        expect(mockQueueAdd).not.toHaveBeenCalled();
-      });
-
-      it("keeps a registered schedule when storing nextRunAt fails", async () => {
-        mockDbModule.update.mockReturnValueOnce({
-          set: jest.fn().mockReturnThis(),
-          where: jest.fn().mockRejectedValue(new Error("db blip")),
-        });
-        await expect(scheduleJob({ name: "Test Job", cron: "0 * * * *", jobId: testJobId })).resolves.toBe(testJobId);
-        expect(mockQueueAdd).toHaveBeenCalled();
-      });
-
-      it("should throw error when job not found", async () => {
-        const selectChain = {
-          from: jest.fn().mockReturnThis(),
-          where: jest.fn().mockReturnThis(),
-          limit: jest.fn().mockResolvedValue([]),
-        };
-        mockDbModule.select.mockReturnValue(selectChain);
-
-        await expect(
-          scheduleJob({
-            name: "Test Job",
-            cron: "0 * * * *",
-            jobId: "non-existent",
-          })
-        ).rejects.toThrow("Job non-existent not found");
-      });
-
-      it("should throw error when queue add fails", async () => {
-        mockQueueAdd.mockRejectedValue(new Error("Queue error"));
-
-        await expect(
-          scheduleJob({
-            name: "Test Job",
-            cron: "0 * * * *",
-            jobId: testJobId,
-          })
-        ).rejects.toThrow();
-      });
-    });
-
-    describe("Edge Cases", () => {
-      it("should handle k6 job type", async () => {
-        const k6Job = { ...mockJob, jobType: "k6" };
-        const selectChain = {
-          from: jest.fn().mockReturnThis(),
-          where: jest.fn().mockReturnThis(),
-          limit: jest.fn().mockResolvedValue([k6Job]),
-        };
-        mockDbModule.select.mockReturnValue(selectChain);
-
-        await scheduleJob({
-          name: "K6 Job",
-          cron: "0 * * * *",
-          jobId: testJobId,
-        });
-
-        expect(mockQueueAdd).toHaveBeenCalled();
-      });
-
-      it("should handle nextRunAt calculation failure gracefully", async () => {
-        mockGetNextRunDate.mockImplementation(() => {
-          throw new Error("Invalid cron");
-        });
-
-        // Should not throw, just log error
-        await expect(
-          scheduleJob({
-            name: "Test Job",
-            cron: "invalid-cron",
-            jobId: testJobId,
-          })
-        ).resolves.toBe(testJobId);
-      });
-    });
+  it("always schedules in UTC, the zone init and repair keep", async () => {
+    selects.push([jobRow("a")]);
+    await scheduleJob({ name: "Job a", cron: CRON, jobId: "a" });
+    expect(queue.upsertJobScheduler.mock.calls[0][1]).toEqual({ pattern: CRON, tz: "UTC" });
   });
 
-  // ==========================================================================
-  // DELETE SCHEDULED JOB TESTS
-  // ==========================================================================
-
-  describe("deleteScheduledJob", () => {
-    describe("Positive Cases", () => {
-      it("should delete existing scheduled job", async () => {
-        mockQueueGetRepeatableJobs.mockResolvedValue([
-          {
-            id: testJobId,
-            key: `key-${testJobId}`,
-            name: `scheduled-job-${testJobId}`,
-          },
-        ]);
-
-        const result = await deleteScheduledJob(testJobId);
-
-        expect(result).toBe(true);
-        expect(mockQueueRemoveRepeatableByKey).toHaveBeenCalled();
-      });
-
-      it("should find job by key containing job ID", async () => {
-        mockQueueGetRepeatableJobs.mockResolvedValue([
-          {
-            id: "other",
-            key: `prefix-${testJobId}-suffix`,
-            name: "other-name",
-          },
-        ]);
-
-        const result = await deleteScheduledJob(testJobId);
-
-        expect(result).toBe(true);
-      });
-    });
-
-    describe("Negative Cases", () => {
-      it("returns false fast without touching the queue when Redis is not ready", async () => {
-        mockQueuesModule.assertExecutionQueueReady.mockRejectedValueOnce(new Error("queue_unavailable"));
-        await expect(deleteScheduledJob(testJobId)).resolves.toBe(false);
-        expect(mockQueuesModule.getQueues).not.toHaveBeenCalled();
-        expect(mockQueueRemoveRepeatableByKey).not.toHaveBeenCalled();
-      });
-
-      it("rethrows the outage when the caller asks to retry", async () => {
-        mockQueuesModule.assertExecutionQueueReady.mockRejectedValueOnce(new Error("queue_unavailable"));
-        await expect(deleteScheduledJob(testJobId, { throwOnError: true })).rejects.toThrow("queue_unavailable");
-        expect(mockQueuesModule.getQueues).not.toHaveBeenCalled();
-      });
-
-      it("should return false when job not found", async () => {
-        mockQueueGetRepeatableJobs.mockResolvedValue([]);
-
-        const result = await deleteScheduledJob("non-existent");
-
-        expect(result).toBe(false);
-      });
-
-      it("should return false on queue error", async () => {
-        mockQueueGetRepeatableJobs.mockRejectedValue(new Error("Queue error"));
-
-        const result = await deleteScheduledJob(testJobId);
-
-        expect(result).toBe(false);
-      });
-    });
+  it("refuses a missing job and a job being deleted, without touching the queue", async () => {
+    selects.push([], [jobRow("a", { deletingAt: new Date() })]);
+    await expect(scheduleJob({ name: "x", cron: CRON, jobId: "a" })).rejects.toThrow("not found");
+    await expect(scheduleJob({ name: "x", cron: CRON, jobId: "a" })).rejects.toThrow("being deleted");
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
   });
 
-  // ==========================================================================
-  // INITIALIZE JOB SCHEDULERS TESTS
-  // ==========================================================================
+  it("fails fast when Redis is not ready", async () => {
+    mockAssertReady.mockRejectedValue(new Error("not ready"));
+    await expect(scheduleJob({ name: "x", cron: CRON, jobId: "a" })).rejects.toThrow("not ready");
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
+  });
+});
 
-  describe("initializeJobSchedulers", () => {
-    describe("lock ownership", () => {
-      const emptySelect = () =>
-        mockDbModule.select.mockReturnValue({
-          from: jest.fn().mockReturnThis(),
-          where: jest.fn().mockResolvedValue([]),
-        });
+it("keeps the live scheduler when removing a legacy repeatable fails afterwards", async () => {
+  selects.push([jobRow("a")]);
+  queue.removeRepeatable.mockRejectedValue(new Error("blip"));
+  await expect(scheduleJob({ name: "Job a", cron: CRON, jobId: "a" })).resolves.toBe("a");
+  expect(updates).toEqual([{ nextRunAt: new Date("2026-01-01T00:00:00Z") }]);
+});
 
-      it("releases the lock only with the token it acquired", async () => {
-        emptySelect();
-        await initializeJobSchedulers();
-        const token = mockRedisClient.set.mock.calls[0][1];
-        expect(mockRedisClient.eval).toHaveBeenCalledWith(expect.any(String), 1, "job:scheduler:init:lock", token);
-      });
-
-      describe("lock renewal", () => {
-        // The list query awaits .where(); scheduleJob's lookup chains .where().limit(1).
-        const twoJobs = () =>
-          mockDbModule.select.mockReturnValue({
-            from: jest.fn().mockReturnThis(),
-            where: jest.fn(() =>
-              Object.assign(Promise.resolve([mockJob, { ...mockJob, id: "job-2" }]), {
-                limit: jest.fn().mockResolvedValue([mockJob]),
-              }),
-            ),
-          });
-        const renewCalls = () =>
-          mockRedisClient.eval.mock.calls.filter(([script]) => String(script).includes("expire"));
-        beforeEach(() => jest.useFakeTimers());
-        afterEach(() => jest.useRealTimers());
-
-        // Holds the first job's queue add open so the 30 s heartbeat fires mid-sync.
-        function holdFirstAdd() {
-          let release!: () => void;
-          mockQueueAdd.mockImplementationOnce(
-            () => new Promise((resolve) => { release = () => resolve({ id: "queue-job-id" }); }),
-          );
-          return () => release();
-        }
-
-        it("extends the lock while still the owner and keeps going", async () => {
-          twoJobs();
-          const release = holdFirstAdd();
-          const pending = initializeJobSchedulers();
-          await jest.advanceTimersByTimeAsync(30_000);
-          release();
-          const result = await pending;
-
-          const token = mockRedisClient.set.mock.calls[0][1];
-          expect(result).toEqual({ success: true, initialized: 2, failed: 0 });
-          expect(mockQueueAdd).toHaveBeenCalledTimes(2);
-          expect(renewCalls()).toEqual([[expect.any(String), 1, "job:scheduler:init:lock", token, 120]]);
-          expect(jest.getTimerCount()).toBe(0); // heartbeat stopped
-        });
-
-        it("does not renew a sync that finishes inside the first interval", async () => {
-          twoJobs();
-          await expect(initializeJobSchedulers()).resolves.toEqual({ success: true, initialized: 2, failed: 0 });
-          expect(renewCalls()).toHaveLength(0);
-          expect(jest.getTimerCount()).toBe(0);
-        });
-
-        it("stops and counts the rest as failed once another replica holds the lock", async () => {
-          twoJobs();
-          const release = holdFirstAdd();
-          mockRedisClient.eval.mockResolvedValueOnce(0); // first eval is the heartbeat renewal
-          const pending = initializeJobSchedulers();
-          await jest.advanceTimersByTimeAsync(30_000);
-          release();
-          const result = await pending;
-
-          expect(renewCalls()).toHaveLength(1);
-          expect(result).toEqual({ success: false, initialized: 1, failed: 1 });
-          expect(mockQueueAdd).toHaveBeenCalledTimes(1);
-          expect(jest.getTimerCount()).toBe(0);
-        });
-      });
-
-      it("cleans orphaned repeatables only while holding the lock", async () => {
-        emptySelect();
-        mockRedisClient.set.mockResolvedValue(null);
-        await initializeJobSchedulers();
-        expect(mockQueueGetRepeatableJobs).not.toHaveBeenCalled();
-
-        mockRedisClient.set.mockResolvedValue("OK");
-        await initializeJobSchedulers();
-        expect(mockQueueGetRepeatableJobs).toHaveBeenCalled();
-      });
-    });
-
-    describe("Positive Cases", () => {
-      it("should initialize all jobs with cron schedules", async () => {
-        const selectChain = {
-          from: jest.fn().mockReturnThis(),
-          where: jest
-            .fn()
-            .mockResolvedValue([mockJob, { ...mockJob, id: "job-2" }]),
-          limit: jest.fn().mockResolvedValue([mockJob]),
-        };
-        mockDbModule.select.mockReturnValue(selectChain);
-
-        const result = await initializeJobSchedulers();
-
-        // Verify the function completes and returns expected shape
-        expect(result).toHaveProperty('success');
-        expect(result).toHaveProperty('initialized');
-        expect(result).toHaveProperty('failed');
-        // In test environment, mocks may not align perfectly
-        expect(typeof result.initialized).toBe('number');
-      });
-
-      it("should update scheduledJobId in database", async () => {
-        // Mock: first call returns jobs list, subsequent calls return individual job
-        const selectChain = {
-          from: jest.fn().mockReturnThis(),
-          where: jest.fn().mockResolvedValue([mockJob]),
-          limit: jest.fn().mockResolvedValue([mockJob]),
-        };
-        mockDbModule.select.mockReturnValue(selectChain);
-
-        const updateChain = {
-          set: jest.fn().mockReturnThis(),
-          where: jest.fn().mockResolvedValue(undefined),
-        };
-        mockDbModule.update.mockReturnValue(updateChain);
-
-        const result = await initializeJobSchedulers();
-
-        // Note: In test environment with distributed locking mocks,
-        // we verify the function completes and returns expected shape
-        expect(result).toHaveProperty('success');
-        expect(result).toHaveProperty('initialized');
-        expect(result).toHaveProperty('failed');
-        // If all goes well, success should be true; if mocks don't align, may be false
-        // Primary goal is ensuring the function doesn't throw and returns correct shape
-      });
-    });
-
-    describe("Negative Cases", () => {
-      it("should handle database error", async () => {
-        jest.useFakeTimers();
-
-        const selectChain = {
-          from: jest.fn().mockReturnThis(),
-          where: jest.fn().mockRejectedValue(new Error("DB error")),
-        };
-        mockDbModule.select.mockReturnValue(selectChain);
-
-        const resultPromise = initializeJobSchedulers();
-
-        // Advance past all retry backoff delays
-        for (let i = 0; i < 3; i++) {
-          await jest.advanceTimersByTimeAsync(10_000);
-        }
-
-        const result = await resultPromise;
-
-        expect(result.success).toBe(false);
-        expect(result.error).toBeDefined();
-        expect(jest.getTimerCount()).toBe(0); // each attempt's lock heartbeat is cleared
-
-        jest.useRealTimers();
-      });
-
-      it("should continue on individual job failure", async () => {
-        // One job with valid cron, one with null cron (will be skipped)
-        const jobs = [
-          mockJob,
-          { ...mockJob, id: "job-fail", cronSchedule: null },
-        ];
-        const selectChain = {
-          from: jest.fn().mockReturnThis(),
-          where: jest.fn().mockResolvedValue(jobs),
-          limit: jest.fn().mockResolvedValue([mockJob]), // For scheduleJob's individual job lookup
-        };
-        mockDbModule.select.mockReturnValue(selectChain);
-
-        const result = await initializeJobSchedulers();
-
-        // The function should complete without throwing
-        // and return the expected shape with failed count
-        expect(result).toHaveProperty('success');
-        expect(result).toHaveProperty('initialized');
-        expect(result).toHaveProperty('failed');
-        // With mixed jobs, some may fail and some succeed
-        expect(typeof result.initialized).toBe('number');
-        expect(typeof result.failed).toBe('number');
-      });
-    });
-
-    describe("Edge Cases", () => {
-      it("should handle empty job list", async () => {
-        const selectChain = {
-          from: jest.fn().mockReturnThis(),
-          where: jest.fn().mockResolvedValue([]),
-        };
-        mockDbModule.select.mockReturnValue(selectChain);
-
-        const result = await initializeJobSchedulers();
-
-        // With empty job list, should release lock early and succeed
-        expect(result.success).toBe(true);
-        expect(result.initialized).toBe(0);
-        expect(result.failed).toBe(0);
-      });
-    });
+describe("deleteScheduledJob", () => {
+  it("removes the scheduler by id and reports whether one existed", async () => {
+    await expect(deleteScheduledJob("a")).resolves.toBe(true);
+    expect(queue.removeJobScheduler).toHaveBeenCalledWith("scheduled-job-a");
+    queue.removeJobScheduler.mockResolvedValueOnce(false);
+    await expect(deleteScheduledJob("a")).resolves.toBe(false);
   });
 
-  // ==========================================================================
-  // HANDLE SCHEDULED JOB TRIGGER TESTS
-  // ==========================================================================
-
-  describe("handleScheduledJobTrigger", () => {
-    const mockBullJob = {
-      data: {
-        jobId: testJobId,
-        name: "Test Job",
-        projectId: testProjectId,
-        organizationId: testOrgId,
-      },
-    };
-
-    it("should delegate to processScheduledJob", async () => {
-      await handleScheduledJobTrigger(mockBullJob as unknown as Job);
-
-      expect(mockSchedulerProcessor).toHaveBeenCalledWith(
-        mockBullJob as unknown as Job,
-      );
-    });
-
-    it("should bubble processor errors", async () => {
-      mockSchedulerProcessor.mockRejectedValueOnce(new Error("processor failure"));
-
-      await expect(
-        handleScheduledJobTrigger(mockBullJob as unknown as Job),
-      ).rejects.toThrow("processor failure");
-    });
+  it("returns false on a failure, and rethrows when the caller asks to retry", async () => {
+    queue.removeJobScheduler.mockRejectedValue(new Error("redis down"));
+    await expect(deleteScheduledJob("a")).resolves.toBe(false);
+    await expect(deleteScheduledJob("a", { throwOnError: true })).rejects.toThrow("redis down");
   });
 
-  // ==========================================================================
-  // CLEANUP JOB SCHEDULER TESTS
-  // ==========================================================================
+  it("does not touch the queue when Redis is not ready", async () => {
+    mockAssertReady.mockRejectedValue(new Error("not ready"));
+    await expect(deleteScheduledJob("a")).resolves.toBe(false);
+    expect(queue.removeJobScheduler).not.toHaveBeenCalled();
+  });
+});
 
-  describe("cleanupJobScheduler", () => {
-    describe("Positive Cases", () => {
-      it("should clean up orphaned repeatable jobs", async () => {
-        mockQueueGetRepeatableJobs.mockResolvedValue([
-          { name: "scheduled-job-orphan-123", key: "key-orphan", id: null },
-        ]);
+describe("handleScheduledJobTrigger", () => {
+  it("delegates to the scheduler processor and bubbles its errors", async () => {
+    const job = { id: "t", data: { jobId: "a" } } as unknown as Job;
+    (processScheduledJob as jest.Mock).mockResolvedValueOnce({ success: true }).mockRejectedValueOnce(new Error("boom"));
+    await handleScheduledJobTrigger(job);
+    expect(processScheduledJob).toHaveBeenCalledWith(job);
+    await expect(handleScheduledJobTrigger(job)).rejects.toThrow("boom");
+  });
+});
 
-        const selectChain = {
-          from: jest.fn().mockReturnThis(),
-          where: jest.fn().mockResolvedValue([]),
-        };
-        mockDbModule.select.mockReturnValue(selectChain);
-
-        const result = await cleanupJobScheduler();
-
-        expect(result).toBe(true);
-      });
-
-      it("should not remove valid scheduled jobs", async () => {
-        mockQueueGetRepeatableJobs.mockResolvedValue([
-          {
-            name: `scheduled-job-${testJobId}`,
-            key: "key-valid",
-            id: testJobId,
-          },
-        ]);
-
-        const selectChain = {
-          from: jest.fn().mockReturnThis(),
-          where: jest
-            .fn()
-            .mockResolvedValue([{ id: testJobId, scheduledJobId: testJobId }]),
-        };
-        mockDbModule.select.mockReturnValue(selectChain);
-
-        const result = await cleanupJobScheduler();
-
-        expect(result).toBe(true);
-      });
-    });
-
-    describe("Negative Cases", () => {
-      it("should handle errors gracefully", async () => {
-        // cleanupJobScheduler catches errors internally
-        const result = await cleanupJobScheduler();
-
-        // Should return true even with empty queue (no orphans)
-        expect(result).toBe(true);
-      });
-    });
+describe("initializeJobSchedulers", () => {
+  it("skips without touching the queue while another replica holds the lock, and releases only its own token", async () => {
+    redis.set.mockResolvedValueOnce(null);
+    await expect(initializeJobSchedulers()).resolves.toEqual({ success: true, initialized: 0, failed: 0 });
+    expect(queue.getJobSchedulers).not.toHaveBeenCalled();
+    await initializeJobSchedulers();
+    const [script, , key, token] = redis.eval.mock.calls.at(-1)!;
+    expect(script).toContain("redis.call('del'");
+    expect(key).toBe("job:scheduler:init:lock");
+    expect(redis.set).toHaveBeenLastCalledWith(key, token, "EX", 120, "NX");
   });
 
-  // ==========================================================================
-  // SECURITY TESTS
-  // ==========================================================================
-
-  describe("Security", () => {
-    it("should store identifier-only scheduler payload", async () => {
-      const options = {
-        name: "Test Job",
-        cron: "0 * * * *",
-        jobId: testJobId,
-      };
-
-      await scheduleJob(options);
-
-      expect(mockQueueAdd).toHaveBeenCalledWith(
-        `scheduled-job-${testJobId}`,
-        expect.objectContaining({
-          jobId: testJobId,
-          projectId: testProjectId,
-          organizationId: testOrgId,
-        }),
-        expect.any(Object),
-      );
-
-      expect(mockQueueAdd).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.not.objectContaining({
-          testCases: expect.anything(),
-          variables: expect.anything(),
-          secrets: expect.anything(),
-        }),
-        expect.any(Object),
-      );
+  it("scans before it reads the rows, skips current schedulers, and schedules missing or past-due ones", async () => {
+    // One instant: the lost-tick re-check reads the schedulers again and must see the same past-due tick.
+    const pastDue = Date.now() - 6 * 60_000;
+    queue.getJobSchedulers.mockImplementation(async () => {
+      events.push("scan");
+      return [scheduler("a"), scheduler("b", { next: pastDue })];
     });
+    selects.push([listed("a"), listed("b"), listed("c")], fresh(), [jobRow("b")], fresh(), [jobRow("c")]);
+    await expect(initializeJobSchedulers()).resolves.toEqual({ success: true, initialized: 2, failed: 0 });
+    expect(events.slice(0, 2)).toEqual(["scan", "select"]);
+    expect(upserted()).toEqual(["scheduled-job-b", "scheduled-job-c"]);
+    expect(queue.removeJobScheduler).not.toHaveBeenCalled();
+  });
+
+  it("leaves a past-due scheduler whose tick is still waiting, so a backlog never drops a cron run", async () => {
+    const next = Date.now() - 10 * 60_000;
+    queue.getJobSchedulers.mockResolvedValue([scheduler("a", { next })]);
+    queue.getJobState.mockImplementation(async (id: string) => (id === `repeat:scheduled-job-a:${next}` ? "delayed" : "unknown"));
+    selects.push([listed("a")]);
+    await initializeJobSchedulers();
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
+  });
+
+  it("reschedules a past-due scheduler whose tick is gone or kept as completed", async () => {
+    const next = Date.now() - 10 * 60_000;
+    queue.getJobSchedulers.mockResolvedValue([scheduler("a", { next }), scheduler("b", { next })]);
+    queue.getJobState.mockImplementation(async (id: string) => (id.includes("scheduled-job-b") ? "completed" : "unknown"));
+    selects.push([listed("a"), listed("b")], fresh(), [jobRow("a")], fresh(), [jobRow("b")]);
+    await initializeJobSchedulers();
+    expect(upserted()).toEqual(["scheduled-job-a", "scheduled-job-b"]);
+  });
+
+  it("does not reschedule a past-due scheduler whose worker created the next tick since the scan", async () => {
+    const next = Date.now() - 10 * 60_000;
+    queue.getJobSchedulers.mockResolvedValue([scheduler("a", { next })]);
+    queue.getJobScheduler.mockResolvedValue({ key: "scheduled-job-a", next: Date.now() + 60_000 });
+    selects.push([listed("a")]);
+    await initializeJobSchedulers();
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
+  });
+
+  it("keeps a past-due scheduler whose tick is still waiting even with a legacy repeatable next to it, and drops the legacy one", async () => {
+    const next = Date.now() - 10 * 60_000;
+    queue.getJobSchedulers.mockResolvedValue([scheduler("a", { next }), { key: "md5:a", name: "scheduled-job-a", pattern: "*/5 * * * *", next }]);
+    queue.getJobState.mockImplementation(async (id: string) => (id === `repeat:scheduled-job-a:${next}` ? "waiting" : "unknown"));
+    selects.push([listed("a")]);
+    await initializeJobSchedulers();
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
+    expect(queue.removeRepeatableByKey).toHaveBeenCalledWith("md5:a");
+  });
+
+  it("reschedules a scheduler on a stale cron or an unrecorded scheduledJobId", async () => {
+    queue.getJobSchedulers.mockResolvedValue([scheduler("a", { pattern: "*/5 * * * *" }), scheduler("b")]);
+    selects.push([listed("a"), listed("b", { scheduledJobId: null })], fresh(), [jobRow("a")], fresh(), [jobRow("b")]);
+    await initializeJobSchedulers();
+    expect(upserted()).toEqual(["scheduled-job-a", "scheduled-job-b"]);
+    expect(updates).toContainEqual({ scheduledJobId: "b", nextRunAt: new Date("2026-01-01T00:00:00Z") });
+  });
+
+  it("removes schedulers of jobs that are not live cron jobs, and non-job names", async () => {
+    queue.getJobSchedulers.mockResolvedValue([scheduler("a"), scheduler("gone"), { key: "other", name: "other" }]);
+    selects.push([listed("a")]);
+    await initializeJobSchedulers();
+    expect(queue.removeJobScheduler.mock.calls.map(([key]) => key).sort()).toEqual(["other", "scheduled-job-gone"]);
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
+  });
+
+  it("migrates a legacy repeatable: upserts the scheduler first, then removes every legacy key of the job", async () => {
+    queue.getJobSchedulers.mockResolvedValue([legacy("a"), legacy("a", "md5:old", "*/5 * * * *")]);
+    queue.upsertJobScheduler.mockImplementation(async () => void events.push("upsert"));
+    queue.removeRepeatableByKey.mockImplementation(async () => void events.push("remove-legacy"));
+    selects.push([listed("a")], fresh(), [jobRow("a")]);
+    await expect(initializeJobSchedulers()).resolves.toMatchObject({ initialized: 1, failed: 0 });
+    expect(events.filter((e) => e !== "select")).toEqual(["upsert", "remove-legacy", "remove-legacy"]);
+    expect(queue.removeRepeatableByKey.mock.calls.map(([key]) => key).sort()).toEqual(["md5:a", "md5:old"]);
+  });
+
+  it("drops a legacy repeatable next to a current scheduler, and one of a job that should not run", async () => {
+    queue.getJobSchedulers.mockResolvedValue([scheduler("a"), legacy("a"), legacy("gone")]);
+    selects.push([listed("a")]);
+    await initializeJobSchedulers();
+    expect(queue.removeRepeatableByKey.mock.calls.map(([key]) => key).sort()).toEqual(["md5:a", "md5:gone"]);
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
+  });
+
+  it("upserts every live job when the scan fails", async () => {
+    queue.getJobSchedulers.mockRejectedValue(new Error("redis blip"));
+    selects.push([listed("a")], fresh(), [jobRow("a")]);
+    await expect(initializeJobSchedulers()).resolves.toMatchObject({ success: true, initialized: 1 });
+  });
+
+  it("leaves a job whose cron changed or that is being deleted since the list was read", async () => {
+    selects.push([listed("a", { scheduledJobId: null }), listed("b", { scheduledJobId: null })], fresh("*/5 * * * *"), [{ cron: CRON, deletingAt: new Date() }]);
+    await expect(initializeJobSchedulers()).resolves.toMatchObject({ initialized: 0, failed: 0 });
+    expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
+  });
+
+  it("counts one failing job and keeps going", async () => {
+    queue.upsertJobScheduler.mockRejectedValueOnce(new Error("blip"));
+    selects.push([listed("a", { scheduledJobId: null }), listed("b", { scheduledJobId: null })], fresh(), [jobRow("a")], fresh(), [jobRow("b")]);
+    await expect(initializeJobSchedulers()).resolves.toEqual({ success: true, initialized: 1, failed: 1 });
+  });
+
+  it("stops and counts the rest as failed once the renewal finds another replica holds the lock", async () => {
+    jest.useFakeTimers({ now: 0 });
+    try {
+      redis.eval.mockResolvedValue(0); // renewal: not the owner any more
+      selects.push([listed("a", { scheduledJobId: null }), listed("b", { scheduledJobId: null })], fresh(), [jobRow("a")]);
+      queue.upsertJobScheduler.mockImplementation(async () => {
+        await jest.advanceTimersByTimeAsync(30_000);
+      });
+      await expect(initializeJobSchedulers()).resolves.toEqual({ success: false, initialized: 1, failed: 1 });
+      expect(redis.eval.mock.calls.some(([script]) => String(script).includes("expire"))).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe("cleanupJobScheduler", () => {
+  it("removes orphaned schedules and keeps live ones", async () => {
+    queue.getJobSchedulers.mockResolvedValue([scheduler("a"), scheduler("gone")]);
+    selects.push([{ id: "a" }]);
+    await expect(cleanupJobScheduler()).resolves.toBe(true);
+    expect(queue.removeJobScheduler.mock.calls).toEqual([["scheduled-job-gone"]]);
+  });
+
+  it("reports a failure as false", async () => {
+    queue.getJobSchedulers.mockRejectedValue(new Error("redis down"));
+    await expect(cleanupJobScheduler()).resolves.toBe(false);
+  });
+});
+
+describe("repairJobSchedules", () => {
+  it("schedules only live jobs whose scheduler is missing, with one scan", async () => {
+    queue.getJobSchedulers.mockResolvedValue([scheduler("a")]);
+    selects.push([listed("a"), listed("b")], fresh(), [jobRow("b")]);
+    await expect(repairJobSchedules()).resolves.toEqual({ repaired: 1, failed: 0 });
+    expect(upserted()).toEqual(["scheduled-job-b"]);
+    expect(queue.getJobSchedulers).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps going after one job fails", async () => {
+    selects.push([listed("b", { scheduledJobId: null }), listed("c", { scheduledJobId: null })], fresh(), [], fresh(), [jobRow("c")]); // b vanished inside scheduleJob
+    await expect(repairJobSchedules()).resolves.toEqual({ repaired: 1, failed: 1 });
+    expect(upserted()).toEqual(["scheduled-job-c"]);
+  });
+
+  it("skips while another sweep holds its lock, and backs off (never blocks) while init runs", async () => {
+    redis.set.mockResolvedValue(null);
+    await expect(repairJobSchedules()).resolves.toEqual({ repaired: 0, failed: 0, skipped: true });
+    redis.set.mockResolvedValue("OK");
+    redis.exists.mockResolvedValue(1);
+    await expect(repairJobSchedules()).resolves.toEqual({ repaired: 0, failed: 0, skipped: true });
+    expect(redis.set).toHaveBeenCalledTimes(1); // init's key only read, never taken
+    expect(redis.set.mock.calls[0][0]).toBe("job:scheduler:repair:lock");
+    expect(queue.getJobSchedulers).not.toHaveBeenCalled();
+  });
+
+  it("starts after the last job handled, so failing rows cannot starve the rest", async () => {
+    selects.push([listed("b", { scheduledJobId: null }), listed("c", { scheduledJobId: null })], fresh(), [], fresh(), []); // both fail; cursor ends at c
+    await repairJobSchedules();
+    selects.push([listed("b", { scheduledJobId: null }), listed("c", { scheduledJobId: null }), listed("d", { scheduledJobId: null })], fresh(), [jobRow("d")]);
+    await repairJobSchedules();
+    expect(upserted()).toEqual(["scheduled-job-d"]);
+  });
+
+  it("removes a delayed tick whose schedule is gone", async () => {
+    redis.zrange.mockResolvedValueOnce(["repeat:scheduled-job-gone:100", "repeat:scheduled-job-a:200"]);
+    redis.zscore.mockImplementation(async (_key: string, member: string) => (member === "scheduled-job-a" ? "200" : null));
+    selects.push([listed("a")]);
+    queue.getJobSchedulers.mockResolvedValue([scheduler("a")]);
+    await repairJobSchedules();
+    expect(queue.remove.mock.calls).toEqual([["repeat:scheduled-job-gone:100"]]);
   });
 });

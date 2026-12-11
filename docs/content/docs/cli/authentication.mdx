@@ -1,9 +1,9 @@
 ---
 title: Authentication
-description: Sign in to the Supercheck CLI with device login or create a CLI token manually. Set environment variables for CI and use trigger keys securely.
+description: Sign in to the Supercheck CLI with device login or a CLI token, set environment variables for CI and use trigger keys securely.
 ---
 
-Prefixed tokens identify the type and scope of access.
+Sign in with browser login, or use a CLI token or trigger key for CI. The token prefix shows its type and scope.
 
 ## Token types
 
@@ -12,7 +12,7 @@ Prefixed tokens identify the type and scope of access.
 | **CLI token (PAT)** | `sck_live_` | CLI and API access | Project-scoped, inherits the creator's RBAC permissions |
 | **Trigger key** | `sck_trigger_` | CI/CD job triggers | Single job |
 
-## Sign In
+## Sign in
 
 <Steps>
 <Step>
@@ -23,7 +23,7 @@ Prefixed tokens identify the type and scope of access.
 supercheck login
 ```
 
-The CLI prints a URL and a short code. You approve the request in your browser and choose the project the CLI may access. If your account uses [two-factor authentication](/docs/app/admin/two-factor), a browser that is already signed in approves without a code. You are asked for your code only when approving requires you to sign in.
+The CLI prints a URL and a short code. Approve it in your browser and choose the project the CLI may access. With [two-factor authentication](/docs/app/admin/two-factor), a browser that is already signed in approves without a code.
 
 </Step>
 <Step>
@@ -34,7 +34,7 @@ The CLI prints a URL and a short code. You approve the request in your browser a
 supercheck whoami
 ```
 
-Shows your API URL, project and role. `supercheck --json whoami` adds the organization. Token identity and expiry appear when your role can view API keys. A project viewer lacks the API key permission, so it cannot create a CLI token or sign in with the CLI. A 401 hints at `supercheck login --reauth` or a valid `SUPERCHECK_TOKEN`.
+Shows your API URL, project and role. `--json` adds the organization. Token identity and expiry appear when your role can view API keys. A project viewer cannot create a CLI token or sign in with the CLI. On a 401, run `supercheck login --reauth` or set a valid `SUPERCHECK_TOKEN`.
 
 </Step>
 </Steps>
@@ -52,9 +52,12 @@ sequenceDiagram
     S-->>C: Project-scoped CLI key (90 days)
 ```
 
-The key from browser login is project-scoped, expires after 90 days and appears under **CLI Tokens**, where you can revoke it. Each project holds up to 20 active (enabled and unexpired) CLI tokens, and every browser login creates one, so revoke unused tokens. Signing in to the dashboard does not authenticate the CLI. Flags: [`supercheck login`](/docs/cli/commands#supercheck-login).
+- The browser-login key is project-scoped, expires after 90 days and appears under **CLI Tokens**, where you can revoke it.
+- Each project holds up to 20 active (enabled and unexpired) CLI tokens. Every browser login creates one, so revoke unused tokens.
+- Signing in to the dashboard does not authenticate the CLI.
+- Resetting your account password revokes all your CLI tokens, recorder keys and connected MCP apps, retrying in the background if needed. Trigger keys are not affected.
 
-Resetting your account password revokes all your CLI tokens, recorder keys and connected MCP apps. If revocation fails, it is retried in the background until it succeeds. Trigger keys are not affected.
+Flags: [`supercheck login`](/docs/cli/commands#supercheck-login).
 
 ## Create a token manually
 
@@ -70,11 +73,11 @@ curl -X POST https://app.supercheck.io/api/cli-tokens \
   -d '{"name": "CI/CD Pipeline"}'
 ```
 
-Enable, disable or revoke tokens from the dashboard. `supercheck logout` revokes the key it stored (best effort) and clears stored credentials; `--keep-key` only clears them locally.
+Enable, disable or revoke tokens from the dashboard. Tokens and job trigger keys created with a token are revoked, and disabled, together with it, and a token can only re-enable tokens it created. `supercheck logout` revokes only the key it stored (best effort) and clears stored credentials. Tokens and trigger keys created with it keep working, so CI is not affected, and logout prints how many it left active, when any remain. A logged-out token no longer exists, so it cannot be revoked from the dashboard. Its keys move to the token that created it, if there is one, and revoking that token still removes them. Otherwise revoke them one by one: tokens under **Organization → CLI Tokens**, trigger keys in each job's CI/CD settings. `--keep-key` only clears credentials locally.
 
 ## Trigger keys
 
-A trigger key (`sck_trigger_*`) can only trigger one job. It cannot access other API resources or authenticate other commands.
+A trigger key (`sck_trigger_*`) can only trigger one job. It cannot call other API resources or authenticate other commands.
 
 ```bash
 export SUPERCHECK_TRIGGER_KEY="sck_trigger_..."
@@ -82,7 +85,7 @@ curl -X POST https://app.supercheck.io/api/jobs/<id>/trigger \
   -H "Authorization: Bearer $SUPERCHECK_TRIGGER_KEY"
 ```
 
-`job trigger --wait` also needs a CLI token that can read job details and run results in that project. Creating a trigger key requires `--show-secrets`, because its value is returned once.
+`job trigger --wait` also needs a CLI token that can read job details and run results. Creating a trigger key needs `--show-secrets`, because its value is returned once.
 
 ## Environment variables
 
@@ -97,10 +100,10 @@ curl -X POST https://app.supercheck.io/api/jobs/<id>/trigger \
 | `NO_PROXY` | No | Hosts to bypass the proxy (comma-separated) |
 | `SUPERCHECK_REQUEST_TIMEOUT_MS` | No | Timeout for browser-login requests in milliseconds (5000 to 120000, default 30000) |
 
-`SUPERCHECK_ORG` and `SUPERCHECK_PROJECT` override the matching `supercheck.config.ts` fields. The project-scoped token decides actual API access. `test run --offline` and `job run --local --offline` need no credential.
+`SUPERCHECK_ORG` and `SUPERCHECK_PROJECT` override the matching `supercheck.config.ts` fields. The token decides actual access. Offline runs need no credential.
 
 <Callout type="warn">
-`SUPERCHECK_TOKEN`, `SUPERCHECK_URL`, `SUPERCHECK_TRIGGER_KEY`, every proxy setting (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, in either case) and the TLS settings `NODE_TLS_REJECT_UNAUTHORIZED`, `NODE_EXTRA_CA_CERTS`, `NODE_OPTIONS`, `NODE_USE_ENV_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR` and any `DOTENV_*` variable are not read from a project's `.env` file, because a hostile repository could use them to intercept your token. Export them in your shell, use your CI secret store, or run `supercheck login`. Other `.env` variables, such as `SUPERCHECK_ORG` and `SUPERCHECK_PROJECT`, still load.
+The CLI does not read these from a project's `.env` file, because a hostile repository could use them to intercept your token: `SUPERCHECK_TOKEN`, `SUPERCHECK_URL`, `SUPERCHECK_TRIGGER_KEY`, every proxy setting (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, either case), `NODE_TLS_REJECT_UNAUTHORIZED`, `NODE_EXTRA_CA_CERTS`, `NODE_OPTIONS`, `NODE_USE_ENV_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR` and any `DOTENV_*`. Export them in your shell, use your CI secret store, or run `supercheck login`. Other `.env` variables, such as `SUPERCHECK_ORG`, still load.
 </Callout>
 
 ## Security
@@ -113,21 +116,23 @@ curl -X POST https://app.supercheck.io/api/jobs/<id>/trigger \
 | Prefer trigger keys when you only need to trigger a job | Least privilege |
 | Avoid `--show-secrets` in CI logs, shared terminals and agent transcripts | It reveals sensitive values |
 
-The CLI redacts credential fields in output by default: notification provider webhook URLs, Discord and Teams webhook credentials and provider config headers. Monitor target URLs stay visible; `Authorization` and `Cookie` headers are masked.
+Output redacts credential fields by default: notification webhook URLs, Discord and Teams webhook credentials and provider config headers. Monitor target URLs stay visible; `Authorization` and `Cookie` headers are masked.
 
-Organization and billing administration, member management, creating projects, and deleting, restoring or cancelling deletion of an organization or project need a browser session. Project-scoped CLI tokens get `403` for these, even for organization administrators. Tokens still support scoped organization and project discovery, authentication context and authorized resource operations in their project.
+Organization and billing administration, member management, project creation, and deleting, restoring or cancelling deletion of an organization or project need a browser session. CLI tokens get `403` for these, even for organization administrators.
 
 <Accordions>
 <Accordion title="Repository trust and .env warnings" id="repository-trust">
 
-In human-readable mode the CLI warns when a `.env` sets a protected variable (JSON output is unchanged). Commands that load `supercheck.config.ts` still execute that file, which is code: do not run `deploy`, `pull` or `diff` in a repository you do not trust. `onboard`, `discover`, `link`, `plan`, `ci`, `agent` and `doctor` never run it (`doctor --fix` does run `npx playwright install` from the repository, so use it only where you trust the repository).
+In human-readable mode the CLI warns when a `.env` sets a protected variable (JSON output is unchanged).
 
-If your config reads `process.env.SUPERCHECK_URL` from `.env`, export it in your shell or CI instead, or the CLI uses the default URL.
+- Commands that load `supercheck.config.ts` execute it as code. Do not run `deploy`, `pull` or `diff` in a repository you do not trust.
+- `onboard`, `discover`, `link`, `plan`, `ci`, `agent` and `doctor` never run it. `doctor --fix` runs `npx playwright install` from the repository, so use it only where you trust the repository.
+- If your config reads `process.env.SUPERCHECK_URL` from `.env`, export it in your shell or CI instead, or the CLI uses the default URL.
 
 </Accordion>
 <Accordion title="Rate limits" id="rate-limits">
 
-Trigger keys default to 100 requests per 60-second window; administrators can set a different limit per key. Other endpoints may have their own limits. On `429`, the CLI backs off exponentially, honors `Retry-After` and retries idempotent requests.
+Trigger keys default to 100 requests per 60 seconds; administrators can set a limit per key. On `429`, the CLI backs off exponentially, honors `Retry-After` and retries idempotent requests.
 
 </Accordion>
 </Accordions>

@@ -20,10 +20,15 @@ This release adds deploy tracking and monitor flags.
 - **Monitor flags.** `monitor create` and `monitor update` take `--location` and `--location-strategy`, website SSL flags (`--ssl-check`, `--ssl-warning-days`, `--ssl-alert`), `--request-header`, `--body`, `--body-file`, `--expected-status`, `--keyword`, `--keyword-absent`, and alert flags (`--alerts`, `--failure-threshold`, `--recovery-threshold`, `--notify`, `--incident`, `--incident-severity`).
 - **`validate` checks monitors.** `supercheck validate` also checks the monitors in the config offline and lists every problem.
 
+### Changed
+
+- **`logout` reports kept keys.** When CLI tokens or trigger keys created with the token stay active, `logout` says how many and where to revoke them; `logout --json` adds them as `kept`. Needs a server that reports them.
+
 ### Fixed
 
 - **Script validation messages.** `validate`, `test validate`, `deploy` and `job` commands show the server's explanation of a script error instead of a generic request failure.
 - **Monitor create help.** `monitor create --help` states the default incident and alert settings.
+- **Flaky connections.** Requests that fail before they are sent (connect timeout, refused, DNS) are retried, writes included. A read request that times out is retried once; file and export downloads are not.
 - **Monitor method.** `monitor create` no longer adds `method` to ping, port and synthetic monitors.
 - **`plan` output.** `plan` no longer shows the reason as a status or repeats the status.
 - **Confirmation errors.** `maintenance delete`, `incident resolve` and `upgrade` without `--force` (or `--yes`) in a non-interactive session now fail with `CONFIRMATION_REQUIRED` and the command to re-run, like other commands.

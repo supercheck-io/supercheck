@@ -16,7 +16,7 @@ import {
 } from "fumadocs-ui/components/ui/navigation-menu";
 import { ArrowRight, ChevronDown, Menu, Search, X } from "lucide-react";
 import { ThemeToggle } from "./theme-toggle";
-import { DEMO_URL, GITHUB_URL, isExternal, navMenus, type NavItem, type NavMenu } from "../lib/site-nav";
+import { DEMO_URL, GITHUB_URL, SIGN_IN_URL, SIGN_UP_URL, isExternal, navMenus, type NavItem, type NavMenu } from "../lib/site-nav";
 
 const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary";
@@ -218,13 +218,25 @@ function MobileNav({ open, onClose }: { open: boolean; onClose: () => void }) {
             </Link>
           ))}
           <a
+            href={SIGN_UP_URL}
+            className={`${focusRing} inline-flex items-center justify-center gap-2 rounded-md bg-fd-foreground px-4 py-2.5 text-sm font-medium text-fd-background`}
+          >
+            Start free
+            <ArrowRight className="size-4" aria-hidden="true" />
+          </a>
+          <a
+            href={SIGN_IN_URL}
+            className={`${focusRing} inline-flex items-center justify-center rounded-md border border-fd-border px-4 py-2.5 text-sm font-medium`}
+          >
+            Sign in
+          </a>
+          <a
             href={DEMO_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className={`${focusRing} inline-flex items-center justify-center gap-2 rounded-md bg-fd-foreground px-4 py-2.5 text-sm font-medium text-fd-background`}
+            className={`${focusRing} rounded-md text-sm font-semibold`}
           >
-            Try the live demo
-            <ArrowRight className="size-4" aria-hidden="true" />
+            Live demo
           </a>
         </div>
       </nav>
@@ -284,12 +296,16 @@ export function SiteHeader() {
             className={`${focusRing} inline-flex rounded-md p-2 text-fd-muted-foreground transition-colors hover:text-fd-foreground`}
           />
           <a
-            href={DEMO_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`${focusRing} ml-1 hidden rounded-md bg-fd-foreground px-3 py-1.5 text-sm font-medium text-fd-background transition-opacity hover:opacity-85 lg:inline-flex`}
+            href={SIGN_IN_URL}
+            className={`${focusRing} ml-1 hidden rounded-md px-3 py-1.5 text-sm font-medium text-fd-muted-foreground transition-colors hover:text-fd-foreground lg:inline-flex`}
           >
-            Live demo
+            Sign in
+          </a>
+          <a
+            href={SIGN_UP_URL}
+            className={`${focusRing} hidden rounded-md bg-fd-foreground px-3 py-1.5 text-sm font-medium text-fd-background transition-opacity hover:opacity-85 md:inline-flex`}
+          >
+            Start free
           </a>
           <button
             type="button"

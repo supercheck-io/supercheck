@@ -280,6 +280,16 @@ describe("Jobs route regressions", () => {
     expect(mockDb.transaction).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["POST", () => POST(new NextRequest("http://localhost/api/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Bad enum", tests: [{ id: TEST_ID }], jobType: "banana" }) }))],
+    ["PUT", () => PUT(new Request("http://localhost/api/jobs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: "00000000-0000-4000-8000-000000000005", name: "Bad enum", tests: [{ id: TEST_ID }], jobType: "banana" }) }))],
+  ])("%s /api/jobs rejects an unknown jobType instead of saving a Playwright job", async (_method, send) => {
+    const response = await send();
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe("jobType must be playwright or k6");
+    expect(mockDb.transaction).not.toHaveBeenCalled();
+  });
+
   it("PUT /api/jobs rejects jobType changes after creation", async () => {
     const existingJobQuery = {
       from: jest.fn().mockReturnValue({

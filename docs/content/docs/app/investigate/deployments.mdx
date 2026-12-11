@@ -1,10 +1,10 @@
 ---
 title: Deploy tracking
-description: Record deploys from CI so incidents and investigations line up with releases
+description: Record deploys from CI so incidents and investigations line up with your releases.
 icon: Rocket
 ---
 
-Most incidents start with a change. Record each deploy from your pipeline, and Supercheck shows it on the service page and gives it to AI SRE as evidence when an incident opens.
+Most incidents start with a change. Record each deploy from your pipeline. Supercheck shows it on the service page and gives it to AI SRE as evidence when an incident opens.
 
 ```text
  deploy job ──► supercheck deployments record ──► POST /api/sre/deployments
@@ -17,13 +17,13 @@ Most incidents start with a change. Record each deploy from your pipeline, and S
 
 ## Record a deploy
 
-Add one step to the job that deploys your service, after the deploy succeeds. The service name must match an active service in the [service catalog](/docs/app/admin/ai-sre-setup#services) of the token's project.
+Add one step to your deploy job, after the deploy succeeds. The service name must match an active service in the [service catalog](/docs/app/admin/ai-sre-setup#services) of the token's project. The token needs Project Editor or above.
 
 ```bash
 supercheck deployments record --service checkout-api --env production --release v1.4.2
 ```
 
-In GitHub Actions and GitLab CI the command fills in the commit SHA, author, a link to the run and a run reference by itself. Flags you pass win over detected values.
+In GitHub Actions and GitLab CI the command fills in the commit SHA, author, run link and run reference itself. Flags you pass win.
 
 <Tabs items={['GitHub Actions', 'GitLab CI']}>
 <Tab value="GitHub Actions">
@@ -63,11 +63,15 @@ deploy:
 </Tab>
 </Tabs>
 
-To show a deploy while it runs, record it twice in the same run: `--status in_progress` before, then `succeeded` or `failed` after. Both calls carry the same run reference, so they update one deploy. A repeated `in_progress` call never undoes a finished deploy, and the environment of the first call is kept. If the job is cancelled between the two calls, the deploy stays **In progress**: record the final status from a step that always runs, as in the examples (`if: always()` in GitHub Actions, `after_script` in GitLab CI).
+To show a deploy while it runs, record it twice in the same run: `--status in_progress` before, then `succeeded` or `failed` after. Both calls share a run reference, so they update one deploy. A repeated `in_progress` never undoes a finished deploy. A later call that leaves out the environment continues the one in-progress deploy with that reference. Record the final status from a step that always runs, as above. Otherwise a cancelled job leaves the deploy **In progress**.
 
-A reference names one deploy. With your own `--ref`, use a new value for every deploy: reusing one updates the earlier deploy instead of adding a new one. When one run deploys the same service to the same environment from several jobs (a matrix), pass `--ref` with the job name so each job is its own deploy. References are not secrets.
+<Accordions>
+<Accordion title="References" id="references">
+A reference names one deploy per environment: the same reference sent for `production` and `staging` makes two deploys. With your own `--ref`, use a new value per deploy. Reusing one updates the earlier deploy. When one run deploys the same service to the same environment from several jobs (a matrix), pass `--ref` with the job name. References are not secrets.
+</Accordion>
+</Accordions>
 
-The token needs a role that can edit services (Project Editor or above). Viewers can list deploys.
+Viewers can list deploys.
 
 ## Fields
 
@@ -79,10 +83,10 @@ The token needs a role that can edit services (Project Editor or above). Viewers
 | `--commit` | `commitSha` | 7 to 40 hex characters |
 | `--message` | `commitMessage` | Up to 2,000 characters |
 | `--author` | `author` | Who deployed |
-| `--url` | `url` | http or https link to the pipeline, release or pull request, without credentials. Stored and returned by the API, never fetched |
+| `--url` | `url` | http or https link to the pipeline, release or pull request, without credentials. Stored and returned, never fetched |
 | `--status` | `status` | `in_progress`, `succeeded` (default), `failed` or `rolled_back` |
-| `--ref` | `sourceRef` | Your own reference; repeat calls with the same one update the deploy |
-| `--started-at`, `--finished-at` | `deployedAt`, `finishedAt` | ISO 8601. Up to 30 days in the past and 5 minutes ahead. Without them the start and finish are the time of the call. A later call never moves the finish earlier or the start before an earlier recorded start |
+| `--ref` | `sourceRef` | Your own reference. Repeat calls with the same one update the deploy |
+| `--started-at`, `--finished-at` | `deployedAt`, `finishedAt` | ISO 8601, up to 30 days back and 5 minutes ahead. Default: the time of the call. A later call never moves the finish earlier or the start before an earlier start |
 
 Without the CLI, call the [Record a deployment](/docs/api/ai-sre/recordSreDeployment) endpoint with a CLI token.
 
@@ -91,15 +95,15 @@ Without the CLI, call the [Record a deployment](/docs/api/ai-sre/recordSreDeploy
 | Place | What you see |
 |---|---|
 | **Service page → Recent deployments** | The latest 20 deploys with version, status, environment and commit |
-| **AI SRE** | Evidence briefs, investigations and triage cite deploys of the incident's primary and affected services from 24 hours before its first signal, listed ahead of other evidence. A deploy in the two hours before the incident counts as a stronger lead |
+| **AI SRE** | Evidence briefs, investigations and triage cite deploys of the incident's primary and affected services from 24 hours before its first signal, listed first. A deploy in the two hours before counts as a stronger lead |
 | **CLI** | `supercheck deployments list --service checkout-api --env production` |
 | **MCP** | The read-only `list_deployments` tool |
 
-## Good to know
+## Limits and handling
 
-- Deploys are never shown on public status pages.
-- Commit messages, authors and versions come from your CI. AI SRE treats them as untrusted data and redacts secrets in them before use.
-- Deploys are kept for 13 months. The latest deploy of each service is always kept.
-- Recording is limited to 120 deploys a minute per user or CLI token. The limit is skipped if it cannot be checked, so a deploy job never fails on it.
-- Version, author, reference and commit message are plain text: control characters and direction marks are rejected.
-- To page through `GET /api/sre/deployments`, pass the last row's `deployedAt` as `before` and its `id` as `beforeId`.
+- Deploys never show on public status pages.
+- Commit messages, authors and versions come from your CI. AI SRE treats them as untrusted and redacts secrets in them.
+- Deploys are kept for 13 months. Each service's latest deploy is always kept.
+- Recording is limited to 120 deploys a minute per user or CLI token. If the limit can't be checked, it is skipped, so a deploy job never fails on it.
+- Version, author, reference and commit message are plain text. Control characters and direction marks are rejected.
+- To page `GET /api/sre/deployments`, pass the last row's `deployedAt` as `before` and its `id` as `beforeId`.

@@ -103,6 +103,43 @@ describe("MCP destructive tools", () => {
     expect(built).toMatchObject({ ok: false, error: expect.stringMatching(/destructive/) });
   });
 
+  it("refuses tools not marked read-only in automatic runs, but not in runs someone starts", () => {
+    const args = { namespace: "a" };
+    const none = configWith([entry]);
+    expect(resolveMcpToolCall(none, "get_errors", args, { automatic: true })).toMatchObject({ ok: false });
+    expect(resolveMcpToolCall(none, "get_errors", args)).toMatchObject({ ok: true });
+    expect(resolveMcpToolCall(none, "get_errors", args, { automatic: false })).toMatchObject({ ok: true });
+    expect(resolveMcpToolCall(configWith([{ ...entry, readOnlyHint: false }]), "get_errors", args, { automatic: true })).toMatchObject({ ok: false });
+    expect(resolveMcpToolCall({ mcp: { discovered: [], allowlist: [{ ...entry, readOnlyHint: true }] } }, "get_errors", args, { automatic: true })).toMatchObject({ ok: true });
+    // Entries allowlisted before the hint was stored use the last discovery.
+    const viaDiscovery = { mcp: { discovered: [{ ...discovered[0], readOnlyHint: true }], allowlist: [entry] } };
+    expect(resolveMcpToolCall(viaDiscovery, "get_errors", args, { automatic: true })).toMatchObject({ ok: true });
+  });
+
+  it("fails closed when discovery and the stored read-only flag disagree", () => {
+    const args = { namespace: "a" };
+    const cfg = (stored: boolean, latest: boolean) => ({ mcp: { discovered: [{ ...discovered[0], readOnlyHint: latest }], allowlist: [{ ...entry, readOnlyHint: stored }] } });
+    expect(resolveMcpToolCall(cfg(true, false), "get_errors", args, { automatic: true })).toMatchObject({ ok: false });
+    expect(resolveMcpToolCall(cfg(false, true), "get_errors", args, { automatic: true })).toMatchObject({ ok: false });
+    expect(resolveMcpToolCall(cfg(true, true), "get_errors", args, { automatic: true })).toMatchObject({ ok: true });
+  });
+
+  it("takes the latest discovery's read-only hint when an allowlisted tool is saved again", () => {
+    const first = buildAllowlist([{ ...discovered[0], readOnlyHint: false }], [{ name: "get_errors" }]);
+    if (!first.ok) throw new Error(first.error);
+    const rediscovered = [{ ...discovered[0], readOnlyHint: true }];
+    const saved = buildAllowlist(rediscovered, [{ name: "get_errors" }], first.allowlist);
+    if (!saved.ok) throw new Error(saved.error);
+    expect(saved.allowlist[0].readOnlyHint).toBe(true);
+    const args = { namespace: "a" };
+    expect(resolveMcpToolCall({ mcp: { discovered: rediscovered, allowlist: saved.allowlist } }, "get_errors", args, { automatic: true })).toMatchObject({ ok: true });
+  });
+
+  it("stores the read-only hint on the allowlist entry", () => {
+    const built = buildAllowlist([{ ...discovered[0], readOnlyHint: true }], [{ name: "get_errors" }]);
+    expect(built).toMatchObject({ ok: true, allowlist: [{ name: "get_errors", readOnlyHint: true }] });
+  });
+
   it("refuses to call a destructive tool, including entries allowlisted before the hint was stored", () => {
     const config = { mcp: { discovered: [destructive], allowlist: [{ ...entry, name: "wipe" }] } };
     expect(resolveMcpToolCall(config, "wipe", { namespace: "a" })).toMatchObject({ ok: false });

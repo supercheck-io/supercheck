@@ -1,10 +1,10 @@
 ---
 title: Notifications
-description: Set up notification channels, thresholds and warnings for failed checks and recoveries
+description: Set up notification channels, thresholds and warnings for failed checks and recoveries.
 icon: BellRing
 ---
 
-Notifications tell your team when monitors fail, jobs break or services recover. **Communicate → Notifications** has two tabs: **Channels** and **Delivery history**.
+Notifications tell your team when monitors fail, jobs break or services recover. **Communicate → Notifications** has **Channels** and **Delivery history** tabs.
 
 ![Notification Channels](/screenshots/notification-channels.webp)
 
@@ -13,8 +13,6 @@ Notifications tell your team when monitors fail, jobs break or services recover.
 <Brands names={["slack", "teams", "discord", "telegram", "webhook"]} />
 
 ![Create a notification channel](/screenshots/notification-channel-dialog.webp)
-
-Email is sent by Supercheck; the others use the service's webhook or bot token. Paging services (PagerDuty, Jira Service Management, Splunk On-Call, Better Stack, incident.io) are webhook channels with a [preset](#webhook-presets): a failure opens a page and the recovery resolves it.
 
 <Steps>
 <Step>
@@ -31,15 +29,17 @@ Select **Test connection**, then save.
 </Step>
 <Step>
 ### Attach it
-Select the channel in a monitor's or job's **Alert Settings**. Saving replaces the linked channels with your selection; channels linked through the API show there too.
+Select the channel in a monitor's or job's **Alert Settings**. Saving replaces the linked channels with your selection.
 </Step>
 </Steps>
 
+Paging services (PagerDuty, Jira Service Management, Splunk On-Call, Better Stack, incident.io) are webhook channels with a [preset](#webhook-presets): a failure opens a page and the recovery resolves it.
+
 | Limit | Value |
 |---|---|
-| Email test sends | 5 per 10 minutes per user, only to your own address or members of your organization, at most 5 recipients |
+| Email test sends | 5 per 10 minutes per user, only to your own address or organization members, at most 5 recipients |
 | Other test sends | 20 per 10 minutes per user |
-| Deleting a channel | Blocked while a monitor or job uses it; remove it from them first |
+| Deleting a channel | Blocked while a monitor or job uses it. Remove it from them first |
 
 ```mermaid
 sequenceDiagram
@@ -65,75 +65,24 @@ sequenceDiagram
 
 ## Channel settings [#provider-configuration]
 
-<Tabs items={['Email', 'Slack', 'Discord', 'Telegram', 'Microsoft Teams', 'Webhook']}>
-<Tab value="Email">
+| Type | What you need |
+|---|---|
+| **Email** | The recipients |
+| **Slack** | An Incoming Webhook URL from the [Slack API](https://api.slack.com/messaging/webhooks) for the channel to post to |
+| **Discord** | A webhook URL: **Server Settings → Integrations → Webhooks**, create a webhook and select the channel |
+| **Telegram** | A bot token from [@BotFather](https://t.me/botfather) and your chat ID (from [@userinfobot](https://t.me/userinfobot)) |
+| **Microsoft Teams** | A Power Automate webhook URL: in the Teams channel select **•••** → **Workflows** → **Create a workflow**, choose **Send webhook alerts to a channel** and pick the channel |
+| **Webhook** | A public HTTPS URL. See the fields below |
 
-Select **Email** and enter the recipients.
+Teams accepts only these HTTPS hosts. Others, such as `outlook.office.com` or `*.azurewebsites.net`, are rejected.
 
-
-</Tab>
-<Tab value="Slack">
-
-<Steps>
-<Step>
-Create an Incoming Webhook in the [Slack API](https://api.slack.com/messaging/webhooks) and select the channel to post to.
-</Step>
-<Step>
-Copy the webhook URL and add it in Supercheck.
-</Step>
-</Steps>
-</Tab>
-<Tab value="Discord">
-
-<Steps>
-<Step>
-In Discord, go to **Server Settings → Integrations → Webhooks**, create a webhook and select the channel.
-</Step>
-<Step>
-Copy the webhook URL and add it in Supercheck.
-</Step>
-</Steps>
-</Tab>
-<Tab value="Telegram">
-
-<Steps>
-<Step>
-Create a bot with [@BotFather](https://t.me/botfather) and copy its token.
-</Step>
-<Step>
-Get your chat ID (use [@userinfobot](https://t.me/userinfobot)).
-</Step>
-<Step>
-Add both in Supercheck.
-</Step>
-</Steps>
-</Tab>
-<Tab value="Microsoft Teams">
-
-Teams receives webhooks through Power Automate Workflows.
-
-<Steps>
-<Step>
-In the Teams channel, select **•••** → **Workflows** → **Create a workflow**.
-</Step>
-<Step>
-Choose the **Send webhook alerts to a channel** template and select the destination channel.
-</Step>
-<Step>
-Copy the generated webhook URL and add it in Supercheck.
-</Step>
-</Steps>
-
-| Accepted host (HTTPS only) | Source |
+| Accepted Teams host | Source |
 |---|---|
 | `*.powerplatform.com` | Power Automate Workflows |
 | `*.logic.azure.com` | Azure Logic Apps |
 | `*.webhook.office.com` | Legacy Office 365 connectors |
 
-Other Microsoft hosts, such as `outlook.office.com` or `*.azurewebsites.net`, are rejected.
-
-</Tab>
-<Tab value="Webhook">
+### Webhook fields
 
 | Field | Notes |
 |---|---|
@@ -144,31 +93,27 @@ Other Microsoft hosts, such as `outlook.office.com` or `*.azurewebsites.net`, ar
 | **Rendered sample payload** (Advanced) | Preview of the body built from sample alert values |
 | **Test diagnostics** | Redacted method, target host, sent header names, HTTP status, elapsed time, request hash and response hash |
 
-- **Advanced** is collapsed by default. It starts open when you edit a custom webhook with saved headers or a body template, and opens by itself when one of its fields has an error.
-- URLs, headers and other credentials are secrets and are cleared when you reopen a channel. Leave a field blank to keep its value, or enter a replacement and use **Test connection**. Saved headers survive only while the URL and preset stay the same; after changing either, enter the API key (Jira Service Management), the API token (incident.io) or the headers again (`{}` for none).
+- **Advanced** is collapsed by default. It opens when you edit a custom webhook with saved headers or a body template, and when one of its fields has an error.
+- Credentials (URLs, headers) are cleared when you reopen a channel. Leave a field blank to keep its value, or enter a replacement and use **Test connection**.
+- Saved headers survive only while the URL and preset stay the same. After changing either, enter the API key (Jira Service Management), the API token (incident.io) or the headers again (`{}` for none).
 
-Use **Test connection** before relying on delivery. See [Webhooks and paging services](#webhook-presets) for presets and templates.
-
-</Tab>
-</Tabs>
-
-Notifications hide credentials in a monitor's target URL: the user name and password, and the values of parameters such as `token`, `key` or `password`, are replaced with `REDACTED`. A number under a measurement or limit name, such as `first_token_ms=800` or `max_tokens=64`, is kept.
+Notifications hide credentials in a monitor's target URL. The user name, password and values of parameters such as `token`, `key` or `password` become `REDACTED`. A number under a measurement or limit name, such as `first_token_ms=800` or `max_tokens=64`, is kept.
 
 ## Webhooks and paging services [#webhook-presets]
 
-Presets fill the method, headers and JSON body for common incident tools. Each asks only for its own credential; the URL, method, headers and body stay editable under **Advanced**. Notification credentials are separate from any [read-only investigation connector](/docs/app/investigate/connectors).
+Presets fill the method, headers and JSON body for common incident tools and ask only for their own credential. Everything stays editable under **Advanced**. These credentials are separate from [investigation connectors](/docs/app/investigate/connectors).
 
 | Preset | Use case | Credential | Setup docs |
 |---|---|---|---|
 | Custom webhook | Default Supercheck payload or a custom JSON template | Optional headers | [Supercheck alerts](/docs/app/communicate/alerts) |
 | PagerDuty Events API v2 | Trigger and resolve incidents using `{{pagerDutyEventAction}}` and `{{dedupKey}}` | **Routing key** (written into the body template) | [PagerDuty Events API v2](https://developer.pagerduty.com/docs/events-api-v2/overview/) |
 | Jira Service Management | Creates alerts with an alias, sent to `api.atlassian.com/jsm/ops/integration/v2/alerts` with `Authorization: GenieKey <integration key>`; recovery closes the alert by alias | **API key** (sent as `Authorization`) | [JSM integration events](https://developer.atlassian.com/cloud/jira/service-desk-ops/rest/v1/api-group-integration-events/) |
-| Splunk On-Call REST endpoint | Send VictorOps/Splunk On-Call `CRITICAL` and `RECOVERY` events | Endpoint **URL** | [Splunk On-Call REST Endpoint](https://help.victorops.com/knowledge-base/rest-endpoint-integration-guide/) |
+| Splunk On-Call REST endpoint | Sends VictorOps/Splunk On-Call `CRITICAL` and `RECOVERY` events | Endpoint **URL** | [Splunk On-Call REST Endpoint](https://help.victorops.com/knowledge-base/rest-endpoint-integration-guide/) |
 | Better Stack webhook | Sends `status: alert` on failure and `status: resolved` on recovery with `dedup_key`. In Better Stack, set the create rule to "status contains alert", the resolve rule to "status contains resolved" and the alert id to `dedup_key` | Endpoint **URL** | [Better Stack incoming webhooks](https://betterstack.com/docs/uptime/incoming-webhooks/) |
 | incident.io alert source | Sends `status: firing` on failure and `status: resolved` on recovery with `deduplication_key` | Endpoint **URL** and **API token** (sent as `Authorization`) | [incident.io alert sources](https://docs.incident.io/alerts/alert-sources) |
 
 <Callout type="warn">
-Preset payloads include placeholders such as `REPLACE_WITH_PAGERDUTY_ROUTING_KEY` and `REPLACE_WITH_JSM_INTEGRATION_KEY`. The typed credential fields replace them; a channel that still holds one is rejected. Check the endpoint URL in the vendor docs, because some providers generate tenant-specific URLs.
+Preset payloads include placeholders such as `REPLACE_WITH_PAGERDUTY_ROUTING_KEY` and `REPLACE_WITH_JSM_INTEGRATION_KEY`. The credential fields replace them, and a channel that still holds one is rejected. Check the endpoint URL in the vendor docs: some providers use tenant-specific URLs.
 </Callout>
 
 ![PagerDuty channel with the routing key field](/screenshots/notification-channel-pagerduty.webp)
@@ -176,7 +121,7 @@ Preset payloads include placeholders such as `REPLACE_WITH_PAGERDUTY_ROUTING_KEY
 <Accordions>
 <Accordion title="Default payload" id="default-payload">
 
-When no body template is provided, Supercheck sends a JSON payload similar to the following. `fields` and `originalPayload.metadata` vary by alert type and the metadata available for that event. A **Response Time** field is added when the monitor is up, formatted as `850 ms` under a second, `4.2 s` under a minute and `4m 19s` above; down alerts leave it out:
+Without a body template, Supercheck sends JSON like this. `fields` and `originalPayload.metadata` vary by alert type. Alerts sent while the monitor is up add a **Response Time** field (`850 ms`, `4.2 s`, `4m 19s`); down alerts leave it out.
 
 ```json
 {
@@ -308,7 +253,7 @@ In Supercheck, create a Webhook channel with the **Splunk On-Call REST endpoint*
 </Step>
 </Steps>
 
-Only `CRITICAL` opens and `RECOVERY` resolves an incident. `{{victorOpsMessageType}}` (alias `{{splunkOnCallMessageType}}`) maps triggers to `CRITICAL` and recoveries to `RECOVERY`; `{{dedupKey}}` as `entity_id` lets the recovery close the same incident. Never send `trigger` or `resolve` in `message_type`: they count as INFO and never auto-resolve.
+Only `CRITICAL` opens and `RECOVERY` resolves an incident. `{{victorOpsMessageType}}` (alias `{{splunkOnCallMessageType}}`) maps triggers to `CRITICAL` and recoveries to `RECOVERY`. `{{dedupKey}}` as `entity_id` lets the recovery close the same incident. Never send `trigger` or `resolve` in `message_type`: they count as INFO and never auto-resolve.
 
 </Accordion>
 </Accordions>
@@ -322,10 +267,10 @@ Each failure alert also opens an incident unless you turn that off in the check'
 
 | Alert | Trigger | Severity |
 |-------|---------|----------|
-| **Failure** | Consecutive failures reach threshold | Error |
-| **Recovery** | Consecutive successes reach threshold after the failure threshold was reached | Success |
-| **SSL** | Certificate expiring, unreadable or renewed. Details in [SSL alerts](#ssl-alerts) | Warning, then Success on renewal |
-| **Warning** | A warning you turned on for the monitor, such as **Ping is late** on a [heartbeat monitor](/docs/app/heartbeat) | Warning; once per episode, never opens an incident |
+| **Failure** | Consecutive failures reach the threshold | Error |
+| **Recovery** | Consecutive successes reach the threshold after the failure threshold was reached | Success |
+| **SSL** | Certificate expiring, unreadable or renewed. See [SSL alerts](#ssl-alerts) | Warning, then Success on renewal |
+| **Warning** | A warning you turned on, such as **Ping is late** on a [heartbeat monitor](/docs/app/heartbeat) | Warning; once per episode, never opens an incident |
 
 A down MCP monitor, including a rejected login, is a normal **Failure** and opens a `sev2` incident by default.
 
@@ -345,7 +290,7 @@ A down MCP monitor, including a rejected login, is a normal **Failure** and open
 
 ### Thresholds
 
-**Failure Threshold** is the number of consecutive failures before the first failure alert; **Recovery Threshold** is the number of consecutive healthy checks before the recovery alert. Both accept 1–5 in the app and 1–100 in the API. A monitor that never reached the failure threshold sends no recovery alert. Thresholds keep network blips from alerting.
+**Failure Threshold** is the consecutive failures before the first failure alert. **Recovery Threshold** is the consecutive healthy checks before the recovery alert. Both accept 1–5 in the app and 1–100 in the API. No failure alert means no recovery alert.
 
 Example with Failure Threshold 3 and Recovery Threshold 2:
 
@@ -358,11 +303,11 @@ Example with Failure Threshold 3 and Recovery Threshold 2:
 | 5 | Pass | 1 success | — |
 | 6 | Pass | 2 successes | **Recovery Alert** |
 
-Check 4 sends nothing because the next reminder waits for the [alert limiting](#alert-limiting) gap. Check 5 resets the failure counter and starts the recovery counter.
+Check 4 sends nothing: the next reminder waits for the [alert limiting](#alert-limiting) gap. Check 5 resets the failure counter.
 
 ### SSL alerts
 
-Turning on **SSL Check** on a website monitor also turns on **Alert on SSL certificate expiration** (you can switch it off). SSL notices are separate from the monitor's up/down result and use its **Alert in _N_ days** window.
+Turning on **SSL Check** on a website monitor also turns on **Alert on SSL certificate expiration** (always on while SSL Check is on). SSL notices are separate from the up/down result and use the monitor's **Alert in _N_ days** window.
 
 | Notice | Sent when | How often |
 |---|---|---|
@@ -371,9 +316,9 @@ Turning on **SSL Check** on a website monitor also turns on **Alert on SSL certi
 | **SSL certificate renewed (valid until _date_)** | After a warning, a check finds a valid certificate outside the window or with a later expiry | Once per warning |
 | **SSL certificate readable again** | After an unreadable warning, a check finds a valid certificate outside the window | Once per warning |
 
-- Renewed and readable notices show as **SSL Renewed** in delivery history, go to the same channels, and never open or resolve an incident. Webhooks receive them as a resolve event with the same `ssl:` key as the warning.
-- A failing channel is retried up to 5 times, then skipped. Turning off SSL alerts or **SSL Check** discards a pending notice.
-- During a [maintenance window](/docs/app/monitor#maintenance-windows), failure, recovery, SSL and SSL renewed notices are held back (renewed notices are sent after the window). Checks still run, but are left out of uptime.
+- Renewed and readable notices show as **SSL Renewed** in delivery history and go to the same channels. They never open or resolve an incident. Webhooks receive them as a resolve event with the same `ssl:` key as the warning.
+- A failing channel is retried up to 5 times, then skipped. Turning off alerts or **SSL Check** discards a pending notice.
+- During a [maintenance window](/docs/app/monitor#maintenance-windows), failure, recovery, SSL and SSL renewed notices are held back. Renewed notices are sent after the window. Checks still run but are left out of uptime.
 
 ### Alert limiting
 
@@ -383,27 +328,27 @@ At most **3 failure alerts** go out per failure streak, for monitors and jobs: t
 - **Monitors:** the first reminder `N` failures after the first alert, the second `2N` after that. An undeliverable alert is retried on the next checks for up to `N` checks, and the next gap counts from when it was sent.
 - The interval is not configurable. A passing run resets the streak, and each recovery sends one alert.
 
-Each channel normally gets an alert once: if one channel fails, only it is retried (up to 5 attempts), and retried checks or parallel workers do not resend. In rare failures (a worker stopping mid-send, a database error while recording the delivery, an upgrade) a channel can get an alert twice, so integrations should de-duplicate on the alert's dedup key.
+A channel normally gets each alert once, and only a failing channel is retried (up to 5 attempts). In rare failures (worker stopped mid-send, database error, upgrade) a channel can get an alert twice, so de-duplicate on the dedup key.
 
 ## Warnings
 
 Warnings report a problem that is not an outage yet. They:
 
-- never open or resolve an incident and are never sent to paging services;
+- never open or resolve an incident, and are never sent to paging services;
 - don't count toward failure or recovery thresholds;
 - are held back during [maintenance windows](/docs/app/monitor#maintenance-windows).
 
-Turn them on or off per monitor under **Warnings** in the alert settings; only warnings that apply to the monitor type are listed. **Ping is late** is off by default. The MCP and AI endpoint warnings are on, but the slow and token warnings send nothing until you set their limit.
+Turn them on or off per monitor under **Warnings** in the alert settings. Only warnings that apply to the monitor type are listed. **Ping is late** is off by default. The MCP and AI endpoint warnings are on, but the slow and token warnings send nothing until you set their limit.
 
 | Warning | Monitor type | Sent when |
 |---|---|---|
-| **Ping is late** | Heartbeat | A ping has not arrived on time, but the grace period has not ended. Sent once per late period. If the grace period ends without a ping, the monitor goes down and the normal failure alert follows |
-| **Tools changed** (`mcp_tools_changed`) | MCP | The server's tool list, a tool description or an input schema changed since the last check. Sent once per change |
-| **MCP slow** (`mcp_slow`) | MCP | Checks were slower than **Slow after (ms)** for 3 checks in a row. Sent once per slow stretch |
-| **Slow first token** (`ai_slow_first_token`) | AI Endpoint | The first token was slower than **Warn when first token is slower than (ms)** for 3 checks in a row. Sent once per slow stretch |
-| **Model changed** (`ai_model_changed`) | AI Endpoint | The reply came from a different model than the last check. Sent once per new model |
-| **Single failed agent run** (`agent_run_failed`) | Synthetic, agent test | A run of an agent test failed but the failure threshold is not reached yet. On by default. Sent once per failed streak; the incident follows when the threshold is reached |
-| **Tokens high** (`ai_tokens_high`) | AI Endpoint | A reply used more tokens than **Warn when a call uses more tokens than**. Sent once per stretch |
+| **Ping is late** | Heartbeat | A ping is late but the grace period has not ended. Once per late period. If the grace period ends without a ping, the monitor goes down and the normal failure alert follows |
+| **Tools changed** (`mcp_tools_changed`) | MCP | The tool list, a tool description or an input schema changed since the last check. Once per change |
+| **MCP slow** (`mcp_slow`) | MCP | Checks were slower than **Slow after (ms)** 3 times in a row. Once per slow stretch |
+| **Slow first token** (`ai_slow_first_token`) | AI Endpoint | The first token was slower than **Warn when first token is slower than (ms)** 3 checks in a row. Once per slow stretch |
+| **Model changed** (`ai_model_changed`) | AI Endpoint | The reply came from a different model than the last check. Once per new model |
+| **Single failed agent run** (`agent_run_failed`) | Synthetic, agent test | An agent test run failed but the failure threshold is not reached yet. On by default. Once per failed streak; the incident follows at the threshold |
+| **Tokens high** (`ai_tokens_high`) | AI Endpoint | A reply used more tokens than **Warn when a call uses more tokens than**. Once per stretch |
 
 | Where | What a warning looks like |
 |---|---|
@@ -422,7 +367,7 @@ Turn them on or off per monitor under **Warnings** in the alert settings; only w
 On **Communicate → Notifications → Channels**, open the channel's menu and select **Send test page** (webhooks and paging services) or **Send test message** (other channels). Saved secrets are reused.
 </Step>
 <Step>
-Confirm with **Send test page** in the dialog; nothing is sent before that. A test page is a real page and can wake whoever is on call.
+Confirm with **Send test page** in the dialog. Nothing is sent before that. A test page is a real page and can wake whoever is on call.
 </Step>
 <Step>
 For a paging service, **Resolve test page** closes it again, including one left open by an earlier test.
@@ -439,9 +384,9 @@ For a paging service, **Resolve test page** closes it again, including one left 
 |---|---|---|
 | HTTP 429, 5xx or network error | Up to 3 times, honouring `Retry-After` up to 10 seconds | — |
 | HTTP 400 or 404 | No | Delivery fails |
-| HTTP 401 or 403 | No, and not on later checks either | Channel shows **Check the integration key** until a delivery succeeds |
+| HTTP 401 or 403 | No, and not on later checks either | Channel shows **Check the integration key** (if the latest delivery in the past 7 days was rejected) until a delivery succeeds |
 
-A channel whose latest delivery in the past 7 days was rejected with 401 or 403 shows **Check the integration key**; any other failed latest delivery shows **Last delivery failed**.
+Any other failed latest delivery shows **Last delivery failed**.
 
 When a paging service still fails and the check opens an incident:
 
@@ -456,14 +401,14 @@ Monitors that page only a paging service and open no incidents have no fallback.
 ### One-way paging
 
 - Supercheck sends trigger and resolve events only. Acknowledging or closing the page in the paging service does not change the Supercheck incident, so acknowledge or resolve it in Supercheck too.
-- Incident reminders and escalation are never sent to paging services; the service repeats and escalates its own page.
+- Incident reminders and escalation are never sent to paging services. The service repeats and escalates its own page.
 - A job's page resolves once, on the first passing run after the failure (past its recovery threshold), whether or not **Job success** is on. Later passing runs send nothing.
 
 ## Delivery history
 
-**Notifications → Delivery history** lists the latest 200 alert notifications. Incident updates and test sends are not listed; a test send shows its result in the channel's **Last test** column.
+**Notifications → Delivery history** lists the latest 200 alert notifications. Incident updates and test sends are not listed (a test shows in the channel's **Last test** column).
 
-Alerts of a deleted monitor or job stay in delivery history, here and in `supercheck alert history`. They keep the name the monitor or job had and show a **Deleted monitor** or **Deleted job** label. Deleting a project or organization removes its delivery history.
+Alerts of a deleted monitor or job stay here and in `supercheck alert history`, with their old name and a **Deleted monitor** or **Deleted job** label. Deleting a project or organization removes its history.
 
 ![Alert History](/screenshots/alert-history.webp)
 
@@ -477,7 +422,7 @@ Alerts of a deleted monitor or job stay in delivery history, here and in `superc
 | **Provider** | Channel type or preset used |
 | **Sent At** | When it was sent |
 
-Each row also keeps delivery metadata for AI SRE correlation (provider or preset, dedup key, event action, response status, attempt count, and response hash when available). Raw provider response bodies and credentials are never shown.
+Each row also keeps metadata for AI SRE correlation (provider, dedup key, event action, response status, attempts, response hash). Raw response bodies and credentials are never shown.
 
 <Accordions>
 <Accordion title="Alert samples" id="alert-samples">

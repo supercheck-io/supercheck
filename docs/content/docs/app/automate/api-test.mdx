@@ -1,10 +1,10 @@
 ---
 title: API test
-description: Write API tests for REST and GraphQL endpoints with Playwright's request context. Assert on responses, use project variables and run them as jobs.
+description: Write API tests for REST and GraphQL endpoints with Playwright's request context, assert on responses, use project variables and run them in jobs.
 icon: ArrowLeftRight
 ---
 
-Validate REST APIs and GraphQL endpoints with HTTP requests and response assertions. API tests use Playwright's `request` context, not `fetch`.
+Validate REST and GraphQL endpoints with HTTP requests and response assertions. API tests use Playwright's `request` context, not `fetch`.
 
 ## Example
 
@@ -15,15 +15,14 @@ const API_URL = 'https://jsonplaceholder.typicode.com';
 
 test.describe('API health check', () => {
   test('health endpoint responds with expected payload', async ({ request }) => {
-    // Send GET request
     const response = await request.get(API_URL + '/posts/1');
 
-    // Basic status checks
+    // Status and headers
     expect(response.ok()).toBeTruthy();
     expect(response.status()).toBe(200);
     expect(response.headers()['content-type']).toContain('application/json');
 
-    // Validate JSON structure
+    // JSON structure
     const body = await response.json();
     expect(body).toMatchObject({ id: 1 });
     expect(typeof body.title).toBe('string');
@@ -31,7 +30,7 @@ test.describe('API health check', () => {
 });
 ```
 
-📚 [Playwright API Testing](https://playwright.dev/docs/api-testing)
+[Playwright API Testing](https://playwright.dev/docs/api-testing)
 
 ## Create an API test
 
@@ -40,10 +39,7 @@ test.describe('API health check', () => {
 Go to **Create → Test → API Test**.
 </Step>
 <Step>
-Write your test script.
-</Step>
-<Step>
-Select **Run** to validate.
+Write your test script, then select **Run** to validate.
 </Step>
 <Step>
 Select **Save** when it passes.
@@ -51,51 +47,30 @@ Select **Save** when it passes.
 </Steps>
 
 <Accordions>
-<Accordion title="HTTP methods and assertions" id="methods-assertions">
-
-**HTTP Methods**
+<Accordion title="HTTP methods" id="methods-assertions">
 
 ```typescript
 const API_URL = 'https://jsonplaceholder.typicode.com';
 
-// GET - Retrieve resource
 const getResponse = await request.get(API_URL + '/posts/1');
 
-// POST - Create resource
 const postResponse = await request.post(API_URL + '/posts', {
   data: { title: 'New Post', body: 'Content', userId: 1 }
 });
 
-// PUT - Update resource
 const putResponse = await request.put(API_URL + '/posts/1', {
   data: { title: 'Updated', body: 'New content', userId: 1 }
 });
 
-// DELETE - Remove resource
 const deleteResponse = await request.delete(API_URL + '/posts/1');
-```
-
-**Assertions**
-
-```typescript
-// Status code
-expect(response.status()).toBe(200);
-expect(response.ok()).toBeTruthy();
-
-// JSON body
-const data = await response.json();
-expect(data.id).toBeDefined();
-expect(data).toMatchObject({ id: 1 });
-expect(typeof data.title).toBe('string');
-
-// Headers
-expect(response.headers()['content-type']).toContain('application/json');
 ```
 
 </Accordion>
 </Accordions>
 
 ## Use variables
+
+Keep base URLs in variables and API keys in secrets. Secrets are redacted from output. See [Variables](/docs/app/automate/variables).
 
 ```typescript
 const baseUrl = getVariable('API_BASE_URL');
@@ -110,9 +85,8 @@ expect(response.ok()).toBeTruthy();
 
 ## Tips
 
-- Use `getSecret()` for API keys. Execution output is redacted.
-- Set timeouts that fit slow endpoints.
 - Validate response structure, not just status codes.
+- Set timeouts that fit slow endpoints.
 
 See the [APIRequestContext reference](https://playwright.dev/docs/api/class-apirequestcontext).
 

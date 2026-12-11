@@ -156,7 +156,7 @@ describe("failures-only toggle", () => {
 
     fireEvent.click(screen.getByRole("switch", { name: "Failures only" }));
     expect(lastCall()).toEqual(expect.objectContaining({ failuresOnly: true, page: 1 }));
-    expect(screen.getByText("Showing 1 of 25 recent failed checks.")).toBeInTheDocument();
+    expect(screen.getByText("Showing 1 of 25 failed checks")).toBeInTheDocument();
   });
 
   it("resets to page 1 when a date is picked", () => {

@@ -268,6 +268,7 @@ const MemberActionsCell = ({
 }) => {
   const [showRemoveDialog, setShowRemoveDialog] = useState(false);
   const [showEditDialog, setShowEditDialog] = useState(false);
+  const [savingAccess, setSavingAccess] = useState(false);
   const [memberData, setMemberData] = useState<{
     email: string;
     role: string;
@@ -438,36 +439,42 @@ const MemberActionsCell = ({
           }}
           projects={projects}
           actorRole={currentUserRole}
+          isLoading={savingAccess}
           onSubmit={async (updatedData) => {
-            const response = await fetch(
-              `/api/organizations/members/${member.id}`,
-              {
-                method: "PUT",
-                headers: {
-                  "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                  role: updatedData.role,
-                  projectAssignments: updatedData.selectedProjects.map(
-                    (projectId) => ({
-                      projectId,
-                      role: updatedData.role,
-                    })
-                  ),
-                }),
+            setSavingAccess(true);
+            try {
+              const response = await fetch(
+                `/api/organizations/members/${member.id}`,
+                {
+                  method: "PUT",
+                  headers: {
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({
+                    role: updatedData.role,
+                    projectAssignments: updatedData.selectedProjects.map(
+                      (projectId) => ({
+                        projectId,
+                        role: updatedData.role,
+                      })
+                    ),
+                  }),
+                }
+              );
+
+              const data = await response.json();
+
+              if (data.success) {
+                onMemberUpdate();
+                return {
+                  successMessage:
+                    data.message || `Updated access for ${member.name}`,
+                };
+              } else {
+                throw new Error(data.error || "Failed to update member access");
               }
-            );
-
-            const data = await response.json();
-
-            if (data.success) {
-              onMemberUpdate();
-              return {
-                successMessage:
-                  data.message || `Updated access for ${member.name}`,
-              };
-            } else {
-              throw new Error(data.error || "Failed to update member access");
+            } finally {
+              setSavingAccess(false);
             }
           }}
         />
@@ -635,7 +642,7 @@ export const createMemberColumns = (
   },
   {
     accessorKey: "name",
-    meta: { label: "Member" },
+    meta: { label: "Member", fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Member" />
     ),
@@ -645,9 +652,9 @@ export const createMemberColumns = (
       const isInvitation = item.type === "invitation";
 
       return (
-        <div className="flex h-8 items-center text-sm">
+        <div className="flex h-8 min-w-0 items-center text-sm">
           {isInvitation ? (
-            <span className="truncate italic text-muted-foreground">
+            <span className="min-w-0 truncate italic text-muted-foreground" title={`Invited by ${(item as PendingInvitation).inviterName}`}>
               Invited by {(item as PendingInvitation).inviterName}
             </span>
           ) : (
@@ -656,7 +663,7 @@ export const createMemberColumns = (
               userId={(item as OrgMember).id}
               email={(item as OrgMember).email}
               image={(item as OrgMember).image}
-              className="max-w-[220px] font-medium"
+              className="font-medium"
             />
           )}
         </div>
@@ -665,14 +672,14 @@ export const createMemberColumns = (
   },
   {
     accessorKey: "email",
+    meta: { fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Email" />
     ),
     cell: ({ row }) => (
       <TruncatedTextWithTooltip
         text={row.original.email}
-        maxLength={32}
-        maxWidth="260px"
+        maxWidth="100%"
         className="text-sm text-muted-foreground"
       />
     ),

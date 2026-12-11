@@ -1500,11 +1500,13 @@ export class ExecutionService implements OnModuleDestroy {
           const failureMatch = execResult.stdout.match(/(\d+ failed)/);
           if (failureMatch) {
             // Name the first failing test and its error, so `run get` says why without opening the report.
-            const first =
-              await this.firstPlaywrightFailure(extractedReportsDir);
-            extractedError = first
-              ? `${failureMatch[1]}. First failure: ${first}. See the report for details.`
-              : `${failureMatch[1]}. See the report for details.`;
+            const failures = await this.playwrightFailures(extractedReportsDir);
+            extractedError =
+              failures.length > 1
+                ? `${failureMatch[1]}. Failures: ${failures.join('; ')}. See the report for details.`
+                : failures.length
+                  ? `${failureMatch[1]}. First failure: ${failures[0]}. See the report for details.`
+                  : `${failureMatch[1]}. See the report for details.`;
           } else {
             extractedError =
               'Script execution failed. See the report for details.'; // Fallback if stderr is empty/unhelpful
@@ -1837,12 +1839,13 @@ export class ExecutionService implements OnModuleDestroy {
   }
 
   /**
-   * "<test title>: <first line of its error>" for the first failing test in results.json, or null when the report is
-   * missing or names none. ANSI codes are removed; callers redact project secrets from it.
+   * Up to `limit` failing tests in results.json as "<test title>: <first line of its error>", one per spec, in report
+   * order; [] when the report is missing or names none. ANSI codes are removed; callers redact project secrets from it.
    */
-  private async firstPlaywrightFailure(
+  private async playwrightFailures(
     extractedReportsDir: string,
-  ): Promise<string | null> {
+    limit = 3,
+  ): Promise<string[]> {
     // First line, without ANSI colour codes (ESC [ ... m). Not clipped: callers redact project secrets from the
     // whole text afterwards, and a clipped secret would no longer match.
     const clean = (text: unknown) =>
@@ -1858,8 +1861,9 @@ export class ExecutionService implements OnModuleDestroy {
     try {
       const report = await this.loadPlaywrightReport(extractedReportsDir);
       // results.json nests suites (file, describe) > specs (title) > tests (one per project) > results.
-      const find = (node: unknown, titles: string[]): string | null => {
-        if (!node || typeof node !== 'object') return null;
+      const found: string[] = [];
+      const find = (node: unknown, titles: string[]): void => {
+        if (!node || typeof node !== 'object' || found.length >= limit) return;
         const obj = node as Record<string, unknown>;
         const path =
           typeof obj.title === 'string' && obj.title
@@ -1868,6 +1872,7 @@ export class ExecutionService implements OnModuleDestroy {
         for (const test of (Array.isArray(obj.tests)
           ? obj.tests
           : []) as PlaywrightTestEntry[]) {
+          if (found.length >= limit) return;
           if (!test || !this.isPlaywrightTestFailure(test)) continue;
           const results = Array.isArray(test.results)
             ? [...test.results].reverse()
@@ -1881,21 +1886,23 @@ export class ExecutionService implements OnModuleDestroy {
           // Drop the file name (the first suite): it is the generated spec file, not the user's test name.
           const title = clean(path.slice(1).join(' › ') || path.join(' › '));
           const message = clean(error?.message);
-          if (title) return message ? `${title}: ${message}` : title;
+          if (title) {
+            found.push(message ? `${title}: ${message}` : title);
+            break; // one entry per spec, even when it failed in several projects
+          }
         }
         for (const key of ['suites', 'specs'] as const) {
           for (const child of (Array.isArray(obj[key])
             ? obj[key]
             : []) as unknown[]) {
-            const found = find(child, path);
-            if (found) return found;
+            find(child, path);
           }
         }
-        return null;
       };
-      return find(report, []);
+      find(report, []);
+      return found;
     } catch {
-      return null;
+      return [];
     }
   }
 

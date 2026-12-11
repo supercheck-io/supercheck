@@ -87,3 +87,26 @@ it("does not mutate or delete storage during a dry run", async () => {
   expect(mockDeleteRunArtifacts).not.toHaveBeenCalled();
   expect(await client`SELECT cleanup_at::text FROM run_callbacks`).toEqual(before);
 });
+
+it("drops a tombstone without a bucket and an old one after a successful sweep", async () => {
+  mockDeleteRunArtifacts.mockResolvedValue({ success: true, deletedObjects: [] });
+  const [orphan, aged, fresh] = [randomUUID(), randomUUID(), randomUUID()];
+  await client`UPDATE run_callbacks SET cleanup_at=now()+interval '1 day'`;
+  await client`INSERT INTO run_callbacks (run_id,owner,bucket,revoked_at,cleanup_at) VALUES
+    (${orphan},${randomUUID()},NULL,now(),now()-interval '1 second'),
+    (${aged},${randomUUID()},'tests',now()-interval '8 days',now()-interval '1 second'),
+    (${fresh},${randomUUID()},'tests',now()-interval '6 days',now()-interval '1 second')`;
+  expect((await strategy().execute()).success).toBe(true);
+  expect(mockDeleteRunArtifacts).toHaveBeenCalledTimes(2);
+  const left = (await client`SELECT run_id FROM run_callbacks`).map((row) => row.run_id);
+  expect(left).toContain(fresh);
+  expect(left).not.toContain(orphan);
+  expect(left).not.toContain(aged);
+});
+
+it("keeps an old tombstone when its storage sweep fails", async () => {
+  mockDeleteRunArtifacts.mockRejectedValue(new Error("storage unavailable"));
+  await client`UPDATE run_callbacks SET revoked_at=now()-interval '8 days', cleanup_at=now()-interval '1 second'`;
+  expect((await strategy().execute()).success).toBe(false);
+  expect(await client`SELECT run_id FROM run_callbacks`).toHaveLength(1);
+});

@@ -1,14 +1,14 @@
 ---
 title: CLI overview
-description: Run tests, monitors, jobs and incident workflows from the terminal, CI and coding agents
+description: Run tests, monitors, jobs and incident workflows from the terminal, CI and coding agents.
 icon: Terminal
 ---
 
-The Supercheck CLI ([`@supercheck/cli`](https://www.npmjs.com/package/@supercheck/cli)) runs tests, monitors, jobs and incident workflows from the terminal, CI/CD and coding agents.
+The Supercheck CLI ([`@supercheck/cli`](https://www.npmjs.com/package/@supercheck/cli)) runs tests, monitors, jobs and incident workflows from the terminal, CI and coding agents.
 
 <Cards className="grid-cols-1 sm:grid-cols-2">
 <Card icon={<Bot className="text-automate" />} title="Agent guidance" href="/docs/cli/agent-quickstart">
-Versioned workflows offline with `supercheck skills`; config schema with `supercheck schema config --json`
+Offline workflows with `supercheck skills`; config schema with `supercheck schema config --json`
 </Card>
 <Card icon={<Laptop className="text-automate" />} title="Offline local execution" href="/docs/cli/commands">
 Run Playwright and k6 tests with no account or server validation
@@ -17,13 +17,13 @@ Run Playwright and k6 tests with no account or server validation
 Trigger jobs, wait for results, gate deployments
 </Card>
 <Card icon={<FileCode className="text-automate" />} title="Monitoring-as-Code" href="/docs/cli/configuration">
-Define monitors, tests (with priority and tags), jobs, requirements, notification providers, variables, tags and status pages in `supercheck.config.ts`
+Define monitors, tests, jobs, requirements, notification providers, variables, tags and status pages in `supercheck.config.ts`
 </Card>
 <Card icon={<Sparkles className="text-ai" />} title="AI SRE" href="/docs/cli/commands#ai-sre">
-Triage incidents, start investigations, stream Copilot answers, inspect service dependencies
+Triage incidents, investigate, ask Copilot, inspect service dependencies
 </Card>
 <Card icon={<Braces className="text-automate" />} title="Scriptable output" href="/docs/cli/commands#global-flags">
-`--json` on every command, with automatic retry of safe requests
+`--json` on every command; safe requests retry automatically
 </Card>
 </Cards>
 
@@ -77,7 +77,7 @@ supercheck sre ask "Summarize active reliability risks"
 
 ## Credentials
 
-Most commands use a **CLI token** (`sck_live_*`). `job trigger` uses a job-specific **trigger key** (`sck_trigger_*`), plus a CLI token only with `--wait`. See [Authentication](/docs/cli/authentication).
+Most commands use a **CLI token** (`sck_live_*`). `job trigger` uses a **trigger key** (`sck_trigger_*`). See [Authentication](/docs/cli/authentication).
 
 | Use case | Credential | Variable |
 |---|---|---|
@@ -91,18 +91,18 @@ Most commands use a **CLI token** (`sck_live_*`). `job trigger` uses a job-speci
 | Command | Purpose |
 |---|---|
 | `supercheck skills [topic]` | Workflow index, or focused guidance: `onboarding`, `authoring`, `local`, `sync`, `configure`, `execute`, `ci`, `ship`, `safety`, `investigate` |
-| `supercheck skills install` | Write a small skill pointer for an agent (existing files kept unless `--force`) |
+| `supercheck skills install` | Write a skill pointer for an agent (existing files kept unless `--force`) |
 | `supercheck capabilities --json` | Local CLI capabilities; add `--online` to verify the current server context (does not establish feature availability or permissions) |
 | `supercheck schema config --json` | The installed configuration schema |
 
-`skills` and `schema` work offline, as do local runs:
+`skills`, `schema` and local runs work offline:
 
 ```bash
 supercheck test run --offline --file ./_supercheck_/playwright/homepage.pw.ts
 supercheck job run --id "Nightly E2E" --local --offline
 ```
 
-Offline runs use local files and skip server validation. Cloud sync still needs a project-scoped CLI token. See [Agent quickstart](/docs/cli/agent-quickstart) and [Agent-first operation](/docs/cli/commands#agent-first-operation).
+Cloud sync still needs a project-scoped CLI token. See [Agent quickstart](/docs/cli/agent-quickstart) and [Agent-first operation](/docs/cli/commands#agent-first-operation).
 
 ## Related
 

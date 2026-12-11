@@ -1,14 +1,14 @@
 ---
 title: Status Pages
-description: Publish a public status page that shows system health, incidents and maintenance. Add components, post updates, manage subscribers and use a custom domain.
+description: Publish a public status page showing system health, incidents and maintenance, with components, updates, subscribers and a custom domain.
 icon: Tally4
 ---
 
-A public page, with no sign-in, that shows system health, incidents and scheduled maintenance and notifies subscribers. It is served from its own subdomain or your verified custom domain.
+A status page is a public, no-sign-in page showing system health, incidents and scheduled maintenance. It notifies subscribers and is served from its own subdomain or a verified custom domain.
 
 ## Create and publish
 
-Open **Communicate → Status Pages**, then **Manage** on a page to edit it.
+Open **Communicate → Status Pages**, then **Manage** to edit a page.
 
 ![Status Pages List](/screenshots/status-pages-list.webp)
 
@@ -48,26 +48,26 @@ flowchart LR
 | Action | Effect |
 |---|---|
 | **Preview** | Opens the page full screen inside the app, drafts included. **Open in new tab** shows it on its own |
-| **Unpublish** | Returns to draft and stops serving. Components, incidents and subscribers are kept (both actions ask for confirmation) |
+| **Unpublish** | Returns to draft and stops serving. Components, incidents and subscribers are kept. Asks for confirmation |
 | **Archive** | Stops serving the page. Publishing again restores access |
 
 ## Public page
 
 ![Public Status Page](/screenshots/status-page-external.webp)
 
-Selecting an incident opens its full timeline.
+Select an incident to open its timeline.
 
 ![Incident Details](/screenshots/status-page-incident-external.webp)
 
 | Section | Shows |
 |---|---|
 | **Status banner** | Overall health, such as All Systems Operational |
-| **Components** | Status and 90-day uptime per public component, with each bar's day in the page's time zone for components without monitors. Bars from monitor checks use UTC days and say so in their tooltip, so an incident near midnight can sit on a different day there than in the incident history |
+| **Components** | Status and 90-day uptime per public component. See [Components](#components) for how bars are drawn |
 | **Scheduled maintenance** | Maintenance not yet started, apart from active incidents |
 | **Incident history** | Active incidents and up to 500 from the last 90 days, grouped by date in the page's time zone, never earlier than the page's creation day |
 | **Subscribe** | Sign-up for incident notifications. An open incident's page also has **Subscribe**, to follow only that incident |
 
-The page supports 24 languages, with right-to-left layout for Arabic. Automatic messages (outage, recovery, maintenance) use the page language; text you write is never translated. Unknown codes fall back to English.
+The page supports 24 languages, with right-to-left layout for Arabic. Automatic messages use the page language. Text you write is never translated. Unknown codes fall back to English.
 
 ### Badge and feeds
 
@@ -85,14 +85,14 @@ Prefix each path with your Supercheck URL. `[id]` is the status page UUID from t
 | `label` | Left-side text, up to 64 characters | `status` |
 
 ```markdown
-![Status](https://yourdomain.com/api/status-pages/YOUR_PAGE_ID/badge?label=API&style=flat-square)
+![Status](https://app.supercheck.io/api/status-pages/YOUR_PAGE_ID/badge?label=API&style=flat-square)
 ```
 
-Badge colors follow **Status colors**. With no recent data on any showcased component and no open incident, it shows `no recent data` in grey. Feeds use the page language and active public domain. Add the iCal URL to any `.ics` calendar app and the RSS URL to any feed reader.
+Badge colors follow **Status colors**. With no recent data on any showcased component and no open incident, it shows `no recent data` in grey. Feeds use the page language and active public domain.
 
 ## Components
 
-A component is a public service. It can link to an internal service without publishing service details.
+A component is a public service. It can link to an internal service without publishing its details.
 
 ![Components Tab](/screenshots/status-page-components.webp)
 
@@ -131,11 +131,13 @@ Each component shows 90 UTC days of bars and an uptime figure. The legend lists 
 | **With linked monitors** | Coloured by the day's checks. Days without checks show no data | Successful checks divided by total checks |
 | **Without monitors** | Green unless a status update affected it. Yellow for any downtime or degraded time, red from an hour of downtime in a day, blue for maintenance. Grey before the component was created | Time in the status the update set: **Major Outage** counts fully, **Partial Outage** 30%, degraded and maintenance not at all |
 
-Without monitors, a status you set by hand with no open update colours only today and is not counted in uptime, and an update posted already resolved has no duration, so it is listed but not drawn. The banner and badge use showcased components, including those hidden while healthy, and any open incident: **Minor** shows Degraded Performance, **Major** Partial Outage and **Critical** Major Outage, even while every component is Operational. **None** does not change them.
+The banner and badge use showcased components (including those hidden while healthy) and any open incident. **Minor** shows Degraded Performance, **Major** Partial Outage and **Critical** Major Outage, even while every component is Operational. **None** does not change them.
 
 <Accordions>
 <Accordion title="Edge cases" id="component-edge-cases">
 
+- Bars for components without monitors use the page's time zone. Bars from monitor checks use UTC days and say so in their tooltip, so an incident near midnight can sit on a different day than in the incident history.
+- Without monitors, a status you set by hand with no open update colours only today and is not counted in uptime. An update posted already resolved has no duration, so it is listed but not drawn.
 - Linked components refresh every 10 seconds. **Failing monitors required** is separate from a monitor's own alert threshold.
 - If you resolve an automatic incident while its monitors still fail, it reopens only after the component returns to **Operational**.
 - When every running linked monitor has missed three checks in a row (at least 15 minutes), the component shows **No recent data** and does not count toward the banner or badge. Paused monitors keep their last status.
@@ -146,15 +148,13 @@ Without monitors, a status you set by hand with no open update colours only toda
 
 ## Status updates
 
-The **Status updates** tab holds what visitors see. An update can link to an internal incident from the **Incidents** page. An automatic update links to the open internal incident its component's monitors triggered, if any.
+The **Status updates** tab holds what visitors see. An update can link to an internal incident. An automatic update links to the open incident its monitors triggered, if any.
 
 ![Status updates tab](/screenshots/status-page-incidents.webp)
 
-Choose **New status update** (the page needs a component first):
+Choose **New status update** (the page needs a component first).
 
 ![Create Incident](/screenshots/status-page-create-incident.webp)
-
-Then fill in:
 
 | Field | Notes |
 |---|---|
@@ -192,13 +192,19 @@ flowchart LR
 | **Resolved** | Issue resolved | **Critical** | Complete outage |
 | **Scheduled** | Planned maintenance | | |
 
-**Scheduled maintenance:** use **Scheduled** status, set the window and turn on automatic status transitions. It activates at the start and resolves at the end. The **Notify subscribers** choice you made when scheduling also applies to the automatic start and end notices; change it in **Edit** before the maintenance ends. For a posted window, `PATCH /api/maintenance-windows/{id}` with `notifySubscribers` changes it too. Alerts, including SSL expiry warnings, are suppressed during the window. Checks keep running, are marked as maintenance, and are left out of uptime, including this page's 90-day bars (see [Maintenance windows](/docs/app/monitor#maintenance-windows)). A suppressed SSL warning is sent on the first SSL check after the window that still finds the certificate near expiry, subject to the alert settings and the once-per-24-hours limit.
-
 A linked SRE incident stays private: investigation notes and evidence are never copied. Use **Internal incident** on the status update row, or the **Status page** row in the incident sidebar, to move between the two.
+
+### Scheduled maintenance
+
+Use **Scheduled** status, set the window and turn on automatic status transitions. The maintenance activates at the start and resolves at the end.
+
+- The **Notify subscribers** choice you made when scheduling also applies to the automatic start and end notices. Change it in **Edit** before the maintenance ends, or for a posted window with `PATCH /api/maintenance-windows/{id}` and `notifySubscribers`.
+- Alerts, including SSL expiry warnings, are suppressed during the window. Checks keep running, are marked as maintenance, and are left out of uptime, including this page's 90-day bars. See [Maintenance windows](/docs/app/monitor#maintenance-windows).
+- A suppressed SSL warning is sent on the first SSL check after the window that still finds the certificate near expiry, subject to the alert settings and the once-per-24-hours limit.
 
 ## Subscribers
 
-Visitors can follow the whole page or choose **Only specific components** (shown when the page has more than one). To follow a single incident, they open it and choose **Subscribe**; this needs incident subscriptions in **Settings → Subscriptions**. Turn channels on or off in **Settings → Subscriptions**. Subscribers are notified of created, updated and resolved updates and maintenance updates, only when **Notify subscribers** was selected.
+Visitors follow the whole page or choose **Only specific components** (shown when the page has more than one). To follow one incident, they open it and choose **Subscribe**; this needs incident subscriptions on in **Settings → Subscriptions**, where you also turn channels on or off. Subscribers get created, updated, resolved and maintenance updates only when **Notify subscribers** was selected.
 
 ```mermaid
 sequenceDiagram
@@ -226,14 +232,14 @@ sequenceDiagram
 <Tabs items={['Email', 'Slack', 'Webhook']}>
 <Tab value="Email">
 
-Choose **Subscribe**, enter an email, select **Subscribe via Email** and open the verification link within 24 hours. A confirmation email follows. Subscriber emails carry the page's logo, or only its name when none is set. Each update email links to the incident's public page and carries a signed unsubscribe link. Without `SECRET_ENCRYPTION_KEY`, update emails are not sent and their deliveries are marked failed. Resubmitting an unverified address within 5 minutes sends no new email.
+Choose **Subscribe**, enter an email, select **Subscribe via Email** and open the verification link within 24 hours. Update emails carry the page's logo (or its name), link to the incident's public page and include a signed unsubscribe link. Resubmitting an unverified address within 5 minutes sends no new email.
 
 ![Email Subscription](/screenshots/status-page-subscribe-email.webp)
 
 </Tab>
 <Tab value="Slack">
 
-Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps), enable **Incoming Webhooks**, add one to a channel and paste its `https://hooks.slack.com` URL (the only host accepted) in the subscription dialog. Supercheck posts a confirmation link into that channel and the subscription stays **Pending** until someone opens it within 24 hours; resubmitting the same URL within 5 minutes posts nothing new. Messages are color-coded by impact and link back to the page.
+Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps), enable **Incoming Webhooks**, add one to a channel and paste its `https://hooks.slack.com` URL (the only host accepted). Supercheck posts a confirmation link into the channel. The subscription stays **Pending** until someone opens it within 24 hours. Resubmitting the same URL within 5 minutes posts nothing new.
 
 ![Slack Subscription](/screenshots/status-page-subscribe-slack.webp)
 
@@ -244,9 +250,9 @@ A new webhook stays **Pending** until the endpoint proves it owns the URL. The s
 
 Supercheck sends one `POST` (10-second timeout) with `type` `supercheck.webhook.verification`, a single-use `token`, `statusPageId` and `createdAt`. Reply with any `2xx` and echo the token in the `x-supercheck-verification` header or as `{ "challenge": "<token>" }` in a body under 4 KiB. Otherwise it stays pending; resend the challenge from **Subscribers**.
 
-If the endpoint never answers, a public visitor only sees **Could not reach the endpoint**. When you resend verification from **Subscribers**, you also see a coarse reason: **Endpoint timed out**, **Connection refused** or **Host could not be resolved to an allowed public address**. A non-2xx answer shows its HTTP status, and a 2xx answer without the token says so.
+If the endpoint never answers, visitors see **Could not reach the endpoint**. Resending from **Subscribers** shows the reason: **Endpoint timed out**, **Connection refused** or **Host could not be resolved to an allowed public address**. A non-2xx answer shows its HTTP status.
 
-Deliveries are signed in `X-Webhook-Signature` (HMAC-SHA256 of the raw JSON body) with a secret shown once after subscribing; rotate it in **Subscribers**. Delivery is at least once, so deduplicate by `incident_update_id`.
+Deliveries are signed in `X-Webhook-Signature` (HMAC-SHA256 of the raw JSON body) with a secret shown once after subscribing. Rotate it in **Subscribers**. Delivery is at least once, so deduplicate by `incident_update_id`.
 
 ```ts title="verify-signature.ts"
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -304,18 +310,18 @@ flowchart LR
 **Add the records.** In **Settings → DNS records**, copy both records exactly: a **CNAME** from the hostname to the target shown, and a **TXT** record named `_supercheck-challenge.<hostname>` with the value `supercheck-domain-verification=<status page id>`. Use a CNAME on that hostname only, with no A or AAAA record on it.
 </Step>
 <Step>
-**Verify DNS.** Choose it in **Settings**. The page does not need to be published first. Settings then shows the HTTPS certificate being issued; it is usually active within a few minutes.
+**Verify DNS.** Choose it in **Settings**. The page need not be published first. The HTTPS certificate is usually active within a few minutes.
 </Step>
 <Step>
 **Publish.** The custom domain serves the page only when the domain is verified and the page is published.
 </Step>
 <Step>
-**Share the URL.** Open the custom hostname to confirm it loads, then share it.
+**Share the URL.** Open the hostname to confirm it loads.
 </Step>
 </Steps>
 
 <Callout type="warn">
-On Cloudflare, set the CNAME to **DNS only** (grey cloud), because a proxied record hides the CNAME. Leave it DNS only: Supercheck serves HTTPS for the hostname. Keep the TXT record: ownership is rechecked daily while the CNAME is visible (DNS only), and a failed recheck never unverifies the domain.
+On Cloudflare, set the CNAME to **DNS only** (grey cloud) and leave it: a proxied record hides the CNAME, and Supercheck serves HTTPS for the hostname. Keep the TXT record. Ownership is rechecked daily while the CNAME is visible, and a failed recheck never unverifies the domain.
 </Callout>
 
 To remove the domain, clear the field and save. The default URL keeps working.
@@ -326,10 +332,9 @@ To remove the domain, clear the field and save. The default URL keeps working.
 | Problem | Check |
 |---|---|
 | CNAME or TXT missing or wrong | Copy the target and TXT value from Settings exactly and wait for propagation ([DNS Checker](https://dnschecker.org)) |
-| Target not publicly resolvable | Point the target to your app with A/AAAA or wildcard DNS |
 | Domain already in use | Remove it from the other status page first |
-| 404 | Verify DNS and publish the page; keep the hostname outside `STATUS_PAGE_DOMAIN` |
-| Cloud: certificate still being issued after an hour | Keep the CNAME DNS only. If the domain has CAA records, allow `letsencrypt.org`, `pki.goog` and `ssl.com`, then choose **Verify DNS** again |
+| 404 | Verify DNS and publish the page |
+| Certificate still being issued after an hour | Keep the CNAME DNS only. If the domain has CAA records, allow `letsencrypt.org`, `pki.goog` and `ssl.com`, then choose **Verify DNS** again |
 | Redirect loop | Cloudflare SSL/TLS is **Flexible**; set it to **Full** for that hostname |
 | Cloudflare 526 or browser certificate warning | Turn on the Cloudflare proxy for the hostname and use SSL **Full** for it, or install a certificate for it at your origin |
 

@@ -21,7 +21,8 @@ jest.mock("@/lib/auth-context", () => ({
 }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => true }));
 jest.mock("@/sre/lib/background-alert-triage-queue", () => ({ enqueueSreAlertTriageJob: jest.fn() }));
-import { GET } from "./route";
+jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkSreAlertHistoryWriteRateLimit: jest.fn(async () => ({ allowed: true })) }));
+import { GET, POST } from "./route";
 
 const name = `alert_history_keep_${randomUUID().replaceAll("-", "")}`;
 let maintenance: ReturnType<typeof postgres>;
@@ -97,6 +98,48 @@ describe("alert history of a deleted target", () => {
     // A project that is not in the caller's organization yields nothing.
     expect(await history(b.orgId, a.projectId)).toEqual([]);
     expect(await history(a.orgId, b.projectId)).toEqual([]);
+  });
+
+  it("names a channel only when it belongs to the caller's project", async () => {
+    const a = await seed();
+    const b = await seed();
+    const channel = (orgId: string, projectId: string, type: string) =>
+      mockDatabase.insert(schema.notificationProviders).values({ organizationId: orgId, projectId, name: "Channel", type, config: {} } as never).returning();
+    const [own] = await channel(b.orgId, b.projectId, "webhook");
+    const [foreign] = await channel(a.orgId, a.projectId, "slack");
+    const [ownRow] = await b.insert({ monitorId: b.monitorId, provider: own.id });
+    const [foreignRow] = await b.insert({ monitorId: b.monitorId, provider: foreign.id });
+    const rows = (await history(b.orgId, b.projectId)) as unknown as Array<{ id: string; notificationProvider: string }>;
+    expect(rows.find((r) => r.id === ownRow.id)?.notificationProvider).toBe("webhook");
+    // Another organization's or project's channel is never resolved: it reads like a deleted one.
+    expect(rows.find((r) => r.id === foreignRow.id)?.notificationProvider).toBe("Deleted channel");
+    const [sibling] = await mockDatabase.insert(schema.projects).values({ organizationId: b.orgId, name: "Sibling" }).returning();
+    const [siblingChannel] = await channel(b.orgId, sibling.id, "teams");
+    const [siblingRow] = await b.insert({ monitorId: b.monitorId, provider: siblingChannel.id });
+    expect((await history(b.orgId, b.projectId) as unknown as typeof rows).find((r) => r.id === siblingRow.id)?.notificationProvider).toBe("Deleted channel");
+  });
+
+  it("records an alert only against one of the caller's project channels, stored by its canonical id", async () => {
+    const a = await seed();
+    const b = await seed();
+    const channel = (orgId: string, projectId: string) =>
+      mockDatabase.insert(schema.notificationProviders).values({ organizationId: orgId, projectId, name: "Channel", type: "webhook", config: {} } as never).returning();
+    const [own] = await channel(b.orgId, b.projectId);
+    const [foreign] = await channel(a.orgId, a.projectId);
+    const [sibling] = await mockDatabase.insert(schema.projects).values({ organizationId: b.orgId, name: "Sibling" }).returning();
+    const [siblingChannel] = await channel(b.orgId, sibling.id);
+    ctx = { userId: randomUUID(), organizationId: b.orgId, isCliAuth: true, project: { id: b.projectId } };
+    const post = (provider: string) =>
+      POST(new NextRequest("http://localhost/api/alerts/history", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ type: "monitor_failure", message: "down", target: "API", targetType: "monitor", monitorId: b.monitorId, provider, status: "sent" }),
+      }));
+    expect((await post(foreign.id)).status).toBe(404);
+    expect((await post(siblingChannel.id)).status).toBe(404);
+    const created = await post(own.id.toUpperCase());
+    expect(created.status).toBe(200);
+    expect((await created.json()).provider).toBe(own.id);
   });
 
   it("deleting the project removes its alert history, including rows of already deleted targets", async () => {

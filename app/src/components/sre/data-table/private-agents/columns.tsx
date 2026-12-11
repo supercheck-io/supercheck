@@ -52,15 +52,14 @@ export const columns: ColumnDef<PrivateAgentListItem>[] = [
   },
   {
     accessorKey: "name",
-    meta: { label: "Title" },
+    meta: { label: "Title", fill: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
     cell: ({ row }) => (
       <TruncatedTextWithTooltip
         text={row.original.name}
-        maxLength={28}
-        maxWidth="220px"
+        maxWidth="100%"
         className="font-medium"
       />
     ),

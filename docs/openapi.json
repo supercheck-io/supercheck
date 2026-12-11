@@ -1745,7 +1745,7 @@
                     "maxLength": 50,
                     "pattern": "^[A-Za-z0-9._-]+$",
                     "default": "production",
-                    "description": "Set when the deploy is first recorded (default production). A later call with the same reference keeps the stored environment, whatever it sends."
+                    "description": "Defaults to production. The same reference in another environment is a separate deploy. A finish call without it continues the deploy with this reference that is in progress; send it when you retry a finish."
                   },
                   "version": {
                     "type": "string",
@@ -1793,7 +1793,7 @@
                   "sourceRef": {
                     "type": "string",
                     "maxLength": 255,
-                    "description": "Your reference for this deploy, unique per service. Repeat calls with the same value update it."
+                    "description": "Your reference for this deploy, unique per service and environment. Repeat calls with the same value and environment update it."
                   },
                   "deployedAt": {
                     "type": "string",
@@ -6088,7 +6088,9 @@
                     ]
                   },
                   "provider": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "ID of the notification channel that delivered the alert. It must be one of the project's channels."
                   },
                   "status": {
                     "type": "string",
@@ -6153,7 +6155,7 @@
             "$ref": "#/components/responses/PayloadTooLarge"
           },
           "404": {
-            "description": "The target monitor or job was not found."
+            "description": "The target monitor or job, or the notification channel, was not found."
           }
         }
       }
@@ -16198,6 +16200,34 @@
         "required": [
           "name",
           "type"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "heartbeat"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "frequencyMinutes": {
+                  "maximum": 44640
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "frequencyMinutes": {
+                  "maximum": 1440
+                }
+              }
+            }
+          }
         ]
       },
       "MonitorUpdateRequest": {

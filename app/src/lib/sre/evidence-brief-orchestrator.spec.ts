@@ -3,6 +3,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { collectNativeEvidence } from "./native-evidence-collector";
 import { runSreEvidenceBriefGeneration } from "./evidence-brief-orchestrator";
+import { SreOrgConcurrencyError } from "@/sre/lib/run-insert";
 
 const mockWhere = jest.fn();
 const mockLock = jest.fn();
@@ -28,6 +29,12 @@ jest.mock("@/utils/db", () => ({ db: {
     insert: () => ({ values: mockTxValues }),
   }),
 } }));
+// Runs are admitted through insertSreRun (the organization's in-flight cap); the cap itself is tested in run-insert.
+const mockInsertRun = jest.fn((_db: unknown, row: unknown) => mockValues(row).returning());
+jest.mock("@/sre/lib/run-insert", () => ({
+  ...jest.requireActual("@/sre/lib/run-insert"),
+  insertSreRun: (database: unknown, row: unknown) => mockInsertRun(database, row),
+}));
 jest.mock("./native-evidence-collector", () => ({ collectNativeEvidence: jest.fn() }));
 const mockFailStale = jest.fn(async () => 0);
 jest.mock("@/sre/lib/stale-run-recovery", () => ({
@@ -114,6 +121,15 @@ describe("evidence brief stored evidence", () => {
     expect(mockLock).toHaveBeenCalledWith("update");
     // The full brief stays on the run for the Investigation tab.
     expect(mockSet.mock.calls.some(([v]) => (v as { agentStateSnapshot?: { summary?: string } }).agentStateSnapshot?.summary === summary)).toBe(true);
+  });
+
+  it("is refused with the cap message, and generates nothing, when the organization is at its in-flight run cap", async () => {
+    mockInsertRun.mockRejectedValueOnce(new SreOrgConcurrencyError("manual"));
+    const generateBrief = jest.fn();
+    const result = await runSreEvidenceBriefGeneration({ userId: "user-a", organizationId: "org-a", projectId: "project-a", incidentId: "incident-a", generateBrief });
+    expect(result).toEqual({ success: false, conflict: true, error: expect.stringContaining("Too many AI runs are in progress") });
+    expect(generateBrief).not.toHaveBeenCalled();
+    expect(mockInsertRun).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ organizationId: "org-a", status: "running" }));
   });
 
   it("only moves a triggered incident to investigating, never over a resolved one", async () => {

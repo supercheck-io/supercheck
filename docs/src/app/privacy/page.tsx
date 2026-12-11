@@ -1,14 +1,13 @@
+import { pageMetadata } from "../../lib/page-metadata";
 import type { Metadata } from 'next';
-import { OG_IMAGE } from '../../lib/assets';
 import Link from 'next/link';
 import { SiteHeader } from '../../lib/layout.shared';
 
-export const metadata: Metadata = {
-    title: { absolute: 'Privacy Policy | Supercheck' },
-    alternates: { canonical: '/privacy' },
-    description: 'The Supercheck privacy policy: what data we collect, how we use, store and protect it, who processes it, and your rights.',
-    openGraph: { title: 'Privacy Policy | Supercheck', description: 'The Supercheck privacy policy: what data we collect, how we use, store and protect it, who processes it, and your rights.', url: '/privacy', siteName: 'Supercheck', type: 'website', images: [OG_IMAGE] },
-};
+export const metadata: Metadata = pageMetadata({
+  title: "Privacy Policy | Supercheck",
+  description: "The Supercheck privacy policy: what data we collect, how we use, store and protect it, who processes it, and your rights.",
+  path: "/privacy",
+});
 
 export default function PrivacyPage() {
     return (
@@ -55,6 +54,15 @@ export default function PrivacyPage() {
                             <li>Incident reports, investigation conversations, and evidence from connectors you configure</li>
                         </ul>
 
+                        <h3 className="mb-3 mt-6 text-xl font-medium">Product Updates</h3>
+                        <p className="mb-4">
+                            If you sign up for product updates through the form linked from our website, our email list
+                            provider collects your email address for us, and we use it only to send occasional news
+                            about Supercheck, such as launches and new plans. You confirm the signup by email first,
+                            every message has an unsubscribe link, and unsubscribing removes you from the list. This
+                            list is separate from your account.
+                        </p>
+
                         <h3 className="mb-3 mt-6 text-xl font-medium">Billing Information</h3>
                         <p className="mb-4">
                             For cloud-hosted paid plans, payment information is processed by our payment provider.
@@ -79,8 +87,7 @@ export default function PrivacyPage() {
                     <section className="mb-10">
                         <h2 className="text-2xl font-semibold mb-4">4. Data Retention</h2>
                         <p className="mb-4">
-                            Standard Cloud plan retention periods depend on the type of data. Cloud plans are
-                            coming soon; these are the planned retention periods:
+                            Standard Cloud plan retention periods depend on the type of data:
                         </p>
                         <ul className="mb-4 list-disc space-y-2 pl-6">
                             <li><strong>Playground artifacts:</strong> 24 hours</li>
@@ -106,6 +113,7 @@ export default function PrivacyPage() {
                                 investigations, such as test code, logs, error messages, and selected connector evidence.
                                 Avoid including secrets in these inputs.</li>
                             <li><strong>Payment processor:</strong> For subscription billing</li>
+                            <li><strong>Email list provider:</strong> Stores the email addresses of people who sign up for product updates and sends those updates</li>
                             <li><strong>Notification services:</strong> Email, Slack, Discord, Telegram, Microsoft Teams, and webhooks for alerts you configure</li>
                             <li><strong>Support tools:</strong> Account details and support conversations when support chat is enabled</li>
                             <li><strong>Error and performance monitoring:</strong> Sentry receives diagnostic data from the
@@ -115,8 +123,8 @@ export default function PrivacyPage() {
                                 text and form inputs masked and images blocked. We do not send request contents,
                                 cookies, test scripts, or run output. Scrubbing is automated and best effort.</li>
                             <li><strong>AI assistants you connect:</strong> When you connect an AI assistant such as ChatGPT
-                                or Claude to Supercheck through MCP, the assistant's provider receives the results of the
-                                tools you or the assistant call, under that provider's own privacy policy. The assistant
+                                or Claude to Supercheck through MCP, the assistant&apos;s provider receives the results of the
+                                tools you or the assistant call, under that provider&apos;s own privacy policy. The assistant
                                 sees only the project you approved, and you can disconnect it at any time under
                                 Connected apps in the user menu.</li>
                         </ul>

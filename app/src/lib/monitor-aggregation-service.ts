@@ -635,12 +635,13 @@ const BUCKET_LADDER = [15, 30, 60, 120, 180, 360, 720, 1440].map((m) => m * MIN)
 const RANGE_MIN_BUCKET: Record<HistoryRange, number> = { "24h": 15 * MIN, "7d": 120 * MIN, "30d": 360 * MIN };
 
 /**
- * Bucket width of a range: about 100 bars, and never narrower than the check interval, so a sparse monitor does
- * not show every other bucket as empty. Widths from an hour up divide a day, so hourly aggregates roll up whole.
+ * Bucket width of a range: about 100 bars, and strictly wider than the check interval, so a bucket expects at least
+ * two checks and check jitter never leaves a bucket empty (a 30 minute monitor gets hourly bars). Widths from an hour
+ * up divide a day, so hourly aggregates roll up whole. Past the top rung (a daily monitor) the widest bar is used.
  */
 export function pickBucketMs(range: HistoryRange, intervalMinutes?: number | null): number {
-  const need = Math.max(RANGE_MIN_BUCKET[range], (intervalMinutes ?? 0) * MIN);
-  return BUCKET_LADDER.find((width) => width >= need) ?? BUCKET_LADDER[BUCKET_LADDER.length - 1];
+  const interval = (intervalMinutes ?? 0) * MIN;
+  return BUCKET_LADDER.find((width) => width >= RANGE_MIN_BUCKET[range] && width > interval) ?? BUCKET_LADDER[BUCKET_LADDER.length - 1];
 }
 
 /**
@@ -712,6 +713,14 @@ export function localBucketStarts(from: number, end: number, bucketMs: number, z
     for (let minutes = 0; minutes < 1440; minutes += bucketMs / 60_000) edges.add(toUtc(y, m, d, minutes));
   }
   const sorted = [...edges].sort((a, b) => a - b);
+  // Sub-hour buckets: the hour a fall-back repeats gets its own buckets too, so a 15-minute bar never spans 75 minutes.
+  if (bucketMs < 3_600_000) {
+    for (let i = sorted.length - 2; i >= 0; i--) {
+      const extra: number[] = [];
+      for (let t = sorted[i] + bucketMs; t < sorted[i + 1]; t += bucketMs) extra.push(t);
+      sorted.splice(i + 1, 0, ...extra);
+    }
+  }
   const first = sorted.findLastIndex((t) => t <= from);
   return sorted.slice(Math.max(first, 0)).filter((t) => t < end);
 }
@@ -1430,7 +1439,13 @@ export class MonitorAggregationService {
     const nowMs = now.getTime();
     const from = nowMs - HISTORY_RANGES[range];
     const end = nowMs + 1;
-    const starts = localBucketStarts(from, end, bucketMs, options.timeZone ?? "UTC");
+    // Hourly aggregates (7d, 30d) cannot be split, so in a part-hour zone (India +5:30, Nepal +5:45) each local edge
+    // moves back to the UTC hour it falls in: every bucket then holds exactly the hours it is labelled with.
+    // Floor before trimming at end: a local edge up to an hour past now still floors to an hour that holds the newest checks.
+    const hourly = range !== "24h";
+    const starts = localBucketStarts(from, hourly ? end + HOUR_MS : end, bucketMs, options.timeZone ?? "UTC")
+      .map((t) => (hourly ? Math.floor(t / HOUR_MS) * HOUR_MS : t))
+      .filter((t) => t < end);
     // Start of the bucket holding t (the last start <= t).
     const bucketOf = (t: number) => {
       let lo = 0;
@@ -1460,9 +1475,6 @@ export class MonitorAggregationService {
         ? await this.loadAggregateRows(monitorId, "hourly", new Date(first), new Date(last), location)
         : [];
       const covered = new Set<number>();
-      // shortcut: an hourly aggregate goes whole to the bucket its hour starts in. In zones offset by a part hour
-      // (India +5:30, Nepal +5:45) local edges split UTC hours, so up to 45 min of checks at each edge sit one bucket
-      // early; totals stay exact. Read raw rows for the split hours if per-bucket precision there matters.
       for (const row of aggregates) {
         covered.add(row.periodStart.getTime());
         const e = entry(row.periodStart.getTime());
@@ -1577,7 +1589,11 @@ export class MonitorAggregationService {
     monitorIds: string[],
     from: Date,
     now: Date,
+    /** Exclusive end of the counted period (a past day's midnight); defaults to now, inclusive. Cycles are read
+     * and judged up to `end` plus one cycle margin, so one that started before `end` and finished after it counts in full. */
+    end?: Date,
   ): Promise<Map<string, { totalChecks: number; successfulChecks: number }>> {
+    const endMs = end ? end.getTime() : now.getTime() + 1;
     const out = new Map<string, { totalChecks: number; successfulChecks: number }>();
     if (monitorIds.length === 0) return out;
     const add = (id: string, total: number, up: number) => {
@@ -1601,7 +1617,7 @@ export class MonitorAggregationService {
           inArray(monitorAggregates.monitorId, monitorIds),
           eq(monitorAggregates.periodType, "hourly"),
           gte(monitorAggregates.periodStart, from),
-          lt(monitorAggregates.periodStart, new Date(lastHour)),
+          lt(monitorAggregates.periodStart, new Date(Math.min(lastHour, endMs))),
         ),
       );
     // One logical row per (monitor, hour): the combined row, else the location rollups.
@@ -1642,11 +1658,12 @@ export class MonitorAggregationService {
         : sql`NOT ((${mid}, to_timestamp(floor(extract(epoch from ${at}) / 3600) * 3600)) IN (
             SELECT c.m, c.h FROM jsonb_to_recordset(${coveredJson}::jsonb) AS c(m uuid, h timestamptz)))`;
     const fromIso = from.toISOString();
-    const toIso = new Date(now.getTime() + 1).toISOString();
+    const toIso = new Date(endMs).toISOString();
     const shapes = await cycleShapes({
       monitorIds,
       base: and(inArray(monitorResults.monitorId, monitorIds), uptimeResults)!,
-      margin: [[from.getTime() - CYCLE_MARGIN_MS, now.getTime() + 1]],
+      // A cycle that started before `end` may finish after it: read a cycle margin past `end`, not all of today.
+      margin: [[from.getTime() - CYCLE_MARGIN_MS, Math.min(now.getTime() + 1, endMs + CYCLE_MARGIN_MS)]],
       firstAtFilter: sql`min(first_at) >= ${fromIso}::timestamptz AND min(first_at) < ${toIso}::timestamptz AND ${notCovered(sql`mid`, sql`min(first_at)`)}`,
       nowIso: now.toISOString(),
     });
@@ -1672,7 +1689,7 @@ export class MonitorAggregationService {
           uptimeResults,
           sql`${monitorResults.executionGroupId} IS NULL`,
           gte(monitorResults.checkedAt, from),
-          lt(monitorResults.checkedAt, new Date(now.getTime() + 1)),
+          lt(monitorResults.checkedAt, new Date(endMs)),
           notCovered(sql`${monitorResults.monitorId}`, sql`${monitorResults.checkedAt}`),
         ),
       )
