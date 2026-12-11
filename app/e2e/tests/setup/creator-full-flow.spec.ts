@@ -81,10 +81,11 @@ test.describe('Project setup creator flow @setup', SIGN_UP_GATED, () => {
     await launcher.click();
     const panel = page.getByTestId('getting-started-panel');
     await expect(panel).toBeVisible();
-    // Done items leave the list; an item that is still open stays.
+    // Done items stay listed as text, not links; an item that is still open stays a link.
     for (const title of ['Uptime and SSL monitors', 'Alert channel', 'Status page']) {
       await expect(panel.getByRole('link', { name: new RegExp(title) })).toHaveCount(0);
     }
+    await expect(panel.getByText('Alert channel')).toContainText('Alert channel');
     await expect(panel.getByRole('link', { name: /^Tests/ })).toBeVisible();
 
     // Running Create again adopts every item instead of duplicating it; then finishing hides the launcher.
