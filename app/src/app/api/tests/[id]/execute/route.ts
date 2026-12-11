@@ -31,6 +31,7 @@ import {
   getSafeExecutionQueueErrorDetails,
   buildExecutionPolicyFailureResponse,
 } from "@/lib/execution-api-responses";
+import { logAuditEvent } from "@/lib/audit-logger";
 import { requireSameOriginRequest } from "@/lib/security/same-origin";
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { readJsonBody } from "@/lib/http/read-capped-json";
@@ -242,6 +243,28 @@ export async function POST(request: NextRequest, context: ExecuteContext) {
         `[Test Execute API] Failed to persist admitted run status for ${run.id}:`,
         statusError,
       );
+    }
+
+    // Counted by the dashboard's playground executions, like POST /api/test. Best-effort: the run is already admitted.
+    try {
+      await logAuditEvent({
+        userId,
+        organizationId,
+        action: "playground_test_executed",
+        resource: "test",
+        resourceId: test.id,
+        metadata: {
+          projectId: project.id,
+          projectName: project.name,
+          executionMethod: "saved_test",
+          testType: test.type,
+          runId: run.id,
+          location: test.type === "performance" ? resolvedLocation : undefined,
+        },
+        success: true,
+      });
+    } catch (auditError) {
+      console.error(`[Test Execute API] Failed to record audit event for admitted run ${run.id}:`, auditError);
     }
 
     return NextResponse.json({

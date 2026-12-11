@@ -279,7 +279,8 @@ export async function getDashboardPayload(context: AuthContext): Promise<Record<
           reports,
           and(
             eq(reports.entityType, 'test'),
-            sql`${reports.entityId} = ${auditLogs.details}->>'resourceId'`
+            // The run's own report; a saved test's testId row is a shared alias across its runs.
+            sql`${reports.entityId} = ${auditLogs.details}->'metadata'->>'runId'`
           )
         )
         .where(and(
