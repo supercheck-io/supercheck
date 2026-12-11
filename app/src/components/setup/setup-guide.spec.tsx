@@ -140,6 +140,18 @@ describe("SetupGuideButton", () => {
       expect(panel()).toBeNull();
     });
 
+    it("opens when a first load on another page then reaches the dashboard in the same layout", async () => {
+      reply(notStarted);
+      usePathname.mockReturnValue("/monitors");
+      const view = show();
+      await screen.findByTestId("getting-started-launcher");
+      expect(panel()).toBeNull();
+      usePathname.mockReturnValue("/");
+      view.rerender(<SetupGuideButton />);
+      expect(await screen.findByTestId("getting-started-panel")).toBeTruthy();
+      expect(localStorage.getItem(KEY)).toBe("1");
+    });
+
     it("opens for a new project in an org that already has done items (org-level ticks)", async () => {
       reply({ status: "not_started", done: 3, total: 11 });
       show();

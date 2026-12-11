@@ -56,14 +56,24 @@ export function SetupGuide({ projectId, summary }: SetupGuideProps) {
 
   // Auto-open once, on the first dashboard visit to a project that has not started setup (not on small screens or deep links).
   // Only an explicit open or close is stored, so a reload never reopens it; the mount effect only marks the automatic open as seen.
-  const [autoOpened, setAutoOpened] = useState(() => {
+  const shouldAutoOpen = () => {
     try {
       return localStorage.getItem(openKey(projectId)) === null && summary.status === "not_started" && !small && pathname === "/";
     } catch {
       return false; // storage blocked: stay closed
     }
-  });
+  };
+  const [autoOpened, setAutoOpened] = useState(shouldAutoOpen);
   const [open, setOpenState] = useState(autoOpened);
+  // The guide lives in the shared layout, so a first load on another page never re-runs the initializer: check again on arriving at the dashboard.
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (pathname !== seenPath) {
+    setSeenPath(pathname);
+    if (!open && shouldAutoOpen()) {
+      setAutoOpened(true);
+      setOpenState(true);
+    }
+  }
   // The full checklist is fetched only once the sheet is (about to be) open.
   const query = useProjectSetup(open ? projectId : null);
   const data = query.data;
