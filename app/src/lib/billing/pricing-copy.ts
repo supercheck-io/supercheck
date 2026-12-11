@@ -95,7 +95,42 @@ export const PRICING_FAQS = [
   },
 ];
 
-export type PlanFeature = string | { text: string; hint: string };
+/** What a plan line is about; each pricing page maps it to an icon in that area's colour. */
+export type PlanFeatureKind =
+  | "monitors" | "browser" | "load" | "aiCredits" | "investigations" | "overageCap" | "concurrency" | "team"
+  | "statusPages" | "support" | "allowances" | "locations" | "aiProvider" | "retention" | "sla" | "onboarding";
+
+/** Area colour per kind, matching the app's product areas (DESIGN.md); shared so both pages colour lines alike. */
+export const PLAN_FEATURE_TONE: Record<PlanFeatureKind, "monitor" | "automate" | "ai" | "organization" | "statuspage" | "communicate"> = {
+  monitors: "monitor",
+  browser: "automate",
+  load: "automate",
+  aiCredits: "ai",
+  investigations: "ai",
+  overageCap: "organization",
+  concurrency: "automate",
+  team: "organization",
+  statusPages: "statuspage",
+  support: "communicate",
+  allowances: "organization",
+  locations: "monitor",
+  aiProvider: "ai",
+  retention: "automate",
+  sla: "organization",
+  onboarding: "communicate",
+};
+
+export interface PlanFeature {
+  kind: PlanFeatureKind;
+  text: string;
+  hint?: string;
+}
+
+/** Splits a leading amount ("3,000", "$70") from the rest so pages can set the number in the stronger weight. */
+export function featureLead(text: string): [lead: string, rest: string] {
+  const match = /^\$?\d[\d,.]*/.exec(text);
+  return match ? [match[0], text.slice(match[0].length)] : ["", text];
+}
 
 /** Plan limits the feature list needs; the catalog's `limits` and the pricing API both supply them. */
 export interface PlanFeatureLimits {
@@ -119,21 +154,26 @@ const fmt = (value: number | string) => Number(value).toLocaleString("en-US");
 export function planFeatureList(id: "plus" | "pro", limits: PlanFeatureLimits, overageRates?: string): PlanFeature[] {
   const members = `${fmt(limits.maxTeamMembers)} team members, ${fmt(limits.maxProjects)} projects`;
   return [
-    `${fmt(limits.maxMonitors)} monitors`,
+    { kind: "monitors", text: `${fmt(limits.maxMonitors)} monitors` },
     {
+      kind: "browser",
       text: `${fmt(limits.playwrightMinutesIncluded)} Playwright minutes/month`,
       hint: `About ${fmt(limits.playwrightMinutesIncluded * 12)} five-second Playwright runs`,
     },
-    `${fmt(limits.k6VuMinutesIncluded)} k6 VU-minutes/month`,
-    `${fmt(limits.aiCreditsIncluded)} AI credits/month, fair use`,
-    `${fmt(limits.sreInvestigationUnitsIncluded)} completed AI SRE investigations/month`,
-    { text: `${usd(limits.defaultSpendingLimitCents)} default overage cap`, hint: overageRates ? `Overage: ${overageRates}. Hard stop at the cap; owners can change it.` : "Hard stop at the cap. Owners can change it." },
-    `${fmt(limits.runningCapacity)} concurrent runs`,
+    { kind: "load", text: `${fmt(limits.k6VuMinutesIncluded)} k6 VU-minutes/month` },
+    { kind: "aiCredits", text: `${fmt(limits.aiCreditsIncluded)} AI credits/month, fair use` },
+    { kind: "investigations", text: `${fmt(limits.sreInvestigationUnitsIncluded)} completed AI SRE investigations/month` },
+    {
+      kind: "overageCap",
+      text: `${usd(limits.defaultSpendingLimitCents)} default overage cap`,
+      hint: overageRates ? `Overage: ${overageRates}. Hard stop at the cap; owners can change it.` : "Hard stop at the cap. Owners can change it.",
+    },
+    { kind: "concurrency", text: `${fmt(limits.runningCapacity)} concurrent runs` },
     id === "pro"
-      ? { text: members, hint: `Then ${extraMember} per extra member per month, prorated, up to ${fmt(catalog.pro.maxTotalMembers)} members` }
-      : members,
-    `${fmt(limits.maxStatusPages)} status pages with custom domains, ${fmt(limits.maxStatusPageSubscribers)} subscribers each`,
-    id === "pro" ? "Priority email support" : "Email support",
+      ? { kind: "team", text: members, hint: `Then ${extraMember} per extra member per month, prorated, up to ${fmt(catalog.pro.maxTotalMembers)} members` }
+      : { kind: "team", text: members },
+    { kind: "statusPages", text: `${fmt(limits.maxStatusPages)} status pages with custom domains, ${fmt(limits.maxStatusPageSubscribers)} subscribers each` },
+    { kind: "support", text: id === "pro" ? "Priority email support" : "Email support" },
   ];
 }
 
@@ -141,12 +181,12 @@ export const ENTERPRISE_PLAN = {
   name: "Enterprise",
   description: "For organizations with custom volume, locations or compliance needs",
   features: [
-    "Custom allowances for monitors, minutes and investigations",
-    "Custom monitoring and execution locations",
-    "Bring your own AI provider",
-    "Custom data retention",
-    "SLA with a dedicated account manager",
-    "Onboarding and training",
+    { kind: "allowances", text: "Custom allowances for monitors, minutes and investigations" },
+    { kind: "locations", text: "Custom monitoring and execution locations" },
+    { kind: "aiProvider", text: "Bring your own AI provider" },
+    { kind: "retention", text: "Custom data retention" },
+    { kind: "sla", text: "SLA with a dedicated account manager" },
+    { kind: "onboarding", text: "Onboarding and training" },
   ] as PlanFeature[],
 };
 

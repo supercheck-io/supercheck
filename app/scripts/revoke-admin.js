@@ -9,6 +9,7 @@
 
 require('dotenv').config();
 const postgres = require('postgres');
+const { getDatabaseSSLConfig } = require('./db-ssl.js');
 
 async function main() {
   const email = process.argv[2]?.trim().toLowerCase();
@@ -33,7 +34,7 @@ async function main() {
   console.log(`🔓 Revoking super admin privileges for: ${email}`);
 
   const sql = postgres(process.env.DATABASE_URL, {
-    ssl: process.env.DATABASE_SSL === 'true' ? 'require' : false,
+    ssl: getDatabaseSSLConfig(),
     max: 1
   });
 

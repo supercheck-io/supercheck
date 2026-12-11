@@ -42,7 +42,7 @@ sequenceDiagram
 | **Read** (always) | See names, types, priorities, statuses, schedules, run outcomes, durations, a short redacted error excerpt, monitor hosts and non-secret check settings, requirement coverage and linked tests, status page components, services and dependencies, variable names (never values), incident titles, root-cause summaries and investigation recommendations |
 | **`mcp:incidents:write`** | Declare, assign, acknowledge and resolve incidents (these notify your team), and schedule, edit, end, extend, cancel and delete maintenance windows, as you. Never posts to a status page |
 | **`mcp:sre`** | Start triage, investigations and evidence briefs |
-| **Never** | See test scripts, variable or secret values, notification channel settings (only name, type, preset and health), monitor credentials, headers and request bodies, status page subscribers, API keys, other projects or organizations. Create, edit or delete tests, monitors, jobs or variables |
+| **Never** | See test scripts, variable or secret values, notification channel settings (only name, type, preset, enabled and health), monitor credentials, headers and request bodies, status page subscribers, API keys, other projects or organizations. Create, edit or delete tests, monitors, jobs or variables |
 
 Your role still applies. If your role loses access to a resource, the tool call is refused.
 
