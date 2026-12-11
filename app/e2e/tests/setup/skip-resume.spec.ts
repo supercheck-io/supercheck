@@ -70,8 +70,9 @@ test.describe('Project setup skip and resume @setup', SIGN_UP_GATED, () => {
     await waitForHydration(page);
     const launcher = page.getByTestId('getting-started-launcher');
     await expect(launcher).toBeVisible();
-    await launcher.click();
+    if ((await launcher.getAttribute('aria-expanded')) === 'false') await launcher.click();
     const panel = page.getByTestId('getting-started-panel');
+    await expect(panel).toBeVisible();
     await expect(panel.getByRole('link', { name: /Alert channel/ })).toBeVisible();
     await expect(panel.getByRole('link', { name: /Status page/ })).toBeVisible();
   });

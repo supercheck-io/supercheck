@@ -59,6 +59,31 @@ describe("ChecklistLauncher", () => {
     expect(screen.queryByTestId("getting-started-panel")).toBeNull();
   });
 
+  it("closes and remembers it when a link is followed", () => {
+    render(<ChecklistLauncher checklist={checklist} status="in_progress" canEdit projectId="p-1" />);
+    fireEvent.click(screen.getByRole("button", { name: /Getting started/ }));
+    fireEvent.click(screen.getByRole("link", { name: "Item 2" }));
+    expect(screen.queryByTestId("getting-started-panel")).toBeNull();
+    expect(localStorage.getItem("supercheck:setup-launcher-open:p-1")).toBe("0");
+  });
+
+  it("says so when every item is done", () => {
+    const all = items.map((i) => ({ ...i, done: true }));
+    render(<ChecklistLauncher checklist={{ items: all, done: 8, total: 8, nextSteps: [] }} status="in_progress" canEdit projectId="p-1" />);
+    fireEvent.click(screen.getByRole("button", { name: /Getting started/ }));
+    expect(screen.getByText("Every item is done.")).toBeTruthy();
+  });
+
+  it("uses a bottom sheet on small screens", () => {
+    window.matchMedia = jest.fn().mockReturnValue({ matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn() }) as unknown as typeof window.matchMedia;
+    render(<ChecklistLauncher checklist={checklist} status="in_progress" canEdit projectId="p-1" />);
+    fireEvent.click(screen.getByRole("button", { name: /Getting started/ }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(localStorage.getItem("supercheck:setup-launcher-open:p-1")).toBe("0");
+  });
+
   it("is read-only for viewers", () => {
     render(<ChecklistLauncher checklist={{ items: [], done: 0, total: 0, nextSteps: [] }} status="not_started" canEdit={false} projectId="p-1" />);
     expect(screen.getByRole("link", { name: "View checklist" })).toBeTruthy();

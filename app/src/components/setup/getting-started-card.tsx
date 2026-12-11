@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -98,21 +98,23 @@ export function ChecklistLauncher(props: ChecklistLauncherProps) {
   const percent = total === 0 ? 0 : Math.round((done / total) * 100);
   const started = status === "in_progress" || done > 0;
   const mobile = useMediaQuery("(max-width: 639px)");
-  const [open, setOpenState] = useState(false);
-
   // Open once on the first visit to a project that has not started; after that, remember the last choice per browser.
-  useEffect(() => {
+  // The launcher mounts only after the setup query resolves in the browser, so reading storage here is safe.
+  const [open, setOpenState] = useState(() => {
     try {
       const saved = localStorage.getItem(openKey(projectId));
-      if (saved === null) {
-        const first = !started;
-        localStorage.setItem(openKey(projectId), first ? "1" : "0");
-        setOpenState(first);
-      } else {
-        setOpenState(saved === "1");
-      }
+      return saved === null ? !started : saved === "1";
     } catch {
-      /* storage blocked: stay collapsed */
+      return false; // storage blocked: stay collapsed
+    }
+  });
+  const titleId = useId();
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(openKey(projectId)) === null) localStorage.setItem(openKey(projectId), started ? "0" : "1");
+    } catch {
+      /* ignore */
     }
   }, [projectId, started]);
 
@@ -132,7 +134,7 @@ export function ChecklistLauncher(props: ChecklistLauncherProps) {
       aria-expanded={open}
       aria-label={`Getting started, ${done} of ${total} done`}
       onClick={mobile ? () => setOpen(!open) : undefined}
-      className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-30 flex items-center gap-2 rounded-full border bg-background py-2 pr-4 pl-3 text-sm font-medium shadow-md transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:left-[calc(var(--sidebar-width)+1rem)] [body:has([data-slot=sidebar][data-state=collapsed])_&]:md:left-[4.5rem]"
+      className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-30 flex items-center gap-2 rounded-full border bg-background py-2 pr-4 pl-3 text-sm font-medium shadow-md transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:left-[calc(var(--sidebar-width)+1rem)] [body:has([data-slot=sidebar][data-state=collapsed])_&]:md:left-[calc(3rem+1rem)]"
     >
       <ProgressRing percent={percent} />
       <span>Getting started</span>
@@ -158,8 +160,8 @@ export function ChecklistLauncher(props: ChecklistLauncherProps) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{pill}</PopoverTrigger>
-      <PopoverContent side="top" align="start" sideOffset={8} className="w-[360px] max-w-[calc(100vw-2rem)] space-y-3 p-4" data-testid="getting-started-panel">
-        <h2 className="text-base font-semibold">Getting started</h2>
+      <PopoverContent aria-labelledby={titleId} onOpenAutoFocus={(e) => e.preventDefault()} side="top" align="start" sideOffset={8} className="w-[360px] max-w-[calc(100vw-2rem)] space-y-3 p-4" data-testid="getting-started-panel">
+        <h2 id={titleId} className="text-base font-semibold">Getting started</h2>
         {panel}
       </PopoverContent>
     </Popover>

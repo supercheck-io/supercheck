@@ -76,8 +76,9 @@ test.describe('Project setup creator flow @setup', SIGN_UP_GATED, () => {
     await waitForHydration(page);
     const launcher = page.getByTestId('getting-started-launcher');
     await expect(launcher).toBeVisible();
-    await launcher.click();
+    if ((await launcher.getAttribute('aria-expanded')) === 'false') await launcher.click();
     const panel = page.getByTestId('getting-started-panel');
+    await expect(panel).toBeVisible();
     for (const title of ['Uptime and SSL monitors', 'Alert channel', 'Status page']) {
       await expect(panel.getByRole('link', { name: new RegExp(title) })).toHaveCount(0);
     }
