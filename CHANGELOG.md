@@ -19,6 +19,7 @@ This release adds two-factor authentication, deploy tracking, status page incide
 - **HTTPS for custom status page domains.** Status pages on your own domain get a certificate automatically. Point the domain's CNAME at the address shown in the status page settings, then select **Verify DNS**.
 - **Status page incidents from CI.** Post, update and resolve public status page incidents from the API or `supercheck status-incident` (CLI 0.8.0), and record a past outage with its start and end times. Automatic incidents take an impact level and a subscriber-notification choice per component.
 - **Help menu.** The sidebar's Help menu links to the docs and the changelog and shows the app version.
+- **Setup guide.** Project setup moves from the dashboard card to a **Setup guide** button in the top bar, which shows your progress and opens the checklist in a side panel.
 
 ### Fixed
 
