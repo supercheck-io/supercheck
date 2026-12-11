@@ -32,6 +32,14 @@ function organizationPolicyError(request: Request) {
   if (path === "/api/auth/api-key" || path.startsWith("/api/auth/api-key/")) {
     return NextResponse.json({ error: "API keys are managed through the application's token endpoints." }, { status: 403 });
   }
+  // The admin plugin's own endpoints (set-role, set-user-password, create-user, remove-user, impersonate-user, ...)
+  // skip the app's last-admin guard and audit log. Admin work goes through /api/admin/*; only leaving an
+  // impersonation is reachable here.
+  // Lower-cased so a case-insensitive router match cannot slip past.
+  const lower = path.toLowerCase();
+  if ((lower === "/api/auth/admin" || lower.startsWith("/api/auth/admin/")) && lower !== "/api/auth/admin/stop-impersonating") {
+    return NextResponse.json({ error: "Use the application's admin APIs." }, { status: 403 });
+  }
   // OAuth/JWT plugin endpoints: only what MCP clients need is reachable (see lib/mcp/http-policy.ts).
   // With the MCP server off the plugins are not registered, so these paths simply do not exist
   // (Better Auth answers 404); the policy only has something to protect when it is on.

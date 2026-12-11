@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { teamsRejection } from "@/lib/notification-providers/teams-delivery";
 import { createHash } from "crypto";
 import { type NotificationProviderConfig } from "@/db/schema";
 import { EmailService } from "@/lib/email-service";
@@ -556,11 +557,14 @@ export async function testTeamsConnection(config: NotificationProviderConfig) {
         signal: controller.signal,
       });
 
-      clearTimeout(timeout);
-
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
+
+      // Keep the timer armed while the body is read.
+      const rejection = await teamsRejection(response);
+      clearTimeout(timeout);
+      if (rejection) throw new Error(rejection);
 
       return NextResponse.json({
         success: true,

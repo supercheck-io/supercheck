@@ -13386,6 +13386,307 @@
           }
         }
       }
+    },
+    "/api/status-pages/{id}/incidents": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Status page ID"
+        }
+      ],
+      "post": {
+        "operationId": "createStatusPageIncident",
+        "summary": "Post a public status page incident",
+        "tags": [
+          "Status Pages"
+        ],
+        "description": "Posts a public incident with the same behaviour as the dashboard. Requires `status_page:update`. Subscribers are notified only when `notifySubscribers` is true. Send `startedAt` and `resolvedAt` together (ISO 8601 with an offset or `Z`) to post an incident that already ended: it is created resolved, dated to that window, never notifies subscribers (`notifySubscribers: true` is rejected), and leaves component status unchanged. `resolvedAt` must be at least one minute after `startedAt`, `resolvedAt` not in the future, and `startedAt` at most 90 days ago. Unknown body fields are rejected with 400.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "componentIds"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "minLength": 1
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "investigating",
+                      "identified",
+                      "monitoring",
+                      "resolved"
+                    ],
+                    "description": "Defaults to investigating, or resolved when startedAt and resolvedAt are sent."
+                  },
+                  "impact": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "minor",
+                      "major",
+                      "critical"
+                    ],
+                    "default": "minor"
+                  },
+                  "message": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "componentIds": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "componentStatus": {
+                    "type": "string",
+                    "enum": [
+                      "operational",
+                      "degraded_performance",
+                      "partial_outage",
+                      "major_outage"
+                    ],
+                    "description": "Defaults from impact; required when impact is none."
+                  },
+                  "notifySubscribers": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "startedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "resolvedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Posted incident",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "incident": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "statusPageId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "impact": {
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "resolvedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body or retrospective window, or a component is not on this status page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      }
+    },
+    "/api/status-pages/{id}/incidents/{incidentId}/updates": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Status page ID"
+        },
+        {
+          "name": "incidentId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Public incident ID"
+        }
+      ],
+      "post": {
+        "operationId": "postStatusPageIncidentUpdate",
+        "summary": "Post an update to a public status page incident",
+        "tags": [
+          "Status Pages"
+        ],
+        "description": "Posts a status update with the same behaviour as the dashboard. Requires `status_page:update`. Status `resolved` resolves the incident. Unless `restoreComponentStatus` is false, the first resolve returns its components to operational, except those another open incident or a live monitor controls. A follow-up update on an already resolved incident restores nothing unless you send `restoreComponentStatus: true`. Subscribers are notified only when `notifySubscribers` is true. Unknown body fields are rejected with 400.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status",
+                  "message"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "investigating",
+                      "identified",
+                      "monitoring",
+                      "resolved"
+                    ]
+                  },
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 10000
+                  },
+                  "notifySubscribers": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "restoreComponentStatus": {
+                    "type": "boolean",
+                    "description": "Defaults to true on the update that first resolves the incident, otherwise false."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Updated incident",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "incident": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "statusPageId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "resolvedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body or IDs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -17575,6 +17876,19 @@
           "autoCreateIncidents": {
             "type": "boolean"
           },
+          "autoIncidentImpact": {
+            "type": "string",
+            "enum": [
+              "minor",
+              "major",
+              "critical"
+            ],
+            "description": "Impact of an automatically opened incident. Default major."
+          },
+          "autoIncidentNotify": {
+            "type": "boolean",
+            "description": "Notify subscribers of an automatic incident and its recovery. Default true."
+          },
           "serviceId": {
             "type": [
               "string",
@@ -17645,6 +17959,19 @@
           },
           "autoCreateIncidents": {
             "type": "boolean"
+          },
+          "autoIncidentImpact": {
+            "type": "string",
+            "enum": [
+              "minor",
+              "major",
+              "critical"
+            ],
+            "description": "Impact of an automatically opened incident. Default major."
+          },
+          "autoIncidentNotify": {
+            "type": "boolean",
+            "description": "Notify subscribers of an automatic incident and its recovery. Default true."
           },
           "serviceId": {
             "type": [
@@ -17734,6 +18061,19 @@
           },
           "autoCreateIncidents": {
             "type": "boolean"
+          },
+          "autoIncidentImpact": {
+            "type": "string",
+            "enum": [
+              "minor",
+              "major",
+              "critical"
+            ],
+            "description": "Impact of an automatically opened incident. Default major."
+          },
+          "autoIncidentNotify": {
+            "type": "boolean",
+            "description": "Notify subscribers of an automatic incident and its recovery. Default true."
           },
           "serviceId": {
             "type": [

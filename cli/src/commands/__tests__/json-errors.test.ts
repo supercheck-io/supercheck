@@ -20,10 +20,10 @@ describe('nested command JSON failures', () => {
 })
 
 describe('an option value outside its choices', () => {
-  it('exits 3 (config error) with a JSON error, not 1', () => {
+  it('exits 1 (usage error) with INVALID_ARGUMENT, like a missing required flag', () => {
     const result = spawnSync(process.execPath, ['--import', 'tsx', entry, '--json', 'run', 'list', '--status', 'nope'], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } })
-    expect(result.status).toBe(3)
-    expect(JSON.parse(result.stderr)).toMatchObject({ exitCode: 3 })
+    expect(result.status).toBe(1)
+    expect(JSON.parse(result.stderr)).toMatchObject({ exitCode: 1, code: 'INVALID_ARGUMENT' })
   })
 })
 

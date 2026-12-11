@@ -181,6 +181,30 @@ it("drives component health automatically and creates public incidents only when
   ).toBe("operational");
 });
 
+it("opens the automatic incident with the component's impact and notify choice, and resolves it quietly when recovered", async () => {
+  await mockDatabase
+    .update(schema.statusPageComponents)
+    .set({ autoCreateIncidents: true, autoIncidentImpact: "critical", autoIncidentNotify: false, updatedAt: new Date() })
+    .where(eq(schema.statusPageComponents.id, componentId));
+  await mockDatabase
+    .update(schema.monitors)
+    .set({ status: "down", lastCheckAt: new Date() })
+    .where(eq(schema.monitors.id, monitorId));
+  await reconcileStatusPages();
+  const opened = await mockDatabase.query.incidents.findFirst();
+  expect(opened).toMatchObject({ impact: "critical", status: "investigating", deliverNotifications: false });
+  expect(await mockDatabase.query.statusPageNotificationEvents.findMany()).toHaveLength(0);
+  await mockDatabase
+    .update(schema.monitors)
+    .set({ status: "up", lastCheckAt: new Date() })
+    .where(eq(schema.monitors.id, monitorId));
+  await reconcileStatusPages();
+  const resolved = await mockDatabase.query.incidents.findFirst();
+  expect(resolved?.status).toBe("resolved");
+  expect(resolved?.resolvedAt).not.toBeNull();
+  expect(await mockDatabase.query.statusPageNotificationEvents.findMany()).toHaveLength(0);
+});
+
 it("does not publish an outage for an unrun pending monitor", async () => {
   await mockDatabase.update(schema.monitors).set({ status: "pending" }).where(eq(schema.monitors.id, monitorId));
   await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
@@ -741,6 +765,22 @@ it("posts an already resolved update as over: resolvedAt set and component healt
   expect(result.success).toBe(true);
   const incident = await mockDatabase.query.incidents.findFirst();
   expect(incident?.resolvedAt).toBeInstanceOf(Date);
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("operational");
+});
+
+it("posts a retrospective incident dated to its window, silent, with component health unchanged", async () => {
+  const page = await mockDatabase.query.statusPages.findFirst();
+  const startedAt = new Date(Date.now() - 3 * 86_400_000);
+  const resolvedAt = new Date(Date.now() - 3 * 86_400_000 + 3_600_000);
+  const result = await createStatusPageIncident(
+    { userId: (await mockDatabase.query.user.findFirst())!.id, organizationId: page!.organizationId, orgPendingDeletion: false, project: { id: page!.projectId!, userRole: "org_owner" } },
+    { statusPageId: pageId, name: "Last week's outage", status: "resolved", impact: "major", body: "Fixed", affectedComponentIds: [componentId], componentStatus: "major_outage", deliverNotifications: false, startedAt, resolvedAt },
+  );
+  expect(result.success).toBe(true);
+  const incident = await mockDatabase.query.incidents.findFirst();
+  expect(incident?.createdAt?.getTime()).toBe(startedAt.getTime());
+  expect(incident?.resolvedAt?.getTime()).toBe(resolvedAt.getTime());
+  expect(await mockDatabase.query.statusPageNotificationEvents.findMany()).toHaveLength(0);
   expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("operational");
 });
 

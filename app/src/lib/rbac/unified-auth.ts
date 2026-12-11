@@ -5,6 +5,7 @@ import { eq, and, asc, gt } from "drizzle-orm";
 import { normalizeRole } from "./role-normalizer";
 import { isCredentialOwnerActive } from "@/lib/security/credential-owner";
 import { Role } from "./permissions-client";
+import { hasSuperAdminPower } from "./super-admin-power";
 
 type UnifiedAuthContext = {
   // Session / User
@@ -65,6 +66,7 @@ export async function getUnifiedAuthContext(
         impersonatedBy: session.impersonatedBy,
         email: user.email,
         role: user.role,
+        twoFactorEnabled: user.twoFactorEnabled,
         banned: user.banned,
         banExpires: user.banExpires,
       })
@@ -185,7 +187,7 @@ export async function getUnifiedAuthContext(
            // enabling cross-tenant context confusion.
            // Super admins bypass organization membership and retain their
            // system-level role in project-scoped permission contexts.
-           const isSA = s.role === Role.SUPER_ADMIN;
+           const isSA = hasSuperAdminPower(s.role, s.twoFactorEnabled);
            if (!ctx.orgRole) {
              if (!isSA) {
                return {

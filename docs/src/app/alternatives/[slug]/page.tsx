@@ -4,11 +4,11 @@ import { ArrowRight, Box, Cloud, ListChecks, Scale, ServerCog, Target, TriangleA
 import { SiteHeader } from "../../../components/site-header";
 import { SiteFooter } from "../../../components/site-footer";
 import { JsonLd } from "../../../components/json-ld";
-import { CheckList, primaryButton, secondaryButton, textLink } from "../../../components/landing/ui";
+import { CheckList, primaryButton, textLink } from "../../../components/landing/ui";
 import { alternatives, getAlternative } from "../../../lib/alternatives";
 import { AREA_SOFT, ComparisonCards, FaqAccordion, SupercheckTile, VendorTile } from "../../../components/marketing-cards";
 import { breadcrumbJsonLd, faqJsonLd, pageMetadata } from "../../../lib/page-metadata";
-import { DEMO_URL, SIGN_UP_URL } from "../../../lib/site-nav";
+import { SIGN_UP_URL } from "../../../lib/site-nav";
 
 export const dynamicParams = false;
 
@@ -154,16 +154,13 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
             <div className="max-w-xl">
               <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">Try Supercheck Cloud</h2>
               <p className="mt-3 text-fd-muted-foreground">
-                Start a free trial with no card required, or open the live demo: a populated project with monitors, tests, incidents and a status page.
+                Start a free trial with no card required.
               </p>
             </div>
             <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
               <a href={SIGN_UP_URL} className={primaryButton}>
                 Start free
                 <ArrowRight className="size-4" aria-hidden="true" />
-              </a>
-              <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
-                Open the live demo
               </a>
             </div>
           </div>

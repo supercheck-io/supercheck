@@ -1,12 +1,12 @@
 /** @jest-environment node */
-jest.mock("@/utils/db", () => ({ db: { query: { statusPages: { findFirst: jest.fn() }, incidents: { findFirst: jest.fn() } }, transaction: jest.fn() } }));
+jest.mock("@/utils/db", () => ({ db: { query: { statusPages: { findFirst: jest.fn() }, incidents: { findFirst: jest.fn() } }, transaction: jest.fn(), select: jest.fn() } }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: jest.fn(() => true) }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/status-page-reconciliation", () => ({ repointSreStatusPageSlot: jest.fn(), restoreResolvedIncidentComponents: jest.fn() }));
 import { logAuditEvent } from "@/lib/audit-logger";
 import { db } from "@/utils/db";
-import { updateStatusPageIncident } from "./status-page-incident-core";
+import { createIncidentSchema, createStatusPageIncident, httpStatusForIncidentFailure, retrospectiveError, updateStatusPageIncident } from "./status-page-incident-core";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const actor = { userId: "u", organizationId: "o", orgPendingDeletion: false, project: { id: "p", name: "P", userRole: "project_editor" } };
@@ -28,6 +28,15 @@ beforeEach(() => {
 });
 
 // SC-448: the choice made at scheduling was written once and could never change.
+it("restores components on a first resolve only when the caller sent no choice", async () => {
+  (db.query.incidents.findFirst as jest.Mock).mockResolvedValue({ ...scheduled, status: "investigating", scheduledFor: null, scheduledUntil: null });
+  const sentRestore: unknown[] = [];
+  (db.transaction as jest.Mock).mockImplementation(async () => (sentRestore.push("tx"), null));
+  const body = { incidentId: uuid(2), statusPageId: uuid(1), status: "resolved" as const, body: "Done", restoreComponentStatus: false };
+  await updateStatusPageIncident(actor, body as never, { restoreWhenOpen: true });
+  expect(db.transaction).toHaveBeenCalledTimes(1);
+});
+
 it("changes the start and end notice choice of scheduled maintenance, and audits it", async () => {
   const result = await updateStatusPageIncident(actor, { ...input, maintenanceNotifications: true } as never);
   expect(result.success).toBe(true);
@@ -72,4 +81,79 @@ it("still needs status page permission", async () => {
   const result = await updateStatusPageIncident(actor, { ...input, maintenanceNotifications: true } as never);
   expect(result).toEqual(expect.objectContaining({ success: false, forbidden: true }));
   expect(db.transaction).not.toHaveBeenCalled();
+});
+
+describe("retrospective incidents", () => {
+  const now = new Date("2026-12-10T12:00:00Z");
+  const ago = (days: number) => new Date(now.getTime() - days * 86_400_000);
+  const window = (startedAt?: Date, resolvedAt?: Date, status = "resolved") => ({ startedAt, resolvedAt, status }) as never;
+
+  it("accepts a past window and ignores incidents without one", () => {
+    expect(retrospectiveError(window(ago(2), ago(1)), now)).toBeNull();
+    expect(retrospectiveError(window(ago(2), now), now)).toBeNull();
+    expect(retrospectiveError(window(undefined, undefined, "investigating"), now)).toBeNull();
+  });
+
+  it.each([
+    ["one time only", window(ago(2), undefined), "together"],
+    ["start not before end", window(ago(1), ago(1)), "at least one minute"],
+    ["start after end", window(ago(1), ago(2)), "at least one minute"],
+    ["under a minute long", window(new Date(now.getTime() - 40_000), new Date(now.getTime() - 10_000)), "at least one minute"],
+    ["end in the future", window(ago(1), new Date(now.getTime() + 1000)), "future"],
+    ["start older than 90 days", window(ago(91), ago(1)), "90 days"],
+    ["an open status", window(ago(2), ago(1), "investigating"), "status resolved"],
+  ])("rejects %s", (_name, data, text) => {
+    expect(retrospectiveError(data, now)).toContain(text);
+  });
+
+  it("createStatusPageIncident refuses a bad window before writing anything", async () => {
+    const result = await createStatusPageIncident(actor, {
+      statusPageId: uuid(1), name: "Past", status: "resolved", affectedComponentIds: [uuid(5)],
+      startedAt: new Date(Date.now() - 1000), resolvedAt: new Date(Date.now() - 5000),
+    } as never);
+    expect(result).toEqual({ success: false, message: "A retrospective incident must last at least one minute" });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it("maps failures to HTTP statuses", () => {
+    expect(httpStatusForIncidentFailure({ forbidden: true, message: "x" })).toBe(403);
+    expect(httpStatusForIncidentFailure({ message: "Incident not found or access denied" })).toBe(404);
+    expect(httpStatusForIncidentFailure({ message: "The public incident changed since it was read" })).toBe(409);
+    expect(httpStatusForIncidentFailure({ message: "Failed to create incident. Please try again." })).toBe(500);
+    expect(httpStatusForIncidentFailure({ message: "Title is required" })).toBe(400);
+  });
+});
+
+describe("tenant isolation", () => {
+  const create = { statusPageId: uuid(1), name: "Outage", status: "investigating", impact: "minor", affectedComponentIds: [uuid(5)], componentStatus: "partial_outage" };
+  const selectRows = (rows: unknown[]) => (db.select as jest.Mock).mockReturnValue({ from: () => ({ where: async () => rows }) });
+
+  it("refuses a status page of another project or organization as not found, before writing", async () => {
+    (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue(undefined);
+    expect(await createStatusPageIncident(actor, create as never)).toEqual({ success: false, message: "Status page not found or access denied" });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses a component that belongs to another page", async () => {
+    selectRows([]);
+    expect(await createStatusPageIncident(actor, create as never)).toEqual({ success: false, message: "A selected component is not on this status page." });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses an incident addressed through a different page id as not found", async () => {
+    (db.query.incidents.findFirst as jest.Mock).mockResolvedValue(undefined);
+    const result = await updateStatusPageIncident(actor, { ...input, statusPageId: uuid(9), status: "monitoring" } as never);
+    expect(result).toEqual({ success: false, message: "Incident not found or access denied" });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses a retrospective that asks to notify", async () => {
+    const result = await createStatusPageIncident(actor, { ...create, status: "resolved", startedAt: new Date(Date.now() - 5000), resolvedAt: new Date(Date.now() - 1000), deliverNotifications: true } as never);
+    expect(result).toEqual({ success: false, message: "A retrospective incident never notifies subscribers" });
+  });
+
+  it("reads retrospective times as ISO strings only with an offset", () => {
+    expect(() => createIncidentSchema.parse({ ...create, startedAt: "2026-12-01T10:00:00" })).toThrow();
+    expect(createIncidentSchema.parse({ ...create, startedAt: "2026-12-01T10:00:00+02:00" }).startedAt).toEqual(new Date("2026-12-01T08:00:00Z"));
+  });
 });
