@@ -38,6 +38,7 @@ This release adds two-factor authentication, deploy tracking, status page incide
 - **Monitor checks.** A check always uses the monitor's current target, and a slow AI endpoint or website check is no longer marked missing in a region.
 - **Monitor input.** Names, request headers and URLs with embedded credentials are checked when you save the monitor.
 - **Monitor page.** The monitor detail page loads without shifting.
+- **Tables.** List tables space their columns evenly, instead of giving the title most of the width.
 - **Incidents and maintenance.** Incident numbers, maintenance targets and removed monitors are handled the same way in the app, API and MCP.
 - **Status page notifications.** Subscriber notifications retry for about 30 minutes, so a short outage of the receiving endpoint no longer drops them.
 - **Microsoft Teams.** A Teams channel whose webhook no longer exists fails **Test connection** and alert delivery with a clear message.
