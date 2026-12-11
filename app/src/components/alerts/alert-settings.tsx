@@ -317,7 +317,7 @@ export function AlertSettings({
           <CardDescription>{description}</CardDescription>
         </CardHeader>
       )}
-      <CardContent className="space-y-6">
+      <CardContent className="space-y-5">
         {/* Enable/Disable Alerts */}
         <div className="flex items-center justify-between mt-6">
           <div className="space-y-0.5">
@@ -339,9 +339,10 @@ export function AlertSettings({
         {config.enabled && (
           <>
             {/* Alert Types */}
-            <div className="space-y-4">
+            <div className="space-y-3">
               <Label className="text-sm font-medium">Alert Types</Label>
-              <div className="space-y-3">
+              {/* Side by side, wrapping on narrow screens, so the form fits the window without scrolling. */}
+              <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
                 <div className="flex items-center space-x-2">
                   <Checkbox
                     id="alert-failure"
@@ -779,7 +780,7 @@ export function AlertSettings({
 
         {/* Incidents. A monitor opens them without alerts or channels, so this shows even with alerts off. */}
         {(config.enabled || context === "monitor") && !jobHasNoIncidentTrigger && (
-        <div className="space-y-4" data-testid="alert-incident-settings">
+        <div className="space-y-3" data-testid="alert-incident-settings">
           <Label className="text-sm font-medium">Incidents</Label>
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-2">

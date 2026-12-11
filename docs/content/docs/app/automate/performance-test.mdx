@@ -23,9 +23,9 @@ Select **Run** and analyze the results.
 </Steps>
 
 <Accordions>
-<Accordion title="Worker availability (503 EXECUTION_QUEUE_UNAVAILABLE)" id="worker-availability">
+<Accordion title="No capacity (503 EXECUTION_QUEUE_UNAVAILABLE)" id="worker-availability">
 
-If no worker is available for k6 tests, the API returns HTTP 503 with code `EXECUTION_QUEUE_UNAVAILABLE`. It also returns this, without creating a run, while the app cannot reach Redis for more than about two seconds. Retry after the `Retry-After` interval.
+While no execution capacity is available for k6 tests, the API returns HTTP 503 with code `EXECUTION_QUEUE_UNAVAILABLE` and the test does not start. It also returns this when the app can't reach its queue for about two seconds. Retry after the `Retry-After` interval.
 
 </Accordion>
 </Accordions>
@@ -75,6 +75,8 @@ Watch logs live while the test runs, then review them afterwards.
 ![Result Logs](/screenshots/performance-test-result-logs.webp)
 
 The report shows request rate, response time (p50, p95, p99), error rate and throughput.
+
+When the dashboard report is not produced (a very short run, for example), you get a report of k6's summary metrics instead.
 
 ![Performance Report](/screenshots/performance-test-report.webp)
 

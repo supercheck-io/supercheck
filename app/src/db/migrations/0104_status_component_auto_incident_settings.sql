@@ -1,0 +1,2 @@
+ALTER TABLE "status_page_components" ADD COLUMN "auto_incident_impact" varchar(20) DEFAULT 'major' NOT NULL;--> statement-breakpoint
+ALTER TABLE "status_page_components" ADD COLUMN "auto_incident_notify" boolean DEFAULT true NOT NULL;

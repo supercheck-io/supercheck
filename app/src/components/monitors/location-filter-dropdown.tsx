@@ -46,16 +46,14 @@ export function LocationFilterDropdown({
       value={selectedLocation}
       onValueChange={(value) => onLocationChange(value)}
     >
+      {/* The selected option brings its own icon (pin or flag), so the trigger adds none. */}
       <SelectTrigger className={`w-[200px] ${className}`}>
-        <div className="flex items-center gap-2">
-          <MapPin className="h-4 w-4" />
-          <SelectValue />
-        </div>
+        <SelectValue />
       </SelectTrigger>
       <SelectContent>
         <SelectItem value="all">
           <div className="flex items-center gap-2">
-            <span className="text-lg">🌍</span>
+            <MapPin className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
             <span>All Locations</span>
           </div>
         </SelectItem>

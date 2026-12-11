@@ -39,7 +39,7 @@ Some add context:
 | `409` | Conflict | Duplicate resource, such as a token name, or a test or job name another item in the project already uses |
 | `429` | Rate limited | Wait and retry (see `Retry-After`) |
 | `500` | Server error | Check whether a mutation succeeded before retrying; report persistent errors |
-| `503` | Service unavailable | A safety limiter or dependency is down (for example the invitation or API-key verification limiter while Redis is down). Retry after `Retry-After` |
+| `503` | Service unavailable | A safety limiter or dependency is down or unreachable (for example the invitation or API-key verification limiter during an outage). Retry after `Retry-After` |
 
 ## Retry behavior
 

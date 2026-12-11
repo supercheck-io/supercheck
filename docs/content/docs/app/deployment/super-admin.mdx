@@ -23,6 +23,8 @@ sudo docker compose exec -e SUPER_ADMIN_EMAIL=admin@yourdomain.com \
   app node scripts/bootstrap-admin.js
 ```
 
+Promoting a user, in the dashboard or with this script, signs them out and revokes their CLI tokens and connected apps; they sign in again and create new tokens as a super admin.
+
 To revoke the role:
 
 ```bash
@@ -121,6 +123,8 @@ Only one location can be the default for k6 **job** executions; choosing a new d
 - **Delete User**: permanently remove an account. The dialog lists the organizations deleted with it (those where the user is the only member); type the user's email to confirm.
 
 ### Impersonate a user
+
+You can impersonate any user except another super admin.
 
 <Steps>
 <Step>

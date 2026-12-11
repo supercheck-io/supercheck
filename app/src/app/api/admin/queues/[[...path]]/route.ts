@@ -22,7 +22,7 @@ import {
 } from "@/lib/queue";
 import { getAllEnabledLocationCodes } from "@/lib/location-registry";
 import { getCurrentUser } from "@/lib/session";
-import { Role } from "@/lib/rbac/permissions";
+import { isSuperAdmin } from "@/lib/rbac/super-admin";
 import { getSreAlertTriageQueue } from "@/sre/lib/background-alert-triage-queue";
 import { getStatusPageQueue } from "@/lib/status-page-scheduler";
 import { DELETION_QUEUE } from "@/lib/deletion/queue";
@@ -479,7 +479,8 @@ async function handleRequest(
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    if (user.role !== Role.SUPER_ADMIN) {
+    // The stored role plus the Cloud two-factor rule, read fresh, like every other admin check.
+    if (!(await isSuperAdmin(user.id))) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     // Queue actions (retry, clean, pause) are cookie-session writes.
