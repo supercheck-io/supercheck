@@ -26,3 +26,8 @@ it('shows enabled, inactive and unknown historical locations and keeps their fil
   fireEvent.change(screen.getByRole('combobox'), { target: { value: 'us-east' } });
   expect(onChange).toHaveBeenCalledWith('us-east');
 });
+
+it('marks All Locations with the location pin, not a globe emoji', () => {
+  render(<LocationFilterDropdown selectedLocation="all" availableLocations={['eu-central', 'us-east']} onLocationChange={jest.fn()} />);
+  expect(screen.getByRole('option', { name: 'All Locations' })).not.toHaveTextContent('🌍');
+});

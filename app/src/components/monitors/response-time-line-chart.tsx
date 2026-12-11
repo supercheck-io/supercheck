@@ -7,6 +7,8 @@ import { Line, LineChart, CartesianGrid, ReferenceArea, XAxis, YAxis, Responsive
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ChartLine, TriangleAlert } from "lucide-react";
+import { PanelState } from "./panel-state";
 import { ChartConfig, ChartContainer } from "@/components/ui/chart";
 import { formatResponseTime } from "@/lib/format-response-time";
 
@@ -188,13 +190,13 @@ export function ResponseTimeBarChart({
   if (error && times.length === 0) {
     return (
       <Frame title={title} titleInfo={titleInfo} description={caption} headerActions={headerActions}>
-        <CardContent className="flex flex-1 flex-col items-center justify-center gap-2 text-center" role="alert">
-          <p className="text-sm text-muted-foreground">{error}</p>
-          {onRetry && (
-            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-              Try again
-            </Button>
-          )}
+        <CardContent className="flex min-h-[280px] flex-1 p-4 pt-0 lg:min-h-0">
+          <PanelState
+            icon={TriangleAlert}
+            role="alert"
+            title={error}
+            action={onRetry ? <Button type="button" variant="outline" size="sm" onClick={onRetry}>Try again</Button> : undefined}
+          />
         </CardContent>
       </Frame>
     );
@@ -212,11 +214,12 @@ export function ResponseTimeBarChart({
   if (times.length === 0 && !points.some((p) => p.total !== undefined && p.up !== undefined && p.up < p.total)) {
     return (
       <Frame title={title} titleInfo={titleInfo} description={empty?.description ?? caption} headerActions={headerActions}>
-        <CardContent className="flex flex-1 items-center justify-center">
-          <div className="py-6 text-center">
-            <p className="font-medium text-muted-foreground">{empty?.heading ?? "No response data"}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{empty?.hint ?? "Response times will appear here after the first successful check."}</p>
-          </div>
+        <CardContent className="flex min-h-[280px] flex-1 p-4 pt-0 lg:min-h-0">
+          <PanelState
+            icon={ChartLine}
+            title={empty?.heading ?? "No response data"}
+            hint={empty?.hint ?? "Response times will appear here after the first successful check."}
+          />
         </CardContent>
       </Frame>
     );
