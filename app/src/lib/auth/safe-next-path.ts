@@ -1,4 +1,4 @@
-import { attributionFromQuery, attributionQuery } from "@/lib/attribution";
+import { attributionFromQuery, attributionQuery } from "../attribution";
 
 /**
  * Post-authentication continuation targets are restricted to an explicit
