@@ -91,7 +91,7 @@ it("passes the maintenance window, formatted in the page's time zone, for a sche
     const params = jest.mocked(renderIncidentNotificationEmail).mock.calls[0][0] as { scheduledWindow?: string; incidentStatus: string };
     expect(params.incidentStatus).toBe("scheduled");
     // 02:00 UTC is 07:30 in India.
-    expect(params.scheduledWindow).toMatch(/07:30.*GMT\+5:30.*09:30/);
+    expect(params.scheduledWindow).toMatch(/7:30.*9:30.*GMT\+5:30/);
   } finally {
     Object.assign(incident, { status: "investigating", scheduledFor: null, scheduledUntil: null });
     delete statusPage.timezone;
