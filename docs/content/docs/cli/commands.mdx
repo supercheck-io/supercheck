@@ -107,7 +107,7 @@ Work on any command, before or after the subcommand.
 | Command | What it does | Key flags |
 |---|---|---|
 | `supercheck skills [topic]` | Print the offline workflow index or one guide: `onboarding`, `authoring`, `local`, `sync`, `configure`, `execute`, `ci`, `ship`, `safety`, `investigate`. Bundled with the CLI; no credentials | — |
-| `supercheck skills install` | Write a `.agents/skills/supercheck/SKILL.md` pointer. Existing files are kept unless `--force` | `--path <directory>`, `--force` |
+| `supercheck skills install` | Write the agent skill to `.agents/skills/supercheck/SKILL.md`. Existing files are kept unless `--force` | `--path <directory>`, `--force` |
 | `supercheck capabilities` | Report CLI version, local capabilities (including status page mutations) and whether credentials are present | `--online` |
 | `supercheck schema config` | Describe the config schema without loading repository code; full structure with `--json` | `--json` |
 
@@ -198,7 +198,7 @@ Edits only the `organization`, `project` and default API URL written by `init`, 
 </Accordion>
 <Accordion title="supercheck ci init and agent install" id="supercheck-ci-init---github">
 
-**`ci init --github`** writes a workflow: pull requests run tests locally without credentials, pushes to `main` deploy with the `SUPERCHECK_TOKEN` repository secret (not created for you). It uses the API URL in `supercheck.config.ts`.
+**`ci init --github`** writes a workflow: pull requests run tests locally without credentials, pushes to `main` deploy with the `SUPERCHECK_TOKEN` repository secret (not created for you). It uses the `SUPERCHECK_URL` repository variable when set, otherwise the API URL in `supercheck.config.ts`.
 
 - The deploy job caches `supercheck.state.json` with `actions/cache`. Caches can be evicted, so also commit the file; a newly committed state starts a fresh cache chain (the key includes its hash).
 - It runs the locally installed CLI (`npx --no-install`, `pnpm exec` or `yarn`, per your lockfile): add `@supercheck/cli` as a devDependency.
@@ -721,7 +721,7 @@ Copilot is read-only. `--live-connectors` needs connector investigation permissi
 | `pull` | Pull remote resources into config and files | `--dry-run`, `--force`, `--tests-only`, `--config-only`, `--skip-install` (skip dependency install when initializing a project) |
 | `diff` | Preview local vs server | `--delete` |
 | `deploy` | Push config | `--dry-run`, `--delete`, `--no-delete`, `--force`, `--verify`, `--verify-timeout <seconds>` |
-| `destroy` | Delete every resource with an ID in the config, including notification providers, requirements and status pages | `--dry-run`, `--force` |
+| `destroy` | Delete every resource whose ID is in the config, plus tests whose ID is in the name of a test file matching `testMatch`, including notification providers, requirements and status pages | `--dry-run`, `--force` |
 
 ```bash
 supercheck pull --dry-run
@@ -793,7 +793,7 @@ Checks: **Node.js**, **@playwright/test**, **Playwright browsers** (chromium), *
 - Doctor verifies stored credentials against the server. Offline, `authenticated` and `ready` are `false` while `cloudCredentialsPresent` stays `true`.
 - Without `--strict`, `doctor` exits `3` only when a required dependency is missing.
 - `--strict` exits `3` for missing dependencies or config, `2` for rejected or missing credentials and `4` when the server is unreachable.
-- `--fix` runs `npx playwright install` in the current directory, which uses the repository's own `node_modules`. Use it only in a repository you trust. For `@playwright/test` and `k6` it prints the install command.
+- `--fix` runs `npx playwright install` in the current directory, which uses the repository's own `node_modules`. Use it only in a repository you trust. For `@playwright/test` it prints the install command; it does not install k6.
 
 </Accordion>
 </Accordions>
