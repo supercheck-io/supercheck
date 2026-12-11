@@ -39,6 +39,11 @@ export function seatChangePreview(seats: Required<Pick<TeamMemberSeats, "limit" 
     : `Remove ${-deltaSeats} ${deltaSeats === -1 ? "seat" : "seats"}: -${dollars(-deltaCents)}/month. The unused time is credited on your next invoice.`;
 }
 
+/** What Plus organizations are told about more members; shown in the Resource limits info popover. */
+export function plusUpgradeHint(limit: number) {
+  return `Need more than ${limit} members? ${catalog.pro.name} includes ${catalog.pro.limits.maxTeamMembers}, and extra members are ${dollars(catalog.pro.extraMemberPriceCents)} per member per month, up to ${MAX_MEMBERS} members.`;
+}
+
 /** Member seat summary for the subscription tab, with a seat dialog for the Pro owner. */
 export function MemberSeats({
   organizationId,
@@ -57,14 +62,6 @@ export function MemberSeats({
   const [value, setValue] = useState(String(seats.limit));
   const [saving, setSaving] = useState(false);
 
-  if (plan === "plus") {
-    return (
-      <p className="text-sm text-muted-foreground">
-        Need more than {seats.limit} members? {catalog.pro.name} includes {catalog.pro.limits.maxTeamMembers}, and extra
-        members are {dollars(catalog.pro.extraMemberPriceCents)} per member per month, up to {MAX_MEMBERS} members.
-      </p>
-    );
-  }
   if (plan !== "pro" || seats.included === undefined || seats.extraMemberPriceCents === undefined) return null;
 
   const included = seats.included;

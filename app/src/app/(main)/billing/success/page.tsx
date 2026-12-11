@@ -3,16 +3,9 @@
 import { Suspense, useEffect, useState, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { sanitizeNextPath } from "@/lib/auth/safe-next-path";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { AuthCallout, AuthCard, AuthHeader, AuthLoading } from "@/components/auth/auth-shell";
 import { Button } from "@/components/ui/button";
-import { CheckCircle2, ArrowRight, Loader2, RefreshCw } from "lucide-react";
-import { ACTION_ICON } from "@/lib/action-icons";
+import { ArrowRight, Loader2, RefreshCw } from "lucide-react";
 
 const CHECKOUT_CONTEXT_MISMATCH_MESSAGE = "This checkout belongs to a different organization. Use the project selector to select a project in the checkout organization, then retry confirmation if needed.";
 
@@ -187,93 +180,54 @@ function BillingSuccessContent() {
     return () => clearInterval(timer);
   }, [goToOrganization, subscriptionVerified]);
 
+  // Presentation only: every state below comes from the verification logic above.
+  const title = isVerifying
+    ? "Confirming your subscription"
+    : subscriptionVerified ? "Your subscription is active" : "Subscription not confirmed yet";
+  const description = isVerifying
+    ? "This usually takes a few seconds."
+    : subscriptionVerified
+      ? navigationError ? "Thanks for subscribing." : `Thanks for subscribing. Taking you to Supercheck in ${countdown}s.`
+      : navigationError ? undefined : "Payment can take a moment to reach us. Retry in a few seconds.";
+
   return (
-    <div className="flex items-center justify-center min-h-[60vh] p-8">
-      <Card className="max-w-md w-full text-center">
-        <CardHeader className="space-y-4">
-          <div className="mx-auto w-16 h-16 bg-green-500/10 rounded-full flex items-center justify-center">
-            {isVerifying ? (
-              <Loader2 className="w-10 h-10 text-green-500 animate-spin" />
-            ) : subscriptionVerified ? (
-              <CheckCircle2 className="w-10 h-10 text-green-500" />
-            ) : <RefreshCw className="w-10 h-10 text-muted-foreground" />}
-          </div>
-          <CardTitle className="text-2xl">
-            {isVerifying
-              ? "Activating Subscription..."
-              : subscriptionVerified ? "Subscription Activated!" : "Confirmation Needed"}
-          </CardTitle>
-          <CardDescription className="text-base">
-            {isVerifying
-              ? "Please wait while we confirm your account. This usually takes just a few seconds."
-              : subscriptionVerified ? "Thank you! Your subscription is active and your plan is ready to use." : "Choose a project in the checkout organization or retry verification."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="bg-muted/50 rounded-lg p-4 text-sm text-muted-foreground">
-            <p>
-              {isVerifying
-                ? "We're confirming your account setup. This may take a moment..."
-                : subscriptionVerified ? "You can review your subscription and invoices in Manage subscription." : "Your current project and the checkout must belong to the same organization."}
-            </p>
-          </div>
+    <div className="flex min-h-[60vh] items-center justify-center p-4 sm:p-8">
+      <AuthCard
+        aria-live="polite"
+        footer={checkoutId ? <p className="text-center text-xs text-muted-foreground">Checkout reference {checkoutId}</p> : null}
+      >
+        <AuthHeader title={title} description={description} status={subscriptionVerified ? "success" : undefined} />
 
-          <div className="space-y-3">
-            {showRetry ? (
-              <>
-                <Button
-                  className="w-full"
-                  size="lg"
-                  variant="outline"
-                  onClick={() => void retryVerification()}
-                >
-                  <RefreshCw className={`mr-2 h-4 w-4 ${ACTION_ICON.refresh}`} />
-                  Retry Verification
-                </Button>
-                <p className="text-sm text-muted-foreground">
-                  Automatic verification has paused. Select the correct project or retry when the subscription is ready.
-                </p>
-                <Button className="w-full" variant="ghost" onClick={() => router.push("/")}>Return to projects</Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  className="w-full"
-                  size="lg"
-                  onClick={() => void goToOrganization()}
-                  disabled={isVerifying}
-                >
-                  {isVerifying ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Confirming...
-                    </>
-                  ) : (
-                    <>
-                      Go to Dashboard
-                      <ArrowRight className="ml-2 h-4 w-4" />
-                    </>
-                  )}
-                </Button>
+        {navigationError && <AuthCallout variant="error">{navigationError}</AuthCallout>}
 
-                <p className="text-sm text-muted-foreground">
-                  {isVerifying
-                    ? "Confirming account setup..."
-                    : navigationError ? "Use Go to Dashboard to try again." : `Redirecting automatically in ${countdown} seconds...`}
-                </p>
-              </>
-            )}
-          </div>
-
-          {navigationError && <p role="alert" className="text-sm text-destructive">{navigationError}</p>}
-
-          {checkoutId && (
-            <p className="text-xs text-muted-foreground">
-              Checkout ID: {checkoutId}
-            </p>
+        <div className="flex flex-col gap-2">
+          {showRetry ? (
+            <>
+              <Button size="lg" className="w-full" onClick={() => void retryVerification()}>
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                Retry verification
+              </Button>
+              <Button size="lg" variant="ghost" className="w-full" onClick={() => router.push("/")}>
+                Back to projects
+              </Button>
+            </>
+          ) : (
+            <Button size="lg" className="w-full" onClick={() => void goToOrganization()} disabled={isVerifying}>
+              {isVerifying ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Confirming…
+                </>
+              ) : (
+                <>
+                  Continue to Supercheck
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </>
+              )}
+            </Button>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </AuthCard>
     </div>
   );
 }
@@ -282,15 +236,8 @@ export default function BillingSuccessPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex items-center justify-center min-h-[60vh] p-8">
-          <Card className="max-w-md w-full text-center">
-            <CardHeader className="space-y-4">
-              <div className="mx-auto w-16 h-16 bg-green-500/10 rounded-full flex items-center justify-center">
-                <Loader2 className="w-10 h-10 text-green-500 animate-spin" />
-              </div>
-              <CardTitle className="text-2xl">Loading...</CardTitle>
-            </CardHeader>
-          </Card>
+        <div className="flex min-h-[60vh] items-center justify-center p-4 sm:p-8">
+          <AuthLoading label="Confirming your subscription…" />
         </div>
       }
     >

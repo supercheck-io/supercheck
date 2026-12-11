@@ -6,6 +6,7 @@ import {
   createSecretStream,
   readZip,
   scrubSecretsFromReportDir,
+  withEncodedSecretsBlob,
 } from './secret-stream';
 
 describe('secret console stream', () => {
@@ -21,6 +22,23 @@ describe('secret console stream', () => {
       await stream.flush();
       expect(chunks.join('')).toBe('before [SECRET] after');
     }
+  });
+  it('does not hold live output back for the length of a long secret', async () => {
+    const blob = 'eyJ'.concat('A'.repeat(1500));
+    const chunks: string[] = [];
+    const stream = createSecretStream(
+      { TOKEN: 'private-token', 'encoded secrets': blob },
+      async (text) => {
+        chunks.push(text);
+      },
+    );
+    await stream.write('step 1 done\n');
+    expect(chunks.join('')).toBe('step 1 done\n');
+    await stream.write(`dump ${blob.slice(0, 40)}`);
+    expect(chunks.join('')).toBe('step 1 done\ndump ');
+    await stream.write(`${blob.slice(40)}\n`);
+    await stream.flush();
+    expect(chunks.join('')).toBe('step 1 done\ndump [SECRET]\n');
   });
   it('forwards immediately without secrets and handles overlapping values', async () => {
     const emit = jest.fn(async () => undefined);
@@ -214,5 +232,26 @@ describe('scrubSecretsFromReportDir', () => {
     ).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('big.html'));
     warn.mockRestore();
+  });
+});
+
+describe('withEncodedSecretsBlob', () => {
+  const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64');
+
+  it('adds the encoded secrets map so an env dump is redacted', () => {
+    const blob = b64({ TOKEN: 'super-secret-value' });
+    const secrets = withEncodedSecretsBlob(
+      { TOKEN: 'super-secret-value' },
+      { SUPERCHECK_SECRETS_B64: blob },
+    );
+    expect(Object.values(secrets)).toEqual(['super-secret-value', blob]);
+  });
+
+  it('leaves the map alone when the run has no secrets', () => {
+    // base64 of {} is "e30=": redacting it would mangle unrelated output.
+    expect(
+      withEncodedSecretsBlob({}, { SUPERCHECK_SECRETS_B64: b64({}) }),
+    ).toEqual({});
+    expect(withEncodedSecretsBlob({ A: 'x' }, undefined)).toEqual({ A: 'x' });
   });
 });
