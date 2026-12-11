@@ -158,9 +158,9 @@ Choose **New status update** (the page needs a component first).
 
 | Field | Notes |
 |---|---|
-| **Title** and **Initial message** | The message is published immediately |
+| **Title** and **Initial Message** | The message is published immediately |
 | **Status** and **Impact** | Current stage and severity |
-| **Affected components** | At least one, plus the status they show while active |
+| **Affected Components** | At least one, plus the status they show while active |
 | **Maintenance window** | **Scheduled** only. The end must be after the start and in the future |
 | **Link internal SRE incident** | Optional. Only your public title and message are published |
 
@@ -200,7 +200,7 @@ A linked SRE incident stays private: investigation notes and evidence are never 
 
 ### Scheduled maintenance
 
-Use **Scheduled** status, set the window and turn on automatic status transitions. The maintenance activates at the start and resolves at the end.
+Use **Scheduled** status and set the window. The maintenance activates at the start and resolves at the end automatically.
 
 - The **Notify subscribers** choice you made when scheduling also applies to the automatic start and end notices. Change it in **Edit** before the maintenance ends, or for a posted window with `PATCH /api/maintenance-windows/{id}` and `notifySubscribers`.
 - Alerts, including SSL expiry warnings, are suppressed during the window. Checks keep running, are marked as maintenance, and are left out of uptime, including this page's 90-day bars. See [Maintenance windows](/docs/app/monitor#maintenance-windows).
