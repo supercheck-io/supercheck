@@ -13,6 +13,7 @@ import {
 import {
   createSecretStream,
   scrubSecretsFromReportDir,
+  withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -469,6 +470,16 @@ export class K6ExecutionService {
         billableMs?: number;
         billingVirtualUsers?: number;
       } | null = null;
+      // Built once: every attempt runs with the same env, and the report scrub needs its encoded secrets map.
+      const variableRuntimeEnv = this.buildVariableRuntimeEnv(
+        runtimeVariables,
+        filterSecretVariablesToUsedKeys(runtimeSecrets, [script]),
+        filePaths,
+      );
+      const redactionSecrets = withEncodedSecretsBlob(
+        runtimeSecrets,
+        variableRuntimeEnv,
+      );
       for (let attempt = 1; attempt <= maxDashboardAttempts; attempt++) {
         const dashboardPort = this.useDashboardPortPool
           ? await this.allocateDashboardPort(runId)
@@ -481,11 +492,7 @@ export class K6ExecutionService {
           K6_WEB_DASHBOARD_PORT: dashboardPort.toString(), // Use unique port
           K6_WEB_DASHBOARD_ADDR: this.dashboardBindAddress,
           K6_NO_COLOR: '1', // Disable ANSI colors in output
-          ...this.buildVariableRuntimeEnv(
-            runtimeVariables,
-            filterSecretVariablesToUsedKeys(runtimeSecrets, [script]),
-            filePaths,
-          ),
+          ...variableRuntimeEnv,
         };
 
         try {
@@ -568,15 +575,15 @@ export class K6ExecutionService {
 
       execResult.stdout = this.redactSecretsFromText(
         execResult.stdout,
-        runtimeSecrets,
+        redactionSecrets,
       );
       execResult.stderr = this.redactSecretsFromText(
         execResult.stderr,
-        runtimeSecrets,
+        redactionSecrets,
       );
       execResult.error = this.redactSecretsFromText(
         execResult.error,
-        runtimeSecrets,
+        redactionSecrets,
       );
 
       const timedOut = execResult.timedOut;
@@ -749,7 +756,7 @@ export class K6ExecutionService {
       // Drop anything the script wrote that is not an expected k6 artifact, before scrubbing reads it.
       await pruneK6Output(extractedReportsDir);
       // Fail closed: a scrub error aborts the upload.
-      await scrubSecretsFromReportDir(extractedReportsDir, runtimeSecrets);
+      await scrubSecretsFromReportDir(extractedReportsDir, redactionSecrets);
       await this.s3Service.uploadDirectory(
         extractedReportsDir,
         s3KeyPrefix,
@@ -1061,7 +1068,10 @@ export class K6ExecutionService {
       }
 
       // Execute in container with inline script
-      const runtimeSecrets = this.decodeSecretsFromRuntimeEnv(overrideEnv);
+      const runtimeSecrets = withEncodedSecretsBlob(
+        this.decodeSecretsFromRuntimeEnv(overrideEnv),
+        overrideEnv,
+      );
       const consoleStream = createSecretStream(runtimeSecrets, async (text) => {
         try {
           await this.redisService

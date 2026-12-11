@@ -542,6 +542,33 @@ describe('ExecutionService agent specs', () => {
         });
     };
 
+    it('redacts the encoded secrets map from a failed single run error', async () => {
+      const { service } = createService({ PW: 'hunter2-secret' });
+      const secret = 'hunter2-secret';
+      const blob = Buffer.from(JSON.stringify({ PW: secret })).toString(
+        'base64',
+      );
+      // The failure text is rebuilt from results.json after the container redacted its output.
+      jest
+        .spyOn(service, '_executePlaywrightNativeRunner' as never)
+        .mockResolvedValue({
+          success: false,
+          stdout: '',
+          stderr: '',
+          error: `1 failed. First failure: leak: ${blob}. See the report for details.`,
+        } as never);
+      const result = await service['runSingleTestReserved']({
+        testId: 'test-1',
+        code: 'getSecret("PW");',
+        runId: 'run-1',
+        secrets: { PW: secret },
+      }).catch((err: unknown) => err);
+      const text = JSON.stringify(result, Object.getOwnPropertyNames(result));
+      expect(text).toContain('[SECRET]');
+      expect(text).not.toContain(blob);
+      service.onModuleDestroy();
+    });
+
     it('never sends a run secret to the run metadata (single)', async () => {
       const stored = await secretRun(
         'hunter2-secret',
