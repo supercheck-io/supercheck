@@ -24,7 +24,7 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION, images: [OG_IMAGE] },
 };
 
-// Organization and software facts for search results. Free to self-host, so the offer price is 0.
+// Organization and software facts for search results. The trial is free, so the offer price is 0.
 const jsonLd = {
   "@context": "https://schema.org",
   "@graph": [
@@ -51,7 +51,7 @@ const jsonLd = {
       applicationCategory: "DeveloperApplication",
       operatingSystem: "Linux",
       license: "https://www.gnu.org/licenses/agpl-3.0.html",
-      offers: { "@type": "Offer", price: "0", priceCurrency: "USD", availability: "https://schema.org/InStock", description: "30-day free trial of Supercheck Cloud, no card required. Free to self-host under AGPL-3.0." },
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD", availability: "https://schema.org/InStock", description: "30-day free trial of Supercheck Cloud, no card required." },
       publisher: { "@id": "https://supercheck.io/#organization" },
     },
   ],
@@ -167,8 +167,8 @@ const runOptions = [
   },
   {
     title: "Open source",
-    body: "The core is open source under AGPLv3, so your team can read the code behind every check, or run it on your own servers.",
-    link: { href: "/docs/app/deployment/self-hosted", label: "Self-host Supercheck" },
+    body: "The core is open source under AGPLv3, so your team can read the code behind every check.",
+    link: { href: "https://github.com/supercheck-io/supercheck", label: "View the source on GitHub" },
   },
 ];
 

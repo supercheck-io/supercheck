@@ -105,11 +105,6 @@ export const products: Product[] = [
         answer: "Email, Slack, Discord, Telegram, Microsoft Teams and webhooks.",
       },
       {
-        question: "Can I run it on my own servers?",
-        answer:
-          "Yes. Supercheck core is open source under AGPLv3 and can be self-hosted. Supercheck Cloud runs it for you, with nothing to install.",
-      },
-      {
         question: "Does AI Analyze need extra setup?",
         answer: "No. It works on Supercheck Cloud out of the box and uses AI credits from your plan.",
       },

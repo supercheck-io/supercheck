@@ -10,7 +10,8 @@ export interface AlternativeOption {
   href: string;
   summary: string;
   license: string;
-  selfHost: string;
+  /** Omitted for Supercheck: its self-hosting lives on the self-hosted docs pages. */
+  selfHost?: string;
   hosted: string;
   checks: string;
   bestFor: string;
@@ -40,7 +41,6 @@ const supercheck = (bestFor: string): AlternativeOption => ({
   summary:
     "Hosted testing, monitoring and AI SRE on Supercheck Cloud, with no server to run. Playwright tests run as monitors, scheduled jobs and from CI, and k6 load tests run as jobs and from CI, with incidents and status pages in the same app. Open source.",
   license: "AGPL-3.0 for the server; Apache-2.0 for the CLI and recorder",
-  selfHost: "Yes, with an installer for Ubuntu 22.04+ and Debian 12+ (at least 2 vCPU and 4 GB RAM)",
   hosted: `Supercheck Cloud: ${catalog.plus.name} $${catalog.plus.monthlyPriceCents / 100} and ${catalog.pro.name} $${catalog.pro.monthlyPriceCents / 100} a month, after a ${catalog.trial.durationDays}-day free trial with no card required`,
   checks: "HTTP, website and SSL, ping, port, heartbeat, MCP, AI endpoint and Playwright browser monitors, plus Playwright and k6 tests",
   bestFor,
@@ -123,16 +123,10 @@ export const alternatives: AlternativesPage[] = [
         answer:
           "Yes. Supercheck is open source (the server is AGPL-3.0) and runs Playwright tests as scheduled monitors, with k6 load tests and status pages. Grafana's synthetic monitoring agent is Apache-2.0, though the service around it is Grafana Cloud.",
       },
-      {
-        question: "Can I self-host Playwright monitoring?",
-        answer:
-          "Yes. Supercheck installs on an Ubuntu or Debian server and runs Playwright monitors in isolated sandboxes. You can also run Playwright from a scheduled CI pipeline, without uptime history or status pages.",
-      },
     ],
   },
   {
     slug: "uptime-kuma",
-    guide: { href: "/blog/self-hosted-uptime-monitoring-and-status-pages", label: "Read the self-hosted uptime monitoring guide" },
     name: "Uptime Kuma",
     asOf: COMPETITOR_AS_OF,
     metaTitle: "Uptime Kuma alternatives, incl. hosted",
@@ -204,11 +198,6 @@ export const alternatives: AlternativesPage[] = [
         question: "Can Uptime Kuma run Playwright browser checks?",
         answer:
           "Its beta Browser Engine monitor loads a page in Chromium, but it does not run Playwright test scripts. Supercheck runs Playwright tests as synthetic monitors on Supercheck Cloud, so you can check a login or checkout flow with no server to run.",
-      },
-      {
-        question: "Can I still self-host Supercheck?",
-        answer:
-          "Yes. Supercheck is open source (the server is AGPL-3.0) and installs on an Ubuntu or Debian server. Supercheck Cloud runs the same product with no server to maintain.",
       },
       {
         question: "Which alternative keeps monitors in a config file?",
@@ -420,7 +409,7 @@ export const alternatives: AlternativesPage[] = [
       {
         question: "Is there a self-hosted UptimeRobot alternative?",
         answer:
-          "Yes. Uptime Kuma is MIT-licensed and self-hosted, with HTTP, TCP, ping and DNS monitors and status pages. Supercheck is also self-hostable and adds Playwright browser monitors, k6 load tests and incidents.",
+          "Yes. Uptime Kuma is MIT-licensed and self-hosted, with HTTP, TCP, ping and DNS monitors and status pages. Supercheck Cloud adds Playwright browser monitors, k6 load tests and incidents with no server to run.",
       },
       {
         question: "Does UptimeRobot run browser checks?",
@@ -431,7 +420,6 @@ export const alternatives: AlternativesPage[] = [
   },
   {
     slug: "statuspage",
-    guide: { href: "/blog/self-hosted-uptime-monitoring-and-status-pages", label: "Read the self-hosted status pages guide" },
     name: "Atlassian Statuspage",
     asOf: COMPETITOR_AS_OF,
     metaTitle: "Atlassian Statuspage alternatives",
@@ -519,7 +507,7 @@ export const alternatives: AlternativesPage[] = [
       {
         question: "Is there a self-hosted Statuspage alternative?",
         answer:
-          "Yes. Supercheck and OpenStatus are open source and can run on your own server. Supercheck links status page components to its monitors and incidents, and lets people subscribe for updates.",
+          "Yes. OpenStatus is open source and can run on your own server. On Supercheck Cloud, status page components link to monitors and incidents, and people can subscribe for updates.",
       },
     ],
   },
@@ -608,7 +596,7 @@ export const alternatives: AlternativesPage[] = [
       {
         question: "Is there a free Pingdom alternative?",
         answer:
-          `Yes. UptimeRobot, StatusCake and Better Stack have free plans for uptime checks. Supercheck Cloud starts with a ${catalog.trial.durationDays}-day free trial with no card required, and Uptime Kuma and Supercheck are free to self-host. Pingdom itself offers a 30-day trial.`,
+          `Yes. UptimeRobot, StatusCake and Better Stack have free plans for uptime checks. Supercheck Cloud starts with a ${catalog.trial.durationDays}-day free trial with no card required, and Uptime Kuma is free to self-host. Pingdom itself offers a 30-day trial.`,
       },
       {
         question: "Which Pingdom alternative handles transaction checks like login and checkout?",
