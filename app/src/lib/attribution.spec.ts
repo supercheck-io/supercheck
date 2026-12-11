@@ -1,16 +1,15 @@
 import {
-  ATTRIBUTION_COOKIE,
-  captureAttribution,
-  attributionFromPage,
-  parseAttributionCookie,
+  attributionFromQuery,
+  attributionNextPath,
+  attributionQuery,
+  externalReferrerHost,
   sanitizeAttribution,
-  serializeAttribution,
 } from "./attribution";
 
 describe("sanitizeAttribution", () => {
-  it("keeps allowlisted, well-formed fields only", () => {
+  it("keeps allowlisted, well-formed fields only, lowercased", () => {
     expect(
-      sanitizeAttribution({ source: "x", medium: "social", campaign: "launch", content: "post-1", term: "uptime", referrerHost: "News.YCombinator.com", extra: "no" }),
+      sanitizeAttribution({ source: "X", medium: "social", campaign: "Launch", content: "post-1", term: "uptime", referrerHost: "News.YCombinator.com", extra: "no" }),
     ).toEqual({ source: "x", medium: "social", campaign: "launch", content: "post-1", term: "uptime", referrerHost: "news.ycombinator.com" });
   });
   it("drops non-strings, odd characters and empty values", () => {
@@ -25,50 +24,35 @@ describe("sanitizeAttribution", () => {
   });
 });
 
-describe("attributionFromPage", () => {
-  it("reads utm params and an external referrer host", () => {
-    expect(attributionFromPage("?intent=start&utm_source=linkedin&utm_medium=social&utm_campaign=launch&utm_content=intro", "https://www.linkedin.com/feed", "app.supercheck.io")).toEqual({
-      source: "linkedin", medium: "social", campaign: "launch", content: "intro", referrerHost: "www.linkedin.com",
-    });
+describe("query helpers", () => {
+  it("reads utm_* and ref from a query and writes them back", () => {
+    const tags = attributionFromQuery(new URLSearchParams("intent=start&utm_source=LinkedIn&utm_medium=social&utm_campaign=launch&utm_content=intro&ref=www.linkedin.com&evil=1"));
+    expect(tags).toEqual({ source: "linkedin", medium: "social", campaign: "launch", content: "intro", referrerHost: "www.linkedin.com" });
+    expect(attributionQuery(tags!)).toBe("utm_source=linkedin&utm_medium=social&utm_campaign=launch&utm_content=intro&ref=www.linkedin.com");
   });
-  it("ignores sign-in provider referrers", () => {
-    expect(attributionFromPage("", "https://github.com/login/oauth", "app.supercheck.io")).toBeNull();
-  });
-  it("ignores the app's own host and bad referrers", () => {
-    expect(attributionFromPage("", "https://app.supercheck.io/x", "app.supercheck.io")).toBeNull();
-    expect(attributionFromPage("", "not a url", "app.supercheck.io")).toBeNull();
+  it("returns null without valid tags", () => {
+    expect(attributionFromQuery(new URLSearchParams("utm_source=%3Cb%3E"))).toBeNull();
   });
 });
 
-describe("parseAttributionCookie", () => {
-  it("round-trips and finds the cookie among others", () => {
-    const value = serializeAttribution({ source: "x", campaign: "launch" });
-    expect(parseAttributionCookie(`a=1; ${ATTRIBUTION_COOKIE}=${value}; b=2`)).toEqual({ source: "x", campaign: "launch" });
+describe("attributionNextPath", () => {
+  it("continues to /setup with the tags and the outside referrer", () => {
+    expect(attributionNextPath("?intent=start&utm_source=x&utm_medium=social", "t.co")).toBe("/setup?utm_source=x&utm_medium=social&ref=t.co");
   });
-  it("returns null for missing, malformed, oversized or hostile cookies", () => {
-    expect(parseAttributionCookie(null)).toBeNull();
-    expect(parseAttributionCookie("a=1")).toBeNull();
-    expect(parseAttributionCookie(`${ATTRIBUTION_COOKIE}=%7Bnot-json`)).toBeNull();
-    expect(parseAttributionCookie(`${ATTRIBUTION_COOKIE}=${"a".repeat(2000)}`)).toBeNull();
-    expect(parseAttributionCookie(`${ATTRIBUTION_COOKIE}=${encodeURIComponent(JSON.stringify({ source: "'; DROP TABLE user;--" }))}`)).toBeNull();
+  it("keeps the normal landing page without a utm tag", () => {
+    expect(attributionNextPath("?intent=start", "google.com")).toBeNull();
+    expect(attributionNextPath("", null)).toBeNull();
   });
 });
 
-describe("captureAttribution", () => {
-  const clear = () => { document.cookie = `${ATTRIBUTION_COOKIE}=; Max-Age=0; Path=/`; };
-  beforeEach(() => { clear(); window.history.pushState({}, "", "/sign-in?utm_source=x&utm_medium=social"); });
-  afterEach(clear);
-
-  it("stores the first touch and never overwrites it", () => {
-    captureAttribution();
-    expect(parseAttributionCookie(document.cookie)).toEqual({ source: "x", medium: "social" });
-    window.history.pushState({}, "", "/sign-in?utm_source=linkedin");
-    captureAttribution();
-    expect(parseAttributionCookie(document.cookie)?.source).toBe("x");
+describe("externalReferrerHost", () => {
+  it("returns an outside host", () => {
+    expect(externalReferrerHost("https://www.linkedin.com/feed", "app.supercheck.io")).toBe("www.linkedin.com");
   });
-  it("writes nothing when there are no tags", () => {
-    window.history.pushState({}, "", "/sign-in");
-    captureAttribution();
-    expect(document.cookie).not.toContain(ATTRIBUTION_COOKIE);
+  it("ignores the app's own host, sign-in providers and bad referrers", () => {
+    expect(externalReferrerHost("https://app.supercheck.io/x", "app.supercheck.io")).toBeUndefined();
+    expect(externalReferrerHost("https://github.com/login/oauth", "app.supercheck.io")).toBeUndefined();
+    expect(externalReferrerHost("not a url", "app.supercheck.io")).toBeUndefined();
+    expect(externalReferrerHost("", "app.supercheck.io")).toBeUndefined();
   });
 });

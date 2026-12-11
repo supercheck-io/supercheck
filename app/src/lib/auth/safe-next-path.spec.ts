@@ -16,6 +16,8 @@ describe("sanitizeNextPath", () => {
     ["/device?code=BCDF-GHJK", "/device?code=BCDF-GHJK"],
     ["/setup", "/setup"],
     ["/setup/welcome", "/setup/welcome"],
+    ["/setup?utm_source=X&utm_medium=social&ref=t.co", "/setup?utm_source=x&utm_medium=social&ref=t.co"],
+    ["/setup?utm_source=x&next=https://evil.example&evil=1", "/setup?utm_source=x"],
     ["/setup?project=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c", "/setup?project=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c"],
     [encodeURIComponent("/device?code=BCDF-GHJK"), "/device?code=BCDF-GHJK"],
   ])("accepts %s", (input, expected) => {
@@ -36,6 +38,9 @@ describe("sanitizeNextPath", () => {
     "/dashboard",
     "/devices",
     "/setup/other",
+    "/setup?utm_source=%3Cscript%3E",
+    `/setup?utm_source=x&utm_term=${"a".repeat(1000)}`,
+    "/setup?ref=evil.com/path",
     "/setup?project=x",
     "/setup?project=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c&next=https://evil.example",
     "/setup/welcome?x=1",

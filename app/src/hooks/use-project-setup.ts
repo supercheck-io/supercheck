@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useShellBootstrap } from "@/components/shell-bootstrap";
 import { seededQueryOptions } from "@/lib/query-seed";
+import type { Attribution } from "@/lib/attribution";
 import type { UserPersona } from "@/db/schema/project-setup";
 import type {
   SetupResponse,
@@ -132,14 +133,14 @@ export function useSavePersona() {
   });
 }
 
-/** Best-effort: the optional "How did you hear about us?" answer is saved once, and a failure never blocks setup. */
-export function useSaveHeardAbout() {
+/** Best-effort: campaign tags and the optional "How did you hear about us?" answer are saved once; a failure never blocks setup. */
+export function useSaveAttribution() {
   return useMutation({
-    mutationFn: async (heardAbout: string) => {
+    mutationFn: async (body: { heardAbout?: string; attribution?: Attribution }) => {
       await fetch("/api/me/heard-about", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ heardAbout }),
+        body: JSON.stringify(body),
       });
     },
   });

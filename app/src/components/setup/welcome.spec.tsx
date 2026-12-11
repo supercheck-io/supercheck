@@ -139,6 +139,7 @@ describe("Welcome", () => {
   });
 
   describe("how did you hear about us", () => {
+    afterEach(() => window.history.pushState({}, "", "/"));
     beforeAll(() => {
       // Radix Select needs these in jsdom.
       Element.prototype.hasPointerCapture = Element.prototype.hasPointerCapture || (() => false);
@@ -159,6 +160,25 @@ describe("Welcome", () => {
       const { Wrapper } = createWrapper();
       render(<Welcome mode="change" projectName="Web App" onDone={jest.fn()} />, { wrapper: Wrapper });
       expect(screen.queryByLabelText(/How did you hear about us/)).toBeNull();
+    });
+
+    it("sends the campaign tags from the page query once, and never on self-hosted", async () => {
+      respond({ ok: true });
+      window.history.pushState({}, "", "/setup?utm_source=x&utm_medium=social&ref=t.co");
+      const { Wrapper } = createWrapper();
+      const { rerender, unmount } = render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: Wrapper });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/me/heard-about");
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ attribution: { source: "x", medium: "social", referrerHost: "t.co" } });
+      rerender(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      unmount();
+      fetchMock.mockClear();
+      useAppConfig.mockReturnValue({ setupFeatures: FEATURES, isSelfHosted: true });
+      render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: createWrapper().Wrapper });
+      expect(screen.queryByLabelText(/How did you hear about us/)).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it("saves the chosen answer after the persona", async () => {

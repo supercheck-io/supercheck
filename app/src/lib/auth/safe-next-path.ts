@@ -1,3 +1,5 @@
+import { attributionFromQuery, attributionQuery } from "@/lib/attribution";
+
 /**
  * Post-authentication continuation targets are restricted to an explicit
  * allowlist of local paths, so a crafted `?next=` can never become an open
@@ -16,8 +18,16 @@ const MONITOR_CREATE_PATH =
   /^\/monitors\/create\?type=(?:website|http_request)(?:&url=[A-Za-z0-9%._~!*'()+-]{1,6200}(?:&name=[A-Za-z0-9%._~!*'()+-]{1,300})?(?:&method=(?:GET|HEAD))?)?$/;
 const MAX_MONITOR_CREATE_PATH = 6600;
 
+/** `/setup` carrying campaign tags: only the utm_* keys and `ref`, rebuilt from the sanitized values. */
+const MAX_ATTRIBUTION_PATH = 1000;
+
 export function sanitizeNextPath(raw: string | null | undefined): string | null {
   if (typeof raw !== "string" || raw.length === 0) return null;
+  if (raw.startsWith("/setup?utm_") || raw.startsWith("/setup?ref=")) {
+    if (raw.length > MAX_ATTRIBUTION_PATH) return null;
+    const tags = attributionFromQuery(new URLSearchParams(raw.slice("/setup?".length)));
+    return tags ? `/setup?${attributionQuery(tags)}` : null;
+  }
   // Callers pass searchParams.get("next"), already decoded once: match it as-is, before any decoding.
   if (raw.length <= MAX_MONITOR_CREATE_PATH && MONITOR_CREATE_PATH.test(raw)) return raw;
   if (raw.length > 128) return null;

@@ -4,7 +4,7 @@ import { buildOAuthResumePath, sanitizeChallengeNext } from "@/lib/auth/safe-nex
 import { continueAfterSignIn } from "@/lib/auth/after-sign-in";
 import { signIn } from "@/utils/auth-client";
 import { useRouter, useSearchParams } from "next/navigation";
-import { captureAttribution } from "@/lib/attribution";
+import { attributionNextPath, externalReferrerHost } from "@/lib/attribution";
 import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
 import { LoginForm } from "@/components/auth/login-form";
 import type { TurnstileCaptchaRef } from "@/components/auth/turnstile-captcha";
@@ -40,13 +40,23 @@ function SignInPageContent() {
 
   // Derive invite token from URL params (not state)
   const inviteToken = useMemo(() => parseInviteToken(searchParams.get("invite")), [searchParams]);
+  // Campaign tags ride along in the page we continue to after signing in (no cookie or browser storage).
+  const [referrerHost, setReferrerHost] = useState<string | null>(null);
+  useEffect(() => {
+    const host = externalReferrerHost(document.referrer, window.location.hostname);
+    // Deferred, like the other effects here, to avoid a synchronous setState in the effect body.
+    if (host) setTimeout(() => setReferrerHost(host), 0);
+  }, []);
   // Allowlisted continuation (e.g. CLI device approval); never an arbitrary redirect.
   const nextPath = useMemo(
     // An MCP client's authorization request resumes after sign-in; otherwise only
     // the allowlisted `next` continuations apply.
     // `sanitizeChallengeNext` also keeps an OAuth resume carried in `next` by "Sign in again" on the 2FA challenge.
-    () => buildOAuthResumePath(searchParams) ?? sanitizeChallengeNext(searchParams.get("next")),
-    [searchParams],
+    () =>
+      buildOAuthResumePath(searchParams) ??
+      sanitizeChallengeNext(searchParams.get("next")) ??
+      attributionNextPath(searchParams.toString(), referrerHost),
+    [searchParams, referrerHost],
   );
 
   const getInviteSignInGuidance = useCallback((message?: string) => {
@@ -79,9 +89,6 @@ function SignInPageContent() {
       console.error("Error fetching invite data:", fetchError);
     }
   }, []);
-
-  // First-touch campaign tags survive the OAuth redirect in a short-lived cookie.
-  useEffect(() => captureAttribution(), []);
 
   useEffect(() => {
     const from = searchParams.get("from");

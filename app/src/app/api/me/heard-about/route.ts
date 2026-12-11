@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { HEARD_ABOUT_VALUES } from "@/lib/attribution";
-import { saveHeardAbout } from "@/lib/attribution-store";
+import { HEARD_ABOUT_VALUES, sanitizeAttribution } from "@/lib/attribution";
+import { saveUserAttribution } from "@/lib/attribution-store";
 import { checkSetupPersonaRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { rateLimitResponse, readJsonBody, rejectBearer, sessionUserId } from "@/lib/setup/route-guard";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 
-const bodySchema = z.object({ heardAbout: z.enum(HEARD_ABOUT_VALUES) }).strict();
+const bodySchema = z
+  .object({ heardAbout: z.enum(HEARD_ABOUT_VALUES).optional(), attribution: z.record(z.string(), z.unknown()).optional() })
+  .strict();
 
-/** Own row only: the user id comes from the session, never from the body. The first answer is kept. */
+/** Own row only: the user id comes from the session, never from the body. The first answer and first tags are kept. */
 export async function PUT(request: NextRequest) {
   try {
     const bearer = rejectBearer(request);
@@ -22,8 +24,11 @@ export async function PUT(request: NextRequest) {
     const raw = await readJsonBody(request);
     if (raw instanceof NextResponse) return raw;
     const parsed = bodySchema.safeParse(raw.body);
-    if (!parsed.success) return NextResponse.json({ error: "Invalid answer" }, { status: 400 });
-    await saveHeardAbout(userId, parsed.data.heardAbout);
+    if (!parsed.success) return NextResponse.json({ error: "Invalid input" }, { status: 400 });
+    // The tags came from a URL the person controls: sanitize them here again.
+    const attribution = sanitizeAttribution(parsed.data.attribution);
+    if (!parsed.data.heardAbout && !attribution) return NextResponse.json({ error: "Nothing to save" }, { status: 400 });
+    await saveUserAttribution(userId, { attribution, heardAbout: parsed.data.heardAbout });
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Error saving how the user heard about us:", error);

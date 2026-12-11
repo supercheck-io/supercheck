@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LayoutGrid, Rocket, Terminal, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -11,8 +11,8 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAppConfig } from "@/hooks/use-app-config";
-import { useSaveHeardAbout, useSavePersona } from "@/hooks/use-project-setup";
-import { HEARD_ABOUT_OPTIONS } from "@/lib/attribution";
+import { useSaveAttribution, useSavePersona } from "@/hooks/use-project-setup";
+import { HEARD_ABOUT_OPTIONS, attributionFromQuery } from "@/lib/attribution";
 import { NAV } from "@/lib/nav-areas";
 import { PERSONA_OPTIONS, SETUP_STEP_SHORT_LABEL, isUserPersona, stepOrder, type UserPersona } from "@/lib/setup/persona";
 import { ADMIN_TYPES, TYPE_TONE } from "@/lib/type-tones";
@@ -76,12 +76,22 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
   const { isSelfHosted } = useAppConfig();
   const [heardAbout, setHeardAbout] = useState("");
   const save = useSavePersona();
-  const saveHeardAbout = useSaveHeardAbout();
+  const saveAttribution = useSaveAttribution();
+  // The campaign tags of the signup link arrive in the page query (/setup?utm_source=...); send them once.
+  const sentTags = useRef(false);
+  const { mutate: sendAttribution } = saveAttribution;
+  useEffect(() => {
+    if (sentTags.current || mode === "change" || isSelfHosted) return;
+    const attribution = attributionFromQuery(new URLSearchParams(window.location.search));
+    if (!attribution) return;
+    sentTags.current = true;
+    sendAttribution({ attribution });
+  }, [mode, isSelfHosted, sendAttribution]);
 
   const submit = (value: UserPersona | null) =>
     save.mutate(value, {
       onSuccess: () => {
-        if (heardAbout) saveHeardAbout.mutate(heardAbout);
+        if (heardAbout) saveAttribution.mutate({ heardAbout });
         onDone();
       },
       onError: () => toast.error("Could not save your choice. Try again."),

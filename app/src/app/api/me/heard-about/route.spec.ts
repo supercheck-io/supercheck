@@ -8,12 +8,12 @@ jest.mock("@/lib/rbac/middleware", () => ({
   checkPermissionWithContext: jest.fn(),
 }));
 jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkSetupPersonaRateLimit: jest.fn() }));
-jest.mock("@/lib/attribution-store", () => ({ saveHeardAbout: jest.fn() }));
+jest.mock("@/lib/attribution-store", () => ({ saveUserAttribution: jest.fn() }));
 
 import { PUT } from "./route";
 import { requireAuth } from "@/lib/rbac/middleware";
 import { checkSetupPersonaRateLimit } from "@/lib/sre/sre-rate-limiter";
-import { saveHeardAbout } from "@/lib/attribution-store";
+import { saveUserAttribution } from "@/lib/attribution-store";
 
 const req = (body: unknown, headers: Record<string, string> = {}) =>
   new NextRequest("http://localhost/api/me/heard-about", { method: "PUT", headers, body: typeof body === "string" ? body : JSON.stringify(body) });
@@ -28,13 +28,22 @@ describe("PUT /api/me/heard-about", () => {
   it("saves the answer for the session user only", async () => {
     const res = await PUT(req({ heardAbout: "linkedin" }));
     expect(res.status).toBe(200);
-    expect(saveHeardAbout).toHaveBeenCalledWith("u1", "linkedin");
+    expect(saveUserAttribution).toHaveBeenCalledWith("u1", { attribution: null, heardAbout: "linkedin" });
+  });
+  it("sanitizes tags again on the server and saves them without an answer", async () => {
+    const res = await PUT(req({ attribution: { source: "X", campaign: "<b>", extra: "no" } }));
+    expect(res.status).toBe(200);
+    expect(saveUserAttribution).toHaveBeenCalledWith("u1", { attribution: { source: "x" }, heardAbout: undefined });
+  });
+  it("rejects a body with nothing valid to save", async () => {
+    expect((await PUT(req({ attribution: { campaign: "<b>" } }))).status).toBe(400);
+    expect((await PUT(req({}))).status).toBe(400);
   });
   it("rejects unknown answers, extra keys and bad JSON", async () => {
     expect((await PUT(req({ heardAbout: "tv" }))).status).toBe(400);
     expect((await PUT(req({ heardAbout: "x", userId: "u2" }))).status).toBe(400);
     expect((await PUT(req("{nope"))).status).toBe(400);
-    expect(saveHeardAbout).not.toHaveBeenCalled();
+    expect(saveUserAttribution).not.toHaveBeenCalled();
   });
   it("401 anonymous or bearer, 429 limited, 500 on failure", async () => {
     (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("x"));
@@ -43,7 +52,7 @@ describe("PUT /api/me/heard-about", () => {
     (checkSetupPersonaRateLimit as jest.Mock).mockResolvedValueOnce({ allowed: false, remaining: 0, resetTime: Date.now() + 1000 });
     expect((await PUT(req({ heardAbout: "x" }))).status).toBe(429);
     jest.spyOn(console, "error").mockImplementation(() => {});
-    (saveHeardAbout as jest.Mock).mockRejectedValueOnce(new Error("db"));
+    (saveUserAttribution as jest.Mock).mockRejectedValueOnce(new Error("db"));
     expect((await PUT(req({ heardAbout: "x" }))).status).toBe(500);
   });
 });

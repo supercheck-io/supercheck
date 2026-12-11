@@ -429,24 +429,6 @@ export const auth = betterAuth({
       },
     },
     user: {
-      create: {
-        // After the commit, so the row exists for the foreign key. Reads the first-touch cookie set by the sign-in page.
-        after: async (created, ctx) => {
-          // Never let attribution fail a signup: this runs after the user row is committed.
-          try {
-            // An admin creating an account carries the admin's cookie, not the new user's.
-            if (ctx?.path?.includes("/admin/")) return;
-            const [{ recordSignupAttribution }, { ATTRIBUTION_COOKIE }] = await Promise.all([
-              import("@/lib/attribution-store"),
-              import("@/lib/attribution"),
-            ]);
-            await recordSignupAttribution(created.id, ctx?.headers?.get("cookie"));
-            ctx?.setCookie(ATTRIBUTION_COOKIE, "", { maxAge: 0, path: "/" });
-          } catch (error) {
-            console.error("Signup attribution hook failed:", error);
-          }
-        },
-      },
       delete: {
         // Covers Better Auth's own deletion paths (e.g. admin remove-user); the custom admin route prunes itself.
         // Dynamic import keeps the S3 client out of every module that imports auth.

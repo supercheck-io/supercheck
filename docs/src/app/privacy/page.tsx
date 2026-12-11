@@ -41,7 +41,7 @@ export default function PrivacyPage() {
                             <li>Profile information from OAuth providers (GitHub, Google) if used</li>
                         </ul>
                         <p className="mb-4">
-                            We also store the campaign tags and referring website of the link you signed up from and your optional answer to &quot;How did you hear about us?&quot;, to understand which channels work.
+                            We also store the campaign tags of the link you signed up from (and the site that referred you) and your optional answer to &quot;How did you hear about us?&quot;, to understand which channels work. We use no cookies or browser storage for this.
                         </p>
 
                         <h3 className="mb-3 mt-6 text-xl font-medium">Usage Data</h3>
@@ -177,7 +177,6 @@ export default function PrivacyPage() {
                         <h2 className="text-2xl font-semibold mb-4">9. Cookies</h2>
                         <p className="mb-4">
                             We use essential cookies for session management and authentication.
-                            If you arrive from a campaign link, a first-party cookie keeps its tags for 7 days so we can record them when you sign up.
                             We do not use third-party tracking cookies.
                         </p>
                     </section>
