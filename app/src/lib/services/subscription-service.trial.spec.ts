@@ -49,6 +49,8 @@ const trial = (overrides: Record<string, unknown> = {}) => ({
   midwayNotifiedAt: null,
   endingNotifiedAt: null,
   endedNotifiedAt: null,
+  welcomeNotifiedAt: null,
+  day3TipNotifiedAt: null,
   ...overrides,
 });
 const unsubscribedOrg = {

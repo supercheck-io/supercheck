@@ -54,7 +54,7 @@ async function seedTrial(usedShare: number) {
   await mockDatabase.insert(schema.executionEntitlements).values({
     organizationId: org.id,
     expiresAt: new Date(NOW.getTime() + 20 * 86_400_000),
-    trialStartedAt: NOW,
+    trialStartedAt: new Date(NOW.getTime() - 10 * 86_400_000), // past the welcome and day-3 windows
     playwrightBudgetMs: BUDGET_MS,
     playwrightUsedMs: Math.round(BUDGET_MS * usedShare),
   } as never);

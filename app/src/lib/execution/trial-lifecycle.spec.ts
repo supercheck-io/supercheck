@@ -506,13 +506,13 @@ describe("sendTrialReminders", () => {
     ...overrides,
   });
 
-  /** One due list per reminder kind (midway, ending, ended), then owners per organization. */
+  /** One due list per reminder kind (welcome, day3Tip, ending, ended, browser usage), then owners per organization. */
   function build(
-    due: { midway?: unknown[]; ending?: unknown[]; ended?: unknown[]; browserHalf?: unknown[]; browserFull?: unknown[] },
+    due: { welcome?: unknown[]; day3Tip?: unknown[]; ending?: unknown[]; ended?: unknown[]; browserHalf?: unknown[]; browserFull?: unknown[] },
     owners: Array<{ email: string; role?: string }> = [{ email: "owner@example.com" }],
   ) {
     const sets: Array<Record<string, unknown>> = [];
-    const lists = [due.midway ?? [], due.ending ?? [], due.ended ?? [], due.browserHalf ?? [], due.browserFull ?? []];
+    const lists = [due.welcome ?? [], due.day3Tip ?? [], due.ending ?? [], due.ended ?? [], due.browserHalf ?? [], due.browserFull ?? []];
     let dueCall = 0;
     const database = {
       select: jest.fn((columns: Record<string, unknown>) =>
@@ -529,48 +529,49 @@ describe("sendTrialReminders", () => {
   }
 
   it("emails the verified owners once and records it", async () => {
-    const { database, sets } = build({ midway: [entry()] });
+    const { database, sets } = build({ welcome: [entry()] });
     const deliver = jest.fn().mockResolvedValue(true);
     await expect(
       sendTrialReminders({ now: NOW, database, deliver }),
-    ).resolves.toEqual({ midway: 1, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
+    ).resolves.toEqual({ welcome: 1, day3Tip: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
     expect(deliver).toHaveBeenCalledWith({
-      kind: "midway",
+      kind: "welcome",
       organizationId: "org",
       organizationName: "Acme",
       daysRemaining: 5,
       browserMinutes: 1000,
       recipients: ["owner@example.com"],
     });
-    expect(sets).toEqual([{ midwayNotifiedAt: NOW }]);
+    expect(sets).toEqual([{ welcomeNotifiedAt: NOW }]);
   });
 
   it("retries recording a delivered reminder so a transient write failure does not resend it", async () => {
-    const { database, sets } = build({ midway: [entry()] });
+    const { database, sets } = build({ welcome: [entry()] });
     const update = (database as unknown as { update: jest.Mock }).update;
     const recorder = update.getMockImplementation()!;
     update.mockImplementationOnce(() => { throw new Error("db blip"); });
     update.mockImplementation(recorder);
     const deliver = jest.fn().mockResolvedValue(true);
-    await expect(sendTrialReminders({ now: NOW, database, deliver })).resolves.toEqual({ midway: 1, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
+    await expect(sendTrialReminders({ now: NOW, database, deliver })).resolves.toEqual({ welcome: 1, day3Tip: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
     expect(deliver).toHaveBeenCalledTimes(1);
-    expect(sets).toEqual([{ midwayNotifiedAt: NOW }]);
+    expect(sets).toEqual([{ welcomeNotifiedAt: NOW }]);
   });
 
   it("keeps going when recording keeps failing after a successful send", async () => {
-    const { database } = build({ midway: [entry({ organizationId: "a" }), entry({ organizationId: "b" })] });
+    const { database } = build({ welcome: [entry({ organizationId: "a" }), entry({ organizationId: "b" })] });
     const update = (database as unknown as { update: jest.Mock }).update;
     update.mockImplementation(() => { throw new Error("db down"); });
     const error = jest.spyOn(console, "error").mockImplementation(() => undefined);
     const deliver = jest.fn().mockResolvedValue(true);
-    await expect(sendTrialReminders({ now: NOW, database, deliver })).resolves.toEqual({ midway: 2, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
+    await expect(sendTrialReminders({ now: NOW, database, deliver })).resolves.toEqual({ welcome: 2, day3Tip: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
     expect(update).toHaveBeenCalledTimes(6);
     error.mockRestore();
   });
 
   it("sends each kind from its own list and records the matching column", async () => {
     const { database, sets } = build({
-      midway: [entry({ organizationId: "a" })],
+      welcome: [entry({ organizationId: "a" })],
+      day3Tip: [entry({ organizationId: "d" })],
       ending: [
         entry({ organizationId: "b", expiresAt: new Date(NOW_MS + 3_600_000) }),
       ],
@@ -581,16 +582,18 @@ describe("sendTrialReminders", () => {
     const deliver = jest.fn().mockResolvedValue(true);
     await expect(
       sendTrialReminders({ now: NOW, database, deliver }),
-    ).resolves.toEqual({ midway: 1, ending: 1, ended: 1, browserHalf: 0, browserFull: 0 });
+    ).resolves.toEqual({ welcome: 1, day3Tip: 1, ending: 1, ended: 1, browserHalf: 0, browserFull: 0 });
     expect(
       deliver.mock.calls.map((call) => [call[0].kind, call[0].daysRemaining]),
     ).toEqual([
-      ["midway", 5],
+      ["welcome", 5],
+      ["day3Tip", 5],
       ["ending", 1],
       ["ended", 0],
     ]);
     expect(sets).toEqual([
-      { midwayNotifiedAt: NOW },
+      { welcomeNotifiedAt: NOW },
+      { day3TipNotifiedAt: NOW },
       { endingNotifiedAt: NOW },
       { endedNotifiedAt: NOW },
     ]);
@@ -603,7 +606,7 @@ describe("sendTrialReminders", () => {
     });
     const deliver = jest.fn().mockResolvedValue(true);
     await expect(sendTrialReminders({ now: NOW, database, deliver })).resolves.toEqual({
-      midway: 0, ending: 0, ended: 0, browserHalf: 1, browserFull: 1,
+      welcome: 0, day3Tip: 0, ending: 0, ended: 0, browserHalf: 1, browserFull: 1,
     });
     expect(deliver.mock.calls.map((call) => [call[0].kind, call[0].browserMinutes])).toEqual([
       ["browserHalf", 1000],
@@ -613,11 +616,11 @@ describe("sendTrialReminders", () => {
   });
 
   it("keeps a reminder due when it could not be delivered, so the next run retries it", async () => {
-    const { database, sets } = build({ midway: [entry()] });
+    const { database, sets } = build({ welcome: [entry()] });
     const deliver = jest.fn().mockResolvedValue(false);
     await expect(
       sendTrialReminders({ now: NOW, database, deliver }),
-    ).resolves.toEqual({ midway: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
+    ).resolves.toEqual({ welcome: 0, day3Tip: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
     expect(sets).toHaveLength(0);
   });
 
@@ -642,13 +645,13 @@ describe("sendTrialReminders", () => {
   ])(
     "does not email an organization with %s, and stops considering it",
     async (_label, paid) => {
-      const { database, sets } = build({ midway: [entry(paid)] });
+      const { database, sets } = build({ welcome: [entry(paid)] });
       const deliver = jest.fn();
       await expect(
         sendTrialReminders({ now: NOW, database, deliver }),
-      ).resolves.toEqual({ midway: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
+      ).resolves.toEqual({ welcome: 0, day3Tip: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
       expect(deliver).not.toHaveBeenCalled();
-      expect(sets).toEqual([{ midwayNotifiedAt: NOW }]);
+      expect(sets).toEqual([{ welcomeNotifiedAt: NOW }]);
     },
   );
 
@@ -671,15 +674,15 @@ describe("sendTrialReminders", () => {
   });
 
   it("does not retry forever when an organization has no verified owner", async () => {
-    const { database, sets } = build({ midway: [entry()] }, []);
+    const { database, sets } = build({ welcome: [entry()] }, []);
     const deliver = jest.fn();
     await sendTrialReminders({ now: NOW, database, deliver });
     expect(deliver).not.toHaveBeenCalled();
-    expect(sets).toEqual([{ midwayNotifiedAt: NOW }]);
+    expect(sets).toEqual([{ welcomeNotifiedAt: NOW }]);
   });
 
   it("falls back to verified organization admins when no owner has a verified address", async () => {
-    const { database } = build({ midway: [entry()] }, [
+    const { database } = build({ welcome: [entry()] }, [
       { email: "admin@example.com", role: "org_admin" },
     ]);
     const deliver = jest.fn().mockResolvedValue(true);
@@ -688,7 +691,7 @@ describe("sendTrialReminders", () => {
   });
 
   it("prefers owners over admins when both are verified", async () => {
-    const { database } = build({ midway: [entry()] }, [
+    const { database } = build({ welcome: [entry()] }, [
       { email: "admin@example.com", role: "org_admin" },
       { email: "owner@example.com", role: "org_owner" },
     ]);
@@ -698,7 +701,7 @@ describe("sendTrialReminders", () => {
   });
 
   it("sends to each distinct owner address once", async () => {
-    const { database } = build({ midway: [entry()] }, [
+    const { database } = build({ welcome: [entry()] }, [
       { email: "a@example.com" },
       { email: "a@example.com" },
       { email: "b@example.com" },
@@ -716,7 +719,7 @@ describe("sendTrialReminders", () => {
     const deliver = jest.fn();
     await expect(
       sendTrialReminders({ now: NOW, database, deliver }),
-    ).resolves.toEqual({ midway: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
+    ).resolves.toEqual({ welcome: 0, day3Tip: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
     expect(deliver).not.toHaveBeenCalled();
   });
 });

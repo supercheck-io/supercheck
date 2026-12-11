@@ -6,6 +6,7 @@ import { clearProjectsCache } from "@/hooks/use-project-context";
 import { announceProjectChange, reloadProjectContext } from "@/lib/project-navigation";
 import { signUp, sendVerificationEmail } from "@/utils/auth-client";
 import { useRouter, useSearchParams } from "next/navigation";
+import { attributionFromQuery, attributionNextPath, attributionQuery, externalReferrerHost } from "@/lib/attribution";
 import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
 import { SignupForm } from "@/components/auth/signup-form";
 import { useAppConfig } from "@/hooks/use-app-config";
@@ -51,7 +52,24 @@ function SignUpPageContent() {
 
   // Derive invite token from URL params (not state)
   const inviteToken = useMemo(() => parseInviteToken(searchParams.get("invite")), [searchParams]);
-  const nextPath = useMemo(() => sanitizeNextPath(searchParams.get("next")), [searchParams]);
+  // Campaign tags ride along in the page we continue to after signing in (no cookie or browser storage).
+  const [referrerHost, setReferrerHost] = useState<string | null>(null);
+  useEffect(() => {
+    const host = externalReferrerHost(document.referrer, window.location.hostname);
+    // Deferred, like the other effects here, to avoid a synchronous setState in the effect body.
+    if (host) setTimeout(() => setReferrerHost(host), 0);
+  }, []);
+  const nextPath = useMemo(
+    () => sanitizeNextPath(searchParams.get("next")) ?? attributionNextPath(searchParams.toString(), referrerHost),
+    [searchParams, referrerHost],
+  );
+  // The sign-in link keeps the campaign tags of this page, rebuilt from their sanitized values.
+  const signInHref = useMemo(() => {
+    const tags =
+      attributionFromQuery(new URLSearchParams(searchParams.toString())) ??
+      attributionFromQuery(new URLSearchParams(nextPath?.split("?")[1] ?? ""));
+    return tags?.source ? `/sign-in?${attributionQuery(tags)}` : "/sign-in";
+  }, [searchParams, nextPath]);
   // An MCP client's authorization request, carried over from sign-in. It is signed and short-lived, so
   // it is only resumed when the new account is signed in straight away; the email-verification round
   // trip outlives it, and the app then reconnects from the client.
@@ -65,13 +83,13 @@ function SignUpPageContent() {
     // Cloud mode: invitation-only sign-up. Redirect if no invite token.
     // Self-hosted mode: open registration, no invite token required.
     if (canApplyHostingRules && !inviteToken && isCloudHosted) {
-      router.replace("/sign-in");
+      router.replace(signInHref);
       return;
     }
 
     // Self-hosted: when signup is disabled and no invite token, redirect to sign-in
     if (canApplyHostingRules && !inviteToken && isSelfHosted && !isSignupEnabled) {
-      router.replace("/sign-in");
+      router.replace(signInHref);
       return;
     }
 
@@ -85,7 +103,7 @@ function SignUpPageContent() {
             setInviteData(data.data);
           } else if (canApplyHostingRules && isCloudHosted) {
             // Invalid invite token in cloud mode, redirect to sign-in
-            router.replace("/sign-in");
+            router.replace(signInHref);
           } else if (canApplyHostingRules) {
             // Self-hosted mode: invalid invite should fall back to open sign-up
             router.replace("/sign-up");
@@ -93,7 +111,7 @@ function SignUpPageContent() {
         } catch (fetchError) {
           console.error("Error fetching invite data:", fetchError);
           if (canApplyHostingRules && isCloudHosted) {
-            router.replace("/sign-in");
+            router.replace(signInHref);
           } else if (canApplyHostingRules) {
             // Self-hosted mode: invalid invite should fall back to open sign-up
             router.replace("/sign-up");
@@ -102,7 +120,7 @@ function SignUpPageContent() {
       };
       fetchInviteData();
     }
-  }, [inviteToken, router, isCloudHosted, isSelfHosted, isSignupEnabled, isFetched, configError]);
+  }, [inviteToken, router, isCloudHosted, isSelfHosted, isSignupEnabled, isFetched, configError, signInHref]);
 
   /**
    * Helper: get fresh CAPTCHA headers for a single auth API call.
@@ -325,6 +343,7 @@ function SignUpPageContent() {
       error={error}
       inviteData={inviteData}
       inviteToken={inviteToken}
+      signInHref={signInHref}
       onCaptchaToken={handleCaptchaToken}
       captchaRef={captchaRef}
       isSelfHosted={isSelfHosted}

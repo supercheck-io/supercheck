@@ -1,15 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LayoutGrid, Rocket, Terminal, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { IconChip, type IconTone } from "@/components/ui/icon-chip";
+import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAppConfig } from "@/hooks/use-app-config";
-import { useSavePersona } from "@/hooks/use-project-setup";
+import { useSaveAttribution, useSavePersona } from "@/hooks/use-project-setup";
+import { HEARD_ABOUT_OPTIONS, attributionFromQuery } from "@/lib/attribution";
 import { NAV } from "@/lib/nav-areas";
 import { PERSONA_OPTIONS, SETUP_STEP_SHORT_LABEL, isUserPersona, stepOrder, type UserPersona } from "@/lib/setup/persona";
 import { ADMIN_TYPES, TYPE_TONE } from "@/lib/type-tones";
@@ -70,15 +73,32 @@ interface WelcomeProps {
 export function Welcome({ mode, projectName, organizationName, initialPersona = null, onDone }: WelcomeProps) {
   // Change mode always has a current choice: the saved persona, or "A bit of everything" when there is none.
   const [choice, setChoice] = useState<Choice | null>(mode === "change" ? initialPersona ?? "default" : null);
+  const { isSelfHosted, isFetched: configLoaded } = useAppConfig();
+  const [heardAbout, setHeardAbout] = useState("");
   const save = useSavePersona();
+  const saveAttribution = useSaveAttribution();
+  // The campaign tags of the signup link arrive in the page query (/setup?utm_source=...); send them once.
+  const sentTags = useRef(false);
+  const { mutate: sendAttribution } = saveAttribution;
+  useEffect(() => {
+    // Wait for the config: until it loads, a self-hosted install looks like the cloud.
+    if (sentTags.current || mode === "change" || !configLoaded || isSelfHosted) return;
+    const attribution = attributionFromQuery(new URLSearchParams(window.location.search));
+    if (!attribution?.source) return;
+    sentTags.current = true;
+    sendAttribution({ attribution });
+  }, [mode, isSelfHosted, configLoaded, sendAttribution]);
 
-  const submit = (value: UserPersona | null) =>
+  const submit = (value: UserPersona | null) => {
+    // The answer does not depend on the persona save.
+    if (heardAbout) saveAttribution.mutate({ heardAbout });
     save.mutate(value, {
       onSuccess: () => {
         onDone();
       },
       onError: () => toast.error("Could not save your choice. Try again."),
     });
+  };
 
   const title =
     mode === "creator"
@@ -140,6 +160,24 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
           </label>
         ))}
       </RadioGroup>
+
+      {mode !== "change" && configLoaded && !isSelfHosted && (
+        <div className="max-w-xs space-y-2">
+          <Label htmlFor="heard-about">How did you hear about us? (optional)</Label>
+          <Select value={heardAbout} onValueChange={setHeardAbout}>
+            <SelectTrigger id="heard-about" data-testid="heard-about">
+              <SelectValue placeholder="Choose one" />
+            </SelectTrigger>
+            <SelectContent>
+              {HEARD_ABOUT_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-2 border-t pt-6">
         {mode === "creator" ? (

@@ -17,7 +17,7 @@ import {
 } from "./trial-reminder-delivery";
 
 const delivery = {
-  kind: "midway" as const,
+  kind: "ending" as const,
   organizationId: "org",
   organizationName: "Acme",
   daysRemaining: 7,
@@ -69,7 +69,7 @@ describe("deliverTrialReminder", () => {
     expect(mockRender).toHaveBeenCalledWith(
       expect.objectContaining({
         organizationName: "Acme",
-        kind: "midway",
+        kind: "ending",
         daysRemaining: 7,
       }),
     );
@@ -79,6 +79,16 @@ describe("deliverTrialReminder", () => {
       text: "text",
       html: "<p>html</p>",
     });
+  });
+
+  it("points the welcome button at monitor creation and the tip at the synthetic monitor docs", async () => {
+    mockSend.mockResolvedValue({ sentCount: 1, failedAddresses: [], errors: {} });
+    await deliverTrialReminder({ ...delivery, kind: "welcome" });
+    expect(mockRender).toHaveBeenLastCalledWith(expect.objectContaining({ ctaUrl: "https://app.supercheck.io/monitors/create" }));
+    await deliverTrialReminder({ ...delivery, kind: "day3Tip" });
+    expect(mockRender).toHaveBeenLastCalledWith(expect.objectContaining({ ctaUrl: "https://supercheck.io/docs/app/monitor#synthetic-monitor" }));
+    await deliverTrialReminder({ ...delivery, kind: "ended" });
+    expect(mockRender).toHaveBeenLastCalledWith(expect.objectContaining({ ctaUrl: undefined }));
   });
 
   it("reports failure when nothing was delivered, so the reminder is retried", async () => {
