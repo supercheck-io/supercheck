@@ -1,9 +1,9 @@
 import catalog from "../../../../app/src/lib/billing/plan-catalog.json";
 import { trialFaqs, trialHighlights } from '../../../../app/src/lib/billing/trial-copy';
-import { ENTERPRISE_PLAN, PLAN_BASICS, SHARED_PRICING_FAQS, planFeatureList, type PlanFeature } from '../../../../app/src/lib/billing/pricing-copy';
+import { ENTERPRISE_PLAN, PLAN_BASICS, PLAN_FEATURE_TONE, SHARED_PRICING_FAQS, featureLead, planFeatureList, type PlanFeature, type PlanFeatureKind } from '../../../../app/src/lib/billing/pricing-copy';
 import React from 'react';
 import Link from 'next/link';
-import { Check, ChevronDown, Database, Gauge, LifeBuoy, Sparkles, Users, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, Code, Database, Gauge, Globe, GraduationCap, Handshake, Layers, LifeBuoy, MapPin, ScanSearch, SlidersHorizontal, Sparkles, Tally4, Users, Wallet, type LucideIcon } from 'lucide-react';
 import { SiteHeader } from '../../lib/layout.shared';
 import { SiteFooter } from '../../components/site-footer';
 import { primaryButton, secondaryButton } from '../../components/landing/ui';
@@ -226,6 +226,35 @@ function FAQItem({ question, answer }: { question: string; answer: string }) {
 
 const sectionHeading = 'text-3xl font-semibold tracking-tight';
 
+/** Same icons and area colours as the in-app plan picker (app/src/components/billing/pricing-tier-card.tsx). */
+const FEATURE_ICON: Record<PlanFeatureKind, LucideIcon> = {
+    monitors: Globe,
+    browser: Code,
+    load: Gauge,
+    aiCredits: Sparkles,
+    investigations: ScanSearch,
+    overageCap: Wallet,
+    concurrency: Layers,
+    team: Users,
+    statusPages: Tally4,
+    support: LifeBuoy,
+    allowances: SlidersHorizontal,
+    locations: MapPin,
+    aiProvider: Sparkles,
+    retention: Database,
+    sla: Handshake,
+    onboarding: GraduationCap,
+};
+
+const TONE_TEXT = {
+    monitor: 'text-monitor',
+    automate: 'text-automate',
+    ai: 'text-ai',
+    organization: 'text-organization',
+    statuspage: 'text-statuspage',
+    communicate: 'text-communicate',
+} as const;
+
 function CheckIcon() {
     return (
         <Check aria-hidden="true" className="mt-1 size-4 shrink-0 text-fd-muted-foreground" />
@@ -280,14 +309,15 @@ export default function PricingPage() {
                             </div>
                             <p className="mt-4 min-h-10 max-w-xs text-pretty text-fd-muted-foreground">{plan.description}</p>
                             <ul className="mt-6 flex-1 space-y-3 border-t border-fd-border pt-6">
-                                {plan.features.map((feature) => {
-                                    const text = typeof feature === 'string' ? feature : feature.text;
-                                    const hint = typeof feature === 'string' ? null : feature.hint;
+                                {plan.features.map(({ kind, text, hint }) => {
+                                    const Icon = FEATURE_ICON[kind];
+                                    const [lead, rest] = featureLead(text);
                                     return (
                                         <li key={text} className="flex items-start gap-3 text-sm leading-6">
-                                            <CheckIcon />
+                                            <Icon aria-hidden="true" className={`mt-1 size-4 shrink-0 ${TONE_TEXT[PLAN_FEATURE_TONE[kind]]}`} />
                                             <span className="min-w-0">
-                                                {text}
+                                                {lead && <span className="font-semibold">{lead}</span>}
+                                                {rest}
                                                 {hint && <span className="block text-xs text-fd-muted-foreground">{hint}</span>}
                                             </span>
                                         </li>
