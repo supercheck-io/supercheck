@@ -40,6 +40,7 @@ import { fetchChannelWebhookEndpoint, fetchPublicEndpoint } from "@/lib/sre/conn
 import { listProjectAdmins, listWatchers } from "@/lib/sre/incident-watchers";
 import { getNotificationPolicy, isPagingWebhook, listPolicyProviders } from "@/lib/sre/notification-policy";
 import { isUuid } from "@/lib/uuid";
+import { teamsRejection } from "@/lib/notification-providers/teams-delivery";
 import { db } from "@/utils/db";
 
 const logger = createLogger({ module: "sre-incident-notifier" }) as {
@@ -189,6 +190,7 @@ async function post(
   body: unknown,
   headers: Record<string, string> = {},
   fetcher: typeof fetchPublicEndpoint = fetchPublicEndpoint,
+  checkTeams = false,
 ) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
@@ -201,6 +203,10 @@ async function post(
     });
     // Status only: the URL can carry a bot token.
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (checkTeams) {
+      const rejection = await teamsRejection(response);
+      if (rejection) throw new Error(rejection);
+    }
   } finally {
     clearTimeout(timeout);
   }
@@ -345,7 +351,7 @@ async function sendToProvider(
             },
           },
         ],
-      });
+      }, {}, fetchPublicEndpoint, true);
       return true;
     case "discord":
       await post(String(config.discordWebhookUrl), {

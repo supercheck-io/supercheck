@@ -479,6 +479,76 @@ describe('ExecutionService variable and secret transport', () => {
 
       expect(lines).toEqual([['token=[SECRET]', { nested: '[SECRET]' }]]);
     });
+
+    it('keeps a logged Error readable while redacting its message and stack', () => {
+      const lines: unknown[][] = [];
+      const previousEnv = process.env;
+      process.env = { ...previousEnv, ...baseUrlEnv() };
+      try {
+        const context: Record<string, unknown> = {
+          process,
+          console: {
+            log: (...args: unknown[]) => lines.push(args),
+            error: () => undefined,
+          },
+          Buffer,
+        };
+        runInNewContext(service['prependVariableRuntimeHelpers'](''), context);
+        runInNewContext(
+          'console.log(new TypeError("request failed for " + getSecret("TOKEN")))',
+          context,
+        );
+      } finally {
+        process.env = previousEnv;
+      }
+
+      const logged = lines[0][0] as Error;
+      expect(logged.name).toBe('TypeError');
+      expect(logged.message).toBe('request failed for [SECRET]');
+      expect(logged.stack).toContain('request failed for [SECRET]');
+      expect(logged.stack).not.toContain('super-secret-value');
+    });
+
+    it.each([
+      ['one long secret', { TOKEN: 'super-secret-value' }],
+      // A short secret also occurs inside the encoded map: replacing it first would break the map's match.
+      ['a short secret too', { TOKEN: 'super-secret-value', RETRIES: '3' }],
+    ])(
+      'redacts the encoded secrets map when the script logs its env (%s)',
+      (_name, secrets) => {
+        const lines: unknown[][] = [];
+        const previousEnv = process.env;
+        process.env = {
+          ...previousEnv,
+          ...baseUrlEnv(),
+          SUPERCHECK_SECRETS_B64: Buffer.from(JSON.stringify(secrets)).toString(
+            'base64',
+          ),
+        };
+        try {
+          const context: Record<string, unknown> = {
+            process,
+            console: {
+              log: (...args: unknown[]) => lines.push(args),
+              error: () => undefined,
+            },
+            Buffer,
+          };
+          runInNewContext(
+            service['prependVariableRuntimeHelpers'](''),
+            context,
+          );
+          runInNewContext(
+            'console.log("ENVB64=" + process.env.SUPERCHECK_SECRETS_B64)',
+            context,
+          );
+        } finally {
+          process.env = previousEnv;
+        }
+
+        expect(lines).toEqual([['ENVB64=[SECRET]']]);
+      },
+    );
   });
 });
 
