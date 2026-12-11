@@ -721,7 +721,7 @@ Copilot is read-only. `--live-connectors` needs connector investigation permissi
 | `pull` | Pull remote resources into config and files | `--dry-run`, `--force`, `--tests-only`, `--config-only`, `--skip-install` (skip dependency install when initializing a project) |
 | `diff` | Preview local vs server | `--delete` |
 | `deploy` | Push config | `--dry-run`, `--delete`, `--no-delete`, `--force`, `--verify`, `--verify-timeout <seconds>` |
-| `destroy` | Delete every resource whose ID is in the config or a test filename, including notification providers, requirements and status pages | `--dry-run`, `--force` |
+| `destroy` | Delete every resource whose ID is in the config, plus tests whose ID is in the name of a test file matching `testMatch`, including notification providers, requirements and status pages | `--dry-run`, `--force` |
 
 ```bash
 supercheck pull --dry-run

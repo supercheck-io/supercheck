@@ -43,11 +43,13 @@ Some add context:
 
 ## Retry behavior
 
-The CLI retries `429` for most requests. Commands that post a one-off write (incident, status page incident, maintenance, deployment and triage commands, and starting a test run) send it once and stop on `429`; run them again after `Retry-After`. The CLI also retries connect-phase failures (connect timeout, refused, DNS) before any request is sent. It never replays `POST` or `PATCH` after a server error or a failure that may have reached the server.
+By default the CLI retries `429`, waiting for `Retry-After` up to 60 seconds; a longer wait fails at once with the time to retry. It also retries connect-phase failures (connect timeout, refused, DNS) before any request is sent. It never replays `POST` or `PATCH` after a server error or a failure that may have reached the server.
+
+Some requests are sent once and never retried, not even on `429` or a connect failure: the `POST`s of `incident create`, `resolve`, `assign`, `unassign`, `ack` and `note`, `status-incident create` and `update`, `maintenance create`, `end` and `extend`, `deployments record`, `sre triage` and `investigate`, `test execute`, and the connection checks in `doctor` and `init`. Run them again after `Retry-After`. Other writes, such as `incident status` and `maintenance update`, retry `429`.
 
 | Error | What to do |
 |---|---|
-| `429` | The CLI waits and retries, except one-off writes, which stop. In your own client, respect `Retry-After`. |
+| `429` | The CLI waits and retries, except the requests sent once (above). In your own client, respect `Retry-After`. |
 | `5xx` or network failure | Safe requests use backoff. Before repeating a create, update or trigger, check whether it succeeded. |
 | Other `4xx` | Fix the request, credentials or permissions first. |
 | Timeout | Check connectivity and the operation's result before repeating it. |

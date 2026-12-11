@@ -107,7 +107,7 @@ Pin the extension. Unpacked installs do not auto-update, so repeat after each re
 | The Record button shows **Install Supercheck Recorder** although the extension is installed | Open a [Supercheck origin](#connect-supercheck) and reload the tab |
 | **Too many connection checks** | Connection checks are rate limited. Wait the shown seconds, then reopen Options |
 | Connection fails | Sign in, then open an authenticated dashboard page in the same profile |
-| Extension stays **Not connected** (or "Not connected yet. Open Supercheck in this browser…") after sign-in | Use **Disconnect**, then reconnect from an authenticated page. A reinstall or cleared storage means the extension has no saved key, so reconnecting mints a new one; older keys stay until the extension-key limit retires them |
+| Extension stays **Not connected** (or "Not connected yet. Open Supercheck in this browser…") after sign-in | Open Supercheck in a signed-in tab and let the recorder reconnect; if the options page shows **Disconnect**, use it first. A reinstall or cleared storage means the extension has no saved key, so reconnecting mints a new one; older keys stay until the extension-key limit retires them |
 | Recording does not start | Use an HTTP or HTTPS tab with no other debugger attached |
 | Save is unavailable | Start the recording from Supercheck so the originating Playground context is available |
 
