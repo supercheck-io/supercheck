@@ -160,7 +160,7 @@ export function ChecklistLauncher(props: ChecklistLauncherProps) {
       <>
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetTrigger asChild>{pill}</SheetTrigger>
-          <SheetContent side="bottom" aria-labelledby={titleId} className="gap-3 p-4" data-testid="getting-started-panel">
+          <SheetContent side="bottom" aria-labelledby={titleId} className="max-h-dvh gap-3 overflow-y-auto p-4" data-testid="getting-started-panel">
             <SheetTitle id={titleId}>Getting started</SheetTitle>
             <SheetDescription className="sr-only">Your setup checklist</SheetDescription>
             {panel}
