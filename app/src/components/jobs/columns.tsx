@@ -425,7 +425,8 @@ export const columns: ColumnDef<Job>[] = [
   },
   {
     accessorKey: "name",
-    meta: { label: "Title", fill: true },
+    // Sizes to the name and wraps to two lines when the table is tight, instead of taking a fixed share.
+    meta: { label: "Title" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -433,11 +434,9 @@ export const columns: ColumnDef<Job>[] = [
       const name = row.getValue("name") as string;
 
       return (
-        <TruncatedTextWithTooltip
-          text={name}
-          className="font-medium"
-          maxWidth="100%"
-        />
+        <span className="line-clamp-2 whitespace-normal [overflow-wrap:anywhere] font-medium" title={name}>
+          {name}
+        </span>
       );
     },
   },

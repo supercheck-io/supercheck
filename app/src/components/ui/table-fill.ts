@@ -1,30 +1,36 @@
 import type { CSSProperties } from "react";
 import type { Column, Table } from "@tanstack/react-table";
 
-// Row controls (menu, checkbox, Run button) keep their natural width.
+// Row controls (menu, checkbox, Run button) shrink to their content.
 const CONTROL_COLUMNS = new Set(["actions", "select", "run"]);
+// Audit columns hide below 2xl so the other columns fit without a horizontal scrollbar.
+const SECONDARY_COLUMNS = new Set(["createdBy", "createdAt", "triggeredBy"]);
 
 /**
- * List-table width rule (DESIGN.md "List-table widths"). Text columns (`meta.fill`: title, target, description)
- * share the spare width, so they grow and shrink with the table; `max-w-0` drops their text from the table's minimum
- * width so it truncates instead of scrolling, and `min-w-28` keeps the header readable. Every other data column takes
- * its content's width plus the same right gap, so the gaps between columns are even.
+ * List-table width rule (DESIGN.md "List-table widths"). Text columns (`meta.fill`: title, target, description) get a
+ * fixed share of the table (20% for one, up to 40% split between several) and truncate inside it: `max-w-0` drops their
+ * text from the table's minimum width so the row fits its card, and `min-w-24` keeps 6rem for the text. Every other
+ * data column sizes itself and the browser spreads the rest of the width over them.
  * Render fill text with `TruncatedTextWithTooltip` (`maxWidth="100%"`) so clipped values open in full.
  */
 export function fillColumnClass<TData>(column: Column<TData, unknown>): string | undefined {
-  if (column.columnDef.meta?.fill) return "max-w-0 min-w-28 pr-8";
-  return CONTROL_COLUMNS.has(column.id) ? undefined : "pr-8";
+  if (column.columnDef.meta?.fill) return "max-w-0 min-w-24";
+  if (CONTROL_COLUMNS.has(column.id)) return undefined;
+  return SECONDARY_COLUMNS.has(column.id) && !column.columnDef.meta?.keepVisible ? "hidden 2xl:table-cell" : undefined;
 }
 
-/** Fill columns split the spare width equally; other columns size to their content. */
 export function fillColumnStyle<TData>(item: {
   column: Column<TData, unknown>;
   getContext: () => { table: Table<TData> };
 }): CSSProperties | undefined {
-  if (!item.column.columnDef.meta?.fill) return undefined;
+  if (CONTROL_COLUMNS.has(item.column.id)) return { width: "1%" };
+  const meta = item.column.columnDef.meta;
+  if (!meta?.fill) return undefined;
+  if (meta.fillShare) return { width: `${meta.fillShare}%` };
   const fills = item
     .getContext()
     .table.getVisibleLeafColumns()
     .filter((c) => c.columnDef.meta?.fill).length;
-  return { width: `${Math.round(10000 / fills) / 100}%` };
+  const share = Math.min(20 + 10 * (fills - 1), 40) / fills;
+  return { width: `${Math.round(share * 100) / 100}%` };
 }

@@ -145,7 +145,7 @@ export const notificationChannelColumns: ColumnDef<NotificationChannel>[] = [
   { ...createdByColumn<NotificationChannel>(), meta: { label: "Created by" } },
   {
     accessorKey: "createdAt",
-    meta: { label: "Created" },
+    meta: { label: "Created", keepVisible: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Created" />
     ),
