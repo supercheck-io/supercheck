@@ -6,7 +6,7 @@ jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/status-page-reconciliation", () => ({ repointSreStatusPageSlot: jest.fn(), restoreResolvedIncidentComponents: jest.fn() }));
 import { logAuditEvent } from "@/lib/audit-logger";
 import { db } from "@/utils/db";
-import { updateStatusPageIncident } from "./status-page-incident-core";
+import { createStatusPageIncident, httpStatusForIncidentFailure, retrospectiveError, updateStatusPageIncident } from "./status-page-incident-core";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const actor = { userId: "u", organizationId: "o", orgPendingDeletion: false, project: { id: "p", name: "P", userRole: "project_editor" } };
@@ -72,4 +72,44 @@ it("still needs status page permission", async () => {
   const result = await updateStatusPageIncident(actor, { ...input, maintenanceNotifications: true } as never);
   expect(result).toEqual(expect.objectContaining({ success: false, forbidden: true }));
   expect(db.transaction).not.toHaveBeenCalled();
+});
+
+describe("retrospective incidents", () => {
+  const now = new Date("2026-12-10T12:00:00Z");
+  const ago = (days: number) => new Date(now.getTime() - days * 86_400_000);
+  const window = (startedAt?: Date, resolvedAt?: Date, status = "resolved") => ({ startedAt, resolvedAt, status }) as never;
+
+  it("accepts a past window and ignores incidents without one", () => {
+    expect(retrospectiveError(window(ago(2), ago(1)), now)).toBeNull();
+    expect(retrospectiveError(window(ago(2), now), now)).toBeNull();
+    expect(retrospectiveError(window(undefined, undefined, "investigating"), now)).toBeNull();
+  });
+
+  it.each([
+    ["one time only", window(ago(2), undefined), "together"],
+    ["start not before end", window(ago(1), ago(1)), "before resolvedAt"],
+    ["start after end", window(ago(1), ago(2)), "before resolvedAt"],
+    ["end in the future", window(ago(1), new Date(now.getTime() + 1000)), "future"],
+    ["start older than 90 days", window(ago(91), ago(1)), "90 days"],
+    ["an open status", window(ago(2), ago(1), "investigating"), "status resolved"],
+  ])("rejects %s", (_name, data, text) => {
+    expect(retrospectiveError(data, now)).toContain(text);
+  });
+
+  it("createStatusPageIncident refuses a bad window before writing anything", async () => {
+    const result = await createStatusPageIncident(actor, {
+      statusPageId: uuid(1), name: "Past", status: "resolved", affectedComponentIds: [uuid(5)],
+      startedAt: new Date(Date.now() - 1000), resolvedAt: new Date(Date.now() - 5000),
+    } as never);
+    expect(result).toEqual({ success: false, message: "startedAt must be before resolvedAt" });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it("maps failures to HTTP statuses", () => {
+    expect(httpStatusForIncidentFailure({ forbidden: true, message: "x" })).toBe(403);
+    expect(httpStatusForIncidentFailure({ message: "Incident not found or access denied" })).toBe(404);
+    expect(httpStatusForIncidentFailure({ message: "The public incident changed since it was read" })).toBe(409);
+    expect(httpStatusForIncidentFailure({ message: "Failed to create incident. Please try again." })).toBe(500);
+    expect(httpStatusForIncidentFailure({ message: "Title is required" })).toBe(400);
+  });
 });

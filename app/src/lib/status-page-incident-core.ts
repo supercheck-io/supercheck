@@ -57,7 +57,29 @@ export const createIncidentSchema = z.object({
     ])
     .default("partial_outage"),
   deliverNotifications: z.boolean().default(false),
+  // Retrospective: an incident that already ended. Both or neither; see retrospectiveError.
+  startedAt: z.coerce.date().optional(),
+  resolvedAt: z.coerce.date().optional(),
 });
+
+/** How far back a retrospective incident may start. */
+export const RETROSPECTIVE_MAX_AGE_DAYS = 90;
+
+/** Why a retrospective window is not acceptable, or null (also null when the incident is not retrospective). */
+export function retrospectiveError(
+  data: Pick<CreateIncidentData, "startedAt" | "resolvedAt" | "status">,
+  now = new Date(),
+): string | null {
+  const { startedAt, resolvedAt } = data;
+  if (!startedAt && !resolvedAt) return null;
+  if (!startedAt || !resolvedAt) return "startedAt and resolvedAt must be sent together";
+  if (data.status !== "resolved") return "A retrospective incident must have status resolved";
+  if (startedAt >= resolvedAt) return "startedAt must be before resolvedAt";
+  if (resolvedAt > now) return "resolvedAt cannot be in the future";
+  if (startedAt.getTime() < now.getTime() - RETROSPECTIVE_MAX_AGE_DAYS * 86_400_000)
+    return `startedAt cannot be more than ${RETROSPECTIVE_MAX_AGE_DAYS} days ago`;
+  return null;
+}
 
 // Safe to show as is: the message names no data beyond what the caller already sent.
 class IncidentLinkError extends Error {}
@@ -175,9 +197,9 @@ export async function insertStatusPageIncident(
           deliverNotifications: validatedData.deliverNotifications,
           ...extra,
           // Posted already resolved (a retrospective): it is over, so uptime and bars never treat it as open.
-          resolvedAt: validatedData.status === "resolved" ? new Date() : null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          resolvedAt: validatedData.status === "resolved" ? (validatedData.resolvedAt ?? new Date()) : null,
+          createdAt: validatedData.startedAt ?? new Date(),
+          updatedAt: validatedData.resolvedAt ?? new Date(),
         })
         .returning();
 
@@ -208,9 +230,10 @@ export async function insertStatusPageIncident(
             ),
           status: validatedData.status,
           deliverNotifications: validatedData.deliverNotifications,
-          displayAt: new Date(),
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          // A retrospective has one update, dated when it ended.
+          displayAt: validatedData.resolvedAt ?? new Date(),
+          createdAt: validatedData.resolvedAt ?? new Date(),
+          updatedAt: validatedData.resolvedAt ?? new Date(),
         })
         .returning();
 
@@ -289,6 +312,9 @@ export async function createStatusPageIncident(
     }
     // Validate the data
     const validatedData = createIncidentSchema.parse(data);
+
+    const retrospective = retrospectiveError(validatedData);
+    if (retrospective) return { success: false, message: retrospective };
 
     if (validatedData.sreIncidentId && !can("sre_incident", "view")) {
       return { success: false, message: "SRE incident not found or access denied" };
@@ -568,4 +594,12 @@ export function describeStatusPagePublish(result: StatusPagePublishResult): { no
   return result.failed.length
     ? { note, warning: `The resolution could not be posted to ${result.failed.join(", ")}. Post it from the status page.` }
     : { note };
+}
+
+/** HTTP status for a failed create/update result, so every route reports the same failure the same way. */
+export function httpStatusForIncidentFailure(result: { forbidden?: boolean; message: string }): number {
+  if (result.forbidden) return 403;
+  if (/not found/i.test(result.message)) return 404;
+  if (/changed since/i.test(result.message)) return 409;
+  return /^Failed to/.test(result.message) ? 500 : 400;
 }

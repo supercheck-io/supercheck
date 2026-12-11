@@ -25,9 +25,20 @@ function requireId(id: string) {
   return id
 }
 
-function parseStart(value: string) {
+/** An update without --timezone keeps the window's stored zone, which "now" cannot be read in. */
+function rejectNow(value: string): undefined {
+  if (value.trim().toLowerCase() === 'now') throw new CLIError('Pass --timezone with --start now.', ExitCode.ConfigError)
+  return undefined
+}
+
+function parseStart(value: string, timezone?: string) {
+  // "now" is the current minute in the window's zone; the server accepts a window that is already running.
+  if (value.trim().toLowerCase() === 'now') {
+    const [startsOn, time] = new Date().toLocaleString('sv-SE', { timeZone: timezone }).split(' ')
+    return { startsOn: startsOn!, localStartTime: time!.slice(0, 5) }
+  }
   const start = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})$/.exec(value.trim())
-  if (!start) throw new CLIError('--start must look like "2026-11-20 02:00".', ExitCode.ConfigError)
+  if (!start) throw new CLIError('--start must look like "2026-11-20 02:00", or be "now".', ExitCode.ConfigError)
   return { startsOn: start[1]!, localStartTime: start[2]! }
 }
 
@@ -94,7 +105,7 @@ maintenanceCommand.command('create')
   .option('--project', 'Cover every monitor in the project')
   .option('--service <id>', 'Cover the monitors mapped to this service UUID (repeatable)', collect, [])
   .option('--monitor <id>', 'Cover this monitor UUID (repeatable)', collect, [])
-  .requiredOption('--start <when>', 'Local start, "YYYY-MM-DD HH:MM" in --timezone')
+  .requiredOption('--start <when>', 'Local start, "YYYY-MM-DD HH:MM" in --timezone, or "now"')
   .requiredOption('--duration <duration>', 'Length: minutes, or 90m, 2h, 1h30m, 7d (5 minutes to 7 days)')
   .option('--timezone <zone>', 'IANA time zone, for example Europe/Berlin', Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
   .addOption(new Option('--repeat <recurrence>', 'Repeat the window').choices(['daily', 'weekly', 'monthly']))
@@ -112,7 +123,7 @@ maintenanceCommand.command('create')
     if (scopes.length !== 1) throw new CLIError('Pick exactly one scope: --project, --service or --monitor.', ExitCode.ConfigError)
     const bad = [...options.service, ...options.monitor, ...options.component, ...(options.statusPage ? [options.statusPage] : [])].find((value) => !isUuid(value))
     if (bad) throw new CLIError(`"${bad}" is not a UUID.`, ExitCode.ConfigError)
-    const start = parseStart(options.start)
+    const start = parseStart(options.start, options.timezone)
     if (options.component.length && !options.statusPage) throw new CLIError('--component needs --status-page.', ExitCode.ConfigError)
     if (options.statusPage && !options.component.length) throw new CLIError('--status-page needs at least one --component.', ExitCode.ConfigError)
     let weekdays: number[] | undefined
@@ -171,7 +182,7 @@ maintenanceCommand.command('update <id>')
       ...(options.title !== undefined ? { title: options.title } : {}),
       ...(options.description !== undefined ? { description: options.description } : {}),
       ...(scopes[0] ? { scope: scopes[0], targets: { serviceIds: options.service, monitorIds: options.monitor } } : {}),
-      ...(options.start ? parseStart(options.start) : {}),
+      ...(options.start ? parseStart(options.start, options.timezone ?? rejectNow(options.start)) : {}),
       ...(options.duration ? { durationMinutes: parseDuration(options.duration) } : {}),
       ...(options.timezone ? { timezone: options.timezone } : {}),
       ...(options.repeat ? { recurrence: options.repeat } : {}),

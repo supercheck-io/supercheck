@@ -107,6 +107,7 @@ import {
   setStatusPagePublished,
   toComponentDto,
   updateComponent,
+  updateComponentFieldsSchema,
   updateStatusPageSettings,
 } from "./service";
 import { SubscriptionAccessDeniedError } from "@/lib/services/subscription-service";
@@ -556,5 +557,17 @@ describe("status page service", () => {
       const dto = toComponentDto({ id: compId, name: "A", description: null, position: null } as never, []);
       expect(dto).toMatchObject({ id: compId, description: null, position: 0, monitorIds: [] });
     });
+  });
+});
+
+describe("automatic incident settings", () => {
+  it("accepts a real impact and a notify choice, and rejects none or an unknown impact", () => {
+    expect(updateComponentFieldsSchema.parse({ autoIncidentImpact: "critical", autoIncidentNotify: false })).toEqual({ autoIncidentImpact: "critical", autoIncidentNotify: false });
+    expect(updateComponentFieldsSchema.safeParse({ autoIncidentImpact: "none" }).success).toBe(false);
+    expect(updateComponentFieldsSchema.safeParse({ autoIncidentNotify: "yes" }).success).toBe(false);
+  });
+
+  it("leaves both unset when a caller sends neither, so the stored defaults stand", () => {
+    expect(updateComponentFieldsSchema.parse({ name: "API" })).toEqual({ name: "API" });
   });
 });

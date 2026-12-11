@@ -23,6 +23,7 @@ Usage: `supercheck <group> <command>`. Add `--help` for options.
 | [Alerts and audit](#alerts-and-audit) | `alert history`, `audit` |
 | [AI SRE](#ai-sre) | `incident …`, `sre …`, `service …`, `deployments record/list` |
 | [Maintenance windows](#maintenance-windows) | `maintenance list/get/create/update/end/extend/cancel/delete` |
+| [Status page incidents](#status-page-incidents) | `status-incident create/update/resolve` |
 | [Monitoring-as-Code](#monitoring-as-code) | `pull`, `diff`, `deploy`, `destroy` |
 | [Utilities](#utilities) | `health`, `locations`, `upgrade`, `doctor` |
 
@@ -639,6 +640,18 @@ supercheck incident policy set --first-reminder off --escalate-after off
 
 `incident policy set` needs project update permission. Minutes are 5 to 1,440 and the reminder schedule must finish within two days. Turning reminders off clears the repeat. Turning escalation off clears its target. The escalation channel cannot be a paging service. See [Default policy](/docs/app/investigate/incidents).
 
+### Status page incidents
+
+Post and update the public incidents your subscribers see. Needs status page update access; subscribers are notified only with `--notify`. Every command takes `--status-page <id>`.
+
+| Command | Purpose | Key flags |
+|---|---|---|
+| `status-incident create` | Post an incident | `--title`, `--component` (repeatable, required); `--impact none\|minor\|major\|critical`, `--status`, `--message`, `--notify`; `--started-at` + `--resolved-at` (ISO 8601) post one that already ended |
+| `status-incident update <id>` | Post an update | `--status investigating\|identified\|monitoring\|resolved`, `--message` (required), `--notify` |
+| `status-incident resolve <id>` | Resolve and return its components to operational | `--message` (required), `--notify` |
+
+With `--json`, each prints the incident, including its `id`.
+
 ### Maintenance windows
 
 Monitors keep running; alerts, incidents and reminders are muted and uptime excludes the window. See [Maintenance windows](/docs/app/monitor#maintenance-windows).
@@ -647,7 +660,7 @@ Monitors keep running; alerts, incidents and reminders are muted and uptime excl
 |---|---|---|
 | `maintenance list` | List windows | `--state active\|scheduled\|past`, `--monitor <id>`, `--service <id>` |
 | `maintenance get <id>` | Show | — |
-| `maintenance create` | Schedule a window | `--title`, `--start "YYYY-MM-DD HH:MM"`, `--duration` (required); scope `--project`, `--service`, `--monitor` (pick one, repeatable); `--description`, `--timezone`, `--repeat daily\|weekly\|monthly`, `--days mon,thu`, `--day 1-28\|last`, `--until YYYY-MM-DD`, `--status-page` + `--component`, `--notify` |
+| `maintenance create` | Schedule a window | `--title`, `--start "YYYY-MM-DD HH:MM"` or `now`, `--duration` (required); scope `--project`, `--service`, `--monitor` (pick one, repeatable); `--description`, `--timezone`, `--repeat daily\|weekly\|monthly`, `--days mon,thu`, `--day 1-28\|last`, `--until YYYY-MM-DD`, `--status-page` + `--component`, `--notify` |
 | `maintenance update <id>` | Change a window; only the flags you pass change | `--title`, `--description`, a scope flag, `--start`, `--duration`, `--timezone`, `--repeat once\|daily\|weekly\|monthly`, `--days`, `--day`, `--until YYYY-MM-DD\|none` |
 | `maintenance end <id>` | End now | — |
 | `maintenance extend <id>` | Extend an active window (never shortens it) | exactly one of `--by 30m` or `--to <ISO 8601 date-time>`; no offset means local time |

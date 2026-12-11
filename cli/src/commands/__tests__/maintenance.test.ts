@@ -50,6 +50,20 @@ describe('maintenance CLI', () => {
     expect(mockOutputDetail).toHaveBeenCalledWith({ id: id(9) })
   })
 
+  it('starts now in the window zone and prints the new window id', async () => {
+    mockPost.mockResolvedValueOnce({ data: { window: { id: id(9), title: 'Deploy' } } })
+    await run('create', '--title', 'Deploy', '--monitor', id(1), '--start', 'now', '--duration', '30m', '--timezone', 'Asia/Tokyo')
+    const body = mockPost.mock.calls[0]![1] as { startsOn: string; localStartTime: string }
+    const tokyo = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Tokyo' }).split(' ')
+    expect(body.startsOn).toBe(tokyo[0])
+    expect(body.localStartTime).toMatch(/^\d{2}:\d{2}$/)
+    expect(mockOutputDetail).toHaveBeenCalledWith({ id: id(9), title: 'Deploy' })
+  })
+
+  it('refuses --start now on an update without --timezone', async () => {
+    await expect(run('update', id(9), '--start', 'now')).rejects.toThrow('--timezone')
+  })
+
   it('names the windows a new or changed window overlaps', async () => {
     mockPost.mockResolvedValueOnce({ data: { window: { id: id(9) }, overlapsWith: [{ id: id(8), title: 'Deploy' }, { id: id(7), title: 'Rotate keys' }] } })
     await run('create', '--title', 'Nightly', '--monitor', id(1), '--start', '2026-11-20 02:00', '--duration', '30', '--timezone', 'UTC')

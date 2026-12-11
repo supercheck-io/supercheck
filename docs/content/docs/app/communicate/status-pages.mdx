@@ -100,7 +100,7 @@ A component is a public service. It can link to an internal service without publ
 |---|---|
 | **Basics** | Name, optional description, status. Without linked monitors, you and your status updates set it |
 | **Monitors** | Linked monitors, aggregation method and **Failing monitors required**. **Weighted average** takes a weight of 1 to 100 per monitor |
-| **Publish outage and recovery incidents automatically** | Optional, off by default. Posts a public update and notifies subscribers |
+| **Publish outage and recovery incidents automatically** | Optional, off by default. Posts a public incident and its recovery. Choose its **Incident impact** (default Major) and whether to **Notify subscribers** (default on) |
 | **Visibility** | Show on the public page, show only while degraded, link an internal service (never published) |
 
 ![Add Component](/screenshots/status-page-add-component.webp)
@@ -165,6 +165,10 @@ Choose **New status update** (the page needs a component first).
 | **Link internal SRE incident** | Optional. Only your public title and message are published |
 
 **Notify subscribers** starts off, so a post emails no one until you select it. Post progress with **Edit** in the row's **...** menu, then **Post Update** in the **Update Incident** dialog.
+
+### Post from CI
+
+A CLI token with status page update access can post and update public incidents with `supercheck status-incident` (see [CLI commands](/docs/cli/commands#status-page-incidents)) or the API (`POST /api/status-pages/{id}/incidents`, `POST /api/status-pages/{id}/incidents/{incidentId}/updates`). Subscribers are notified only when you ask. To record an outage after the fact, send a start and end time: the incident is posted resolved for that window (end not in the future, start at most 90 days back), notifies no one unless asked, and leaves component status unchanged.
 
 ```mermaid
 %%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
