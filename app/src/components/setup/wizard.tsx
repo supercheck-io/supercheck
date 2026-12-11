@@ -180,7 +180,7 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
     router.push("/");
   };
 
-  // Same effect as Dismiss on the dashboard card, for owners and admins who land here directly.
+  // Same effect as Hide guide in the top bar, for owners and admins who land here directly.
   const dismiss = async () => {
     setLeaveError(false);
     setDismissing(true);

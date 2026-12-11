@@ -17,7 +17,7 @@ flowchart LR
     E --> T[Requirements and tests, Beta]
     T --> S[AI SRE]
     S --> F[Review and create]
-    F --> G[Dashboard: Getting started]
+    F --> G[Top bar: Setup guide]
 ```
 
 ![Project setup](/screenshots/project-setup.webp)
@@ -69,9 +69,9 @@ The sidebar groups pages into **Check** (Monitors, Tests, Jobs, Runs), **Respond
 
 The sidebar also counts what needs attention: a red number next to **Monitors** (monitors down) and **Incidents** (open incidents), and a spinner with a number next to **Runs** (job runs running or queued). **Create** at the top opens a menu grouped the same way. **Search** opens the command menu (Cmd+K or Ctrl+K).
 
-## Getting started checklist
+## Setup guide
 
-Until setup is finished or dismissed, the dashboard shows a **Getting started** card and the sidebar shows **Project setup** with a count such as `4/11` or `4/12`. **Dismiss** hides both for that project. Projects that already have monitors, tests, jobs or status pages see them only after you start setup.
+Until setup is finished or dismissed, the top bar shows a **Setup guide** button that opens the checklist in a side panel (on a screen at least 640px wide, it opens by itself once, the first time you reach the dashboard of a project that has not started setup; otherwise open it with the button), and the sidebar shows **Project setup** with a count such as `4/11` or `4/12`. **Hide guide** hides both for that project. Projects that already have monitors, tests, jobs or status pages see them only after you start setup.
 
 Ticks come from what exists: a monitor, notification channel, heartbeat, status page (or "I don't need one"), requirement, test, job, connector or private agent, service, another member or invitation, a [CLI token](/docs/cli/authentication) and, when the mobile app is enabled, a registered device. Items whose feature is off are hidden.
 
