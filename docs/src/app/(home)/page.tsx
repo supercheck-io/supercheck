@@ -93,7 +93,7 @@ const products = [
     title: "Respond",
     area: "respond" as Area,
     icon: Siren,
-    summary: "A failing monitor or job with alerts on opens an incident you can work from.",
+    summary: "A failing monitor or job with incident creation on opens an incident you can work from.",
     href: "/docs/app/investigate",
     shot: { src: "/screenshots/site/incident-workspace-overview.webp", alt: "Incident workspace for a Checkout API outage with an AI summary" },
     items: [

@@ -43,7 +43,7 @@ const CLOUD = {
 };
 
 const SELF_HOST = {
-  name: "Open source and self-hosting",
+  name: "Open source",
   supercheck: "Server is AGPL-3.0; CLI and recorder are Apache-2.0",
 };
 
@@ -416,7 +416,7 @@ export function comparisonRows(c: Comparison) {
 
 export const ROW_STYLE: Record<string, { icon: ComponentType<{ className?: string }>; area: Area; chip?: string }> = {
   "Hosted service": { icon: Cloud, area: "monitor" },
-  "Open source and self-hosting": { icon: Server, area: "automate" },
+  "Open source": { icon: Server, area: "automate" },
   "Where browser checks run": { icon: Globe, area: "monitor" },
   "Shortest check interval": { icon: Timer, area: "monitor" },
   "Scheduled production monitoring": { icon: Globe, area: "monitor" },
