@@ -60,6 +60,10 @@ describe('maintenance CLI', () => {
     expect(mockOutputDetail).toHaveBeenCalledWith({ id: id(9), title: 'Deploy' })
   })
 
+  it('rejects an unknown timezone with --start now', async () => {
+    await expect(run('create', '--title', 'D', '--monitor', id(1), '--start', 'now', '--duration', '30m', '--timezone', 'Not/AZone')).rejects.toThrow('Unknown --timezone')
+  })
+
   it('refuses --start now on an update without --timezone', async () => {
     await expect(run('update', id(9), '--start', 'now')).rejects.toThrow('--timezone')
   })

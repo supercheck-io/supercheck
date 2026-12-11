@@ -63,6 +63,11 @@ describe("status page incidents route", () => {
     expect(createStatusPageIncident.mock.calls[1]![1]).toMatchObject({ deliverNotifications: true, componentStatus: "major_outage" });
   });
 
+  it("requires an explicit componentStatus for impact none", async () => {
+    expect((await post({ ...base, impact: "none" })).status).toBe(400);
+    expect((await post({ ...base, impact: "none", componentStatus: "operational" })).status).toBe(201);
+  });
+
   it("a retrospective is posted resolved with its times", async () => {
     await post({ ...base, startedAt: "2026-12-01T10:00:00Z", resolvedAt: "2026-12-01T11:00:00Z" });
     const sent = createStatusPageIncident.mock.calls[0]![1];

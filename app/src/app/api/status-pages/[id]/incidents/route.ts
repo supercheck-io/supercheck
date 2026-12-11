@@ -15,7 +15,6 @@ const uuidSchema = z.string().guid("Invalid status page ID format");
 type RouteContext = { params: Promise<{ id: string }> };
 
 const COMPONENT_STATUS_FOR_IMPACT = {
-  none: "operational",
   minor: "degraded_performance",
   major: "partial_outage",
   critical: "major_outage",
@@ -56,6 +55,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
     }
     const { componentIds, message, notifySubscribers, ...rest } = parsed.data;
     const retrospective = Boolean(rest.startedAt || rest.resolvedAt);
+    // "none" has no component status of its own; guessing Operational would hide a real outage on the page.
+    if (rest.impact === "none" && !rest.componentStatus) {
+      return NextResponse.json({ error: "componentStatus is required when impact is none" }, { status: 400 });
+    }
 
     const result = await createStatusPageIncident(authCtx, {
       ...rest,
@@ -63,7 +66,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       statusPageId: id,
       body: message,
       affectedComponentIds: componentIds,
-      componentStatus: rest.componentStatus ?? COMPONENT_STATUS_FOR_IMPACT[rest.impact],
+      componentStatus: rest.componentStatus ?? COMPONENT_STATUS_FOR_IMPACT[rest.impact as "minor" | "major" | "critical"],
       deliverNotifications: notifySubscribers,
     });
     if (!result.success) {

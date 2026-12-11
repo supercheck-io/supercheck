@@ -23,10 +23,11 @@ export const statusIncidentCommand = new Command('status-incident')
   .description('Post and update public status page incidents (the incidents your subscribers see)')
 
 statusIncidentCommand.command('create')
-  .description('Post a public incident. With --started-at and --resolved-at it is posted already resolved, without notifying anyone.')
+  .description('Post a public incident. With --started-at and --resolved-at it is posted already resolved, notifying no one unless --notify.')
   .requiredOption('--status-page <id>', 'Status page UUID')
   .requiredOption('--title <title>', 'Incident title (max 255 characters)')
   .option('--component <id>', 'Affected component UUID (repeatable)', collect, [])
+  .option('--component-status <status>', 'Component status to show (required with --impact none)')
   .addOption(new Option('--impact <impact>', 'Public impact').choices(['none', 'minor', 'major', 'critical']).default('minor'))
   .addOption(new Option('--status <status>', 'Initial status (default: investigating)').choices(STATUSES))
   .option('--message <message>', 'Public message')
@@ -35,7 +36,7 @@ statusIncidentCommand.command('create')
   .option('--resolved-at <time>', 'Retrospective: when it ended, ISO 8601, not in the future (needs --started-at)')
   .action(async (options: {
     statusPage: string; title: string; component: string[]; impact: string; status?: string; message?: string
-    notify?: boolean; startedAt?: string; resolvedAt?: string
+    notify?: boolean; startedAt?: string; resolvedAt?: string; componentStatus?: string
   }) => {
     requireUuids([['--status-page', options.statusPage], ...options.component.map((id): [string, string] => ['--component', id])])
     if (!options.component.length) throw new CLIError('Pass at least one --component.', ExitCode.ConfigError)
@@ -45,6 +46,7 @@ statusIncidentCommand.command('create')
       componentIds: options.component,
       impact: options.impact,
       ...(options.status ? { status: options.status } : {}),
+      ...(options.componentStatus ? { componentStatus: options.componentStatus } : {}),
       ...(options.message ? { message: options.message } : {}),
       notifySubscribers: options.notify === true,
       ...(options.startedAt ? { startedAt: parseInstant(options.startedAt), resolvedAt: parseInstant(options.resolvedAt!) } : {}),

@@ -9510,7 +9510,7 @@ paths:
                     - degraded_performance
                     - partial_outage
                     - major_outage
-                  description: Defaults from impact.
+                  description: Defaults from impact; required when impact is none.
                 notifySubscribers:
                   type: boolean
                   default: false
