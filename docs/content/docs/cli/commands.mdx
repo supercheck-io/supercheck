@@ -594,7 +594,7 @@ Uses your CLI token's project and your role's permissions. Aliases: `incidents`,
 | `incident ack <ref>` | Acknowledge | — |
 | `incident note <ref> "<text>"` | Add a timeline note (up to 2000 characters; never posts to a status page) | — |
 | `incident status <ref> <status>` | Set `triggered`, `investigating`, `identified`, `recommendations_ready`, `user_applying_fix` or `verifying`. To resolve, use `incident resolve`. On a resolved incident it reopens it and clears the resolution summary, root cause and confidence | — |
-| `incident resolve <ref>` | Resolve with a required summary | `--summary` (`--comment` is an alias), `--force` |
+| `incident resolve <ref>` | Resolve with a required summary | `--summary` (`--comment` is an alias), `--publish` (also publish the resolution to linked status pages, off by default), `--force` |
 | `sre triage <ref>` | Classify | — |
 | `sre investigate <ref>` | Start an asynchronous deep investigation | `--live-connectors` |
 | `sre brief <ref>` | Stream an evidence brief | `--idle-timeout` |
@@ -612,6 +612,7 @@ Post-mortem drafts are generated in the dashboard with **Generate post-mortem dr
 supercheck incident list --status investigating --severity sev1
 supercheck incident list --assignee me
 supercheck incident resolve <incident-number-or-uuid> --summary "Traffic restored after rollback"
+supercheck incident resolve <incident-number-or-uuid> --summary "Traffic restored after rollback" --publish
 supercheck incident create --title "Checkout errors reported by customers" --severity sev2 \
   --service "Checkout API" --monitor <monitor-uuid> --summary "Support reports 500s at payment"
 supercheck incident resources <incident-number-or-uuid> --add-service "Checkout API" --remove-monitor <monitor-uuid>
@@ -629,7 +630,7 @@ supercheck incident create --title "Login outage" --severity sev1 \
 
 The **Status** column shows a label (Triggered, Acknowledged, Investigating, Fixing, Monitoring, Resolved), also returned as `statusLabel` with `--json`. `--status` filters on stored values: `open` (not resolved), `triggered`, `investigating`, `identified`, `recommendations_ready`, `user_applying_fix`, `verifying`, `resolved`.
 
-Resolving confirms, then stores the summary in the timeline and audit log. Use `--force` only in reviewed automation.
+Resolving confirms, then stores the summary in the timeline and audit log. Use `--force` only in reviewed automation. `--publish` also resolves every open public incident linked to this one, using each page's notification setting; the command prints the pages it published to and warns about any page it could not update. Without `--publish`, status pages are left unchanged.
 
 ```bash
 supercheck incident policy set --first-reminder 15 --repeat 60 --max 3
@@ -637,7 +638,7 @@ supercheck incident policy set --escalate-after 30 --escalate-member <user-id>
 supercheck incident policy set --first-reminder off --escalate-after off
 ```
 
-`incident policy set` needs project update permission. Minutes are 5 to 1,440 and the reminder schedule must finish within two days. Turning reminders off clears the repeat. Turning escalation off clears its target. The escalation channel cannot be a paging service. See [Default policy](/docs/app/investigate/incidents).
+`incident policy set` needs project update permission. Minutes are 5 to 1,440 and the reminder schedule must finish within two days. Turning reminders off clears the repeat. Turning escalation off clears its target. The escalation channel cannot be a paging service. See [Default policy](/docs/app/investigate/incidents#notifications).
 
 ### Maintenance windows
 

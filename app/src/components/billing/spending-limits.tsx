@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { InfoPopover } from "@/components/ui/info-popover";
 import { DollarSign, Bell, Save, Loader2, Mail, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -79,6 +80,7 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
   const [emails, setEmails] = useState<string[]>([]);
   const [newEmail, setNewEmail] = useState("");
   const thresholdId = useId();
+  const hardStopId = useId();
 
   // Lists saved before the cap may exceed it; never drop recipients silently.
   const tooManyEmails = emails.length > MAX_NOTIFICATION_EMAILS;
@@ -290,9 +292,13 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
         {/* Header with Save Button */}
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-base font-medium">Overage cap and alerts</p>
-            <p className="text-sm text-muted-foreground">
-              Limit overage spending and choose who gets usage emails.
+            <p className="flex items-center gap-1 text-base font-medium">
+              Overage cap and alerts
+              <InfoPopover
+                label="About overage cap and alerts"
+                title="Overage cap and alerts"
+                description="Limit overage spending and choose who gets usage emails."
+              />
             </p>
           </div>
           <Button
@@ -325,11 +331,16 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
               <div className="flex-1 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="font-medium text-sm">Monthly overage cap</p>
-                    <p className="text-xs text-muted-foreground">
-                      {!enableLimit ? "No cap. All overage is billed."
-                        : hardStop ? "The most overage billed in one billing period. Runs already in progress can go slightly past it."
-                        : "Alerts go out at this amount. Usage keeps running past it."}
+                    <p className="flex items-center gap-1 font-medium text-sm">
+                      Monthly overage cap
+                      <InfoPopover
+                        label="About the monthly overage cap"
+                        title="Monthly overage cap"
+                        description={!enableLimit ? "No cap. All overage is billed."
+                          : hardStop ? "The most overage billed in one billing period. Runs already in progress can go slightly past it."
+                          : "Alerts go out at this amount. Usage keeps running past it."}
+                        bullets={enableLimit ? ["Excludes your subscription fee and taxes. In-flight usage can go slightly past the cap."] : undefined}
+                      />
                     </p>
                     {capSource && !capEdited && (
                       <Badge variant="secondary" className="mt-1 text-xs">
@@ -383,25 +394,23 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
                         Enter a cap from $0.01 to $21,474,836.47 in whole cents.
                       </p>
                     )}
-                    <p className="text-xs text-muted-foreground">
-                      Excludes your subscription fee and taxes. In-flight usage
-                      can go slightly past the cap.
-                    </p>
 
                     <div className="space-y-1">
-                      <label className="flex items-center justify-between gap-3 text-xs font-medium">
-                        Hard stop at the cap
-                        <Switch checked={hardStop} disabled={!canEditLimit} onCheckedChange={(checked) => { setHardStop(checked); setCapEdited(true); }}
+                      <div className="flex items-center justify-between gap-3 text-xs font-medium">
+                        <span className="flex items-center gap-1">
+                          <Label htmlFor={hardStopId} className="text-xs font-medium">Hard stop at the cap</Label>
+                          <InfoPopover
+                            label="About the hard stop"
+                            title="Hard stop at the cap"
+                            description={hardStop
+                              ? "New browser checks, test and job runs, k6 load tests and full AI SRE investigations pause at the cap."
+                              : "Usage keeps running and is billed at overage rates. Alerts still go out."}
+                            bullets={["HTTP, website, ping, port, heartbeat and MCP monitors keep running."]}
+                          />
+                        </span>
+                        <Switch id={hardStopId} checked={hardStop} disabled={!canEditLimit} onCheckedChange={(checked) => { setHardStop(checked); setCapEdited(true); }}
                           aria-label="Hard stop at the cap" />
-                      </label>
-                      <p className="text-xs text-muted-foreground">
-                        {hardStop
-                          ? "New browser checks, test and job runs, k6 load tests and full AI SRE investigations pause at the cap."
-                          : "Usage keeps running and is billed at overage rates. Alerts still go out."}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        HTTP, website, ping, port, heartbeat and MCP monitors keep running.
-                      </p>
+                      </div>
                     </div>
                     {spending && spending.limitEnabled && (
                       <p className={cn("text-xs", spending.isAtLimit ? "text-destructive font-medium" : "text-muted-foreground")}>
@@ -430,9 +439,14 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
               <div className="flex-1 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="font-medium text-sm">Usage alerts</p>
-                    <p className="text-xs text-muted-foreground">
-                      Email alerts when usage reaches these shares of the plan allowance. With 80% and 90% checked, cap alerts go out at 80%, at 90% with the hard stop on, and always at 100%.
+                    <p className="flex items-center gap-1 font-medium text-sm">
+                      Usage alerts
+                      <InfoPopover
+                        label="About usage alerts"
+                        title="Usage alerts"
+                        description="Email alerts when usage reaches these shares of the plan allowance. With 80% and 90% checked, cap alerts go out at 80%, at 90% with the hard stop on, and always at 100%."
+                        bullets={enableNotifications ? ["Organization owners and admins always get alerts."] : undefined}
+                      />
                     </p>
                   </div>
                   <Switch
@@ -511,9 +525,6 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
                         Remove {emails.length - MAX_NOTIFICATION_EMAILS} recipient(s) to save; up to {MAX_NOTIFICATION_EMAILS} are allowed.
                       </p>
                     )}
-                    <p className="text-xs text-muted-foreground">
-                      Organization owners and admins always get alerts.
-                    </p>
                   </div>
                 )}
               </div>

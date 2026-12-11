@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 
+let mockSession: { user?: { role?: string; twoFactorEnabled?: boolean } } | null = null;
+jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: mockSession }) }));
 let mockStatus = { isAdmin: false, isOrgAdmin: true, isLoading: false };
 const mockOpenCommandMenu = jest.fn();
 jest.mock("@/hooks/use-admin-status", () => ({ useAdminStatus: () => mockStatus }));
@@ -42,6 +44,7 @@ const groups = () => screen.getAllByTestId(/^group-/).map((g) => g.getAttribute(
 describe("AppSidebar", () => {
   beforeEach(() => {
     mockStatus = { isAdmin: false, isOrgAdmin: true, isLoading: false };
+    mockSession = null;
     mockOpenCommandMenu.mockClear();
   });
 
@@ -94,5 +97,23 @@ describe("AppSidebar", () => {
     mockStatus = { isAdmin: false, isOrgAdmin: false, isLoading: false };
     render(<AppSidebar />);
     expect(screen.queryByTestId("group-Settings")).toBeNull();
+  });
+
+  it("keeps the Super Admin link for a super admin without two-factor, so the notice is reachable", () => {
+    mockStatus = { isAdmin: false, isOrgAdmin: false, isLoading: false };
+    mockSession = { user: { role: "super_admin", twoFactorEnabled: false } };
+    render(<AppSidebar />);
+    expect(within(screen.getByTestId("group-Settings")).getByText("Super Admin")).toBeInTheDocument();
+  });
+
+  it("shows no Super Admin link to a plain member or a super admin with two-factor but no power", () => {
+    mockStatus = { isAdmin: false, isOrgAdmin: false, isLoading: false };
+    mockSession = { user: { role: "project_viewer", twoFactorEnabled: false } };
+    const { unmount } = render(<AppSidebar />);
+    expect(screen.queryByText("Super Admin")).toBeNull();
+    unmount();
+    mockSession = { user: { role: "super_admin", twoFactorEnabled: true } };
+    render(<AppSidebar />);
+    expect(screen.queryByText("Super Admin")).toBeNull();
   });
 });
