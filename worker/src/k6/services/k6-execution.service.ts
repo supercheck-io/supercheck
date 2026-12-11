@@ -43,6 +43,7 @@ import {
   filterFileVariablesToUsedKeys,
 } from '../../common/utils/script-analysis';
 import { pruneK6Output } from '../../common/utils/k6-output';
+import { renderK6SummaryReportHtml } from '../../common/utils/k6-summary-report';
 import { VariableResolverService } from '../../common/services/variable-resolver.service';
 
 // Utility function to safely get error message
@@ -677,6 +678,30 @@ export class K6ExecutionService {
         } else {
           this.logger.warn(
             `${message} (summary and console artifacts remain available)`,
+          );
+        }
+      }
+
+      // The dashboard may write no HTML export (a very short run has none; a timeout or kill can too).
+      // k6 still writes summary.json: render it as the run's report instead.
+      if (!hasHtmlReport && summary) {
+        try {
+          const summaryHtml = renderK6SummaryReportHtml(summary);
+          // The app opens report.html (a normal k6 report dir holds both names).
+          await fs.writeFile(htmlReportPath, summaryHtml, 'utf8');
+          await fs.writeFile(
+            path.join(reportDir, htmlExportFileName),
+            summaryHtml,
+            'utf8',
+          );
+          // Only advertise the report once both names exist: the app opens report.html.
+          hasHtmlReport = true;
+          this.logger.warn(
+            `[${runId}] k6 web-dashboard wrote no HTML report; using the summary report`,
+          );
+        } catch (error) {
+          this.logger.warn(
+            `[${runId}] Failed to write the summary report: ${getErrorMessage(error)}`,
           );
         }
       }
