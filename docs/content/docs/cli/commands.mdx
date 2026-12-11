@@ -131,7 +131,9 @@ JSON errors on stderr carry a stable `code` to branch on, plus `retryable` and `
 | `RATE_LIMITED` / `SERVICE_UNAVAILABLE` | Retryable |
 | `VALIDATION_FAILED` | The request was rejected as invalid |
 | `CONFIG_INVALID` | Local config, flags or environment failed validation, such as an unknown service name (exit `3`) |
-| `INVALID_ARGUMENT` | The parser rejected a flag or argument, such as a missing required one (exit `1`) |
+| `INVALID_ARGUMENT` | The parser rejected a flag or argument, such as a missing required one or a value outside its choices (exit `1`) |
+| `COMMAND_FAILED` | Any other command failure, such as a failed test run or an API error (exit `1` or `4`; `130` when a stream is interrupted with Ctrl-C) |
+| `REQUEST_TIMEOUT` | The operation or a stream went idle too long (exit `5`); retryable |
 | `NOT_FOUND` | The resource does not exist or is outside the credential's project (HTTP 404, exit `4`) |
 | `CONFLICT` | The write collided with an existing resource, such as a duplicate tag name |
 | `CONFIRMATION_REQUIRED` | A write needs `--force` |
