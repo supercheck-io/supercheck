@@ -383,8 +383,10 @@ export async function createStatusPage(
     const outcome = await insertWithinPlanLimit({
       organizationId,
       resource: "status_pages",
-      check: async (org, count) => {
-        const result = await checkStatusPageLimit(org, count);
+      // A new page is a draft, so creation never spends a published slot: count 0 only checks the plan
+      // exists and reads its cap. Publishing enforces the published cap; the ceiling below bounds drafts.
+      check: async (org) => {
+        const result = await checkStatusPageLimit(org, 0);
         planCap ??= result.limit;
         return result;
       },

@@ -181,6 +181,17 @@ describe("status page service", () => {
       expect(where).toHaveBeenCalledWith("published-page-predicate");
     });
 
+    it("lets an org at its published cap still create a draft (creation spends no published slot)", async () => {
+      checkStatusPageLimit.mockResolvedValue({ allowed: true, limit: 2 });
+      insertWithinPlanLimit.mockImplementation(async (opts: { check: (o: string, n: number) => Promise<unknown> }) => {
+        // The lock passes the published count (2 = the cap); creation must still be allowed.
+        expect(await opts.check("org-1", 2)).toMatchObject({ allowed: true });
+        return { ok: false, busy: true };
+      });
+      await createStatusPage(ctx, { name: "Acme" });
+      expect(checkStatusPageLimit).toHaveBeenCalledWith("org-1", 0);
+    });
+
     describe("total page ceiling (drafts + published, not archived)", () => {
       // Runs the creation callbacks the way insertWithinPlanLimit does: check, then insert under the lock.
       const run = async (existing: number, limit: number | undefined) => {
