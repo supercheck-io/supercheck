@@ -113,8 +113,10 @@ export function PricingTierCard({
             <li key={text} className="flex items-start gap-3 text-sm leading-6">
               <Icon aria-hidden="true" className={cn("mt-1 size-4 shrink-0", TONE_TEXT[PLAN_FEATURE_TONE[kind]])} />
               <span className="min-w-0">
-                {lead && <span className="font-semibold">{lead}</span>}
-                {rest}
+                <span>
+                  {lead && <span className="font-semibold">{lead}</span>}
+                  {rest}
+                </span>
                 {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
               </span>
             </li>
