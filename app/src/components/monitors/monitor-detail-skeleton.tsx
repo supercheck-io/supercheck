@@ -27,10 +27,11 @@ function StatPlaceholder({ hint = false }: { hint?: boolean }) {
   );
 }
 
-function GroupPlaceholder({ title, hint }: { title: string; hint?: boolean }) {
+function GroupPlaceholder({ title, hint }: { title?: string; hint?: boolean }) {
   return (
     <div className="@container rounded-lg border bg-card px-4 py-3 shadow-sm">
-      <p className="mb-2 text-xs font-medium text-muted-foreground">{title}</p>
+      {/* No title for the range group: ?range= is unknown here, so a placeholder keeps the line without a wrong label. */}
+      <div className="mb-2 flex h-4 items-center text-xs font-medium text-muted-foreground">{title ?? <Skeleton className="h-3 w-20" />}</div>
       <div className="grid auto-cols-fr grid-flow-col gap-3 has-[>:nth-child(4)]:grid-flow-row has-[>:nth-child(4)]:grid-cols-2 @md:has-[>:nth-child(4)]:grid-flow-col @md:has-[>:nth-child(4)]:grid-cols-none lg:gap-2">
         <StatPlaceholder hint={hint} />
         <StatPlaceholder />
@@ -79,7 +80,7 @@ export function MonitorDetailSkeleton() {
           </div>
           <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-3">
             <GroupPlaceholder title="Current" hint />
-            <GroupPlaceholder title="Last 24 hours" />
+            <GroupPlaceholder />
           </div>
         </div>
 
@@ -88,7 +89,7 @@ export function MonitorDetailSkeleton() {
             <div className="shrink-0">
               <AvailabilityBarChart
                 data={[]}
-                description="Uptime, last 24 hours"
+                description={"\u00a0"}
                 headerActions={<Skeleton className="h-[34px] w-28" />}
                 fill
                 loading
