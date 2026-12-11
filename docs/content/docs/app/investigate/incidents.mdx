@@ -39,7 +39,7 @@ Tell customers: **Post to status page** in **Properties**, then updates from **A
 
 | From | How |
 |---|---|
-| **An alert** | Opens when a monitor or job alert fires. Repeat alerts for the same target join it. Or select **Open incident** next to a failure in **Communicate → Notifications → Delivery history**. No full AI investigation starts unless the project turned on **Investigate new incidents automatically** (see [Default policy](#default-policy)) |
+| **An alert** | Opens when a monitor or job alert fires. Repeat alerts for the same target join it. Or select **Open incident** next to a failure in **Communicate → Notifications → Delivery history**. No full AI investigation starts unless the project turned on **Investigate new incidents automatically** (see [Default policy](#notifications)) |
 | **By hand** | For problems no alert caught: **Declare incident** on **Respond → Incidents**, the **Create** menu, the command menu (Cmd+K), or a service or monitor page (prefilled). Also `supercheck incident create`, `POST /api/sre/incidents` and MCP `create_incident` |
 
 If AI triage fails, **Activity** records a *triage failed* event with the error code. If triage isn't attempted (daily AI limit reached, no paid plan or active trial, or too many runs in progress), it records one *AI triage skipped* event per open period.
@@ -240,7 +240,7 @@ Supercheck announces an incident when it is **opened**, **assigned**, **acknowle
 | **Incidents without a monitor or job** | Hand-made and connector incidents use the **Default policy** channels. Notes and severity changes go by email only |
 | **Nobody to tell** | If a new incident is unassigned and no channel will be notified, the project's owners and admins are emailed |
 
-### Default policy
+**Default policy**
 
 One **Default policy** per project, edited from **Organization → Projects → ... → Incident notifications**.
 
