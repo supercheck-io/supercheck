@@ -84,19 +84,21 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
     // Wait for the config: until it loads, a self-hosted install looks like the cloud.
     if (sentTags.current || mode === "change" || !configLoaded || isSelfHosted) return;
     const attribution = attributionFromQuery(new URLSearchParams(window.location.search));
-    if (!attribution) return;
+    if (!attribution?.source) return;
     sentTags.current = true;
     sendAttribution({ attribution });
   }, [mode, isSelfHosted, configLoaded, sendAttribution]);
 
-  const submit = (value: UserPersona | null) =>
+  const submit = (value: UserPersona | null) => {
+    // The answer does not depend on the persona save.
+    if (heardAbout) saveAttribution.mutate({ heardAbout });
     save.mutate(value, {
       onSuccess: () => {
-        if (heardAbout) saveAttribution.mutate({ heardAbout });
         onDone();
       },
       onError: () => toast.error("Could not save your choice. Try again."),
     });
+  };
 
   const title =
     mode === "creator"
@@ -159,7 +161,7 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
         ))}
       </RadioGroup>
 
-      {mode !== "change" && !isSelfHosted && (
+      {mode !== "change" && configLoaded && !isSelfHosted && (
         <div className="max-w-xs space-y-2">
           <Label htmlFor="heard-about">How did you hear about us? (optional)</Label>
           <Select value={heardAbout} onValueChange={setHeardAbout}>

@@ -43,8 +43,8 @@ afterAll(async () => {
   await maintenance?.end({ timeout: 5 });
 });
 
-async function newUser() {
-  const [row] = await mockDatabase.insert(schema.user).values({ name: "U", email: `${randomUUID()}@example.com` }).returning();
+async function newUser(createdAt = new Date()) {
+  const [row] = await mockDatabase.insert(schema.user).values({ name: "U", email: `${randomUUID()}@example.com`, createdAt }).returning();
   return row.id;
 }
 const read = async (id: string) => (await mockDatabase.select().from(schema.userAttribution).where(eq(schema.userAttribution.userId, id)))[0];
@@ -55,6 +55,14 @@ describe("saveUserAttribution", () => {
     await saveUserAttribution(id, { attribution: { source: "x", campaign: "launch" } });
     await saveUserAttribution(id, { attribution: { source: "linkedin", medium: "social" } });
     expect(await read(id)).toMatchObject({ source: "x", medium: null, campaign: "launch" });
+  });
+  it("takes tags only for a new account, and a referrer alone is never stored as tags", async () => {
+    const old = await newUser(new Date(Date.now() - 8 * 86_400_000));
+    await saveUserAttribution(old, { attribution: { source: "x" } });
+    expect(await read(old)).toBeUndefined();
+    const fresh = await newUser();
+    await saveUserAttribution(fresh, { attribution: { referrerHost: "t.co" } });
+    expect(await read(fresh)).toBeUndefined();
   });
   it("writes tags after an answer-only row, and keeps the tags after a later answer", async () => {
     const id = await newUser();

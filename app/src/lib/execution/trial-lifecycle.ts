@@ -11,7 +11,7 @@ import {
 } from "@/db/schema";
 import type { TrialNotificationKind } from "@/emails";
 import { db } from "@/utils/db";
-import { hasPaidAccess, TRIAL_DURATION_DAYS } from "@/lib/execution/trial-limits";
+import { hasPaidAccess } from "@/lib/execution/trial-limits";
 import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
 import { HEARTBEAT_ANCHOR_ON_RESUME } from "@/lib/monitor-response";
 
@@ -530,12 +530,13 @@ const REMINDER_COLUMN = {
 function reminderCondition(kind: TrialNotificationKind, now: Date) {
   const ends = executionEntitlements.expiresAt;
   const started = executionEntitlements.trialStartedAt;
-  // Only a trial that started in the last day gets a welcome, so trials running before this shipped get none.
+  // The welcome goes to a trial that started in the last two days, so a few missed runs do not lose it. The migration
+  // marked every trial that existed at deploy as welcomed, so only trials created after it are ever sent one.
   if (kind === "welcome") {
     return and(
       gt(ends, now),
       isNotNull(started),
-      gt(started, new Date(now.getTime() - DAY_MS)),
+      gt(started, new Date(now.getTime() - 2 * DAY_MS)),
       isNull(executionEntitlements.welcomeNotifiedAt),
     );
   }

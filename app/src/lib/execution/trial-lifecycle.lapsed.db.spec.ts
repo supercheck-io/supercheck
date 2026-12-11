@@ -192,7 +192,8 @@ it("sends the welcome, day-3 tip and 3-days-left reminders only inside their win
   };
   const cases = [
     { id: await trial(30, 0.5), welcome: true, day3Tip: false, ending: false }, // started after the deploy
-    { id: await trial(30, 1.5), welcome: false, day3Tip: false, ending: false }, // started over a day ago: no welcome
+    { id: await trial(30, 1.5), welcome: true, day3Tip: false, ending: false }, // inside the 48 hour window
+    { id: await trial(30, 2.5), welcome: false, day3Tip: false, ending: false }, // older: no welcome
     { id: await trial(30, 3.5), welcome: false, day3Tip: true, ending: false },
     { id: await trial(30, 5), welcome: false, day3Tip: true, ending: false },
     { id: await trial(30, 10), welcome: false, day3Tip: false, ending: false }, // too far along for a "day 3" tip

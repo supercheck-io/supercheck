@@ -38,8 +38,9 @@ const HOST_PATTERN = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
 
 function cleanValue(value: unknown, key: (typeof KEYS)[number]): string | undefined {
   if (typeof value !== "string") return undefined;
-  const trimmed = value.trim().slice(0, MAX_VALUE_LENGTH).toLowerCase();
-  if (!trimmed) return undefined;
+  const trimmed = value.trim().toLowerCase();
+  // Over-length values are rejected, not cut: a prefix of something that is not a slug is not a slug.
+  if (!trimmed || trimmed.length > MAX_VALUE_LENGTH) return undefined;
   if (key === "referrerHost") return HOST_PATTERN.test(trimmed) ? trimmed : undefined;
   return VALUE_PATTERN.test(trimmed) ? trimmed : undefined;
 }
@@ -56,11 +57,14 @@ export function sanitizeAttribution(input: unknown): Attribution | null {
   return Object.keys(out).length ? out : null;
 }
 
-/** The host of a referrer URL when it is an outside site (not `ownHost`). */
+/** Our own marketing site and app are not a channel. */
+const isOwnSite = (host: string) => host === "supercheck.io" || host.endsWith(".supercheck.io");
+
+/** The host of a referrer URL when it is an outside site (not `ownHost`, not our own sites). */
 export function externalReferrerHost(referrer: string, ownHost: string): string | undefined {
   try {
     const host = referrer ? new URL(referrer).hostname : "";
-    return host && host !== ownHost ? host : undefined;
+    return host && host !== ownHost && !isOwnSite(host) ? host : undefined;
   } catch {
     return undefined; // An unparsable referrer is ignored.
   }
@@ -88,13 +92,13 @@ export function attributionQuery(attribution: Attribution): string {
 
 /**
  * Where to continue after sign-in so the tags reach the welcome step: /setup with the tags. Only a link that
- * carries a utm_* tag counts; a plain visit (or a referrer alone) keeps the normal landing page.
+ * carries a utm_source counts; a plain visit (or a referrer alone) keeps the normal landing page.
  */
 export function attributionNextPath(search: string, referrerHost?: string | null): string | null {
   const params = new URLSearchParams(search);
-  if (!QUERY_KEYS.slice(0, 5).some(([, name]) => params.has(name))) return null;
+  // Referrer-only data is not a campaign: without a source the link keeps its normal landing page.
   const tags = attributionFromQuery(params);
-  if (!tags) return null;
+  if (!tags?.source) return null;
   const withReferrer = sanitizeAttribution({ ...tags, referrerHost: tags.referrerHost ?? referrerHost });
   return `/setup?${attributionQuery(withReferrer ?? tags)}`;
 }

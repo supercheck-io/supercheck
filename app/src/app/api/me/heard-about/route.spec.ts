@@ -39,6 +39,11 @@ describe("PUT /api/me/heard-about", () => {
     expect((await PUT(req({ attribution: { campaign: "<b>" } }))).status).toBe(400);
     expect((await PUT(req({}))).status).toBe(400);
   });
+  it("rejects a cross-origin write", async () => {
+    const res = await PUT(req({ heardAbout: "github" }, { origin: "https://evil.example" }));
+    expect(res.status).toBe(403);
+    expect(saveUserAttribution).not.toHaveBeenCalled();
+  });
   it("rejects unknown answers, extra keys and bad JSON", async () => {
     expect((await PUT(req({ heardAbout: "tv" }))).status).toBe(400);
     expect((await PUT(req({ heardAbout: "x", userId: "u2" }))).status).toBe(400);

@@ -16,8 +16,9 @@ describe("sanitizeAttribution", () => {
     expect(sanitizeAttribution({ source: 5, medium: "a b", campaign: "<script>", content: "  ", term: "ok" })).toEqual({ term: "ok" });
     expect(sanitizeAttribution({ referrerHost: "evil.com/path" })).toBeNull();
   });
-  it("caps values at 100 characters", () => {
-    expect(sanitizeAttribution({ source: "a".repeat(150) })?.source).toHaveLength(100);
+  it("accepts 100 characters and rejects longer values instead of cutting them", () => {
+    expect(sanitizeAttribution({ source: "a".repeat(100) })?.source).toHaveLength(100);
+    expect(sanitizeAttribution({ source: `${"a".repeat(100)}/<script>` })).toBeNull();
   });
   it("rejects non-objects", () => {
     for (const bad of [null, undefined, "x", 3, ["a"]]) expect(sanitizeAttribution(bad)).toBeNull();
@@ -39,6 +40,10 @@ describe("attributionNextPath", () => {
   it("continues to /setup with the tags and the outside referrer", () => {
     expect(attributionNextPath("?intent=start&utm_source=x&utm_medium=social", "t.co")).toBe("/setup?utm_source=x&utm_medium=social&ref=t.co");
   });
+  it("keeps the normal landing page without a utm_source, even with a referrer or other tags", () => {
+    expect(attributionNextPath("?utm_medium=social", "t.co")).toBeNull();
+    expect(attributionNextPath("?ref=t.co", null)).toBeNull();
+  });
   it("keeps the normal landing page without a utm tag", () => {
     expect(attributionNextPath("?intent=start", "google.com")).toBeNull();
     expect(attributionNextPath("", null)).toBeNull();
@@ -48,6 +53,10 @@ describe("attributionNextPath", () => {
 describe("externalReferrerHost", () => {
   it("returns an outside host", () => {
     expect(externalReferrerHost("https://www.linkedin.com/feed", "app.supercheck.io")).toBe("www.linkedin.com");
+  });
+  it("does not count our own sites as a channel", () => {
+    for (const host of ["supercheck.io", "www.supercheck.io", "docs.supercheck.io"]) expect(externalReferrerHost(`https://${host}/`, "app.supercheck.io")).toBeUndefined();
+    expect(externalReferrerHost("https://notsupercheck.io/", "app.supercheck.io")).toBe("notsupercheck.io");
   });
   it("keeps ordinary GitHub referrals", () => {
     expect(externalReferrerHost("https://github.com/supercheck-io/supercheck", "app.supercheck.io")).toBe("github.com");

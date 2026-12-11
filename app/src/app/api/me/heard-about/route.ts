@@ -31,7 +31,7 @@ export async function PUT(request: NextRequest) {
     await saveUserAttribution(userId, { attribution, heardAbout: parsed.data.heardAbout });
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("Error saving how the user heard about us:", error);
+    console.error("Error saving how the user heard about us:", error instanceof Error ? error.message : "unknown");
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }

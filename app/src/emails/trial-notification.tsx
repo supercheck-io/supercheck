@@ -96,7 +96,7 @@ export const TrialNotificationEmail = ({
     <BaseLayout
       preview={copy.heading}
       title="Free trial"
-      reason={isOnboarding(kind) ? "You received this because you started a free trial for this organization." : "You received this because you manage billing for this organization."}
+      reason={isOnboarding(kind) ? "You received this because your organization started a free trial." : "You received this because you manage billing for this organization."}
       footer={isOnboarding(kind) ? undefined : <ManageBillingLink href={manageBillingUrl} />}
     >
       <Section style={contentSection}>
