@@ -8,6 +8,7 @@ import {
   createIncidentSchema,
   createStatusPageIncident,
   httpStatusForIncidentFailure,
+  isoInstant,
 } from "@/lib/status-page-incident-core";
 
 const uuidSchema = z.string().guid("Invalid status page ID format");
@@ -30,8 +31,8 @@ const bodySchema = z
     componentIds: createIncidentSchema.shape.affectedComponentIds,
     componentStatus: z.enum(["operational", "degraded_performance", "partial_outage", "major_outage"]).optional(),
     notifySubscribers: z.boolean().default(false),
-    startedAt: z.coerce.date().optional(),
-    resolvedAt: z.coerce.date().optional(),
+    startedAt: isoInstant.optional(),
+    resolvedAt: isoInstant.optional(),
   })
   .strict();
 

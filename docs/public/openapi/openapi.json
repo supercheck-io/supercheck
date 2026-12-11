@@ -13406,7 +13406,7 @@
         "tags": [
           "Status Pages"
         ],
-        "description": "Posts a public incident with the same behaviour as the dashboard. Requires `status_page:update`. Subscribers are notified only when `notifySubscribers` is true. Send `startedAt` and `resolvedAt` together to post an incident that already ended: it is created resolved, dated to that window, and leaves component status unchanged. `startedAt` must be before `resolvedAt`, `resolvedAt` not in the future, and `startedAt` at most 90 days ago. Unknown body fields are rejected with 400.",
+        "description": "Posts a public incident with the same behaviour as the dashboard. Requires `status_page:update`. Subscribers are notified only when `notifySubscribers` is true. Send `startedAt` and `resolvedAt` together (ISO 8601 with an offset or `Z`) to post an incident that already ended: it is created resolved, dated to that window, never notifies subscribers (`notifySubscribers: true` is rejected), and leaves component status unchanged. `startedAt` must be before `resolvedAt`, `resolvedAt` not in the future, and `startedAt` at most 90 days ago. Unknown body fields are rejected with 400.",
         "requestBody": {
           "required": true,
           "content": {

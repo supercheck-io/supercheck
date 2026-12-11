@@ -23,7 +23,7 @@ export const statusIncidentCommand = new Command('status-incident')
   .description('Post and update public status page incidents (the incidents your subscribers see)')
 
 statusIncidentCommand.command('create')
-  .description('Post a public incident. With --started-at and --resolved-at it is posted already resolved, notifying no one unless --notify.')
+  .description('Post a public incident. With --started-at and --resolved-at it is posted already resolved, never notifying subscribers.')
   .requiredOption('--status-page <id>', 'Status page UUID')
   .requiredOption('--title <title>', 'Incident title (max 255 characters)')
   .option('--component <id>', 'Affected component UUID (repeatable)', collect, [])
@@ -40,6 +40,7 @@ statusIncidentCommand.command('create')
   }) => {
     requireUuids([['--status-page', options.statusPage], ...options.component.map((id): [string, string] => ['--component', id])])
     if (!options.component.length) throw new CLIError('Pass at least one --component.', ExitCode.ConfigError)
+    if (options.startedAt && options.notify) throw new CLIError('A retrospective incident never notifies subscribers; drop --notify.', ExitCode.ConfigError)
     if (Boolean(options.startedAt) !== Boolean(options.resolvedAt)) throw new CLIError('--started-at and --resolved-at go together.', ExitCode.ConfigError)
     const body = {
       name: options.title,

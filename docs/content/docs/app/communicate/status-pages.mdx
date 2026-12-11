@@ -168,7 +168,7 @@ Choose **New status update** (the page needs a component first).
 
 ### Post from CI
 
-A CLI token with status page update access can post and update public incidents with `supercheck status-incident` (see [CLI commands](/docs/cli/commands#status-page-incidents)) or the API (`POST /api/status-pages/{id}/incidents`, `POST /api/status-pages/{id}/incidents/{incidentId}/updates`). Subscribers are notified only when you ask. To record an outage after the fact, send a start and end time: the incident is posted resolved for that window (end not in the future, start at most 90 days back), notifies no one unless asked, and leaves component status unchanged.
+A CLI token with status page update access can post and update public incidents with `supercheck status-incident` (see [CLI commands](/docs/cli/commands#status-page-incidents)) or the API (`POST /api/status-pages/{id}/incidents`, `POST /api/status-pages/{id}/incidents/{incidentId}/updates`). Subscribers are notified only when you ask. To record an outage after the fact, send a start and end time: the incident is posted resolved for that window (end not in the future, start at most 90 days back), never notifies subscribers, and leaves component status unchanged.
 
 ```mermaid
 %%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%

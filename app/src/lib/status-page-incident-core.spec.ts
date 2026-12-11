@@ -1,12 +1,12 @@
 /** @jest-environment node */
-jest.mock("@/utils/db", () => ({ db: { query: { statusPages: { findFirst: jest.fn() }, incidents: { findFirst: jest.fn() } }, transaction: jest.fn() } }));
+jest.mock("@/utils/db", () => ({ db: { query: { statusPages: { findFirst: jest.fn() }, incidents: { findFirst: jest.fn() } }, transaction: jest.fn(), select: jest.fn() } }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: jest.fn(() => true) }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/status-page-reconciliation", () => ({ repointSreStatusPageSlot: jest.fn(), restoreResolvedIncidentComponents: jest.fn() }));
 import { logAuditEvent } from "@/lib/audit-logger";
 import { db } from "@/utils/db";
-import { createStatusPageIncident, httpStatusForIncidentFailure, retrospectiveError, updateStatusPageIncident } from "./status-page-incident-core";
+import { createIncidentSchema, createStatusPageIncident, httpStatusForIncidentFailure, retrospectiveError, updateStatusPageIncident } from "./status-page-incident-core";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const actor = { userId: "u", organizationId: "o", orgPendingDeletion: false, project: { id: "p", name: "P", userRole: "project_editor" } };
@@ -111,5 +111,39 @@ describe("retrospective incidents", () => {
     expect(httpStatusForIncidentFailure({ message: "The public incident changed since it was read" })).toBe(409);
     expect(httpStatusForIncidentFailure({ message: "Failed to create incident. Please try again." })).toBe(500);
     expect(httpStatusForIncidentFailure({ message: "Title is required" })).toBe(400);
+  });
+});
+
+describe("tenant isolation", () => {
+  const create = { statusPageId: uuid(1), name: "Outage", status: "investigating", impact: "minor", affectedComponentIds: [uuid(5)], componentStatus: "partial_outage" };
+  const selectRows = (rows: unknown[]) => (db.select as jest.Mock).mockReturnValue({ from: () => ({ where: async () => rows }) });
+
+  it("refuses a status page of another project or organization as not found, before writing", async () => {
+    (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue(undefined);
+    expect(await createStatusPageIncident(actor, create as never)).toEqual({ success: false, message: "Status page not found or access denied" });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses a component that belongs to another page", async () => {
+    selectRows([]);
+    expect(await createStatusPageIncident(actor, create as never)).toEqual({ success: false, message: "A selected component is not on this status page." });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses an incident addressed through a different page id as not found", async () => {
+    (db.query.incidents.findFirst as jest.Mock).mockResolvedValue(undefined);
+    const result = await updateStatusPageIncident(actor, { ...input, statusPageId: uuid(9), status: "monitoring" } as never);
+    expect(result).toEqual({ success: false, message: "Incident not found or access denied" });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses a retrospective that asks to notify", async () => {
+    const result = await createStatusPageIncident(actor, { ...create, status: "resolved", startedAt: new Date(Date.now() - 5000), resolvedAt: new Date(Date.now() - 1000), deliverNotifications: true } as never);
+    expect(result).toEqual({ success: false, message: "A retrospective incident never notifies subscribers" });
+  });
+
+  it("reads retrospective times as ISO strings only with an offset", () => {
+    expect(() => createIncidentSchema.parse({ ...create, startedAt: "2026-12-01T10:00:00" })).toThrow();
+    expect(createIncidentSchema.parse({ ...create, startedAt: "2026-12-01T10:00:00+02:00" }).startedAt).toEqual(new Date("2026-12-01T08:00:00Z"));
   });
 });

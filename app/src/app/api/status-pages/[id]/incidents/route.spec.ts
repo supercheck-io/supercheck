@@ -77,6 +77,11 @@ describe("status page incidents route", () => {
     expect(sent.deliverNotifications).toBe(false);
   });
 
+  it("rejects times without an offset", async () => {
+    expect((await post({ ...base, startedAt: "2026-12-01T10:00:00", resolvedAt: "2026-12-01T11:00:00Z" })).status).toBe(400);
+    expect(createStatusPageIncident).not.toHaveBeenCalled();
+  });
+
   it("maps core failures: forbidden 403, not found 404, invalid 400", async () => {
     createStatusPageIncident.mockResolvedValueOnce({ success: false, forbidden: true, message: "Insufficient permissions" });
     expect((await post(base)).status).toBe(403);

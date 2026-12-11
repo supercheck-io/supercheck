@@ -646,7 +646,7 @@ Post and update the public incidents your subscribers see. Needs status page upd
 
 | Command | Purpose | Key flags |
 |---|---|---|
-| `status-incident create` | Post an incident | `--title`, `--component` (repeatable, required); `--impact none\|minor\|major\|critical`, `--status`, `--message`, `--notify`; `--started-at` + `--resolved-at` (ISO 8601) post one that already ended |
+| `status-incident create` | Post an incident | `--title`, `--component` (repeatable, required); `--impact none\|minor\|major\|critical`, `--status`, `--message`, `--notify`; `--started-at` + `--resolved-at` (ISO 8601 with an offset or `Z`; never notifies) post one that already ended |
 | `status-incident update <id>` | Post an update | `--status investigating\|identified\|monitoring\|resolved`, `--message` (required), `--notify` |
 | `status-incident resolve <id>` | Resolve and return its components to operational | `--message` (required), `--notify` |
 

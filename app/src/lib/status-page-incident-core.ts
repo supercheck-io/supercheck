@@ -20,6 +20,9 @@ import { eq, and, inArray, notInArray, sql } from "drizzle-orm";
 import { hasPendingMaintenanceNotices, writeStatusPageIncidentUpdate } from "@/lib/status-page-incident-update";
 import { updateIncidentStatusSchema, type UpdateIncidentStatusData } from "@/lib/validations/incident-status";
 
+/** A Date, or an ISO 8601 string that carries its own offset or Z: a string without one would be read in the server's zone. */
+export const isoInstant = z.union([z.date(), z.string().datetime({ offset: true }).transform((value) => new Date(value))]);
+
 export const createIncidentSchema = z.object({
   sreIncidentId: z.string().guid().optional(),
   scheduledFor: z.coerce.date().optional(),
@@ -58,8 +61,8 @@ export const createIncidentSchema = z.object({
     .default("partial_outage"),
   deliverNotifications: z.boolean().default(false),
   // Retrospective: an incident that already ended. Both or neither; see retrospectiveError.
-  startedAt: z.coerce.date().optional(),
-  resolvedAt: z.coerce.date().optional(),
+  startedAt: isoInstant.optional(),
+  resolvedAt: isoInstant.optional(),
 });
 
 /** How far back a retrospective incident may start. */
@@ -67,13 +70,14 @@ export const RETROSPECTIVE_MAX_AGE_DAYS = 90;
 
 /** Why a retrospective window is not acceptable, or null (also null when the incident is not retrospective). */
 export function retrospectiveError(
-  data: Pick<CreateIncidentData, "startedAt" | "resolvedAt" | "status">,
+  data: Pick<CreateIncidentData, "startedAt" | "resolvedAt" | "status" | "deliverNotifications">,
   now = new Date(),
 ): string | null {
   const { startedAt, resolvedAt } = data;
   if (!startedAt && !resolvedAt) return null;
   if (!startedAt || !resolvedAt) return "startedAt and resolvedAt must be sent together";
   if (data.status !== "resolved") return "A retrospective incident must have status resolved";
+  if (data.deliverNotifications) return "A retrospective incident never notifies subscribers";
   if (startedAt >= resolvedAt) return "startedAt must be before resolvedAt";
   if (resolvedAt > now) return "resolvedAt cannot be in the future";
   if (startedAt.getTime() < now.getTime() - RETROSPECTIVE_MAX_AGE_DAYS * 86_400_000)

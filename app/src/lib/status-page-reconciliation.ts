@@ -454,7 +454,7 @@ export async function reconcileStatusPages(): Promise<boolean> {
               component: component.name,
             }),
             status: "investigating",
-            impact: component.autoIncidentImpact as "minor" | "major" | "critical",
+            impact: (["minor", "major", "critical"] as const).find((impact) => impact === component.autoIncidentImpact) ?? "major",
             body: messages.autoOutageBody,
             deliverNotifications: component.autoIncidentNotify,
           })
