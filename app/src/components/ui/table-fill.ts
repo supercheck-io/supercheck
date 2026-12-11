@@ -15,19 +15,17 @@ export function fillColumnClass<TData>(column: Column<TData, unknown>): string |
 const CONTROL_COLUMNS = new Set(["actions", "select", "run"]);
 
 /**
- * Width share of a list-table column. Every data column gets one equal share and a fill column two, so columns start
- * at even intervals and the title stays the widest. A column's content still sets its minimum width.
+ * Width share of a list-table column: every data column gets the same width, so columns start at even intervals.
+ * Fill columns truncate inside their share (see `fillColumnClass`); other content still sets a column's minimum.
  */
 export function fillColumnStyle<TData>(item: {
   column: Column<TData, unknown>;
   getContext: () => { table: Table<TData> };
 }): CSSProperties | undefined {
   if (CONTROL_COLUMNS.has(item.column.id)) return undefined;
-  const shares = item
+  const count = item
     .getContext()
     .table.getVisibleLeafColumns()
-    .filter((c) => !CONTROL_COLUMNS.has(c.id))
-    .reduce((sum, c) => sum + (c.columnDef.meta?.fill ? 2 : 1), 0);
-  const share = (item.column.columnDef.meta?.fill ? 2 : 1) / shares;
-  return { width: `${Math.round(share * 10000) / 100}%` };
+    .filter((c) => !CONTROL_COLUMNS.has(c.id)).length;
+  return { width: `${Math.round(10000 / count) / 100}%` };
 }
