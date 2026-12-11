@@ -11,7 +11,6 @@ import { VendorComparison } from '../../components/pricing/vendor-comparison';
 import { SIGN_UP_URL, UPDATES_FORM_URL } from '../../lib/site-nav';
 
 const CONTACT_EMAIL = 'hello@supercheck.io';
-const DEMO_URL = process.env.NEXT_PUBLIC_DEMO_URL || 'https://demo.supercheck.dev';
 
 function mailtoHref(subject: string, body?: string) {
     const params = [`subject=${encodeURIComponent(subject)}`];
@@ -438,9 +437,7 @@ export default function PricingPage() {
                         <h2 id="faq-heading" className={sectionHeading}>Frequently asked questions</h2>
                         <p className="mt-3 text-fd-muted-foreground">
                             Something else? Email{' '}
-                            <a href={mailtoHref('Supercheck question')} className="underline underline-offset-4 hover:text-fd-foreground">{CONTACT_EMAIL}</a>
-                            {' '}or try the{' '}
-                            <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-fd-foreground">live demo</a>.
+                            <a href={mailtoHref('Supercheck question')} className="underline underline-offset-4 hover:text-fd-foreground">{CONTACT_EMAIL}</a>.
                         </p>
                         {UPDATES_FORM_URL && (
                             <p className="mt-3 text-fd-muted-foreground">

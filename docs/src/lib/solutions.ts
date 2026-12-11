@@ -124,7 +124,7 @@ claude mcp add --transport http supercheck \\
     ],
     closing: {
       title: "Put your first monitor in a pull request",
-      body: "Explore a sample workspace in the live demo, or install the CLI and run supercheck init in your repository.",
+      body: "Start a free trial, or install the CLI and run supercheck init in your repository.",
     },
   },
   {
@@ -203,7 +203,7 @@ claude mcp add --transport http supercheck \\
     ],
     closing: {
       title: "Watch your first service in minutes",
-      body: "Start a free trial on Supercheck Cloud, or explore the live demo first.",
+      body: "Start a free trial on Supercheck Cloud.",
     },
   },
   {
@@ -282,7 +282,7 @@ claude mcp add --transport http supercheck \\
     ],
     closing: {
       title: "Give your suite a schedule",
-      body: "Open the live demo to try the Playground, or install the Recorder and record your first flow.",
+      body: "Start a free trial to try the Playground, or install the Recorder and record your first flow.",
     },
   },
   {
@@ -371,7 +371,7 @@ supercheck login`,
     ],
     closing: {
       title: "Review coverage, not status reports",
-      body: "Explore the live demo to see projects, requirements and the dashboard with sample data.",
+      body: "Start a free trial to see projects, requirements and the dashboard.",
     },
   },
 ];

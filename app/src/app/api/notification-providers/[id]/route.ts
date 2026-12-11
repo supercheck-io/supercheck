@@ -29,10 +29,29 @@ import {
 import type { NotificationProviderType } from "@/db/schema";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
+import { logAuditEvent } from "@/lib/audit-logger";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const MAX_BODY_BYTES = 256 * 1024;
+// Name, type and ids only: never the config, which holds secrets.
+const auditProvider = (
+  action: "notification_provider_updated" | "notification_provider_deleted",
+  userId: string,
+  organizationId: string,
+  project: { id: string; name: string },
+  provider: { id: string; name: string; type: string },
+) =>
+  logAuditEvent({
+    userId,
+    organizationId,
+    action,
+    resource: "notification_provider",
+    resourceId: provider.id,
+    metadata: { providerName: provider.name, providerType: provider.type, projectId: project.id, projectName: project.name },
+    success: true,
+  });
+
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -273,6 +292,8 @@ export async function PUT(
         { canEdit: true }
       );
 
+      await auditProvider("notification_provider_updated", userId, organizationId, project, updatedProvider);
+
       return NextResponse.json({
         ...updatedProvider,
         config: sanitizedConfig,
@@ -320,6 +341,8 @@ export async function PUT(
         ? sanitizeConfigForClient(updatedProvider.type as NotificationProviderType, decryptedConfig, { canEdit: true })
         : { sanitizedConfig: {}, maskedFields: [] as string[] };
 
+      await auditProvider("notification_provider_updated", userId, organizationId, project, updatedProvider);
+
       return NextResponse.json({
         ...updatedProvider,
         config: sanitizedConfig,
@@ -350,7 +373,7 @@ export async function DELETE(
     const authContext = await requireAuthContext();
     const originError = requireSessionSameOrigin(req, authContext.isCliAuth);
     if (originError) return originError;
-    const { project, organizationId } = authContext;
+    const { userId, project, organizationId } = authContext;
 
     const canDelete = checkPermissionWithContext("notification", "delete", authContext);
 
@@ -421,6 +444,8 @@ export async function DELETE(
         { status: 404 }
       );
     }
+
+    await auditProvider("notification_provider_deleted", userId, organizationId, project, deletedProvider);
 
     return NextResponse.json({
       success: true,

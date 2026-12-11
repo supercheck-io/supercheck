@@ -5,11 +5,11 @@ import { ArrowRight, BellRing, CircleCheck, Code, Globe, Radio, Siren, Sparkles 
 import { SiteHeader } from "../../components/site-header";
 import { CodeWindow } from "../../components/landing/code-window";
 import { CopyCommand, HeroVideo } from "../../components/landing/interactive";
-import { CheckList, IconChip, Screenshot, SectionHeading, SolutionCards, primaryButton, secondaryButton, textLink, type Area } from "../../components/landing/ui";
+import { CheckList, IconChip, Screenshot, SectionHeading, SolutionCards, primaryButton, textLink, type Area } from "../../components/landing/ui";
 import { SiteFooter } from "../../components/site-footer";
 import { toolGroups } from "../../components/landing/tool-logos";
 import { ToolsBand } from "../../components/tools/tools-band";
-import { DEMO_URL, GITHUB_URL, LINKEDIN_URL, SIGN_UP_URL, X_URL, BLUESKY_URL, YOUTUBE_URL } from "../../lib/site-nav";
+import { GITHUB_URL, LINKEDIN_URL, SIGN_UP_URL, X_URL, BLUESKY_URL, YOUTUBE_URL } from "../../lib/site-nav";
 import { OG_IMAGE, versioned } from "../../lib/assets";
 
 const TITLE = "Supercheck: open-source testing, monitoring and AI SRE";
@@ -209,9 +209,6 @@ export default async function HomePage() {
                   Start free
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </a>
-                <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
-                  Try the live demo
-                </a>
               </div>
               <div className="mt-5">
                 <CopyCommand />
@@ -394,16 +391,13 @@ export default async function HomePage() {
             <div className="max-w-xl">
               <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">Start monitoring in minutes</h2>
               <p className="mt-3 text-fd-muted-foreground">
-                30-day free trial on Supercheck Cloud, no card required. Or click through the live demo first.
+                30-day free trial on Supercheck Cloud, no card required.
               </p>
             </div>
             <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
               <a href={SIGN_UP_URL} className={primaryButton}>
                 Start free
                 <ArrowRight className="size-4" aria-hidden="true" />
-              </a>
-              <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
-                Open the live demo
               </a>
             </div>
           </div>

@@ -16,7 +16,7 @@ import {
 } from "fumadocs-ui/components/ui/navigation-menu";
 import { ArrowRight, ChevronDown, Menu, Search, X } from "lucide-react";
 import { ThemeToggle } from "./theme-toggle";
-import { DEMO_URL, GITHUB_URL, SIGN_IN_URL, SIGN_UP_URL, isExternal, navMenus, type NavItem, type NavMenu } from "../lib/site-nav";
+import { GITHUB_URL, SIGN_IN_URL, SIGN_UP_URL, isExternal, navMenus, type NavItem, type NavMenu } from "../lib/site-nav";
 
 const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary";
@@ -229,14 +229,6 @@ function MobileNav({ open, onClose }: { open: boolean; onClose: () => void }) {
             className={`${focusRing} inline-flex items-center justify-center rounded-md border border-fd-border px-4 py-2.5 text-sm font-medium`}
           >
             Sign in
-          </a>
-          <a
-            href={DEMO_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`${focusRing} rounded-md text-sm font-semibold`}
-          >
-            Live demo
           </a>
         </div>
       </nav>

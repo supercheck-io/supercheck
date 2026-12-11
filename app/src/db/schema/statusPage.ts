@@ -147,6 +147,9 @@ export const statusPageComponents = pgTable("status_page_components", {
     .notNull(),
   failureThreshold: integer("failure_threshold").default(1).notNull(),
   autoCreateIncidents: boolean("auto_create_incidents").default(false).notNull(),
+  // What an automatically opened incident declares; the defaults are what it always did.
+  autoIncidentImpact: varchar("auto_incident_impact", { length: 20 }).default("major").notNull(),
+  autoIncidentNotify: boolean("auto_incident_notify").default(true).notNull(),
   // A manual resolve keeps automatic incidents off until the component recovers.
   autoIncidentSuppressed: boolean("auto_incident_suppressed").default(false).notNull(),
   lastReconciledAt: timestamp("last_reconciled_at", { withTimezone: true }),

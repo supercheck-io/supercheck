@@ -25,7 +25,9 @@ const client = postgres(connectionString, {
   // DATE()/to_char()/date_trunc() on timestamptz bucket by session zone: pin it so buckets are UTC days.
   connection: { TimeZone: "UTC" },
   max: getDatabasePoolMax(),
-  idle_timeout: parseInt(process.env.DB_IDLE_TIMEOUT || "30", 10), // Default: 30 seconds
+  // Open pages poll every 30 s: a 30 s idle timeout closed the pool between polls, so each poll paid a fresh TLS
+  // connection to the database on its first query (0.5-1 s). Keep idle connections for 4 minutes.
+  idle_timeout: parseInt(process.env.DB_IDLE_TIMEOUT || "240", 10),
   connect_timeout: parseInt(process.env.DB_CONNECT_TIMEOUT || "10", 10), // Default: 10 seconds
   max_lifetime: parseInt(process.env.DB_MAX_LIFETIME || "1800", 10), // Default: 30 minutes (in seconds)
 });

@@ -29,11 +29,29 @@ import type { McpCallContext } from "./context";
 
 type Handler = (args: Record<string, unknown>) => Promise<{ isError?: boolean; structuredContent: Record<string, unknown> }>;
 const handlers = new Map<string, Handler>();
+const validated = new Set<string>();
+const descriptions = new Map<string, string>();
+const rawHandlers = new Map<string, Handler>();
+const outputSchemas = new Map<string, { safeParse: (v: unknown) => { success: boolean } }>();
 const schemas = new Map<string, Record<string, { safeParse: (v: unknown) => { success: boolean } }>>();
 const ctx: McpCallContext = { userId: "u", clientId: "c", organizationId: "o", projectId: "p", role: "project_viewer", orgPendingDeletion: false, scopes: ["mcp:read"] };
 
 beforeAll(() => {
-  const server = { registerTool: (n: string, c: { inputSchema: Record<string, never> }, h: Handler) => (handlers.set(n, h), schemas.set(n, c.inputSchema)) } as unknown as McpServer;
+  // Every result a test produces is checked against the tool's outputSchema, as the SDK does for a success.
+  const server = { registerTool: (n: string, c: { description: string; inputSchema: Record<string, never>; outputSchema?: { safeParse: (v: unknown) => { success: boolean; error?: unknown } } }, h: Handler) => {
+    expect(c.outputSchema).toBeDefined();
+    descriptions.set(n, c.description);
+    outputSchemas.set(n, c.outputSchema!);
+    rawHandlers.set(n, h);
+    handlers.set(n, async (args) => {
+      const res = await h(args);
+      const parsed = c.outputSchema!.safeParse(res.structuredContent);
+      if (!parsed.success) throw new Error(`${n} output does not match its outputSchema: ${JSON.stringify(parsed.error)}`);
+      validated.add(n);
+      return res;
+    });
+    schemas.set(n, c.inputSchema);
+  } } as unknown as McpServer;
   registerMcpTools(server, ctx);
 });
 beforeEach(() => {
@@ -702,4 +720,61 @@ beforeAll(() => {
 afterAll(() => {
   if (originalSelfHosted === undefined) delete process.env.SELF_HOSTED;
   else process.env.SELF_HOSTED = originalSelfHosted;
+});
+
+describe("MCP tool output schemas", () => {
+  const window = { id: id(7), title: "Deploy", description: null, scope: "project", recurrence: "once", timezone: "UTC", startsOn: "2026-12-01", endsOn: null, localStartTime: "02:00:00", durationMinutes: 30, weekdays: null, monthDay: null, occurrenceStartsAt: new Date("2026-12-01T02:00:00Z"), occurrenceEndsAt: new Date("2026-12-01T02:30:00Z"), cancelledAt: null, completedAt: null };
+
+  it("covers the tools no other test in this file reaches: get_context and get_maintenance_window", async () => {
+    await handlers.get("get_context")!({});
+    queue.push([window], [], [], []);
+    const res = await handlers.get("get_maintenance_window")!({ id: id(7) });
+    expect(res.isError).toBeUndefined();
+  });
+
+  it("every tool declares an outputSchema, and every read tool matches it", async () => {
+    // Write tools (gatedTool) are checked in sre-tools.spec.ts.
+    const gated = (n: string) => descriptions.get(n)!.includes("Needs the ");
+    loadProviderHealth.mockResolvedValue({ health: new Map(), lastUsed: new Map() });
+    const reads = [...handlers.keys()].filter((n) => !gated(n));
+    // Call each read tool here, so the assertion does not depend on earlier tests in this file having run.
+    for (const name of reads) await handlers.get(name)!({ id: id(1), incidentId: id(1), limit: 1 });
+    expect(reads.filter((n) => !validated.has(n))).toEqual([]);
+  });
+
+  it("every error result, with its scope_required extras, matches the schema", async () => {
+    const { McpAccessDeniedError } = jest.requireActual("./context");
+    assertCanView.mockImplementation(() => { throw new McpAccessDeniedError("forbidden"); });
+    for (const name of handlers.keys()) {
+      const res = await rawHandlers.get(name)!({ id: id(1), incidentId: id(1) });
+      expect(res.isError).toBe(true);
+      expect(res.structuredContent).toEqual(expect.objectContaining({ code: expect.any(String), message: expect.any(String) }));
+      expect(outputSchemas.get(name)!.safeParse(res.structuredContent).success).toBe(true);
+    }
+  });
+
+  it("rejects a success whose fields have the wrong type", () => {
+    expect(outputSchemas.get("list_tests")!.safeParse({ tests: "nope", nextCursor: null }).success).toBe(false);
+    expect(outputSchemas.get("list_tests")!.safeParse({ tests: [{ title: "no id" }], nextCursor: null }).success).toBe(false);
+    expect(outputSchemas.get("get_context")!.safeParse({ role: 5 }).success).toBe(false);
+  });
+
+  it("through the real SDK: tools/list publishes an object outputSchema for every tool, and a success and an error both come back", async () => {
+    const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+    const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+    const real = new McpServer({ name: "t", version: "1" });
+    registerMcpTools(real, ctx);
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "c", version: "1" });
+    await Promise.all([real.connect(a), client.connect(b)]);
+    const { tools } = await client.listTools();
+    expect(tools.length).toBe(handlers.size);
+    for (const t of tools) expect(t.outputSchema).toMatchObject({ type: "object" });
+    queue.push([{ id: id(1), title: "t", type: "api", priority: "low", updatedAt: null }]);
+    expect((await client.callTool({ name: "list_tests", arguments: {} })).isError).toBeFalsy();
+    queue.push([]);
+    const missing = await client.callTool({ name: "get_test", arguments: { id: id(1) } });
+    expect(missing).toMatchObject({ isError: true, structuredContent: { code: "not_found" } });
+    await client.close();
+  });
 });

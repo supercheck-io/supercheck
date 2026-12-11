@@ -175,7 +175,7 @@ Checks that a TCP or UDP port accepts connections within the timeout, for exampl
 
 **TCP:** with **Expected Status** set to **Port is Closed**, a refused connection passes. A timeout also passes (a firewalled port drops packets), but only if the host still answers on port 443 or 80. An unreachable host fails. A DNS failure is always down.
 
-**UDP:** there is no handshake. The worker sends one packet and waits up to two seconds.
+**UDP:** there is no handshake. Supercheck sends one packet and waits up to two seconds.
 
 | Outcome | Result |
 |---|---|
@@ -258,7 +258,7 @@ Each failure opens an incident after the failure threshold (default 2), at `sev2
 
 ## Locations
 
-On Supercheck Cloud, uptime monitors (HTTP, website/SSL, ping, port, MCP) run from Europe (EU Central), US East and Asia Pacific (Singapore). Turn on **Multi-Location Monitoring**, pick two or more **Locations**, and choose an **Aggregation Strategy**. Browser synthetic monitors run in Europe.
+On Supercheck Cloud, uptime monitors (HTTP, website/SSL, ping, port, MCP) run from Europe, US East and Asia Pacific (Singapore). Turn on **Multi-Location Monitoring**, pick two or more **Locations**, and choose an **Aggregation Strategy**. Browser synthetic monitors run in Europe.
 
 | Strategy | Monitor is Up when |
 |---|---|
@@ -327,7 +327,7 @@ Response times show in ms below 1 s (`360 ms`) and in seconds above (`1.25 s`). 
 |--------|-------------|
 | **Status** | Up, Down, Paused, Pending or Error. A **Maintenance** badge appears beside it while a window covers the monitor |
 | **Interval** | How often checks run |
-| **Resp Time** | Response time of the latest check |
+| **Resp Time** | Response time of the latest check. With several locations, the average of the latest cycle's up results, one per location; the tooltip lists each location's time and the value says how many it averages |
 | **Uptime** (selected range) | Percentage of successful checks in the range. With several locations, a check counts once, as up or down by the monitor's location rule. Checks in a maintenance window are left out |
 | **Avg Resp** and **P95 Resp** (selected range) | Average and 95th percentile response time. P95 is the time 95% of checks complete within, which shows tail latency that averages hide |
 
@@ -448,7 +448,7 @@ Also available through `supercheck maintenance`, `/api/maintenance-windows` and 
 
 Some checks are skipped and never counted as down:
 
-- A monitor's locations have no live worker, or the execution cluster is unreachable. With several locations, only the locations that ran are judged.
+- A monitor's locations cannot run checks right now. If a location is unreachable, only the locations that ran are judged. If a location has no capacity, the whole cycle is skipped.
 - A scheduled check waited in a busy queue for more than three times the interval (at least 3 minutes) and a newer result exists.
 
 Skipped checks record no result, downtime or alert.

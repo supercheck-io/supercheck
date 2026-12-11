@@ -37,6 +37,8 @@ import {
   Coins,
   ArrowRightLeft,
   Bot,
+  ListChecks,
+  TriangleAlert,
 } from "lucide-react";
 import { PlaywrightLogo } from "@/components/logo/playwright-logo";
 import { ReportViewer } from "@/components/shared/report-viewer";
@@ -82,6 +84,7 @@ import {
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { ResponseTimeBarChart } from "@/components/monitors/response-time-line-chart";
+import { PanelState } from "@/components/monitors/panel-state";
 import { AvailabilityBarChart, formatPointTime, type AvailabilityPoint } from "./AvailabilityBarChart";
 import { MONITOR_RANGES, MonitorRangeSwitch } from "./monitor-range-switch";
 import { LocationFilterDropdown } from "./location-filter-dropdown";
@@ -142,6 +145,8 @@ export interface MonitorResultItem {
   isStatusChange: boolean;
   /** Checked inside a maintenance window: muted and left out of uptime. */
   inMaintenance?: boolean;
+  /** One check cycle's results (one per location) share it. */
+  executionGroupId?: string | null;
   testExecutionId?: string | null;
   testReportS3Url?: string | null;
   location?: MonitoringLocation | string | null;
@@ -231,6 +236,7 @@ function MetricStat({
   valueTestId,
   tooltip,
   hint,
+  loading,
 }: {
   icon: React.ReactNode;
   label: string;
@@ -241,9 +247,11 @@ function MetricStat({
   /** On the value alone, for assertions on its exact text. */
   valueTestId?: string;
   /** Full text on hover or focus; replaces the native title. */
-  tooltip?: string;
+  tooltip?: React.ReactNode;
+  /** Shows a placeholder bar instead of "—" while the value is on its way. */
+  loading?: boolean;
 }) {
-  const text = value ?? <span className="text-muted-foreground">—</span>;
+  const text = value ?? (loading ? <Skeleton className="inline-block h-5 w-16 align-middle" aria-label="Loading" /> : <span className="text-muted-foreground">—</span>);
   return (
     <div className="min-w-0" data-testid={testId} title={tooltip ? undefined : value ?? undefined}>
       <div className="flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground" data-metric-label="">
@@ -262,7 +270,7 @@ function MetricStat({
           text
         )}
       </div>
-      {hint && <div className="truncate text-xs text-muted-foreground" data-testid={valueTestId ? `${valueTestId}-hint` : undefined}>{hint}</div>}
+      {hint !== undefined && <div className="min-h-4 truncate text-xs text-muted-foreground" data-testid={valueTestId ? `${valueTestId}-hint` : undefined}>{hint}</div>}
     </div>
   );
 }
@@ -679,12 +687,51 @@ export function MonitorDetailClient({
   );
   const monitorTypeInfo = monitorTypes.find((t) => t.value === displayMonitorType(monitor));
 
+  // Several locations run one check per cycle: the newest row is only the region that finished last, so the
+  // "Current" time averages the latest cycle's up results (one per location). A single location, a location
+  // filter, or a row without a cycle keeps showing that check's own time.
+  const latestCycleResults = (() => {
+    if (selectedLocation !== "all" || !latestResult?.executionGroupId) return null;
+    // Rows come newest first, so a location's retried check replaces its earlier attempt.
+    const byLocation = new Map<string, MonitorResultItem>();
+    for (const result of filteredLatestResults) {
+      if (result.executionGroupId !== latestResult.executionGroupId) continue;
+      const key = result.location ?? "";
+      if (!byLocation.has(key)) byLocation.set(key, result);
+    }
+    // Several locations ran this cycle, whether picked explicitly or inherited from the defaults.
+    return byLocation.size > 1 ? [...byLocation.values()] : null;
+  })();
+  const upCycleResults = latestCycleResults?.filter(
+    (result) => result.isUp && typeof result.responseTimeMs === "number"
+  ) ?? [];
+  const currentResponseTimeMs = latestCycleResults
+    ? upCycleResults.length > 0
+      ? upCycleResults.reduce((sum, result) => sum + (result.responseTimeMs as number), 0) / upCycleResults.length
+      : null
+    : latestResult?.responseTimeMs ?? null;
   const currentResponseTime =
-    latestResult &&
-      latestResult.responseTimeMs !== undefined &&
-      latestResult.responseTimeMs !== null
-      ? formatResponseTime(latestResult.responseTimeMs)
-      : "N/A";
+    currentResponseTimeMs != null ? formatResponseTime(currentResponseTimeMs) : "N/A";
+  const respTimeHint =
+    latestCycleResults && upCycleResults.length > 0
+      ? `avg of ${upCycleResults.length} ${upCycleResults.length === 1 ? "location" : "locations"}`
+      : undefined;
+  const respTimeTooltip = latestCycleResults ? (
+    <div className="space-y-0.5">
+      {latestCycleResults.map((result) => (
+        <div key={result.id} className="flex items-center justify-between gap-4">
+          <span>{getMetadataForLocation(result.location ?? "").name}</span>
+          <span className="font-medium">
+            {result.isUp
+              ? typeof result.responseTimeMs === "number"
+                ? formatResponseTime(result.responseTimeMs)
+                : "—"
+              : "Down"}
+          </span>
+        </div>
+      ))}
+    </div>
+  ) : undefined;
 
   // Heartbeat: the job pings us, so the stats are about pings, not checks (spec 4.6)
   const heartbeat = monitor.type === "heartbeat" ? monitor.heartbeat : undefined;
@@ -738,8 +785,9 @@ export function MonitorDetailClient({
   }, [isHeartbeat]);
   // Wall-clock text waits for hydration (the server's clock is behind the browser's, #418).
   const lastChangeAt = selectedLocation === "all" ? toValidDate(monitor.lastStatusChangeAt) : null;
+  const hasStatusHint = Boolean(lastChangeAt) && (currentActualStatus === "up" || currentActualStatus === "down");
   const statusHint =
-    hydrated && lastChangeAt && (currentActualStatus === "up" || currentActualStatus === "down")
+    hydrated && lastChangeAt && hasStatusHint
       ? currentActualStatus === "up"
         ? `for ${formatSpan(clockNow - lastChangeAt.getTime())}`
         : `since ${formatSince(lastChangeAt, clockNow)}`
@@ -785,13 +833,6 @@ export function MonitorDetailClient({
       ]}
     />
   );
-  // With several locations the latest check is one location's: say which.
-  const latestLocation = latestResult?.location ? getMetadataForLocation(latestResult.location) : undefined;
-  const respTimeTooltip =
-    selectedLocation === "all" && availableLocations.length > 1 && latestResult && hydrated
-      ? `Latest check${latestLocation?.name || latestResult.location ? ` from ${latestLocation?.name ?? latestResult.location}` : ""}, ${formatDateTime(latestResult.checkedAt)}`
-      : undefined;
-  
   // AI endpoint preset: extra stats from the latest check; a plain HTTP monitor shows none of this
   const aiEndpoint = monitor.config?.aiEndpoint as { model?: string } | undefined;
   const latestAi = aiEndpoint ? aiDetails(latestResult) : undefined;
@@ -1513,7 +1554,8 @@ export function MonitorDetailClient({
                 icon={<StatusHeaderIcon status={currentActualStatus} />}
                 label="Status"
                 valueTestId="monitor-stat-status"
-                hint={statusHint}
+                // Before hydration the line is reserved (empty), so the cards do not grow once it appears.
+                hint={statusHint ?? (hasStatusHint ? "" : undefined)}
                 value={
                   statusInfo?.label ??
                   (currentActualStatus
@@ -1532,7 +1574,9 @@ export function MonitorDetailClient({
               <MetricStat
                 icon={<Activity className="h-4 w-4 text-monitor" />}
                 label="Resp Time"
+                valueTestId="monitor-stat-resp-time"
                 value={currentResponseTime === "N/A" ? null : currentResponseTime}
+                hint={respTimeHint}
                 tooltip={respTimeTooltip}
               />
               <MetricStat
@@ -1551,6 +1595,7 @@ export function MonitorDetailClient({
                   icon={<TrendingUp className="h-4 w-4 text-success" />}
                   label="Uptime"
                   valueTestId="range-stat-uptime"
+                  loading={historyLoading || historyStale}
                   value={rangeSummary?.uptimePercentage != null ? formatUptime(rangeSummary.uptimePercentage) : null}
                   tooltip={rangeErrorTip ?? (rangeSummary?.totalChecks ? `${rangeSummary.upChecks} of ${rangeSummary.totalChecks} checks up` : undefined)}
                 />
@@ -1558,18 +1603,21 @@ export function MonitorDetailClient({
                   icon={<XCircle className="h-4 w-4 text-failure" />}
                   label="Failed"
                   valueTestId="range-stat-failed"
+                  loading={historyLoading || historyStale}
                   value={rangeSummary ? `${(rangeSummary.totalChecks - rangeSummary.upChecks).toLocaleString("en-US")} of ${rangeSummary.totalChecks.toLocaleString("en-US")}` : null}
                   tooltip={rangeErrorTip ?? (rangeSummary ? "Failed checks out of all checks in this range" : undefined)}
                 />
                 <MetricStat
                   icon={<Zap className="h-4 w-4 text-monitor" />}
                   label="Avg Resp"
+                  loading={historyLoading || historyStale}
                   value={rangeSummary?.avgResponseTimeMs != null ? formatResponseTime(rangeSummary.avgResponseTimeMs) : null}
                   tooltip={rangeErrorTip}
                 />
                 <MetricStat
                   icon={<ChartNoAxesCombined className="h-4 w-4 text-monitor" />}
                   label="P95 Resp"
+                  loading={historyLoading || historyStale}
                   value={rangeSummary?.p95ResponseTimeMs != null ? formatResponseTime(rangeSummary.p95ResponseTimeMs) : null}
                   tooltip={rangeErrorTip}
                 />
@@ -1668,7 +1716,7 @@ export function MonitorDetailClient({
                 description={
                   !showRange
                     ? `Latest ${availabilityTimelineData.length} checks`
-                    : rangeCharts ? `Uptime ${rangeCharts.per}, ${shownRangeInfo.label.toLowerCase()}` : undefined
+                    : rangeCharts ? `Uptime ${rangeCharts.per}, ${shownRangeInfo.label.toLowerCase()}` : `Uptime, ${shownRangeInfo.label.toLowerCase()}`
                 }
                 startLabel={showRange ? `${shownRangeInfo.short} ago` : undefined}
                 maintenance={showRange ? history?.maintenance : undefined}
@@ -1700,8 +1748,8 @@ export function MonitorDetailClient({
                           meta={mcpMeta}
                         />
                       )}
-                      {locationFilter}
                       {showRange && <MonitorRangeSwitch value={range} onChange={changeRange} />}
+                      {locationFilter}
                   </div>
                 }
               />
@@ -1720,7 +1768,7 @@ export function MonitorDetailClient({
                     ? `Latest ${responseTimeData.length} checks.`
                     : rangeCharts
                       ? `Average of up checks ${rangeCharts.per}.${aiEndpoint && range !== "24h" ? " First token is charted on 24h only." : ""}`
-                      : undefined
+                      : "Average of up checks."
                 }
                 showFirstToken={Boolean(aiEndpoint) && (!showRange || range === "24h")}
                 loading={showRange && historyLoading}
@@ -2026,38 +2074,15 @@ export function MonitorDetailClient({
                         <tr>
                           <td
                             colSpan={resultColumnCount}
-                            className="px-4 py-16 text-center"
+                            className="px-4 py-10 text-center"
                           >
-                            <div className="text-center space-y-3">
-                              <div className="w-16 h-16 mx-auto rounded-full bg-muted/50 flex items-center justify-center">
-                                <svg
-                                  className="w-8 h-8 text-muted-foreground"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  viewBox="0 0 24 24"
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"
-                                  />
-                                </svg>
-                              </div>
-                              <div>
-                                <p className="text-muted-foreground font-medium">
-                                  {emptyTitle}
-                                </p>
-                                <p className="text-sm text-muted-foreground mt-1">
-                                  {emptyDescription}
-                                </p>
-                                {resultsError && (
-                                  <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => void refetchResults()}>
-                                    Retry
-                                  </Button>
-                                )}
-                              </div>
-                            </div>
+                            <PanelState
+                              icon={resultsError ? TriangleAlert : ListChecks}
+                              title={emptyTitle}
+                              hint={emptyDescription}
+                              role={resultsError ? "alert" : undefined}
+                              action={resultsError ? <Button type="button" variant="outline" size="sm" onClick={() => void refetchResults()}>Retry</Button> : undefined}
+                            />
                           </td>
                         </tr>
                       )}
@@ -2065,13 +2090,11 @@ export function MonitorDetailClient({
                   </table>
                 </div>
               </div>
-              {/* Always shown once there are results, so the reserved pager height is never an empty gap. */}
-              {paginatedTableResults &&
-                paginatedTableResults.length > 0 &&
-                paginationMeta && (
+              {/* Shown while rows load and once there are results, so the pager never appears late and moves the rows. */}
+              {(showResultsSkeleton || (paginatedTableResults.length > 0 && paginationMeta)) && (
                   <div className="flex items-center justify-between px-4 py-3 border-t flex-shrink-0 bg-card rounded-b-lg" data-fit-pager="">
-                    <div className="text-sm text-muted-foreground">
-                      Page {currentPage} of {totalPages}
+                    <div className="text-sm text-muted-foreground tabular-nums">
+                      {totalPages > 0 ? `Page ${currentPage} of ${totalPages}` : "\u00a0"}
                     </div>
                     <div className="flex items-center space-x-2">
                       <Button
@@ -2080,7 +2103,7 @@ export function MonitorDetailClient({
                         onClick={() =>
                           setCurrentPage((prev) => Math.max(1, prev - 1))
                         }
-                        disabled={currentPage === 1 || isLoadingResults}
+                        disabled={currentPage === 1 || isLoadingResults || showResultsSkeleton}
                         className="min-w-[80px]"
                       >
                         Previous
@@ -2094,7 +2117,7 @@ export function MonitorDetailClient({
                           )
                         }
                         disabled={
-                          currentPage === totalPages || isLoadingResults
+                          currentPage === totalPages || isLoadingResults || showResultsSkeleton
                         }
                         className="min-w-[60px]"
                       >

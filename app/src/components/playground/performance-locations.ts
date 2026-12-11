@@ -57,3 +57,14 @@ export function getPerformanceLocationOption(
 ): PerformanceLocationOption | undefined {
   return options.find((option) => option.value === value);
 }
+
+/**
+ * The only location that can run k6, or undefined when there are none or several.
+ * With one, the UI skips the picker and pins runs there so results stay comparable.
+ */
+export function getSoleK6Location<T extends { supportsK6?: boolean }>(
+  locations: T[]
+): T | undefined {
+  const capable = locations.filter((loc) => loc.supportsK6 !== false);
+  return capable.length === 1 ? capable[0] : undefined;
+}

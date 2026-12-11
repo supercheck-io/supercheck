@@ -16,7 +16,7 @@ export default function PrivacyPage() {
 
             <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 md:py-16">
                 <h1 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">Privacy Policy</h1>
-                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-09">December 9, 2026</time></p>
+                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-11">December 11, 2026</time></p>
 
                 <div className="leading-7">
                     <section className="mb-10">
@@ -116,6 +116,8 @@ export default function PrivacyPage() {
                             <li><strong>Email list provider:</strong> Stores the email addresses of people who sign up for product updates and sends those updates</li>
                             <li><strong>Notification services:</strong> Email, Slack, Discord, Telegram, Microsoft Teams, and webhooks for alerts you configure</li>
                             <li><strong>Support tools:</strong> Account details and support conversations when support chat is enabled</li>
+                            <li><strong>Customer relationship management:</strong> Attio receives your name, email address,
+                                organization name and sign-up date so we can manage our relationship with you</li>
                             <li><strong>Error and performance monitoring:</strong> Sentry receives diagnostic data from the
                                 hosted cloud service so we can find and fix problems: error reports, performance
                                 timings, and service logs, scrubbed to remove secrets, email addresses, and URLs. When an
