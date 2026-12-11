@@ -29,7 +29,7 @@ jest.mock("@/utils/db", () => {
     const table = (Object.values(selection)[0] as { table?: unknown } | undefined)?.table;
     if (table === schema.user) {
       userRoleReads.push("user.role (standalone)");
-      return [{ role: fixture.userRole }];
+      return [{ role: fixture.userRole, twoFactorEnabled: true }];
     }
     if (table === schema.session) {
       // Unified auth selects the user row alongside the session.
@@ -42,6 +42,7 @@ jest.mock("@/utils/db", () => {
           impersonatedBy: null,
           email: "member@example.com",
           role: fixture.userRole,
+          twoFactorEnabled: true,
           banned: null,
           banExpires: null,
         }];

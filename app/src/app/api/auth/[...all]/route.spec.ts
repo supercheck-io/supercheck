@@ -12,7 +12,7 @@ const mockSession = jest.fn();
 jest.mock("@/lib/rbac/middleware", () => ({ isImpersonatedSession: (...args: unknown[]) => mockImpersonated(...args) }));
 jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: (...args: unknown[]) => mockSession(...args) }));
 import { GET, POST } from "./route";
-import { organization } from "better-auth/plugins";
+import { admin, organization } from "better-auth/plugins";
 import { apiKey } from "@better-auth/api-key";
 import { createMcpAuthPlugins } from "@/lib/mcp/auth-plugins";
 
@@ -59,6 +59,25 @@ describe("generic authentication organization safeguards", () => {
   it.each(["/api-key/create", "/api-key/%63reate", "/api-key/create/", "/api-key", "/api-key/anything-new"])("denies encoded, trailing-slash and unknown api-key paths: %s", async (path) => {
     expect((await POST(new Request(`https://app.supercheck.io/api/auth${path}`, { method: "POST" }))).status).toBe(403);
     expect(mockPost).not.toHaveBeenCalled();
+  });
+  // The admin plugin bypasses the app's last-admin guard and audit log; enumerate it so upgrades cannot add a route.
+  const adminRoutes = Object.values(admin().endpoints).map((endpoint) => (endpoint as { path?: string }).path).filter((path): path is string => !!path);
+  it("covers the installed admin plugin (guards against an empty enumeration)", () => {
+    expect(adminRoutes).toEqual(expect.arrayContaining(["/admin/set-role", "/admin/impersonate-user", "/admin/stop-impersonating"]));
+  });
+  it.each(adminRoutes.filter((path) => path !== "/admin/stop-impersonating").map((path) => [path]))("denies installed admin route %s for every method", async (path) => {
+    for (const [method, handler] of [["GET", GET], ["POST", POST]] as const) {
+      expect((await handler(new Request(`https://app.supercheck.io/api/auth${path}`, { method }))).status).toBe(403);
+    }
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+  it.each(["/admin/set-role/", "//admin/set-role", "/admin/%73et-role", "/admin", "/admin/future-endpoint", "/ADMIN/set-role"])("denies encoded, trailing-slash and unknown admin paths: %s", async (path) => {
+    expect((await POST(new Request(`https://app.supercheck.io/api/auth${path}`, { method: "POST" }))).status).toBe(403);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+  it("still lets an admin leave an impersonation", async () => {
+    expect((await POST(new Request("https://app.supercheck.io/api/auth/admin/stop-impersonating", { method: "POST" }))).status).toBe(200);
   });
   describe("account endpoints while impersonating", () => {
     const accountPaths = ["change-password", "change-email", "delete-user", "set-password", "list-sessions", "revoke-session", "revoke-sessions", "revoke-other-sessions", "two-factor/enable", "link-social", "get-access-token", "account-info", "refresh-token", "update-user", "delete-user/callback", "future-endpoint", "/change-password", "sign-in/email"];
