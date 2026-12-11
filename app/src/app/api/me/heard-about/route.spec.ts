@@ -1,0 +1,49 @@
+/** @jest-environment node */
+import { NextRequest } from "next/server";
+
+jest.mock("@/lib/deletion/org-state", () => ({ permissionDeniedResponse: jest.fn() }));
+jest.mock("@/lib/rbac/middleware", () => ({
+  requireAuth: jest.fn(),
+  resolveProjectPermissionContext: jest.fn(),
+  checkPermissionWithContext: jest.fn(),
+}));
+jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkSetupPersonaRateLimit: jest.fn() }));
+jest.mock("@/lib/attribution-store", () => ({ saveHeardAbout: jest.fn() }));
+
+import { PUT } from "./route";
+import { requireAuth } from "@/lib/rbac/middleware";
+import { checkSetupPersonaRateLimit } from "@/lib/sre/sre-rate-limiter";
+import { saveHeardAbout } from "@/lib/attribution-store";
+
+const req = (body: unknown, headers: Record<string, string> = {}) =>
+  new NextRequest("http://localhost/api/me/heard-about", { method: "PUT", headers, body: typeof body === "string" ? body : JSON.stringify(body) });
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  (requireAuth as jest.Mock).mockResolvedValue({ userId: "u1" });
+  (checkSetupPersonaRateLimit as jest.Mock).mockResolvedValue({ allowed: true, remaining: 1 });
+});
+
+describe("PUT /api/me/heard-about", () => {
+  it("saves the answer for the session user only", async () => {
+    const res = await PUT(req({ heardAbout: "linkedin" }));
+    expect(res.status).toBe(200);
+    expect(saveHeardAbout).toHaveBeenCalledWith("u1", "linkedin");
+  });
+  it("rejects unknown answers, extra keys and bad JSON", async () => {
+    expect((await PUT(req({ heardAbout: "tv" }))).status).toBe(400);
+    expect((await PUT(req({ heardAbout: "x", userId: "u2" }))).status).toBe(400);
+    expect((await PUT(req("{nope"))).status).toBe(400);
+    expect(saveHeardAbout).not.toHaveBeenCalled();
+  });
+  it("401 anonymous or bearer, 429 limited, 500 on failure", async () => {
+    (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("x"));
+    expect((await PUT(req({ heardAbout: "x" }))).status).toBe(401);
+    expect((await PUT(req({ heardAbout: "x" }, { authorization: "Bearer t" }))).status).toBe(401);
+    (checkSetupPersonaRateLimit as jest.Mock).mockResolvedValueOnce({ allowed: false, remaining: 0, resetTime: Date.now() + 1000 });
+    expect((await PUT(req({ heardAbout: "x" }))).status).toBe(429);
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    (saveHeardAbout as jest.Mock).mockRejectedValueOnce(new Error("db"));
+    expect((await PUT(req({ heardAbout: "x" }))).status).toBe(500);
+  });
+});

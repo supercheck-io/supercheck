@@ -429,6 +429,19 @@ export const auth = betterAuth({
       },
     },
     user: {
+      create: {
+        // After the commit, so the row exists for the foreign key. Reads the first-touch cookie set by the sign-in page.
+        after: async (created, ctx) => {
+          const { recordSignupAttribution } = await import("@/lib/attribution-store");
+          await recordSignupAttribution(created.id, ctx?.headers?.get("cookie"));
+          try {
+            const { ATTRIBUTION_COOKIE } = await import("@/lib/attribution");
+            ctx?.setCookie(ATTRIBUTION_COOKIE, "", { maxAge: 0, path: "/" });
+          } catch {
+            // The cookie expires on its own after 7 days.
+          }
+        },
+      },
       delete: {
         // Covers Better Auth's own deletion paths (e.g. admin remove-user); the custom admin route prunes itself.
         // Dynamic import keeps the S3 client out of every module that imports auth.

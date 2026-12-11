@@ -6,6 +6,7 @@ import { clearProjectsCache } from "@/hooks/use-project-context";
 import { announceProjectChange, reloadProjectContext } from "@/lib/project-navigation";
 import { signUp, sendVerificationEmail } from "@/utils/auth-client";
 import { useRouter, useSearchParams } from "next/navigation";
+import { captureAttribution } from "@/lib/attribution";
 import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
 import { SignupForm } from "@/components/auth/signup-form";
 import { useAppConfig } from "@/hooks/use-app-config";
@@ -56,6 +57,9 @@ function SignUpPageContent() {
   // it is only resumed when the new account is signed in straight away; the email-verification round
   // trip outlives it, and the app then reconnects from the client.
   const oauthResumePath = useMemo(() => buildOAuthResumePath(searchParams), [searchParams]);
+
+  // First-touch campaign tags survive the OAuth redirect in a short-lived cookie.
+  useEffect(() => captureAttribution(), []);
 
   useEffect(() => {
     // Apply hosting rules once config query resolves.

@@ -40,6 +40,9 @@ export default function PrivacyPage() {
                             <li>Name (if provided)</li>
                             <li>Profile information from OAuth providers (GitHub, Google) if used</li>
                         </ul>
+                        <p className="mb-4">
+                            We also store the campaign tags of the link you signed up from and your optional answer to &quot;How did you hear about us?&quot;, to understand which channels work.
+                        </p>
 
                         <h3 className="mb-3 mt-6 text-xl font-medium">Usage Data</h3>
                         <p className="mb-4">

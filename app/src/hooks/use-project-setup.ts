@@ -131,3 +131,16 @@ export function useSavePersona() {
     onSuccess: (data) => queryClient.setQueryData(USER_PREFERENCES_QUERY_KEY, data),
   });
 }
+
+/** Best-effort: the optional "How did you hear about us?" answer is saved once, and a failure never blocks setup. */
+export function useSaveHeardAbout() {
+  return useMutation({
+    mutationFn: async (heardAbout: string) => {
+      await fetch("/api/me/heard-about", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ heardAbout }),
+      });
+    },
+  });
+}

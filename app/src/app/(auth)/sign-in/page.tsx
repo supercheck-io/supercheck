@@ -4,6 +4,7 @@ import { buildOAuthResumePath, sanitizeChallengeNext } from "@/lib/auth/safe-nex
 import { continueAfterSignIn } from "@/lib/auth/after-sign-in";
 import { signIn } from "@/utils/auth-client";
 import { useRouter, useSearchParams } from "next/navigation";
+import { captureAttribution } from "@/lib/attribution";
 import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
 import { LoginForm } from "@/components/auth/login-form";
 import type { TurnstileCaptchaRef } from "@/components/auth/turnstile-captcha";
@@ -78,6 +79,9 @@ function SignInPageContent() {
       console.error("Error fetching invite data:", fetchError);
     }
   }, []);
+
+  // First-touch campaign tags survive the OAuth redirect in a short-lived cookie.
+  useEffect(() => captureAttribution(), []);
 
   useEffect(() => {
     const from = searchParams.get("from");

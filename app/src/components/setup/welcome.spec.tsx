@@ -137,4 +137,41 @@ describe("Welcome", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Could not save your choice. Try again."));
     expect(onDone).not.toHaveBeenCalled();
   });
+
+  describe("how did you hear about us", () => {
+    beforeAll(() => {
+      // Radix Select needs these in jsdom.
+      Element.prototype.hasPointerCapture = Element.prototype.hasPointerCapture || (() => false);
+      Element.prototype.scrollIntoView = Element.prototype.scrollIntoView || (() => {});
+    });
+
+    it("is optional: skipping without an answer sends no answer", async () => {
+      respond({ persona: null, seen: true });
+      const { Wrapper } = createWrapper();
+      render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: Wrapper });
+      expect(screen.getByLabelText(/How did you hear about us/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/me/preferences");
+    });
+
+    it("is not asked when changing the focus later", () => {
+      const { Wrapper } = createWrapper();
+      render(<Welcome mode="change" projectName="Web App" onDone={jest.fn()} />, { wrapper: Wrapper });
+      expect(screen.queryByLabelText(/How did you hear about us/)).toBeNull();
+    });
+
+    it("saves the chosen answer after the persona", async () => {
+      respond({ persona: null, seen: true });
+      const onDone = jest.fn();
+      const { Wrapper } = createWrapper();
+      render(<Welcome mode="creator" projectName="Web App" onDone={onDone} />, { wrapper: Wrapper });
+      fireEvent.keyDown(screen.getByTestId("heard-about"), { key: "ArrowDown" });
+      fireEvent.click(await screen.findByRole("option", { name: "Hacker News" }));
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(fetchMock.mock.calls[1][0]).toBe("/api/me/heard-about");
+      expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ heardAbout: "hacker_news" });
+    });
+  });
 });
