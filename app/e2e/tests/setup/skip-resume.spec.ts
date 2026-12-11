@@ -65,12 +65,14 @@ test.describe('Project setup skip and resume @setup', SIGN_UP_GATED, () => {
     await expect(stepButton(page, 'statusPage')).toContainText('Skipped');
     await expect(page.getByTestId('setup-review')).toContainText('Skipped: Alerts, Status page');
 
-    // Nothing was created, so the dashboard card keeps every item open.
+    // Nothing was created, so the dashboard checklist keeps every item open.
     await page.goto('/');
     await waitForHydration(page);
-    const card = page.getByTestId('getting-started-card');
-    await expect(card).toBeVisible();
-    await expect(card.getByRole('link', { name: /Alert channel/ })).toContainText('(not done)');
-    await expect(card.getByRole('link', { name: /Status page/ })).toContainText('(not done)');
+    const launcher = page.getByTestId('getting-started-launcher');
+    await expect(launcher).toBeVisible();
+    await launcher.click();
+    const panel = page.getByTestId('getting-started-panel');
+    await expect(panel.getByRole('link', { name: /Alert channel/ })).toBeVisible();
+    await expect(panel.getByRole('link', { name: /Status page/ })).toBeVisible();
   });
 });

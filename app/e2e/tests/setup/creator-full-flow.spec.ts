@@ -71,16 +71,18 @@ test.describe('Project setup creator flow @setup', SIGN_UP_GATED, () => {
       await expect(page.getByTestId(`setup-create-item-${index}`)).toContainText('Created', { timeout: 60_000 });
     }
 
-    // Created items tick the dashboard card while setup is still open.
+    // Created items leave the dashboard checklist while setup is still open.
     await page.goto('/');
     await waitForHydration(page);
-    const card = page.getByTestId('getting-started-card');
-    await expect(card).toBeVisible();
+    const launcher = page.getByTestId('getting-started-launcher');
+    await expect(launcher).toBeVisible();
+    await launcher.click();
+    const panel = page.getByTestId('getting-started-panel');
     for (const title of ['Uptime and SSL monitors', 'Alert channel', 'Status page']) {
-      await expect(card.getByRole('link', { name: new RegExp(title) })).toContainText('(done)');
+      await expect(panel.getByRole('link', { name: new RegExp(title) })).toHaveCount(0);
     }
 
-    // Running Create again adopts every item instead of duplicating it; then finishing hides the card.
+    // Running Create again adopts every item instead of duplicating it; then finishing hides the launcher.
     await page.goto('/setup');
     await waitForHydration(page);
     await expectStep(page, 'review');
@@ -93,6 +95,6 @@ test.describe('Project setup creator flow @setup', SIGN_UP_GATED, () => {
     await expect(page.getByText('Setup is finished.')).toBeVisible();
     await page.goto('/');
     await waitForHydration(page);
-    await expect(page.getByTestId('getting-started-card')).toHaveCount(0);
+    await expect(page.getByTestId('getting-started-launcher')).toHaveCount(0);
   });
 });
