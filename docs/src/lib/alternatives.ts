@@ -44,7 +44,7 @@ const supercheck = (bestFor: string): AlternativeOption => ({
   hosted: `Supercheck Cloud: ${catalog.plus.name} $${catalog.plus.monthlyPriceCents / 100} and ${catalog.pro.name} $${catalog.pro.monthlyPriceCents / 100} a month, after a ${catalog.trial.durationDays}-day free trial with no card required`,
   checks: "HTTP, website and SSL, ping, port, heartbeat, MCP, AI endpoint and Playwright browser monitors, plus Playwright and k6 tests",
   bestFor,
-  limits: `Browser monitors run at most every ${MIN_SYNTHETIC_INTERVAL_MINUTES} minutes. On Supercheck Cloud, uptime monitors (HTTP, SSL, ping, port, MCP) run from Europe, US East and Asia Pacific (Singapore); browser synthetic monitors run in Europe`,
+  limits: `Browser monitors run no more often than every ${MIN_SYNTHETIC_INTERVAL_MINUTES} minutes. On Supercheck Cloud, uptime monitors (HTTP, SSL, ping, port, MCP) run from Europe, US East and Asia Pacific (Singapore); browser synthetic monitors run in Europe`,
 });
 
 export const alternatives: AlternativesPage[] = [

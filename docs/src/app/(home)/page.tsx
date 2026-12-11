@@ -84,7 +84,7 @@ const products = [
     items: [
       "HTTP, website, ping and port checks",
       "MCP server, AI endpoint and heartbeat monitors",
-      "Checks as often as every minute on paid plans",
+      "Uptime checks as often as every minute on paid plans",
       "Synthetic monitors that replay Playwright journeys",
       "Thresholds that cut noisy alerts",
     ],
@@ -93,7 +93,7 @@ const products = [
     title: "Respond",
     area: "respond" as Area,
     icon: Siren,
-    summary: "Failing checks with alerts on open an incident you can work from.",
+    summary: "A failing monitor or job with alerts on opens an incident you can work from.",
     href: "/docs/app/investigate",
     shot: { src: "/screenshots/site/incident-workspace-overview.webp", alt: "Incident workspace for a Checkout API outage with an AI summary" },
     items: [
@@ -120,7 +120,7 @@ const products = [
 ];
 
 const flow: { step: string; body: string; area: Area; icon: typeof Globe }[] = [
-  { step: "Check", body: "A monitor or job with alerts on fails past its threshold.", area: "monitor", icon: Globe },
+  { step: "Check", body: "A monitor or job with alerts enabled fails past its threshold.", area: "monitor", icon: Globe },
   { step: "Alert", body: "Your channels are notified.", area: "communicate", icon: BellRing },
   { step: "Incident", body: "An incident opens with its alerts.", area: "respond", icon: Siren },
   { step: "Investigate", body: "AI SRE investigates and cites evidence. You decide the fix.", area: "ai", icon: Sparkles },
