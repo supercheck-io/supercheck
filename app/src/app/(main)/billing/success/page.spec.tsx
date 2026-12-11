@@ -28,7 +28,7 @@ describe("single organization checkout return", () => {
   it.each(["plus", "pro"])("opens the dashboard for verified %s without switching organizations", async plan => {
     mockFetch.mockResolvedValue({ ok: true, json: async () => ({ organizationId: "org-oldest", isActive: true, plan }) });
     await verify();
-    fireEvent.click(screen.getByRole("button", { name: /Go to Dashboard/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Continue to Supercheck/ }));
     await act(async () => {});
     expect(mockPush).toHaveBeenCalledWith("/");
     expect(mockRefresh).toHaveBeenCalled();
@@ -38,13 +38,13 @@ describe("single organization checkout return", () => {
     mockOrganizationId = "org-newer";
     await verify();
     expect(screen.getByRole("alert")).toHaveTextContent("different organization");
-    expect(screen.getByRole("button", { name: /Retry Verification/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /Retry verification/ })).toBeEnabled();
     expect(screen.getByRole("alert")).toHaveTextContent("project selector");
-    expect(screen.getByText("Confirmation Needed")).toBeInTheDocument();
+    expect(screen.getByText("Subscription not confirmed yet")).toBeInTheDocument();
     await act(async () => { await jest.advanceTimersByTimeAsync(90000); });
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(mockPush).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /Return to projects/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Back to projects/ }));
     expect(mockPush).toHaveBeenCalledWith("/");
   });
   it.each([
@@ -60,7 +60,7 @@ describe("single organization checkout return", () => {
   it("rechecks subscription access before navigation", async () => {
     await verify();
     mockFetch.mockResolvedValue({ ok: true, json: async () => ({ organizationId: "org-oldest", isActive: false, plan: "plus" }) });
-    fireEvent.click(screen.getByRole("button", { name: /Go to Dashboard/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Continue to Supercheck/ }));
     await act(async () => {});
     expect(screen.getByRole("alert")).toHaveTextContent("still being confirmed");
     expect(mockPush).not.toHaveBeenCalled();
@@ -70,18 +70,18 @@ describe("single organization checkout return", () => {
     await verify();
     expect(mockPush).not.toHaveBeenCalled();
     await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
-    expect(screen.getByRole("button", { name: /Go to Dashboard/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /Continue to Supercheck/ })).toBeEnabled();
   });
   it("bounds automatic polling and lets a delayed webhook recover by retry", async () => {
     mockFetch.mockResolvedValue({ ok: true, json: async () => ({ organizationId: "org-oldest", isActive: false, plan: null }) });
     await verify();
     await act(async () => { await jest.advanceTimersByTimeAsync(90000); });
     expect(mockFetch).toHaveBeenCalledTimes(30);
-    expect(screen.queryByText("Subscription Activated!")).not.toBeInTheDocument();
+    expect(screen.queryByText("Your subscription is active")).not.toBeInTheDocument();
     mockFetch.mockResolvedValue({ ok: true, json: async () => ({ organizationId: "org-oldest", isActive: true, plan: "plus" }) });
-    fireEvent.click(screen.getByRole("button", { name: /Retry Verification/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Retry verification/ }));
     await act(async () => {});
-    expect(screen.getByText("Subscription Activated!")).toBeInTheDocument();
+    expect(screen.getByText("Your subscription is active")).toBeInTheDocument();
     // The retry asks the provider for this organization first, then checks the status again.
     expect(mockFetch.mock.calls[30]).toEqual(["/api/subscription/reconcile", expect.objectContaining({ method: "POST", body: JSON.stringify({ organizationId: "org-oldest" }) })]);
     expect(mockFetch.mock.calls[31][0]).toBe("/api/subscription/status");
@@ -92,7 +92,7 @@ describe("single organization checkout return", () => {
     await act(async () => { await jest.advanceTimersByTimeAsync(90000); });
     let release: (value: unknown) => void = () => {};
     mockFetch.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
-    fireEvent.click(screen.getByRole("button", { name: /Retry Verification/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Retry verification/ }));
     const calls = mockFetch.mock.calls.length;
     unmount();
     await act(async () => { release({ ok: true }); await jest.advanceTimersByTimeAsync(5000); });
@@ -104,9 +104,9 @@ describe("single organization checkout return", () => {
     await act(async () => { await jest.advanceTimersByTimeAsync(90000); });
     mockFetch.mockImplementation(async (url: string) => url === "/api/subscription/reconcile"
       ? Promise.reject(new Error("offline")) : { ok: true, json: async () => ({ organizationId: "org-oldest", isActive: true, plan: "pro" }) });
-    fireEvent.click(screen.getByRole("button", { name: /Retry Verification/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Retry verification/ }));
     await act(async () => {});
-    expect(screen.getByText("Subscription Activated!")).toBeInTheDocument();
+    expect(screen.getByText("Your subscription is active")).toBeInTheDocument();
   });
   it("shows the support message and stops polling when the billing account was removed", async () => {
     mockFetch.mockResolvedValue({ ok: true, json: async () => ({ organizationId: "org-oldest", isActive: false, plan: null }) });
@@ -115,7 +115,7 @@ describe("single organization checkout return", () => {
     mockFetch.mockImplementation(async (url: string) => url === "/api/subscription/reconcile"
       ? { ok: false, status: 409, json: async () => ({ code: "billing_customer_removed", error: "This organization's billing account was removed. Contact support at hello@supercheck.io to set up billing again." }) }
       : { ok: true, json: async () => ({ organizationId: "org-oldest", isActive: false, plan: null }) });
-    fireEvent.click(screen.getByRole("button", { name: /Retry Verification/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Retry verification/ }));
     await act(async () => {});
     const calls = mockFetch.mock.calls.length;
     expect(screen.getByRole("alert")).toHaveTextContent("hello@supercheck.io");
@@ -130,7 +130,7 @@ describe("single organization checkout return", () => {
     mockFetch.mockImplementation(async (url: string) => url === "/api/subscription/reconcile"
       ? { ok: false, status: 409, json: () => new Promise((resolve) => { releaseBody = resolve; }) }
       : { ok: true, json: async () => ({ organizationId: "org-oldest", isActive: false, plan: null }) });
-    fireEvent.click(screen.getByRole("button", { name: /Retry Verification/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Retry verification/ }));
     await act(async () => {});
     const calls = mockFetch.mock.calls.length;
     unmount();

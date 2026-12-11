@@ -27,6 +27,7 @@ import {
 import { logAuditEvent } from "@/lib/audit-logger";
 import { retireOrphanedSubscribers } from "@/lib/incident-notifications/retire-orphaned-subscribers";
 import { checkStatusPageLimit, checkFeatureAvailability, checkResumeWithinPlan, withResumeWithinPlan } from "@/lib/middleware/plan-enforcement";
+import { publishedPage } from "@/lib/billing/plan-caps";
 import { insertWithinPlanLimit, notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
 import { statusAggregationService } from "@/lib/status-aggregation.service";
 import {
@@ -361,6 +362,9 @@ async function verifyComponentReferences(
 // Status pages
 // ---------------------------------------------------------------------------
 
+const DRAFT_PAGE_CAP_MULTIPLIER = 3;
+class TooManyDraftsError extends Error {}
+
 export async function createStatusPage(
   ctx: StatusPageServiceContext,
   input: unknown
@@ -374,18 +378,33 @@ export async function createStatusPage(
   const subdomain = randomUUID().replace(/-/g, "");
 
   try {
+    // Drafts take no plan slot, so total pages are bounded separately at a multiple of the plan's cap.
+    let planCap: number | undefined;
     const outcome = await insertWithinPlanLimit({
       organizationId,
       resource: "status_pages",
-      check: checkStatusPageLimit,
+      // A new page is a draft, so creation never spends a published slot: count 0 only checks the plan
+      // exists and reads its cap. Publishing enforces the published cap; the ceiling below bounds drafts.
+      check: async (org) => {
+        const result = await checkStatusPageLimit(org, 0);
+        planCap ??= result.limit;
+        return result;
+      },
       countRows: async (tx) => {
         const [row] = await tx
           .select({ count: sql<number>`count(*)` })
           .from(statusPages)
-          .where(and(eq(statusPages.organizationId, organizationId), notInDeletedProject(statusPages.projectId)));
+          .where(publishedPage(organizationId));
         return Number(row?.count || 0);
       },
       insert: async (executor) => {
+        if (planCap !== undefined) {
+          const [total] = await executor
+            .select({ count: sql<number>`count(*)` })
+            .from(statusPages)
+            .where(and(eq(statusPages.organizationId, organizationId), ne(statusPages.status, "archived"), notInDeletedProject(statusPages.projectId)));
+          if (Number(total?.count || 0) >= planCap * DRAFT_PAGE_CAP_MULTIPLIER) throw new TooManyDraftsError();
+        }
         const [created] = await executor
           .insert(statusPages)
           .values({
@@ -431,6 +450,9 @@ export async function createStatusPage(
 
     return { ok: true, data: { statusPage } };
   } catch (dbError) {
+    if (dbError instanceof TooManyDraftsError) {
+      return fail("forbidden", "You have too many draft status pages. Delete unused drafts to create a new one.");
+    }
     // Details stay in the server log; the client never sees raw database text.
     console.error("Error creating status page:", dbError);
     return fail("internal", "Failed to create status page. Please try again.");

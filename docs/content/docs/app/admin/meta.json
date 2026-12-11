@@ -7,7 +7,6 @@
         "two-factor",
         "organization",
         "subscription",
-        "ai-sre-setup",
-        "super-admin"
+        "ai-sre-setup"
     ]
 }

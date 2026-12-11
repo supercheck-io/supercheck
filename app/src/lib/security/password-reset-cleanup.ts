@@ -11,6 +11,22 @@ import {
   verification,
 } from "@/db/schema";
 
+type Tx = Pick<typeof db, "delete">;
+
+/** Every long-lived credential a user holds (MCP/OAuth, unexchanged device grants, CLI and extension keys). Job trigger keys are kept. */
+export async function revokeUserApiCredentials(tx: Tx, userId: string): Promise<void> {
+  // Access tokens reference their refresh token, so remove them first.
+    await tx.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId));
+    await tx.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId));
+    await tx.delete(oauthConsent).where(eq(oauthConsent.userId, userId));
+    await tx
+      .delete(deviceAuthorizations)
+      .where(
+        and(eq(deviceAuthorizations.approvedUserId, userId), inArray(deviceAuthorizations.status, ["pending", "approved"])),
+      );
+    await tx.delete(apikey).where(and(eq(apikey.referenceId, userId), isNull(apikey.jobId)));
+}
+
 /**
  * Credentials that outlive a password reset unless removed, so someone who stole one
  * before the reset cannot keep using it after the owner has recovered the account.
@@ -34,16 +50,7 @@ import {
  */
 async function revokeOnce(userId: string): Promise<void> {
   await db.transaction(async (tx) => {
-    // Access tokens reference their refresh token, so remove them first.
-    await tx.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId));
-    await tx.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId));
-    await tx.delete(oauthConsent).where(eq(oauthConsent.userId, userId));
-    await tx
-      .delete(deviceAuthorizations)
-      .where(
-        and(eq(deviceAuthorizations.approvedUserId, userId), inArray(deviceAuthorizations.status, ["pending", "approved"])),
-      );
-    await tx.delete(apikey).where(and(eq(apikey.referenceId, userId), isNull(apikey.jobId)));
+    await revokeUserApiCredentials(tx, userId);
     await tx
       .delete(verification)
       .where(and(like(verification.identifier, "reset-password:%"), eq(verification.value, userId)));

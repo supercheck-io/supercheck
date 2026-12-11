@@ -5,6 +5,13 @@ jest.mock("@bull-board/api/bullMQAdapter", () => ({
   BullMQAdapter: jest.fn((queue) => ({ queue })),
 }));
 jest.mock("@/lib/session", () => ({ getCurrentUser: jest.fn() }));
+// isSuperAdmin is the role plus, on Cloud, two-factor; "no-2fa" has the role without two-factor.
+jest.mock("@/lib/rbac/super-admin", () => ({
+  isSuperAdmin: async () => {
+    const current = await (jest.requireMock("@/lib/session") as { getCurrentUser: () => Promise<{ id?: string; role?: string } | null> }).getCurrentUser();
+    return current?.role === "super_admin" && current.id !== "no-2fa";
+  },
+}));
 jest.mock("@/lib/rbac/permissions", () => ({
   Role: { SUPER_ADMIN: "super_admin" },
 }));
@@ -312,7 +319,7 @@ describe("Bull Board replica state", () => {
     expect(mockInvalidateQueues).not.toHaveBeenCalled();
   });
 
-  it.each([[null, 401], [{ role: "org_owner" }, 403]])("does not initialize for an unauthorized user: %j", async (user, status) => {
+  it.each([[null, 401], [{ role: "org_owner" }, 403], [{ id: "no-2fa", role: "super_admin" }, 403]])("does not initialize for an unauthorized user: %j", async (user, status) => {
     mockGetCurrentUser.mockResolvedValue(user);
     expect((await poll()).status).toBe(status);
     expect(mockGetEnabledCodes).not.toHaveBeenCalled();
