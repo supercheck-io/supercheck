@@ -73,6 +73,7 @@ interface WelcomeProps {
 export function Welcome({ mode, projectName, organizationName, initialPersona = null, onDone }: WelcomeProps) {
   // Change mode always has a current choice: the saved persona, or "A bit of everything" when there is none.
   const [choice, setChoice] = useState<Choice | null>(mode === "change" ? initialPersona ?? "default" : null);
+  const { isSelfHosted } = useAppConfig();
   const [heardAbout, setHeardAbout] = useState("");
   const save = useSavePersona();
   const saveHeardAbout = useSaveHeardAbout();
@@ -147,7 +148,7 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
         ))}
       </RadioGroup>
 
-      {mode !== "change" && (
+      {mode !== "change" && !isSelfHosted && (
         <div className="max-w-xs space-y-2">
           <Label htmlFor="heard-about">How did you hear about us? (optional)</Label>
           <Select value={heardAbout} onValueChange={setHeardAbout}>

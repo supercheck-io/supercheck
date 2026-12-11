@@ -36,6 +36,8 @@ export interface Attribution {
 const KEYS = ["source", "medium", "campaign", "content", "term", "referrerHost"] as const;
 /** Campaign tags are slugs, not free text; a space or symbol is more likely an injection attempt than a tag. */
 const VALUE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._~+-]*$/;
+/** Sign-in providers: coming back from one (a cancelled OAuth step) says nothing about where the person found us. */
+const PROVIDER_HOSTS = new Set(["github.com", "accounts.google.com"]);
 const HOST_PATTERN = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
 
 function cleanValue(value: unknown, key: (typeof KEYS)[number]): string | undefined {
@@ -67,7 +69,7 @@ export function attributionFromPage(search: string, referrer: string, ownHost: s
   let referrerHost: string | undefined;
   try {
     const host = referrer ? new URL(referrer).hostname : "";
-    if (host && host !== ownHost) referrerHost = host;
+    if (host && host !== ownHost && !PROVIDER_HOSTS.has(host)) referrerHost = host;
   } catch {
     // An unparsable referrer is ignored.
   }

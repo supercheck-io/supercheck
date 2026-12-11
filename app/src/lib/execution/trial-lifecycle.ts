@@ -530,7 +530,7 @@ const REMINDER_COLUMN = {
 function reminderCondition(kind: TrialNotificationKind, now: Date) {
   const ends = executionEntitlements.expiresAt;
   const started = executionEntitlements.trialStartedAt;
-  // Only trials that began after this shipped get a welcome: one that started more than a day ago never does.
+  // Only a trial that started in the last day gets a welcome, so trials running before this shipped get none.
   if (kind === "welcome") {
     return and(
       gt(ends, now),
