@@ -1,9 +1,56 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Check, Loader2 } from "lucide-react";
+import {
+  Code,
+  Database,
+  Gauge,
+  GraduationCap,
+  Handshake,
+  Layers,
+  LifeBuoy,
+  Loader2,
+  MapPin,
+  ScanSearch,
+  SlidersHorizontal,
+  Sparkles,
+  Tally4,
+  Users,
+  Wallet,
+  Globe,
+  type LucideIcon,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { PlanFeature } from "@/lib/billing/pricing-copy";
+import { PLAN_FEATURE_TONE, featureLead, type PlanFeature, type PlanFeatureKind } from "@/lib/billing/pricing-copy";
+
+/** Same icons and area colours as the marketing pricing page (docs/src/app/pricing/page.tsx). */
+const FEATURE_ICON: Record<PlanFeatureKind, LucideIcon> = {
+  monitors: Globe,
+  browser: Code,
+  load: Gauge,
+  aiCredits: Sparkles,
+  investigations: ScanSearch,
+  overageCap: Wallet,
+  concurrency: Layers,
+  team: Users,
+  statusPages: Tally4,
+  support: LifeBuoy,
+  allowances: SlidersHorizontal,
+  locations: MapPin,
+  aiProvider: Sparkles,
+  retention: Database,
+  sla: Handshake,
+  onboarding: GraduationCap,
+};
+
+const TONE_TEXT = {
+  monitor: "text-monitor",
+  automate: "text-automate",
+  ai: "text-ai",
+  organization: "text-organization",
+  statuspage: "text-statuspage",
+  communicate: "text-communicate",
+} as const;
 
 interface PricingTierCardProps {
   name: string;
@@ -42,7 +89,12 @@ export function PricingTierCard({
         highlighted ? "bg-background" : "bg-card",
       )}
     >
-      <h2 className="flex h-6 items-center text-sm font-medium">{name}</h2>
+      <h2 className="flex h-6 items-center gap-2 text-sm font-medium">
+        {name}
+        {highlighted && (
+          <span className="rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">Recommended</span>
+        )}
+      </h2>
       {/* Fixed height so the smaller "Custom" keeps the taglines in line with the priced plans. */}
       <div className="mt-4 flex h-12 items-baseline gap-1.5">
         <span className={cn("font-semibold tracking-tight", price === undefined ? "text-3xl" : "text-5xl")}>
@@ -54,14 +106,17 @@ export function PricingTierCard({
       </div>
       <p className="mt-4 min-h-10 max-w-xs text-pretty text-sm text-muted-foreground">{tagline}</p>
       <ul className="mt-6 flex-1 space-y-3 border-t pt-6">
-        {features.map((feature) => {
-          const text = typeof feature === "string" ? feature : feature.text;
-          const hint = typeof feature === "string" ? null : feature.hint;
+        {features.map(({ kind, text, hint }) => {
+          const Icon = FEATURE_ICON[kind];
+          const [lead, rest] = featureLead(text);
           return (
             <li key={text} className="flex items-start gap-3 text-sm leading-6">
-              <Check aria-hidden="true" className="mt-1 size-4 shrink-0 text-muted-foreground" />
+              <Icon aria-hidden="true" className={cn("mt-1 size-4 shrink-0", TONE_TEXT[PLAN_FEATURE_TONE[kind]])} />
               <span className="min-w-0">
-                {text}
+                <span>
+                  {lead && <span className="font-semibold">{lead}</span>}
+                  {rest}
+                </span>
                 {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
               </span>
             </li>
