@@ -32,6 +32,7 @@ Minimum versions (`supercheck --version`):
 - **0.5.0:** `tokens` and `projects` aliases.
 - **0.6.0:** heartbeat and MCP monitors, `--preset ai-endpoint`, agent tests, `notification test`, `incident` and `maintenance`.
 - **0.7.0** (needs Supercheck 1.7.0): `incident note`, `incident status`, `incident postmortem-save`, `heartbeat ping --exit-code`, heartbeat `--cron` and `--timezone`.
+- **0.8.0** (needs Supercheck 1.8.0): `deployments`, `status-incident`, `incident resolve --publish`, `maintenance create --start now`, and the `monitor create`/`update` location, SSL, request and alert flags.
 
 ## Common tasks
 
@@ -712,7 +713,7 @@ Copilot is read-only. `--live-connectors` needs connector investigation permissi
 | `deployments record` | Record a deploy of a service. In GitHub Actions and GitLab CI the commit, author, run link and run reference are filled in | `--service` (required), `--env`, `--release`, `--commit`, `--message`, `--author`, `--url`, `--status`, `--ref`, `--started-at`, `--finished-at` |
 | `deployments list` | List recorded deploys, newest first | `--service`, `--env`, `--since`, `--limit` |
 
-`record` needs `sre_service:update`; `list` needs `sre_service:view`. `--service` must name an active service in the project's [service catalog](/docs/app/admin/ai-sre-setup#services); services are created in the dashboard. Both need a CLI and Supercheck server released after CLI 0.7.0 and Supercheck 1.7.0; an older server reports that it is too old. See [Deploy tracking](/docs/app/investigate/deployments).
+`record` needs `sre_service:update`; `list` needs `sre_service:view`. `--service` must name an active service in the project's [service catalog](/docs/app/admin/ai-sre-setup#services); services are created in the dashboard. Both need CLI 0.8.0 or later and Supercheck 1.8.0 or later; an older server reports that it is too old. See [Deploy tracking](/docs/app/investigate/deployments).
 
 ## Monitoring-as-Code
 

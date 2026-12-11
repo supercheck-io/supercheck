@@ -66,10 +66,10 @@ flowchart TB
 | Main server | A running self-hosted instance and Super Admin access |
 | Each worker server | Ubuntu 22.04+ or Debian 12+ (x86_64 or arm64), 2 vCPU, 4 GB RAM, 10 GB free disk (15 GB recommended), `sudo`, `curl`, `bzip2` and [Docker Engine with Compose v2.24.4+](https://docs.docker.com/engine/install/) |
 | Network | VPN or other encrypted private link from workers to the main server's PostgreSQL (5432), Redis (6379) and S3 (9000), or your `DB_HOST_PORT`, `REDIS_HOST_PORT` and `RUSTFS_HOST_PORT` if moved |
-| Versions | App, workers, Compose files and scripts from the same release. Examples use **1.7.0** |
+| Versions | App, workers, Compose files and scripts from the same release. Examples use **1.8.0** |
 
 <Callout type="warn">
-Never expose PostgreSQL, Redis or S3 publicly. Docker-published ports bypass `ufw`, so bind them to the private address (below) and restrict 5432, 6379 and 9000 (or your moved ports) to the worker IPs in your cloud firewall or the `DOCKER-USER` iptables chain. Keep the k3s API (6443) closed to the internet; each worker uses its own local k3s, and the main server's worker container reaches 6443 over the local Docker network. macOS, Windows, WSL2 and Docker Desktop are not supported for workers.
+Never expose PostgreSQL, Redis or S3 publicly. Docker-published ports bypass `ufw`, so bind them to the private address (below) and restrict 5432, 6379 and 9000 to the worker IPs in your cloud firewall. macOS, Windows, WSL2 and Docker Desktop are not supported for workers.
 </Callout>
 
 ## Set up
@@ -102,20 +102,17 @@ sequenceDiagram
 
 In [Super Admin](/docs/app/deployment/super-admin#locations), add and enable one entry per worker, such as `worker-main` and `worker-extra`. Each worker's `WORKER_LOCATION` must match its entry's code.
 
-In the main server's `.env`, set `RUNNING_CAPACITY` to the total number of workers across all servers (2 here); the app admits at most that many concurrent runs:
+In the main server's `.env`, set `RUNNING_CAPACITY` to the total number of workers across all servers (2 here), and publish PostgreSQL, Redis and RustFS on the server's **private VPN address** instead of `127.0.0.1`:
 
 ```dotenv
 WORKER_LOCATION=worker-main
 RUNNING_CAPACITY=2
-```
-
-In the same `.env`, publish PostgreSQL, Redis and RustFS on the server's **private VPN address** instead of `127.0.0.1`. Do not edit `docker-compose.yml`; upgrades replace it.
-
-```dotenv
 DB_BIND_ADDR=10.0.0.10
 REDIS_BIND_ADDR=10.0.0.10
 RUSTFS_BIND_ADDR=10.0.0.10
 ```
+
+Do not edit `docker-compose.yml`; upgrades replace it.
 
 From `deploy/docker`, apply the change:
 
@@ -131,8 +128,8 @@ sudo docker compose up -d
 ```bash
 mkdir -p ~/supercheck-worker
 cd ~/supercheck-worker
-curl -fsSL -o setup-k3s.sh https://raw.githubusercontent.com/supercheck-io/supercheck/v1.7.0/deploy/docker/setup-k3s.sh
-curl -fsSL -o docker-compose-worker.yml https://raw.githubusercontent.com/supercheck-io/supercheck/v1.7.0/deploy/docker/docker-compose-worker.yml
+curl -fsSL -o setup-k3s.sh https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.0/deploy/docker/setup-k3s.sh
+curl -fsSL -o docker-compose-worker.yml https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.0/deploy/docker/docker-compose-worker.yml
 sudo bash setup-k3s.sh
 ```
 
@@ -146,7 +143,7 @@ Create `.env` in the same directory with the main server's **private** address a
 ```dotenv
 WORKER_LOCATION=worker-extra
 SELF_HOSTED=true
-SUPERCHECK_VERSION=1.7.0
+SUPERCHECK_VERSION=1.8.0
 DATABASE_URL=postgresql://postgres:YOUR_DB_PASSWORD@10.0.0.10:5432/supercheck
 REDIS_HOST=10.0.0.10
 REDIS_PORT=6379
@@ -160,8 +157,6 @@ AWS_SECRET_ACCESS_KEY=YOUR_S3_SECRET_KEY
 ```bash
 chmod 600 .env
 sudo docker compose -f docker-compose-worker.yml pull
-# Load the worker image into the sandbox so the first run does not time out downloading it.
-# The image tag Compose resolved (honours SUPERCHECK_VERSION in .env).
 WORKER_IMAGE=$(sudo docker compose -f docker-compose-worker.yml config --images | grep '/worker:' | head -n1)
 sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE" | sudo k3s ctr -n k8s.io images import -
 sudo docker compose -f docker-compose-worker.yml up -d --wait --wait-timeout 300
@@ -184,16 +179,16 @@ Confirm the entry shows **Active**, then run a monitor or k6 test against it. Pl
 
 A worker consumes every queue by default. For a lighter server (such as monitoring only), set `WORKER_QUEUES` in its `.env`:
 
+```dotenv
+WORKER_QUEUES=monitor
+```
+
 | Token | Queue consumed |
 |-------|----------------|
 | `monitor` | Regional monitor queue (HTTP, SSL, ping, port, MCP, AI endpoint, and synthetic monitors) |
 | `k6` | Regional k6 queue, only when the location has **Performance tests (k6)** on |
 | `global-playwright` | Shared Playwright queue (tests and CI jobs) |
 | `global-k6` | Shared k6 queue |
-
-```dotenv
-WORKER_QUEUES=monitor
-```
 
 An unknown token stops the worker at startup. Which workloads a location allows is set in Super Admin ([workload capabilities](/docs/app/deployment/super-admin#workload-capabilities)).
 
@@ -202,25 +197,14 @@ An unknown token stops the worker at startup. Which workloads a location allows 
 
 ## Upgrade workers
 
-After [upgrading the main server](/docs/app/deployment/self-hosted#upgrade), which applies the migrations, upgrade each worker to the same release straight away. Until then an older worker can report new monitor types as down. In `~/supercheck-worker`, download that release's `setup-k3s.sh` and `docker-compose-worker.yml` as in [Prepare each worker server](#prepare-each-worker-server), set `SUPERCHECK_VERSION` in `.env`, then:
+After [upgrading the main server](/docs/app/deployment/self-hosted#upgrade), upgrade each worker to the same release straight away. In `~/supercheck-worker`, download that release's `setup-k3s.sh` and `docker-compose-worker.yml` as in [Prepare each worker server](#prepare-each-worker-server), set `SUPERCHECK_VERSION` in `.env`, then:
 
 ```bash
 sudo bash setup-k3s.sh
 sudo docker compose -f docker-compose-worker.yml pull
-# The image tag Compose resolved (honours SUPERCHECK_VERSION in .env).
 WORKER_IMAGE=$(sudo docker compose -f docker-compose-worker.yml config --images | grep '/worker:' | head -n1)
 sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE" | sudo k3s ctr -n k8s.io images import -
 sudo docker compose -f docker-compose-worker.yml up -d --wait --wait-timeout 300
 ```
 
 Workers keep no data, so they need no backup; keep their `.env` private.
-
-<Accordions>
-<Accordion title="Missing-region detection (optional)" id="missing-region-detection-optional">
-
-By default a silent region holds up a monitor result. To count it as failed after a deadline, add `monitor-control` to `COMPOSE_PROFILES` in `.env`, run `sudo docker compose up -d monitor-control` (one instance only), then set `MISSING_CYCLE_CLOSURE_ENABLED=true` and recreate the app.
-
-Regions with no live worker when a run starts are skipped, not failed. To turn it off, set the flag to `false`, recreate the app, and keep `monitor-control` running until open runs close.
-
-</Accordion>
-</Accordions>

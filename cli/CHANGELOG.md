@@ -6,14 +6,22 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-11
+
+This release adds deploy tracking, status page incident commands and monitor flags.
+
+### Upgrade notes
+
+- **Server version.** `deployments` needs Supercheck 1.8.0 or later.
+
 ### Added
 
-- **Status page incidents.** `status-incident create`, `update` and `resolve` post and update public incidents, notifying subscribers only with `--notify`. `create --started-at --resolved-at` records an outage that already ended, without notifying subscribers. `maintenance create --start now` starts a window immediately. Needs a server with status page incident updates.
+- **Status page incidents.** `status-incident create`, `update` and `resolve` post and update public incidents, notifying subscribers only with `--notify`. `create --started-at --resolved-at` records an outage that already ended, without notifying subscribers. Needs a server with status page incident updates.
 - **`incident resolve --publish`.** Also publish the resolution to every linked status page with an open public incident, and print the pages that updated. Off by default; needs a server with status page publishing.
 
 - **Deploy tracking.** `deployments record` records a deploy of a service, filling in the commit, author, run link and run reference in GitHub Actions and GitLab CI. `deployments list` lists recorded deploys. Needs a server with deploy tracking.
-
 - **Monitor flags.** `monitor create` and `monitor update` take `--location` and `--location-strategy`, website SSL flags (`--ssl-check`, `--ssl-warning-days`, `--ssl-alert`), `--request-header`, `--body`, `--body-file`, `--expected-status`, `--keyword`, `--keyword-absent`, and alert flags (`--alerts`, `--failure-threshold`, `--recovery-threshold`, `--notify`, `--incident`, `--incident-severity`).
+- **Start now.** `maintenance create --start now` starts the window immediately, and `--json` returns its `id`.
 - **`validate` checks monitors.** `supercheck validate` also checks the monitors in the config offline and lists every problem.
 
 ### Changed
@@ -22,10 +30,15 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
+- **Script validation messages.** `validate`, `test validate`, `deploy` and `job` commands show the server's explanation of a script error instead of a generic request failure.
+- **Monitor create help.** `monitor create --help` states the default incident and alert settings.
 - **Flaky connections.** Requests that fail before they are sent (connect timeout, refused, DNS) are retried, writes included. A read request that times out is retried once; file and export downloads are not.
 - **Monitor method.** `monitor create` no longer adds `method` to ping, port and synthetic monitors.
 - **`plan` output.** `plan` no longer shows the reason as a status or repeats the status.
+- **Exit codes.** An option value outside its choices, such as `run list --status nope`, exits `1` with `INVALID_ARGUMENT`. `whoami --json` reports `status` for a rejected token, like other commands.
 - **Confirmation errors.** `maintenance delete`, `incident resolve` and `upgrade` without `--force` (or `--yes`) in a non-interactive session now fail with `CONFIRMATION_REQUIRED` and the command to re-run, like other commands.
+- **Output streams.** `whoami` and `doctor` print to stdout, and `health --url` checks the URL before connecting.
+- **Cancelled runs.** Run lists and filters report cancelled runs consistently.
 - **Heartbeat status in JSON.** `monitor list --json` and `monitor get --json` report a heartbeat's live state, as the table does, instead of a status that lagged until the next check.
 - **Pull preview types.** `pull --dry-run` shows each test's real type instead of always `playwright`.
 - **`init` next steps.** A signed-in user is no longer told to run `supercheck login`.
@@ -208,7 +221,8 @@ Requirements, status pages, test priority and tags work from the terminal and as
 
 - **First release.** First tracked release of `@supercheck/cli`.
 
-[Unreleased]: https://github.com/supercheck-io/supercheck/compare/cli-v0.7.0...HEAD
+[Unreleased]: https://github.com/supercheck-io/supercheck/compare/cli-v0.8.0...HEAD
+[0.8.0]: https://github.com/supercheck-io/supercheck/compare/cli-v0.7.0...cli-v0.8.0
 
 [0.7.0]: https://github.com/supercheck-io/supercheck/compare/cli-v0.6.0...cli-v0.7.0
 [0.6.0]: https://github.com/supercheck-io/supercheck/compare/cli-v0.5.0...cli-v0.6.0

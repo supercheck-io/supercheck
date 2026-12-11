@@ -14,8 +14,6 @@ Connect private services to AI SRE investigations through an outbound-only, read
 | Host | Docker Engine with Compose v2 that can reach Supercheck and your provider endpoints |
 | Network | Outbound HTTPS to the Supercheck API, with no browser challenge in front. No inbound ports for remote agents; colocated agents use the private Docker network |
 
-The supplied Compose file keeps the agent non-root, read-only and capability-free.
-
 ## Set up
 
 ```mermaid
@@ -80,7 +78,7 @@ Copy the **Agent ID** and **Registration token** and start the agent within **15
     ```bash
     mkdir -p ~/supercheck-private-agent
     cd ~/supercheck-private-agent
-    curl -fsSL -o docker-compose-private-agent.yml https://raw.githubusercontent.com/supercheck-io/supercheck/v1.7.0/deploy/docker/docker-compose-private-agent.yml
+    curl -fsSL -o docker-compose-private-agent.yml https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.0/deploy/docker/docker-compose-private-agent.yml
     ```
 
     Create `.env` beside it, using your dashboard's HTTPS origin without `/api`:
@@ -89,7 +87,7 @@ Copy the **Agent ID** and **Registration token** and start the agent within **15
     SUPERCHECK_API_URL=https://your-supercheck-instance.example
     PRIVATE_AGENT_ID=your-agent-id
     PRIVATE_AGENT_TOKEN=your-registration-token
-    SUPERCHECK_VERSION=1.7.0
+    SUPERCHECK_VERSION=1.8.0
     ```
 
     ```bash
@@ -104,7 +102,7 @@ Copy the **Agent ID** and **Registration token** and start the agent within **15
 
 ### Connect a provider
 
-When the agent shows **connected**, add a connector in the same project's **Settings → Organization → Integrations**, select **Private Agent** and choose this agent. Enter a container-reachable provider endpoint and a read-only credential, then validate and test a known-result query. See [Connectors](/docs/app/investigate/connectors) and [Connector limits](#connector-limits).
+When the agent shows **connected**, add a connector in the same project's **Settings → Organization → Integrations**, select **Private Agent** and choose this agent. Enter a container-reachable provider endpoint and a read-only credential, then validate and test a known-result query. See [Connectors](/docs/app/investigate/connectors).
 
 </Step>
 <Step>
@@ -123,7 +121,7 @@ Link the connector's service to an incident and run an investigation with **Incl
 | **pending** | Registered or rotated, not connected yet |
 | **connected** | Heartbeats are arriving |
 | **disconnected** | No heartbeat for 90 seconds |
-| **unhealthy** | Connected, but its last attempt to reach Supercheck (polling for a job or sending a result) failed. It returns to **connected** after the next successful poll |
+| **unhealthy** | Connected, but its last attempt to reach Supercheck failed. It returns to **connected** after the next successful poll |
 | **disabled** | Turned off permanently; register a new agent to replace it |
 
 ![Private agents in organization settings](/screenshots/org-admin-private-agents.webp)
@@ -135,23 +133,7 @@ Preserve the `private-agent-state` volume; do not use `down -v` during maintenan
 <Accordions>
 <Accordion title="Token expired or credential revoked" id="credential-revoked">
 
-Choose **Rotate token**, put the new token in `.env` and recreate the container within 15 minutes (`docker compose up -d private-agent`); a plain restart does not reload `.env`. A revoked agent logs `Private Agent credential revoked or agent disabled` and exits.
-
-</Accordion>
-<Accordion title="Connector limits and MCP servers" id="connector-limits">
-
-Loopback addresses such as `localhost` and cloud metadata endpoints (AWS, GCP, Azure, Alibaba and Oracle Cloud) are rejected. Response size is capped per path:
-
-| Response | Limit |
-|---|---|
-| Splunk response | Truncated over 4 MiB; the partial last line is dropped |
-| Other provider responses (New Relic, Azure Monitor, Google Cloud Monitoring, Jaeger) | Over 4 MiB fails the query |
-| Jira and Confluence response | Over 2 MiB fails the query |
-| MCP connector response | Over 4 times the query byte budget (minimum 64 KiB, maximum 2 MiB) fails the query |
-| Any other connector response | Over 10 MiB fails the query |
-| Job result sent back by the agent | 1 MiB |
-
-Private Agents are the only way to use an [MCP server](/docs/app/investigate/connectors#mcp-servers-private-agent-only) in your network; the agent runs only allowlisted tools. Upgrade older agents to use newer connector types such as MCP, Jira or Confluence.
+Choose **Rotate token**, put the new token in `.env` and recreate the container within 15 minutes (`docker compose up -d private-agent`); a plain restart does not reload `.env`.
 
 </Accordion>
 </Accordions>

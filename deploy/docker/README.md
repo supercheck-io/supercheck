@@ -3,10 +3,10 @@
 Install on an Ubuntu 22.04+ or Debian 12+ server with sudo access and `curl` (at least 2 vCPU, 4 GB RAM, and 15 GB free disk):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.7.0/deploy/docker/install.sh -o install.sh && sudo bash install.sh --version 1.7.0
+curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.0/deploy/docker/install.sh -o install.sh && sudo bash install.sh --version 1.8.0
 ```
 
-This installs **1.7.0**, which includes RustFS. Choose local evaluation or public HTTPS and follow the prompts. The installer installs Docker and Compose, generates secrets, prepares the execution sandbox, starts the services, and checks health. Open the printed URL to create your account and run a test.
+This installs **1.8.0**, which includes RustFS. Choose local evaluation or public HTTPS and follow the prompts. The installer installs Docker and Compose, generates secrets, prepares the execution sandbox, starts the services, and checks health. Open the printed URL to create your account and run a test.
 
 For HTTPS, point your domain at the server and allow inbound ports 80 and 443. macOS, Windows, WSL2, and Docker Desktop are not supported.
 
@@ -45,7 +45,7 @@ This section covers the variables the Compose files forward. Advanced tunables y
 
 | Variable | Description |
 |----------|-------------|
-| `SUPERCHECK_VERSION` | App/worker image tag for prebuilt Compose variants, including the sandbox image (default in this checkout: `1.7.0`); set explicitly in `.env` when upgrading |
+| `SUPERCHECK_VERSION` | App/worker image tag for prebuilt Compose variants, including the sandbox image (default in this checkout: `1.8.0`); set explicitly in `.env` when upgrading |
 | `SELF_HOSTED` | Self-hosted mode toggle (default: `true`) |
 | `SIGNUP_ENABLED` | Toggle open email/password signup (default: `true`) |
 | `ALLOWED_EMAIL_DOMAINS` | Optional comma-separated signup allowlist (default: empty = allow all) |
@@ -84,7 +84,7 @@ When you are running the app locally on `http://localhost:3000`, Supercheck keep
 | `AI_MODEL` | AI model name | `gpt-6-luna` |
 | `OPENAI_API_KEY` | AI features (for default OpenAI provider) | - |
 | `DEEPSEEK_API_KEY` | API key required when `AI_PROVIDER=deepseek` | - |
-| `MISSING_CYCLE_CLOSURE_ENABLED` | App-side: close each multi-region monitor run at a deadline and count silent regions as failed. Run the `monitor-control` profile first; see [missing-region detection](https://supercheck.io/docs/app/deployment/multi-server#missing-region-detection-optional) | `false` |
+| `MISSING_CYCLE_CLOSURE_ENABLED` | App-side: close each multi-region monitor run at a deadline and count silent regions as failed. Start the `monitor-control` profile (`COMPOSE_PROFILES`) first | `false` |
 | `MISSING_CYCLE_DEADLINE_SECONDS` | App-side: seconds a run waits before silent regions count as failed (two check timeouts are added) | `300` |
 | `COMPOSE_PROFILES` | Optional profiles started by `docker compose up`: `https`, `private-agent`, `monitor-control` | - |
 | `COMPOSE_FILE` | Compose files to combine, for example `docker-compose.yml:compose.dns01.yml` | `docker-compose.yml` |

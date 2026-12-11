@@ -17,7 +17,7 @@ Most incidents start with a change. Record each deploy from your pipeline. Super
 
 ## Record a deploy
 
-Add one step to your deploy job, after the deploy succeeds. The service name must match an active service in the [service catalog](/docs/app/admin/ai-sre-setup#services) of the token's project. The token needs Project Editor or above.
+Add one step to your deploy job, after the deploy succeeds. The service name must match an active service in the [service catalog](/docs/app/admin/ai-sre-setup#services) of the token's project. The token needs Project Editor or above, and the command needs CLI 0.8.0 or later.
 
 ```bash
 supercheck deployments record --service checkout-api --env production --release v1.4.2

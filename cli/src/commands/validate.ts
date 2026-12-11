@@ -47,7 +47,7 @@ export const validateCommand = new Command('validate')
     const monitors = localResources.filter((r) => r.type === 'monitor')
     const monitorFailures = monitors.flatMap((monitor) => monitorDefinitionProblems(monitor.definition).map((problem) => `monitor/${monitor.name}: ${problem}`))
     if (monitorFailures.length > 0) {
-      for (const failure of monitorFailures) logger.error(`${pc.red('✗')} ${failure}`)
+      for (const failure of monitorFailures) logger.error(failure)
       throw new CLIError(`Validation failed for ${monitorFailures.length} monitor problem(s).`, ExitCode.ConfigError)
     }
     if (monitors.length > 0) logger.info(pc.green(`  ✓ ${monitors.length} monitor(s) valid`))
@@ -69,7 +69,7 @@ export const validateCommand = new Command('validate')
       const declaredType = normalizeTestTypeForApi(test.definition?.testType)
       const mismatch = validateScriptTypeMatch(script, declaredType)
       if (mismatch) {
-        logger.error(`${pc.red('✗')} ${test.name}: ${mismatch}`)
+        logger.error(`${test.name}: ${mismatch}`)
         preflightFailed = true
       }
     }

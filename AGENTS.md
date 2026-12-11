@@ -140,6 +140,10 @@ Whenever you add or change functionality, check its test coverage before declari
 3. Run the quality gate above before committing.
 4. Update docs (`docs/content/docs/`) and affected skills in the same change.
 
+## User-facing docs
+
+Docs, the changelog, READMEs and in-app copy tell users only what they need to do and what they will see. This applies to self-hosted pages too: give the minimum to get Supercheck running. Never describe internals such as migrations, indexes, schema or ownership changes, queues, or SQL to run. The code is open source for anyone who wants more.
+
 ## Pull request references
 
 Never include a public Supercheck PR link in an ops PR or an ops PR link in a public Supercheck PR. This applies to titles, descriptions, comments, and review replies. Keep related PR descriptions self-contained.
