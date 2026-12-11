@@ -77,6 +77,11 @@ describe("status page incidents route", () => {
     expect(sent.deliverNotifications).toBe(false);
   });
 
+  it("rejects a NUL character in the name", async () => {
+    expect((await post({ ...base, name: "API\u0000down" })).status).toBe(400);
+    expect(createStatusPageIncident).not.toHaveBeenCalled();
+  });
+
   it("rejects times without an offset", async () => {
     expect((await post({ ...base, startedAt: "2026-12-01T10:00:00", resolvedAt: "2026-12-01T11:00:00Z" })).status).toBe(400);
     expect(createStatusPageIncident).not.toHaveBeenCalled();

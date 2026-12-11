@@ -37,7 +37,8 @@ describe('status-incident CLI', () => {
 
   it.each([
     ['one retrospective time', ['--started-at', '2026-12-01T10:00:00Z'], 'go together'],
-    ['a bad time', ['--started-at', 'yesterday', '--resolved-at', '2026-12-01T10:00:00Z'], 'ISO 8601'],
+    ['a time without an offset', ['--started-at', '2026-12-01T10:00:00', '--resolved-at', '2026-12-01T11:00:00Z'], 'explicit offset'],
+    ['a bad time', ['--started-at', '2026-13-45T10:00:00Z', '--resolved-at', '2026-12-01T10:00:00Z'], 'ISO 8601'],
     ['a bad component', ['--component', 'nope'], 'UUID'],
     ['--notify on a retrospective', ['--started-at', '2026-12-01T10:00:00Z', '--resolved-at', '2026-12-01T11:00:00Z', '--notify'], 'never notifies'],
   ])('rejects %s before calling the API', async (_name, extra, text) => {

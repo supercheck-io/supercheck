@@ -47,14 +47,21 @@ describe("status page incident updates route", () => {
     expect(response.status).toBe(201);
     expect(updateStatusPageIncident).toHaveBeenCalledWith(authCtx, {
       incidentId, statusPageId: id, status: "monitoring", body: "Fix rolling out", deliverNotifications: false, restoreComponentStatus: false,
-    });
+    }, { restoreWhenOpen: false });
   });
 
   it("resolving restores components like the dashboard unless told not to, and notify is opt-in", async () => {
     await post({ status: "resolved", message: "Done", notifySubscribers: true });
-    expect(updateStatusPageIncident.mock.calls[0]![1]).toMatchObject({ status: "resolved", deliverNotifications: true, restoreComponentStatus: true });
+    expect(updateStatusPageIncident.mock.calls[0]![1]).toMatchObject({ status: "resolved", deliverNotifications: true, restoreComponentStatus: false });
+    expect(updateStatusPageIncident.mock.calls[0]![2]).toEqual({ restoreWhenOpen: true });
     await post({ status: "resolved", message: "Done", restoreComponentStatus: false });
     expect(updateStatusPageIncident.mock.calls[1]![1]).toMatchObject({ restoreComponentStatus: false });
+    expect(updateStatusPageIncident.mock.calls[1]![2]).toEqual({ restoreWhenOpen: false });
+  });
+
+  it("rejects a NUL character in the message", async () => {
+    expect((await post({ status: "monitoring", message: "a\u0000b" })).status).toBe(400);
+    expect(updateStatusPageIncident).not.toHaveBeenCalled();
   });
 
   it("maps core failures: forbidden 403, not found 404, stale 409", async () => {

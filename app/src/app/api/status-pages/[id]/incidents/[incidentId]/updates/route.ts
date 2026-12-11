@@ -16,7 +16,7 @@ const bodySchema = z
     status: z.enum(["investigating", "identified", "monitoring", "resolved"]),
     message: z.string().min(1, "Update message is required").max(10000, "Update message too long"),
     notifySubscribers: z.boolean().default(false),
-    // Same default as the dashboard: resolving puts the incident's components back to operational.
+    // Default: components are restored when this update first resolves the incident, never on a follow-up note.
     restoreComponentStatus: z.boolean().optional(),
   })
   .strict();
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const originError = requireSessionSameOrigin(request, authCtx.isCliAuth);
     if (originError) return originError;
 
-    const read = await readJsonBody(request);
+    const read = await readJsonBody(request, undefined, { rejectNul: true });
     if (read instanceof NextResponse) return read;
     const parsed = bodySchema.safeParse(read.body);
     if (!parsed.success) {
@@ -47,8 +47,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
       status,
       body: message,
       deliverNotifications: notifySubscribers,
-      restoreComponentStatus: restoreComponentStatus ?? status === "resolved",
-    });
+      restoreComponentStatus: restoreComponentStatus ?? false,
+    }, { restoreWhenOpen: status === "resolved" && restoreComponentStatus === undefined });
     if (!result.success) {
       if (result.forbidden) return await permissionDeniedResponse(authCtx.organizationId, result.message);
       return NextResponse.json({ error: result.message }, { status: httpStatusForIncidentFailure(result) });

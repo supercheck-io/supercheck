@@ -9461,9 +9461,9 @@ paths:
         (ISO 8601 with an offset or `Z`) to post an incident that already ended:
         it is created resolved, dated to that window, never notifies subscribers
         (`notifySubscribers: true` is rejected), and leaves component status
-        unchanged. `startedAt` must be before `resolvedAt`, `resolvedAt` not in
-        the future, and `startedAt` at most 90 days ago. Unknown body fields are
-        rejected with 400."
+        unchanged. `resolvedAt` must be at least one minute after `startedAt`,
+        `resolvedAt` not in the future, and `startedAt` at most 90 days ago.
+        Unknown body fields are rejected with 400."
       requestBody:
         required: true
         content:
@@ -9478,6 +9478,7 @@ paths:
                 name:
                   type: string
                   maxLength: 255
+                  minLength: 1
                 status:
                   type: string
                   enum:
@@ -9589,11 +9590,14 @@ paths:
       summary: Post an update to a public status page incident
       tags:
         - Status Pages
-      description: Posts a status update with the same behaviour as the dashboard.
-        Requires `status_page:update`. Status `resolved` resolves the incident
-        and, unless `restoreComponentStatus` is false, returns its components to
-        operational. Subscribers are notified only when `notifySubscribers` is
-        true. Unknown body fields are rejected with 400.
+      description: "Posts a status update with the same behaviour as the dashboard.
+        Requires `status_page:update`. Status `resolved` resolves the incident.
+        Unless `restoreComponentStatus` is false, the first resolve returns its
+        components to operational, except those another open incident or a live
+        monitor controls. A follow-up update on an already resolved incident
+        restores nothing unless you send `restoreComponentStatus: true`.
+        Subscribers are notified only when `notifySubscribers` is true. Unknown
+        body fields are rejected with 400."
       requestBody:
         required: true
         content:
@@ -9621,7 +9625,8 @@ paths:
                   default: false
                 restoreComponentStatus:
                   type: boolean
-                  description: Defaults to true when status is resolved.
+                  description: Defaults to true on the update that first resolves the incident,
+                    otherwise false.
       responses:
         "201":
           description: Updated incident
@@ -9660,12 +9665,6 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-        "409":
-          description: The incident changed since it was read; retry
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
 components:

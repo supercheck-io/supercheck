@@ -13,6 +13,8 @@
     "checkStatusPageSubdomainPost",
     "uploadStatusPageAsset",
     "createStatusPageComponent",
+    "createStatusPageIncident",
+    "postStatusPageIncidentUpdate",
     "updateStatusPage",
     "updateStatusPageComponent",
     "deleteStatusPage",

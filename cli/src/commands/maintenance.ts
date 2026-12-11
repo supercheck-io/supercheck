@@ -36,6 +36,9 @@ function parseStart(value: string, timezone?: string) {
   if (value.trim().toLowerCase() === 'now') {
     let stamp: string
     try { stamp = new Date().toLocaleString('sv-SE', { timeZone: timezone }) } catch { throw new CLIError(`Unknown --timezone "${timezone}".`, ExitCode.ConfigError) }
+    // Local clock times repeat when clocks fall back; the server reads the first one, which has already passed.
+    const earlier = [30, 60].map((minutes) => new Date(Date.now() - minutes * 60_000).toLocaleString('sv-SE', { timeZone: timezone }))
+    if (earlier.some((past) => past.slice(0, 16) === stamp.slice(0, 16))) throw new CLIError('Clocks repeat this hour in that time zone, so "now" is ambiguous. Pass --start with a time after the repeated hour.', ExitCode.ConfigError)
     const [startsOn, time] = stamp.split(' ')
     return { startsOn: startsOn!, localStartTime: time!.slice(0, 5) }
   }

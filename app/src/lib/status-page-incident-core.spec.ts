@@ -28,6 +28,15 @@ beforeEach(() => {
 });
 
 // SC-448: the choice made at scheduling was written once and could never change.
+it("restores components on a first resolve only when the caller sent no choice", async () => {
+  (db.query.incidents.findFirst as jest.Mock).mockResolvedValue({ ...scheduled, status: "investigating", scheduledFor: null, scheduledUntil: null });
+  const sentRestore: unknown[] = [];
+  (db.transaction as jest.Mock).mockImplementation(async () => (sentRestore.push("tx"), null));
+  const body = { incidentId: uuid(2), statusPageId: uuid(1), status: "resolved" as const, body: "Done", restoreComponentStatus: false };
+  await updateStatusPageIncident(actor, body as never, { restoreWhenOpen: true });
+  expect(db.transaction).toHaveBeenCalledTimes(1);
+});
+
 it("changes the start and end notice choice of scheduled maintenance, and audits it", async () => {
   const result = await updateStatusPageIncident(actor, { ...input, maintenanceNotifications: true } as never);
   expect(result.success).toBe(true);
@@ -87,8 +96,9 @@ describe("retrospective incidents", () => {
 
   it.each([
     ["one time only", window(ago(2), undefined), "together"],
-    ["start not before end", window(ago(1), ago(1)), "before resolvedAt"],
-    ["start after end", window(ago(1), ago(2)), "before resolvedAt"],
+    ["start not before end", window(ago(1), ago(1)), "at least one minute"],
+    ["start after end", window(ago(1), ago(2)), "at least one minute"],
+    ["under a minute long", window(new Date(now.getTime() - 40_000), new Date(now.getTime() - 10_000)), "at least one minute"],
     ["end in the future", window(ago(1), new Date(now.getTime() + 1000)), "future"],
     ["start older than 90 days", window(ago(91), ago(1)), "90 days"],
     ["an open status", window(ago(2), ago(1), "investigating"), "status resolved"],
@@ -101,7 +111,7 @@ describe("retrospective incidents", () => {
       statusPageId: uuid(1), name: "Past", status: "resolved", affectedComponentIds: [uuid(5)],
       startedAt: new Date(Date.now() - 1000), resolvedAt: new Date(Date.now() - 5000),
     } as never);
-    expect(result).toEqual({ success: false, message: "startedAt must be before resolvedAt" });
+    expect(result).toEqual({ success: false, message: "A retrospective incident must last at least one minute" });
     expect(db.transaction).not.toHaveBeenCalled();
   });
 

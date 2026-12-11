@@ -78,7 +78,8 @@ export function retrospectiveError(
   if (!startedAt || !resolvedAt) return "startedAt and resolvedAt must be sent together";
   if (data.status !== "resolved") return "A retrospective incident must have status resolved";
   if (data.deliverNotifications) return "A retrospective incident never notifies subscribers";
-  if (startedAt >= resolvedAt) return "startedAt must be before resolvedAt";
+  // Uptime bars read an interval under a minute as "never open", so a shorter outage would not show.
+  if (resolvedAt.getTime() - startedAt.getTime() < 60_000) return "A retrospective incident must last at least one minute";
   if (resolvedAt > now) return "resolvedAt cannot be in the future";
   if (startedAt.getTime() < now.getTime() - RETROSPECTIVE_MAX_AGE_DAYS * 86_400_000)
     return `startedAt cannot be more than ${RETROSPECTIVE_MAX_AGE_DAYS} days ago`;
@@ -454,7 +455,7 @@ export type UpdateStatusPageIncidentResult =
 export async function updateStatusPageIncident(
   actor: StatusPageIncidentActor,
   data: UpdateIncidentStatusData,
-  options?: { expectedStatus?: string },
+  options?: { expectedStatus?: string; restoreWhenOpen?: boolean },
 ): Promise<UpdateStatusPageIncidentResult> {
   const { userId, organizationId, project } = actor;
   try {
@@ -490,8 +491,10 @@ export async function updateStatusPageIncident(
       return { success: false, message: "Only scheduled or in-progress maintenance has start and end notices to change" };
     }
 
+    // A caller that sent no explicit choice restores components only when this update first resolves the incident.
+    const toWrite = options?.restoreWhenOpen && existingIncident.status !== "resolved" ? { ...validatedData, restoreComponentStatus: true } : validatedData;
     const result = await db.transaction((tx) =>
-      writeStatusPageIncidentUpdate(tx, existingIncident, validatedData, userId, options?.expectedStatus),
+      writeStatusPageIncidentUpdate(tx, existingIncident, toWrite, userId, options?.expectedStatus),
     );
     if (!result) {
       return { success: false, message: "The public incident changed since it was read; refresh and try again" };

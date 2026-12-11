@@ -27,7 +27,7 @@ statusIncidentCommand.command('create')
   .requiredOption('--status-page <id>', 'Status page UUID')
   .requiredOption('--title <title>', 'Incident title (max 255 characters)')
   .option('--component <id>', 'Affected component UUID (repeatable)', collect, [])
-  .option('--component-status <status>', 'Component status to show (required with --impact none)')
+  .addOption(new Option('--component-status <status>', 'Component status to show (required with --impact none)').choices(['operational', 'degraded_performance', 'partial_outage', 'major_outage']))
   .addOption(new Option('--impact <impact>', 'Public impact').choices(['none', 'minor', 'major', 'critical']).default('minor'))
   .addOption(new Option('--status <status>', 'Initial status (default: investigating)').choices(STATUSES))
   .option('--message <message>', 'Public message')
@@ -41,6 +41,9 @@ statusIncidentCommand.command('create')
     requireUuids([['--status-page', options.statusPage], ...options.component.map((id): [string, string] => ['--component', id])])
     if (!options.component.length) throw new CLIError('Pass at least one --component.', ExitCode.ConfigError)
     if (options.startedAt && options.notify) throw new CLIError('A retrospective incident never notifies subscribers; drop --notify.', ExitCode.ConfigError)
+    for (const [flag, value] of [['--started-at', options.startedAt], ['--resolved-at', options.resolvedAt]] as const) {
+      if (value && !/(Z|[+-]\d{2}:\d{2})$/i.test(value.trim())) throw new CLIError(`${flag} needs an explicit offset, for example 2026-12-01T10:00:00Z or 2026-12-01T10:00:00+02:00.`, ExitCode.ConfigError)
+    }
     if (Boolean(options.startedAt) !== Boolean(options.resolvedAt)) throw new CLIError('--started-at and --resolved-at go together.', ExitCode.ConfigError)
     const body = {
       name: options.title,
@@ -76,7 +79,7 @@ statusIncidentCommand.command('update <id>')
     postUpdate(id, options, options.status, 'Update posted'))
 
 statusIncidentCommand.command('resolve <id>')
-  .description('Resolve a public incident; its components return to operational')
+  .description('Resolve a public incident; its components return to operational unless another open incident or a monitor controls them')
   .requiredOption('--status-page <id>', 'Status page UUID')
   .requiredOption('--message <message>', 'Public message')
   .option('--notify', 'Notify status page subscribers (off by default)')
