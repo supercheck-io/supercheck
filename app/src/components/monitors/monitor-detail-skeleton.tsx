@@ -68,7 +68,7 @@ export function MonitorDetailSkeleton() {
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:flex-nowrap">
               <Skeleton className="size-8" />
               <Skeleton className="size-8" />
               <Skeleton className="h-8 w-36" />
