@@ -8,15 +8,16 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ## [Unreleased]
 
-## [1.8.0] - 2026-12-07
+## [1.8.0] - 2026-12-11
 
-This release adds two-factor authentication, deploy tracking and a Help menu, and makes runs, monitors, incidents and billing more reliable.
+This release adds two-factor authentication, deploy tracking, status page incident automation and a Help menu, and makes runs, monitors, incidents and billing more reliable.
 
 ### Added
 
 - **Two-factor authentication.** Protect your account with an authenticator app and backup codes. Turn it on under **Account → Security**.
 - **Deploy tracking.** Record deploys from CI, the API or `supercheck deployments` (CLI 0.8.0). Service pages list recent deploys, and AI SRE investigations take them into account.
 - **HTTPS for custom status page domains.** Status pages on your own domain get a certificate automatically. Point the domain's CNAME at the address shown in the status page settings, then select **Verify DNS**.
+- **Status page incidents from CI.** Post, update and resolve public status page incidents from the API or `supercheck status-incident` (CLI 0.8.0), and record a past outage with its start and end times. Automatic incidents take an impact level and a subscriber-notification choice per component.
 - **Help menu.** The sidebar's Help menu links to the docs and the changelog and shows the app version.
 
 ### Fixed
@@ -34,6 +35,15 @@ This release adds two-factor authentication, deploy tracking and a Help menu, an
 - **Run details.** Run details link to the console log, and the failure reason names the first failing test.
 - **Check timeouts.** Monitor check timeouts are capped at 300 seconds.
 - **Supercheck Cloud.** Plan limits, usage reporting, seat changes and account recovery are more reliable.
+- **Monitor response time.** For a monitor checked from several locations, **Current** now shows the average of the latest check in each location, and a tooltip lists them.
+- **Monitor page.** The monitor detail page no longer shifts while its data loads, and the filters and alert form are tidier.
+- **Microsoft Teams.** A Teams channel whose webhook URL no longer exists now fails **Test connection** and alert delivery with a clear message instead of reporting success.
+- **k6 runs.** Very short k6 runs now have a report and console log, a k6 script that never ends is stopped at its planned duration, and the Playground runs k6 directly when only one location can run it.
+- **Secrets in logs.** A script that prints its environment no longer writes encoded secrets to the run log.
+- **Super Admin.** On Supercheck Cloud, Super Admin access requires two-factor authentication, and a super admin can no longer impersonate another super admin.
+- **Audit and limits.** Notification channel changes and test runs started through the API or CLI are in the audit log, draft status pages no longer count toward the status page limit, and usage no longer counts deleted projects.
+- **Database connections.** Pages that refresh often, such as an open monitor, respond faster.
+- **MCP tools.** Every MCP tool now describes its result shape, so clients can read it.
 - **CLI logout.** `supercheck logout` now revokes only the token it signed in with. Job trigger keys and tokens created with it keep working, so CI pipelines are not broken, and logout says how many it left active. Revoking or disabling a token from the dashboard still revokes everything created with it. Once a token has logged out it cannot be revoked from the dashboard, so revoke the keys it left active one by one, or revoke the token that created it.
 
 ## [1.7.0] - 2026-12-05

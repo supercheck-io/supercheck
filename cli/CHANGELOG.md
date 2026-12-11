@@ -6,9 +6,9 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
-## [0.8.0] - 2026-12-07
+## [0.8.0] - 2026-12-11
 
-This release adds deploy tracking and monitor flags.
+This release adds deploy tracking, status page incident commands and monitor flags.
 
 ### Upgrade notes
 
@@ -18,6 +18,9 @@ This release adds deploy tracking and monitor flags.
 
 - **Deploy tracking.** `deployments record` records a deploy of a service, filling in the commit, author, run link and run reference in GitHub Actions and GitLab CI. `deployments list` lists recorded deploys. Needs a server with deploy tracking.
 - **Monitor flags.** `monitor create` and `monitor update` take `--location` and `--location-strategy`, website SSL flags (`--ssl-check`, `--ssl-warning-days`, `--ssl-alert`), `--request-header`, `--body`, `--body-file`, `--expected-status`, `--keyword`, `--keyword-absent`, and alert flags (`--alerts`, `--failure-threshold`, `--recovery-threshold`, `--notify`, `--incident`, `--incident-severity`).
+- **Status page incidents.** `status-incident create`, `update` and `resolve` post and manage public status page incidents from CI, with `--notify` for subscribers. `--started-at` and `--resolved-at` record an incident that already ended.
+- **Publish on resolve.** `incident resolve --publish` also posts the resolution to the incident's linked status pages.
+- **Start now.** `maintenance create --start now` starts the window immediately, and `--json` returns its `id`.
 - **`validate` checks monitors.** `supercheck validate` also checks the monitors in the config offline and lists every problem.
 
 ### Changed
@@ -31,6 +34,7 @@ This release adds deploy tracking and monitor flags.
 - **Flaky connections.** Requests that fail before they are sent (connect timeout, refused, DNS) are retried, writes included. A read request that times out is retried once; file and export downloads are not.
 - **Monitor method.** `monitor create` no longer adds `method` to ping, port and synthetic monitors.
 - **`plan` output.** `plan` no longer shows the reason as a status or repeats the status.
+- **Exit codes.** An option value outside its choices, such as `run list --status nope`, exits `1` with `INVALID_ARGUMENT`. `whoami --json` reports `status` for a rejected token, like other commands.
 - **Confirmation errors.** `maintenance delete`, `incident resolve` and `upgrade` without `--force` (or `--yes`) in a non-interactive session now fail with `CONFIRMATION_REQUIRED` and the command to re-run, like other commands.
 - **Output streams.** `whoami` and `doctor` print to stdout, and `health --url` checks the URL before connecting.
 - **Cancelled runs.** Run lists and filters report cancelled runs consistently.
