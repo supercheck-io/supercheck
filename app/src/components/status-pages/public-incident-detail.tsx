@@ -201,22 +201,26 @@ export function PublicIncidentDetail({
             {incident.name}
           </h1>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-gray-500 dark:text-gray-400">
-            <span className="inline-flex items-center gap-1.5">
-              <Clock className="h-4 w-4 flex-shrink-0" />
-              {formatTime(incident.createdAt)}
-            </span>
-            {incident.resolvedAt && (
-              <span className="inline-flex items-center gap-1.5 text-green-700 dark:text-green-400">
-                <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
-                {formatStatus("resolved")} {formatTime(incident.resolvedAt)}
-              </span>
-            )}
-            {incident.scheduledFor && incident.scheduledUntil && (
+            {incident.scheduledFor && incident.scheduledUntil ? (
+              // Maintenance: the window already says when it started and ended; the timeline has the rest.
               <span className="inline-flex items-center gap-1.5">
                 <Wrench className="h-4 w-4 flex-shrink-0" />
-                {t.scheduledMaintenance}:{" "}
+                <span className="sr-only">{t.scheduledMaintenance}: </span>
                 {formatMaintenanceWindow(locale, incident.scheduledFor, incident.scheduledUntil, timeZone)}
               </span>
+            ) : (
+              <>
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-4 w-4 flex-shrink-0" />
+                  {formatTime(incident.createdAt)}
+                </span>
+                {incident.resolvedAt && (
+                  <span className="inline-flex items-center gap-1.5 text-green-700 dark:text-green-400">
+                    <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
+                    {formatStatus("resolved")} {formatTime(incident.resolvedAt)}
+                  </span>
+                )}
+              </>
             )}
           </div>
         </div>
