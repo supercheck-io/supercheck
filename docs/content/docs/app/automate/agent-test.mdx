@@ -118,7 +118,7 @@ Add them on the [Variables](/docs/app/automate/variables) page. A missing one fa
 | Network | Public addresses only. A private or internal agent is unreachable |
 | Redirects | An HTTP 3xx fails and names the target. Connect to the final URL |
 | Reply size | Up to 5 MiB |
-| Local runs | `supercheck test run` and `supercheck job run --local` refuse agent tests |
+| Local runs | Agent tests don't run locally. `supercheck test run` refuses a named agent test; `--all` and a mixed `job run --local` skip them with a warning and run the rest |
 
 <Accordions>
 <Accordion title="Details" id="results-and-privacy">

@@ -448,7 +448,7 @@ Also available through `supercheck maintenance`, `/api/maintenance-windows` and 
 
 Some checks are skipped and never counted as down:
 
-- A monitor's locations cannot run checks right now (no capacity, or unreachable). With several locations, only the locations that ran are judged.
+- A monitor's locations cannot run checks right now. If a location is unreachable, only the locations that ran are judged. If a location has no capacity, the whole cycle is skipped.
 - A scheduled check waited in a busy queue for more than three times the interval (at least 3 minutes) and a newer result exists.
 
 Skipped checks record no result, downtime or alert.
