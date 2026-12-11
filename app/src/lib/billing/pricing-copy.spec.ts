@@ -1,18 +1,34 @@
 import catalog from "./plan-catalog.json";
-import { PRICING_FAQS, SHARED_PRICING_FAQS, planFeatureList } from "./pricing-copy";
+import { ENTERPRISE_PLAN, PLAN_FEATURE_TONE, PRICING_FAQS, SHARED_PRICING_FAQS, featureLead, planFeatureList } from "./pricing-copy";
 
 describe("planFeatureList", () => {
   it("gives Pro the extra-seat hint and Plus a plain members line", () => {
     const plus = planFeatureList("plus", catalog.plus.limits);
     const pro = planFeatureList("pro", catalog.pro.limits);
-    expect(plus).toContain(`${catalog.plus.limits.maxTeamMembers} team members, ${catalog.plus.limits.maxProjects} projects`);
+    expect(plus).toContainEqual({ kind: "team", text: `${catalog.plus.limits.maxTeamMembers} team members, ${catalog.plus.limits.maxProjects} projects` });
     expect(pro).toContainEqual(expect.objectContaining({ hint: expect.stringContaining("per extra member") }));
     expect(plus).toContainEqual(expect.objectContaining({ text: "$70 default overage cap" }));
-    expect(plus.at(-1)).toBe("Email support");
-    expect(pro.at(-1)).toBe("Priority email support");
+    expect(plus.at(-1)).toEqual({ kind: "support", text: "Email support" });
+    expect(pro.at(-1)).toEqual({ kind: "support", text: "Priority email support" });
     expect(planFeatureList("plus", catalog.plus.limits, "$0.01/min Playwright")).toContainEqual(
       expect.objectContaining({ hint: expect.stringContaining("Overage: $0.01/min Playwright") }),
     );
+  });
+});
+
+describe("plan feature kinds", () => {
+  it("gives every plan line a kind with an area tone, and no kind twice in a plan", () => {
+    for (const features of [planFeatureList("plus", catalog.plus.limits), planFeatureList("pro", catalog.pro.limits), ENTERPRISE_PLAN.features]) {
+      const kinds = features.map((feature) => feature.kind);
+      expect(new Set(kinds).size).toBe(kinds.length);
+      for (const kind of kinds) expect(PLAN_FEATURE_TONE[kind]).toBeDefined();
+    }
+  });
+
+  it("splits the leading amount from the rest of the line", () => {
+    expect(featureLead("3,000 Playwright minutes/month")).toEqual(["3,000", " Playwright minutes/month"]);
+    expect(featureLead("$70 default overage cap")).toEqual(["$70", " default overage cap"]);
+    expect(featureLead("Email support")).toEqual(["", "Email support"]);
   });
 });
 
