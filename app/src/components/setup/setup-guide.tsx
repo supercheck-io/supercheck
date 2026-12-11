@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -19,16 +19,14 @@ import { CHECKLIST_GROUP_TITLES, type Checklist, type ChecklistGroup } from "@/l
 import { CHECKLIST_ICONS } from "./setup-checklist";
 import type { ProjectSetupStatus } from "@/db/schema/project-setup";
 
+const noop = () => () => {};
 const GROUPS: ChecklistGroup[] = ["watch", "prove", "fix", "team"];
 const openKey = (projectId: string) => `supercheck:setup-launcher-open:${projectId}`;
 
 interface SetupGuideProps {
-  checklist: Checklist;
-  status: ProjectSetupStatus;
-  canEdit: boolean;
   projectId: string;
-  onHide?: () => void;
-  hiding?: boolean;
+  /** From the light summary: all the trigger needs, so the full checklist loads only when the sheet opens. */
+  summary: { status: ProjectSetupStatus; done: number; total: number };
 }
 
 function ProgressRing({ percent }: { percent: number }) {
@@ -47,52 +45,84 @@ function ProgressRing({ percent }: { percent: number }) {
 }
 
 /** Top-bar button that opens the setup checklist in a right-hand sheet. */
-export function SetupGuide({ checklist, status, canEdit, projectId, onHide, hiding }: SetupGuideProps) {
-  const { done, total } = checklist;
+export function SetupGuide({ projectId, summary }: SetupGuideProps) {
+  const { done, total } = summary;
   const percent = total === 0 ? 0 : Math.round((done / total) * 100);
-  const started = status === "in_progress" || done > 0;
   const small = useMediaQuery("(max-width: 639px)");
   const pathname = usePathname();
+  const queryClient = useQueryClient();
   const titleId = useId();
+  const [hiding, setHiding] = useState(false);
 
-  // Open once on the first dashboard visit to a project that has not started (not on small screens, and not on a deep link); after that, remember the last choice per browser.
-  // The button mounts only after the setup query resolves in the browser, so reading storage here is safe.
-  const [initial] = useState(() => {
+  // Auto-open once, on the first dashboard visit to a project that has not started setup (not on small screens or deep links).
+  // Only an explicit open or close is stored, so a reload never reopens it; the mount effect only marks the automatic open as seen.
+  const [autoOpened, setAutoOpened] = useState(() => {
     try {
-      const saved = localStorage.getItem(openKey(projectId));
-      if (saved === null) return { open: !started && !small && pathname === "/", first: true };
-      return { open: saved === "1", first: false };
+      return localStorage.getItem(openKey(projectId)) === null && summary.status === "not_started" && !small && pathname === "/";
     } catch {
-      return { open: false, first: false }; // storage blocked: stay closed
+      return false; // storage blocked: stay closed
     }
   });
-  const [open, setOpenState] = useState(initial.open);
+  const [open, setOpenState] = useState(autoOpened);
+  // The full checklist is fetched only once the sheet is (about to be) open.
+  const query = useProjectSetup(open ? projectId : null);
+  const data = query.data;
 
   useEffect(() => {
     try {
-      if (initial.first) localStorage.setItem(openKey(projectId), initial.open ? "1" : "0");
+      if (autoOpened) localStorage.setItem(openKey(projectId), "1");
     } catch {
       /* ignore */
     }
-  }, [projectId, initial]);
+  }, [autoOpened, projectId]);
 
   const setOpen = (next: boolean) => {
+    // Only an explicit open changes `modal`; flipping it while the automatic sheet animates out would remount it as modal and move focus.
+    if (next) setAutoOpened(false);
     setOpenState(next);
     try {
-      localStorage.setItem(openKey(projectId), next ? "1" : "0");
+      localStorage.setItem(openKey(projectId), "1");
     } catch {
       /* ignore */
     }
   };
 
+  const hide = async () => {
+    // A second click while the first is in flight would send a stale expectedUpdatedAt and show a false error.
+    if (hiding || !data) return;
+    setHiding(true);
+    try {
+      const res = await updateProjectSetup(projectId, { expectedUpdatedAt: data.state.updatedAt, status: "dismissed" });
+      setProjectSetupData(queryClient, projectId, res);
+      try {
+        localStorage.removeItem(openKey(projectId));
+      } catch {
+        /* ignore */
+      }
+    } catch (error) {
+      // A 409 means the state moved on; refetch so the retry carries the current updatedAt.
+      void queryClient.invalidateQueries({ queryKey: getProjectSetupQueryKey(projectId) });
+      toast.error(setupWriteErrorMessage(error, "Could not hide the guide. Try again."));
+    } finally {
+      setHiding(false);
+    }
+  };
+
+  const checklist = data?.checklist;
+  // Once the full checklist is loaded it is the fresher source for the counts shown in the sheet.
+  const sheetDone = checklist?.done ?? done;
+  const sheetTotal = checklist?.total ?? total;
+  const sheetPercent = sheetTotal === 0 ? 0 : Math.round((sheetDone / sheetTotal) * 100);
+  const canEdit = data?.permissions.canEdit;
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    // The automatic open is not modal: no overlay, no scroll lock and no focus change, so the dashboard stays usable.
+    <Sheet open={open} onOpenChange={setOpen} modal={!autoOpened}>
       <SheetTrigger asChild>
         <Button
           variant="outline"
           size="sm"
           data-testid="getting-started-launcher"
-          aria-label={`Setup guide, ${done} of ${total} done`}
+          aria-label={`Setup guide ${done}/${total}`}
           className="gap-2 px-2.5 sm:px-3"
         >
           <ProgressRing percent={percent} />
@@ -100,15 +130,24 @@ export function SetupGuide({ checklist, status, canEdit, projectId, onHide, hidi
           <span className="text-muted-foreground tabular-nums">{done}/{total}</span>
         </Button>
       </SheetTrigger>
-      <SheetContent side="right" aria-labelledby={titleId} className="w-full gap-0 sm:max-w-[400px]" data-testid="getting-started-panel">
+      <SheetContent
+        side="right"
+        aria-labelledby={titleId}
+        className="w-full gap-0 sm:max-w-[400px]"
+        data-testid="getting-started-panel"
+        onOpenAutoFocus={(e) => autoOpened && e.preventDefault()}
+      >
         <SheetHeader className="gap-2 border-b pr-12">
           <SheetTitle id={titleId}>Setup guide</SheetTitle>
-          <SheetDescription>{done} of {total} done</SheetDescription>
-          <Progress value={percent} className="h-1.5" aria-label={`Setup progress, ${done} of ${total} done`} />
+          <SheetDescription>{sheetDone} of {sheetTotal} done</SheetDescription>
+          <Progress value={sheetPercent} className="h-1.5" aria-label={`Setup progress, ${sheetDone} of ${sheetTotal} done`} />
         </SheetHeader>
         <div className="flex-1 space-y-5 overflow-y-auto p-4">
+          {!checklist ? (
+            <p className="px-2 text-sm text-muted-foreground">{query.isError ? "Could not load the checklist." : "Loading…"}</p>
+          ) : null}
           {GROUPS.map((group) => {
-            const items = checklist.items.filter((item) => item.group === group);
+            const items = (checklist?.items ?? []).filter((item) => item.group === group);
             if (items.length === 0) return null;
             return (
               <section key={group} aria-label={CHECKLIST_GROUP_TITLES[group]} className="space-y-1">
@@ -149,11 +188,11 @@ export function SetupGuide({ checklist, status, canEdit, projectId, onHide, hidi
         <SheetFooter className="border-t">
           <Button asChild>
             <Link href={`/setup?project=${projectId}`} onClick={() => setOpen(false)}>
-              {canEdit ? "Open full setup" : "View checklist"}
+              {canEdit === false ? "View checklist" : "Open full setup"}
             </Link>
           </Button>
-          {canEdit && onHide ? (
-            <Button variant="ghost" onClick={onHide} disabled={hiding}>
+          {canEdit ? (
+            <Button variant="ghost" onClick={hide} disabled={hiding}>
               Hide guide
             </Button>
           ) : null}
@@ -165,51 +204,24 @@ export function SetupGuide({ checklist, status, canEdit, projectId, onHide, hidi
 
 /**
  * Top-bar slot (D15). Same rule as the sidebar: the button shows while setup is in progress, or not started on
- * an empty project (the setup response's `projectEmpty`), so existing projects are not nagged after an upgrade.
- * A disabled flag, an error, a finished or hidden setup, and the setup page itself show nothing.
+ * an empty project, so existing projects are not nagged after an upgrade. It renders from the light summary
+ * (seeded by the layout); the full checklist loads only when the sheet opens. A disabled flag, an error, a
+ * finished or hidden setup, and the setup page itself show nothing.
  */
 export function SetupGuideButton() {
   const { setupFeatures } = useAppConfig();
   const project = useProjectContextSafe()?.currentProject ?? null;
   const pathname = usePathname();
-  const queryClient = useQueryClient();
-  const [hiding, setHiding] = useState(false);
   const onSetupPage = Boolean(pathname?.startsWith("/setup"));
-  // The light summary (seeded by the layout) decides whether to show; the full checklist loads only when it does.
-  const summary = useProjectSetupSummary(setupFeatures.setup && !onSetupPage ? project?.id : null).data;
-  const show = Boolean(summary && (summary.status === "in_progress" || (summary.status === "not_started" && summary.projectEmpty)));
-  const query = useProjectSetup(show ? project?.id : null);
+  const query = useProjectSetupSummary(setupFeatures.setup && !onSetupPage ? project?.id : null);
+  const summary = query.data;
+  // The summary is seeded by the layout, so the button would render on the server, where storage and media queries are unknown.
+  // Wait for hydration so the automatic-open decision always sees the browser.
+  const hydrated = useSyncExternalStore(noop, () => true, () => false);
 
-  if (!setupFeatures.setup || !project || onSetupPage || !show) return null;
-  if (query.isPending || query.isError || !query.data) return null;
-  const { state, checklist, permissions, projectEmpty } = query.data;
-  if (!(state.status === "in_progress" || (state.status === "not_started" && projectEmpty))) return null;
-
-  const hide = async () => {
-    // A second click while the first is in flight would send a stale expectedUpdatedAt and show a false error.
-    if (hiding) return;
-    setHiding(true);
-    try {
-      const res = await updateProjectSetup(project.id, { expectedUpdatedAt: state.updatedAt, status: "dismissed" });
-      setProjectSetupData(queryClient, project.id, res);
-    } catch (error) {
-      // A 409 means the state moved on; refetch so the retry carries the current updatedAt.
-      void queryClient.invalidateQueries({ queryKey: getProjectSetupQueryKey(project.id) });
-      toast.error(setupWriteErrorMessage(error, "Could not hide the guide. Try again."));
-    } finally {
-      setHiding(false);
-    }
-  };
-
-  return (
-    <SetupGuide
-      key={project.id}
-      checklist={checklist}
-      status={state.status}
-      canEdit={permissions.canEdit}
-      projectId={project.id}
-      onHide={hide}
-      hiding={hiding}
-    />
-  );
+  if (!setupFeatures.setup || !project || onSetupPage) return null;
+  // Hold the button's place while the summary loads (or until hydration) so the header does not shift.
+  if (!summary || !hydrated) return query.isPending || !hydrated ? <div className="h-8 w-9 sm:w-[8.5rem]" aria-hidden="true" /> : null;
+  if (!(summary.status === "in_progress" || (summary.status === "not_started" && summary.projectEmpty))) return null;
+  return <SetupGuide key={project.id} projectId={project.id} summary={summary} />;
 }

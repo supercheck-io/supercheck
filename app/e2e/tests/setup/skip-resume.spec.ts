@@ -65,7 +65,7 @@ test.describe('Project setup skip and resume @setup', SIGN_UP_GATED, () => {
     await expect(stepButton(page, 'statusPage')).toContainText('Skipped');
     await expect(page.getByTestId('setup-review')).toContainText('Skipped: Alerts, Status page');
 
-    // Nothing was created, so the dashboard checklist keeps every item open.
+    // Nothing was created, so the Setup guide keeps every item open.
     await page.goto('/');
     await waitForHydration(page);
     const launcher = page.getByTestId('getting-started-launcher');

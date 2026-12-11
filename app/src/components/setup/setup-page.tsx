@@ -198,7 +198,7 @@ export function SetupPage() {
       <>
         <Button onClick={() => setWizardOpen(true)}>{state.status === "in_progress" ? "Continue" : "Start setup"}</Button>
         <Button variant="ghost" onClick={() => void write("dismissed")}>
-          Dismiss
+          Hide guide
         </Button>
       </>
     )
@@ -215,7 +215,7 @@ export function SetupPage() {
       />
       {!permissions.canEdit ? <Alert variant="info">You have view access. A project admin can finish setup.</Alert> : null}
       {state.status === "dismissed" ? (
-        <Alert variant="info">Getting started was dismissed. The dashboard shows its usual content; Project setup stays in Cmd+K and Organization &gt; Projects.</Alert>
+        <Alert variant="info">The setup guide was hidden. The top bar no longer shows it; Project setup stays in Cmd+K and Organization &gt; Projects.</Alert>
       ) : null}
       <SetupChecklist checklist={checklist} />
     </div>
