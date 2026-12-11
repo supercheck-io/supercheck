@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { SiteHeader } from "../../../components/site-header";
 import { SiteFooter } from "../../../components/site-footer";
-import { CheckList, Screenshot, SolutionCards, StepVisual, primaryButton, textLink } from "../../../components/landing/ui";
+import { CheckList, SolutionCards, StepVisual, primaryButton, textLink } from "../../../components/landing/ui";
 import { getSolution, solutions } from "../../../lib/solutions";
 import { SIGN_UP_URL } from "../../../lib/site-nav";
 import { JsonLd } from "../../../components/json-ld";
