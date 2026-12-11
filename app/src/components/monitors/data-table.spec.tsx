@@ -28,7 +28,7 @@ describe("monitors DataTable paging", () => {
     expect(screen.getByText("Monitor 0")).toBeInTheDocument();
   });
 
-  it("gives every data column the same width, row controls excepted", async () => {
+  it("splits spare width between fill columns and gives other columns an even gap", async () => {
     const fillColumns: ColumnDef<Row>[] = [
       { accessorKey: "name", meta: { fill: true }, header: "Name", cell: ({ getValue }) => getValue() },
       { id: "target", meta: { fill: true }, header: "Target", cell: () => "https://example.com" },
@@ -38,18 +38,20 @@ describe("monitors DataTable paging", () => {
     ];
     render(<DataTable columns={fillColumns} data={rows(1)} pageSize={10} hideToolbar />, { wrapper });
     await act(async () => {});
-    // Four data columns: 25% each.
+    // Two fill columns: 50% each.
     for (const [header, cell] of [["Name", "Monitor 0"], ["Target", "https://example.com"]]) {
       expect(screen.getByRole("columnheader", { name: header })).toHaveClass("max-w-0", "min-w-28");
-      expect(screen.getByRole("columnheader", { name: header })).toHaveStyle({ width: "25%" });
-      expect(screen.getByRole("cell", { name: cell })).toHaveStyle({ width: "25%" });
+      expect(screen.getByRole("columnheader", { name: header })).toHaveStyle({ width: "50%" });
+      expect(screen.getByRole("cell", { name: cell })).toHaveStyle({ width: "50%" });
     }
     for (const [header, cell] of [["Type", "HTTP"], ["Status", "Up"]]) {
       expect(screen.getByRole("columnheader", { name: header })).not.toHaveClass("max-w-0");
-      expect(screen.getByRole("columnheader", { name: header })).toHaveStyle({ width: "25%" });
-      expect(screen.getByRole("cell", { name: cell })).toHaveStyle({ width: "25%" });
+      expect(screen.getByRole("columnheader", { name: header })).toHaveClass("pr-8");
+      expect(screen.getByRole("cell", { name: cell })).toHaveClass("pr-8");
+      expect(screen.getByRole("cell", { name: cell }).getAttribute("style")).toBeNull();
     }
-    // The row menu keeps its natural width.
+    // The row menu keeps its natural width and no gap.
     expect(screen.getByRole("cell", { name: "menu" }).getAttribute("style")).toBeNull();
+    expect(screen.getByRole("cell", { name: "menu" })).not.toHaveClass("pr-8");
   });
 });
