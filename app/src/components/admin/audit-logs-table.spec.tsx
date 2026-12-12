@@ -4,8 +4,11 @@ import { AuditLogsTable } from "./audit-logs-table";
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 jest.mock("./audit-table-toolbar", () => ({ AuditTableToolbar: () => null }));
 jest.mock("./admin-data-table", () => ({
-  AdminDataTable: ({ data }: { data: { id: string }[] }) => (
-    <ul>{data.map((row) => <li key={row.id}>{row.id}</li>)}</ul>
+  AdminDataTable: ({ data, footerExtra }: { data: { id: string }[]; footerExtra?: React.ReactNode }) => (
+    <>
+      <ul>{data.map((row) => <li key={row.id}>{row.id}</li>)}</ul>
+      {footerExtra}
+    </>
   ),
 }));
 
@@ -32,7 +35,7 @@ describe("AuditLogsTable", () => {
     expect(await screen.findByText("a")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0][0])).not.toContain("cursor=");
-    expect(screen.getByText(/Showing the newest 2 of 3 events/)).toBeInTheDocument();
+    expect(screen.getByText(/2 newest of 3; search and filters cover these/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Load older events" }));
 

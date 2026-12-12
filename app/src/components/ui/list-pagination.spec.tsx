@@ -54,3 +54,8 @@ it("uses the singular noun for a single row", () => {
   setup({ total: 1, pageIndex: 0, pageCount: 1 });
   expect(screen.getByText("Total 1 member")).toBeInTheDocument();
 });
+
+it("renders extra footer content beside the total", () => {
+  setup({ totalExtra: <button type="button">Load older</button> });
+  expect(screen.getByRole("button", { name: "Load older" })).toBeInTheDocument();
+});

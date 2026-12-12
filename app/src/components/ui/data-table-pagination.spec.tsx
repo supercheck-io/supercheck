@@ -17,7 +17,7 @@ jest.mock("@/components/ui/select", () => ({
 type Row = { name: string };
 const rows: Row[] = Array.from({ length: 23 }, (_, i) => ({ name: i % 2 ? `odd-${i}` : `even-${i}` }));
 
-function Harness({ itemName, filter }: { itemName?: string; filter?: string }) {
+function Harness({ itemName, filter, extra }: { itemName?: string; filter?: string; extra?: React.ReactNode }) {
   const table = useReactTable({
     data: rows,
     columns: [{ accessorKey: "name" }],
@@ -27,7 +27,7 @@ function Harness({ itemName, filter }: { itemName?: string; filter?: string }) {
     initialState: { pagination: { pageIndex: 0, pageSize: 10 } },
     state: filter ? { globalFilter: filter } : undefined,
   });
-  return <DataTablePagination table={table} itemName={itemName} />;
+  return <DataTablePagination table={table} itemName={itemName} totalExtra={extra} />;
 }
 
 it("labels the total with the item name and counts pages from the table", () => {
@@ -56,4 +56,9 @@ it("returns to the first page and changes the page size", () => {
   expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Rows per page"), { target: { value: "25" } });
   expect(screen.getByText("Page 1 of 1")).toBeInTheDocument();
+});
+
+it("passes extra footer content through to the footer", () => {
+  render(<Harness extra={<button type="button">Load older</button>} />);
+  expect(screen.getByRole("button", { name: "Load older" })).toBeInTheDocument();
 });
