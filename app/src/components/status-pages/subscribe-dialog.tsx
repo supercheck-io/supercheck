@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { subscribeToStatusPage } from "@/actions/subscribe-to-status-page";
 import { toast } from "sonner";
+import { unstable_isUnrecognizedActionError } from "next/navigation";
 import { maskWebhookEndpoint } from "@/lib/webhook-utils";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
@@ -222,6 +223,10 @@ export function SubscribeDialog({
     setWebhookVerificationPending(false);
   };
 
+  // A tab opened before a deploy posts an action ID the new build no longer has.
+  const thrownSubscribeError = (error: unknown) =>
+    unstable_isUnrecognizedActionError(error) ? t.toastPageOutdated : t.toastFailedToSubscribe;
+
   const getFailureDescription = (
     message: string | undefined,
     fallbackDescription: string,
@@ -264,8 +269,8 @@ export function SubscribeDialog({
           ),
         });
       }
-    } catch {
-      toast.error(t.toastFailedToSubscribe);
+    } catch (error) {
+      toast.error(thrownSubscribeError(error));
     } finally {
       setIsSubmitting(false);
     }
@@ -304,8 +309,8 @@ export function SubscribeDialog({
           ),
         });
       }
-    } catch {
-      toast.error(t.toastFailedToSubscribe);
+    } catch (error) {
+      toast.error(thrownSubscribeError(error));
     } finally {
       setIsSubmitting(false);
     }
@@ -345,8 +350,8 @@ export function SubscribeDialog({
           ),
         });
       }
-    } catch {
-      toast.error(t.toastFailedToSubscribe);
+    } catch (error) {
+      toast.error(thrownSubscribeError(error));
     } finally {
       setIsSubmitting(false);
     }
