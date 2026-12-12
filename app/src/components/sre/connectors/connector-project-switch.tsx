@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronsUpDown } from "lucide-react";
+import { ChevronsUpDown, FolderOpen } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useProjectContextSafe } from "@/hooks/use-project-context";
+import { TYPE_TEXT, typeTone } from "@/lib/type-tones";
 
 /** Switches the project whose connectors are listed; hidden for a single-project org. */
 export function ConnectorProjectSwitch() {
@@ -21,13 +22,10 @@ export function ConnectorProjectSwitch() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          className="flex h-8"
-        >
-          Switch project
-          <ChevronsUpDown className="ml-2 h-3.5 w-3.5" />
+        <Button variant="outline" className="max-w-56" aria-label={`Switch project, current project ${currentProject.name}`}>
+          <FolderOpen className={`mr-2 h-4 w-4 shrink-0 ${TYPE_TEXT[typeTone("admin", "project")]}`} aria-hidden="true" />
+          <span className="truncate">{currentProject.name}</span>
+          <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-h-64 min-w-48 overflow-y-auto">

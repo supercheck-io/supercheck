@@ -292,14 +292,7 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
         {/* Header with Save Button */}
         <div className="flex items-center justify-between">
           <div>
-            <p className="flex items-center gap-1 text-base font-medium">
-              Overage cap and alerts
-              <InfoPopover
-                label="About overage cap and alerts"
-                title="Overage cap and alerts"
-                description="Limit overage spending and choose who gets usage emails."
-              />
-            </p>
+            <p className="text-base font-medium">Overage cap and alerts</p>
           </div>
           <Button
             onClick={() => void handleSave()}
@@ -341,14 +334,14 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
                           : "Alerts go out at this amount. Usage keeps running past it."}
                         bullets={enableLimit ? ["Excludes your subscription fee and taxes. In-flight usage can go slightly past the cap."] : undefined}
                       />
+                      {capSource && !capEdited && (
+                        <Badge variant="secondary" className="ms-1 text-xs font-normal">
+                          {capSource === "plan_default" ? "Plan default" : "Custom"}
+                        </Badge>
+                      )}
                     </p>
-                    {capSource && !capEdited && (
-                      <Badge variant="secondary" className="mt-1 text-xs">
-                        {capSource === "plan_default" ? "Plan default" : "Custom"}
-                      </Badge>
-                    )}
                     {canEditLimit && planDefaultDollars !== null && (capSource === "custom" || capEdited) && (
-                      <Button type="button" variant="link" size="sm" className="block h-auto p-0 text-xs"
+                      <Button type="button" variant="link" size="sm" className="mt-1 block h-auto p-0 text-xs text-muted-foreground"
                         disabled={saving || loading || loadError}
                         onClick={() => void handleSave(true)}>
                         Use plan default (${planDefaultDollars.toFixed(2)}, hard stop)

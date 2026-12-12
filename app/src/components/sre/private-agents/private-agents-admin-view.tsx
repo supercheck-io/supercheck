@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { KeyRound, Loader2, Plus, RadioTower } from "lucide-react";
+import { Loader2, Plus, RadioTower } from "lucide-react";
 import { toast } from "sonner";
 import { copyToClipboard } from "./copy-to-clipboard";
 
@@ -164,7 +164,7 @@ export function PrivateAgentsAdminView({
           className="min-h-[420px]"
           title="No private agents registered"
           description="Register a Private Agent to run connectors inside your private network without exposing it."
-          icon={<KeyRound className="h-10 w-10" />}
+          icon={<RadioTower className="h-10 w-10" />}
           action={
             <Button onClick={() => setIsRegisterOpen(true)}>
               <Plus className="mr-2 h-4 w-4" />

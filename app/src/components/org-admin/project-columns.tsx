@@ -83,7 +83,7 @@ export function createProjectColumns(): ColumnDef<Project>[] {
     },
     {
       accessorKey: "name",
-      meta: { label: "Project", fill: true },
+      meta: { label: "Project", fill: true, fillShare: 30 },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Project" />
       ),
@@ -99,16 +99,6 @@ export function createProjectColumns(): ColumnDef<Project>[] {
               {project.name}
             </span>
             {project.isDefault && <TableBadge tone="info" compact>Default</TableBadge>}
-            {project.deleted && (
-              <span className="flex min-w-0 shrink-0 items-center gap-1.5" title={project.deleted.until ? `Restorable until ${formatRestoreDeadline(project.deleted.until)}, then deleted permanently` : undefined}>
-                <TableBadge tone="warning" compact>Deleted</TableBadge>
-                {project.deleted.until && (
-                  <span className="hidden whitespace-nowrap text-xs text-muted-foreground xl:inline">
-                    until {new Date(project.deleted.until).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-                  </span>
-                )}
-              </span>
-            )}
           </div>
         );
       },
@@ -121,7 +111,7 @@ export function createProjectColumns(): ColumnDef<Project>[] {
     },
     {
       accessorKey: "description",
-      meta: { fill: true },
+      meta: { fill: true, fillShare: 25 },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Description" />
       ),
@@ -144,7 +134,22 @@ export function createProjectColumns(): ColumnDef<Project>[] {
       ),
       cell: ({ row }) => {
         const project = row.original;
-        if (project.deleted) return <span className="text-sm text-muted-foreground">—</span>;
+        // A deleted project has no members to show; this column says how long it can be restored, so the name keeps its width.
+        if (project.deleted) {
+          return (
+            <span
+              className="flex h-8 min-w-0 items-center gap-1.5"
+              title={project.deleted.until ? `Restorable until ${formatRestoreDeadline(project.deleted.until)}, then deleted permanently` : undefined}
+            >
+              <TableBadge tone="warning" compact>Deleted</TableBadge>
+              {project.deleted.until && (
+                <span className="truncate whitespace-nowrap text-xs text-muted-foreground">
+                  until {new Date(project.deleted.until).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                </span>
+              )}
+            </span>
+          );
+        }
         const count = project.membersCount;
         const members = project.members || [];
 

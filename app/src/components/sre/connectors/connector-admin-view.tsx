@@ -693,6 +693,9 @@ export function ConnectorAdminView({
   return (
     <div className="space-y-4">
       {connectors.length === 0 ? (
+        <>
+        {/* The project scope sits top right, like the table toolbar's, not among the empty state's actions. */}
+        <div className="flex justify-end empty:hidden"><ConnectorProjectSwitch /></div>
         <DashboardEmptyState
           className="min-h-[420px]"
           title="No integrations configured"
@@ -701,7 +704,6 @@ export function ConnectorAdminView({
           action={
             <div className="flex flex-col gap-2 sm:flex-row">
               <SreSetupGuideDialog status={setupStatus} />
-              <ConnectorProjectSwitch />
               <Button onClick={() => setIsCreateOpen(true)}>
                 <Plus className="mr-2 h-4 w-4" />
                 Add connector
@@ -709,6 +711,7 @@ export function ConnectorAdminView({
             </div>
           }
         />
+        </>
       ) : (
         <DataTable
           columns={columns}
