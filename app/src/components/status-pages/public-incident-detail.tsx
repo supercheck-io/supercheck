@@ -18,7 +18,7 @@ import {
 import { SupportContactButton } from "./support-contact-button";
 import { StatusPageBranding } from "./status-page-branding";
 import { SubscribeDialog } from "./subscribe-dialog";
-import { formatIncidentDuration, INCIDENT_EDGE, INCIDENT_LABEL, incidentSeverityKey, incidentStatusDot, isMaintenanceIncident } from "./public-incident-tones";
+import { formatIncidentDuration, INCIDENT_EDGE, INCIDENT_LABEL, incidentSeverityKey, incidentStatusDot, isMaintenanceIncident, textDirection } from "./public-incident-tones";
 
 type IncidentStatus =
   | "investigating"
@@ -202,7 +202,7 @@ export function PublicIncidentDetail({
               {formatStatus(incident.status)}
             </span>
           </div>
-          <h1 className="mt-3 break-words text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">
+          <h1 dir="auto" className="mt-3 break-words text-start text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">
             {incident.name}
           </h1>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-gray-500 dark:text-gray-400">
@@ -211,7 +211,10 @@ export function PublicIncidentDetail({
               <span className="inline-flex items-center gap-1.5">
                 <Wrench className="h-4 w-4 flex-shrink-0" />
                 <span className="sr-only">{t.scheduledMaintenance}: </span>
-                {formatMaintenanceWindow(locale, incident.scheduledFor, incident.scheduledUntil, timeZone)}
+                {(() => {
+                  const range = formatMaintenanceWindow(locale, incident.scheduledFor, incident.scheduledUntil, timeZone);
+                  return <bdi dir={textDirection(range)}>{range}</bdi>;
+                })()}
               </span>
             ) : (
               <>
@@ -253,7 +256,7 @@ export function PublicIncidentDetail({
                 </time>
               </div>
               <div className="mt-2 rounded-lg border bg-white px-4 py-3 shadow-sm dark:border-gray-800 dark:bg-gray-900">
-                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-700 dark:text-gray-300">
+                <p dir="auto" className="whitespace-pre-wrap break-words text-start text-sm leading-relaxed text-gray-700 dark:text-gray-300">
                   {update.body}
                 </p>
               </div>

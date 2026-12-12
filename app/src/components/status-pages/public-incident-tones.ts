@@ -53,3 +53,11 @@ export function formatIncidentDuration(locale: string, from: Date | string, to: 
   const d = Math.floor(minutes / 1440), h = Math.floor((minutes % 1440) / 60);
   return (h ? `${unit(d, "day")} ${unit(h, "hour")}` : unit(d, "day")).replace(/\s/g, " ");
 }
+
+/**
+ * Direction for a formatted value inside an RTL page. Bidi reorders a digits-only range such as "6:10 – 8:10" to
+ * "8:10–6:10", so text with no right-to-left letters is isolated as LTR.
+ */
+export function textDirection(text: string): "rtl" | "ltr" {
+  return /[\u0590-\u08FF]/.test(text) ? "rtl" : "ltr";
+}
