@@ -140,8 +140,8 @@ const settingsSchema = z.object({
     .string()
     .max(255)
     .regex(
-      /^$|^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/,
-      "Enter a full hostname, such as status.example.com",
+      /^$|^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/,
+      "Invalid domain format",
     )
     .optional()
     .or(z.literal("")),
@@ -234,6 +234,7 @@ export function SettingsTab({
     setValue,
     resetField,
     reset,
+    setError,
     formState: { isSubmitting, isDirty, errors },
   } = useForm<SettingsFormValues>({
     resolver: zodResolver(settingsSchema),
@@ -288,6 +289,12 @@ export function SettingsTab({
       const submittedDomainChanged =
         (submittedCustomDomain || null) !== (statusPage.customDomain || null);
 
+      // A full hostname is checked only when the domain changes, so an older one-word value never blocks other saves.
+      if (submittedDomainChanged && submittedCustomDomain && !submittedCustomDomain.includes(".")) {
+        setError("customDomain", { message: "Enter a full hostname, such as status.example.com" }, { shouldFocus: true });
+        return;
+      }
+
       if (
         submittedCustomDomain &&
         isReservedCustomDomain(submittedCustomDomain, effectiveStatusPageDomain)
@@ -304,7 +311,7 @@ export function SettingsTab({
         headline: submittedHeadline,
         pageDescription: submittedDescription,
         supportUrl: submittedSupportUrl,
-        customDomain: submittedCustomDomain,
+        customDomain: submittedDomainChanged ? submittedCustomDomain : undefined,
         language: data.language,
       }, openedProjectId);
 

@@ -299,6 +299,13 @@ describe("status page service", () => {
       expect(update).not.toHaveBeenCalled();
     });
 
+    it("still saves other settings when an older one-word custom domain is unchanged", async () => {
+      pageFindFirst.mockResolvedValue({ id: pageId, customDomain: "intranet" });
+      const chain = makeChain();
+      update.mockReturnValueOnce(chain);
+      expect((await updateStatusPageSettings(ctx, pageId, { customDomain: "intranet", headline: "Hi" })).ok).toBe(true);
+    });
+
     it("maps an unavailable custom-domain feature to forbidden", async () => {
       pageFindFirst.mockResolvedValue({ id: pageId, customDomain: null });
       checkFeatureAvailability.mockResolvedValue({ available: false, error: "Not on your plan" });

@@ -140,8 +140,8 @@ export const statusPageSettingsFieldsSchema = z.object({
     .string()
     .max(255)
     .regex(
-      /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/,
-      "Enter a full hostname, such as status.example.com"
+      /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/,
+      "Invalid domain format"
     )
     .transform((val) => val?.toLowerCase().trim())
     .optional()
@@ -505,6 +505,10 @@ export async function updateStatusPageSettings(
       updatePayload.customDomainVerified = false;
 
       if (settings.customDomain) {
+        // Only a changed value must be a full hostname, so an older one-word domain never blocks other saves.
+        if (!settings.customDomain.includes(".")) {
+          return fail("validation", "Enter a full hostname, such as status.example.com");
+        }
         const availability = await checkFeatureAvailability(organizationId, "customDomains");
         if (!availability.available) {
           return fail("forbidden", availability.error ?? "Custom domains are not available on your plan.");

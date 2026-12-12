@@ -481,7 +481,7 @@ export function SubscribeDialog({
                     title={t.email}
                   >
                     <Mail className={tabIconClassName} />
-                    <span className="max-w-full truncate">
+                    <span className="max-w-full break-words text-center">
                       {t.email}
                     </span>
                   </TabsTrigger>
@@ -493,7 +493,7 @@ export function SubscribeDialog({
                     title={t.slack}
                   >
                     <Slack className={tabIconClassName} />
-                    <span className="max-w-full truncate">
+                    <span className="max-w-full break-words text-center">
                       {t.slack}
                     </span>
                   </TabsTrigger>
@@ -505,7 +505,7 @@ export function SubscribeDialog({
                     title={t.webhook}
                   >
                     <Webhook className={tabIconClassName} />
-                    <span className="max-w-full truncate">
+                    <span className="max-w-full break-words text-center">
                       {t.webhook}
                     </span>
                   </TabsTrigger>
@@ -517,8 +517,10 @@ export function SubscribeDialog({
                     title={t.rssFeed}
                   >
                     <Rss className={tabIconClassName} />
-                    <span className="max-w-full truncate">
-                      {t.rssFeed}
+                    <span className="max-w-full break-words text-center">
+                      {/* "RSS" fits five tabs on a phone; the full name returns from sm up. */}
+                      <span className="sm:hidden">RSS</span>
+                      <span className="hidden sm:inline">{t.rssFeed}</span>
                     </span>
                   </TabsTrigger>
                 )}
@@ -529,7 +531,7 @@ export function SubscribeDialog({
                     title={t.calendarFeed}
                   >
                     <Calendar className={tabIconClassName} />
-                    <span className="max-w-full truncate">
+                    <span className="max-w-full break-words text-center">
                       {t.calendarFeed}
                     </span>
                   </TabsTrigger>
@@ -553,6 +555,8 @@ export function SubscribeDialog({
                     </Label>
                     <Input
                       id="email"
+                      aria-invalid={!!emailForm.formState.errors.email}
+                      aria-describedby={emailForm.formState.errors.email ? "email-error" : undefined}
                       type="email"
                       placeholder={t.enterYourEmail}
                       className="h-10"
@@ -560,7 +564,7 @@ export function SubscribeDialog({
                       disabled={isSubmitting}
                     />
                     {emailForm.formState.errors.email && (
-                      <p className="text-xs text-red-500">
+                      <p id="email-error" role="alert" className="text-xs text-red-500">
                         {emailForm.formState.errors.email.message}
                       </p>
                     )}
@@ -606,6 +610,8 @@ export function SubscribeDialog({
                     </Label>
                     <Input
                       id="slack-webhook-url"
+                      aria-invalid={!!slackForm.formState.errors.slackWebhookUrl}
+                      aria-describedby={slackForm.formState.errors.slackWebhookUrl ? "slack-webhook-url-error" : undefined}
                       type="url"
                       placeholder={t.enterSlackWebhookUrl}
                       className="h-10 font-mono text-sm"
@@ -613,7 +619,7 @@ export function SubscribeDialog({
                       disabled={isSubmitting}
                     />
                     {slackForm.formState.errors.slackWebhookUrl && (
-                      <p className="text-xs text-red-500">
+                      <p id="slack-webhook-url-error" role="alert" className="text-xs text-red-500">
                         {slackForm.formState.errors.slackWebhookUrl.message}
                       </p>
                     )}
@@ -679,6 +685,8 @@ export function SubscribeDialog({
                     </Label>
                     <Input
                       id="webhook-url"
+                      aria-invalid={!!webhookForm.formState.errors.webhookUrl}
+                      aria-describedby={webhookForm.formState.errors.webhookUrl ? "webhook-url-error" : undefined}
                       type="url"
                       placeholder={t.enterWebhookUrl}
                       className="h-10 font-mono text-sm"
@@ -686,7 +694,7 @@ export function SubscribeDialog({
                       disabled={isSubmitting}
                     />
                     {webhookForm.formState.errors.webhookUrl && (
-                      <p className="text-xs text-red-500">
+                      <p id="webhook-url-error" role="alert" className="text-xs text-red-500">
                         {webhookForm.formState.errors.webhookUrl.message}
                       </p>
                     )}
