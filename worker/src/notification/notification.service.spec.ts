@@ -714,6 +714,20 @@ describe('NotificationService', () => {
       expect(result.results[0].error).toContain('host is not allowed');
     });
 
+    it('refuses a plain-HTTP URL to an allowed host', async () => {
+      const plain: NotificationProvider = {
+        id: 'p-http',
+        type: 'slack',
+        config: { webhookUrl: 'http://hooks.slack.com/services/T/B/x' },
+      };
+      const result = await service.sendNotificationToMultipleProviders(
+        [plain],
+        basePayload,
+      );
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(result.results[0].error).toContain('host is not allowed');
+    });
+
     it('rejects a Telegram bot token that could alter the URL path', async () => {
       const bad: NotificationProvider = {
         id: 'p-bad-tg',

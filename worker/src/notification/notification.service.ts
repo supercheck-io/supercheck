@@ -165,7 +165,12 @@ const DISCORD_HOSTS = [
 
 // Send-time re-check of the per-provider host allowlist enforced when saving.
 function assertAllowedHost(url: string, hosts: string[], label: string): void {
-  if (!hosts.includes(new URL(url).hostname.toLowerCase())) {
+  const parsed = new URL(url);
+  // HTTPS only: a plain-HTTP URL to the right host would send the alert unencrypted.
+  if (
+    parsed.protocol !== 'https:' ||
+    !hosts.includes(parsed.hostname.toLowerCase())
+  ) {
     throw new Error(`${label} webhook URL host is not allowed`);
   }
 }
