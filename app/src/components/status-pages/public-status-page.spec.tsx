@@ -252,3 +252,9 @@ it("shows maintenance in the banner while a window runs, even when its component
   expect(screen.queryByText(t.allSystemsOperational)).not.toBeInTheDocument();
   expect(screen.getAllByText(t.underMaintenance).length).toBeGreaterThan(0);
 });
+
+it("keeps the Powered by footer when there is no history yet", () => {
+  render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date() }} components={[component]} incidents={[incident({})]} idOrSubdomain="page" />);
+  expect(screen.queryByText(t.pastIncidents)).not.toBeInTheDocument();
+  expect(screen.getByText(t.poweredBy, { exact: false })).toBeInTheDocument();
+});

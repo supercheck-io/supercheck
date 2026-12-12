@@ -37,7 +37,7 @@ import { StatusPageBranding } from "./status-page-branding";
 import { formatMaintenanceWindow, pageDayKey, statusPageTimeZone } from "@/lib/incident-schedule";
 import { bannerColors, resolveBranding } from "@/lib/status-page-branding";
 import { IMPACT_BANNER_STATUS } from "@/lib/incident-impact";
-import { formatIncidentDuration, INCIDENT_EDGE, INCIDENT_LABEL, incidentSeverityKey, incidentStatusDot, isMaintenanceIncident } from "./public-incident-tones";
+import { formatIncidentDuration, INCIDENT_EDGE, INCIDENT_LABEL, incidentSeverityKey, incidentStatusDot, isMaintenanceIncident, textDirection } from "./public-incident-tones";
 
 // Hex, because component colors get a hex alpha suffix below.
 const NO_DATA_COLOR = "#9ca3af";
@@ -517,7 +517,7 @@ export function PublicStatusPage({
       {/* Severity edge: a pseudo-border, so a branded page's border colour cannot override it. */}
       <span aria-hidden="true" className={`absolute inset-y-0 start-0 w-1 ${INCIDENT_EDGE[severity]}`} />
       <div className="min-w-0 flex-1">
-        <h4 className="truncate text-sm font-medium sp-fg text-gray-900 dark:text-gray-100 sm:text-base">
+        <h4 dir="auto" className="truncate text-start text-sm font-medium sp-fg text-gray-900 dark:text-gray-100 sm:text-base">
           {incident.name}
         </h4>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm">
@@ -531,13 +531,16 @@ export function PublicStatusPage({
           {maintenance && incident.scheduledFor && incident.scheduledUntil && (
             <span className="inline-flex items-center gap-1.5 sp-muted text-gray-500 dark:text-gray-400">
               <Wrench className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
-              {formatMaintenanceWindow(locale, incident.scheduledFor, incident.scheduledUntil, statusPage.timezone)}
+              {(() => {
+                const range = formatMaintenanceWindow(locale, incident.scheduledFor, incident.scheduledUntil, statusPage.timezone);
+                return <bdi dir={textDirection(range)}>{range}</bdi>;
+              })()}
             </span>
           )}
           {lasted && <span className="sp-muted text-gray-500 dark:text-gray-400">{lasted}</span>}
         </div>
         {incident.latestUpdate && (
-          <p className="mt-1.5 line-clamp-2 text-xs sp-muted text-gray-500 dark:text-gray-400 sm:text-sm">
+          <p dir="auto" className="mt-1.5 line-clamp-2 text-start text-xs sp-muted text-gray-500 dark:text-gray-400 sm:text-sm">
             {incident.latestUpdate.body}
           </p>
         )}
@@ -589,7 +592,7 @@ export function PublicStatusPage({
               {statusPage.headline || statusPage.name}
             </h1>
             {statusPage.pageDescription && (
-              <p className="text-sm sm:text-base sp-muted text-gray-600 dark:text-gray-400 mt-1.5 sm:mt-2 max-w-2xl">
+              <p dir="auto" className="text-start text-sm sm:text-base sp-muted text-gray-600 dark:text-gray-400 mt-1.5 sm:mt-2 max-w-2xl">
                 {statusPage.pageDescription}
               </p>
             )}
@@ -806,12 +809,18 @@ export function PublicStatusPage({
             // Collapse before paging, so a quiet stretch is one row and each page still holds several rows.
             const historyRows = collapseQuietDays(allDays);
             const totalPages = Math.ceil(historyRows.length / HISTORY_ROWS_PER_PAGE);
-            const startIndex = (currentPage - 1) * HISTORY_ROWS_PER_PAGE;
+            // A refresh can shorten the history; never stay on a page past the end.
+            const page = Math.min(currentPage, Math.max(1, totalPages));
+            const startIndex = (page - 1) * HISTORY_ROWS_PER_PAGE;
             const endIndex = startIndex + HISTORY_ROWS_PER_PAGE;
             const paginatedRows = historyRows.slice(startIndex, endIndex);
 
             // A page created today with only an open incident has no history yet: leave the section out.
-            if (historyRows.length === 0) return null;
+            if (historyRows.length === 0) {
+              return hideBranding ? null : (
+                <StatusPageBranding poweredByLabel={t.poweredBy} className="sp-muted w-full pt-6" />
+              );
+            }
 
             return (
               <div className="space-y-6">
@@ -863,9 +872,9 @@ export function PublicStatusPage({
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() =>
-                            setCurrentPage((prev) => Math.max(1, prev - 1))
+                            setCurrentPage(Math.max(1, page - 1))
                           }
-                          disabled={currentPage === 1}
+                          disabled={page === 1}
                           className="p-2 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border dark:border-gray-700 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                           aria-label={t.previousPage}
                         >
@@ -873,16 +882,14 @@ export function PublicStatusPage({
                         </button>
 
                         <span className="px-3 py-1 text-sm sp-muted text-gray-600 dark:text-gray-400">
-                          {currentPage} / {totalPages}
+                          {page} / {totalPages}
                         </span>
 
                         <button
                           onClick={() =>
-                            setCurrentPage((prev) =>
-                              Math.min(totalPages, prev + 1),
-                            )
+                            setCurrentPage(Math.min(totalPages, page + 1))
                           }
-                          disabled={currentPage === totalPages}
+                          disabled={page === totalPages}
                           className="p-2 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border dark:border-gray-700 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                           aria-label={t.nextPage}
                         >
