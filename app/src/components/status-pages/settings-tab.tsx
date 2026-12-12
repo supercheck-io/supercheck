@@ -814,8 +814,8 @@ export function SettingsTab({
             </InfoHint>
           </div>
           <CardDescription>
-            Serve this status page from your own hostname, like
-            status.example.com.
+            Serve this status page from your own hostname, like{" "}
+            {CUSTOM_DOMAIN_EXAMPLE_HOSTNAME}.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-6 lg:grid-cols-2 lg:items-start">
@@ -927,7 +927,7 @@ export function SettingsTab({
             </p>
           )}
 
-          {domainPending && (
+          {domainPending && !customDomainConfigMessage && (
             <p
               role="status"
               className="text-sm text-warning"

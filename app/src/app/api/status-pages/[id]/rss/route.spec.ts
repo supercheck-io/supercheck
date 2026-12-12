@@ -177,6 +177,13 @@ describe("GET /api/status-pages/[id]/rss", () => {
     expect(body).toContain("<div>5 &lt; 6 &amp; &quot;quoted&quot;</div>");
   });
 
+  it("files maintenance as maintenance, like the calendar feed", async () => {
+    (db.query.incidents.findMany as jest.Mock).mockResolvedValue([
+      { ...incident, impact: "none", status: "resolved", scheduledFor: new Date("2026-01-02T02:00:00.000Z") },
+    ]);
+    expect(await (await call()).text()).toContain("<category>maintenance</category>");
+  });
+
   it("falls back to the incident body when there are no updates", async () => {
     (db.query.incidents.findMany as jest.Mock).mockResolvedValue([
       {

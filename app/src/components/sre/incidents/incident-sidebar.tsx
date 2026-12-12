@@ -14,6 +14,7 @@ import { Metric, PANEL_CARD, PANEL_CONTENT, PANEL_HEADER, SectionTitle } from "@
 import { WatchSreIncidentButton } from "@/components/sre/incidents/watch-sre-incident-button";
 import { IncidentFormDialog } from "@/components/status-pages/incident-form-dialog";
 import { useProjectContext } from "@/hooks/use-project-context";
+import { useStatusPages } from "@/hooks/use-status-pages";
 import { formatTimestamp } from "@/lib/date-utils";
 import { getSreIncidentDetailQueryKey, getSreIncidentTimelineQueryKey } from "@/lib/sre/query-keys";
 
@@ -62,6 +63,13 @@ function PostToStatusPage({ incident, excludeStatusPageIds }: { incident: { id: 
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const { projectId } = useProjectContext();
+  // Once the incident is on every page there is nowhere left to post; updates go through each page's Status updates.
+  const pages = useStatusPages({ enabled: excludeStatusPageIds.length > 0 });
+  const allPosted =
+    excludeStatusPageIds.length > 0 &&
+    Array.isArray(pages.statusPages) &&
+    (pages.statusPages as Array<{ id: string }>).every((page) => excludeStatusPageIds.includes(page.id));
+  if (allPosted) return null;
   return (
     <>
       <button type="button" className={PANEL_LINK} onClick={() => setOpen(true)}>
