@@ -128,6 +128,10 @@ describe("verify-key route", () => {
     const body = await response.json();
 
     expect(response.status).toBe(status);
+    // Only job trigger keys are looked up.
+    const { PgDialect } = jest.requireActual("drizzle-orm/pg-core");
+    const where = new PgDialect().sqlToQuery(selectQuery.where.mock.calls[0][0]);
+    expect(where.sql).toContain('"job_id" is not null');
     if (status === 401) {
       expect(body.error).toBeDefined();
       expect(mockDb.update).not.toHaveBeenCalled();

@@ -1345,7 +1345,7 @@ describe('Queued-organization index', () => {
     await manager.processQueuedJobs();
     expect(mockCheckCapacityLimits).toHaveBeenCalledWith('org-a');
     expect(mockRedisEval).toHaveBeenCalledWith(
-      expect.stringContaining("SREM"), 2, queuedKey('org-a'), 'capacity:queued-orgs', 'org-a',
+      expect.stringMatching(/SREM[^]*else[^]*EXPIRE/), 2, queuedKey('org-a'), 'capacity:queued-orgs', 'org-a', 86400,
     );
   });
 

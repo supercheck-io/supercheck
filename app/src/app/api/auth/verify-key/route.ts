@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { defaultKeyHasher } from "@better-auth/api-key";
 import { db } from "@/utils/db";
 import { apikey, user } from "@/db/schema";
-import { eq, and, or } from "drizzle-orm";
+import { eq, and, or, isNotNull } from "drizzle-orm";
 import { getRedisConnection } from "@/lib/queue";
 import { withRedisDeadline } from "@/lib/security/redis-deadline";
 import { createLogger } from "@/lib/logger/index";
@@ -193,6 +193,8 @@ export async function POST(request: NextRequest) {
       .where(
         and(
           eq(apikey.enabled, true),
+          // Only job trigger keys: CLI and recorder keys must not be testable through this public endpoint.
+          isNotNull(apikey.jobId),
           hashConditions.length === 1 ? hashConditions[0] : or(...hashConditions)
         )
       )
