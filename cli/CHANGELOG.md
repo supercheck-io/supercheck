@@ -12,21 +12,20 @@ This release adds deploy tracking, status page incident commands and monitor fla
 
 ### Upgrade notes
 
-- **Server version.** `deployments` needs Supercheck 1.8.0 or later.
+- **Server version.** `deployments`, `status-incident`, `incident resolve --publish` and the `logout` report of kept keys need Supercheck 1.8.0 or later.
 
 ### Added
 
-- **Status page incidents.** `status-incident create`, `update` and `resolve` post and update public incidents, notifying subscribers only with `--notify`. `create --started-at --resolved-at` records an outage that already ended, without notifying subscribers. Needs a server with status page incident updates.
-- **`incident resolve --publish`.** Also publish the resolution to every linked status page with an open public incident, and print the pages that updated. Off by default; needs a server with status page publishing.
-
-- **Deploy tracking.** `deployments record` records a deploy of a service, filling in the commit, author, run link and run reference in GitHub Actions and GitLab CI. `deployments list` lists recorded deploys. Needs a server with deploy tracking.
+- **Deploy tracking.** `deployments record` records a deploy of a service, filling in the commit, author, run link and run reference in GitHub Actions and GitLab CI. `deployments list` lists recorded deploys.
+- **Status page incidents.** `status-incident create`, `update` and `resolve` post and update public incidents, notifying subscribers only with `--notify`. `create --started-at --resolved-at` records an outage that already ended, without notifying subscribers.
+- **`incident resolve --publish`.** Also publish the resolution to every linked status page with an open public incident, and print the pages that updated. Off by default.
 - **Monitor flags.** `monitor create` and `monitor update` take `--location` and `--location-strategy`, website SSL flags (`--ssl-check`, `--ssl-warning-days`, `--ssl-alert`), `--request-header`, `--body`, `--body-file`, `--expected-status`, `--keyword`, `--keyword-absent`, and alert flags (`--alerts`, `--failure-threshold`, `--recovery-threshold`, `--notify`, `--incident`, `--incident-severity`).
 - **Start now.** `maintenance create --start now` starts the window immediately, and `--json` returns its `id`.
 - **`validate` checks monitors.** `supercheck validate` also checks the monitors in the config offline and lists every problem.
 
 ### Changed
 
-- **`logout` reports kept keys.** When CLI tokens or trigger keys created with the token stay active, `logout` says how many and where to revoke them; `logout --json` adds them as `kept`. Needs a server that reports them.
+- **`logout` reports kept keys.** When CLI tokens or trigger keys created with the token stay active, `logout` says how many and where to revoke them; `logout --json` adds them as `kept`.
 
 ### Fixed
 
