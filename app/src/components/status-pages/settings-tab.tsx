@@ -86,6 +86,7 @@ const codeClassName = "rounded bg-muted px-1 py-0.5 text-xs";
 type StatusPage = {
   id: string;
   name: string;
+  status?: string;
   headline: string | null;
   pageDescription: string | null;
   supportUrl: string | null;
@@ -138,6 +139,8 @@ const settingsSchema = z.object({
   supportUrl: statusPageSupportContactSchema.optional(),
   customDomain: z
     .string()
+    .trim()
+    .toLowerCase()
     .max(255)
     .regex(
       /^$|^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/,
@@ -285,7 +288,7 @@ export function SettingsTab({
       const submittedHeadline = data.headline?.trim() ?? "";
       const submittedDescription = data.pageDescription?.trim() ?? "";
       const submittedSupportUrl = data.supportUrl?.trim() ?? "";
-      const submittedCustomDomain = data.customDomain?.trim() ?? "";
+      const submittedCustomDomain = data.customDomain?.trim().toLowerCase() ?? "";
       const submittedDomainChanged =
         (submittedCustomDomain || null) !== (statusPage.customDomain || null);
 
@@ -890,7 +893,9 @@ export function SettingsTab({
           {domainVerified && (certificateStatus === null || certificateStatus === "active") && (
             <div className="inline-flex items-center gap-2 rounded-md bg-success/10 px-2.5 py-1.5 text-sm text-success">
               <CheckCircle2 className="h-4 w-4" />
-              Domain verified and active
+              {statusPage.status === "published"
+                ? "Domain verified"
+                : "Domain verified. Publish the page to serve it."}
             </div>
           )}
 

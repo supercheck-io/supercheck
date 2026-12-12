@@ -236,9 +236,11 @@ export async function verifyStatusPageDomain(statusPageId: string) {
           return {
             success: false,
             // Cloud serves HTTPS itself and needs the CNAME visible; self-hosted may proxy again once verified.
-            message: isCloudHosted()
-              ? `The CNAME record is hidden, usually by a proxy such as Cloudflare. Set the record to "DNS only" (grey cloud) and keep it that way, then select Verify DNS again.`
-              : `The CNAME record is hidden, usually by a proxy such as Cloudflare. Set the record to "DNS only" (grey cloud), select Verify DNS again, then you can turn the proxy back on.`,
+            message:
+              `No CNAME found: ${statusPage.customDomain} has A or AAAA records instead. Replace them with a CNAME to ${customDomainCnameTarget}; a root domain such as example.com cannot have one, so use a subdomain. ` +
+              (isCloudHosted()
+                ? `If a proxy such as Cloudflare hides the CNAME, set it to "DNS only" (grey cloud) and keep it that way.`
+                : `If a proxy such as Cloudflare hides the CNAME, set it to "DNS only" (grey cloud) to verify, then you can turn the proxy back on.`),
           };
         }
       } catch {

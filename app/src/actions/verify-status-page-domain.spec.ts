@@ -102,6 +102,7 @@ describe("a CNAME hidden by a proxy", () => {
     isCloudHosted.mockReturnValue(true);
     const { message } = await verifyStatusPageDomain(pageId);
     expect(message).toMatch(/keep it that way/);
+    expect(message).toMatch(/root domain/);
     expect(message).not.toMatch(/proxy back on/);
   });
 

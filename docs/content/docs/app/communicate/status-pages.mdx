@@ -336,7 +336,7 @@ To remove the domain, clear the field and save. The default URL keeps working.
 | Problem | Check |
 |---|---|
 | CNAME or TXT missing or wrong | Copy the target and TXT value from Settings exactly and wait for propagation ([DNS Checker](https://dnschecker.org)) |
-| Domain already in use | Remove it from the other status page first |
+| Domain already in use | Remove it from the other status page first. If you don't own that page, contact support |
 | 404 | Verify DNS and publish the page |
 | Certificate still being issued after an hour | Keep the CNAME DNS only. If the domain has CAA records, allow `letsencrypt.org`, `pki.goog` and `ssl.com`, then choose **Verify DNS** again |
 | Verify DNS says the CNAME is hidden | The record is proxied. Set it to **DNS only** (grey cloud) and verify again |

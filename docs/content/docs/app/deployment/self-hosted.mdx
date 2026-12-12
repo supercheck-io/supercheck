@@ -237,7 +237,7 @@ Check `sudo docker compose logs traefik | grep -i acme`, then open `https://<id>
 
 Remove both lines from `.env` and run `sudo docker compose up -d` to turn it off.
 
-**Custom domains.** Add the CNAME and TXT records shown in the status page's **Settings → Custom domain**. The CNAME target shown there must already resolve to this server; the `*.STATUS_PAGE_DOMAIN` record above covers it. Keep the CNAME on **DNS only** until **Verify DNS** succeeds. For HTTPS, either add a certificate for the hostname to Traefik, or turn on the Cloudflare proxy for it and set SSL **Full** for that hostname (**Flexible** causes a redirect loop).
+**Custom domains.** Add the CNAME and TXT records shown in the status page's **Settings → Custom domain**. The CNAME target shown there must already resolve to this server (your app or wildcard DNS record covers it). Keep the CNAME on **DNS only** until **Verify DNS** succeeds. For HTTPS, either add a certificate for the hostname to Traefik, or turn on the Cloudflare proxy for it and set SSL **Full** for that hostname (**Flexible** causes a redirect loop).
 
 </Accordion>
 </Accordions>
