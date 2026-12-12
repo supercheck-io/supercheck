@@ -67,3 +67,13 @@ it("titles maintenance without an impact tag and files it as maintenance", async
   expect(text).toContain("SUMMARY:Upgrade\r\n");
   expect(text).toContain("CATEGORIES:maintenance");
 });
+
+it("folds a long title without splitting an emoji", async () => {
+  const { db } = jest.requireMock("@/utils/db");
+  const name = "a".repeat(64) + "😀" + "b".repeat(80);
+  db.query.incidents.findMany.mockResolvedValueOnce([{ id: "e", name, impact: "none", status: "investigating", body: null, createdAt: created, resolvedAt: null, scheduledFor: null, scheduledUntil: null, affectedComponents: [] }]);
+  const res = await GET({} as never, { params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000001" }) });
+  const text = await res.text();
+  expect(text).not.toContain("�");
+  expect(text.replace(/\r\n /g, "")).toContain(`SUMMARY:${name}`);
+});
