@@ -311,7 +311,7 @@ flowchart LR
 **Save the hostname.** In **Settings → Custom domain**, enter the hostname and choose **Save changes**.
 </Step>
 <Step>
-**Add the records.** In **Settings → DNS records**, copy both records exactly: a **CNAME** from the hostname to the target shown, and a **TXT** record named `_supercheck-challenge.<hostname>` with the value `supercheck-domain-verification=<status page id>`. Use a CNAME on that hostname only, with no A or AAAA record on it.
+**Add the records.** In **Settings → DNS records**, copy both records exactly: a **CNAME** from the hostname to the target shown, and a **TXT** record named `_supercheck-challenge.<hostname>` with the value `supercheck-domain-verification=<status page id>`. Set the CNAME to **DNS only** (no proxy), with no A or AAAA record on that hostname.
 </Step>
 <Step>
 **Verify DNS.** Choose it in **Settings**. The page need not be published first. The HTTPS certificate is usually active within a few minutes.
@@ -325,7 +325,7 @@ flowchart LR
 </Steps>
 
 <Callout type="warn">
-On Cloudflare, set the CNAME to **DNS only** (grey cloud) and leave it: a proxied record hides the CNAME, and Supercheck serves HTTPS for the hostname. Keep the TXT record. Ownership is rechecked daily while the CNAME is visible, and a failed recheck never unverifies the domain.
+On Cloudflare, keep the CNAME on **DNS only** (grey cloud). A proxied record hides the CNAME, and Supercheck serves HTTPS itself. Keep the TXT record after verifying.
 </Callout>
 
 To remove the domain, clear the field and save. The default URL keeps working.
@@ -339,8 +339,8 @@ To remove the domain, clear the field and save. The default URL keeps working.
 | Domain already in use | Remove it from the other status page first |
 | 404 | Verify DNS and publish the page |
 | Certificate still being issued after an hour | Keep the CNAME DNS only. If the domain has CAA records, allow `letsencrypt.org`, `pki.goog` and `ssl.com`, then choose **Verify DNS** again |
-| Redirect loop | Cloudflare SSL/TLS is **Flexible**; set it to **Full** for that hostname |
-| Cloudflare 526 or browser certificate warning | Turn on the Cloudflare proxy for the hostname and use SSL **Full** for it, or install a certificate for it at your origin |
+| Verify DNS says the CNAME is hidden | The record is proxied. Set it to **DNS only** (grey cloud) and verify again |
+| Root domain such as `example.com` | A root domain cannot have a CNAME. Use a subdomain such as `status.example.com` |
 
 </Accordion>
 </Accordions>

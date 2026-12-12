@@ -235,11 +235,10 @@ export async function verifyStatusPageDomain(statusPageId: string) {
         if (hasAddressRecords) {
           return {
             success: false,
-            message:
-              `The domain resolves but the CNAME record is not visible. ` +
-              `This typically happens when a CDN or proxy (like Cloudflare) flattens the record. ` +
-              `Temporarily set your DNS record to "DNS only" (grey cloud in Cloudflare), ` +
-              `click Verify DNS again, then re-enable the proxy afterwards.`,
+            // Cloud serves HTTPS itself and needs the CNAME visible; self-hosted may proxy again once verified.
+            message: isCloudHosted()
+              ? `The CNAME record is hidden, usually by a proxy such as Cloudflare. Set the record to "DNS only" (grey cloud) and keep it that way, then select Verify DNS again.`
+              : `The CNAME record is hidden, usually by a proxy such as Cloudflare. Set the record to "DNS only" (grey cloud), select Verify DNS again, then you can turn the proxy back on.`,
           };
         }
       } catch {
@@ -249,8 +248,7 @@ export async function verifyStatusPageDomain(statusPageId: string) {
       console.error("DNS resolution error:", cnameError);
       return {
         success: false,
-        message:
-          "Could not verify CNAME record. Please ensure it is set correctly and propagated.",
+        message: `No CNAME record found for ${statusPage.customDomain}. Add a CNAME to ${customDomainCnameTarget}, wait for DNS to update, then verify again.`,
       };
     }
   } catch (error) {

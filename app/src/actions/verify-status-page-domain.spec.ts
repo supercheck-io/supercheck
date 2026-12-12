@@ -15,7 +15,7 @@ const removeCustomHostnameQuietly = jest.fn();
 jest.mock("@/lib/cloudflare-custom-hostnames", () => ({ certificateState: jest.requireActual("@/lib/cloudflare-custom-hostnames").certificateState, ensureCustomHostname: (...args: unknown[]) => ensureCustomHostname(...args), isCloudflareSaasEnabled: () => isCloudflareSaasEnabled(), removeCustomHostnameQuietly: (...args: unknown[]) => removeCustomHostnameQuietly(...args) }));
 import { verifyStatusPageDomain } from "./verify-status-page-domain";
 import { db } from "@/utils/db";
-import { resolveTxt } from "node:dns/promises";
+import { resolve4, resolveCname, resolveTxt } from "node:dns/promises";
 const pageId = "00000000-0000-4000-8000-000000000001";
 describe("custom domain ownership proof", () => {
   beforeEach(() => {
@@ -86,5 +86,33 @@ describe("custom domain ownership proof", () => {
     jest.mocked(resolveTxt).mockResolvedValue([[`supercheck-domain-verification=${pageId}`]]);
     expect((await verifyStatusPageDomain(pageId)).success).toBe(true);
     expect(ensureCustomHostname).not.toHaveBeenCalled();
+  });
+});
+
+describe("a CNAME hidden by a proxy", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    checkFeatureAvailability.mockResolvedValue({ available: true });
+    jest.mocked(db.query.statusPages.findFirst).mockResolvedValue({ id: pageId, customDomain: "status.customer.test" } as never);
+    jest.mocked(resolveCname).mockRejectedValueOnce(Object.assign(new Error("no data"), { code: "ENODATA" }));
+  });
+  afterEach(() => isCloudHosted.mockReturnValue(false));
+
+  it("on Cloud, says to keep the record DNS only", async () => {
+    isCloudHosted.mockReturnValue(true);
+    const { message } = await verifyStatusPageDomain(pageId);
+    expect(message).toMatch(/keep it that way/);
+    expect(message).not.toMatch(/proxy back on/);
+  });
+
+  it("self-hosted, allows turning the proxy back on after verifying", async () => {
+    expect((await verifyStatusPageDomain(pageId)).message).toMatch(/turn the proxy back on/);
+  });
+
+  it("names the target when no CNAME or address exists", async () => {
+    jest.mocked(resolve4).mockRejectedValueOnce(new Error("ENOTFOUND"));
+    expect((await verifyStatusPageDomain(pageId)).message).toBe(
+      "No CNAME record found for status.customer.test. Add a CNAME to cname.example.com, wait for DNS to update, then verify again.",
+    );
   });
 });
