@@ -292,6 +292,13 @@ describe("status page service", () => {
       expect(update).not.toHaveBeenCalled();
     });
 
+    it("rejects a custom domain without a dot", async () => {
+      pageFindFirst.mockResolvedValue({ id: pageId, customDomain: null });
+      const result = await updateStatusPageSettings(ctx, pageId, { customDomain: "oc-qa" });
+      expect(result).toMatchObject({ ok: false, code: "validation" });
+      expect(update).not.toHaveBeenCalled();
+    });
+
     it("maps an unavailable custom-domain feature to forbidden", async () => {
       pageFindFirst.mockResolvedValue({ id: pageId, customDomain: null });
       checkFeatureAvailability.mockResolvedValue({ available: false, error: "Not on your plan" });

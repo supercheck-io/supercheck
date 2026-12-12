@@ -379,7 +379,7 @@ export function SubscribeDialog({
   const webhookUrl = webhookForm.watch("webhookUrl");
   const tabIconClassName = "h-4 w-4 shrink-0 stroke-[2.25]";
   const tabTriggerClassName =
-    "h-10 min-w-0 justify-center gap-1.5 px-2 text-xs sm:text-sm data-[state=inactive]:text-foreground/80 data-[state=inactive]:opacity-100";
+    "h-auto min-h-10 min-w-0 flex-col justify-center gap-1 px-1 py-1.5 text-[11px] leading-tight sm:flex-row sm:gap-1.5 sm:px-2 sm:text-sm data-[state=inactive]:text-foreground/80 data-[state=inactive]:opacity-100";
 
   if (
     (!allowPageSubscribers ||
@@ -481,7 +481,7 @@ export function SubscribeDialog({
                     title={t.email}
                   >
                     <Mail className={tabIconClassName} />
-                    <span className="sr-only truncate sm:not-sr-only">
+                    <span className="max-w-full truncate">
                       {t.email}
                     </span>
                   </TabsTrigger>
@@ -493,7 +493,7 @@ export function SubscribeDialog({
                     title={t.slack}
                   >
                     <Slack className={tabIconClassName} />
-                    <span className="sr-only truncate sm:not-sr-only">
+                    <span className="max-w-full truncate">
                       {t.slack}
                     </span>
                   </TabsTrigger>
@@ -505,7 +505,7 @@ export function SubscribeDialog({
                     title={t.webhook}
                   >
                     <Webhook className={tabIconClassName} />
-                    <span className="sr-only truncate sm:not-sr-only">
+                    <span className="max-w-full truncate">
                       {t.webhook}
                     </span>
                   </TabsTrigger>
@@ -517,7 +517,7 @@ export function SubscribeDialog({
                     title={t.rssFeed}
                   >
                     <Rss className={tabIconClassName} />
-                    <span className="sr-only truncate sm:not-sr-only">
+                    <span className="max-w-full truncate">
                       {t.rssFeed}
                     </span>
                   </TabsTrigger>
@@ -529,7 +529,7 @@ export function SubscribeDialog({
                     title={t.calendarFeed}
                   >
                     <Calendar className={tabIconClassName} />
-                    <span className="sr-only truncate sm:not-sr-only">
+                    <span className="max-w-full truncate">
                       {t.calendarFeed}
                     </span>
                   </TabsTrigger>
@@ -543,6 +543,7 @@ export function SubscribeDialog({
                 </p>
 
                 <form
+                  noValidate
                   onSubmit={emailForm.handleSubmit(handleEmailSubscribe)}
                   className="space-y-4"
                 >
@@ -592,6 +593,7 @@ export function SubscribeDialog({
                 </p>
 
                 <form
+                  noValidate
                   onSubmit={slackForm.handleSubmit(handleSlackSubscribe)}
                   className="space-y-4"
                 >
@@ -664,6 +666,7 @@ export function SubscribeDialog({
                 </p>
 
                 <form
+                  noValidate
                   onSubmit={webhookForm.handleSubmit(handleWebhookSubscribe)}
                   className="space-y-4"
                 >

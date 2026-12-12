@@ -140,8 +140,8 @@ const settingsSchema = z.object({
     .string()
     .max(255)
     .regex(
-      /^$|^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/,
-      "Invalid domain format",
+      /^$|^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/,
+      "Enter a full hostname, such as status.example.com",
     )
     .optional()
     .or(z.literal("")),

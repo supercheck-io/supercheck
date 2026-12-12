@@ -218,12 +218,12 @@ export async function GET(
           `DTEND:${toICalDate(safeEndDate)}`,
           `DTSTAMP:${toICalDate(new Date())}`,
           foldLine(
-            `SUMMARY:${escapeIcalText(`[${incident.impact.toUpperCase()}] ${incident.name}`)}`
+            `SUMMARY:${escapeIcalText(incident.impact === "none" ? incident.name : `[${incident.impact.toUpperCase()}] ${incident.name}`)}`
           ),
           foldLine(`DESCRIPTION:${escapeIcalText(description)}`),
           foldLine(`URL:${incidentUrl}`),
           `STATUS:${cancelled ? "CANCELLED" : incident.status === "resolved" ? "CONFIRMED" : "TENTATIVE"}`,
-          `CATEGORIES:${escapeIcalText(incident.impact)}`,
+          `CATEGORIES:${escapeIcalText(incident.scheduledFor ? "maintenance" : incident.impact)}`,
           "END:VEVENT",
         ];
 

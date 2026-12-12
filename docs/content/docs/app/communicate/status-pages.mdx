@@ -164,7 +164,7 @@ Choose **New status update** (the page needs a component first).
 | **Maintenance window** | **Scheduled** only. The end must be after the start and in the future |
 | **Link internal SRE incident** | Optional. Only your public title and message are published |
 
-**Notify subscribers** starts off, so a post emails no one until you select it. Post progress with **Edit** in the row's **...** menu, then **Post Update** in the **Update Incident** dialog.
+**Notify subscribers** starts off, so a post emails no one until you select it. Post progress with **Post update** in the row's **...** menu.
 
 ### Post from CI
 
@@ -202,7 +202,7 @@ A linked SRE incident stays private: investigation notes and evidence are never 
 
 Use **Scheduled** status and set the window. The maintenance activates at the start and resolves at the end automatically.
 
-- The **Notify subscribers** choice you made when scheduling also applies to the automatic start and end notices. Change it in **Edit** before the maintenance ends, or for a posted window with `PATCH /api/maintenance-windows/{id}` and `notifySubscribers`.
+- The **Notify subscribers** choice you made when scheduling also applies to the automatic start and end notices. Change it in **Post update** before the maintenance ends, or for a posted window with `PATCH /api/maintenance-windows/{id}` and `notifySubscribers`.
 - Alerts, including SSL expiry warnings, are suppressed during the window. Checks keep running, are marked as maintenance, and are left out of uptime, including this page's 90-day bars. See [Maintenance windows](/docs/app/monitor#maintenance-windows).
 - A suppressed SSL warning is sent on the first SSL check after the window that still finds the certificate near expiry, subject to the alert settings and the once-per-24-hours limit.
 

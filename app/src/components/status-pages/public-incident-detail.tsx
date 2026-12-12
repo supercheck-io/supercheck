@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { useStatusPageFavicon } from "./use-status-page-favicon";
 import { useAutoRefresh } from "./use-auto-refresh";
+import { useDocumentLanguage } from "./use-document-language";
 import {
   getTranslations,
   translateIncidentStatus,
@@ -101,6 +102,7 @@ export function PublicIncidentDetail({
 }: PublicIncidentDetailProps) {
   useStatusPageFavicon(faviconLogo);
   useAutoRefresh(isPublicView);
+  useDocumentLanguage(language, isPublicView);
 
   const t = getTranslations(language);
   const locale = getLocaleForLanguage(language);
