@@ -87,3 +87,15 @@ it("does not refresh when the tab was hidden or the hook unmounted while the che
   await flush();
   expect(useRouter().refresh).not.toHaveBeenCalled();
 });
+
+it("runs one check at a time and gives up on a stalled one", async () => {
+  fetchMock.mockImplementation(() => new Promise(() => {}));
+  renderHook(() => useAutoRefresh());
+  jest.advanceTimersByTime(STATUS_PAGE_REFRESH_MS);
+  document.dispatchEvent(new Event("visibilitychange"));
+  window.dispatchEvent(new Event("online"));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const { signal } = fetchMock.mock.calls[0][1];
+  jest.advanceTimersByTime(10_000);
+  expect(signal.aborted).toBe(true);
+});

@@ -27,8 +27,8 @@ export function UnsubscribeContent({ token }: { token: string }) {
 
   useEffect(() => {
     const loadSubscriber = async () => {
-      // A network error must not leave the spinner up; treat it like any failed lookup.
-      const result = await getSubscriberByToken(token).catch(() => ({ success: false as const }));
+      // A network error is temporary like throttling: offer a retry instead of calling a valid link invalid.
+      const result = await getSubscriberByToken(token).catch(() => ({ success: false as const, rateLimited: true }));
 
       if (result.success && result.subscriber) {
         setSubscriber(result.subscriber);

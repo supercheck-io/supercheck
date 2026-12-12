@@ -27,8 +27,10 @@ it("shows a retryable message, not an invalid link, when the lookup is rate limi
   expect(await screen.findByText(t.invalidUnsubscribeLink)).toBeInTheDocument();
 });
 
-it("shows the invalid-link state instead of a spinner when the lookup throws", async () => {
+it("offers a retry instead of a spinner or an invalid link when the lookup fails on the network", async () => {
   lookup.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   render(<UnsubscribeContent token="tok" />);
-  expect(await screen.findByText(t.invalidUnsubscribeLink)).toBeInTheDocument();
+  expect(await screen.findByText(t.unsubscribeError)).toBeInTheDocument();
+  expect(screen.queryByText(t.invalidUnsubscribeLink)).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: t.unsubscribe })).toBeInTheDocument();
 });
