@@ -16,11 +16,15 @@ export function useAutoRefresh(enabled = true) {
     if (!enabled) return;
     // A refresh that fails (offline, or a 5xx during a rollout) makes Next.js navigate the tab to the error,
     // replacing the last good status. So refresh only when online and the page answers OK right now.
+    // shortcut: a failure in the moments between this check and the refresh itself still navigates; a JSON
+    // status endpoint polled into client state would close that gap if it ever matters.
+    const controller = new AbortController();
+    const canRefresh = () => document.visibilityState === "visible" && navigator.onLine;
     const refresh = () => {
-      if (document.visibilityState !== "visible" || !navigator.onLine) return;
-      fetch(window.location.href, { method: "HEAD", cache: "no-store" })
+      if (!canRefresh()) return;
+      fetch(window.location.href, { method: "HEAD", cache: "no-store", signal: controller.signal })
         .then((res) => {
-          if (res.ok) router.refresh();
+          if (res.ok && canRefresh() && !controller.signal.aborted) router.refresh();
         })
         .catch(() => {});
     };
@@ -28,6 +32,7 @@ export function useAutoRefresh(enabled = true) {
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("online", refresh);
     return () => {
+      controller.abort();
       window.removeEventListener("online", refresh);
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);

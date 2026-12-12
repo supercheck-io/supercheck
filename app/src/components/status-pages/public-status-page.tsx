@@ -36,7 +36,7 @@ import { StatusPageBranding } from "./status-page-branding";
 import { formatMaintenanceWindow, pageDayKey, statusPageTimeZone } from "@/lib/incident-schedule";
 import { bannerColors, resolveBranding } from "@/lib/status-page-branding";
 import { IMPACT_BANNER_STATUS } from "@/lib/incident-impact";
-import { INCIDENT_PILL, incidentImpactTone, incidentStatusDot, INCIDENT_STATUS_PILL, isMaintenanceIncident, MAINTENANCE_TONE } from "./public-incident-tones";
+import { formatIncidentDuration, INCIDENT_EDGE, INCIDENT_LABEL, incidentSeverityKey, incidentStatusDot, isMaintenanceIncident } from "./public-incident-tones";
 
 // Hex, because component colors get a hex alpha suffix below.
 const NO_DATA_COLOR = "#9ca3af";
@@ -99,6 +99,21 @@ type Component = {
   showcase: boolean | null;
   onlyShowIfDegraded: boolean | null;
 };
+
+type HistoryDay<T> = { date: Date; key: string; isToday: boolean; incidents: T[] };
+type HistoryRow<T> = { quiet: true; key: string; days: HistoryDay<T>[] } | { quiet: false; key: string; day: HistoryDay<T> };
+
+/** Merges each run of past days without incidents into one row, so quiet weeks take one line. Today stays its own row. */
+export function collapseQuietDays<T>(days: HistoryDay<T>[]): HistoryRow<T>[] {
+  const rows: HistoryRow<T>[] = [];
+  for (const day of days) {
+    const last = rows[rows.length - 1];
+    if (day.incidents.length > 0 || day.isToday) rows.push({ quiet: false, key: day.key, day });
+    else if (last?.quiet) last.days.push(day);
+    else rows.push({ quiet: true, key: `quiet-${day.key}`, days: [day] });
+  }
+  return rows;
+}
 
 type Incident = {
   id: string;
@@ -173,6 +188,8 @@ export function PublicStatusPage({
     year: "numeric",
     timeZone: "UTC",
   });
+
+  const shortDateFormatterUtc = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
   // force-dynamic page: the first render is when the data was read; kept so paging incidents does not move it.
   const [renderedAt] = useState(() => new Date());
@@ -480,42 +497,53 @@ export function PublicStatusPage({
       : `/status/${idOrSubdomain}/incidents`
     : `/status-pages/${statusPage.id}/public/incidents`;
 
+  const maintenance = isMaintenanceIncident(incident);
+  const severity = incidentSeverityKey(incident);
+  const lasted =
+    !maintenance && incident.status === "resolved" && incident.createdAt && incident.resolvedAt
+      ? t.incidentLasted.replace("{duration}", formatIncidentDuration(locale, incident.createdAt, incident.resolvedAt))
+      : null;
+
   return (
     <Link
       key={incident.id}
       href={`${incidentLinkBase}/${incident.id}`}
-      className="group block px-4 py-3 sm:py-3.5 rounded-xl sp-card bg-white dark:bg-gray-900 sp-border border dark:border-gray-800 transition-all duration-200 hover:shadow-md hover:border-gray-300 dark:hover:border-gray-700"
+      className="group relative flex items-center gap-3 overflow-hidden rounded-xl sp-card bg-white dark:bg-gray-900 sp-border border border-gray-200 dark:border-gray-800 py-3.5 ps-5 pe-3 sm:pe-4 transition-colors duration-150 hover:border-gray-300 hover:bg-gray-50/60 dark:hover:border-gray-700 dark:hover:bg-gray-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 focus-visible:ring-offset-2 dark:focus-visible:ring-gray-500 dark:focus-visible:ring-offset-gray-950"
     >
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-3">
-        <div className="flex-1 min-w-0">
-          <h4 className="font-medium text-sm sm:text-base sp-fg text-gray-900 dark:text-gray-100 truncate">
-            {incident.name}
-          </h4>
-          {incident.scheduledFor && incident.scheduledUntil && (
-            <p className="flex items-center gap-1.5 text-xs sm:text-sm sp-muted text-gray-600 dark:text-gray-300 mt-0.5 sm:mt-1">
-              <Wrench className="h-3.5 w-3.5 flex-shrink-0" />
-              <span>
-                {formatMaintenanceWindow(locale, incident.scheduledFor, incident.scheduledUntil, statusPage.timezone)}
-              </span>
-            </p>
-          )}
-          {incident.latestUpdate && (
-            <p className="text-xs sm:text-sm sp-muted text-gray-500 dark:text-gray-400 line-clamp-1 sm:line-clamp-2 mt-0.5 sm:mt-1">
-              {incident.latestUpdate.body}
-            </p>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap sm:flex-shrink-0">
-          <span className={`${INCIDENT_PILL} ${isMaintenanceIncident(incident) ? MAINTENANCE_TONE : incidentImpactTone(incident.impact)}`}>
-            {isMaintenanceIncident(incident) ? t.legendMaintenance : translateIncidentImpact(incident.impact, t)}
+      {/* Severity edge: a pseudo-border, so a branded page's border colour cannot override it. */}
+      <span aria-hidden="true" className={`absolute inset-y-0 start-0 w-1 ${INCIDENT_EDGE[severity]}`} />
+      <div className="min-w-0 flex-1">
+        <h4 className="truncate text-sm font-medium sp-fg text-gray-900 dark:text-gray-100 sm:text-base">
+          {incident.name}
+        </h4>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm">
+          <span className={INCIDENT_LABEL[severity]}>
+            {maintenance ? t.legendMaintenance : translateIncidentImpact(incident.impact, t)}
           </span>
-          <span className={`${INCIDENT_PILL} ${INCIDENT_STATUS_PILL}`}>
+          <span className="inline-flex items-center gap-1.5 sp-muted text-gray-600 dark:text-gray-300">
             <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${incidentStatusDot(incident.status)}`} />
-            {isMaintenanceIncident(incident) && incident.status === "monitoring" ? t.underMaintenance : translateIncidentStatus(incident.status, t)}
+            {maintenance && incident.status === "monitoring" ? t.underMaintenance : translateIncidentStatus(incident.status, t)}
           </span>
-          <ChevronRight className="hidden h-4 w-4 sp-muted text-gray-400 transition-transform group-hover:translate-x-0.5 sm:block rtl:rotate-180" aria-hidden="true" />
+          {maintenance && incident.scheduledFor && incident.scheduledUntil && (
+            <span className="inline-flex items-center gap-1.5 sp-muted text-gray-500 dark:text-gray-400">
+              <Wrench className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+              {formatMaintenanceWindow(locale, incident.scheduledFor, incident.scheduledUntil, statusPage.timezone)}
+            </span>
+          )}
+          {lasted && <span className="sp-muted text-gray-500 dark:text-gray-400">{lasted}</span>}
         </div>
+        {incident.latestUpdate && (
+          <p className="mt-1.5 line-clamp-2 text-xs sp-muted text-gray-500 dark:text-gray-400 sm:text-sm">
+            {incident.latestUpdate.body}
+          </p>
+        )}
       </div>
+      <span
+        aria-hidden="true"
+        className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full sp-border border border-gray-200 text-gray-500 transition-colors group-hover:border-gray-300 group-hover:bg-gray-100 group-hover:text-gray-900 dark:border-gray-700 dark:text-gray-400 dark:group-hover:border-gray-600 dark:group-hover:bg-gray-800 dark:group-hover:text-gray-100"
+      >
+        <ChevronRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5" />
+      </span>
     </Link>
   );
   };
@@ -684,12 +712,11 @@ export function PublicStatusPage({
                         )}
                       </div>
                       <div
-                        className="flex items-center gap-1 sm:gap-1.5 text-xs sm:text-sm font-medium px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full flex-shrink-0 whitespace-nowrap"
-                        style={{ backgroundColor: `${componentStatus.color}1f` }}
+                        className="flex items-center gap-1.5 text-xs sm:text-sm font-medium flex-shrink-0 whitespace-nowrap pt-0.5"
                       >
                         {/* Coloured icon, theme text: the owner's colour as text is often below 4.5:1. */}
                         {React.createElement(componentStatus.icon, {
-                          className: "h-3 w-3 sm:h-3.5 sm:w-3.5",
+                          className: "h-3.5 w-3.5 sm:h-4 sm:w-4",
                           style: { color: componentStatus.color },
                           "aria-hidden": true,
                         })}
@@ -785,7 +812,21 @@ export function PublicStatusPage({
             return (
               <>
                 <div className="space-y-6">
-                  {paginatedDays.map(({ date, key, isToday, incidents: dayIncidents }) => (
+                  {collapseQuietDays(paginatedDays).map((row) => row.quiet ? (
+                    <div
+                      key={row.key}
+                      className="pb-5 sp-border border-b dark:border-gray-800 last:border-b-0"
+                    >
+                      <h3 className="text-sm sm:text-base font-semibold sp-muted text-gray-500 dark:text-gray-400">
+                        {row.days.length === 1
+                          ? fullDateFormatterUtc.format(row.days[0].date)
+                          : shortDateFormatterUtc
+                              .formatRange(row.days[row.days.length - 1].date, row.days[0].date)
+                              .replace(/\s/g, " ")}
+                      </h3>
+                      <p className="mt-1 sp-muted text-gray-500 dark:text-gray-400 text-sm">{t.noIncidentsReported}.</p>
+                    </div>
+                  ) : (({ date, key, isToday, incidents: dayIncidents }) => (
                     <div
                       key={key}
                       className="pb-5 sp-border border-b dark:border-gray-800 last:border-b-0"
@@ -804,7 +845,7 @@ export function PublicStatusPage({
                         </div>
                       )}
                     </div>
-                  ))}
+                  ))(row.day))}
                 </div>
 
                 {/* Pagination with footer */}

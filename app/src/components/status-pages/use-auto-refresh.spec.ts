@@ -69,3 +69,21 @@ it("keeps the last good status when offline or when the page answers with an err
   await flush();
   expect(useRouter().refresh).not.toHaveBeenCalled();
 });
+
+it("does not refresh when the tab was hidden or the hook unmounted while the check was in flight", async () => {
+  let answer: (v: { ok: boolean }) => void = () => {};
+  fetchMock.mockImplementation(() => new Promise((r) => { answer = r; }));
+  const { unmount } = renderHook(() => useAutoRefresh());
+  jest.advanceTimersByTime(STATUS_PAGE_REFRESH_MS);
+  setVisibility("hidden");
+  answer({ ok: true });
+  await flush();
+  expect(useRouter().refresh).not.toHaveBeenCalled();
+
+  setVisibility("visible");
+  jest.advanceTimersByTime(STATUS_PAGE_REFRESH_MS);
+  unmount();
+  answer({ ok: true });
+  await flush();
+  expect(useRouter().refresh).not.toHaveBeenCalled();
+});

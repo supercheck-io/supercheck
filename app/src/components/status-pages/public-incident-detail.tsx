@@ -18,7 +18,7 @@ import {
 import { SupportContactButton } from "./support-contact-button";
 import { StatusPageBranding } from "./status-page-branding";
 import { SubscribeDialog } from "./subscribe-dialog";
-import { INCIDENT_PILL, incidentImpactTone, INCIDENT_STATUS_PILL, incidentStatusDot, isMaintenanceIncident, MAINTENANCE_TONE } from "./public-incident-tones";
+import { INCIDENT_EDGE, INCIDENT_LABEL, incidentSeverityKey, incidentStatusDot, isMaintenanceIncident } from "./public-incident-tones";
 
 type IncidentStatus =
   | "investigating"
@@ -191,14 +191,15 @@ export function PublicIncidentDetail({
         </div>
 
         {/* Summary */}
-        <div className="rounded-xl border bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-6">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={cn(INCIDENT_PILL, INCIDENT_STATUS_PILL)}>
+        <div className="relative overflow-hidden rounded-xl border bg-white p-5 ps-6 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-6 sm:ps-7">
+          <span aria-hidden="true" className={cn("absolute inset-y-0 start-0 w-1", INCIDENT_EDGE[incidentSeverityKey(incident)])} />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span className={cn("font-medium", INCIDENT_LABEL[incidentSeverityKey(incident)])}>
+              {maintenance ? t.legendMaintenance : `${formatImpact(incident.impact)} ${t.impact}`}
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
               <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", incidentStatusDot(incident.status))} />
               {formatStatus(incident.status)}
-            </span>
-            <span className={cn(INCIDENT_PILL, maintenance ? MAINTENANCE_TONE : incidentImpactTone(incident.impact))}>
-              {maintenance ? t.legendMaintenance : `${formatImpact(incident.impact)} ${t.impact}`}
             </span>
           </div>
           <h1 className="mt-3 break-words text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">
@@ -241,8 +242,7 @@ export function PublicIncidentDetail({
                 )}
               />
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className={cn(INCIDENT_PILL, INCIDENT_STATUS_PILL)}>
-                  <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", incidentStatusDot(update.status))} />
+                <span className="text-sm font-medium text-gray-900 dark:text-gray-100">
                   {formatStatus(update.status)}
                 </span>
                 <time className="text-xs text-gray-500 dark:text-gray-400">

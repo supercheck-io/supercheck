@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { PublicStatusPage } from "./public-status-page";
+import { collapseQuietDays, PublicStatusPage } from "./public-status-page";
 import { getTranslations } from "@/lib/status-page-translations";
 
 
@@ -77,7 +77,8 @@ describe("active incidents", () => {
 describe("past incidents history", () => {
   it("only spans the days since the page was created", () => {
     render(<PublicStatusPage statusPage={{ ...page, createdAt: daysAgo(2) }} components={[component]} incidents={[]} idOrSubdomain="page" />);
-    expect(screen.getAllByText(new RegExp(t.noIncidentsReported))).toHaveLength(3);
+    // Today, then the two quiet days before it merged into one row.
+    expect(screen.getAllByText(new RegExp(t.noIncidentsReported))).toHaveLength(2);
   });
 });
 
@@ -223,4 +224,10 @@ it("shows running maintenance as maintenance in the list, not as an impact level
   expect(screen.getAllByText(t.underMaintenance).length).toBeGreaterThan(0);
   expect(screen.queryByText("Minor")).toBeNull();
   expect(screen.queryByText("Monitoring")).toBeNull();
+});
+
+it("merges each run of quiet past days into one row and keeps days with incidents apart", () => {
+  const day = (n: number, incidents: string[] = [], isToday = false) => ({ date: new Date(Date.UTC(2026, 11, 12 - n)), key: `d${n}`, isToday, incidents });
+  const rows = collapseQuietDays([day(0, [], true), day(1), day(2), day(3, ["x"]), day(4), day(5)]);
+  expect(rows.map((r) => (r.quiet ? `quiet:${r.days.length}` : `day:${r.key}`))).toEqual(["day:d0", "quiet:2", "day:d3", "quiet:2"]);
 });
