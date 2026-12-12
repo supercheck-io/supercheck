@@ -64,7 +64,14 @@ tags are prereleases built from `main`.
    the Compose E2E gate (`compose-e2e.yml`) against them, and only then tags and
    signs them (`latest` only for stable tags).
 4. After the images are published, create the GitHub Release for the tag. Its
-   notes are one line linking to the release on the website, for example
-   `Release notes: https://supercheck.io/changelog#170---2026-12-05`, so the
-   notes live in one place. No workflow creates releases for `v*`
-   tags.
+   notes are the version's `CHANGELOG.md` section followed by a link to the
+   release on the website, the same shape as the CLI and Recorder releases, whose
+   workflows build their notes from `cli/CHANGELOG.md` and `recorder/CHANGELOG.md`.
+   No workflow creates releases for `v*` tags, so run (replace the version):
+
+   ```bash
+   v=1.8.0; d=$(git show origin/main:CHANGELOG.md | grep -m1 "^## \[$v\]" | sed 's/.* - //')
+   { git show origin/main:CHANGELOG.md | awk -v v="$v" 'index($0, "## [" v "]") == 1 { f=1; next } f && /^## \[/ { exit } f { print }'
+     printf '\nFull changelog: https://supercheck.io/changelog#%s---%s\n' "${v//./}" "$d"
+   } | gh release create "v$v" -R supercheck-io/supercheck --verify-tag --title "v$v" --latest --notes-file -
+   ```
