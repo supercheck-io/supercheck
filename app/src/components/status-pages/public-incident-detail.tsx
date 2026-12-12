@@ -8,6 +8,7 @@ import { ArrowLeft, Bell, CheckCircle2, Clock, Wrench } from "lucide-react";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { useStatusPageFavicon } from "./use-status-page-favicon";
+import { useAutoRefresh } from "./use-auto-refresh";
 import {
   getTranslations,
   translateIncidentStatus,
@@ -17,7 +18,7 @@ import {
 import { SupportContactButton } from "./support-contact-button";
 import { StatusPageBranding } from "./status-page-branding";
 import { SubscribeDialog } from "./subscribe-dialog";
-import { INCIDENT_PILL, incidentImpactTone, INCIDENT_STATUS_PILL, incidentStatusDot } from "./public-incident-tones";
+import { formatIncidentDuration, INCIDENT_EDGE, INCIDENT_LABEL, incidentSeverityKey, incidentStatusDot, isMaintenanceIncident, textDirection } from "./public-incident-tones";
 
 type IncidentStatus =
   | "investigating"
@@ -99,6 +100,7 @@ export function PublicIncidentDetail({
   timeZone,
 }: PublicIncidentDetailProps) {
   useStatusPageFavicon(faviconLogo);
+  useAutoRefresh(isPublicView);
 
   const t = getTranslations(language);
   const locale = getLocaleForLanguage(language);
@@ -112,8 +114,10 @@ export function PublicIncidentDetail({
     timeZoneName: "short",
   });
 
+  const maintenance = isMaintenanceIncident(incident);
+  // Maintenance work in progress is stored as "monitoring"; visitors read it as maintenance, not as a fix being watched.
   const formatStatus = (status: IncidentStatus) => {
-    return translateIncidentStatus(status, t);
+    return maintenance && status === "monitoring" ? t.underMaintenance : translateIncidentStatus(status, t);
   };
 
   const formatImpact = (impact: IncidentImpact) => {
@@ -130,7 +134,7 @@ export function PublicIncidentDetail({
     : `/status-pages/${statusPageId}/public`;
 
   const formatTime = (date: Date | null) =>
-    date ? dateTimeFormatter.format(new Date(date)) : t.recently;
+    date ? dateTimeFormatter.format(new Date(date)).replace(/\s/g, " ") : t.recently;
 
   // Shown when the incident has no updates yet, so the timeline is never empty.
   const timeline: IncidentUpdate[] = incident.updates.length
@@ -187,17 +191,18 @@ export function PublicIncidentDetail({
         </div>
 
         {/* Summary */}
-        <div className="rounded-xl border bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-6">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={cn(INCIDENT_PILL, INCIDENT_STATUS_PILL)}>
+        <div className="relative overflow-hidden rounded-xl border bg-white p-5 ps-6 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-6 sm:ps-7">
+          <span aria-hidden="true" className={cn("absolute inset-y-0 start-0 w-1", INCIDENT_EDGE[incidentSeverityKey(incident)])} />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span className={cn("font-medium", INCIDENT_LABEL[incidentSeverityKey(incident)])}>
+              {maintenance ? t.legendMaintenance : `${formatImpact(incident.impact)} ${t.impact}`}
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
               <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", incidentStatusDot(incident.status))} />
               {formatStatus(incident.status)}
             </span>
-            <span className={cn(INCIDENT_PILL, incidentImpactTone(incident.impact))}>
-              {formatImpact(incident.impact)} {t.impact}
-            </span>
           </div>
-          <h1 className="mt-3 break-words text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">
+          <h1 dir="auto" className="mt-3 break-words text-start text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">
             {incident.name}
           </h1>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-gray-500 dark:text-gray-400">
@@ -206,7 +211,10 @@ export function PublicIncidentDetail({
               <span className="inline-flex items-center gap-1.5">
                 <Wrench className="h-4 w-4 flex-shrink-0" />
                 <span className="sr-only">{t.scheduledMaintenance}: </span>
-                {formatMaintenanceWindow(locale, incident.scheduledFor, incident.scheduledUntil, timeZone)}
+                {(() => {
+                  const range = formatMaintenanceWindow(locale, incident.scheduledFor, incident.scheduledUntil, timeZone);
+                  return <bdi dir={textDirection(range)}>{range}</bdi>;
+                })()}
               </span>
             ) : (
               <>
@@ -219,6 +227,9 @@ export function PublicIncidentDetail({
                     <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
                     {formatStatus("resolved")} {formatTime(incident.resolvedAt)}
                   </span>
+                )}
+                {incident.resolvedAt && incident.createdAt && (
+                  <span>{t.incidentLasted.replace("{duration}", formatIncidentDuration(locale, incident.createdAt, incident.resolvedAt))}</span>
                 )}
               </>
             )}
@@ -237,8 +248,7 @@ export function PublicIncidentDetail({
                 )}
               />
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className={cn(INCIDENT_PILL, INCIDENT_STATUS_PILL)}>
-                  <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", incidentStatusDot(update.status))} />
+                <span className="text-sm font-medium text-gray-900 dark:text-gray-100">
                   {formatStatus(update.status)}
                 </span>
                 <time className="text-xs text-gray-500 dark:text-gray-400">
@@ -246,7 +256,7 @@ export function PublicIncidentDetail({
                 </time>
               </div>
               <div className="mt-2 rounded-lg border bg-white px-4 py-3 shadow-sm dark:border-gray-800 dark:bg-gray-900">
-                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-700 dark:text-gray-300">
+                <p dir="auto" className="whitespace-pre-wrap break-words text-start text-sm leading-relaxed text-gray-700 dark:text-gray-300">
                   {update.body}
                 </p>
               </div>

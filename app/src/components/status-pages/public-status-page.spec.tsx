@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { PublicStatusPage } from "./public-status-page";
+import { collapseQuietDays, PublicStatusPage } from "./public-status-page";
 import { getTranslations } from "@/lib/status-page-translations";
 
 
@@ -77,6 +77,15 @@ describe("active incidents", () => {
 describe("past incidents history", () => {
   it("only spans the days since the page was created", () => {
     render(<PublicStatusPage statusPage={{ ...page, createdAt: daysAgo(2) }} components={[component]} incidents={[]} idOrSubdomain="page" />);
+    // Today, then the two quiet days before it merged into one row.
+    expect(screen.getAllByText(new RegExp(t.noIncidentsReported))).toHaveLength(2);
+  });
+
+  it("collapses quiet days before paging, so an incident 40 days back is on the first page", () => {
+    const old = incident({ name: "Old outage", status: "resolved", createdAt: daysAgo(40), resolvedAt: daysAgo(40) });
+    render(<PublicStatusPage statusPage={{ ...page, createdAt: daysAgo(100) }} components={[component]} incidents={[old]} idOrSubdomain="page" />);
+    expect(screen.getByText("Old outage")).toBeInTheDocument();
+    // Today, quiet run, incident day, quiet run.
     expect(screen.getAllByText(new RegExp(t.noIncidentsReported))).toHaveLength(3);
   });
 });
@@ -193,7 +202,8 @@ it("puts an incident on the bar of the day the page's zone names", () => {
   // 06:16 on the 6th in Tokyo: the bar the past-incidents list files it under.
   fireEvent.mouseEnter(bars.find((bar) => bar.getAttribute("data-date") === "2026-11-06")!);
   expect(screen.getByText("Nov 6, 2026")).toBeInTheDocument();
-  expect(screen.getByText("API latency")).toBeInTheDocument();
+  // Once in the bar tooltip, once in the past incidents list.
+  expect(screen.getAllByText("API latency")).toHaveLength(2);
 });
 
 
@@ -213,4 +223,38 @@ it("labels a monitored bar's date as UTC on a page in another zone", () => {
   const bars = [...container.querySelectorAll("[data-date]")];
   fireEvent.mouseEnter(bars.at(-1)!);
   expect(screen.getByText(/Nov 22, 2026\s*\(UTC\)/)).toBeInTheDocument();
+});
+
+it("shows running maintenance as maintenance in the list, not as an impact level or a fix being monitored", () => {
+  const start = new Date(Date.now() - 600000);
+  const maintenance = incident({ id: "m9", name: "Deploy", status: "monitoring", impact: "minor", scheduledFor: start, scheduledUntil: new Date(start.getTime() + 3600000) });
+  render(<PublicStatusPage statusPage={page} components={[component]} incidents={[maintenance]} idOrSubdomain="page" />);
+  expect(screen.getAllByText(t.legendMaintenance).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(t.underMaintenance).length).toBeGreaterThan(0);
+  expect(screen.queryByText("Minor")).toBeNull();
+  expect(screen.queryByText("Monitoring")).toBeNull();
+});
+
+it("merges each run of quiet past days into one row and keeps days with incidents apart", () => {
+  const day = (n: number, incidents: string[] = [], isToday = false) => ({ date: new Date(Date.UTC(2026, 11, 12 - n)), key: `d${n}`, isToday, incidents });
+  const rows = collapseQuietDays([day(0, [], true), day(1), day(2), day(3, ["x"]), day(4), day(5)]);
+  expect(rows.map((r) => (r.quiet ? `quiet:${r.days.length}` : `day:${r.key}`))).toEqual(["day:d0", "quiet:2", "day:d3", "quiet:2"]);
+});
+
+it("leaves out Past Incidents on a page created today whose only incident is still open", () => {
+  render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date() }} components={[component]} incidents={[incident({})]} idOrSubdomain="page" />);
+  expect(screen.queryByText(t.pastIncidents)).not.toBeInTheDocument();
+});
+
+it("shows maintenance in the banner while a window runs, even when its components have no recent data", () => {
+  const running = incident({ name: "DB upgrade", status: "monitoring", impact: "none", scheduledFor: daysAgo(0.01), scheduledUntil: new Date(Date.now() + 3600_000) });
+  render(<PublicStatusPage statusPage={page} components={[{ ...component, noRecentData: true }, { ...component, id: "web", name: "Web" }]} incidents={[running]} idOrSubdomain="page" />);
+  expect(screen.queryByText(t.allSystemsOperational)).not.toBeInTheDocument();
+  expect(screen.getAllByText(t.underMaintenance).length).toBeGreaterThan(0);
+});
+
+it("keeps the Powered by footer when there is no history yet", () => {
+  render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date() }} components={[component]} incidents={[incident({})]} idOrSubdomain="page" />);
+  expect(screen.queryByText(t.pastIncidents)).not.toBeInTheDocument();
+  expect(screen.getByText(t.poweredBy, { exact: false })).toBeInTheDocument();
 });

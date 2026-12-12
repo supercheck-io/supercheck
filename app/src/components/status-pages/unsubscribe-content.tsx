@@ -3,8 +3,6 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, XCircle, Loader2, AlertCircle, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import Link from "next/link";
 import {
   unsubscribeFromStatusPage,
@@ -25,12 +23,12 @@ export function UnsubscribeContent({ token }: { token: string }) {
     purgeAt: Date | null;
     statusPage?: { name: string; language?: string | null };
   } | null>(null);
-  const [feedback, setFeedback] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     const loadSubscriber = async () => {
-      const result = await getSubscriberByToken(token);
+      // A network error is temporary like throttling: offer a retry instead of calling a valid link invalid.
+      const result = await getSubscriberByToken(token).catch(() => ({ success: false as const, rateLimited: true }));
 
       if (result.success && result.subscriber) {
         setSubscriber(result.subscriber);
@@ -190,24 +188,6 @@ export function UnsubscribeContent({ token }: { token: string }) {
               </p>
             )}
           </div>
-        </div>
-      </div>
-
-      <div className="space-y-4 mb-6">
-        <div>
-          <Label htmlFor="feedback" className="text-base font-medium mb-2">
-            {t.feedback}
-          </Label>
-          <Textarea
-            id="feedback"
-            placeholder={t.feedbackPlaceholder}
-            value={feedback}
-            onChange={(e) => setFeedback(e.target.value)}
-            className="min-h-[100px]"
-          />
-          <p className="text-xs text-muted-foreground mt-1">
-            {t.feedbackHelperText}
-          </p>
         </div>
       </div>
 

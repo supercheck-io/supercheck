@@ -1,13 +1,8 @@
-// Colours for incident badges on the public status pages, shared by the incident list and
+// Colours for incident severity and status on the public status pages, shared by the incident list and
 // the incident detail page so both read the same. Public pages are exempt from the token rule.
 
 export type PublicIncidentStatus = "investigating" | "identified" | "monitoring" | "resolved" | "scheduled";
 export type PublicIncidentImpact = "none" | "minor" | "major" | "critical";
-
-export const INCIDENT_PILL =
-  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap";
-
-const GRAY = "border-gray-200 bg-gray-100 text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300";
 
 export const INCIDENT_STATUS_DOT: Record<PublicIncidentStatus, string> = {
   investigating: "bg-amber-500",
@@ -17,16 +12,52 @@ export const INCIDENT_STATUS_DOT: Record<PublicIncidentStatus, string> = {
   scheduled: "bg-purple-500",
 };
 
-export const INCIDENT_IMPACT_TONE: Record<PublicIncidentImpact, string> = {
-  critical: "border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300",
-  major: "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-950/50 dark:text-orange-300",
-  minor: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
-  none: GRAY,
-};
+// Maintenance is planned work, not an impact level: it gets its own blue.
+export const isMaintenanceIncident = (incident: { scheduledFor?: Date | string | null; scheduledUntil?: Date | string | null }) =>
+  !!(incident.scheduledFor && incident.scheduledUntil);
 
-// Status pills stay neutral with a coloured dot, so they never read like the filled impact pill beside them.
-export const INCIDENT_STATUS_PILL = GRAY;
 export const incidentStatusDot = (status: string) =>
   INCIDENT_STATUS_DOT[status as PublicIncidentStatus] ?? "bg-gray-400";
-export const incidentImpactTone = (impact: string) =>
-  INCIDENT_IMPACT_TONE[impact as PublicIncidentImpact] ?? GRAY;
+
+// Severity follows the banner: minor amber, major orange, critical red.
+// Incident cards carry severity as a coloured edge plus a coloured label, no pills.
+export const INCIDENT_EDGE: Record<PublicIncidentImpact | "maintenance", string> = {
+  critical: "bg-red-600",
+  major: "bg-orange-500",
+  minor: "bg-amber-400",
+  maintenance: "bg-blue-500",
+  none: "bg-gray-300 dark:bg-gray-600",
+};
+export const INCIDENT_LABEL: Record<PublicIncidentImpact | "maintenance", string> = {
+  critical: "text-red-700 dark:text-red-400 font-semibold",
+  major: "text-orange-700 dark:text-orange-400",
+  minor: "text-amber-700 dark:text-amber-400",
+  maintenance: "text-blue-700 dark:text-blue-400",
+  none: "text-gray-600 dark:text-gray-400",
+};
+export const incidentSeverityKey = (incident: { impact: string; scheduledFor?: Date | string | null; scheduledUntil?: Date | string | null }) =>
+  isMaintenanceIncident(incident)
+    ? "maintenance"
+    : ((incident.impact in INCIDENT_EDGE ? incident.impact : "none") as PublicIncidentImpact);
+
+/** Compact, localised length of an incident: "45 min", "3 hr 10 min", "4 days". */
+export function formatIncidentDuration(locale: string, from: Date | string, to: Date | string): string {
+  const minutes = Math.max(1, Math.round((new Date(to).getTime() - new Date(from).getTime()) / 60000));
+  const unit = (value: number, u: "minute" | "hour" | "day") =>
+    new Intl.NumberFormat(locale, { style: "unit", unit: u, unitDisplay: u === "day" ? "long" : "short" }).format(value);
+  if (minutes < 60) return unit(minutes, "minute").replace(/\s/g, " ");
+  if (minutes < 48 * 60) {
+    const h = Math.floor(minutes / 60), m = minutes % 60;
+    return (m ? `${unit(h, "hour")} ${unit(m, "minute")}` : unit(h, "hour")).replace(/\s/g, " ");
+  }
+  const d = Math.floor(minutes / 1440), h = Math.floor((minutes % 1440) / 60);
+  return (h ? `${unit(d, "day")} ${unit(h, "hour")}` : unit(d, "day")).replace(/\s/g, " ");
+}
+
+/**
+ * Direction for a formatted value inside an RTL page. Bidi reorders a digits-only range such as "6:10 – 8:10" to
+ * "8:10–6:10", so text with no right-to-left letters is isolated as LTR.
+ */
+export function textDirection(text: string): "rtl" | "ltr" {
+  return /[\u0590-\u08FF]/.test(text) ? "rtl" : "ltr";
+}
