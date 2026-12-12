@@ -35,10 +35,14 @@ jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkSubscriberLimit: je
 jest.mock("@/lib/webhook-delivery.service", () => ({ sendWebhookVerificationChallenge: jest.fn() }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+jest.mock("@/lib/deletion/queue", () => ({ triggerDeletion: jest.fn() }));
+jest.mock("@/lib/monitor-scheduler", () => ({ deleteScheduledMonitor: jest.fn() }));
+jest.mock("@/lib/job-scheduler", () => ({ deleteScheduledJob: jest.fn() }));
 import { reconcileStatusPages } from "./status-page-reconciliation";
 import { updateIncidentStatus } from "@/actions/update-incident-status";
 import { createStatusPageIncident, publishSreResolutionToStatusPages } from "./status-page-incident-core";
 import { deleteComponent } from "@/lib/status-pages/service";
+import { requestMonitorDeletion } from "@/lib/deletion/request";
 import { deleteIncident } from "@/actions/delete-incident";
 import { requireProjectContext } from "@/lib/project-context";
 import { getPublicComponents } from "@/actions/get-public-components";
@@ -913,6 +917,19 @@ it("resolves a component's open automatic incident when the component is deleted
   const incident = await mockDatabase.query.incidents.findFirst({ with: { updates: true } });
   expect(incident?.status).toBe("resolved");
   expect(incident?.updates.map((update) => update.status)).toContain("resolved");
+});
+
+it("ends a component's automatic outage when its only monitor is deleted", async () => {
+  await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+  await reconcileStatusPages();
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).not.toBe("operational");
+  const page = (await mockDatabase.query.statusPages.findFirst())!;
+  const requested = await requestMonitorDeletion({ id: monitorId, organizationId: page.organizationId, projectId: page.projectId!, userId: (await mockDatabase.query.user.findFirst())!.id });
+  expect(requested.status).toBe("requested");
+  await reconcileStatusPages();
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("operational");
+  expect((await mockDatabase.query.incidents.findFirst())?.status).toBe("resolved");
 });
 
 it("restores component status when an open public incident is deleted", async () => {

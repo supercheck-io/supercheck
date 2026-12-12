@@ -563,13 +563,15 @@ export class CapacityManager {
 
       for (const orgId of orgIds) {
         await this.processOrganizationQueue(orgId);
-        // Atomic with the emptiness check, so a reserve that adds a job right now keeps its entry.
+        // Atomic with the emptiness check, so a reserve that adds a job right now keeps its entry. A queue that still
+        // has jobs gets its TTL back, so a long wait never outlives the queue while the job payloads (48 h) remain.
         await redis.eval(
-          `if redis.call('ZCARD', KEYS[1]) == 0 then redis.call('SREM', KEYS[2], ARGV[1]) end return 0`,
+          `if redis.call('ZCARD', KEYS[1]) == 0 then redis.call('SREM', KEYS[2], ARGV[1]) else redis.call('EXPIRE', KEYS[1], ARGV[2]) end return 0`,
           2,
           KEYS.queued(orgId),
           KEYS.queuedOrgs,
           orgId,
+          KEY_TTL,
         );
       }
     } catch (error) {

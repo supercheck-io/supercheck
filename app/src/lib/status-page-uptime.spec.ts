@@ -40,6 +40,13 @@ describe("combineMonitorDay", () => {
     const quietDown = { weight: 1, totalChecks: 1, successfulChecks: 0 };
     expect(combineMonitorDay([busy, quietDown], "weighted_average", 1).successfulChecks).toBe(5000);
   });
+  it("failureThreshold keeps the day up for every method, as the badge does", () => {
+    for (const method of ["majority_vote", "best_case", "worst_case"])
+      expect(combineMonitorDay([up, down], method, 2)).toEqual({ totalChecks: 100, successfulChecks: 100 });
+    // weighted_average keeps its fixed per-day scale, so clean and failing days weigh the same in the 90-day sum.
+    expect(combineMonitorDay([up, down], "weighted_average", 2)).toEqual({ totalChecks: 10000, successfulChecks: 10000 });
+    expect(combineMonitorDay([up, up], "weighted_average", 1)).toEqual({ totalChecks: 10000, successfulChecks: 10000 });
+  });
   it("majority_vote resolves an even tie to the worse monitor", () => {
     expect(combineMonitorDay([up, down], "majority_vote", 1)).toEqual({ totalChecks: 100, successfulChecks: 0 });
   });

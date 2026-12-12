@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
-import { jobNotificationSettings, jobs, monitorNotificationSettings, monitors, monitorTags, runs, statusPageComponentMonitors } from "@/db/schema";
+import { jobNotificationSettings, jobs, monitorNotificationSettings, monitors, monitorTags, runs, statusPageComponentMonitors, statusPageComponents } from "@/db/schema";
 import { deleteScheduledJob } from "@/lib/job-scheduler";
 import { deleteScheduledMonitor } from "@/lib/monitor-scheduler";
 import { RUN_CANCELLATION_MARKER, setCancellationSignal } from "@/lib/cancellation-service";
@@ -64,7 +64,13 @@ export async function requestMonitorDeletion(scope: Scope) {
     if (current.deletingAt) return { status: "already" };
     await tx.update(monitors).set({ deletingAt: new Date() }).where(eq(monitors.id, scope.id));
     const flagged = { name: current.name, type: current.type, target: current.target };
-    // Public status pages stop showing it at once (indexed by monitor_id); the purge removes the rest.
+    // Public status pages stop showing it at once (indexed by monitor_id); the purge removes the rest. Its components
+    // are marked changed first, so the next status page tick recalculates them and ends their automatic outage.
+    // Locked in id order first, so this cannot deadlock with a status page tick updating the same components.
+    const linked = await tx.select({ id: statusPageComponents.id }).from(statusPageComponents)
+      .where(inArray(statusPageComponents.id, tx.select({ id: statusPageComponentMonitors.componentId }).from(statusPageComponentMonitors).where(eq(statusPageComponentMonitors.monitorId, scope.id))))
+      .orderBy(statusPageComponents.id).for("update");
+    if (linked.length) await tx.update(statusPageComponents).set({ updatedAt: new Date() }).where(inArray(statusPageComponents.id, linked.map((row) => row.id)));
     await tx.delete(statusPageComponentMonitors).where(eq(statusPageComponentMonitors.monitorId, scope.id));
     // Same for the links to shared tags and channels, so a deleting monitor never blocks deleting them.
     await tx.delete(monitorTags).where(eq(monitorTags.monitorId, scope.id));

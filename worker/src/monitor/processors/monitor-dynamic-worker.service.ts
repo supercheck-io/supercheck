@@ -679,7 +679,8 @@ export class MonitorDynamicWorkerService
         job.data.executionGroupId &&
         job.data.executionLocation
       ) {
-        await this.closeSkippedGroup(job);
+        // Only this region leaves the cycle; the others' results still count. The last region left aborts it.
+        await this.closeSkippedGroup(job, true);
         return null;
       }
       return deferForCapacity(
