@@ -18,7 +18,7 @@ import {
 import { SupportContactButton } from "./support-contact-button";
 import { StatusPageBranding } from "./status-page-branding";
 import { SubscribeDialog } from "./subscribe-dialog";
-import { INCIDENT_EDGE, INCIDENT_LABEL, incidentSeverityKey, incidentStatusDot, isMaintenanceIncident } from "./public-incident-tones";
+import { formatIncidentDuration, INCIDENT_EDGE, INCIDENT_LABEL, incidentSeverityKey, incidentStatusDot, isMaintenanceIncident } from "./public-incident-tones";
 
 type IncidentStatus =
   | "investigating"
@@ -224,6 +224,9 @@ export function PublicIncidentDetail({
                     <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
                     {formatStatus("resolved")} {formatTime(incident.resolvedAt)}
                   </span>
+                )}
+                {incident.resolvedAt && incident.createdAt && (
+                  <span>{t.incidentLasted.replace("{duration}", formatIncidentDuration(locale, incident.createdAt, incident.resolvedAt))}</span>
                 )}
               </>
             )}

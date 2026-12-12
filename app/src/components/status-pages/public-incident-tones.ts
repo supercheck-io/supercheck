@@ -19,17 +19,18 @@ export const isMaintenanceIncident = (incident: { scheduledFor?: Date | string |
 export const incidentStatusDot = (status: string) =>
   INCIDENT_STATUS_DOT[status as PublicIncidentStatus] ?? "bg-gray-400";
 
+// Severity follows the banner: minor amber, major orange, critical red.
 // Incident cards carry severity as a coloured edge plus a coloured label, no pills.
 export const INCIDENT_EDGE: Record<PublicIncidentImpact | "maintenance", string> = {
   critical: "bg-red-600",
-  major: "bg-red-500",
+  major: "bg-orange-500",
   minor: "bg-amber-400",
   maintenance: "bg-blue-500",
   none: "bg-gray-300 dark:bg-gray-600",
 };
 export const INCIDENT_LABEL: Record<PublicIncidentImpact | "maintenance", string> = {
   critical: "text-red-700 dark:text-red-400 font-semibold",
-  major: "text-red-700 dark:text-red-400",
+  major: "text-orange-700 dark:text-orange-400",
   minor: "text-amber-700 dark:text-amber-400",
   maintenance: "text-blue-700 dark:text-blue-400",
   none: "text-gray-600 dark:text-gray-400",
@@ -49,5 +50,6 @@ export function formatIncidentDuration(locale: string, from: Date | string, to: 
     const h = Math.floor(minutes / 60), m = minutes % 60;
     return (m ? `${unit(h, "hour")} ${unit(m, "minute")}` : unit(h, "hour")).replace(/\s/g, " ");
   }
-  return unit(Math.round(minutes / 1440), "day").replace(/\s/g, " ");
+  const d = Math.floor(minutes / 1440), h = Math.floor((minutes % 1440) / 60);
+  return (h ? `${unit(d, "day")} ${unit(h, "hour")}` : unit(d, "day")).replace(/\s/g, " ");
 }

@@ -7,6 +7,7 @@ it("formats incident length compactly", () => {
   expect(formatIncidentDuration("en-US", at(0), at(190))).toBe("3 hr 10 min");
   expect(formatIncidentDuration("en-US", at(0), at(120))).toBe("2 hr");
   expect(formatIncidentDuration("en-US", at(0), at(4 * 1440))).toBe("4 days");
+  expect(formatIncidentDuration("en-US", at(0), at(49 * 60))).toBe("2 days 1 hr");
 });
 
 it("treats a scheduled window as maintenance and unknown impact as none", () => {
