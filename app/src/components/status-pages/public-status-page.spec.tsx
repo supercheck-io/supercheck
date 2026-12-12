@@ -80,6 +80,14 @@ describe("past incidents history", () => {
     // Today, then the two quiet days before it merged into one row.
     expect(screen.getAllByText(new RegExp(t.noIncidentsReported))).toHaveLength(2);
   });
+
+  it("collapses quiet days before paging, so an incident 40 days back is on the first page", () => {
+    const old = incident({ name: "Old outage", status: "resolved", createdAt: daysAgo(40), resolvedAt: daysAgo(40) });
+    render(<PublicStatusPage statusPage={{ ...page, createdAt: daysAgo(100) }} components={[component]} incidents={[old]} idOrSubdomain="page" />);
+    expect(screen.getByText("Old outage")).toBeInTheDocument();
+    // Today, quiet run, incident day, quiet run.
+    expect(screen.getAllByText(new RegExp(t.noIncidentsReported))).toHaveLength(3);
+  });
 });
 
 describe("past incidents use the page's time zone for the date headings", () => {
@@ -194,7 +202,8 @@ it("puts an incident on the bar of the day the page's zone names", () => {
   // 06:16 on the 6th in Tokyo: the bar the past-incidents list files it under.
   fireEvent.mouseEnter(bars.find((bar) => bar.getAttribute("data-date") === "2026-11-06")!);
   expect(screen.getByText("Nov 6, 2026")).toBeInTheDocument();
-  expect(screen.getByText("API latency")).toBeInTheDocument();
+  // Once in the bar tooltip, once in the past incidents list.
+  expect(screen.getAllByText("API latency")).toHaveLength(2);
 });
 
 

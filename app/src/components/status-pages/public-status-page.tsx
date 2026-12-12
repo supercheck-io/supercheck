@@ -174,7 +174,7 @@ export function PublicStatusPage({
   readAt,
 }: PublicStatusPageProps) {
   const [currentPage, setCurrentPage] = useState(1);
-  const DAYS_PER_PAGE = 7;
+  const HISTORY_ROWS_PER_PAGE = 7;
 
   // Get translations for the configured language
   const activeLanguage = language || statusPage.language || "en";
@@ -517,7 +517,7 @@ export function PublicStatusPage({
           {incident.name}
         </h4>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm">
-          <span className={INCIDENT_LABEL[severity]}>
+          <span className={`sp-fg ${INCIDENT_LABEL[severity]}`}>
             {maintenance ? t.legendMaintenance : translateIncidentImpact(incident.impact, t)}
           </span>
           <span className="inline-flex items-center gap-1.5 sp-muted text-gray-600 dark:text-gray-300">
@@ -540,7 +540,7 @@ export function PublicStatusPage({
       </div>
       <span
         aria-hidden="true"
-        className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full sp-border border border-gray-200 text-gray-500 transition-colors group-hover:border-gray-300 group-hover:bg-gray-100 group-hover:text-gray-900 dark:border-gray-700 dark:text-gray-400 dark:group-hover:border-gray-600 dark:group-hover:bg-gray-800 dark:group-hover:text-gray-100"
+        className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full sp-muted sp-border border border-gray-200 text-gray-500 transition-colors group-hover:border-gray-300 group-hover:bg-gray-100 group-hover:text-gray-900 dark:border-gray-700 dark:text-gray-400 dark:group-hover:border-gray-600 dark:group-hover:bg-gray-800 dark:group-hover:text-gray-100"
       >
         <ChevronRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5" />
       </span>
@@ -804,15 +804,17 @@ export function PublicStatusPage({
             }
 
             // Calculate pagination
-            const totalPages = Math.ceil(allDays.length / DAYS_PER_PAGE);
-            const startIndex = (currentPage - 1) * DAYS_PER_PAGE;
-            const endIndex = startIndex + DAYS_PER_PAGE;
-            const paginatedDays = allDays.slice(startIndex, endIndex);
+            // Collapse before paging, so a quiet stretch is one row and each page still holds several rows.
+            const historyRows = collapseQuietDays(allDays);
+            const totalPages = Math.ceil(historyRows.length / HISTORY_ROWS_PER_PAGE);
+            const startIndex = (currentPage - 1) * HISTORY_ROWS_PER_PAGE;
+            const endIndex = startIndex + HISTORY_ROWS_PER_PAGE;
+            const paginatedRows = historyRows.slice(startIndex, endIndex);
 
             return (
               <>
                 <div className="space-y-6">
-                  {collapseQuietDays(paginatedDays).map((row) => row.quiet ? (
+                  {paginatedRows.map((row) => row.quiet ? (
                     <div
                       key={row.key}
                       className="pb-5 sp-border border-b dark:border-gray-800 last:border-b-0"
