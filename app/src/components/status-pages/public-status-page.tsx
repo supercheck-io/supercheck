@@ -17,6 +17,7 @@ import { SubscribeDialog } from "./subscribe-dialog";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { useStatusPageFavicon } from "./use-status-page-favicon";
+import { useAutoRefresh } from "./use-auto-refresh";
 import {
   getTranslations,
   translateIncidentStatus,
@@ -35,7 +36,7 @@ import { StatusPageBranding } from "./status-page-branding";
 import { formatMaintenanceWindow, pageDayKey, statusPageTimeZone } from "@/lib/incident-schedule";
 import { bannerColors, resolveBranding } from "@/lib/status-page-branding";
 import { IMPACT_BANNER_STATUS } from "@/lib/incident-impact";
-import { INCIDENT_PILL, incidentImpactTone, incidentStatusDot, INCIDENT_STATUS_PILL } from "./public-incident-tones";
+import { INCIDENT_PILL, incidentImpactTone, incidentStatusDot, INCIDENT_STATUS_PILL, isMaintenanceIncident, MAINTENANCE_TONE } from "./public-incident-tones";
 
 // Hex, because component colors get a hex alpha suffix below.
 const NO_DATA_COLOR = "#9ca3af";
@@ -185,7 +186,7 @@ export function PublicStatusPage({
       minute: "2-digit",
       timeZone: statusPageTimeZone(statusPage.timezone),
       timeZoneName: "short",
-    }).format(now),
+    }).format(now).replace(/\s/g, " "), // plain spaces: Node and browser ICU differ on thin spaces
   );
 
   // A bar's date is its page-zone calendar day carried at UTC midnight, so it is formatted in UTC.
@@ -193,6 +194,7 @@ export function PublicStatusPage({
 
   // Apply custom favicon for client-side navigation
   useStatusPageFavicon(statusPage.faviconLogo);
+  useAutoRefresh(isPublicView);
 
   // Calculate overall system status from components
   // Every unresolved incident, of any age, is "active"; maintenance never degrades the banner.
@@ -504,12 +506,12 @@ export function PublicStatusPage({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap sm:flex-shrink-0">
-          <span className={`${INCIDENT_PILL} ${incidentImpactTone(incident.impact)}`}>
-            {translateIncidentImpact(incident.impact, t)}
+          <span className={`${INCIDENT_PILL} ${isMaintenanceIncident(incident) ? MAINTENANCE_TONE : incidentImpactTone(incident.impact)}`}>
+            {isMaintenanceIncident(incident) ? t.legendMaintenance : translateIncidentImpact(incident.impact, t)}
           </span>
           <span className={`${INCIDENT_PILL} ${INCIDENT_STATUS_PILL}`}>
             <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${incidentStatusDot(incident.status)}`} />
-            {translateIncidentStatus(incident.status, t)}
+            {isMaintenanceIncident(incident) && incident.status === "monitoring" ? t.underMaintenance : translateIncidentStatus(incident.status, t)}
           </span>
           <ChevronRight className="hidden h-4 w-4 sp-muted text-gray-400 transition-transform group-hover:translate-x-0.5 sm:block rtl:rotate-180" aria-hidden="true" />
         </div>

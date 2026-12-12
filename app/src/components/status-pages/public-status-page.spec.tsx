@@ -214,3 +214,13 @@ it("labels a monitored bar's date as UTC on a page in another zone", () => {
   fireEvent.mouseEnter(bars.at(-1)!);
   expect(screen.getByText(/Nov 22, 2026\s*\(UTC\)/)).toBeInTheDocument();
 });
+
+it("shows running maintenance as maintenance in the list, not as an impact level or a fix being monitored", () => {
+  const start = new Date(Date.now() - 600000);
+  const maintenance = incident({ id: "m9", name: "Deploy", status: "monitoring", impact: "minor", scheduledFor: start, scheduledUntil: new Date(start.getTime() + 3600000) });
+  render(<PublicStatusPage statusPage={page} components={[component]} incidents={[maintenance]} idOrSubdomain="page" />);
+  expect(screen.getAllByText(t.legendMaintenance).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(t.underMaintenance).length).toBeGreaterThan(0);
+  expect(screen.queryByText("Minor")).toBeNull();
+  expect(screen.queryByText("Monitoring")).toBeNull();
+});

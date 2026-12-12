@@ -8,6 +8,7 @@ import { ArrowLeft, Bell, CheckCircle2, Clock, Wrench } from "lucide-react";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { useStatusPageFavicon } from "./use-status-page-favicon";
+import { useAutoRefresh } from "./use-auto-refresh";
 import {
   getTranslations,
   translateIncidentStatus,
@@ -17,7 +18,7 @@ import {
 import { SupportContactButton } from "./support-contact-button";
 import { StatusPageBranding } from "./status-page-branding";
 import { SubscribeDialog } from "./subscribe-dialog";
-import { INCIDENT_PILL, incidentImpactTone, INCIDENT_STATUS_PILL, incidentStatusDot } from "./public-incident-tones";
+import { INCIDENT_PILL, incidentImpactTone, INCIDENT_STATUS_PILL, incidentStatusDot, isMaintenanceIncident, MAINTENANCE_TONE } from "./public-incident-tones";
 
 type IncidentStatus =
   | "investigating"
@@ -99,6 +100,7 @@ export function PublicIncidentDetail({
   timeZone,
 }: PublicIncidentDetailProps) {
   useStatusPageFavicon(faviconLogo);
+  useAutoRefresh(isPublicView);
 
   const t = getTranslations(language);
   const locale = getLocaleForLanguage(language);
@@ -112,8 +114,10 @@ export function PublicIncidentDetail({
     timeZoneName: "short",
   });
 
+  const maintenance = isMaintenanceIncident(incident);
+  // Maintenance work in progress is stored as "monitoring"; visitors read it as maintenance, not as a fix being watched.
   const formatStatus = (status: IncidentStatus) => {
-    return translateIncidentStatus(status, t);
+    return maintenance && status === "monitoring" ? t.underMaintenance : translateIncidentStatus(status, t);
   };
 
   const formatImpact = (impact: IncidentImpact) => {
@@ -130,7 +134,7 @@ export function PublicIncidentDetail({
     : `/status-pages/${statusPageId}/public`;
 
   const formatTime = (date: Date | null) =>
-    date ? dateTimeFormatter.format(new Date(date)) : t.recently;
+    date ? dateTimeFormatter.format(new Date(date)).replace(/\s/g, " ") : t.recently;
 
   // Shown when the incident has no updates yet, so the timeline is never empty.
   const timeline: IncidentUpdate[] = incident.updates.length
@@ -193,8 +197,8 @@ export function PublicIncidentDetail({
               <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", incidentStatusDot(incident.status))} />
               {formatStatus(incident.status)}
             </span>
-            <span className={cn(INCIDENT_PILL, incidentImpactTone(incident.impact))}>
-              {formatImpact(incident.impact)} {t.impact}
+            <span className={cn(INCIDENT_PILL, maintenance ? MAINTENANCE_TONE : incidentImpactTone(incident.impact))}>
+              {maintenance ? t.legendMaintenance : `${formatImpact(incident.impact)} ${t.impact}`}
             </span>
           </div>
           <h1 className="mt-3 break-words text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">
