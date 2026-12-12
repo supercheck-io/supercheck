@@ -214,7 +214,7 @@ export function PublicStatusPage({
   useAutoRefresh(isPublicView);
 
   // Calculate overall system status from components
-  // Every unresolved incident, of any age, is "active"; maintenance never degrades the banner.
+  // Every unresolved incident, of any age, is "active"; maintenance never shows worse than Under Maintenance.
   const isUpcomingMaintenance = (i: Incident) =>
     i.status === "scheduled" && !!i.scheduledFor && new Date(i.scheduledFor) > now;
   const activeIncidents = incidents.filter((i) => i.status !== "resolved" && !isUpcomingMaintenance(i));
@@ -222,6 +222,8 @@ export function PublicStatusPage({
   const openIssueStatuses = activeIncidents
     .filter((i) => i.status !== "scheduled" && !(i.scheduledFor && i.scheduledUntil))
     .flatMap((i) => IMPACT_BANNER_STATUS[i.impact] ?? []);
+  // A window in progress shows as maintenance even when its components' monitors have gone quiet.
+  if (activeIncidents.some(isMaintenanceIncident)) openIssueStatuses.push("under_maintenance");
 
   const calculateSystemStatus = () => {
     const statuses = [
@@ -764,12 +766,7 @@ export function PublicStatusPage({
         </div>
 
         {/* Past Incidents Section */}
-        <div className="space-y-6">
-          <h2 className="text-lg sm:text-xl font-bold sp-fg text-gray-900 dark:text-gray-100 tracking-tight">
-            {t.pastIncidents}
-          </h2>
-
-          {(() => {
+        {(() => {
             // The incident times on this page (detail and maintenance windows) use the page's zone, so the date
             // headings must use it too: the viewer's clock would move a 21:16 UTC incident to the next day.
             // That day held as a UTC midnight, so stepping whole days never drifts across a DST change.
@@ -811,8 +808,14 @@ export function PublicStatusPage({
             const endIndex = startIndex + HISTORY_ROWS_PER_PAGE;
             const paginatedRows = historyRows.slice(startIndex, endIndex);
 
+            // A page created today with only an open incident has no history yet: leave the section out.
+            if (historyRows.length === 0) return null;
+
             return (
-              <>
+              <div className="space-y-6">
+                <h2 className="text-lg sm:text-xl font-bold sp-fg text-gray-900 dark:text-gray-100 tracking-tight">
+                  {t.pastIncidents}
+                </h2>
                 <div className="space-y-6">
                   {paginatedRows.map((row) => row.quiet ? (
                     <div
@@ -902,10 +905,9 @@ export function PublicStatusPage({
                     </>
                   )}
                 </div>
-              </>
+              </div>
             );
           })()}
-        </div>
       </div>
     </div>
   );

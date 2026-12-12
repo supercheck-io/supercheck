@@ -240,3 +240,15 @@ it("merges each run of quiet past days into one row and keeps days with incident
   const rows = collapseQuietDays([day(0, [], true), day(1), day(2), day(3, ["x"]), day(4), day(5)]);
   expect(rows.map((r) => (r.quiet ? `quiet:${r.days.length}` : `day:${r.key}`))).toEqual(["day:d0", "quiet:2", "day:d3", "quiet:2"]);
 });
+
+it("leaves out Past Incidents on a page created today whose only incident is still open", () => {
+  render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date() }} components={[component]} incidents={[incident({})]} idOrSubdomain="page" />);
+  expect(screen.queryByText(t.pastIncidents)).not.toBeInTheDocument();
+});
+
+it("shows maintenance in the banner while a window runs, even when its components have no recent data", () => {
+  const running = incident({ name: "DB upgrade", status: "monitoring", impact: "none", scheduledFor: daysAgo(0.01), scheduledUntil: new Date(Date.now() + 3600_000) });
+  render(<PublicStatusPage statusPage={page} components={[{ ...component, noRecentData: true }, { ...component, id: "web", name: "Web" }]} incidents={[running]} idOrSubdomain="page" />);
+  expect(screen.queryByText(t.allSystemsOperational)).not.toBeInTheDocument();
+  expect(screen.getAllByText(t.underMaintenance).length).toBeGreaterThan(0);
+});
