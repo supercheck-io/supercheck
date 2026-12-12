@@ -63,14 +63,20 @@ tags are prereleases built from `main`.
    tag"). `build-multiarch.yml` certifies the release, builds the images, runs
    the Compose E2E gate (`compose-e2e.yml`) against them, and only then tags and
    signs them (`latest` only for stable tags).
-4. After the images are published, create the GitHub Release for the tag. Its
-   notes are the version's `CHANGELOG.md` section, with no link to the website,
-   the same shape as the CLI and Recorder releases, whose
-   workflows build their notes from `cli/CHANGELOG.md` and `recorder/CHANGELOG.md`.
-   No workflow creates releases for `v*` tags, so run (replace the version):
+4. For a stable tag, after the images are published, create the GitHub Release.
+   Its notes are the version's `CHANGELOG.md` section, with no link to the website,
+   the same shape as the CLI and Recorder releases, whose workflows build their
+   notes from `cli/CHANGELOG.md` and `recorder/CHANGELOG.md`. Canary tags get no
+   GitHub Release: `CHANGELOG.md` has no section for them. No workflow creates
+   releases for `v*` tags, so run (replace the version). It reads the changelog
+   from the tag itself and stops if the section is missing:
 
    ```bash
    v=1.8.0
-   git show origin/main:CHANGELOG.md | awk -v v="$v" 'index($0, "## [" v "]") == 1 { f=1; next } f && /^## \[/ { exit } f { print }' \
-     | gh release create "v$v" -R supercheck-io/supercheck --verify-tag --title "v$v" --latest --notes-file -
+   notes=$(git show "v$v:CHANGELOG.md" | awk -v v="$v" 'index($0, "## [" v "]") == 1 { f=1; next } f && /^## \[/ { exit } f { print }')
+   if [ -n "${notes//[[:space:]]/}" ]; then
+     printf '%s\n' "$notes" | gh release create "v$v" -R supercheck-io/supercheck --verify-tag --title "v$v" --latest --notes-file -
+   else
+     echo "CHANGELOG.md at v$v has no section for $v" >&2
+   fi
    ```
