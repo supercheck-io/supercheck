@@ -24,7 +24,7 @@ export function ConnectorProjectSwitch() {
       <DropdownMenuTrigger asChild>
         <Button variant="outline" className="max-w-56" aria-label={`Switch project, current project ${currentProject.name}`}>
           <FolderOpen className={`mr-2 h-4 w-4 shrink-0 ${TYPE_TEXT[typeTone("admin", "project")]}`} aria-hidden="true" />
-          <span className="truncate">{currentProject.name}</span>
+          <span className="truncate" title={currentProject.name}>{currentProject.name}</span>
           <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>

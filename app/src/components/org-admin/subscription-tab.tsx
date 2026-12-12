@@ -404,7 +404,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
               {estimatedTotal !== null && (
                 <p className="text-xs text-muted-foreground">
                   {currentOverage !== undefined && (currentOverage > 0 || seatPrice > 0)
-                    ? `$${planPrice.toFixed(2)} plan${seatPrice > 0 ? ` + $${seatPrice.toFixed(2)} extra members` : ""}${currentOverage > 0 ? ` + $${currentOverage.toFixed(2)} overage` : ""}, list prices in USD before tax`
+                    ? `Estimate: $${planPrice.toFixed(2)} plan${seatPrice > 0 ? ` + $${seatPrice.toFixed(2)} extra members` : ""}${currentOverage > 0 ? ` + $${currentOverage.toFixed(2)} overage` : ""}, list prices in USD before tax`
                     : "Estimate at list prices, in USD before tax"}
                 </p>
               )}
