@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { useStatusPageFavicon } from "./use-status-page-favicon";
 import { useAutoRefresh } from "./use-auto-refresh";
+import { useDocumentLanguage } from "./use-document-language";
 import {
   getTranslations,
   translateIncidentStatus,
@@ -212,6 +213,7 @@ export function PublicStatusPage({
   // Apply custom favicon for client-side navigation
   useStatusPageFavicon(statusPage.faviconLogo);
   useAutoRefresh(isPublicView);
+  useDocumentLanguage(activeLanguage, isPublicView);
 
   // Calculate overall system status from components
   // Every unresolved incident, of any age, is "active"; maintenance never shows worse than Under Maintenance.
@@ -290,7 +292,7 @@ export function PublicStatusPage({
       case "under_maintenance":
         return {
           icon: Wrench,
-          text: t.scheduledMaintenance,
+          text: t.underMaintenance,
           subtext: t.servicesUnderMaintenance,
           bgColor: colors.blue,
         };

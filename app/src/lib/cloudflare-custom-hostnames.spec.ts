@@ -5,6 +5,7 @@ jest.mock("@/utils/db", () => ({ db: { query: { statusPages: { findFirst: (...a:
 let statusDomain = "supercheck.io";
 jest.mock("@/lib/status-page-domain", () => ({ getEffectiveStatusPageDomain: () => statusDomain }));
 import {
+  certificateState,
   ensureCustomHostname,
   getCustomHostnameStatus,
   isCloudflareSaasEnabled,
@@ -80,6 +81,22 @@ describe("cloudflare custom hostnames", () => {
     expect(url).toBe("https://api.cloudflare.com/client/v4/zones/zone-1/custom_hostnames/h1");
     expect(init.method).toBe("PATCH");
     expect(JSON.parse(init.body)).toEqual({ ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } } });
+  });
+
+  it.each(["validation_timed_out", "issuance_timed_out", "expired"])("restarts a certificate stuck at %s", async (sslStatus) => {
+    fetchMock
+      .mockResolvedValueOnce(zone)
+      .mockResolvedValueOnce(ok([{ id: "h1", hostname: "status.acme.test", status: "active", ssl: { status: sslStatus } }]))
+      .mockResolvedValueOnce(ok({ id: "h1", hostname: "status.acme.test", status: "active", ssl: { status: "pending_validation" } }));
+    await expect(ensureCustomHostname("status.acme.test")).resolves.toEqual({ status: "active", sslStatus: "pending_validation" });
+    expect(fetchMock.mock.calls[2][1].method).toBe("PATCH");
+  });
+
+  it("reports a stuck certificate as missing so the user can retry, and in-progress ones as pending", () => {
+    expect(certificateState({ status: "active", sslStatus: "validation_timed_out" })).toBe("missing");
+    expect(certificateState({ status: "active", sslStatus: "expired" })).toBe("missing");
+    expect(certificateState({ status: "pending", sslStatus: "pending_validation" })).toBe("pending");
+    expect(certificateState({ status: "active", sslStatus: "active" })).toBe("active");
   });
 
   it("sweeps only old hostnames that no status page holds", async () => {

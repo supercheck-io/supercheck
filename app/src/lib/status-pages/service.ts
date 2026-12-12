@@ -505,6 +505,10 @@ export async function updateStatusPageSettings(
       updatePayload.customDomainVerified = false;
 
       if (settings.customDomain) {
+        // Only a changed value must be a full hostname, so an older one-word domain never blocks other saves.
+        if (!settings.customDomain.includes(".")) {
+          return fail("validation", "Enter a full hostname, such as status.example.com");
+        }
         const availability = await checkFeatureAvailability(organizationId, "customDomains");
         if (!availability.available) {
           return fail("forbidden", availability.error ?? "Custom domains are not available on your plan.");

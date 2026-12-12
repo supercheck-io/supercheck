@@ -26,7 +26,6 @@ import {
 import {
   OctagonAlert,
   Plus,
-  Pencil,
   Trash2,
   CheckCircle2,
   ChevronLeft,
@@ -39,6 +38,7 @@ import {
   ArrowDown,
   CalendarIcon,
   Loader2,
+  MessageSquarePlus,
 } from "lucide-react";
 import {
   Select,
@@ -606,7 +606,7 @@ export function IncidentsTab({
                         <RowActionsMenu
                           label={`Actions for ${incident.name}`}
                           actions={[
-                            { label: "Edit", icon: Pencil, tone: "edit", onSelect: () => handleUpdateClick(incident) },
+                            { label: "Post update", icon: MessageSquarePlus, tone: "edit", onSelect: () => handleUpdateClick(incident) },
                             { label: "Delete", icon: Trash2, destructive: true, onSelect: () => handleDeleteClick(incident) },
                           ]}
                         />

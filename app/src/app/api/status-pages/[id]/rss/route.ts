@@ -110,7 +110,7 @@ export async function GET(
     const rssItems = entries.map(({ incident, update }) => {
       const incidentUrl = `${statusPageUrl}/incidents/${incident.id}`;
       const description = `<p><strong>Status:</strong> ${escapeXml(update.status)}</p><p><strong>Impact:</strong> ${escapeXml(incident.impact)}</p><div>${escapeXml(update.body || "")}</div>`;
-      return `<item><title>${escapeXml(incident.name)}</title><link>${escapeXml(incidentUrl)}</link><guid isPermaLink="false">urn:supercheck:incident-update:${escapeXml(update.id)}</guid><pubDate>${toRFC822(update.displayAt || update.createdAt || new Date())}</pubDate><description><![CDATA[${description}]]></description><category>${escapeXml(incident.impact)}</category></item>`;
+      return `<item><title>${escapeXml(incident.name)}</title><link>${escapeXml(incidentUrl)}</link><guid isPermaLink="false">urn:supercheck:incident-update:${escapeXml(update.id)}</guid><pubDate>${toRFC822(update.displayAt || update.createdAt || new Date())}</pubDate><description><![CDATA[${description}]]></description><category>${escapeXml(incident.scheduledFor ? "maintenance" : incident.impact)}</category></item>`;
     }).join("\n");
 
     // Build complete RSS feed

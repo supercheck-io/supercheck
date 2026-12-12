@@ -86,6 +86,7 @@ const codeClassName = "rounded bg-muted px-1 py-0.5 text-xs";
 type StatusPage = {
   id: string;
   name: string;
+  status?: string;
   headline: string | null;
   pageDescription: string | null;
   supportUrl: string | null;
@@ -138,6 +139,8 @@ const settingsSchema = z.object({
   supportUrl: statusPageSupportContactSchema.optional(),
   customDomain: z
     .string()
+    .trim()
+    .toLowerCase()
     .max(255)
     .regex(
       /^$|^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/,
@@ -234,6 +237,7 @@ export function SettingsTab({
     setValue,
     resetField,
     reset,
+    setError,
     formState: { isSubmitting, isDirty, errors },
   } = useForm<SettingsFormValues>({
     resolver: zodResolver(settingsSchema),
@@ -284,9 +288,15 @@ export function SettingsTab({
       const submittedHeadline = data.headline?.trim() ?? "";
       const submittedDescription = data.pageDescription?.trim() ?? "";
       const submittedSupportUrl = data.supportUrl?.trim() ?? "";
-      const submittedCustomDomain = data.customDomain?.trim() ?? "";
+      const submittedCustomDomain = data.customDomain?.trim().toLowerCase() ?? "";
       const submittedDomainChanged =
         (submittedCustomDomain || null) !== (statusPage.customDomain || null);
+
+      // A full hostname is checked only when the domain changes, so an older one-word value never blocks other saves.
+      if (submittedDomainChanged && submittedCustomDomain && !submittedCustomDomain.includes(".")) {
+        setError("customDomain", { message: "Enter a full hostname, such as status.example.com" }, { shouldFocus: true });
+        return;
+      }
 
       if (
         submittedCustomDomain &&
@@ -304,7 +314,7 @@ export function SettingsTab({
         headline: submittedHeadline,
         pageDescription: submittedDescription,
         supportUrl: submittedSupportUrl,
-        customDomain: submittedCustomDomain,
+        customDomain: submittedDomainChanged ? submittedCustomDomain : undefined,
         language: data.language,
       }, openedProjectId);
 
@@ -755,24 +765,15 @@ export function SettingsTab({
             >
               <InfoHintList>
                 <li>
-                  Point a <strong>CNAME</strong> from a subdomain such as{" "}
+                  Use a subdomain such as{" "}
                   <code className={codeClassName}>
                     {CUSTOM_DOMAIN_EXAMPLE_HOSTNAME}
-                  </code>{" "}
-                  to{" "}
-                  <code className={codeClassName}>
-                    {effectiveStatusPageCnameTarget}
                   </code>
-                  . Apex domains are not supported.
+                  . A root domain such as example.com cannot have a CNAME.
                 </li>
                 <li>
-                  Add the <strong>TXT</strong> ownership record shown under DNS
-                  records, then select Verify DNS.
-                </li>
-                <li>
-                  Keep the records on <strong>DNS only</strong> (no proxy) while
-                  verifying, and use a CNAME only. Do not add A/AAAA records on
-                  the same hostname.
+                  Put only the CNAME on that hostname, with no A or AAAA
+                  records. Keep the TXT record after verifying.
                 </li>
                 <li>
                   Hostnames under{" "}
@@ -788,26 +789,33 @@ export function SettingsTab({
                       <code className={codeClassName}>
                         {effectiveStatusPageCnameTarget}
                       </code>{" "}
-                      must already resolve publicly, for example through an
-                      existing A/AAAA or wildcard record.
+                      must already resolve to your server.
                     </li>
                     <li>
-                      Routing is automatic after verification. Your ingress
-                      still needs a TLS certificate for the custom hostname.
+                      For HTTPS, add a certificate for the hostname to your
+                      ingress, or turn on the Cloudflare proxy after verifying
+                      and use SSL <strong>Full</strong>.
                     </li>
                   </>
                 ) : (
-                  <li>
-                    Supercheck issues the HTTPS certificate after
-                    verification, usually within a few minutes.
-                  </li>
+                  <>
+                    <li>
+                      Keep the CNAME on <strong>DNS only</strong> (grey cloud in
+                      Cloudflare). Supercheck issues the HTTPS certificate,
+                      usually within a few minutes of verifying.
+                    </li>
+                    <li>
+                      If the domain has CAA records, allow letsencrypt.org,
+                      pki.goog and ssl.com.
+                    </li>
+                  </>
                 )}
               </InfoHintList>
             </InfoHint>
           </div>
           <CardDescription>
-            Serve this status page from your own hostname, like
-            status.example.com.
+            Serve this status page from your own hostname, like{" "}
+            {CUSTOM_DOMAIN_EXAMPLE_HOSTNAME}.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-6 lg:grid-cols-2 lg:items-start">
@@ -885,7 +893,9 @@ export function SettingsTab({
           {domainVerified && (certificateStatus === null || certificateStatus === "active") && (
             <div className="inline-flex items-center gap-2 rounded-md bg-success/10 px-2.5 py-1.5 text-sm text-success">
               <CheckCircle2 className="h-4 w-4" />
-              Domain verified and active
+              {statusPage.status === "published"
+                ? "Domain verified"
+                : "Domain verified. Publish the page to serve it."}
             </div>
           )}
 
@@ -917,7 +927,7 @@ export function SettingsTab({
             </p>
           )}
 
-          {domainPending && (
+          {domainPending && !customDomainConfigMessage && (
             <p
               role="status"
               className="text-sm text-warning"
@@ -984,23 +994,12 @@ export function SettingsTab({
 
                   <ol className="list-decimal space-y-1 pl-4 text-xs text-muted-foreground">
                     <li>
-                      Add both records and keep them on DNS only (no proxy)
-                      while verifying.
+                      Add both records, with the CNAME set to DNS only (no
+                      proxy).
                     </li>
-                    <li>
-                      {isSelfHosted
-                        ? "Wait for propagation. The CNAME target must already resolve publicly."
-                        : "Wait for DNS propagation, which can take a few minutes."}
-                    </li>
-                    <li>
-                      Select Verify DNS, then publish the page before opening
-                      the URL.
-                    </li>
+                    <li>Wait for DNS to update, usually a few minutes.</li>
+                    <li>Select Verify DNS, then publish the page.</li>
                   </ol>
-
-                  <p className="text-xs text-muted-foreground">
-                    Keep the TXT record in place for future ownership checks.
-                  </p>
                 </div>
               </CollapsibleContent>
             </Collapsible>

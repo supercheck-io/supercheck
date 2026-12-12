@@ -97,6 +97,9 @@ function findUtf8SplitPoint(
       hi = mid - 1;
     }
   }
+  // Never split a surrogate pair (emoji and other astral characters): step back, or forward if that leaves nothing.
+  const isHighSurrogate = (i: number) => i > start && i < line.length && /[\uD800-\uDBFF]/.test(line[i - 1]);
+  if (isHighSurrogate(lo)) lo = lo - 1 > start ? lo - 1 : lo + 1;
   // Ensure we make progress (at least one character)
   return lo > start ? lo : Math.min(start + 1, line.length);
 }
@@ -218,12 +221,12 @@ export async function GET(
           `DTEND:${toICalDate(safeEndDate)}`,
           `DTSTAMP:${toICalDate(new Date())}`,
           foldLine(
-            `SUMMARY:${escapeIcalText(`[${incident.impact.toUpperCase()}] ${incident.name}`)}`
+            `SUMMARY:${escapeIcalText(incident.impact === "none" ? incident.name : `[${incident.impact.toUpperCase()}] ${incident.name}`)}`
           ),
           foldLine(`DESCRIPTION:${escapeIcalText(description)}`),
           foldLine(`URL:${incidentUrl}`),
           `STATUS:${cancelled ? "CANCELLED" : incident.status === "resolved" ? "CONFIRMED" : "TENTATIVE"}`,
-          `CATEGORIES:${escapeIcalText(incident.impact)}`,
+          `CATEGORIES:${escapeIcalText(incident.scheduledFor ? "maintenance" : incident.impact)}`,
           "END:VEVENT",
         ];
 
