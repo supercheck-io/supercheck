@@ -222,19 +222,44 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
-    # This job does not check out the repository, so the workflow-wide `cli` directory does not exist here.
+    # This job only checks out the CLI changelog, so the workflow-wide `cli` directory does not exist here.
     defaults:
       run:
         working-directory: .
     steps:
+      - name: Checkout CLI changelog
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: cli/CHANGELOG.md
+          sparse-checkout-cone-mode: false
+
+      # Notes come from the version's section in cli/CHANGELOG.md, like the app's changelog, not from
+      # GitHub's generated PR list (which names every author and lists app-only PRs).
       # The repo's "Latest" release is the app (vX.Y.Z); CLI releases must not displace it.
       - name: Publish GitHub release
         run: |
           set -Eeuo pipefail
+          VERSION="${GITHUB_REF_NAME#cli-v}"
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' cli/CHANGELOG.md > section.md
+          if ! grep -q '[^[:space:]]' section.md; then
+            echo "::error::cli/CHANGELOG.md has no section for $VERSION."
+            exit 1
+          fi
+          {
+            cat section.md
+            echo
+            echo "Install: \`npm install -g @supercheck/cli@$VERSION\` ([npm](https://www.npmjs.com/package/@supercheck/cli/v/$VERSION))"
+          } > notes.md
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Supercheck CLI ${GITHUB_REF_NAME#cli-v}" \
-            --notes "Published to npm: https://www.npmjs.com/package/@supercheck/cli/v/${GITHUB_REF_NAME#cli-v}" \
-            --generate-notes --verify-tag --latest=false
+            --title "Supercheck CLI $VERSION" \
+            --notes-file notes.md \
+            --verify-tag --latest=false
         env:
           GH_TOKEN: ${{ github.token }}

@@ -3,7 +3,8 @@
 #
 # Release flow:
 #   1. Bump the version in
-#      recorder/examples/recorder-crx/public/manifest.json (and package.json).
+#      recorder/examples/recorder-crx/public/manifest.json (and package.json), and add the
+#      version's section to recorder/CHANGELOG.md (it becomes the GitHub release notes).
 #   2. Merge to main.
 #   3. Tag the merge commit with an annotated, signed tag:
 #      git tag -s recorder-v<version> && git push origin recorder-v<version>
@@ -231,6 +232,14 @@ jobs:
       id-token: write # sigstore signing for the provenance attestation
       attestations: write
     steps:
+      - name: Checkout recorder changelog
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: recorder/CHANGELOG.md
+          sparse-checkout-cone-mode: false
+
       - name: Download package artifact
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
@@ -256,14 +265,27 @@ jobs:
         env:
           BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
 
+      # Notes come from the version's section in recorder/CHANGELOG.md, like the app's changelog, not from
+      # GitHub's generated PR list (which names every author and lists unrelated PRs).
       - name: Publish GitHub release
         run: |
+          set -Eeuo pipefail
+          VERSION="${GITHUB_REF_NAME#recorder-v}"
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' recorder/CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::recorder/CHANGELOG.md has no section for $VERSION."
+            exit 1
+          fi
           gh release create "${GITHUB_REF_NAME}" \
             release-assets/*.zip \
             release-assets/SHA256SUMS.txt \
             release-assets/supercheck-recorder.intoto.sigstore.json \
-            --title "Supercheck Recorder v${GITHUB_REF_NAME#recorder-v}" \
-            --generate-notes \
+            --title "Supercheck Recorder v$VERSION" \
+            --notes-file notes.md \
             --verify-tag \
             --latest=false
         env:

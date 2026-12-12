@@ -68,12 +68,15 @@ export default function ChangelogPage() {
         <header className="max-w-3xl">
           <h1 className="text-balance text-4xl font-semibold tracking-tight sm:text-5xl">Changelog</h1>
           <p className="mt-5 text-pretty text-lg leading-relaxed text-fd-muted-foreground">
-            New features, improvements and fixes in each Supercheck release. The CLI
-            has its own{" "}
+            New features, improvements and fixes in each Supercheck release. The{" "}
             <a href={`${GITHUB_URL}/blob/main/cli/CHANGELOG.md`} className="text-fd-primary hover:underline">
-              changelog
-            </a>
-            , and every release is also on{" "}
+              CLI
+            </a>{" "}
+            and the{" "}
+            <a href={`${GITHUB_URL}/blob/main/recorder/CHANGELOG.md`} className="text-fd-primary hover:underline">
+              Recorder
+            </a>{" "}
+            have their own changelogs, and every release is also on{" "}
             <a href={`${GITHUB_URL}/releases`} className="text-fd-primary hover:underline">
               GitHub
             </a>
