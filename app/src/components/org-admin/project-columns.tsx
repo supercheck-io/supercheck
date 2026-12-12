@@ -129,6 +129,8 @@ export function createProjectColumns(): ColumnDef<Project>[] {
     {
       accessorKey: "membersCount",
       meta: { label: "Members" },
+      // Also carries the Deleted marker, so it cannot be hidden.
+      enableHiding: false,
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Members" />
       ),

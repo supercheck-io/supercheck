@@ -185,17 +185,18 @@ export function AuditLogsTable({ className }: AuditLogsTableProps) {
         itemName="audit logs"
         keepPageOnDataChange
         footerExtra={data.nextCursor ? (
-          <span className="flex items-center gap-2" aria-live="polite">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span aria-hidden="true">·</span>
-            <span>{data.totalCount.toLocaleString()} in all</span>
-            <span aria-hidden="true">·</span>
+            {/* Live: the count changes each time older events load. */}
+            <span aria-live="polite">
+              {data.logs.length.toLocaleString()} newest of {data.totalCount.toLocaleString()}; search and filters cover these
+            </span>
             <Button
               variant="link"
               size="sm"
-              className="h-auto p-0"
+              className="min-h-6 h-auto px-0 py-1"
               onClick={loadMore}
               disabled={loadingMore}
-              title="Search and filters apply to the events loaded so far"
             >
               {loadingMore && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
               Load older events

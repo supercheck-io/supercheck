@@ -35,7 +35,7 @@ describe("AuditLogsTable", () => {
     expect(await screen.findByText("a")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0][0])).not.toContain("cursor=");
-    expect(screen.getByText("3 in all")).toBeInTheDocument();
+    expect(screen.getByText(/2 newest of 3; search and filters cover these/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Load older events" }));
 

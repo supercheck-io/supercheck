@@ -680,13 +680,15 @@ export function ConnectorAdminView({
 
   if (loadError) {
     return (
+      <div className="space-y-4">
+      <div className="flex justify-end empty:hidden"><ConnectorProjectSwitch /></div>
       <DashboardEmptyState
         className="min-h-[420px]"
         title="Integrations unavailable"
         description={loadError}
         icon={<Cable className="h-10 w-10" />}
-        action={<ConnectorProjectSwitch />}
       />
+      </div>
     );
   }
 
