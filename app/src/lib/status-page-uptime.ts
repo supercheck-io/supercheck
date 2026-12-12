@@ -38,8 +38,11 @@ export function combineMonitorDay(
   const ratio = (m: MonitorDayCounts) =>
     m.totalChecks === 0 ? 1 : m.successfulChecks / m.totalChecks;
   // Like the status aggregator for every method: fewer failing monitors than the threshold keep the component up.
+  // shortcut: counts monitors with any downtime that day, not monitors down at the same time; a per-check
+  // timeline would be exact if two monitors failing at different hours ever matter.
   if (monitors.filter((m) => ratio(m) < 1).length < Math.max(failureThreshold, 1)) {
-    const total = Math.max(...monitors.map((m) => m.totalChecks));
+    // weighted_average days use a fixed scale, so a clean day must too or the 90-day sum is skewed.
+    const total = method === "weighted_average" ? 10000 : Math.max(...monitors.map((m) => m.totalChecks));
     return { totalChecks: total, successfulChecks: total };
   }
   if (method === "weighted_average") {

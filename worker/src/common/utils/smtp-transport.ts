@@ -23,8 +23,10 @@ type Sender = {
 type SmtpSetup =
   { error: string } | { config: SMTPPool.Options; sender: Sender };
 
-/** Failures that mean the server is unreachable: retrying the next recipient would only wait again. */
+/** Stop starting new messages after this; with one message's timeouts a send stays inside the 120 s alert lease. */
 const SEND_DEADLINE_MS = 60_000;
+
+/** Failures that mean the server is unreachable: retrying the next recipient would only wait again. */
 const CONNECTION_ERROR_CODES = new Set([
   'ECONNECTION',
   'ECONNREFUSED',

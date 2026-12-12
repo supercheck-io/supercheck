@@ -66,8 +66,11 @@ export async function requestMonitorDeletion(scope: Scope) {
     const flagged = { name: current.name, type: current.type, target: current.target };
     // Public status pages stop showing it at once (indexed by monitor_id); the purge removes the rest. Its components
     // are marked changed first, so the next status page tick recalculates them and ends their automatic outage.
-    await tx.update(statusPageComponents).set({ updatedAt: new Date() }).where(inArray(statusPageComponents.id,
-      tx.select({ id: statusPageComponentMonitors.componentId }).from(statusPageComponentMonitors).where(eq(statusPageComponentMonitors.monitorId, scope.id))));
+    // Locked in id order first, so this cannot deadlock with a status page tick updating the same components.
+    const linked = await tx.select({ id: statusPageComponents.id }).from(statusPageComponents)
+      .where(inArray(statusPageComponents.id, tx.select({ id: statusPageComponentMonitors.componentId }).from(statusPageComponentMonitors).where(eq(statusPageComponentMonitors.monitorId, scope.id))))
+      .orderBy(statusPageComponents.id).for("update");
+    if (linked.length) await tx.update(statusPageComponents).set({ updatedAt: new Date() }).where(inArray(statusPageComponents.id, linked.map((row) => row.id)));
     await tx.delete(statusPageComponentMonitors).where(eq(statusPageComponentMonitors.monitorId, scope.id));
     // Same for the links to shared tags and channels, so a deleting monitor never blocks deleting them.
     await tx.delete(monitorTags).where(eq(monitorTags.monitorId, scope.id));

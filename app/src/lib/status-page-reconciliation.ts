@@ -409,7 +409,9 @@ export async function reconcileStatusPages(): Promise<boolean> {
       );
       // A component whose last monitor went away keeps a manual status, unless that status came from its
       // own automatic outage incident: then it recovers with the incident instead of staying down forever.
-      const ownOutageOpen = active.some((entry) => entry.incident.sourceComponentId === component.id);
+      const ownOutage = active.find((entry) => entry.incident.sourceComponentId === component.id);
+      // Only while the component still shows the status its outage set; a status set by hand since then stays.
+      const ownOutageOpen = ownOutage?.link.newStatus === component.status;
       const status =
         manualStatus ??
         (liveLinks.length || ownOutageOpen ? calculated : component.status);
