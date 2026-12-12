@@ -407,9 +407,12 @@ export async function reconcileStatusPages(): Promise<boolean> {
         component.failureThreshold,
         component.status as ComponentStatus,
       );
+      // A component whose last monitor went away keeps a manual status, unless that status came from its
+      // own automatic outage incident: then it recovers with the incident instead of staying down forever.
+      const ownOutageOpen = active.some((entry) => entry.incident.sourceComponentId === component.id);
       const status =
         manualStatus ??
-        (liveLinks.length ? calculated : component.status);
+        (liveLinks.length || ownOutageOpen ? calculated : component.status);
       if (status !== component.status)
         await tx
           .update(statusPageComponents)

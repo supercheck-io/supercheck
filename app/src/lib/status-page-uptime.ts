@@ -37,16 +37,16 @@ export function combineMonitorDay(
   if (monitors.length === 0) return { totalChecks: 0, successfulChecks: 0 };
   const ratio = (m: MonitorDayCounts) =>
     m.totalChecks === 0 ? 1 : m.successfulChecks / m.totalChecks;
+  // Like the status aggregator for every method: fewer failing monitors than the threshold keep the component up.
+  if (monitors.filter((m) => ratio(m) < 1).length < Math.max(failureThreshold, 1)) {
+    const total = Math.max(...monitors.map((m) => m.totalChecks));
+    return { totalChecks: total, successfulChecks: total };
+  }
   if (method === "weighted_average") {
     // Weight monitors equally per check ratio (as the status aggregator does), not per check volume.
     const weights = monitors.reduce((sum, m) => sum + m.weight, 0) || 1;
     const mean = monitors.reduce((sum, m) => sum + m.weight * ratio(m), 0) / weights;
     return { totalChecks: 10000, successfulChecks: Math.round(mean * 10000) };
-  }
-  // Fewer monitors than the threshold can never fail the component.
-  if (failureThreshold > monitors.length) {
-    const total = Math.max(...monitors.map((m) => m.totalChecks));
-    return { totalChecks: total, successfulChecks: total };
   }
   const worstFirst = [...monitors].sort((a, b) => ratio(a) - ratio(b));
   const index =
