@@ -617,6 +617,8 @@ export class MonitorDynamicWorkerService
     return !!cycle && cycle.status !== 'open';
   }
 
+  private readonly lateRunClaimTimeoutMs = 2_000;
+
   /**
    * One late run per monitor and region while a backlog drains: true for the first stale job only. Without Redis
    * (or on an error) the check runs, so a claim failure never silences a monitor.
@@ -629,13 +631,23 @@ export class MonitorDynamicWorkerService
     // so an unready connection runs the check instead of claiming.
     if (!this.connection || this.connection.status !== 'ready') return true;
     const key = `monitor:late-run:${job.data.monitorId}:${job.data.executionLocation ?? 'all'}`;
+    let timer: NodeJS.Timeout | undefined;
     try {
-      return (
-        (await this.connection.set(key, job.id ?? '1', 'PX', boundMs, 'NX')) ===
-        'OK'
-      );
+      // A ready socket can still go half-open after the SET is written; never let the claim hold the check.
+      const reply = await Promise.race([
+        this.connection.set(key, job.id ?? '1', 'PX', boundMs, 'NX'),
+        new Promise<'timeout'>((resolve) => {
+          timer = setTimeout(
+            () => resolve('timeout'),
+            this.lateRunClaimTimeoutMs,
+          );
+        }),
+      ]);
+      return reply === 'timeout' || reply === 'OK';
     } catch {
       return true;
+    } finally {
+      clearTimeout(timer);
     }
   }
 

@@ -2024,6 +2024,24 @@ describe('MonitorDynamicWorkerService stale scheduled checks', () => {
     expect(monitorService.executeMonitor).toHaveBeenCalledTimes(1);
   });
 
+  it('runs a stale check when the claim never answers on a ready connection (half-open socket)', async () => {
+    const { monitorService, service } = build();
+    newerResult = () => Promise.resolve([]);
+    service['connection'] = {
+      status: 'ready',
+      set: jest.fn(() => new Promise(() => {})),
+    } as never;
+    (
+      service as unknown as { lateRunClaimTimeoutMs: number }
+    ).lateRunClaimTimeoutMs = 10;
+    const outcome = await Promise.race([
+      run(service, jobOf()).then(() => 'ran'),
+      new Promise((resolve) => setTimeout(() => resolve('waited'), 500)),
+    ]);
+    expect(outcome).toBe('ran');
+    expect(monitorService.executeMonitor).toHaveBeenCalledTimes(1);
+  });
+
   it('runs a stale check when the newer-result lookup fails', async () => {
     const { monitorService, service } = build();
     newerResult = () => Promise.reject(new Error('db down'));
