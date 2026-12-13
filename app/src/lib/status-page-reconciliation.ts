@@ -410,24 +410,28 @@ export async function reconcileStatusPages(): Promise<boolean> {
         component.failureThreshold,
         currentStatus,
       );
-      // A component whose last monitor went away keeps a manual status, unless that status came from its
-      // own automatic outage incident: then it recovers with the incident instead of staying down forever.
-      const ownOutage = active.find((entry) => entry.incident.sourceComponentId === component.id);
-      // Only while the component still shows the status its outage set; a status set by hand since then stays.
-      const ownOutageOpen = ownOutage?.link.newStatus === currentStatus;
-      const status =
-        manualStatus ??
-        (liveLinks.length || ownOutageOpen ? calculated : currentStatus);
-      if (status !== currentStatus)
-        await tx
-          .update(statusPageComponents)
-          .set({ status, updatedAt: new Date() })
-          .where(eq(statusPageComponents.id, component.id));
       // A manual resolve suppresses automatic incidents until the component
       // has actually recovered, so the next failing tick does not recreate it.
       const wasSuppressed =
         lockedComponent?.autoIncidentSuppressed ??
         component.autoIncidentSuppressed;
+      // A component whose last monitor went away keeps a manual status, unless that status came from its
+      // own automatic outage incident: then it recovers with the incident instead of staying down forever.
+      const ownOutage = active.find((entry) => entry.incident.sourceComponentId === component.id);
+      // Only while the component still shows the status its outage set; a status set by hand since then stays.
+      const ownOutageOpen = ownOutage?.link.newStatus === currentStatus;
+      // A resolve by hand keeps the outage status while a monitor still reports. With the last monitor gone
+      // nothing recovers it, so the stale status and suppression end here rather than staying down forever.
+      const staleSuppressedOutage =
+        !liveLinks.length && !ownOutageOpen && wasSuppressed && currentStatus !== "operational";
+      const status =
+        manualStatus ??
+        (liveLinks.length || ownOutageOpen || staleSuppressedOutage ? calculated : currentStatus);
+      if (status !== currentStatus)
+        await tx
+          .update(statusPageComponents)
+          .set({ status, updatedAt: new Date() })
+          .where(eq(statusPageComponents.id, component.id));
       const suppressed = wasSuppressed && status !== "operational";
       if (wasSuppressed && !suppressed)
         await tx

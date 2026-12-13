@@ -932,6 +932,21 @@ it("ends a component's automatic outage when its only monitor is deleted", async
   expect((await mockDatabase.query.incidents.findFirst())?.status).toBe("resolved");
 });
 
+it("heals a component whose automatic incident was resolved by hand before its only monitor was deleted", async () => {
+  await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+  await reconcileStatusPages();
+  const automatic = await mockDatabase.query.incidents.findFirst();
+  expect((await updateIncidentStatus({ incidentId: automatic!.id, statusPageId: pageId, status: "resolved", body: "Resolved manually while the monitor is still down.", deliverNotifications: false, restoreComponentStatus: false })).success).toBe(true);
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("major_outage");
+  const page = (await mockDatabase.query.statusPages.findFirst())!;
+  const requested = await requestMonitorDeletion({ id: monitorId, organizationId: page.organizationId, projectId: page.projectId!, userId: (await mockDatabase.query.user.findFirst())!.id });
+  expect(requested.status).toBe("requested");
+  await reconcileStatusPages();
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("operational");
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.autoIncidentSuppressed).toBe(false);
+});
+
 it("restores component status when an open public incident is deleted", async () => {
   const page = (await mockDatabase.query.statusPages.findFirst())!;
   await mockDatabase.delete(schema.statusPageComponentMonitors);
