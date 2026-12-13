@@ -683,3 +683,12 @@ describe("queue location refresh", () => {
     expect(second.redisConnection).toBe(first.redisConnection);
   });
 });
+
+describe("buildRedisOptions", () => {
+  it("reconnects and resends a command a read-only replica rejected", async () => {
+    const { buildRedisOptions } = await import("./queue");
+    const { reconnectOnError } = buildRedisOptions();
+    expect(reconnectOnError?.(new Error("READONLY You can't write against a read only replica."))).toBe(2);
+    expect(reconnectOnError?.(new Error("NOSCRIPT"))).toBe(false);
+  });
+});

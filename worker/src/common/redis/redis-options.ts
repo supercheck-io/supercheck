@@ -53,6 +53,10 @@ export function buildRedisOptions(
     // Idle sockets get TCP keepalive probes (about 11 min on Linux defaults); the consumer watchdog covers the rest.
     keepAlive: 10000,
     retryStrategy: (attempt: number) => Math.min(attempt * 250, 3000),
+    // A connection left on a demoted master gets READONLY for every write while PING still works, so the consumer
+    // watchdog never notices. Reconnect (through Sentinel, to the current master) and resend the rejected command.
+    reconnectOnError: (error: Error) =>
+      error.message.includes('READONLY') ? 2 : false,
     ...(tlsEnabled && {
       tls: {
         rejectUnauthorized:

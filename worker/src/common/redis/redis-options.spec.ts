@@ -30,6 +30,16 @@ describe('buildRedisOptions', () => {
     });
   });
 
+  it('reconnects and resends a command a read-only replica rejected', () => {
+    const { reconnectOnError } = buildRedisOptions(new ConfigService({}));
+    expect(
+      reconnectOnError?.(
+        new Error("READONLY You can't write against a read only replica."),
+      ),
+    ).toBe(2);
+    expect(reconnectOnError?.(new Error('NOSCRIPT'))).toBe(false);
+  });
+
   it('fails closed for malformed Sentinel endpoints', () => {
     const config = new ConfigService({ REDIS_SENTINELS: 'missing-port' });
     expect(() => buildRedisOptions(config)).toThrow('Invalid REDIS_SENTINELS');

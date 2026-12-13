@@ -398,6 +398,9 @@ export function buildRedisOptions(
     connectTimeout: 10000,
     // TCP keepalive drops a half-open socket after a node loss; the consumer watchdog covers the rest.
     keepAlive: 10000,
+    // A connection left on a demoted master gets READONLY for every write while PING still works, so the consumer
+    // watchdog never notices. Reconnect (through Sentinel, to the current master) and resend the rejected command.
+    reconnectOnError: (error: Error) => (error.message.includes("READONLY") ? 2 : false),
     // NOTE: Do NOT add commandTimeout here. QueueEvents connections are created
     // via queueState.redisClient.duplicate() and inherit these options. commandTimeout would
     // conflict with QueueEvents' blocking XREAD commands (10s default block),
