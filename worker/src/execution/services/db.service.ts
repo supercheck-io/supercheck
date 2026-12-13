@@ -765,8 +765,8 @@ export class DbService implements OnModuleInit {
   }
 
   /**
-   * `scope` is the tenant the queue payload claims for the run. A mismatch with the stored run fails
-   * it without executing (a legacy run with no stored project skips the check).
+   * `scope` is the tenant the queue payload claims for the run. A mismatch with the stored run refuses
+   * the claim without executing or writing (a legacy run with no stored project skips the check).
    */
   async claimRunExecution(
     runId: string,
@@ -788,12 +788,9 @@ export class DbService implements OnModuleInit {
           (scope.organizationId &&
             scope.organizationId !== owner.organizationId))
       ) {
+        // The payload is the untrusted side: refuse it without touching the stored run, which may be live elsewhere.
         this.logger.error(
           `[${runId}] Queue payload tenant does not match the run; refusing to execute`,
-        );
-        await this.failRunUnlessCancelled(
-          runId,
-          'Run does not belong to the requested project',
         );
         return false;
       }

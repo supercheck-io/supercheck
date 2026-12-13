@@ -153,10 +153,10 @@ runCommand
         if (!json) logger.success(`Run complete: ${status}`)
         return false
       }
-    }, { idleTimeoutMs: parseIdleTimeout(options.idleTimeout), isTerminal: ({ event }) => event === 'complete', idleIgnores: ['ready', 'heartbeat'] })
+    }, { idleTimeoutMs: parseIdleTimeout(options.idleTimeout), isTerminal: ({ event }) => event === 'complete' })
     } catch (error) {
-      // A dropped, truncated or idle stream says nothing about the run (it may still be queued); resume by polling,
-      // which is bounded. Run failures (exit 1), Ctrl-C and HTTP errors (auth, not found) are not stream drops.
+      // A dropped, truncated or timed-out stream says nothing about the run; resume by polling. Run failures (exit 1),
+      // Ctrl-C and HTTP errors (auth, not found) are not stream drops.
       const dropped = error instanceof CLIError && !(error instanceof ApiRequestError) && [ExitCode.ApiError, ExitCode.Timeout].includes(error.exitCode)
       if (!dropped) throw error
     } finally {

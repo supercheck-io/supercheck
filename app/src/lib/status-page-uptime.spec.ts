@@ -52,6 +52,8 @@ describe("combineMonitorDay", () => {
     const big = { weight: 1, totalChecks: 100, successfulChecks: 100 };
     expect(combineMonitorDay([small, big], "worst_case", 1)).toEqual({ totalChecks: 10, successfulChecks: 10 });
     expect(combineMonitorDay([{ ...small, successfulChecks: 0 }, big], "worst_case", 1)).toEqual({ totalChecks: 10, successfulChecks: 0 });
+    // A monitor with no checks that day never stands in for a clean one.
+    expect(combineMonitorDay([{ ...small, totalChecks: 0, successfulChecks: 0 }, big], "worst_case", 1)).toEqual({ totalChecks: 100, successfulChecks: 100 });
     // A threshold above the monitor count still picks a monitor.
     expect(combineMonitorDay([small, big], "worst_case", 5).totalChecks).toBeGreaterThan(0);
   });

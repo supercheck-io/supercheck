@@ -20,13 +20,13 @@ describe('DbService.claimRunExecution tenant scope', () => {
   it.each([
     ['project', { projectId: 'p2' }],
     ['organization', { organizationId: 'o2' }],
-  ])('fails the run without claiming on %s mismatch', async (_n, scope) => {
+  ])('refuses the claim without writing on %s mismatch', async (_n, scope) => {
     const { service, fail, cancelPending } = build({
       projectId: 'p1',
       organizationId: 'o1',
     });
     expect(await service.claimRunExecution('r1', scope)).toBe(false);
-    expect(fail).toHaveBeenCalledWith('r1', expect.stringMatching(/project/));
+    expect(fail).not.toHaveBeenCalled();
     expect(cancelPending).not.toHaveBeenCalled();
   });
 

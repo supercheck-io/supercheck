@@ -281,7 +281,7 @@ If waiting fails, resume with `supercheck run wait <run-id>`. It does not trigge
 | `run delete <run-id>` | Delete run and artifacts (not active runs) | `--force` |
 | `dashboard` | Project dashboard metrics: queue, monitors, jobs (with their runs), tests, k6 and system | — |
 
-`run stream` exits nonzero for failed, cancelled, blocked or missing runs. `--idle-timeout` is seconds without output (keepalives do not count); after that it follows the run by polling, for up to 30 minutes, and exits `5` if the run is still not done. Ctrl-C cancels the stream.
+`run stream` exits nonzero for failed, cancelled, blocked or missing runs. `--idle-timeout` is seconds without data. Ctrl-C cancels the stream.
 
 ### Analytics
 

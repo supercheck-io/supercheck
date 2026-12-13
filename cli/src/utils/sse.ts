@@ -18,8 +18,6 @@ export interface SseOptions {
   idleTimeoutMs?: number
   /** When set, a stream that closes before this returns true is treated as truncated. */
   isTerminal?: SseTerminalPredicate
-  /** Events (such as server keepalives) that do not count as data: they leave the idle timer running. */
-  idleIgnores?: string[]
 }
 
 async function streamSse(
@@ -27,7 +25,7 @@ async function streamSse(
   path: string,
   body: unknown,
   onEvent: (event: SseEvent) => void | false,
-  { idleTimeoutMs = 60_000, isTerminal, idleIgnores }: SseOptions = {},
+  { idleTimeoutMs = 60_000, isTerminal }: SseOptions = {},
 ): Promise<void> {
   assertSafeApiPath(path)
   const token = requireAuth()
@@ -97,7 +95,6 @@ async function streamSse(
       if (dataLines.length === 0) return
       const raw = dataLines.join('\n')
       let data: unknown = raw
-      if (idleIgnores && !idleIgnores.includes(eventName)) resetIdleTimer()
       try { data = JSON.parse(raw) } catch { /* Preserve plain-text SSE data. */ }
       if (!['ready', 'heartbeat'].includes(eventName)) spinner.stop()
       const sseEvent = { event: eventName, data }
@@ -125,7 +122,7 @@ async function streamSse(
         if (dispatch() === false) return
         break
       }
-      if (!idleIgnores) resetIdleTimer()
+      resetIdleTimer()
       buffer += decoder.decode(value, { stream: true })
       const lines = buffer.split(/\r?\n/)
       buffer = lines.pop() ?? ''

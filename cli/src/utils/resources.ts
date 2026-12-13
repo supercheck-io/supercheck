@@ -10,7 +10,7 @@ import type { PaginatedResponse } from '../api/client.js'
 import { normalizeLocalStatusPage, statusPageToDefinition } from './status-pages.js'
 import { normalizeTestTypeForApi } from './validation.js'
 import { PRIORITIES } from './priority.js'
-import { UNEVALUATED_MONITOR_CONFIG_KEYS } from './monitor-config-keys.js'
+import { MONITOR_CONFIG_KEYS, UNEVALUATED_MONITOR_CONFIG_KEYS } from './monitor-config-keys.js'
 import { normalizeAlertConfig } from './alert-config.js'
 
 /** Trim, drop empties and de-duplicate case-insensitively (first spelling wins), keeping the user's spelling. */
@@ -272,6 +272,8 @@ function normalizeMonitorConfig(config: Record<string, unknown>): Record<string,
   delete normalized.aiEndpointState
   delete normalized.mcpState
   for (const key of UNEVALUATED_MONITOR_CONFIG_KEYS) delete normalized[key]
+  // Same as pull: unknown keys never reach a local config, so they must not show up as a diff either.
+  for (const key of Object.keys(normalized)) if (!MONITOR_CONFIG_KEYS.has(key)) delete normalized[key]
 
   // Clean up default playwrightOptions
   if (normalized.playwrightOptions && typeof normalized.playwrightOptions === 'object') {

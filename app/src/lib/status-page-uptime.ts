@@ -49,7 +49,8 @@ export function combineMonitorDay(
     const mean = monitors.reduce((sum, m) => sum + m.weight * ratio(m), 0) / weights;
     return { totalChecks: 10000, successfulChecks: Math.round(mean * 10000) };
   }
-  const worstFirst = [...monitors].sort((a, b) => ratio(a) - ratio(b));
+  // On a tie a monitor with checks comes first, so a clean day never picks one that had none.
+  const worstFirst = [...monitors].sort((a, b) => ratio(a) - ratio(b) || Number(b.totalChecks > 0) - Number(a.totalChecks > 0));
   const index =
     method === "best_case"
       ? worstFirst.length - 1
