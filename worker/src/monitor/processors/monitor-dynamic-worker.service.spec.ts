@@ -1972,6 +1972,40 @@ describe('MonitorDynamicWorkerService stale scheduled checks', () => {
     expect(monitorService.dropStaleRegion).not.toHaveBeenCalled();
   });
 
+  it('runs only one of many concurrent stale checks for a monitor and region after a backlog (12 Dec: 11 ran at once)', async () => {
+    const { monitorService, service } = build();
+    newerResult = () => Promise.resolve([]);
+    const held = new Set<string>();
+    const set = jest.fn((key: string) =>
+      Promise.resolve(held.has(key) ? null : (held.add(key), 'OK')),
+    );
+    service['connection'] = { set } as never;
+    const jobs = Array.from({ length: 11 }, (_, i) => jobOf({ id: `j${i}` }));
+    await Promise.all(jobs.map((job) => run(service, job)));
+    expect(monitorService.executeMonitor).toHaveBeenCalledTimes(1);
+    expect(monitorService.dropStaleRegion).toHaveBeenCalledTimes(10);
+    expect(set).toHaveBeenCalledWith(
+      'monitor:late-run:monitor-1:eu',
+      'j0',
+      'PX',
+      expect.any(Number),
+      'NX',
+    );
+    // Another region of the same monitor drains its own backlog independently.
+    await run(service, jobOf({ id: 'us' }, { executionLocation: 'us' }));
+    expect(monitorService.executeMonitor).toHaveBeenCalledTimes(2);
+  });
+
+  it('still runs a stale check when the late-run claim errors, so a Redis problem never silences a monitor', async () => {
+    const { monitorService, service } = build();
+    newerResult = () => Promise.resolve([]);
+    service['connection'] = {
+      set: jest.fn().mockRejectedValue(new Error('READONLY')),
+    } as never;
+    await run(service, jobOf());
+    expect(monitorService.executeMonitor).toHaveBeenCalledTimes(1);
+  });
+
   it('runs a stale check when the newer-result lookup fails', async () => {
     const { monitorService, service } = build();
     newerResult = () => Promise.reject(new Error('db down'));
