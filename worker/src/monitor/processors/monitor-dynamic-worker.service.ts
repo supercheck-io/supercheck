@@ -625,7 +625,9 @@ export class MonitorDynamicWorkerService
     job: Job<MonitorJobDataDto>,
     boundMs: number,
   ): Promise<boolean> {
-    if (!this.connection) return true;
+    // ioredis queues commands while disconnected: a SET here would wait out the whole outage and hold the check,
+    // so an unready connection runs the check instead of claiming.
+    if (!this.connection || this.connection.status !== 'ready') return true;
     const key = `monitor:late-run:${job.data.monitorId}:${job.data.executionLocation ?? 'all'}`;
     try {
       return (
