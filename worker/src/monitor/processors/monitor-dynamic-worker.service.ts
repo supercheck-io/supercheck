@@ -62,6 +62,9 @@ export class ResultNotKeptError extends UnrecoverableError {}
  * This service creates Workers at runtime, bypassing the compile-time constraint
  * of NestJS @Processor decorators. Each Worker delegates to MonitorService.
  */
+const lateRunKey = (job: Job<MonitorJobDataDto>): string =>
+  `monitor:late-run:${job.data.monitorId}:${job.data.executionLocation ?? 'all'}`;
+
 @Injectable()
 export class MonitorDynamicWorkerService
   implements OnModuleInit, OnModuleDestroy, OnApplicationShutdown
@@ -468,6 +471,8 @@ export class MonitorDynamicWorkerService
         // authorization lookup failed (never run a paid probe on unknown authorization), or there is no
         // entitlement or allowance. None says anything about the target, so close the group or cycle instead
         // of letting its deadline record this region as down.
+        // No check ran, so a late-run claim this job won must not hold back the next stale job.
+        await this.releaseLateRun(job);
         await this.closeSkippedGroup(job);
         return [];
       }
@@ -630,7 +635,7 @@ export class MonitorDynamicWorkerService
     // ioredis queues commands while disconnected: a SET here would wait out the whole outage and hold the check,
     // so an unready connection runs the check instead of claiming.
     if (!this.connection || this.connection.status !== 'ready') return true;
-    const key = `monitor:late-run:${job.data.monitorId}:${job.data.executionLocation ?? 'all'}`;
+    const key = lateRunKey(job);
     let timer: NodeJS.Timeout | undefined;
     try {
       // A ready socket can still go half-open after the SET is written; never let the claim hold the check.
@@ -649,6 +654,26 @@ export class MonitorDynamicWorkerService
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** Drop this job's late-run claim (only if it still holds it); best effort, bounded like the claim. */
+  private async releaseLateRun(job: Job<MonitorJobDataDto>): Promise<void> {
+    if (!this.connection || this.connection.status !== 'ready' || !job.id)
+      return;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      this.connection
+        .eval(
+          "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0",
+          1,
+          lateRunKey(job),
+          job.id,
+        )
+        .catch(() => 0),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, this.lateRunClaimTimeoutMs);
+      }),
+    ]).finally(() => clearTimeout(timer));
   }
 
   /** A real result checked after this job was queued, from the job's region (any region for a legacy all-region job). */

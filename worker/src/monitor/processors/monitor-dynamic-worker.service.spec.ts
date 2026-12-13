@@ -1972,6 +1972,32 @@ describe('MonitorDynamicWorkerService stale scheduled checks', () => {
     expect(monitorService.dropStaleRegion).not.toHaveBeenCalled();
   });
 
+  it('releases the late-run claim when the winning job runs no check, so the next stale job still can', async () => {
+    const { monitorService, service } = build();
+    newerResult = () => Promise.resolve([]);
+    const held = new Map<string, string>();
+    const set = jest.fn((key: string, value: string) =>
+      Promise.resolve(held.has(key) ? null : (held.set(key, value), 'OK')),
+    );
+    const evalScript = jest.fn(
+      (_script: string, _keys: number, key: string, value: string) =>
+        Promise.resolve(held.get(key) === value && held.delete(key) ? 1 : 0),
+    );
+    service['connection'] = { status: 'ready', set, eval: evalScript } as never;
+    // The winner's monitor lookup fails, so it deliberately runs no check.
+    monitorService.executeMonitor.mockResolvedValueOnce(null);
+    await run(service, jobOf({ id: 'first' }));
+    expect(evalScript).toHaveBeenCalledWith(
+      expect.any(String),
+      1,
+      'monitor:late-run:monitor-1:eu',
+      'first',
+    );
+    await run(service, jobOf({ id: 'second' }));
+    expect(monitorService.executeMonitor).toHaveBeenCalledTimes(2);
+    expect(monitorService.dropStaleRegion).not.toHaveBeenCalled();
+  });
+
   it('runs only one of many concurrent stale checks for a monitor and region after a backlog (12 Dec: 11 ran at once)', async () => {
     const { monitorService, service } = build();
     newerResult = () => Promise.resolve([]);
