@@ -127,9 +127,9 @@ const hexColorField = z
 const settingsSchema = z.object({
   name: z
     .string()
+    .trim()
     .min(1, "Title is required")
-    .max(255, "Title is too long")
-    .trim(),
+    .max(255, "Title is too long"),
   headline: z.string().max(255, "Headline is too long").trim().optional(),
   pageDescription: z
     .string()

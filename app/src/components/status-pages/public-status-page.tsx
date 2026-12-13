@@ -21,6 +21,7 @@ import { useAutoRefresh } from "./use-auto-refresh";
 import { useDocumentLanguage } from "./use-document-language";
 import {
   getTranslations,
+  resolveStatusPageLanguage,
   translateIncidentStatus,
   translateIncidentImpact,
   getLocaleForLanguage,
@@ -179,6 +180,8 @@ export function PublicStatusPage({
 
   // Get translations for the configured language
   const activeLanguage = language || statusPage.language || "en";
+  // The strings render in the base language (ar-SA reads Arabic); an unknown code renders English.
+  const documentLanguage = resolveStatusPageLanguage(activeLanguage);
   const t = getTranslations(activeLanguage);
   const locale = getLocaleForLanguage(activeLanguage);
 
@@ -557,8 +560,8 @@ export function PublicStatusPage({
 
   return (
     <div
-      dir={activeLanguage === "ar" ? "rtl" : "ltr"}
-      lang={activeLanguage}
+      dir={documentLanguage === "ar" ? "rtl" : "ltr"}
+      lang={documentLanguage}
       className="min-h-screen bg-gray-50 dark:bg-gray-950"
       data-sp-branded={brandedPage ? "" : undefined}
       style={

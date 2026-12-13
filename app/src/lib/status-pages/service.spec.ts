@@ -271,6 +271,15 @@ describe("status page service", () => {
       });
     });
 
+    it("rejects a title made only of spaces", async () => {
+      pageFindFirst.mockResolvedValue({ id: pageId, customDomain: null });
+      expect(await updateStatusPageSettings(ctx, pageId, { name: "   " })).toMatchObject({
+        ok: false,
+        code: "validation",
+      });
+      expect(update).not.toHaveBeenCalled();
+    });
+
     it("rejects an unknown time zone and accepts a known one", async () => {
       expect(await updateStatusPageSettings(ctx, pageId, { timezone: "Not/AZone" })).toEqual({
         ok: false,

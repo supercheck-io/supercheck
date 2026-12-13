@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { resolveStatusPageLanguage } from "@/lib/status-page-translations";
 
 /**
  * Sets the page's language and direction on <html>, which the root layout fixes to English, so screen readers,
@@ -11,8 +12,10 @@ export function useDocumentLanguage(language: string, enabled = true) {
     if (!enabled) return;
     const root = document.documentElement;
     const previous = { lang: root.lang, dir: root.dir };
-    root.lang = language;
-    root.dir = language === "ar" ? "rtl" : "ltr";
+    // Unknown codes render English; claiming another language would make screen readers mispronounce the page.
+    const lang = resolveStatusPageLanguage(language);
+    root.lang = lang;
+    root.dir = lang === "ar" ? "rtl" : "ltr";
     return () => {
       root.lang = previous.lang;
       root.dir = previous.dir;

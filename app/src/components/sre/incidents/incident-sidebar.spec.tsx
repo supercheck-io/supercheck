@@ -42,6 +42,10 @@ const alerts = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ id: `a${i}`, title: `Alert ${i}`, status: "firing", severity: "sev2", role: "trigger", firedAt: now }));
 
 
+afterEach(() => {
+  mockPages = [{ id: "sp-1" }, { id: "sp-2" }, { id: "sp-3" }];
+});
+
 describe("IncidentSidebar", () => {
   it("shows the commander picker only when one is set or the page asks for it", () => {
     const view = render(<IncidentSidebar detail={detailFixture()} />);
@@ -79,6 +83,17 @@ describe("IncidentSidebar", () => {
     render(<IncidentSidebar detail={detail} />);
     expect(screen.queryByRole("button", { name: "Post to status page" })).not.toBeInTheDocument();
     mockPages = [{ id: "sp-1" }, { id: "sp-2" }, { id: "sp-3" }];
+  });
+
+  it("status page: keeps Post to status page while the page list is empty", () => {
+    const detail = detailFixture();
+    detail.publicIncidents = [
+      { id: "pub-1", statusPageId: "sp-1", statusPageName: "Public status", status: "investigating", deliverNotifications: true },
+    ];
+    // The list is empty before its request resolves and after it fails; "on every page" cannot hold when no page is known.
+    mockPages = [];
+    render(<IncidentSidebar detail={detail} />);
+    expect(screen.getByRole("button", { name: "Post to status page" })).toBeInTheDocument();
   });
 
   it("status page: one row per linked page, plus Post to status page for the rest", () => {

@@ -12,6 +12,7 @@ import { useAutoRefresh } from "./use-auto-refresh";
 import { useDocumentLanguage } from "./use-document-language";
 import {
   getTranslations,
+  resolveStatusPageLanguage,
   translateIncidentStatus,
   translateIncidentImpact,
   getLocaleForLanguage,
@@ -104,6 +105,8 @@ export function PublicIncidentDetail({
   useAutoRefresh(isPublicView);
   useDocumentLanguage(language, isPublicView);
 
+  // The strings render in the base language (ar-SA reads Arabic); an unknown code renders English.
+  const documentLanguage = resolveStatusPageLanguage(language);
   const t = getTranslations(language);
   const locale = getLocaleForLanguage(language);
   const dateTimeFormatter = new Intl.DateTimeFormat(locale, {
@@ -144,7 +147,7 @@ export function PublicIncidentDetail({
     : [{ id: "initial", status: incident.status, body: t.incidentReported, createdAt: incident.createdAt }];
 
   return (
-    <div dir={language === "ar" ? "rtl" : "ltr"} lang={language} className="min-h-screen bg-gray-50 dark:bg-gray-950">
+    <div dir={documentLanguage === "ar" ? "rtl" : "ltr"} lang={documentLanguage} className="min-h-screen bg-gray-50 dark:bg-gray-950">
       <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
         {/* Page bar */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">

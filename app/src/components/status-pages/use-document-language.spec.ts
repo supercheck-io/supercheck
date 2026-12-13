@@ -17,3 +17,18 @@ it("leaves <html> alone when disabled (the in-app preview)", () => {
   renderHook(() => useDocumentLanguage("de", false));
   expect(document.documentElement.lang).toBe("en");
 });
+
+it("labels a language with no translation as the English it renders", () => {
+  document.documentElement.lang = "en";
+  document.documentElement.dir = "";
+  renderHook(() => useDocumentLanguage("he"));
+  expect(document.documentElement.lang).toBe("en");
+  expect(document.documentElement.dir).toBe("ltr");
+});
+
+it("keeps a region variant of a supported language", () => {
+  document.documentElement.lang = "en";
+  renderHook(() => useDocumentLanguage("ar-SA"));
+  expect(document.documentElement.lang).toBe("ar");
+  expect(document.documentElement.dir).toBe("rtl");
+});

@@ -117,7 +117,7 @@ const hexColor = z
 
 /** Settings fields (everything the settings form can change, without the page id). */
 export const statusPageSettingsFieldsSchema = z.object({
-  name: z.string().min(1, "Title is required").max(255, "Title is too long").trim().optional(),
+  name: z.string().trim().min(1, "Title is required").max(255, "Title is too long").optional(),
   headline: z.string().max(255, "Headline too long").trim().optional(),
   pageDescription: z.string().max(2000, "Description too long").trim().optional(),
   supportUrl: statusPageSupportContactSchema.optional(),

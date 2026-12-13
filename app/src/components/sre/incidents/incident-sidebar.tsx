@@ -68,6 +68,7 @@ function PostToStatusPage({ incident, excludeStatusPageIds }: { incident: { id: 
   const allPosted =
     excludeStatusPageIds.length > 0 &&
     Array.isArray(pages.statusPages) &&
+    pages.statusPages.length > 0 &&
     (pages.statusPages as Array<{ id: string }>).every((page) => excludeStatusPageIds.includes(page.id));
   if (allPosted) return null;
   return (
