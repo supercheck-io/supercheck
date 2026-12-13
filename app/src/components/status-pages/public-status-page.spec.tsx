@@ -268,3 +268,8 @@ it("keeps the Powered by footer when there is no history yet", () => {
   expect(screen.queryByText(t.pastIncidents)).not.toBeInTheDocument();
   expect(screen.getByText(t.poweredBy, { exact: false })).toBeInTheDocument();
 });
+
+it("wraps a long unbroken page name instead of overflowing a phone-width view", () => {
+  render(<PublicStatusPage statusPage={{ ...page, name: "A".repeat(200) }} components={[component]} incidents={[]} idOrSubdomain="page" />);
+  expect(screen.getByRole("heading", { level: 1 })).toHaveClass("break-words");
+});

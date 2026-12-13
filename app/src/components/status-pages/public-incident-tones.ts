@@ -17,7 +17,9 @@ export const isMaintenanceIncident = (incident: { scheduledFor?: Date | string |
   !!(incident.scheduledFor && incident.scheduledUntil);
 
 export const incidentStatusDot = (status: string) =>
-  INCIDENT_STATUS_DOT[status as PublicIncidentStatus] ?? "bg-gray-400";
+  Object.hasOwn(INCIDENT_STATUS_DOT, status)
+    ? INCIDENT_STATUS_DOT[status as PublicIncidentStatus]
+    : "bg-gray-400";
 
 // Severity follows the banner: minor amber, major orange, critical red.
 // Incident cards carry severity as a coloured edge plus a coloured label, no pills.
@@ -38,7 +40,7 @@ export const INCIDENT_LABEL: Record<PublicIncidentImpact | "maintenance", string
 export const incidentSeverityKey = (incident: { impact: string; scheduledFor?: Date | string | null; scheduledUntil?: Date | string | null }) =>
   isMaintenanceIncident(incident)
     ? "maintenance"
-    : ((incident.impact in INCIDENT_EDGE ? incident.impact : "none") as PublicIncidentImpact);
+    : (Object.hasOwn(INCIDENT_EDGE, incident.impact) ? incident.impact : "none") as PublicIncidentImpact;
 
 /** Compact, localised length of an incident: "45 min", "3 hr 10 min", "4 days". */
 export function formatIncidentDuration(locale: string, from: Date | string, to: Date | string): string {
@@ -56,8 +58,9 @@ export function formatIncidentDuration(locale: string, from: Date | string, to: 
 
 /**
  * Direction for a formatted value inside an RTL page. Bidi reorders a digits-only range such as "6:10 – 8:10" to
- * "8:10–6:10", so text with no right-to-left letters is isolated as LTR.
+ * "8:10–6:10", so text with no right-to-left letters is isolated as LTR. Arabic-Indic digits sit in the same
+ * Unicode block as Arabic letters, so only letters count: "٦:١٠ – ٨:١٠" is still digits and stays LTR.
  */
 export function textDirection(text: string): "rtl" | "ltr" {
-  return /[\u0590-\u08FF]/.test(text) ? "rtl" : "ltr";
+  return [...text].some((char) => /[\u0590-\u08FF]/.test(char) && /\p{L}/u.test(char)) ? "rtl" : "ltr";
 }
