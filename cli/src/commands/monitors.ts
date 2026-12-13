@@ -460,6 +460,8 @@ monitorCommand
     if (monitorType === 'port_check' && !options.port) {
       throw new CLIError('--port is required for port_check.', ExitCode.ConfigError)
     }
+    if (monitorType !== 'port_check' && options.port !== undefined) throw new CLIError('--port applies only to --type port_check.', ExitCode.ConfigError)
+    if (monitorType !== 'port_check' && monitorType !== 'mcp_server' && options.protocol !== undefined) throw new CLIError('--protocol applies only to --type port_check or mcp_server.', ExitCode.ConfigError)
     const portProtocol = options.protocol ?? 'tcp'
     if (monitorType === 'port_check' && !['tcp', 'udp'].includes(portProtocol)) {
       throw new CLIError('--protocol must be tcp or udp.', ExitCode.ConfigError)

@@ -588,6 +588,19 @@ describe("Jobs route regressions", () => {
       expect(mockDb.select).not.toHaveBeenCalled();
     });
 
+    it("POST and PUT answer 400 for a null test entry", async () => {
+      for (const [method, handler] of [["POST", POST], ["PUT", PUT]] as const) {
+        const response = await handler(new NextRequest("http://localhost/api/jobs", {
+          method,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: "00000000-0000-4000-8000-000000000005", name: "Nightly Job", tests: [null] }),
+        }));
+        expect(response.status).toBe(400);
+        expect((await response.json()).error).toContain("valid test ID");
+      }
+      expect(mockDb.transaction).not.toHaveBeenCalled();
+    });
+
     it("PUT /api/jobs answers 400 for a test id that is not a uuid", async () => {
       const response = await PUT(new Request("http://localhost/api/jobs", {
         method: "PUT",

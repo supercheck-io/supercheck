@@ -139,6 +139,18 @@ describe('postSse', () => {
   })
 
 
+  it('idleIgnores keeps keepalive events from resetting the idle timer', async () => {
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, options) => new Response(new ReadableStream({
+      start(controller) {
+        const enc = new TextEncoder()
+        controller.enqueue(enc.encode('event: ready\ndata: {}\n\n'))
+        const beat = setInterval(() => controller.enqueue(enc.encode('event: heartbeat\ndata: {}\n\n')), 5)
+        options?.signal?.addEventListener('abort', () => { clearInterval(beat); controller.error(new DOMException('Aborted', 'AbortError')) })
+      },
+    })))
+    await expect(getSse('/api/runs/run-1/stream', () => undefined, { idleTimeoutMs: 40, idleIgnores: ['ready', 'heartbeat'] })).rejects.toMatchObject({ exitCode: 5 })
+  })
+
   it('fails when the stream closes before the terminal event', async () => {
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('event: message\ndata: {"role":"assistant"}\n\n', { status: 200 }))
     await expect(postSse('/api/sre/chat', {}, () => undefined, { isTerminal: ({ event }) => event === 'done' }))

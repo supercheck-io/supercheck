@@ -730,6 +730,13 @@ describe('AI SRE CLI Commands', () => {
       await runCommand.parseAsync(['node', 'run', 'stream', 'run-1'])
       expect(mockRequest).toHaveBeenCalledWith('GET', '/api/runs/run-1', expect.anything())
     })
+    it('run stream follows a still-queued run by polling after an idle timeout', async () => {
+      const { CLIError, ExitCode } = await import('../../utils/errors.js')
+      mockGetSse.mockRejectedValueOnce(new CLIError('Stream timed out after 10s without data', ExitCode.Timeout))
+      mockRequest.mockResolvedValueOnce({ data: { status: 'passed' } })
+      await runCommand.parseAsync(['node', 'run', 'stream', 'run-1', '--idle-timeout', '10'])
+      expect(mockRequest).toHaveBeenCalledWith('GET', '/api/runs/run-1', expect.anything())
+    })
     it('run stream does not poll after Ctrl-C', async () => {
       const { CLIError, ExitCode } = await import('../../utils/errors.js')
       mockRequest.mockClear()
