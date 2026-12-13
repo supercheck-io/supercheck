@@ -61,7 +61,7 @@ it("gives an update posted already resolved a positive duration", async () => {
 
 it("titles maintenance without an impact tag and files it as maintenance", async () => {
   const { db } = jest.requireMock("@/utils/db");
-  db.query.incidents.findMany.mockResolvedValueOnce([{ id: "m", name: "Upgrade", impact: "none", status: "scheduled", body: null, createdAt: created, resolvedAt: null, scheduledFor: new Date("2030-01-02T02:00:00Z"), scheduledUntil: new Date("2030-01-02T04:00:00Z"), affectedComponents: [] }]);
+  db.query.incidents.findMany.mockResolvedValueOnce([{ id: "m", name: "Upgrade", impact: "minor", status: "scheduled", body: null, createdAt: created, resolvedAt: null, scheduledFor: new Date("2030-01-02T02:00:00Z"), scheduledUntil: new Date("2030-01-02T04:00:00Z"), affectedComponents: [] }]);
   const res = await GET({} as never, { params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000001" }) });
   const text = await res.text();
   expect(text).toContain("SUMMARY:Upgrade\r\n");

@@ -221,7 +221,7 @@ export async function GET(
           `DTEND:${toICalDate(safeEndDate)}`,
           `DTSTAMP:${toICalDate(new Date())}`,
           foldLine(
-            `SUMMARY:${escapeIcalText(incident.impact === "none" ? incident.name : `[${incident.impact.toUpperCase()}] ${incident.name}`)}`
+            `SUMMARY:${escapeIcalText(incident.impact === "none" || incident.scheduledFor ? incident.name : `[${incident.impact.toUpperCase()}] ${incident.name}`)}`
           ),
           foldLine(`DESCRIPTION:${escapeIcalText(description)}`),
           foldLine(`URL:${incidentUrl}`),
