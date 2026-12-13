@@ -889,7 +889,7 @@ describe('k6 execution admission', () => {
       success: false,
       error: 'Cancellation requested by user',
     });
-    expect(claimRunExecution).toHaveBeenCalledWith('run-id');
+    expect(claimRunExecution).toHaveBeenCalledWith('run-id', expect.anything());
     expect(finalizeCancelledRun).toHaveBeenCalledWith('run-id');
     expect(runK6Test).not.toHaveBeenCalled();
     expect(updateRunStatus).not.toHaveBeenCalled();

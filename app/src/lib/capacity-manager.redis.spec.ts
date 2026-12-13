@@ -330,8 +330,22 @@ suite("reserveSlot (real Redis)", () => {
     expect(await redis.sismember("capacity:queued-orgs", org)).toBe(0);
   });
 
+  it("drops queue entries older than their 48 h payload, even with no free slot, and keeps newer ones", async () => {
+    const stale = randomUUID();
+    const fresh = randomUUID();
+    await redis.zadd(`capacity:queued:${org}`, Date.now() - 49 * 3600_000, stale, Date.now(), fresh);
+    await redis.sadd("capacity:queued-orgs", org);
+    const spy = jest.spyOn(manager as never, "processOrganizationQueue" as never).mockResolvedValue(undefined as never);
+    await manager.processQueuedJobs();
+    spy.mockRestore();
+    expect(await redis.zrange(`capacity:queued:${org}`, 0, -1)).toEqual([fresh]);
+    expect(await redis.sismember("capacity:queued-orgs", org)).toBe(1);
+    await redis.del(`capacity:queued:${org}`);
+    await redis.srem("capacity:queued-orgs", org);
+  });
+
   it("discovers an organization queued by a replica that predates the index through the legacy scan", async () => {
-    await redis.zadd(`capacity:queued:${org}`, 1, randomUUID());
+    await redis.zadd(`capacity:queued:${org}`, Date.now(), randomUUID());
     const seen: string[] = [];
     const limitsSpy = jest.spyOn(manager as never, "processOrganizationQueue" as never).mockImplementation((async (id: string) => {
       seen.push(id);
