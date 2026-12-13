@@ -368,7 +368,10 @@ export async function reconcileStatusPages(): Promise<boolean> {
         .where(eq(statusPageComponents.id, component.id))
         .returning({
           autoIncidentSuppressed: statusPageComponents.autoIncidentSuppressed,
+          status: statusPageComponents.status,
         });
+      // The status as locked, so a manual change committed after the batch read is not overwritten.
+      const currentStatus = (lockedComponent?.status ?? component.status) as ComponentStatus;
       const page = await tx.query.statusPages.findFirst({
         where: eq(statusPages.id, component.statusPageId),
       });
@@ -405,17 +408,17 @@ export async function reconcileStatusPages(): Promise<boolean> {
         })),
         component.aggregationMethod as AggregationMethod,
         component.failureThreshold,
-        component.status as ComponentStatus,
+        currentStatus,
       );
       // A component whose last monitor went away keeps a manual status, unless that status came from its
       // own automatic outage incident: then it recovers with the incident instead of staying down forever.
       const ownOutage = active.find((entry) => entry.incident.sourceComponentId === component.id);
       // Only while the component still shows the status its outage set; a status set by hand since then stays.
-      const ownOutageOpen = ownOutage?.link.newStatus === component.status;
+      const ownOutageOpen = ownOutage?.link.newStatus === currentStatus;
       const status =
         manualStatus ??
-        (liveLinks.length || ownOutageOpen ? calculated : component.status);
-      if (status !== component.status)
+        (liveLinks.length || ownOutageOpen ? calculated : currentStatus);
+      if (status !== currentStatus)
         await tx
           .update(statusPageComponents)
           .set({ status, updatedAt: new Date() })

@@ -47,6 +47,14 @@ describe("combineMonitorDay", () => {
     expect(combineMonitorDay([up, down], "weighted_average", 2)).toEqual({ totalChecks: 10000, successfulChecks: 10000 });
     expect(combineMonitorDay([up, up], "weighted_average", 1)).toEqual({ totalChecks: 10000, successfulChecks: 10000 });
   });
+  it("a clean day keeps the selected monitor's volume, so it weighs like a failing day", () => {
+    const small = { weight: 1, totalChecks: 10, successfulChecks: 10 };
+    const big = { weight: 1, totalChecks: 100, successfulChecks: 100 };
+    expect(combineMonitorDay([small, big], "worst_case", 1)).toEqual({ totalChecks: 10, successfulChecks: 10 });
+    expect(combineMonitorDay([{ ...small, successfulChecks: 0 }, big], "worst_case", 1)).toEqual({ totalChecks: 10, successfulChecks: 0 });
+    // A threshold above the monitor count still picks a monitor.
+    expect(combineMonitorDay([small, big], "worst_case", 5).totalChecks).toBeGreaterThan(0);
+  });
   it("majority_vote resolves an even tie to the worse monitor", () => {
     expect(combineMonitorDay([up, down], "majority_vote", 1)).toEqual({ totalChecks: 100, successfulChecks: 0 });
   });

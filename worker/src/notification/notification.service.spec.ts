@@ -725,7 +725,7 @@ describe('NotificationService', () => {
         basePayload,
       );
       expect(mockFetch).not.toHaveBeenCalled();
-      expect(result.results[0].error).toContain('host is not allowed');
+      expect(result.results[0].error).toContain('must use HTTPS');
     });
 
     it('rejects a Telegram bot token that could alter the URL path', async () => {

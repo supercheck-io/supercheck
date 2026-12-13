@@ -563,15 +563,17 @@ export class CapacityManager {
 
       for (const orgId of orgIds) {
         await this.processOrganizationQueue(orgId);
-        // Atomic with the emptiness check, so a reserve that adds a job right now keeps its entry. A queue that still
-        // has jobs gets its TTL back, so a long wait never outlives the queue while the job payloads (48 h) remain.
+        // Atomic with the emptiness check, so a reserve that adds a job right now keeps its entry. Entries queued
+        // longer than their payload lives are dropped even with no free slot, so they never fill the queue. A queue
+        // that still has jobs keeps its TTL and its index entry, so a long wait never outlives either.
         await redis.eval(
-          `if redis.call('ZCARD', KEYS[1]) == 0 then redis.call('SREM', KEYS[2], ARGV[1]) else redis.call('EXPIRE', KEYS[1], ARGV[2]) end return 0`,
+          `redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[3]) if redis.call('ZCARD', KEYS[1]) == 0 then redis.call('SREM', KEYS[2], ARGV[1]) else redis.call('EXPIRE', KEYS[1], ARGV[2]) redis.call('SADD', KEYS[2], ARGV[1]) redis.call('EXPIRE', KEYS[2], ARGV[2]) end return 0`,
           2,
           KEYS.queued(orgId),
           KEYS.queuedOrgs,
           orgId,
           KEY_TTL,
+          `(${Date.now() - JOB_DATA_TTL * 1000}`,
         );
       }
     } catch (error) {

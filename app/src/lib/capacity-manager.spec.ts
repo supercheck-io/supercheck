@@ -1345,8 +1345,13 @@ describe('Queued-organization index', () => {
     await manager.processQueuedJobs();
     expect(mockCheckCapacityLimits).toHaveBeenCalledWith('org-a');
     expect(mockRedisEval).toHaveBeenCalledWith(
-      expect.stringMatching(/SREM[^]*else[^]*EXPIRE/), 2, queuedKey('org-a'), 'capacity:queued-orgs', 'org-a', 86400,
+      expect.stringMatching(/ZREMRANGEBYSCORE[^]*SREM[^]*else[^]*EXPIRE[^]*SADD/), 2, queuedKey('org-a'), 'capacity:queued-orgs', 'org-a', 86400,
+      expect.stringMatching(/^\(-?\d+$/),
     );
+    // Entries older than their 48 h payload are dropped, newer ones stay.
+    const cutoff = Number((mockRedisEval.mock.calls.at(-1)![6] as string).slice(1));
+    expect(Date.now() - cutoff).toBeGreaterThanOrEqual(2 * 86400 * 1000);
+    expect(Date.now() - cutoff).toBeLessThan(2 * 86400 * 1000 + 60_000);
   });
 
   it('scans the keyspace once, then at most once a minute, and indexes what it finds', async () => {
