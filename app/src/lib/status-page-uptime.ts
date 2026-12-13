@@ -30,10 +30,13 @@ export type MonitorDayCounts = {
  * shortcut: majority_vote uses the median monitor, not a per-bucket vote.
  */
 export function combineMonitorDay(
-  monitors: MonitorDayCounts[],
+  allMonitors: MonitorDayCounts[],
   method: string,
   failureThreshold: number,
 ): { totalChecks: number; successfulChecks: number } {
+  // A monitor with no checks that day says nothing; selecting it would turn an observed day grey.
+  const observed = allMonitors.filter((m) => m.totalChecks > 0);
+  const monitors = observed.length ? observed : allMonitors;
   if (monitors.length === 0) return { totalChecks: 0, successfulChecks: 0 };
   const ratio = (m: MonitorDayCounts) =>
     m.totalChecks === 0 ? 1 : m.successfulChecks / m.totalChecks;
@@ -49,8 +52,7 @@ export function combineMonitorDay(
     const mean = monitors.reduce((sum, m) => sum + m.weight * ratio(m), 0) / weights;
     return { totalChecks: 10000, successfulChecks: Math.round(mean * 10000) };
   }
-  // On a tie a monitor with checks comes first, so a clean day never picks one that had none.
-  const worstFirst = [...monitors].sort((a, b) => ratio(a) - ratio(b) || Number(b.totalChecks > 0) - Number(a.totalChecks > 0));
+  const worstFirst = [...monitors].sort((a, b) => ratio(a) - ratio(b));
   const index =
     method === "best_case"
       ? worstFirst.length - 1
