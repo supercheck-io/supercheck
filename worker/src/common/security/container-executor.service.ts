@@ -222,6 +222,9 @@ interface ContainerStartEvidence {
 /** Billable time for a container: zero unless Kubernetes reported it started. */
 /** Kubernetes reports the zero time (epoch) for containers that never started. */
 const MIN_PLAUSIBLE_START_MS = Date.UTC(2000, 0, 1);
+/** Longest wait for the execution pod to appear (the 120s in its error messages). */
+export const EXECUTION_POD_WAIT_MS = 120_000;
+
 /** Job activeDeadline is the timeout plus 120s; allow the same grace here. */
 const BILLABLE_DEADLINE_GRACE_MS = 150_000;
 
@@ -1271,17 +1274,17 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       // Any failure after shutdown deleted this run's Job is the restart, not a fault of the run.
       const deletedByShutdown = this.shutdownDeletedRunIds.has(trackKey);
       const message = error instanceof Error ? error.message : String(error);
-      // Cancelled before the pod existed (e.g. while the quota held it): a cancellation, never a re-queue.
-      if (killed && !deletedByShutdown && !podName) {
+      // Cancelled (before the pod existed, or a post-run step failed after the cancel deleted the Job): a cancellation, never a failure or re-queue.
+      if (killed && !deletedByShutdown) {
         return {
           success: false,
           exitCode: 137,
-          stdout: '',
+          stdout: podName ? logCollector.getOutput() : '',
           stderr: '',
           duration: Date.now() - startTime,
-          billableMs: 0,
+          billableMs: computeBillableMs(startEvidence, limits.timeoutMs),
           timedOut,
-          started: false,
+          started: hasStartEvidence(startEvidence),
           cancelled: true,
           error: 'Execution cancelled (exit code 137)',
         };
@@ -1850,7 +1853,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     runId?: string,
     isCancelled?: () => boolean,
   ): Promise<string> {
-    const timeoutAt = Date.now() + 120_000;
+    const timeoutAt = Date.now() + EXECUTION_POD_WAIT_MS;
     const labelSelector = `job-name=${jobName}`;
     let lastEventCheck = 0;
     let quotaBlocked = false;

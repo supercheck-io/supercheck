@@ -764,7 +764,40 @@ export class DbService implements OnModuleInit {
       );
   }
 
-  async claimRunExecution(runId: string): Promise<boolean> {
+  /**
+   * `scope` is the tenant the queue payload claims for the run. A mismatch with the stored run fails
+   * it without executing (a legacy run with no stored project skips the check).
+   */
+  async claimRunExecution(
+    runId: string,
+    scope?: { organizationId?: string; projectId?: string },
+  ): Promise<boolean> {
+    if (scope && (scope.organizationId || scope.projectId)) {
+      const [owner] = await this.db
+        .select({
+          projectId: runs.projectId,
+          organizationId: schema.projects.organizationId,
+        })
+        .from(runs)
+        .leftJoin(schema.projects, eq(schema.projects.id, runs.projectId))
+        .where(eq(runs.id, runId))
+        .limit(1);
+      if (
+        owner?.projectId &&
+        ((scope.projectId && scope.projectId !== owner.projectId) ||
+          (scope.organizationId &&
+            scope.organizationId !== owner.organizationId))
+      ) {
+        this.logger.error(
+          `[${runId}] Queue payload tenant does not match the run; refusing to execute`,
+        );
+        await this.failRunUnlessCancelled(
+          runId,
+          'Run does not belong to the requested project',
+        );
+        return false;
+      }
+    }
     await this.cancelRunOfPendingTenant(runId);
     const [claimed] = await this.db
       .update(runs)

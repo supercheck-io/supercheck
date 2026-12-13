@@ -133,7 +133,12 @@ export class PlaywrightExecutionProcessor
         await job.moveToDelayed(Date.now() + 10_000, job.token);
         throw new DelayedError();
       }
-      if (!(await this.dbService.claimRunExecution(data.runId))) {
+      if (
+        !(await this.dbService.claimRunExecution(data.runId, {
+          organizationId: data.organizationId,
+          projectId: data.projectId,
+        }))
+      ) {
         // Refused because cancellation was requested, or because the run already finished (a replay of a terminal run);
         // either way nothing is running, so end the run here (finalizing is a no-op if it is already terminal).
         await this.dbService.finalizeCancelledRun(data.runId);

@@ -587,6 +587,45 @@ describe('ContainerExecutorService', () => {
         expect(confirm).not.toHaveBeenCalled();
       });
 
+      it('reports a run cancelled after its pod appeared as cancelled when a post-run step throws', async () => {
+        service['batchApi'] = {
+          createNamespacedJob: jest
+            .fn()
+            .mockResolvedValue({ metadata: { uid: 'job-uid' } }),
+        } as unknown as NonNullable<(typeof service)['batchApi']>;
+        service['createExecutionSecret'] = jest
+          .fn()
+          .mockResolvedValue(undefined);
+        let onCancel: () => void = () => undefined;
+        service['startKubernetesCancellationPoller'] = jest
+          .fn()
+          .mockImplementation((_runId, _job, cb: () => void) => {
+            onCancel = cb;
+            return setInterval(() => undefined, 60_000);
+          });
+        service['waitForExecutionPod'] = jest.fn().mockResolvedValue('pod');
+        service['startLogStreamWithReconnect'] = jest
+          .fn()
+          .mockReturnValue(new AbortController());
+        service['waitForExecutionOutcome'] = jest
+          .fn()
+          .mockImplementation(async () => {
+            onCancel();
+            throw new Error('artifact extraction failed: pod gone');
+          });
+        service['deleteExecutionJob'] = jest.fn().mockResolvedValue(undefined);
+        const result = await service.executeInContainer(null, ['node'], {
+          ...defaultOptions,
+          runId: 'run-c5',
+        });
+        expect(result).toMatchObject({
+          success: false,
+          cancelled: true,
+          exitCode: 137,
+          error: 'Execution cancelled (exit code 137)',
+        });
+      });
+
       it('keeps a non-quota 403 (RBAC) as an ordinary failure', async () => {
         service['batchApi'] = {
           createNamespacedJob: jest

@@ -536,7 +536,8 @@ export class S3Service implements OnModuleInit {
       }
       // Sanitize filename to prevent path traversal (e.g. ../../etc/passwd)
       const sanitizedFileName = meta.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
-      const containerFileName = `data/${key}/${sanitizedFileName}`;
+      const sanitizedKey = key.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const containerFileName = `data/${sanitizedKey}/${sanitizedFileName}`;
       // Preserve original bytes via base64 to avoid UTF-8 re-encoding corruption
       // (e.g. Windows-1252 CSV files). buildShellScript detects the prefix
       // and skips the double-encode.

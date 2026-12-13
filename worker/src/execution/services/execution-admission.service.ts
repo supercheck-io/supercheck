@@ -13,7 +13,11 @@ import { DB_PROVIDER_TOKEN } from '../../db/db.constants';
 import { TIMEOUTS } from '../../common/constants/timeouts.constants';
 import { isSelfHostedEnvironment } from '../../common/runtime-mode';
 import { getBillableMs } from '../../common/billable-ms';
-import { ContainerExecutorService } from '../../common/security/container-executor.service';
+import {
+  ContainerExecutorService,
+  EXECUTION_POD_WAIT_MS,
+} from '../../common/security/container-executor.service';
+import { EGRESS_GUARD_MAX_WAIT_MS } from '../../common/security/egress-guard';
 
 export function hasActiveExecutionPlan(
   org:
@@ -46,7 +50,9 @@ export class ExecutionEntitlementError extends Error {}
  * reserved run time. A limited run's pod deadline adds this headroom; the
  * allowance is still charged for the reserved time only.
  */
-export const LIMITED_RUN_OVERHEAD_MS = 90_000;
+// Pod wait + egress guard come first, then 30s for shutdown and report export.
+export const LIMITED_RUN_OVERHEAD_MS =
+  EXECUTION_POD_WAIT_MS + EGRESS_GUARD_MAX_WAIT_MS + 30_000;
 /**
  * Longest run time a limited reservation may hold: the overhead above must still fit
  * inside the executor's hard cap, or the run is refused before it starts.

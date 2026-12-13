@@ -47,6 +47,29 @@ describe('S3Service file variable handling', () => {
     );
   });
 
+  it('sanitizes the variable key used in the container path', async () => {
+    const service = createService();
+    jest
+      .spyOn(service, 'downloadFileToBuffer')
+      .mockResolvedValue(Buffer.from('x'));
+    jest
+      .spyOn(service, 'getBucketForEntityType')
+      .mockReturnValue('project-data-files');
+
+    const result = await service.prepareFileVariables({
+      '../../etc': {
+        storagePath: 'p/f.csv',
+        fileName: 'f.csv',
+        mimeType: 'text/csv',
+        fileSize: 1,
+      },
+    });
+
+    expect(Object.keys(result.additionalFiles)).toEqual([
+      'data/.._.._etc/f.csv',
+    ]);
+  });
+
   it('rejects files whose known size already exceeds the remaining budget', async () => {
     const service = createService();
     const downloadSpy = jest.spyOn(service, 'downloadFileToBuffer');
