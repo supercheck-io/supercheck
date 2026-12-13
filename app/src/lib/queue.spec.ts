@@ -685,11 +685,20 @@ describe("queue location refresh", () => {
 });
 
 describe("buildRedisOptions", () => {
-  it("reconnects and resends a command a read-only replica rejected", async () => {
+  it("reconnects through Sentinel and resends a command a read-only replica rejected", async () => {
     const { buildRedisOptions } = await import("./queue");
-    const { reconnectOnError } = buildRedisOptions();
-    expect(reconnectOnError?.(new Error("READONLY You can't write against a read only replica."))).toBe(2);
-    expect(reconnectOnError?.(new Error("NOSCRIPT"))).toBe(false);
+    const previous = process.env.REDIS_SENTINELS;
+    process.env.REDIS_SENTINELS = "sentinel-0:26379";
+    try {
+      const { reconnectOnError } = buildRedisOptions();
+      expect(reconnectOnError?.(new Error("READONLY You can't write against a read only replica."))).toBe(2);
+      expect(reconnectOnError?.(new Error("NOSCRIPT"))).toBe(false);
+    } finally {
+      if (previous === undefined) delete process.env.REDIS_SENTINELS;
+      else process.env.REDIS_SENTINELS = previous;
+    }
+    // Standalone reconnects to the same node, so resending would loop forever.
+    expect(buildRedisOptions().reconnectOnError?.(new Error("READONLY"))).toBe(false);
     // The ready check is where ioredis rejects a Sentinel-resolved node that is not the master.
     expect((await import("./queue")).buildRedisOptions().enableReadyCheck).toBe(true);
   });

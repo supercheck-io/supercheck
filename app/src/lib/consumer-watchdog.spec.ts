@@ -60,18 +60,25 @@ describe("consumer watchdog", () => {
     expect(isConsumerHealthy(1000 + DEAD_AFTER_MS)).toBe(false);
   });
 
-  it("keeps the replica clock while the forced reconnect runs, and clears it once the master answers", async () => {
+  it("stays broken while every probe finds a replica, and recovers once the master answers", async () => {
     const command = client();
     command.call.mockResolvedValue(REPLICA);
     watchConsumer(worker(client(), command));
     await probeConsumers(1000);
-    command.status = "reconnecting";
     await probeConsumers(16_000);
     expect(isConsumerHealthy(1000 + DEAD_AFTER_MS)).toBe(false);
-    command.status = "ready";
     command.call.mockResolvedValue(MASTER);
     await probeConsumers(31_000);
     expect(isConsumerHealthy(1000 + 2 * DEAD_AFTER_MS)).toBe(true);
+  });
+
+  it("does not treat a role that accepts writes as a replica", async () => {
+    const command = client();
+    command.call.mockResolvedValue(["active-replica", "x", 6379]);
+    watchConsumer(worker(client(), command));
+    await probeConsumers(1000);
+    expect(command.disconnect).not.toHaveBeenCalled();
+    expect(isConsumerHealthy(1000 + DEAD_AFTER_MS)).toBe(true);
   });
 
   it("checks the shared client (Queues, capacity manager) for a replica too", async () => {

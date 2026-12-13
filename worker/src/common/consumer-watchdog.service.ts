@@ -51,8 +51,8 @@ function withTimeout<T>(work: Promise<T>, what: string): Promise<T> {
  * forced to reconnect (ioredis resends the pending commands). Any reply, even an error, counts as alive
  * and resets that count, so a slow but live Redis is not kicked. (3) The command connection sits on a
  * read-only replica: PING works but every write fails with READONLY. The probe sends ROLE instead of
- * PING, so a replica is caught, forced to reconnect through Sentinel and counted as broken until a probe
- * sees the master again; reconnecting does not reset that clock. That kick also runs while draining or paused, because in-flight jobs still need
+ * PING, so a replica is caught, forced to reconnect through Sentinel and counted as broken; if every
+ * probe keeps finding a replica, liveness fails. That kick also runs while draining or paused, because in-flight jobs still need
  * the connection to finish. A consumer reports unhealthy while its connection is unresponsive, ended,
  * or its run loop exited, and liveness fails once that has lasted DEAD_AFTER_MS without a successful
  * ping in between. A connection that is reconnecting resets the clock: ioredis is already retrying,
@@ -66,8 +66,6 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
   private readonly brokenSince = new Map<Worker, number>();
   // Consecutive timed-out PINGs per client; a reply or leaving `ready` resets it.
   private readonly pingMisses = new WeakMap<Redis, number>();
-  // Clients whose last ROLE reply was not `master`; cleared once a probe sees the master.
-  private readonly onReplica = new WeakSet<Redis>();
 
   onModuleInit(): void {
     this.timer = setInterval(() => {
@@ -164,11 +162,8 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
           this.brokenSince.delete(worker);
         } else if (!worker.isRunning()) {
           this.markBroken(worker, now, 'run loop is not running');
-        } else if (
-          status === 'replica' ||
-          (status === 'reconnecting' && client && this.onReplica.has(client))
-        ) {
-          // Kept across the reconnect it forced: if Sentinel keeps handing out a replica, liveness fails.
+        } else if (status === 'replica') {
+          // Each probe that finds a replica again keeps the clock running, so liveness fails if it never leaves.
           this.markBroken(
             worker,
             now,
@@ -234,11 +229,8 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
       const reply = await withTimeout(client.call('ROLE'), 'ROLE');
       this.pingMisses.delete(client);
       const role = Array.isArray(reply) ? String(reply[0]) : 'master';
-      if (role === 'master') {
-        this.onReplica.delete(client);
-        return 'ok';
-      }
-      this.onReplica.add(client);
+      // Only a real replica: other roles (for example KeyDB active replicas) accept writes.
+      if (role !== 'slave' && role !== 'replica') return 'ok';
       if (client.status === 'ready') {
         this.logger.error(
           `Redis connection is on a read-only ${role}; reconnecting through Sentinel`,

@@ -57,8 +57,9 @@ export function buildRedisOptions(
     retryStrategy: (attempt: number) => Math.min(attempt * 250, 3000),
     // A connection left on a demoted master gets READONLY for every write while PING still works, so the consumer
     // watchdog never notices. Reconnect (through Sentinel, to the current master) and resend the rejected command.
+    // Sentinel only: a standalone host reconnects to the same node, so resending would loop forever.
     reconnectOnError: (error: Error) =>
-      error.message.includes('READONLY') ? 2 : false,
+      sentinels.length > 0 && error.message.includes('READONLY') ? 2 : false,
     ...(tlsEnabled && {
       tls: {
         rejectUnauthorized:

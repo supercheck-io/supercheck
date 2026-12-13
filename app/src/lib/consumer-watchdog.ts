@@ -28,8 +28,6 @@ class ProbeTimeoutError extends Error {}
 type Result = "ok" | "broken" | "reconnecting";
 // Consecutive timed-out PINGs per client; any reply (even an error) or leaving "ready" resets it.
 const pingMisses = new WeakMap<Redis, number>();
-// Clients whose last ROLE reply was not "master"; cleared once a probe sees the master.
-const onReplica = new WeakSet<Redis>();
 
 interface WatchdogState {
   consumers: Set<Consumer>;
@@ -123,8 +121,7 @@ function pingOnce(client: Redis, label: string, pings: Map<Redis, Promise<Result
 async function pingClient(client: Redis, label: string): Promise<Result> {
   if (client.status !== "ready") {
     pingMisses.delete(client);
-    // The reconnect a replica forced does not reset the clock: if Sentinel keeps handing out a replica, liveness fails.
-    return onReplica.has(client) ? "broken" : "reconnecting";
+    return "reconnecting";
   }
   let role = "master";
   try {
@@ -154,11 +151,8 @@ async function pingClient(client: Redis, label: string): Promise<Result> {
     return "broken";
   }
   pingMisses.delete(client);
-  if (role === "master") {
-    onReplica.delete(client);
-    return "ok";
-  }
-  onReplica.add(client);
+  // Only a real replica: other roles (for example KeyDB active replicas) accept writes.
+  if (role !== "slave" && role !== "replica") return "ok";
   logger.warn({ queue: label, role }, "Redis connection is on a read-only replica; reconnecting through Sentinel");
   if (client.status === "ready") client.disconnect(true);
   return "broken";

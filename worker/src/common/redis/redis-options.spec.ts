@@ -30,8 +30,10 @@ describe('buildRedisOptions', () => {
     });
   });
 
-  it('reconnects and resends a command a read-only replica rejected', () => {
-    const { reconnectOnError } = buildRedisOptions(new ConfigService({}));
+  it('reconnects through Sentinel and resends a command a read-only replica rejected', () => {
+    const { reconnectOnError } = buildRedisOptions(
+      new ConfigService({ REDIS_SENTINELS: 'sentinel-0:26379' }),
+    );
     expect(
       reconnectOnError?.(
         new Error("READONLY You can't write against a read only replica."),
@@ -42,6 +44,11 @@ describe('buildRedisOptions', () => {
     expect(buildRedisOptions(new ConfigService({})).enableReadyCheck).toBe(
       true,
     );
+  });
+
+  it('never resends on READONLY without Sentinel: it would reconnect to the same replica forever', () => {
+    const { reconnectOnError } = buildRedisOptions(new ConfigService({}));
+    expect(reconnectOnError?.(new Error('READONLY'))).toBe(false);
   });
 
   it('fails closed for malformed Sentinel endpoints', () => {

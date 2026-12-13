@@ -212,15 +212,16 @@ describe('ConsumerWatchdogService', () => {
     expect(service.isHealthy(5 * MIN)).toBe(false);
   });
 
-  it('keeps the replica clock across the reconnect it forced, so liveness fails if Sentinel keeps handing out a replica', async () => {
+  it('fails liveness when every probe keeps finding a replica, and ignores roles that accept writes', async () => {
     const { worker, redis } = fakeWorker({
       call: jest.fn().mockResolvedValue(REPLICA),
     });
     watch(worker);
-    await service.probe(0);
-    redis.status = 'reconnecting';
-    for (let i = 1; i <= 20; i++) await service.probe(i * 15_000);
+    for (let i = 0; i <= 20; i++) await service.probe(i * 15_000);
     expect(service.isHealthy(5 * MIN)).toBe(false);
+    redis.call.mockResolvedValue(['active-replica', 'x', 6379]);
+    await service.probe(6 * MIN);
+    expect(service.isHealthy(12 * MIN)).toBe(true);
   });
 
   it('is healthy again once the reconnect reaches the master', async () => {
