@@ -135,6 +135,12 @@ export function AdminDataTable<TData, TValue>({
   const [mounted, setMounted] = React.useState(false);
   const { bodyRef, pagination, onPaginationChange } = useFitPagination(data.length);
 
+  // Keeping the page is for rows streaming in. A filter change is a new result set, so start at
+  // its first page; otherwise the kept index can point past the last matching page.
+  const resetPageForFilterChange = React.useCallback(() => {
+    if (keepPageOnDataChange) onPaginationChange((old) => ({ ...old, pageIndex: 0 }));
+  }, [keepPageOnDataChange, onPaginationChange]);
+
   // Set mounted to true after initial render
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -250,9 +256,15 @@ export function AdminDataTable<TData, TValue>({
     enableRowSelection: true,
     onRowSelectionChange: safeSetRowSelection,
     onSortingChange: safeSetSorting,
-    onColumnFiltersChange: safeSetColumnFilters,
+    onColumnFiltersChange: (updater) => {
+      safeSetColumnFilters(updater);
+      resetPageForFilterChange();
+    },
     onColumnVisibilityChange: safeSetColumnVisibility,
-    onGlobalFilterChange: safeSetGlobalFilter,
+    onGlobalFilterChange: (updater) => {
+      safeSetGlobalFilter(updater);
+      resetPageForFilterChange();
+    },
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
