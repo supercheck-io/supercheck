@@ -90,6 +90,27 @@ describe("consumer watchdog", () => {
     expect(isConsumerHealthy(1000 + DEAD_AFTER_MS)).toBe(false);
   });
 
+  it("does not disconnect a replica client that left ready while ROLE was pending", async () => {
+    const command = client();
+    command.call.mockImplementation(async () => {
+      command.status = "reconnecting";
+      return REPLICA;
+    });
+    watchConsumer(worker(client(), command));
+    await probeConsumers(1000);
+    expect(command.disconnect).not.toHaveBeenCalled();
+    expect(isConsumerHealthy(1000 + DEAD_AFTER_MS)).toBe(false);
+  });
+
+  it("treats an unrecognised ROLE reply as alive, not as a replica", async () => {
+    const command = client();
+    command.call.mockResolvedValue("OK");
+    watchConsumer(worker(client(), command));
+    await probeConsumers(1000);
+    expect(command.disconnect).not.toHaveBeenCalled();
+    expect(isConsumerHealthy(1000 + DEAD_AFTER_MS)).toBe(true);
+  });
+
   it("recovers once the blocking client is back", async () => {
     const blocking = client("end");
     watchConsumer(worker(blocking, client()));

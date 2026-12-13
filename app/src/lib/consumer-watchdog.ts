@@ -19,15 +19,15 @@ const logger = createLogger({ module: "consumer-watchdog" }) as {
 type Consumer = Worker | QueueEvents | Redis;
 
 const PROBE_INTERVAL_MS = 15_000;
-const PING_TIMEOUT_MS = 5_000;
+const PROBE_TIMEOUT_MS = 5_000;
 export const DEAD_AFTER_MS = 5 * 60_000;
-/** A busy Redis can stall a PING for several seconds; only this many timed-out probes in a row mean a dead socket. */
-const PING_MISSES_BEFORE_KICK = 3;
+/** A busy Redis can stall a ROLE probe for several seconds; only this many timed-out probes in a row mean a dead socket. */
+const PROBE_MISSES_BEFORE_KICK = 3;
 
 class ProbeTimeoutError extends Error {}
 type Result = "ok" | "broken" | "reconnecting";
-// Consecutive timed-out PINGs per client; any reply (even an error) or leaving "ready" resets it.
-const pingMisses = new WeakMap<Redis, number>();
+// Consecutive timed-out ROLE probes per client; any reply (even an error) or leaving "ready" resets it.
+const probeMisses = new WeakMap<Redis, number>();
 
 interface WatchdogState {
   consumers: Set<Consumer>;
@@ -47,7 +47,8 @@ const state: WatchdogState = ((globalThis as Record<symbol, unknown>)[KEY] ??= {
 
 /**
  * Registers a consumer for probing (idempotent) and starts the probe timer on first use. A plain Redis client
- * (the shared one that Queues and the capacity manager use) is only PINGed, to catch a half-open socket.
+ * (the shared one that Queues and the capacity manager use) is probed with ROLE too, to catch a half-open
+ * socket or a connection left on a read-only replica.
  */
 export function watchConsumer<T extends Consumer>(consumer: T): T {
   state.consumers.add(consumer);
@@ -71,7 +72,7 @@ function withTimeout<T>(work: Promise<T>): Promise<T> {
   return Promise.race([
     work,
     new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new ProbeTimeoutError("timed out")), PING_TIMEOUT_MS);
+      timer = setTimeout(() => reject(new ProbeTimeoutError("timed out")), PROBE_TIMEOUT_MS);
     }),
   ]).finally(() => clearTimeout(timer));
 }
@@ -81,10 +82,10 @@ function name(consumer: Consumer): string {
 }
 
 /** "ok" | "broken" | "reconnecting" (ioredis is working on it, so Redis is not known to be reachable). */
-async function check(consumer: Consumer, pings: Map<Redis, Promise<Result>>): Promise<Result> {
-  if ("status" in consumer) return pingOnce(consumer as Redis, "shared Redis client", pings);
+async function check(consumer: Consumer, probes: Map<Redis, Promise<Result>>): Promise<Result> {
+  if ("status" in consumer) return probeOnce(consumer as Redis, "shared Redis client", probes);
   const isWorker = "blockingConnection" in consumer;
-  // Never PING the blocking client: the PING would queue behind the blocked BZPOPMIN/XREAD.
+  // Never probe the blocking client: the command would queue behind the blocked BZPOPMIN/XREAD.
   const blocking = (await withTimeout(
     (isWorker
       ? (consumer as unknown as { blockingConnection: { client: Promise<Redis> } }).blockingConnection.client
@@ -108,19 +109,19 @@ async function check(consumer: Consumer, pings: Map<Redis, Promise<Result>>): Pr
   }
   if (worker.isPaused()) return "ok";
   if (!worker.isRunning()) return "broken";
-  return pingOnce(client, name(consumer), pings);
+  return probeOnce(client, name(consumer), probes);
 }
 
-// One PING per client per probe: a client shared by several consumers must not count several misses.
-function pingOnce(client: Redis, label: string, pings: Map<Redis, Promise<Result>>): Promise<Result> {
-  let result = pings.get(client);
-  if (!result) pings.set(client, (result = pingClient(client, label)));
+// One ROLE probe per client per probe: a client shared by several consumers must not count several misses.
+function probeOnce(client: Redis, label: string, probes: Map<Redis, Promise<Result>>): Promise<Result> {
+  let result = probes.get(client);
+  if (!result) probes.set(client, (result = probeClient(client, label)));
   return result;
 }
 
-async function pingClient(client: Redis, label: string): Promise<Result> {
+async function probeClient(client: Redis, label: string): Promise<Result> {
   if (client.status !== "ready") {
-    pingMisses.delete(client);
+    probeMisses.delete(client);
     return "reconnecting";
   }
   let role = "master";
@@ -131,26 +132,26 @@ async function pingClient(client: Redis, label: string): Promise<Result> {
   } catch (error) {
     // Any reply, even an error such as LOADING or NOPERM, proves the socket is alive.
     if (!(error instanceof ProbeTimeoutError)) {
-      pingMisses.delete(client);
+      probeMisses.delete(client);
       return "ok";
     }
     // Only while still ready: disconnect() on a client already resolving the master can end it for good.
     if (client.status !== "ready") {
-      pingMisses.delete(client);
+      probeMisses.delete(client);
       return "reconnecting";
     }
-    const misses = (pingMisses.get(client) ?? 0) + 1;
-    if (misses < PING_MISSES_BEFORE_KICK) {
-      pingMisses.set(client, misses);
+    const misses = (probeMisses.get(client) ?? 0) + 1;
+    if (misses < PROBE_MISSES_BEFORE_KICK) {
+      probeMisses.set(client, misses);
       return "broken";
     }
     // Several silent probes in a row on a "ready" client mean a half-open socket.
-    pingMisses.delete(client);
+    probeMisses.delete(client);
     logger.warn({ queue: label, err: error }, "Redis ROLE probe timed out repeatedly; forcing reconnect");
     client.disconnect(true);
     return "broken";
   }
-  pingMisses.delete(client);
+  probeMisses.delete(client);
   // Only a real replica: other roles (for example KeyDB active replicas) accept writes.
   if (role !== "slave" && role !== "replica") return "ok";
   logger.warn({ queue: label, role }, "Redis connection is on a read-only replica; reconnecting through Sentinel");
@@ -162,7 +163,7 @@ export async function probeConsumers(now = Date.now()): Promise<void> {
   if (state.probing) return;
   state.probing = true;
   try {
-    const pings = new Map<Redis, Promise<Result>>();
+    const probes = new Map<Redis, Promise<Result>>();
     await Promise.all(
       [...state.consumers].map(async (consumer) => {
         // An ended shared client is replaced by getRedisConnection(); the old one is no longer watched.
@@ -173,7 +174,7 @@ export async function probeConsumers(now = Date.now()): Promise<void> {
         }
         let result: Result;
         try {
-          result = await check(consumer, pings);
+          result = await check(consumer, probes);
         } catch {
           // BullMQ's client promise is still pending: it is waiting for Redis to come up.
           result = "reconnecting";

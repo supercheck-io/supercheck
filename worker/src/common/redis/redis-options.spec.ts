@@ -31,9 +31,10 @@ describe('buildRedisOptions', () => {
   });
 
   it('reconnects through Sentinel and resends a command a read-only replica rejected', () => {
-    const { reconnectOnError } = buildRedisOptions(
+    const sentinelOptions = buildRedisOptions(
       new ConfigService({ REDIS_SENTINELS: 'sentinel-0:26379' }),
     );
+    const { reconnectOnError } = sentinelOptions;
     expect(
       reconnectOnError?.(
         new Error("READONLY You can't write against a read only replica."),
@@ -41,8 +42,12 @@ describe('buildRedisOptions', () => {
     ).toBe(2);
     expect(reconnectOnError?.(new Error('NOSCRIPT'))).toBe(false);
     // The ready check is where ioredis rejects a Sentinel-resolved node that is not the master.
+    expect(sentinelOptions.enableReadyCheck).toBe(true);
+  });
+
+  it('does not enable the ready check without Sentinel: a standalone node has no role to verify', () => {
     expect(buildRedisOptions(new ConfigService({})).enableReadyCheck).toBe(
-      true,
+      false,
     );
   });
 

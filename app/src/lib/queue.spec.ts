@@ -690,16 +690,19 @@ describe("buildRedisOptions", () => {
     const previous = process.env.REDIS_SENTINELS;
     process.env.REDIS_SENTINELS = "sentinel-0:26379";
     try {
-      const { reconnectOnError } = buildRedisOptions();
+      const sentinelOptions = buildRedisOptions();
+      const { reconnectOnError } = sentinelOptions;
       expect(reconnectOnError?.(new Error("READONLY You can't write against a read only replica."))).toBe(2);
       expect(reconnectOnError?.(new Error("NOSCRIPT"))).toBe(false);
+      // The ready check is where ioredis rejects a Sentinel-resolved node that is not the master.
+      expect(sentinelOptions.enableReadyCheck).toBe(true);
     } finally {
       if (previous === undefined) delete process.env.REDIS_SENTINELS;
       else process.env.REDIS_SENTINELS = previous;
     }
     // Standalone reconnects to the same node, so resending would loop forever.
     expect(buildRedisOptions().reconnectOnError?.(new Error("READONLY"))).toBe(false);
-    // The ready check is where ioredis rejects a Sentinel-resolved node that is not the master.
-    expect((await import("./queue")).buildRedisOptions().enableReadyCheck).toBe(true);
+    // Without Sentinel ioredis never checks the role, so the ready check (INFO) would only add a failure mode.
+    expect(buildRedisOptions().enableReadyCheck).toBe(false);
   });
 });

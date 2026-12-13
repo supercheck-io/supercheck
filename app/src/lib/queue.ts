@@ -396,7 +396,9 @@ export function buildRedisOptions(
     maxRetriesPerRequest: null,
     // The ready check is where ioredis confirms a Sentinel-resolved node really is the master (INFO role);
     // with it off, a reconnect that lands on a replica is kept and every write fails with READONLY.
-    enableReadyCheck: true,
+    // Sentinel only: a standalone connector never checks the role, so there INFO would just be a new
+    // way to fail to connect (a renamed INFO or a Redis-compatible server without it).
+    enableReadyCheck: Boolean(sentinels?.length),
     connectTimeout: 10000,
     // TCP keepalive drops a half-open socket after a node loss; the consumer watchdog covers the rest.
     keepAlive: 10000,

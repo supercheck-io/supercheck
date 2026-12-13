@@ -236,6 +236,29 @@ describe('ConsumerWatchdogService', () => {
     expect(service.isHealthy(10 * MIN)).toBe(true);
   });
 
+  it('does not disconnect a replica client that left ready while ROLE was pending', async () => {
+    const { worker, redis } = fakeWorker({ call: jest.fn() });
+    redis.call.mockImplementation(async () => {
+      redis.status = 'reconnecting';
+      return REPLICA;
+    });
+    watch(worker);
+    await service.probe(0);
+    expect(redis.disconnect).not.toHaveBeenCalled();
+    // Still counted as broken: it was on a replica when it answered.
+    expect(service.isHealthy(5 * MIN)).toBe(false);
+  });
+
+  it('treats an unrecognised ROLE reply as alive, not as a replica', async () => {
+    const { worker, redis } = fakeWorker({
+      call: jest.fn().mockResolvedValue('OK'),
+    });
+    watch(worker);
+    await service.probe(0);
+    expect(redis.disconnect).not.toHaveBeenCalled();
+    expect(service.isHealthy(10 * MIN)).toBe(true);
+  });
+
   it('does not reconnect on a Redis reply error: the socket answered', async () => {
     const { worker, redis } = fakeWorker({
       call: jest.fn().mockRejectedValue(new Error('LOADING')),

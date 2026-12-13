@@ -79,6 +79,43 @@ function node(name: string, writes: string[]) {
   return { state, handler };
 }
 
+describe('buildRedisOptions on a standalone node', () => {
+  const servers: Array<{ server: Server; sockets: Set<Socket> }> = [];
+  const clients: Redis[] = [];
+
+  afterEach(async () => {
+    clients.splice(0).forEach((c) => c.disconnect());
+    for (const { server, sockets } of servers.splice(0)) {
+      sockets.forEach((s) => s.destroy());
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('does not make a standalone Redis depend on INFO: only a Sentinel connection checks the role', async () => {
+    const writes: string[] = [];
+    const node = await fakeServer(([command, ...rest]) => {
+      if (command.toUpperCase() === 'INFO')
+        return "-ERR unknown command 'info'\r\n";
+      if (command.toUpperCase() === 'SET') writes.push(rest[0]);
+      return ok;
+    });
+    servers.push(node);
+    const client = new Redis(
+      buildRedisOptions(
+        new ConfigService({
+          REDIS_HOST: '127.0.0.1',
+          REDIS_PORT: String(node.port),
+        }),
+      ),
+    );
+    clients.push(client);
+    client.on('error', () => undefined);
+
+    await expect(client.set('k', 'v')).resolves.toBe('OK');
+    expect(writes).toEqual(['k']);
+  });
+});
+
 describe('buildRedisOptions through Sentinel (READONLY incident)', () => {
   const servers: Array<{ server: Server; sockets: Set<Socket> }> = [];
   const clients: Redis[] = [];
