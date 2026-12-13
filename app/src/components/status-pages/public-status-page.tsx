@@ -586,7 +586,7 @@ export function PublicStatusPage({
                 unoptimized
               />
             )}
-            <h1 className="text-2xl sm:text-3xl font-bold sp-fg text-gray-900 dark:text-gray-100 tracking-tight">
+            <h1 className="break-words text-2xl sm:text-3xl font-bold sp-fg text-gray-900 dark:text-gray-100 tracking-tight">
               {statusPage.headline || statusPage.name}
             </h1>
             {statusPage.pageDescription && (
