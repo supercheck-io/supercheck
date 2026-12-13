@@ -41,7 +41,7 @@ jest.mock("@/lib/job-scheduler", () => ({ deleteScheduledJob: jest.fn() }));
 import { reconcileStatusPages } from "./status-page-reconciliation";
 import { updateIncidentStatus } from "@/actions/update-incident-status";
 import { createStatusPageIncident, publishSreResolutionToStatusPages } from "./status-page-incident-core";
-import { deleteComponent } from "@/lib/status-pages/service";
+import { deleteComponent, updateComponent } from "@/lib/status-pages/service";
 import { requestMonitorDeletion } from "@/lib/deletion/request";
 import { deleteIncident } from "@/actions/delete-incident";
 import { requireProjectContext } from "@/lib/project-context";
@@ -945,6 +945,22 @@ it("heals a component whose automatic incident was resolved by hand before its o
   await reconcileStatusPages();
   expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("operational");
   expect((await mockDatabase.query.statusPageComponents.findFirst())?.autoIncidentSuppressed).toBe(false);
+});
+
+it("keeps a status set by hand after a manual resolve, even once the component has no monitors", async () => {
+  await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+  await reconcileStatusPages();
+  const automatic = await mockDatabase.query.incidents.findFirst();
+  expect((await updateIncidentStatus({ incidentId: automatic!.id, statusPageId: pageId, status: "resolved", body: "Resolved manually while the monitor is still down.", deliverNotifications: false, restoreComponentStatus: false })).success).toBe(true);
+  const page = (await mockDatabase.query.statusPages.findFirst())!;
+  const ctx = { userId: (await mockDatabase.query.user.findFirst())!.id, organizationId: page.organizationId, projectId: page.projectId! };
+  // The form always sends the status: an unchanged one keeps the suppression.
+  expect((await updateComponent(ctx, pageId, componentId, { name: "API", status: "major_outage" })).ok).toBe(true);
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.autoIncidentSuppressed).toBe(true);
+  expect((await updateComponent(ctx, pageId, componentId, { monitorIds: [], status: "partial_outage" })).ok).toBe(true);
+  await reconcileStatusPages();
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("partial_outage");
 });
 
 it("restores component status when an open public incident is deleted", async () => {
