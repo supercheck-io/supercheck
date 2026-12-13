@@ -28,6 +28,8 @@ class ProbeTimeoutError extends Error {}
 type Result = "ok" | "broken" | "reconnecting";
 // Consecutive timed-out PINGs per client; any reply (even an error) or leaving "ready" resets it.
 const pingMisses = new WeakMap<Redis, number>();
+// Clients whose last ROLE reply was not "master"; cleared once a probe sees the master.
+const onReplica = new WeakSet<Redis>();
 
 interface WatchdogState {
   consumers: Set<Consumer>;
@@ -121,12 +123,16 @@ function pingOnce(client: Redis, label: string, pings: Map<Redis, Promise<Result
 async function pingClient(client: Redis, label: string): Promise<Result> {
   if (client.status !== "ready") {
     pingMisses.delete(client);
-    return "reconnecting";
+    // The reconnect a replica forced does not reset the clock: if Sentinel keeps handing out a replica, liveness fails.
+    return onReplica.has(client) ? "broken" : "reconnecting";
   }
+  let role = "master";
   try {
-    await withTimeout(client.ping());
+    // ROLE, not PING: a replica answers PING but rejects every write with READONLY.
+    const reply = await withTimeout(client.call("ROLE"));
+    if (Array.isArray(reply)) role = String(reply[0]);
   } catch (error) {
-    // Any reply, even an error such as LOADING or READONLY, proves the socket is alive.
+    // Any reply, even an error such as LOADING or NOPERM, proves the socket is alive.
     if (!(error instanceof ProbeTimeoutError)) {
       pingMisses.delete(client);
       return "ok";
@@ -143,12 +149,19 @@ async function pingClient(client: Redis, label: string): Promise<Result> {
     }
     // Several silent probes in a row on a "ready" client mean a half-open socket.
     pingMisses.delete(client);
-    logger.warn({ queue: label, err: error }, "Redis PING timed out repeatedly; forcing reconnect");
+    logger.warn({ queue: label, err: error }, "Redis ROLE probe timed out repeatedly; forcing reconnect");
     client.disconnect(true);
     return "broken";
   }
   pingMisses.delete(client);
-  return "ok";
+  if (role === "master") {
+    onReplica.delete(client);
+    return "ok";
+  }
+  onReplica.add(client);
+  logger.warn({ queue: label, role }, "Redis connection is on a read-only replica; reconnecting through Sentinel");
+  if (client.status === "ready") client.disconnect(true);
+  return "broken";
 }
 
 export async function probeConsumers(now = Date.now()): Promise<void> {

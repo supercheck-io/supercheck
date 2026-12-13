@@ -10,12 +10,15 @@ jest.mock("./logger/index", () => ({
   createLogger: () => ({ warn: jest.fn(), info: jest.fn(), error: jest.fn(), debug: jest.fn() }),
 }));
 
-type FakeClient = { status: string; connect: jest.Mock; disconnect: jest.Mock; ping: jest.Mock };
+const MASTER = ["master", 0, []];
+const REPLICA = ["slave", "redis-1", 6379, "connected", 100];
+
+type FakeClient = { status: string; connect: jest.Mock; disconnect: jest.Mock; call: jest.Mock };
 const client = (status = "ready"): FakeClient => ({
   status,
   connect: jest.fn().mockResolvedValue(undefined),
   disconnect: jest.fn(),
-  ping: jest.fn().mockResolvedValue("PONG"),
+  call: jest.fn().mockResolvedValue(MASTER),
 });
 const worker = (blocking: FakeClient, command: FakeClient, over: Record<string, unknown> = {}) =>
   ({
@@ -47,6 +50,39 @@ describe("consumer watchdog", () => {
     expect(isConsumerHealthy(1000 + DEAD_AFTER_MS)).toBe(false);
   });
 
+  it("catches a command connection left on a read-only replica (PING would pass) and reconnects it", async () => {
+    const command = client();
+    command.call.mockResolvedValue(REPLICA);
+    watchConsumer(worker(client(), command));
+    await probeConsumers(1000);
+    expect(command.call).toHaveBeenCalledWith("ROLE");
+    expect(command.disconnect).toHaveBeenCalledWith(true);
+    expect(isConsumerHealthy(1000 + DEAD_AFTER_MS)).toBe(false);
+  });
+
+  it("keeps the replica clock while the forced reconnect runs, and clears it once the master answers", async () => {
+    const command = client();
+    command.call.mockResolvedValue(REPLICA);
+    watchConsumer(worker(client(), command));
+    await probeConsumers(1000);
+    command.status = "reconnecting";
+    await probeConsumers(16_000);
+    expect(isConsumerHealthy(1000 + DEAD_AFTER_MS)).toBe(false);
+    command.status = "ready";
+    command.call.mockResolvedValue(MASTER);
+    await probeConsumers(31_000);
+    expect(isConsumerHealthy(1000 + 2 * DEAD_AFTER_MS)).toBe(true);
+  });
+
+  it("checks the shared client (Queues, capacity manager) for a replica too", async () => {
+    const shared = client();
+    shared.call.mockResolvedValue(REPLICA);
+    watchConsumer(shared as never);
+    await probeConsumers(1000);
+    expect(shared.disconnect).toHaveBeenCalledWith(true);
+    expect(isConsumerHealthy(1000 + DEAD_AFTER_MS)).toBe(false);
+  });
+
   it("recovers once the blocking client is back", async () => {
     const blocking = client("end");
     watchConsumer(worker(blocking, client()));
@@ -64,7 +100,7 @@ describe("consumer watchdog", () => {
 
   it("forces a reconnect only after 3 consecutive timed-out PINGs, and fails liveness after DEAD_AFTER_MS", async () => {
     const command = client();
-    command.ping.mockReturnValue(new Promise(() => undefined));
+    command.call.mockReturnValue(new Promise(() => undefined));
     watchConsumer(worker(client(), command));
     await probeHanging(1000);
     await probeHanging(16000);
@@ -80,10 +116,10 @@ describe("consumer watchdog", () => {
     watchConsumer(worker(client(), command));
     const hang = new Promise(() => undefined);
     for (let round = 0; round < 3; round++) {
-      command.ping.mockReturnValue(hang);
+      command.call.mockReturnValue(hang);
       await probeHanging(1000 + round * 60000);
       await probeHanging(16000 + round * 60000);
-      command.ping.mockResolvedValue("PONG");
+      command.call.mockResolvedValue(MASTER);
       await probeConsumers(31000 + round * 60000);
     }
     expect(command.disconnect).not.toHaveBeenCalled();
@@ -92,7 +128,7 @@ describe("consumer watchdog", () => {
 
   it("treats an error reply (LOADING, READONLY) as alive and never kicks", async () => {
     const command = client();
-    command.ping.mockRejectedValue(new Error("LOADING Redis is loading the dataset in memory"));
+    command.call.mockRejectedValue(new Error("LOADING Redis is loading the dataset in memory"));
     watchConsumer(worker(client(), command));
     for (let i = 0; i < 5; i++) await probeConsumers(1000 + i * 15000);
     expect(command.disconnect).not.toHaveBeenCalled();
@@ -101,13 +137,13 @@ describe("consumer watchdog", () => {
 
   it("counts a client shared by several consumers once per probe", async () => {
     const command = client();
-    command.ping.mockReturnValue(new Promise(() => undefined));
+    command.call.mockReturnValue(new Promise(() => undefined));
     watchConsumer(worker(client(), command));
     watchConsumer(worker(client(), command));
     watchConsumer(command as never);
     await probeHanging(1000);
     await probeHanging(16000);
-    expect(command.ping).toHaveBeenCalledTimes(2);
+    expect(command.call).toHaveBeenCalledTimes(2);
     expect(command.disconnect).not.toHaveBeenCalled();
   });
 
@@ -136,7 +172,7 @@ describe("consumer watchdog", () => {
     watchConsumer(shared as never);
     await probeConsumers(1000);
     expect(events.connect).toHaveBeenCalledTimes(1);
-    expect(shared.ping).toHaveBeenCalledTimes(1);
+    expect(shared.call).toHaveBeenCalledTimes(1);
   });
 
   it("never fails liveness across a long outage: end then reconnecting resets the clock", async () => {
@@ -159,7 +195,7 @@ describe("consumer watchdog", () => {
 
   it("does not disconnect a client that left ready while the PING was pending", async () => {
     const command = client();
-    command.ping.mockImplementation(() => {
+    command.call.mockImplementation(() => {
       command.status = "reconnecting";
       return new Promise(() => undefined);
     });

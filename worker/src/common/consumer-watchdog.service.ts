@@ -49,7 +49,10 @@ function withTimeout<T>(work: Promise<T>, what: string): Promise<T> {
  * connection stays `ready` on a half-open socket: no reply, no error and no reconnect. Each probe PINGs every distinct command
  * connection; one whose PING times out on PING_MISSES_BEFORE_KICK probes in a row while `ready` is
  * forced to reconnect (ioredis resends the pending commands). Any reply, even an error, counts as alive
- * and resets that count, so a slow but live Redis is not kicked. That kick also runs while draining or paused, because in-flight jobs still need
+ * and resets that count, so a slow but live Redis is not kicked. (3) The command connection sits on a
+ * read-only replica: PING works but every write fails with READONLY. The probe sends ROLE instead of
+ * PING, so a replica is caught, forced to reconnect through Sentinel and counted as broken until a probe
+ * sees the master again; reconnecting does not reset that clock. That kick also runs while draining or paused, because in-flight jobs still need
  * the connection to finish. A consumer reports unhealthy while its connection is unresponsive, ended,
  * or its run loop exited, and liveness fails once that has lasted DEAD_AFTER_MS without a successful
  * ping in between. A connection that is reconnecting resets the clock: ioredis is already retrying,
@@ -63,6 +66,8 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
   private readonly brokenSince = new Map<Worker, number>();
   // Consecutive timed-out PINGs per client; a reply or leaving `ready` resets it.
   private readonly pingMisses = new WeakMap<Redis, number>();
+  // Clients whose last ROLE reply was not `master`; cleared once a probe sees the master.
+  private readonly onReplica = new WeakSet<Redis>();
 
   onModuleInit(): void {
     this.timer = setInterval(() => {
@@ -119,7 +124,10 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
           }
         }),
       );
-      const state = new Map<Redis, 'ok' | 'unresponsive' | 'reconnecting'>();
+      const state = new Map<
+        Redis,
+        'ok' | 'unresponsive' | 'reconnecting' | 'replica'
+      >();
       await Promise.all(
         [...new Set(clients.values())].map(async (client) => {
           if (!client) return;
@@ -156,6 +164,16 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
           this.brokenSince.delete(worker);
         } else if (!worker.isRunning()) {
           this.markBroken(worker, now, 'run loop is not running');
+        } else if (
+          status === 'replica' ||
+          (status === 'reconnecting' && client && this.onReplica.has(client))
+        ) {
+          // Kept across the reconnect it forced: if Sentinel keeps handing out a replica, liveness fails.
+          this.markBroken(
+            worker,
+            now,
+            'Redis connection is on a read-only replica',
+          );
         } else if (status === 'unresponsive' || status === undefined) {
           this.markBroken(worker, now, 'Redis connection unresponsive');
         } else if (status === 'ok') {
@@ -202,7 +220,7 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
   private async pingClient(
     client: Redis,
     reviveOk: boolean,
-  ): Promise<'ok' | 'unresponsive' | 'reconnecting'> {
+  ): Promise<'ok' | 'unresponsive' | 'reconnecting' | 'replica'> {
     if (client.status === 'end') {
       if (reviveOk) client.connect().catch(() => undefined);
       return 'unresponsive';
@@ -212,9 +230,22 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
       return 'reconnecting';
     }
     try {
-      await withTimeout(client.ping(), 'PING');
+      // ROLE, not PING: a replica answers PING but rejects every write.
+      const reply = await withTimeout(client.call('ROLE'), 'ROLE');
       this.pingMisses.delete(client);
-      return 'ok';
+      const role = Array.isArray(reply) ? String(reply[0]) : 'master';
+      if (role === 'master') {
+        this.onReplica.delete(client);
+        return 'ok';
+      }
+      this.onReplica.add(client);
+      if (client.status === 'ready') {
+        this.logger.error(
+          `Redis connection is on a read-only ${role}; reconnecting through Sentinel`,
+        );
+        client.disconnect(true);
+      }
+      return 'replica';
     } catch (error) {
       // Any reply (even an error such as LOADING) proves the socket is alive.
       if (!(error instanceof ProbeTimeoutError)) {
@@ -234,7 +265,7 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
       }
       this.pingMisses.delete(client);
       this.logger.warn(
-        `Redis PING timed out on ${misses} probes in a row; forcing reconnect`,
+        `Redis ROLE probe timed out on ${misses} probes in a row; forcing reconnect`,
       );
       client.disconnect(true);
       return 'unresponsive';

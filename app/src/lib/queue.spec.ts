@@ -690,5 +690,7 @@ describe("buildRedisOptions", () => {
     const { reconnectOnError } = buildRedisOptions();
     expect(reconnectOnError?.(new Error("READONLY You can't write against a read only replica."))).toBe(2);
     expect(reconnectOnError?.(new Error("NOSCRIPT"))).toBe(false);
+    // The ready check is where ioredis rejects a Sentinel-resolved node that is not the master.
+    expect((await import("./queue")).buildRedisOptions().enableReadyCheck).toBe(true);
   });
 });

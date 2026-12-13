@@ -48,7 +48,9 @@ export function buildRedisOptions(
     password: config.get<string>('REDIS_PASSWORD') || undefined,
     username: config.get<string>('REDIS_USERNAME') || undefined,
     maxRetriesPerRequest: null,
-    enableReadyCheck: false,
+    // The ready check is where ioredis confirms a Sentinel-resolved node really is the master (INFO role);
+    // with it off, a reconnect that lands on a replica is kept and every write fails with READONLY.
+    enableReadyCheck: true,
     connectTimeout: 10000,
     // Idle sockets get TCP keepalive probes (about 11 min on Linux defaults); the consumer watchdog covers the rest.
     keepAlive: 10000,

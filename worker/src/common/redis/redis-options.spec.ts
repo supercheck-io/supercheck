@@ -38,6 +38,10 @@ describe('buildRedisOptions', () => {
       ),
     ).toBe(2);
     expect(reconnectOnError?.(new Error('NOSCRIPT'))).toBe(false);
+    // The ready check is where ioredis rejects a Sentinel-resolved node that is not the master.
+    expect(buildRedisOptions(new ConfigService({})).enableReadyCheck).toBe(
+      true,
+    );
   });
 
   it('fails closed for malformed Sentinel endpoints', () => {
