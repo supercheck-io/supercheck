@@ -335,7 +335,9 @@ export function proxy(request: NextRequest) {
       return response;
     }
 
-    if (pathname.startsWith(`/status/${subdomain}`)) {
+    const ownPrefix = `/status/${subdomain}`;
+    // Boundary on "/": a longer id sharing this prefix is a different page.
+    if (pathname === ownPrefix || pathname.startsWith(`${ownPrefix}/`)) {
       const response = NextResponse.next();
       addSecurityHeaders(response);
       return response;
@@ -361,7 +363,9 @@ export function proxy(request: NextRequest) {
       return response;
     }
 
-    if (pathname.startsWith(`/status/custom-domain/${safeHostname}`)) {
+    const ownPrefix = `/status/custom-domain/${safeHostname}`;
+    // Boundary on "/": otherwise status.acme.com/status/custom-domain/status.acme.com.evil.io would serve another page.
+    if (pathname === ownPrefix || pathname.startsWith(`${ownPrefix}/`)) {
       const response = NextResponse.next();
       addSecurityHeaders(response);
       return response;

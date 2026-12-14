@@ -80,7 +80,7 @@ describe("notify subscribers checkbox", () => {
     expect(notify).not.toBeChecked();
     fireEvent.click(notify);
     fireEvent.change(screen.getByLabelText("Update Message *"), { target: { value: "Fixed and verified" } });
-    fireEvent.click(screen.getByRole("button", { name: "Post Update" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post update" }));
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ deliverNotifications: true })));
   });
 });
@@ -113,7 +113,7 @@ describe("restore components checkbox", () => {
 
   const submit = async () => {
     fireEvent.change(screen.getByLabelText("Update Message *"), { target: { value: "Fixed and verified" } });
-    fireEvent.click(screen.getByRole("button", { name: "Post Update" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post update" }));
     await waitFor(() => expect(mockUpdate).toHaveBeenCalled());
     return mockUpdate.mock.calls[0][0] as { status: string; restoreComponentStatus: boolean };
   };
@@ -175,7 +175,7 @@ describe("maintenance start and end notices", () => {
     );
   const post = () => {
     fireEvent.change(screen.getByLabelText("Update Message *"), { target: { value: "Moved to a quieter hour" } });
-    fireEvent.click(screen.getByRole("button", { name: "Post Update" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post update" }));
   };
 
   it("shows the stored choice for scheduled maintenance and sends the changed one", async () => {

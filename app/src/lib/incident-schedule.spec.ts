@@ -30,3 +30,7 @@ it("names the page's calendar day for an instant, not the UTC day", () => {
   expect(pageDayKey(late)).toBe("2026-11-05");
   expect(pageDayKey(late, "Not/AZone")).toBe("2026-11-05");
 });
+
+it("uses plain spaces only, so server and browser render the same text", () => {
+  expect(formatWindow("en-US", new Date("2030-01-05T02:00:00Z"), new Date("2030-01-05T04:00:00Z"))).not.toMatch(/[\u2009\u202f\u00a0]/);
+});

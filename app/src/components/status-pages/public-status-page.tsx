@@ -17,8 +17,11 @@ import { SubscribeDialog } from "./subscribe-dialog";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { useStatusPageFavicon } from "./use-status-page-favicon";
+import { useAutoRefresh } from "./use-auto-refresh";
+import { useDocumentLanguage } from "./use-document-language";
 import {
   getTranslations,
+  resolveStatusPageLanguage,
   translateIncidentStatus,
   translateIncidentImpact,
   getLocaleForLanguage,
@@ -35,7 +38,7 @@ import { StatusPageBranding } from "./status-page-branding";
 import { formatMaintenanceWindow, pageDayKey, statusPageTimeZone } from "@/lib/incident-schedule";
 import { bannerColors, resolveBranding } from "@/lib/status-page-branding";
 import { IMPACT_BANNER_STATUS } from "@/lib/incident-impact";
-import { INCIDENT_PILL, incidentImpactTone, incidentStatusDot, INCIDENT_STATUS_PILL } from "./public-incident-tones";
+import { formatIncidentDuration, INCIDENT_EDGE, INCIDENT_LABEL, incidentSeverityKey, incidentStatusDot, isMaintenanceIncident, textDirection } from "./public-incident-tones";
 
 // Hex, because component colors get a hex alpha suffix below.
 const NO_DATA_COLOR = "#9ca3af";
@@ -99,6 +102,21 @@ type Component = {
   onlyShowIfDegraded: boolean | null;
 };
 
+type HistoryDay<T> = { date: Date; key: string; isToday: boolean; incidents: T[] };
+type HistoryRow<T> = { quiet: true; key: string; days: HistoryDay<T>[] } | { quiet: false; key: string; day: HistoryDay<T> };
+
+/** Merges each run of past days without incidents into one row, so quiet weeks take one line. Today stays its own row. */
+export function collapseQuietDays<T>(days: HistoryDay<T>[]): HistoryRow<T>[] {
+  const rows: HistoryRow<T>[] = [];
+  for (const day of days) {
+    const last = rows[rows.length - 1];
+    if (day.incidents.length > 0 || day.isToday) rows.push({ quiet: false, key: day.key, day });
+    else if (last?.quiet) last.days.push(day);
+    else rows.push({ quiet: true, key: `quiet-${day.key}`, days: [day] });
+  }
+  return rows;
+}
+
 type Incident = {
   id: string;
   name: string;
@@ -158,10 +176,12 @@ export function PublicStatusPage({
   readAt,
 }: PublicStatusPageProps) {
   const [currentPage, setCurrentPage] = useState(1);
-  const DAYS_PER_PAGE = 7;
+  const HISTORY_ROWS_PER_PAGE = 7;
 
   // Get translations for the configured language
   const activeLanguage = language || statusPage.language || "en";
+  // The strings render in the base language (ar-SA reads Arabic); an unknown code renders English.
+  const documentLanguage = resolveStatusPageLanguage(activeLanguage);
   const t = getTranslations(activeLanguage);
   const locale = getLocaleForLanguage(activeLanguage);
 
@@ -172,6 +192,8 @@ export function PublicStatusPage({
     year: "numeric",
     timeZone: "UTC",
   });
+
+  const shortDateFormatterUtc = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
   // force-dynamic page: the first render is when the data was read; kept so paging incidents does not move it.
   const [renderedAt] = useState(() => new Date());
@@ -185,7 +207,7 @@ export function PublicStatusPage({
       minute: "2-digit",
       timeZone: statusPageTimeZone(statusPage.timezone),
       timeZoneName: "short",
-    }).format(now),
+    }).format(now).replace(/\s/g, " "), // plain spaces: Node and browser ICU differ on thin spaces
   );
 
   // A bar's date is its page-zone calendar day carried at UTC midnight, so it is formatted in UTC.
@@ -193,9 +215,11 @@ export function PublicStatusPage({
 
   // Apply custom favicon for client-side navigation
   useStatusPageFavicon(statusPage.faviconLogo);
+  useAutoRefresh(isPublicView);
+  useDocumentLanguage(activeLanguage, isPublicView);
 
   // Calculate overall system status from components
-  // Every unresolved incident, of any age, is "active"; maintenance never degrades the banner.
+  // Every unresolved incident, of any age, is "active"; maintenance never shows worse than Under Maintenance.
   const isUpcomingMaintenance = (i: Incident) =>
     i.status === "scheduled" && !!i.scheduledFor && new Date(i.scheduledFor) > now;
   const activeIncidents = incidents.filter((i) => i.status !== "resolved" && !isUpcomingMaintenance(i));
@@ -203,6 +227,8 @@ export function PublicStatusPage({
   const openIssueStatuses = activeIncidents
     .filter((i) => i.status !== "scheduled" && !(i.scheduledFor && i.scheduledUntil))
     .flatMap((i) => IMPACT_BANNER_STATUS[i.impact] ?? []);
+  // A window in progress shows as maintenance even when its components' monitors have gone quiet.
+  if (activeIncidents.some(isMaintenanceIncident)) openIssueStatuses.push("under_maintenance");
 
   const calculateSystemStatus = () => {
     const statuses = [
@@ -269,7 +295,7 @@ export function PublicStatusPage({
       case "under_maintenance":
         return {
           icon: Wrench,
-          text: t.scheduledMaintenance,
+          text: t.underMaintenance,
           subtext: t.servicesUnderMaintenance,
           bgColor: colors.blue,
         };
@@ -443,8 +469,9 @@ export function PublicStatusPage({
             className="absolute mt-2 sm:mt-3 px-3 sm:px-4 py-2 sm:py-3 bg-gray-900 dark:bg-gray-800 text-white rounded-lg shadow-2xl border border-gray-700"
             style={{
               top: "100%",
-              left: `${Math.min(Math.max((hoveredDay / data.length) * 100, 15), 85)}%`,
-              transform: "translateX(-50%)",
+              // The bars run right to left on an RTL page, so the tooltip follows from the right edge.
+              [documentLanguage === "ar" ? "right" : "left"]: `${Math.min(Math.max((hoveredDay / data.length) * 100, 15), 85)}%`,
+              transform: documentLanguage === "ar" ? "translateX(50%)" : "translateX(-50%)",
               minWidth: "180px",
               maxWidth: "280px",
               width: "auto",
@@ -478,50 +505,64 @@ export function PublicStatusPage({
       : `/status/${idOrSubdomain}/incidents`
     : `/status-pages/${statusPage.id}/public/incidents`;
 
+  const maintenance = isMaintenanceIncident(incident);
+  const severity = incidentSeverityKey(incident);
+  const lasted =
+    !maintenance && incident.status === "resolved" && incident.createdAt && incident.resolvedAt
+      ? t.incidentLasted.replace("{duration}", formatIncidentDuration(locale, incident.createdAt, incident.resolvedAt))
+      : null;
+
   return (
     <Link
       key={incident.id}
       href={`${incidentLinkBase}/${incident.id}`}
-      className="group block px-4 py-3 sm:py-3.5 rounded-xl sp-card bg-white dark:bg-gray-900 sp-border border dark:border-gray-800 transition-all duration-200 hover:shadow-md hover:border-gray-300 dark:hover:border-gray-700"
+      className="group relative flex items-center gap-3 overflow-hidden rounded-xl sp-card bg-white dark:bg-gray-900 sp-border border border-gray-200 dark:border-gray-800 py-3.5 ps-5 pe-3 sm:pe-4 transition-colors duration-150 hover:border-gray-300 hover:bg-gray-50/60 dark:hover:border-gray-700 dark:hover:bg-gray-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 focus-visible:ring-offset-2 dark:focus-visible:ring-gray-500 dark:focus-visible:ring-offset-gray-950"
     >
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-3">
-        <div className="flex-1 min-w-0">
-          <h4 className="font-medium text-sm sm:text-base sp-fg text-gray-900 dark:text-gray-100 truncate">
-            {incident.name}
-          </h4>
-          {incident.scheduledFor && incident.scheduledUntil && (
-            <p className="flex items-center gap-1.5 text-xs sm:text-sm sp-muted text-gray-600 dark:text-gray-300 mt-0.5 sm:mt-1">
-              <Wrench className="h-3.5 w-3.5 flex-shrink-0" />
-              <span>
-                {formatMaintenanceWindow(locale, incident.scheduledFor, incident.scheduledUntil, statusPage.timezone)}
-              </span>
-            </p>
-          )}
-          {incident.latestUpdate && (
-            <p className="text-xs sm:text-sm sp-muted text-gray-500 dark:text-gray-400 line-clamp-1 sm:line-clamp-2 mt-0.5 sm:mt-1">
-              {incident.latestUpdate.body}
-            </p>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap sm:flex-shrink-0">
-          <span className={`${INCIDENT_PILL} ${incidentImpactTone(incident.impact)}`}>
-            {translateIncidentImpact(incident.impact, t)}
+      {/* Severity edge: a pseudo-border, so a branded page's border colour cannot override it. */}
+      <span aria-hidden="true" className={`absolute inset-y-0 start-0 w-1 ${INCIDENT_EDGE[severity]}`} />
+      <div className="min-w-0 flex-1">
+        <h4 dir="auto" className="truncate text-start text-sm font-medium sp-fg text-gray-900 dark:text-gray-100 sm:text-base">
+          {incident.name}
+        </h4>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm">
+          <span className={`sp-fg ${INCIDENT_LABEL[severity]}`}>
+            {maintenance ? t.legendMaintenance : translateIncidentImpact(incident.impact, t)}
           </span>
-          <span className={`${INCIDENT_PILL} ${INCIDENT_STATUS_PILL}`}>
+          <span className="inline-flex items-center gap-1.5 sp-muted text-gray-600 dark:text-gray-300">
             <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${incidentStatusDot(incident.status)}`} />
-            {translateIncidentStatus(incident.status, t)}
+            {maintenance && incident.status === "monitoring" ? t.underMaintenance : translateIncidentStatus(incident.status, t)}
           </span>
-          <ChevronRight className="hidden h-4 w-4 sp-muted text-gray-400 transition-transform group-hover:translate-x-0.5 sm:block rtl:rotate-180" aria-hidden="true" />
+          {maintenance && incident.scheduledFor && incident.scheduledUntil && (
+            <span className="inline-flex items-center gap-1.5 sp-muted text-gray-500 dark:text-gray-400">
+              <Wrench className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+              {(() => {
+                const range = formatMaintenanceWindow(locale, incident.scheduledFor, incident.scheduledUntil, statusPage.timezone);
+                return <bdi dir={textDirection(range)}>{range}</bdi>;
+              })()}
+            </span>
+          )}
+          {lasted && <span className="sp-muted text-gray-500 dark:text-gray-400">{lasted}</span>}
         </div>
+        {incident.latestUpdate && (
+          <p dir="auto" className="mt-1.5 line-clamp-2 text-start text-xs sp-muted text-gray-500 dark:text-gray-400 sm:text-sm">
+            {incident.latestUpdate.body}
+          </p>
+        )}
       </div>
+      <span
+        aria-hidden="true"
+        className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full sp-muted sp-border border border-gray-200 text-gray-500 transition-colors group-hover:border-gray-300 group-hover:bg-gray-100 group-hover:text-gray-900 dark:border-gray-700 dark:text-gray-400 dark:group-hover:border-gray-600 dark:group-hover:bg-gray-800 dark:group-hover:text-gray-100"
+      >
+        <ChevronRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5" />
+      </span>
     </Link>
   );
   };
 
   return (
     <div
-      dir={activeLanguage === "ar" ? "rtl" : "ltr"}
-      lang={activeLanguage}
+      dir={documentLanguage === "ar" ? "rtl" : "ltr"}
+      lang={documentLanguage}
       className="min-h-screen bg-gray-50 dark:bg-gray-950"
       data-sp-branded={brandedPage ? "" : undefined}
       style={
@@ -551,11 +592,11 @@ export function PublicStatusPage({
                 unoptimized
               />
             )}
-            <h1 className="text-2xl sm:text-3xl font-bold sp-fg text-gray-900 dark:text-gray-100 tracking-tight">
+            <h1 className="break-words text-2xl sm:text-3xl font-bold sp-fg text-gray-900 dark:text-gray-100 tracking-tight">
               {statusPage.headline || statusPage.name}
             </h1>
             {statusPage.pageDescription && (
-              <p className="text-sm sm:text-base sp-muted text-gray-600 dark:text-gray-400 mt-1.5 sm:mt-2 max-w-2xl">
+              <p dir="auto" className="text-start text-sm sm:text-base sp-muted text-gray-600 dark:text-gray-400 mt-1.5 sm:mt-2 max-w-2xl">
                 {statusPage.pageDescription}
               </p>
             )}
@@ -682,12 +723,11 @@ export function PublicStatusPage({
                         )}
                       </div>
                       <div
-                        className="flex items-center gap-1 sm:gap-1.5 text-xs sm:text-sm font-medium px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full flex-shrink-0 whitespace-nowrap"
-                        style={{ backgroundColor: `${componentStatus.color}1f` }}
+                        className="flex items-center gap-1.5 text-xs sm:text-sm font-medium flex-shrink-0 whitespace-nowrap pt-0.5"
                       >
                         {/* Coloured icon, theme text: the owner's colour as text is often below 4.5:1. */}
                         {React.createElement(componentStatus.icon, {
-                          className: "h-3 w-3 sm:h-3.5 sm:w-3.5",
+                          className: "h-3.5 w-3.5 sm:h-4 sm:w-4",
                           style: { color: componentStatus.color },
                           "aria-hidden": true,
                         })}
@@ -735,12 +775,7 @@ export function PublicStatusPage({
         </div>
 
         {/* Past Incidents Section */}
-        <div className="space-y-6">
-          <h2 className="text-lg sm:text-xl font-bold sp-fg text-gray-900 dark:text-gray-100 tracking-tight">
-            {t.pastIncidents}
-          </h2>
-
-          {(() => {
+        {(() => {
             // The incident times on this page (detail and maintenance windows) use the page's zone, so the date
             // headings must use it too: the viewer's clock would move a 21:16 UTC incident to the next day.
             // That day held as a UTC midnight, so stepping whole days never drifts across a DST change.
@@ -775,15 +810,43 @@ export function PublicStatusPage({
             }
 
             // Calculate pagination
-            const totalPages = Math.ceil(allDays.length / DAYS_PER_PAGE);
-            const startIndex = (currentPage - 1) * DAYS_PER_PAGE;
-            const endIndex = startIndex + DAYS_PER_PAGE;
-            const paginatedDays = allDays.slice(startIndex, endIndex);
+            // Collapse before paging, so a quiet stretch is one row and each page still holds several rows.
+            const historyRows = collapseQuietDays(allDays);
+            const totalPages = Math.ceil(historyRows.length / HISTORY_ROWS_PER_PAGE);
+            // A refresh can shorten the history; never stay on a page past the end.
+            const page = Math.min(currentPage, Math.max(1, totalPages));
+            const startIndex = (page - 1) * HISTORY_ROWS_PER_PAGE;
+            const endIndex = startIndex + HISTORY_ROWS_PER_PAGE;
+            const paginatedRows = historyRows.slice(startIndex, endIndex);
+
+            // A page created today with only an open incident has no history yet: leave the section out.
+            if (historyRows.length === 0) {
+              return hideBranding ? null : (
+                <StatusPageBranding poweredByLabel={t.poweredBy} className="sp-muted w-full pt-6" />
+              );
+            }
 
             return (
-              <>
+              <div className="space-y-6">
+                <h2 className="text-lg sm:text-xl font-bold sp-fg text-gray-900 dark:text-gray-100 tracking-tight">
+                  {t.pastIncidents}
+                </h2>
                 <div className="space-y-6">
-                  {paginatedDays.map(({ date, key, isToday, incidents: dayIncidents }) => (
+                  {paginatedRows.map((row) => row.quiet ? (
+                    <div
+                      key={row.key}
+                      className="pb-5 sp-border border-b dark:border-gray-800 last:border-b-0"
+                    >
+                      <h3 className="text-sm sm:text-base font-semibold sp-muted text-gray-500 dark:text-gray-400">
+                        {row.days.length === 1
+                          ? fullDateFormatterUtc.format(row.days[0].date)
+                          : shortDateFormatterUtc
+                              .formatRange(row.days[row.days.length - 1].date, row.days[0].date)
+                              .replace(/\s/g, " ")}
+                      </h3>
+                      <p className="mt-1 sp-muted text-gray-500 dark:text-gray-400 text-sm">{t.noIncidentsReported}.</p>
+                    </div>
+                  ) : (({ date, key, isToday, incidents: dayIncidents }) => (
                     <div
                       key={key}
                       className="pb-5 sp-border border-b dark:border-gray-800 last:border-b-0"
@@ -802,7 +865,7 @@ export function PublicStatusPage({
                         </div>
                       )}
                     </div>
-                  ))}
+                  ))(row.day))}
                 </div>
 
                 {/* Pagination with footer */}
@@ -813,30 +876,28 @@ export function PublicStatusPage({
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() =>
-                            setCurrentPage((prev) => Math.max(1, prev - 1))
+                            setCurrentPage(Math.max(1, page - 1))
                           }
-                          disabled={currentPage === 1}
+                          disabled={page === 1}
                           className="p-2 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border dark:border-gray-700 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                           aria-label={t.previousPage}
                         >
-                          <ChevronLeft className="h-4 w-4" />
+                          <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
                         </button>
 
                         <span className="px-3 py-1 text-sm sp-muted text-gray-600 dark:text-gray-400">
-                          {currentPage} / {totalPages}
+                          {page} / {totalPages}
                         </span>
 
                         <button
                           onClick={() =>
-                            setCurrentPage((prev) =>
-                              Math.min(totalPages, prev + 1),
-                            )
+                            setCurrentPage(Math.min(totalPages, page + 1))
                           }
-                          disabled={currentPage === totalPages}
+                          disabled={page === totalPages}
                           className="p-2 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border dark:border-gray-700 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                           aria-label={t.nextPage}
                         >
-                          <ChevronRight className="h-4 w-4" />
+                          <ChevronRight className="h-4 w-4 rtl:rotate-180" />
                         </button>
                       </div>
                       {!hideBranding && (
@@ -857,10 +918,9 @@ export function PublicStatusPage({
                     </>
                   )}
                 </div>
-              </>
+              </div>
             );
           })()}
-        </div>
       </div>
     </div>
   );

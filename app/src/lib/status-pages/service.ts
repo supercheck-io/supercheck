@@ -117,7 +117,7 @@ const hexColor = z
 
 /** Settings fields (everything the settings form can change, without the page id). */
 export const statusPageSettingsFieldsSchema = z.object({
-  name: z.string().min(1, "Title is required").max(255, "Title is too long").trim().optional(),
+  name: z.string().trim().min(1, "Title is required").max(255, "Title is too long").optional(),
   headline: z.string().max(255, "Headline too long").trim().optional(),
   pageDescription: z.string().max(2000, "Description too long").trim().optional(),
   supportUrl: statusPageSupportContactSchema.optional(),
@@ -505,6 +505,10 @@ export async function updateStatusPageSettings(
       updatePayload.customDomainVerified = false;
 
       if (settings.customDomain) {
+        // Only a changed value must be a full hostname, so an older one-word domain never blocks other saves.
+        if (!settings.customDomain.includes(".")) {
+          return fail("validation", "Enter a full hostname, such as status.example.com");
+        }
         const availability = await checkFeatureAvailability(organizationId, "customDomains");
         if (!availability.available) {
           return fail("forbidden", availability.error ?? "Custom domains are not available on your plan.");

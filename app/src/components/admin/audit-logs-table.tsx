@@ -176,32 +176,37 @@ export function AuditLogsTable({ className }: AuditLogsTableProps) {
     );
   }
 
-  const loaded = data.logs.length;
-
   return (
-    <div className={`space-y-4 ${className}`}>
+    <div className={className}>
       <AdminDataTable
         columns={auditLogColumns}
         data={data.logs}
         toolbar={CustomToolbar}
         itemName="audit logs"
         keepPageOnDataChange
+        footerExtra={data.nextCursor ? (
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span aria-hidden="true">·</span>
+            {/* Live: the count changes each time older events load. */}
+            <span aria-live="polite">
+              {data.logs.length.toLocaleString()} newest of {data.totalCount.toLocaleString()}; search and filters cover these
+            </span>
+            <Button
+              variant="link"
+              size="sm"
+              className="min-h-6 h-auto px-0 py-1"
+              onClick={loadMore}
+              disabled={loadingMore}
+            >
+              {loadingMore && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+              Load older events
+            </Button>
+          </span>
+        ) : undefined}
         meta={{
           globalFilterColumns: ["action", "user", "details"],
         }}
       />
-      {data.nextCursor && (
-        <div className="flex items-center justify-center gap-3 text-sm text-muted-foreground">
-          <span aria-live="polite">
-            Showing the newest {loaded.toLocaleString()} of {data.totalCount.toLocaleString()} events. Search and
-            filters apply to these.
-          </span>
-          <Button variant="outline" size="sm" onClick={loadMore} disabled={loadingMore}>
-            {loadingMore && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Load older events
-          </Button>
-        </div>
-      )}
     </div>
   );
 }

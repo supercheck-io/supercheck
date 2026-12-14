@@ -1,6 +1,7 @@
 const mockSendEmail = jest.fn(async () => ({ success: true }));
 jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: () => ({ sendEmail: mockSendEmail }) } }));
 jest.mock("@/lib/email-renderer", () => ({ renderStatusPageVerificationEmail: jest.fn(async () => ({ subject: "s", text: "t", html: "h" })) }));
+jest.mock("@/lib/incident-notifications/status-page-email-logo", () => ({ statusPageEmailLogoUrl: (ref?: string | null) => (ref ? `https://app.test/api/assets/${ref}` : undefined) }));
 jest.mock("@/lib/status-page-subscription-rate-limit", () => ({ allowStatusPageSubscription: jest.fn(async () => true) }));
 jest.mock("next/headers", () => ({ headers: jest.fn(async () => new Headers()) }));
 jest.mock("@/utils/db", () => ({
@@ -272,14 +273,18 @@ describe("public subscribe hardening", () => {
     expectRollbackScopedToSentToken("update");
   });
 
-  it("names the status page in the verification email, not its headline (the welcome email uses the name too)", async () => {
+  it("names the status page and shows its logo in a new subscriber's verification email", async () => {
     (mockDb.query.statusPages.findFirst as unknown as jest.Mock).mockResolvedValue({
       id: pageId, status: "published", allowPageSubscribers: true, allowIncidentSubscribers: false,
       allowEmailSubscribers: true, allowWebhookSubscribers: true, allowSlackSubscribers: true,
       name: "Acme Status", headline: "Acme system status", subdomain: "acme", language: "en",
+      transactionalLogo: "status-pages/acme/logo/logo.png",
     });
     expect((await email()).success).toBe(true);
-    expect(jest.mocked(renderStatusPageVerificationEmail).mock.calls[0][0]).toMatchObject({ statusPageName: "Acme Status" });
+    const sent = jest.mocked(renderStatusPageVerificationEmail).mock.calls[0][0];
+    expect(sent).toMatchObject({ statusPageName: "Acme Status" });
+    // A first-time subscriber gets the page logo too, not only resends.
+    expect(sent.logoUrl).toEqual(expect.stringContaining("status-pages/acme/logo/logo.png"));
   });
 
   it("rotates the signing secret and returns it when an existing webhook row is re-subscribed", async () => {

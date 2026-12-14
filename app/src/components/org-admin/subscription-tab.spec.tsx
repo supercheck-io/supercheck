@@ -85,11 +85,9 @@ describe("SubscriptionTab", () => {
     expect(screen.getByText(/Check details kept/)).toBeInTheDocument();
     expect(screen.getByText(/Hourly charts kept/)).toBeInTheDocument();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-    fireEvent.click(screen.getByRole("button", { name: "About this estimate" }));
-    expect(await screen.findByText("Estimate at list prices, in USD before tax")).toBeInTheDocument();
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-    fireEvent.click(screen.getByRole("button", { name: "About resource limits" }));
-    expect(await screen.findByText(/Need more than \d+ members\? Pro includes/)).toBeInTheDocument();
+    // The estimate caption and the Plus upgrade hint are shown inline, not behind info buttons.
+    expect(screen.getByText(/before tax/)).toBeInTheDocument();
+    expect(screen.getByText(/Need more than \d+ members\? Pro includes/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Manage subscription" })).toBeEnabled();
     expect(screen.getByRole("progressbar", { name: "Playwright minutes" }))
       .toHaveAttribute("aria-valuetext", "0.0833 used of 100 included");
@@ -110,8 +108,7 @@ describe("SubscriptionTab", () => {
     render(<SubscriptionTab currentUserRole="org_owner" />);
     // $99 plan + 5 extra members at $8 + $1.25 overage.
     expect(await screen.findByText("$140.25")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "About this estimate" }));
-    expect(await screen.findByText(/\$99\.00 plan \+ \$40\.00 extra members/)).toBeInTheDocument();
+    expect(screen.getByText(/\$99\.00 plan \+ \$40\.00 extra members/)).toBeInTheDocument();
   });
 
   it.each([true, false])("keeps the portal for an existing customer without a plan (active trial: %s)", async (active) => {

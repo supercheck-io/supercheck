@@ -245,6 +245,13 @@ describe("status page domain utilities", () => {
   });
 
   describe("getStatusPageDomainVerificationTargets", () => {
+    it("accepts only the Cloudflare for SaaS target on Cloud", async () => {
+      delete process.env.SELF_HOSTED;
+      process.env.STATUS_PAGE_DOMAIN = "supercheck.io";
+      const { getStatusPageDomainVerificationTargets } = await import("./status-page-domain");
+      expect(getStatusPageDomainVerificationTargets()).toEqual(["cname.supercheck.io"]);
+    });
+
     it("includes the primary target and legacy aliases", async () => {
       process.env.SELF_HOSTED = "true";
       process.env.STATUS_PAGE_DOMAIN = "status.example.com";

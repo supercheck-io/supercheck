@@ -158,6 +158,9 @@ export function getStatusPageDomainVerificationTargets(): string[] {
   const baseDomain = getEffectiveStatusPageDomain();
   const cnameTarget = getEffectiveStatusPageCnameTarget();
 
+  // Cloud serves custom domains only through the Cloudflare for SaaS target; the base domain is the marketing site.
+  if (isCloudHosted()) return [cnameTarget];
+
   const targets = [cnameTarget, baseDomain];
 
   // Only add prefixed variants when baseDomain is not already prefixed,

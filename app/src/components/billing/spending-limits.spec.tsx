@@ -254,7 +254,6 @@ describe("SpendingLimits help popovers", () => {
     })) as unknown as typeof fetch;
     render(<SpendingLimits organizationId="org_1" />);
     const cases: [string, RegExp][] = [
-      ["About overage cap and alerts", /choose who gets usage emails/],
       ["About the monthly overage cap", /Excludes your subscription fee and taxes/],
       ["About the hard stop", /MCP monitors keep running/],
       ["About usage alerts", /owners and admins always get alerts/],

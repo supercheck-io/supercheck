@@ -271,6 +271,15 @@ describe("status page service", () => {
       });
     });
 
+    it("rejects a title made only of spaces", async () => {
+      pageFindFirst.mockResolvedValue({ id: pageId, customDomain: null });
+      expect(await updateStatusPageSettings(ctx, pageId, { name: "   " })).toMatchObject({
+        ok: false,
+        code: "validation",
+      });
+      expect(update).not.toHaveBeenCalled();
+    });
+
     it("rejects an unknown time zone and accepts a known one", async () => {
       expect(await updateStatusPageSettings(ctx, pageId, { timezone: "Not/AZone" })).toEqual({
         ok: false,
@@ -290,6 +299,20 @@ describe("status page service", () => {
       const result = await updateStatusPageSettings(ctx, pageId, { customDomain: "foo.status.example.test" });
       expect(result).toMatchObject({ ok: false, code: "validation" });
       expect(update).not.toHaveBeenCalled();
+    });
+
+    it("rejects a custom domain without a dot", async () => {
+      pageFindFirst.mockResolvedValue({ id: pageId, customDomain: null });
+      const result = await updateStatusPageSettings(ctx, pageId, { customDomain: "oc-qa" });
+      expect(result).toMatchObject({ ok: false, code: "validation" });
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it("still saves other settings when an older one-word custom domain is unchanged", async () => {
+      pageFindFirst.mockResolvedValue({ id: pageId, customDomain: "intranet" });
+      const chain = makeChain();
+      update.mockReturnValueOnce(chain);
+      expect((await updateStatusPageSettings(ctx, pageId, { customDomain: "intranet", headline: "Hi" })).ok).toBe(true);
     });
 
     it("maps an unavailable custom-domain feature to forbidden", async () => {

@@ -50,6 +50,8 @@ interface AdminDataTableProps<TData, TValue> {
   emptyFilteredDescription?: string;
   /** Keep the current page when `data` grows (rows streaming in). The page index is still clamped to the row count. */
   keepPageOnDataChange?: boolean;
+  /** Extra footer content beside the total. */
+  footerExtra?: React.ReactNode;
 }
 
 // Define the extended meta type locally
@@ -118,6 +120,7 @@ export function AdminDataTable<TData, TValue>({
   emptyFilteredTitle,
   emptyFilteredDescription,
   keepPageOnDataChange = false,
+  footerExtra,
 }: AdminDataTableProps<TData, TValue>) {
   const [rowSelection, setRowSelection] = React.useState({});
   const [columnVisibility, setColumnVisibility] =
@@ -131,6 +134,12 @@ export function AdminDataTable<TData, TValue>({
   const [globalFilter, setGlobalFilter] = React.useState("");
   const [mounted, setMounted] = React.useState(false);
   const { bodyRef, pagination, onPaginationChange } = useFitPagination(data.length);
+
+  // Keeping the page is for rows streaming in. A filter change is a new result set, so start at
+  // its first page; otherwise the kept index can point past the last matching page.
+  const resetPageForFilterChange = React.useCallback(() => {
+    if (keepPageOnDataChange) onPaginationChange((old) => ({ ...old, pageIndex: 0 }));
+  }, [keepPageOnDataChange, onPaginationChange]);
 
   // Set mounted to true after initial render
   React.useEffect(() => {
@@ -247,9 +256,15 @@ export function AdminDataTable<TData, TValue>({
     enableRowSelection: true,
     onRowSelectionChange: safeSetRowSelection,
     onSortingChange: safeSetSorting,
-    onColumnFiltersChange: safeSetColumnFilters,
+    onColumnFiltersChange: (updater) => {
+      safeSetColumnFilters(updater);
+      resetPageForFilterChange();
+    },
     onColumnVisibilityChange: safeSetColumnVisibility,
-    onGlobalFilterChange: safeSetGlobalFilter,
+    onGlobalFilterChange: (updater) => {
+      safeSetGlobalFilter(updater);
+      resetPageForFilterChange();
+    },
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
@@ -355,7 +370,7 @@ export function AdminDataTable<TData, TValue>({
           </TableBody>
         </Table>
       </div>
-      <DataTablePagination table={table} itemName={itemName} />
+      <DataTablePagination table={table} itemName={itemName} totalExtra={footerExtra} />
     </div>
   );
 }
