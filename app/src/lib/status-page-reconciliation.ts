@@ -353,7 +353,6 @@ export async function reconcileStatusPages(): Promise<boolean> {
       )`,
       orderBy: sql`${statusPageComponents.lastReconciledAt} asc nulls first, ${statusPageComponents.id}`,
       limit: 1000,
-      with: { monitors: { with: { monitor: true } } },
     });
     for (const component of components) {
       // Components without linked checks retain their manual status.
@@ -399,8 +398,13 @@ export async function reconcileStatusPages(): Promise<boolean> {
         manualStatuses.includes(status),
       );
       const manual = manualStatuses.length > 0;
+      // Read the links after the lock: an edit that removed monitors and cleared suppression has committed by now.
+      const links = await tx.query.statusPageComponentMonitors.findMany({
+        where: eq(statusPageComponentMonitors.componentId, component.id),
+        with: { monitor: true },
+      });
       // A monitor being deleted no longer counts toward the component.
-      const liveLinks = component.monitors.filter((association) => notFoundIfDeleting(association.monitor));
+      const liveLinks = links.filter((association) => notFoundIfDeleting(association.monitor));
       const calculated = statusAggregationService.calculateFromMonitors(
         liveLinks.map((association) => ({
           status: association.monitor.status,
