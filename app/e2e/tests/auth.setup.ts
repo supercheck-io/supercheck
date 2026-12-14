@@ -1,4 +1,4 @@
-import { test as setup } from '@playwright/test';
+import { test as setup } from '../fixtures/access';
 import { env } from '../utils/env';
 import { CAPTCHA_TEST_HEADERS, preferredProjectId } from '../utils/api-auth';
 

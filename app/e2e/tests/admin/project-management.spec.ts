@@ -1,5 +1,6 @@
 import { test, expect } from "../../fixtures";
 import { waitForHydration } from "../../utils/hydration";
+import { accessHeaders } from '../../fixtures/access';
 
 type Project = {
   id: string;
@@ -116,7 +117,8 @@ test.describe("Organization project administration @admin @projects @critical", 
 
     const anonymous = await playwright.request.newContext({
       baseURL,
-      storageState: 'access-auth-state.json',
+      storageState: { cookies: [], origins: [] },
+      extraHTTPHeaders: accessHeaders(),
     });
     try {
       for (const method of ["get", "post"] as const) {

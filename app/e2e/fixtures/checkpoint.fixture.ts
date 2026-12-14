@@ -10,7 +10,8 @@
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { test as base, type Page, type TestInfo } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
+import { test as base } from './access';
 import { normalizeVolatileText, restoreVolatileText, settle, VOLATILE_IMAGES } from '../utils/screenshot';
 
 const ENABLED = process.env.E2E_CHECKPOINTS === '1';

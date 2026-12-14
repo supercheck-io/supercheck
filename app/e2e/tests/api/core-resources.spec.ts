@@ -235,7 +235,7 @@ test.describe("Core resource API lifecycle @api @critical", () => {
 });
 
 test.describe("Core resource unauthenticated boundaries @api @security @critical", () => {
-  test.use({ storageState: 'access-auth-state.json' });
+  test.use({ storageState: { cookies: [], origins: [] } });
 
   for (const endpoint of [
     "/api/tests",

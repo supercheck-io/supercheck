@@ -9,7 +9,7 @@
 
 import { test, expect } from '../../fixtures/auth.fixture';
 
-test.use({ storageState: 'access-auth-state.json' });
+test.use({ storageState: { cookies: [], origins: [] } });
 
 import { SignInPage } from '../../pages/auth';
 import { waitForSignInUnlocked } from '../../utils/api-auth';
@@ -21,7 +21,7 @@ const AUTH_RETRY_MAX_SECONDS = 30;
 test.describe('Sign In @auth @smoke', () => {
   test.beforeEach(async ({ page }) => {
     // Clear any existing auth state for sign-in tests
-    await page.context().clearCookies({ name: /better-auth/ });
+    await page.context().clearCookies();
   });
 
   /**

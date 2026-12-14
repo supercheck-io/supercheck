@@ -18,7 +18,7 @@ const seed = (): Seed => JSON.parse(readFileSync(SCREENSHOT_SEED, 'utf8')) as Se
 test.afterEach(async ({ page }, testInfo) => captureFailure(page, testInfo));
 
 test.describe('public pages', () => {
-  test.use({ storageState: 'access-auth-state.json' });
+  test.use({ storageState: { cookies: [], origins: [] } });
   for (const name of ['sign-in', 'sign-up']) {
     test(name, async ({ page }, testInfo) => {
       await page.goto(`/${name}`);

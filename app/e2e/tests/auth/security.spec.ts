@@ -16,7 +16,7 @@
 import { type BrowserContext, type Page } from "@playwright/test";
 import { test, expect } from "../../fixtures/checkpoint.fixture";
 
-test.use({ storageState: 'access-auth-state.json' });
+test.use({ storageState: { cookies: [], origins: [] } });
 
 import { SignInPage, ForgotPasswordPage } from "../../pages/auth";
 import { env, routes } from "../../utils/env";
@@ -386,7 +386,7 @@ test.describe("Security - Logout @auth @security", () => {
     await loginIfNeeded(page);
 
     // Clear session cookies to verify logout behavior
-    await page.context().clearCookies({ name: /better-auth/ });
+    await page.context().clearCookies();
     await page.goto("/tests");
 
     await expect(page).toHaveURL(/sign-in/);

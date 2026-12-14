@@ -87,7 +87,7 @@ test.describe('Status Pages - Detail Page @status-pages', () => {
 });
 
 test.describe('Status Pages - API Authorization @status-pages @security', () => {
-  test.use({ storageState: 'access-auth-state.json' });
+  test.use({ storageState: { cookies: [], origins: [] } });
 
   test('SP-018: Status pages API requires auth @critical @security', async ({ request }) => {
     const response = await request.get('/api/status-pages');

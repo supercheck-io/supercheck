@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { expect } from '@playwright/test';
 import { test } from '../../fixtures';
+import { accessHeaders } from '../../fixtures/access';
 
 type CliToken = {
   id: string;
@@ -73,7 +74,7 @@ test.describe('CLI tokens and project variables @auth @security', () => {
 
     const bearer = await playwright.request.newContext({
       baseURL: test.info().project.use.baseURL,
-      extraHTTPHeaders: { Authorization: `Bearer ${plaintextToken}` },
+      extraHTTPHeaders: { ...accessHeaders(), Authorization: `Bearer ${plaintextToken}` },
     });
     try {
       const configResponse = await bearer.get('/api/cli/project-config');
@@ -236,7 +237,8 @@ test.describe('CLI tokens and project variables @auth @security', () => {
   test('CLI token and variable APIs reject unauthenticated access @high @security', async ({ playwright }) => {
     const unauthenticated = await playwright.request.newContext({
       baseURL: test.info().project.use.baseURL,
-      storageState: 'access-auth-state.json',
+      storageState: { cookies: [], origins: [] },
+      extraHTTPHeaders: accessHeaders(),
     });
 
     try {

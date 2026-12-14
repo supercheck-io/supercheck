@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { test } from '../../fixtures';
+import { accessHeaders } from '../../fixtures/access';
 import { NO_WORKER, NO_WORKER_REASON } from '../../fixtures/checkpoint.fixture';
 import { createTest, deleteTest } from '../../utils/test-data';
 
@@ -245,7 +246,8 @@ test.describe('Advanced execution contracts @execution', () => {
 
     const unauthenticated = await playwright.request.newContext({
       baseURL: test.info().project.use.baseURL,
-      storageState: 'access-auth-state.json',
+      storageState: { cookies: [], origins: [] },
+      extraHTTPHeaders: accessHeaders(),
     });
     try {
       for (const endpoint of ['/api/executions/running', '/api/locations/available']) {

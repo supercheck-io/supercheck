@@ -1,7 +1,7 @@
 import { expect, test } from '../../fixtures';
 
 test.describe('SRE API authentication contracts @api @sre @critical', () => {
-  test.use({ storageState: 'access-auth-state.json' });
+  test.use({ storageState: { cookies: [], origins: [] } });
 
   test('services rejects an unauthenticated request with 401', async ({ request }) => {
     const response = await request.get('/api/sre/services');

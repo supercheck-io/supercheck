@@ -1,6 +1,7 @@
 import type { Browser, Page } from '@playwright/test';
 import type { APIRequest, APIRequestContext, APIResponse } from 'playwright-core';
 import { env } from './env';
+import { accessHeaders, routeAccess } from '../fixtures/access';
 
 type Credentials = {
   email: string;
@@ -145,9 +146,7 @@ export async function authenticateWithApi(
   const origin = new URL(baseURL).origin;
   const api = await apiRequest.newContext({
     baseURL,
-    // Cloudflare Access cookie when the target sits behind Access; empty otherwise.
-    storageState: 'access-auth-state.json',
-    extraHTTPHeaders: {
+    extraHTTPHeaders: { ...accessHeaders(),
       Origin: origin,
       Referer: `${origin}/sign-in`,
     },
@@ -247,5 +246,6 @@ export async function newAuthenticatedPage(
       Referer: `${origin}/sign-in`,
     },
   });
+  await routeAccess(context);
   return context.newPage();
 }

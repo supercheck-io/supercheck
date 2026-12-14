@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { test } from '../../fixtures';
 import { waitForHydration } from '../../utils/hydration';
+import { accessHeaders } from '../../fixtures/access';
 
 test.describe('Recorder web integration @recorder', () => {
   test('Playground gives an exact install path when the Recorder extension is absent @high @positive', async ({
@@ -95,7 +96,8 @@ test.describe('Recorder web integration @recorder', () => {
   }) => {
     const unauthenticated = await playwright.request.newContext({
       baseURL: test.info().project.use.baseURL,
-      storageState: 'access-auth-state.json',
+      storageState: { cookies: [], origins: [] },
+      extraHTTPHeaders: accessHeaders(),
     });
     try {
       for (const method of ['post', 'delete'] as const) {

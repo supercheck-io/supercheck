@@ -37,7 +37,7 @@ test.describe('Playground UI @playground', () => {
 });
 
 test.describe('Playground authentication @playground @security', () => {
-  test.use({ storageState: 'access-auth-state.json' });
+  test.use({ storageState: { cookies: [], origins: [] } });
 
   test('redirects an unauthenticated saved-test route to sign-in @critical @security', async ({ page }) => {
     await page.goto('/playground/01900000-0000-7000-8000-000000000000');
