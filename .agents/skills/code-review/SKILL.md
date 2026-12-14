@@ -43,6 +43,7 @@ flowchart LR
 - External effects: timeout, retry safety, idempotency, cancellation, billing/usage exactly-once behavior, and provider reconciliation.
 - Deployment: immutable versions, secret handling, gVisor/network/namespace isolation, resource ceilings, autoscaling, health, and destructive blast radius.
 - CLI/recorder public compatibility and AGPL versus Apache/third-party NOTICE obligations.
+- Tests: a bug-fix test that would also pass on the old code, a changed branch covered only on its happy path, or an assertion loosened until it passes.
 
 ## Prove before reporting
 
@@ -73,7 +74,7 @@ Say which status, alert or record is wrong, and for whom.
 - Give exact file/line, concrete failure scenario, affected users/system, and smallest safe correction.
 - Avoid style-only noise unless repository tooling enforces it or it materially obscures correctness.
 - Record important investigated claims that are not defects so reviewers understand intentional behavior.
-- For a pull-request review, give every finding a disposition: fixed, declined with the reason, or stale because the code moved. Never drop one silently, and never treat an unanswered thread as resolved.
+- For a pull-request review, give every finding a disposition: fixed, declined with the reason, or stale because the code moved. Never drop one silently, and never treat an unanswered thread as resolved. If you decline most findings on your own change, reread them; the usual mistake is defending the change.
 
 ## Verification and decision
 
