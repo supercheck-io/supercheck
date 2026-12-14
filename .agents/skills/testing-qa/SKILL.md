@@ -35,6 +35,8 @@ flowchart LR
 ## Test design
 
 - Test observable behavior and invariants, not implementation wording.
+- See a bug-fix test fail before trusting it (AGENTS.md, coverage rule 4): commit the fix (or copy the fixed source files to a `mktemp -d` directory), restore only the source files to the base revision with `git checkout <base> -- <files>`, keep the new test, confirm it fails for the expected reason, then put the fix back. Do not use `git stash` (it can carry unrelated work) or `git restore` on an uncommitted fix (it deletes it). A test that also passes on the old code is not regression coverage.
+- For pure rules with a wide input range (limits, schedules, money, parsers, URL policy), add a property test with `fast-check` (an `app` devDependency only; ask before adding it to another package) (example: `app/src/lib/outbound-address-policy.fuzz.spec.ts`) next to a few literal cases.
 - Include happy path, validation failure, authorization denial, tenant isolation, dependency failure, timeout/cancellation, retries/idempotency, and cleanup where applicable.
 - Use deterministic clocks/IDs/providers where useful without bypassing production logic.
 - Do not weaken assertions, add unconditional retries, inflate timeouts, or disable security controls merely to obtain green output.
@@ -52,7 +54,9 @@ flowchart LR
 
 - Record exact command, revision/worktree state, pass/fail/skip counts, relevant environment, and artifacts.
 - A test that did not execute is not a pass. Classify application regression, fixture defect, sandbox/network limitation, browser/platform incompatibility, or external-account gate.
-- Screenshots, traces, reports, and logs are evidence only when tied to the tested revision and scenario.
+- Screenshots, traces, reports, and logs are evidence only when tied to the tested revision and scenario. A screenshot counts once you have opened and inspected it, not when the file exists.
+- Evidence comes from runs after the last edit to the code or config the run covers. A result from an earlier revision, or CI from a previous push, does not count.
+- End a completion report with what was checked, on what, and what was not checked, naming the command or environment that would settle each gap.
 - Confirm generated outputs, reports, coverage, auth state, and temporary fixtures are ignored/removed before commit.
 
 ## AI SRE acceptance

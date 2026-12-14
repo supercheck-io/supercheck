@@ -38,7 +38,7 @@ Only add layers the behavior needs. Avoid speculative tables, CRUD, queues, abst
 
 ## Implementation workflow
 
-1. Define user-visible behavior, owning organization/project scope, authorization resource/action, state transitions, limits, retention, side effects, and failure behavior.
+1. Define user-visible behavior, owning organization/project scope, authorization resource/action, state transitions, limits, retention, side effects, and failure behavior. Name the one behavior that must not break (an alert that never sends, a cross-tenant read, a double charge) and plan its strongest test first.
 2. Read neighboring code and tests. Reuse central helpers: auth context (`app/src/lib/auth-context.ts`), RBAC (`app/src/lib/rbac/`), validation (`app/src/lib/validations/`), security (`app/src/lib/security/`), queues (`app/src/lib/queue.ts`), worker utilities (`worker/src/common/utils/`), storage, and logging.
 3. Identify public and rolling-deployment contracts before changing schema, API, queue payload, statuses, CLI JSON, extension messages, or environment variables.
 4. Implement the smallest complete vertical slice, preserving cloud and self-hosted behavior.
