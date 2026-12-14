@@ -354,7 +354,7 @@ export async function reconcileStatusPages(): Promise<boolean> {
       orderBy: sql`${statusPageComponents.lastReconciledAt} asc nulls first, ${statusPageComponents.id}`,
       limit: 1000,
     });
-    for (const component of components) {
+    for (const listed of components) {
       // Components without linked checks retain their manual status.
 
       // Lock the component row and re-read the suppression flag. The manual
@@ -364,11 +364,10 @@ export async function reconcileStatusPages(): Promise<boolean> {
       const [lockedComponent] = await tx
         .update(statusPageComponents)
         .set({ lastReconciledAt: reconciledAt })
-        .where(eq(statusPageComponents.id, component.id))
-        .returning({
-          autoIncidentSuppressed: statusPageComponents.autoIncidentSuppressed,
-          status: statusPageComponents.status,
-        });
+        .where(eq(statusPageComponents.id, listed.id))
+        .returning();
+      // Every setting as locked: an edit committed after the batch read (method, threshold, auto incidents) applies now.
+      const component = lockedComponent ?? listed;
       // The status as locked, so a manual change committed after the batch read is not overwritten.
       const currentStatus = (lockedComponent?.status ?? component.status) as ComponentStatus;
       const page = await tx.query.statusPages.findFirst({

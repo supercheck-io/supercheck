@@ -357,6 +357,39 @@ it("skips a due post resolved after the tick listed it, so subscribers get one e
   expect(await mockDatabase.query.incidentUpdates.findMany({ where: eq(schema.incidentUpdates.incidentId, incident.id) })).toHaveLength(0);
 });
 
+/** Runs one tick with `edit` committed right after the tick has listed the components, as a concurrent edit would. */
+async function tickWithEditAfterListing(edit: () => Promise<unknown>) {
+  const original = mockDatabase.transaction.bind(mockDatabase);
+  const spy = jest.spyOn(mockDatabase, "transaction").mockImplementation(((run: Parameters<typeof original>[0]) => original(async (tx) => {
+    const findMany = tx.query.statusPageComponents.findMany.bind(tx.query.statusPageComponents);
+    tx.query.statusPageComponents.findMany = (async (...args: Parameters<typeof findMany>) => {
+      const rows = await findMany(...args);
+      if (rows.length) await edit();
+      return rows;
+    }) as typeof tx.query.statusPageComponents.findMany;
+    return run(tx);
+  })) as typeof mockDatabase.transaction);
+  try {
+    await reconcileStatusPages();
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+it("opens no outage from a monitor removed after the tick listed the component", async () => {
+  await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+  await tickWithEditAfterListing(() => client`DELETE FROM status_page_component_monitors WHERE component_id = ${componentId}`);
+  expect(await mockDatabase.query.incidents.findMany()).toHaveLength(0);
+});
+
+it("opens no outage when automatic incidents were turned off after the tick listed the component", async () => {
+  await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+  await tickWithEditAfterListing(() => client`UPDATE status_page_components SET auto_create_incidents = false WHERE id = ${componentId}`);
+  expect(await mockDatabase.query.incidents.findMany()).toHaveLength(0);
+});
+
 it("starts and completes maintenance, and catches up an expired window without a false start", async () => {
   const [incident] = await mockDatabase
     .insert(schema.incidents)
