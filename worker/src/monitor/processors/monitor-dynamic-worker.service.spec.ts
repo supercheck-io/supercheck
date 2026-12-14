@@ -1972,10 +1972,206 @@ describe('MonitorDynamicWorkerService stale scheduled checks', () => {
     expect(monitorService.dropStaleRegion).not.toHaveBeenCalled();
   });
 
+  it('releases the late-run claim when the winning job runs no check, so the next stale job still can', async () => {
+    const { monitorService, service } = build();
+    newerResult = () => Promise.resolve([]);
+    const held = new Map<string, string>();
+    const set = jest.fn((key: string, value: string) =>
+      Promise.resolve(held.has(key) ? null : (held.set(key, value), 'OK')),
+    );
+    const evalScript = jest.fn(
+      (_script: string, _keys: number, key: string, value: string) =>
+        Promise.resolve(held.get(key) === value && held.delete(key) ? 1 : 0),
+    );
+    service['connection'] = { status: 'ready', set, eval: evalScript } as never;
+    // The winner's monitor lookup fails, so it deliberately runs no check.
+    monitorService.executeMonitor.mockResolvedValueOnce(null);
+    await run(service, jobOf({ id: 'first' }));
+    expect(evalScript).toHaveBeenCalledWith(
+      expect.any(String),
+      1,
+      'monitor:late-run:monitor-1:eu',
+      'first',
+    );
+    await run(service, jobOf({ id: 'second' }));
+    expect(monitorService.executeMonitor).toHaveBeenCalledTimes(2);
+    expect(monitorService.dropStaleRegion).not.toHaveBeenCalled();
+  });
+
+  it('runs only one of many concurrent stale checks for a monitor and region after a backlog (12 Dec: 11 ran at once)', async () => {
+    const { monitorService, service } = build();
+    newerResult = () => Promise.resolve([]);
+    const held = new Set<string>();
+    const set = jest.fn((key: string) =>
+      Promise.resolve(held.has(key) ? null : (held.add(key), 'OK')),
+    );
+    service['connection'] = { status: 'ready', set } as never;
+    const jobs = Array.from({ length: 11 }, (_, i) => jobOf({ id: `j${i}` }));
+    await Promise.all(jobs.map((job) => run(service, job)));
+    expect(monitorService.executeMonitor).toHaveBeenCalledTimes(1);
+    expect(monitorService.dropStaleRegion).toHaveBeenCalledTimes(10);
+    expect(set).toHaveBeenCalledWith(
+      'monitor:late-run:monitor-1:eu',
+      'j0',
+      'PX',
+      expect.any(Number),
+      'NX',
+    );
+    // Another region of the same monitor drains its own backlog independently.
+    await run(service, jobOf({ id: 'us' }, { executionLocation: 'us' }));
+    expect(monitorService.executeMonitor).toHaveBeenCalledTimes(2);
+  });
+
+  it('still runs a stale check when the late-run claim errors, so a Redis problem never silences a monitor', async () => {
+    const { monitorService, service } = build();
+    newerResult = () => Promise.resolve([]);
+    service['connection'] = {
+      status: 'ready',
+      set: jest.fn().mockRejectedValue(new Error('READONLY')),
+    } as never;
+    await run(service, jobOf());
+    expect(monitorService.executeMonitor).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a stale check when Redis is not connected instead of waiting for a queued command', async () => {
+    const { monitorService, service } = build();
+    newerResult = () => Promise.resolve([]);
+    // ioredis queues commands while disconnected (maxRetriesPerRequest: null), so this SET never settles: awaiting it
+    // would hold the check (and one of the shared monitor slots) for the whole outage instead of failing open.
+    service['connection'] = {
+      status: 'reconnecting',
+      set: jest.fn(() => new Promise(() => {})),
+    } as never;
+    const outcome = await Promise.race([
+      run(service, jobOf()).then(() => 'ran'),
+      new Promise((resolve) => setTimeout(() => resolve('waited'), 100)),
+    ]);
+    expect(outcome).toBe('ran');
+    expect(monitorService.executeMonitor).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a stale check when the claim never answers on a ready connection (half-open socket)', async () => {
+    const { monitorService, service } = build();
+    newerResult = () => Promise.resolve([]);
+    service['connection'] = {
+      status: 'ready',
+      set: jest.fn(() => new Promise(() => {})),
+    } as never;
+    (
+      service as unknown as { lateRunClaimTimeoutMs: number }
+    ).lateRunClaimTimeoutMs = 10;
+    const outcome = await Promise.race([
+      run(service, jobOf()).then(() => 'ran'),
+      new Promise((resolve) => setTimeout(() => resolve('waited'), 500)),
+    ]);
+    expect(outcome).toBe('ran');
+    expect(monitorService.executeMonitor).toHaveBeenCalledTimes(1);
+  });
+
   it('runs a stale check when the newer-result lookup fails', async () => {
     const { monitorService, service } = build();
     newerResult = () => Promise.reject(new Error('db down'));
     await run(service, jobOf());
+    expect(monitorService.executeMonitor).toHaveBeenCalledTimes(1);
+  });
+
+  it('never claims for a fresh check, so a live claim cannot hold back a scheduled one', async () => {
+    const { monitorService, service } = build();
+    const set = jest.fn().mockResolvedValue(null);
+    service['connection'] = { status: 'ready', set } as never;
+    await run(service, jobOf({ timestamp: Date.now() - 60_000 }));
+    expect(set).not.toHaveBeenCalled();
+    expect(monitorService.executeMonitor).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not spend the region late-run slot on a check a newer result already superseded', async () => {
+    const { monitorService, service } = build();
+    const set = jest.fn().mockResolvedValue('OK');
+    service['connection'] = { status: 'ready', set } as never;
+    await run(service, jobOf());
+    expect(set).not.toHaveBeenCalled();
+    expect(monitorService.executeMonitor).not.toHaveBeenCalled();
+  });
+
+  it('does not spend the region late-run slot on a cycle that already settled', async () => {
+    const { monitorService, service } = build();
+    cycleRow = () => Promise.resolve([{ status: 'closed' }]);
+    newerResult = () => Promise.resolve([]);
+    const set = jest.fn().mockResolvedValue('OK');
+    service['connection'] = { status: 'ready', set } as never;
+    await run(service, jobOf({}, { monitorCycle: true }));
+    expect(set).not.toHaveBeenCalled();
+    expect(monitorService.executeMonitor).not.toHaveBeenCalled();
+  });
+
+  it('claims per monitor and region: two monitors in two regions never share one slot', async () => {
+    const { monitorService, service } = build();
+    newerResult = () => Promise.resolve([]);
+    const set = jest.fn().mockResolvedValue('OK');
+    service['connection'] = { status: 'ready', set } as never;
+    for (const monitorId of ['m-one', 'm-two'])
+      for (const executionLocation of ['eu', 'us'])
+        await run(
+          service,
+          jobOf(
+            { id: `${monitorId}-${executionLocation}` },
+            { monitorId, executionLocation },
+          ),
+        );
+    expect(set.mock.calls.map((call) => call[0])).toEqual([
+      'monitor:late-run:m-one:eu',
+      'monitor:late-run:m-one:us',
+      'monitor:late-run:m-two:eu',
+      'monitor:late-run:m-two:us',
+    ]);
+    expect(monitorService.executeMonitor).toHaveBeenCalledTimes(4);
+  });
+
+  it('scales the claim with the check interval: 3 minutes for a 1 minute monitor, 3 days for a 24 hour one', async () => {
+    const { service } = build();
+    newerResult = () => Promise.resolve([]);
+    const set = jest.fn().mockResolvedValue('OK');
+    service['connection'] = { status: 'ready', set } as never;
+    await run(
+      service,
+      jobOf({ timestamp: Date.now() - 4 * 60_000 }, { frequencyMinutes: 1 }),
+    );
+    expect(set).toHaveBeenLastCalledWith(
+      'monitor:late-run:monitor-1:eu',
+      '1',
+      'PX',
+      3 * 60_000,
+      'NX',
+    );
+    await run(
+      service,
+      jobOf(
+        { timestamp: Date.now() - 4 * 24 * 60 * 60_000 },
+        { frequencyMinutes: 24 * 60 },
+      ),
+    );
+    expect(set).toHaveBeenLastCalledWith(
+      'monitor:late-run:monitor-1:eu',
+      '1',
+      'PX',
+      3 * 24 * 60 * 60_000,
+      'NX',
+    );
+  });
+
+  it('claims for a job without an id instead of throwing', async () => {
+    const { monitorService, service } = build();
+    newerResult = () => Promise.resolve([]);
+    const set = jest.fn().mockResolvedValue('OK');
+    service['connection'] = { status: 'ready', set } as never;
+    await run(service, jobOf({ id: undefined }));
+    expect(set).toHaveBeenCalledWith(
+      'monitor:late-run:monitor-1:eu',
+      '1',
+      'PX',
+      expect.any(Number),
+      'NX',
+    );
     expect(monitorService.executeMonitor).toHaveBeenCalledTimes(1);
   });
 
