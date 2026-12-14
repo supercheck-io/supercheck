@@ -8,6 +8,7 @@ import { db } from "@/utils/db";
 import { jobs, reports, runs } from "@/db/schema";
 import { getQueueEventHub, NormalizedQueueEvent } from "@/lib/queue-event-hub";
 import { authErrorStatus, isAuthError, requireAuthContext } from "@/lib/auth-context";
+import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 
 const encoder = new TextEncoder();
 
@@ -69,6 +70,10 @@ export async function GET(request: Request) {
   let projectContext: { project: { id: string }; organizationId: string };
   try {
     const context = await requireAuthContext();
+    // Same check as the sibling stream routes (runs/[runId]/stream, job-status/events).
+    if (!checkPermissionWithContext("job", "view", context)) {
+      return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
+    }
     projectContext = { project: context.project, organizationId: context.organizationId };
   } catch (error) {
     if (!isAuthError(error)) {
