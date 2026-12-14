@@ -1,4 +1,5 @@
 import { canPersistRunCallback } from './run-callback';
+import { UnrecoverableError } from 'bullmq';
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -765,8 +766,8 @@ export class DbService implements OnModuleInit {
   }
 
   /**
-   * `scope` is the tenant the queue payload claims for the run. A mismatch with the stored run refuses
-   * the claim without executing or writing (a legacy run with no stored project skips the check).
+   * `scope` is the tenant the queue payload claims for the run. A mismatch with the stored run throws an
+   * UnrecoverableError without executing or writing (a legacy run with no stored project skips the check).
    */
   async claimRunExecution(
     runId: string,
@@ -788,11 +789,11 @@ export class DbService implements OnModuleInit {
           (scope.organizationId &&
             scope.organizationId !== owner.organizationId))
       ) {
-        // The payload is the untrusted side: refuse it without touching the stored run, which may be live elsewhere.
-        this.logger.error(
+        // The payload is the untrusted side: fail the queue job without touching the stored run, which may be live
+        // elsewhere. Not `false`, which callers treat as a cancellation.
+        throw new UnrecoverableError(
           `[${runId}] Queue payload tenant does not match the run; refusing to execute`,
         );
-        return false;
       }
     }
     await this.cancelRunOfPendingTenant(runId);

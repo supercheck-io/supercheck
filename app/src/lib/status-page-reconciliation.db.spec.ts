@@ -961,6 +961,11 @@ it("keeps a status set by hand after a manual resolve, even once the component h
   expect((await updateComponent(ctx, pageId, componentId, { monitorIds: [], status: "partial_outage" })).ok).toBe(true);
   await reconcileStatusPages();
   expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("partial_outage");
+  // A follow-up note on the resolved incident does not reclaim the status set by hand.
+  expect((await updateIncidentStatus({ incidentId: automatic!.id, statusPageId: pageId, status: "resolved", body: "Follow-up note.", deliverNotifications: false, restoreComponentStatus: false })).success).toBe(true);
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.autoIncidentSuppressed).toBe(false);
+  await reconcileStatusPages();
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("partial_outage");
 });
 
 it("restores component status when an open public incident is deleted", async () => {

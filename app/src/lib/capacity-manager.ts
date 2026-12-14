@@ -563,17 +563,21 @@ export class CapacityManager {
 
       for (const orgId of orgIds) {
         await this.processOrganizationQueue(orgId);
-        // Atomic with the emptiness check, so a reserve that adds a job right now keeps its entry. Entries queued
-        // longer than their payload lives are dropped even with no free slot, so they never fill the queue. A queue
-        // that still has jobs keeps its TTL and its index entry, so a long wait never outlives either.
+        // Entries queued longer than their payload lives are failed and dropped even with no free slot, so they never
+        // fill the queue or leave their run 'queued'. A failed record keeps the entry for the next pass.
+        const expired = await redis.zrangebyscore(KEYS.queued(orgId), '-inf', `(${Date.now() - JOB_DATA_TTL * 1000}`, 'WITHSCORES');
+        for (let i = 0; i < expired.length; i += 2) {
+          await this.discardUnreadableJob(orgId, expired[i], QUEUED_RUN_LOST_MESSAGE, Number(expired[i + 1]));
+        }
+        // Atomic with the emptiness check, so a reserve that adds a job right now keeps its entry. A queue that still
+        // has jobs keeps its TTL and its index entry, so a long wait never outlives either.
         await redis.eval(
-          `redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[3]) if redis.call('ZCARD', KEYS[1]) == 0 then redis.call('SREM', KEYS[2], ARGV[1]) else redis.call('EXPIRE', KEYS[1], ARGV[2]) redis.call('SADD', KEYS[2], ARGV[1]) redis.call('EXPIRE', KEYS[2], ARGV[2]) end return 0`,
+          `if redis.call('ZCARD', KEYS[1]) == 0 then redis.call('SREM', KEYS[2], ARGV[1]) else redis.call('EXPIRE', KEYS[1], ARGV[2]) redis.call('SADD', KEYS[2], ARGV[1]) redis.call('EXPIRE', KEYS[2], ARGV[2]) end return 0`,
           2,
           KEYS.queued(orgId),
           KEYS.queuedOrgs,
           orgId,
           KEY_TTL,
-          `(${Date.now() - JOB_DATA_TTL * 1000}`,
         );
       }
     } catch (error) {
@@ -833,6 +837,8 @@ export class CapacityManager {
     organizationId: string,
     jobId: string,
     reason = QUEUED_RUN_UNREADABLE_MESSAGE,
+    /** Score to requeue with if recording fails; the original one keeps an expired entry due for the next sweep. */
+    score = Date.now(),
   ): Promise<void> {
     try {
       const redis = await this.getRedis();
@@ -846,7 +852,7 @@ export class CapacityManager {
         await db.update(runs).set({ status: 'failed', completedAt: new Date(), errorDetails: reason })
           .where(and(eq(runs.id, jobId), eq(runs.status, 'queued')));
       } catch (recordError) {
-        await this.requeue(redis, organizationId, Date.now(), jobId);
+        await this.requeue(redis, organizationId, score, jobId);
         throw recordError;
       }
       await this.cleanupJobData(jobId);

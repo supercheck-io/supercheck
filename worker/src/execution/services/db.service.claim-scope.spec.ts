@@ -1,3 +1,4 @@
+import { UnrecoverableError } from 'bullmq';
 import { DbService } from './db.service';
 
 describe('DbService.claimRunExecution tenant scope', () => {
@@ -20,12 +21,14 @@ describe('DbService.claimRunExecution tenant scope', () => {
   it.each([
     ['project', { projectId: 'p2' }],
     ['organization', { organizationId: 'o2' }],
-  ])('refuses the claim without writing on %s mismatch', async (_n, scope) => {
+  ])('fails the job without writing on %s mismatch', async (_n, scope) => {
     const { service, fail, cancelPending } = build({
       projectId: 'p1',
       organizationId: 'o1',
     });
-    expect(await service.claimRunExecution('r1', scope)).toBe(false);
+    await expect(service.claimRunExecution('r1', scope)).rejects.toBeInstanceOf(
+      UnrecoverableError,
+    );
     expect(fail).not.toHaveBeenCalled();
     expect(cancelPending).not.toHaveBeenCalled();
   });
