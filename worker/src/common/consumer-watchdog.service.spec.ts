@@ -5,10 +5,12 @@ import {
   registerConsumer,
 } from './consumer-watchdog.service';
 
+const MASTER = ['master', 0, []];
+
 type FakeClient = {
   status: string;
   connect: jest.Mock;
-  ping: jest.Mock;
+  call: jest.Mock;
   disconnect: jest.Mock;
 };
 
@@ -18,7 +20,7 @@ function fakeWorker(
 ) {
   const redis: FakeClient = {
     status: 'ready',
-    ping: jest.fn().mockResolvedValue('PONG'),
+    call: jest.fn().mockResolvedValue(MASTER),
     disconnect: jest.fn(),
     connect: jest.fn().mockResolvedValue(undefined),
     ...client,
@@ -56,7 +58,7 @@ describe('ConsumerWatchdogService', () => {
     const { worker, redis } = fakeWorker();
     watch(worker);
     await service.probe(0);
-    expect(redis.ping).toHaveBeenCalled();
+    expect(redis.call).toHaveBeenCalled();
     expect(redis.disconnect).not.toHaveBeenCalled();
     expect(service.isHealthy(10 * MIN)).toBe(true);
   });
@@ -71,7 +73,7 @@ describe('ConsumerWatchdogService', () => {
   it('forces a reconnect only after 3 timed-out PINGs in a row, then recovers', async () => {
     jest.useFakeTimers();
     const { worker, redis } = fakeWorker({
-      ping: jest.fn().mockReturnValue(new Promise(() => undefined)),
+      call: jest.fn().mockReturnValue(new Promise(() => undefined)),
     });
     watch(worker);
     await probeHung(0);
@@ -84,7 +86,7 @@ describe('ConsumerWatchdogService', () => {
     expect(service.isHealthy(4 * MIN)).toBe(true);
     expect(service.isHealthy(5 * MIN)).toBe(false);
 
-    redis.ping.mockResolvedValue('PONG');
+    redis.call.mockResolvedValue(MASTER);
     await service.probe(5 * MIN);
     expect(service.isHealthy(6 * MIN)).toBe(true);
   });
@@ -92,14 +94,14 @@ describe('ConsumerWatchdogService', () => {
   it('never kicks a slow but alive Redis: a reply resets the miss count', async () => {
     jest.useFakeTimers();
     const hang = new Promise(() => undefined);
-    const { worker, redis } = fakeWorker({ ping: jest.fn() });
+    const { worker, redis } = fakeWorker({ call: jest.fn() });
     watch(worker);
     for (let round = 0; round < 3; round++) {
       const base = round * 60_000;
-      redis.ping.mockReturnValue(hang);
+      redis.call.mockReturnValue(hang);
       await probeHung(base);
       await probeHung(base + 15_000);
-      redis.ping.mockResolvedValue('PONG');
+      redis.call.mockResolvedValue(MASTER);
       await service.probe(base + 30_000);
     }
     expect(redis.disconnect).not.toHaveBeenCalled();
@@ -124,7 +126,7 @@ describe('ConsumerWatchdogService', () => {
     const { worker, redis } = fakeWorker({ status: 'reconnecting' });
     watch(worker);
     await service.probe(0);
-    expect(redis.ping).not.toHaveBeenCalled();
+    expect(redis.call).not.toHaveBeenCalled();
     expect(redis.disconnect).not.toHaveBeenCalled();
     expect(service.isHealthy(10 * MIN)).toBe(true);
   });
@@ -152,7 +154,7 @@ describe('ConsumerWatchdogService', () => {
 
   it('resets the stall clock while ioredis reconnects, so a long Redis outage alone never restarts the pod', async () => {
     jest.useFakeTimers();
-    const { worker, redis } = fakeWorker({ ping: hung() });
+    const { worker, redis } = fakeWorker({ call: hung() });
     watch(worker);
     const first = service.probe(0);
     await jest.advanceTimersByTimeAsync(6_000);
@@ -164,7 +166,7 @@ describe('ConsumerWatchdogService', () => {
 
   it('does not kick a client that started connecting while its PING was pending', async () => {
     jest.useFakeTimers();
-    const { worker, redis } = fakeWorker({ ping: hung() });
+    const { worker, redis } = fakeWorker({ call: hung() });
     watch(worker);
     const probing = service.probe(0);
     redis.status = 'connecting';
@@ -176,7 +178,7 @@ describe('ConsumerWatchdogService', () => {
   it('kicks a dead connection while paused or draining, but does not count it', async () => {
     jest.useFakeTimers();
     const { worker, redis } = fakeWorker(
-      { ping: hung() },
+      { call: hung() },
       { isPaused: () => true },
     );
     watch(worker);
@@ -188,17 +190,68 @@ describe('ConsumerWatchdogService', () => {
 
   it('pings and kicks a client shared by several workers once per probe', async () => {
     jest.useFakeTimers();
-    const a = fakeWorker({ ping: hung() });
+    const a = fakeWorker({ call: hung() });
     const b = fakeWorker({}, { client: a.worker.client });
     unregister = registerConsumer(() => [a.worker, b.worker]);
     for (let i = 0; i < 3; i++) await probeHung(i * 15_000);
-    expect(a.redis.ping).toHaveBeenCalledTimes(3);
+    expect(a.redis.call).toHaveBeenCalledTimes(3);
     expect(a.redis.disconnect).toHaveBeenCalledTimes(1);
   });
 
-  it('does not reconnect on a Redis reply error: the socket answered', async () => {
+  const REPLICA = ['slave', 'redis-1', 6379, 'connected', 100];
+
+  it('catches a connection left on a read-only replica (PING would pass) and reconnects it through Sentinel', async () => {
     const { worker, redis } = fakeWorker({
-      ping: jest.fn().mockRejectedValue(new Error('LOADING')),
+      call: jest.fn().mockResolvedValue(REPLICA),
+    });
+    watch(worker);
+    await service.probe(0);
+    expect(redis.call).toHaveBeenCalledWith('ROLE');
+    expect(redis.disconnect).toHaveBeenCalledWith(true);
+    expect(service.isHealthy(4 * MIN)).toBe(true);
+    expect(service.isHealthy(5 * MIN)).toBe(false);
+  });
+
+  it('fails liveness when every probe keeps finding a replica, and ignores roles that accept writes', async () => {
+    const { worker, redis } = fakeWorker({
+      call: jest.fn().mockResolvedValue(REPLICA),
+    });
+    watch(worker);
+    for (let i = 0; i <= 20; i++) await service.probe(i * 15_000);
+    expect(service.isHealthy(5 * MIN)).toBe(false);
+    redis.call.mockResolvedValue(['active-replica', 'x', 6379]);
+    await service.probe(6 * MIN);
+    expect(service.isHealthy(12 * MIN)).toBe(true);
+  });
+
+  it('is healthy again once the reconnect reaches the master', async () => {
+    const { worker, redis } = fakeWorker({
+      call: jest.fn().mockResolvedValue(REPLICA),
+    });
+    watch(worker);
+    await service.probe(0);
+    redis.call.mockResolvedValue(MASTER);
+    await service.probe(15_000);
+    expect(redis.disconnect).toHaveBeenCalledTimes(1);
+    expect(service.isHealthy(10 * MIN)).toBe(true);
+  });
+
+  it('does not disconnect a replica client that left ready while ROLE was pending', async () => {
+    const { worker, redis } = fakeWorker({ call: jest.fn() });
+    redis.call.mockImplementation(async () => {
+      redis.status = 'reconnecting';
+      return REPLICA;
+    });
+    watch(worker);
+    await service.probe(0);
+    expect(redis.disconnect).not.toHaveBeenCalled();
+    // Still counted as broken: it was on a replica when it answered.
+    expect(service.isHealthy(5 * MIN)).toBe(false);
+  });
+
+  it('treats an unrecognised ROLE reply as alive, not as a replica', async () => {
+    const { worker, redis } = fakeWorker({
+      call: jest.fn().mockResolvedValue('OK'),
     });
     watch(worker);
     await service.probe(0);
@@ -206,9 +259,19 @@ describe('ConsumerWatchdogService', () => {
     expect(service.isHealthy(10 * MIN)).toBe(true);
   });
 
-  it('never kicks across repeated error replies (LOADING, READONLY)', async () => {
+  it('does not reconnect on a Redis reply error: the socket answered', async () => {
     const { worker, redis } = fakeWorker({
-      ping: jest.fn().mockRejectedValue(new Error('READONLY')),
+      call: jest.fn().mockRejectedValue(new Error('LOADING')),
+    });
+    watch(worker);
+    await service.probe(0);
+    expect(redis.disconnect).not.toHaveBeenCalled();
+    expect(service.isHealthy(10 * MIN)).toBe(true);
+  });
+
+  it('never kicks across repeated error replies (LOADING, NOPERM)', async () => {
+    const { worker, redis } = fakeWorker({
+      call: jest.fn().mockRejectedValue(new Error('NOPERM')),
     });
     watch(worker);
     for (let i = 0; i < 5; i++) await service.probe(i * 15_000);
@@ -219,7 +282,7 @@ describe('ConsumerWatchdogService', () => {
   it('one consumer whose client never initialises does not block checking the others', async () => {
     jest.useFakeTimers();
     const stuck = fakeWorker({}, { client: new Promise(() => undefined) });
-    const dead = fakeWorker({ ping: hung() });
+    const dead = fakeWorker({ call: hung() });
     unregister = registerConsumer(() => [stuck.worker, dead.worker]);
     for (let i = 0; i < 3; i++) await probeHung(i * 15_000);
     expect(dead.redis.disconnect).toHaveBeenCalledWith(true);
@@ -231,7 +294,7 @@ describe('ConsumerWatchdogService', () => {
     const pending = new Promise<never>(() => undefined);
     const noClient = fakeWorker({}, { client: pending });
     const noBlocking = fakeWorker(
-      { ping: jest.fn().mockResolvedValue('PONG') },
+      { call: jest.fn().mockResolvedValue(MASTER) },
       { blockingConnection: { client: pending } },
     );
     unregister = registerConsumer(() => [noClient.worker, noBlocking.worker]);
@@ -252,7 +315,7 @@ describe('ConsumerWatchdogService', () => {
 
   const blockingOf = (status: string) => ({
     status,
-    ping: jest.fn(),
+    call: jest.fn(),
     connect: jest.fn().mockResolvedValue(undefined),
   });
 
@@ -280,7 +343,7 @@ describe('ConsumerWatchdogService', () => {
     );
     watch(worker);
     await service.probe(0);
-    expect(blocking.ping).not.toHaveBeenCalled();
+    expect(blocking.call).not.toHaveBeenCalled();
     expect(blocking.connect).not.toHaveBeenCalled();
   });
 
