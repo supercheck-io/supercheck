@@ -734,6 +734,7 @@ async function handleEmailSubscription(
     verificationToken,
     subdomain: statusPage.subdomain as string,
     language: (statusPage.language as string) ?? "en",
+    transactionalLogo: statusPage.transactionalLogo as string | null,
   });
 
   if (!emailResult.success) {

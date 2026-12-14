@@ -84,5 +84,6 @@ export function formatMaintenanceWindow(
     timeZoneName: "short",
   });
   // formatRange names the shared date and zone once: "Dec 11, 2026, 12:41 – 1:41 PM UTC".
-  return fmt.formatRange(new Date(scheduledFor), new Date(scheduledUntil));
+  // ICU versions differ in thin vs normal spaces around the dash; plain spaces keep server and browser markup equal (no hydration mismatch).
+  return fmt.formatRange(new Date(scheduledFor), new Date(scheduledUntil)).replace(/\s/g, " ");
 }

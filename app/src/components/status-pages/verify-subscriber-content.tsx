@@ -16,7 +16,8 @@ export function VerifySubscriberContent({ token }: { token: string }) {
 
   useEffect(() => {
     const verify = async () => {
-      const result = await verifySubscriber(token);
+      // A network error or a deploy between page load and this call must not leave the spinner up.
+      const result = await verifySubscriber(token).catch(() => ({ success: false as const }));
 
       if (result.success) {
         if (result.alreadyVerified) {

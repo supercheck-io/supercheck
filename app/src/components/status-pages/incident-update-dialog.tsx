@@ -237,7 +237,7 @@ export function IncidentUpdateDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Update Incident</DialogTitle>
+          <DialogTitle>Post update</DialogTitle>
           <DialogDescription>
             Post a status update for your users
           </DialogDescription>
@@ -411,7 +411,7 @@ export function IncidentUpdateDialog({
               {isSubmitting && (
                 <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
               )}
-              Post Update
+              Post update
             </Button>
           </div>
         </form>

@@ -239,9 +239,11 @@ jest.mock('next/navigation', () => ({
     replace: jest.fn(),
     back: jest.fn(),
     prefetch: jest.fn(),
+    refresh: jest.fn(),
   }),
   usePathname: () => '/',
   useSearchParams: () => new URLSearchParams(),
+  unstable_isUnrecognizedActionError: jest.requireActual('next/dist/client/components/unrecognized-action-error').unstable_isUnrecognizedActionError,
 }));
 
 // Mock sonner toast

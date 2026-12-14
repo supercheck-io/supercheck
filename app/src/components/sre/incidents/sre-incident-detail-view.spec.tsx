@@ -39,6 +39,7 @@ jest.mock("@/components/sre/incidents/resolve-sre-incident-dialog", () => ({
 
 jest.mock("@/components/status-pages/incident-form-dialog", () => ({ IncidentFormDialog: () => null }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p1" }) }));
+jest.mock("@/hooks/use-status-pages", () => ({ useStatusPages: () => ({ statusPages: [] }) }));
 jest.mock("@tanstack/react-query", () => ({ ...jest.requireActual("@tanstack/react-query"), useQueryClient: () => ({ invalidateQueries: jest.fn() }) }));
 
 jest.mock("@/components/sre/incidents/incident-assignee-picker", () => ({

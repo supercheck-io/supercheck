@@ -10,6 +10,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,6 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Loader2,
   CheckCircle2,
+  ChevronDown,
   Mail,
   Webhook,
   Slack,
@@ -28,6 +30,7 @@ import {
 } from "lucide-react";
 import { subscribeToStatusPage } from "@/actions/subscribe-to-status-page";
 import { toast } from "sonner";
+import { unstable_isUnrecognizedActionError } from "next/navigation";
 import { maskWebhookEndpoint } from "@/lib/webhook-utils";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
@@ -151,7 +154,7 @@ export function SubscribeDialog({
   ].filter(Boolean).length;
   // Choosing components only makes sense with several of them, and never when following one incident.
   const scopePicker = !incident && components.length > 1 && (
-    <div className="space-y-3 rounded-lg border p-3">
+    <div className="space-y-3">
       <div className="flex items-center gap-2">
         <Checkbox
           id="subscription-scope"
@@ -163,7 +166,7 @@ export function SubscribeDialog({
         </Label>
       </div>
       {scoped && (
-        <div className="grid max-h-48 gap-x-4 gap-y-2 overflow-y-auto border-t pt-3 sm:grid-cols-2">
+        <div className="grid max-h-48 gap-x-4 gap-y-2 overflow-y-auto rounded-lg border p-3 sm:grid-cols-2">
           {components.map((component) => (
             <div key={component.id} className="flex min-w-0 items-center gap-2">
               <Checkbox
@@ -222,6 +225,10 @@ export function SubscribeDialog({
     setWebhookVerificationPending(false);
   };
 
+  // A tab opened before a deploy posts an action ID the new build no longer has.
+  const thrownSubscribeError = (error: unknown) =>
+    unstable_isUnrecognizedActionError(error) ? t.toastPageOutdated : t.toastFailedToSubscribe;
+
   const getFailureDescription = (
     message: string | undefined,
     fallbackDescription: string,
@@ -264,8 +271,8 @@ export function SubscribeDialog({
           ),
         });
       }
-    } catch {
-      toast.error(t.toastFailedToSubscribe);
+    } catch (error) {
+      toast.error(thrownSubscribeError(error));
     } finally {
       setIsSubmitting(false);
     }
@@ -304,8 +311,8 @@ export function SubscribeDialog({
           ),
         });
       }
-    } catch {
-      toast.error(t.toastFailedToSubscribe);
+    } catch (error) {
+      toast.error(thrownSubscribeError(error));
     } finally {
       setIsSubmitting(false);
     }
@@ -345,8 +352,8 @@ export function SubscribeDialog({
           ),
         });
       }
-    } catch {
-      toast.error(t.toastFailedToSubscribe);
+    } catch (error) {
+      toast.error(thrownSubscribeError(error));
     } finally {
       setIsSubmitting(false);
     }
@@ -372,7 +379,7 @@ export function SubscribeDialog({
   const webhookUrl = webhookForm.watch("webhookUrl");
   const tabIconClassName = "h-4 w-4 shrink-0 stroke-[2.25]";
   const tabTriggerClassName =
-    "h-10 min-w-0 justify-center gap-1.5 px-2 text-xs sm:text-sm data-[state=inactive]:text-foreground/80 data-[state=inactive]:opacity-100";
+    "h-auto min-h-10 min-w-0 flex-col justify-center whitespace-normal gap-1 px-1 py-1.5 text-[11px] leading-tight sm:flex-row sm:gap-1.5 sm:px-2 sm:text-sm data-[state=inactive]:text-foreground/80 data-[state=inactive]:opacity-100";
 
   if (
     (!allowPageSubscribers ||
@@ -474,7 +481,7 @@ export function SubscribeDialog({
                     title={t.email}
                   >
                     <Mail className={tabIconClassName} />
-                    <span className="sr-only truncate sm:not-sr-only">
+                    <span className="max-w-full break-words text-center">
                       {t.email}
                     </span>
                   </TabsTrigger>
@@ -486,7 +493,7 @@ export function SubscribeDialog({
                     title={t.slack}
                   >
                     <Slack className={tabIconClassName} />
-                    <span className="sr-only truncate sm:not-sr-only">
+                    <span className="max-w-full break-words text-center">
                       {t.slack}
                     </span>
                   </TabsTrigger>
@@ -498,7 +505,7 @@ export function SubscribeDialog({
                     title={t.webhook}
                   >
                     <Webhook className={tabIconClassName} />
-                    <span className="sr-only truncate sm:not-sr-only">
+                    <span className="max-w-full break-words text-center">
                       {t.webhook}
                     </span>
                   </TabsTrigger>
@@ -510,8 +517,10 @@ export function SubscribeDialog({
                     title={t.rssFeed}
                   >
                     <Rss className={tabIconClassName} />
-                    <span className="sr-only truncate sm:not-sr-only">
-                      {t.rssFeed}
+                    <span className="max-w-full break-words text-center">
+                      {/* "RSS" fits five tabs on a phone; the full name returns from sm up. */}
+                      <span className="sm:hidden">RSS</span>
+                      <span className="hidden sm:inline">{t.rssFeed}</span>
                     </span>
                   </TabsTrigger>
                 )}
@@ -522,7 +531,7 @@ export function SubscribeDialog({
                     title={t.calendarFeed}
                   >
                     <Calendar className={tabIconClassName} />
-                    <span className="sr-only truncate sm:not-sr-only">
+                    <span className="max-w-full break-words text-center">
                       {t.calendarFeed}
                     </span>
                   </TabsTrigger>
@@ -531,23 +540,23 @@ export function SubscribeDialog({
 
               {/* Email Tab */}
               <TabsContent value="email" className="mt-5 space-y-4">
-                <div className="bg-muted/50 border rounded-lg p-3">
-                  <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-muted-foreground">
                     {t.emailNotificationDescription}
-                  </p>
-                </div>
+                </p>
 
                 <form
+                  noValidate
                   onSubmit={emailForm.handleSubmit(handleEmailSubscribe)}
                   className="space-y-4"
                 >
-                  {scopePicker}
                   <div className="space-y-2">
                     <Label htmlFor="email" className="text-sm font-medium">
                       {t.emailAddress}
                     </Label>
                     <Input
                       id="email"
+                      aria-invalid={!!emailForm.formState.errors.email}
+                      aria-describedby={emailForm.formState.errors.email ? "email-error" : undefined}
                       type="email"
                       placeholder={t.enterYourEmail}
                       className="h-10"
@@ -555,7 +564,7 @@ export function SubscribeDialog({
                       disabled={isSubmitting}
                     />
                     {emailForm.formState.errors.email && (
-                      <p className="text-xs text-red-500">
+                      <p id="email-error" role="alert" className="text-xs text-red-500">
                         {emailForm.formState.errors.email.message}
                       </p>
                     )}
@@ -563,6 +572,7 @@ export function SubscribeDialog({
                       {t.verificationNote}
                     </p>
                   </div>
+                  {scopePicker}
                   <Button
                     type="submit"
                     className="w-full h-10"
@@ -582,17 +592,15 @@ export function SubscribeDialog({
 
               {/* Slack Tab */}
               <TabsContent value="slack" className="mt-5 space-y-4">
-                <div className="bg-muted/50 border rounded-lg p-3">
-                  <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-muted-foreground">
                     {t.slackNotificationDescription}
-                  </p>
-                </div>
+                </p>
 
                 <form
+                  noValidate
                   onSubmit={slackForm.handleSubmit(handleSlackSubscribe)}
                   className="space-y-4"
                 >
-                  {scopePicker}
                   <div className="space-y-2">
                     <Label
                       htmlFor="slack-webhook-url"
@@ -602,6 +610,8 @@ export function SubscribeDialog({
                     </Label>
                     <Input
                       id="slack-webhook-url"
+                      aria-invalid={!!slackForm.formState.errors.slackWebhookUrl}
+                      aria-describedby={slackForm.formState.errors.slackWebhookUrl ? "slack-webhook-url-error" : undefined}
                       type="url"
                       placeholder={t.enterSlackWebhookUrl}
                       className="h-10 font-mono text-sm"
@@ -609,50 +619,35 @@ export function SubscribeDialog({
                       disabled={isSubmitting}
                     />
                     {slackForm.formState.errors.slackWebhookUrl && (
-                      <p className="text-xs text-red-500">
+                      <p id="slack-webhook-url-error" role="alert" className="text-xs text-red-500">
                         {slackForm.formState.errors.slackWebhookUrl.message}
                       </p>
                     )}
+                    <Collapsible>
+                      <CollapsibleTrigger className="group inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm">
+                        <ChevronDown className="h-3.5 w-3.5 transition-transform group-data-[state=open]:rotate-180" aria-hidden="true" />
+                        {t.slackWebhookHelp}
+                      </CollapsibleTrigger>
+                      <CollapsibleContent>
+                        <ol className="mt-2 list-decimal space-y-1 ps-5 text-xs text-muted-foreground">
+                          <li>
+                            {t.slackStep1}{" "}
+                            <a href="https://api.slack.com/apps" target="_blank" rel="noopener noreferrer" className="font-medium underline">
+                              api.slack.com/apps
+                            </a>
+                          </li>
+                          <li>{t.slackStep2}</li>
+                          <li>{t.slackStep3}</li>
+                          <li>{t.slackStep4}</li>
+                          <li>{t.slackStep5}</li>
+                          <li>{t.slackStep6}</li>
+                        </ol>
+                      </CollapsibleContent>
+                    </Collapsible>
                   </div>
 
-                  <div className="bg-muted/30 border rounded-lg p-3 space-y-2">
-                    <h4 className="text-sm font-medium">
-                      {t.whatYoullReceive}
-                    </h4>
-                    <ul className="text-xs text-muted-foreground space-y-1">
-                      <li>✓ {t.slackBenefitRichMessages}</li>
-                      <li>✓ {t.slackBenefitColorCoded}</li>
-                      <li>✓ {t.slackBenefitAffectedServices}</li>
-                      <li>✓ {t.slackBenefitDirectLink}</li>
-                    </ul>
-                  </div>
 
-                  <div className="bg-muted/30 border rounded-lg p-3">
-                    <p className="text-xs text-muted-foreground">
-                      <strong>{t.howToUse}</strong>
-                      <br />
-                      1. {t.slackStep1}{" "}
-                      <a
-                        href="https://api.slack.com/apps"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="underline font-medium"
-                      >
-                        api.slack.com/apps
-                      </a>
-                      <br />
-                      2. {t.slackStep2}
-                      <br />
-                      3. {t.slackStep3}
-                      <br />
-                      4. {t.slackStep4}
-                      <br />
-                      5. {t.slackStep5}
-                      <br />
-                      6. {t.slackStep6}
-                    </p>
-                  </div>
-
+                  {scopePicker}
                   <Button
                     type="submit"
                     className="w-full h-10"
@@ -672,17 +667,15 @@ export function SubscribeDialog({
 
               {/* Webhook Tab */}
               <TabsContent value="webhook" className="mt-5 space-y-4">
-                <div className="bg-muted/50 border rounded-lg p-3">
-                  <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-muted-foreground">
                     {t.webhookNotificationDescription}
-                  </p>
-                </div>
+                </p>
 
                 <form
+                  noValidate
                   onSubmit={webhookForm.handleSubmit(handleWebhookSubscribe)}
                   className="space-y-4"
                 >
-                  {scopePicker}
                   <div className="space-y-2">
                     <Label
                       htmlFor="webhook-url"
@@ -692,6 +685,8 @@ export function SubscribeDialog({
                     </Label>
                     <Input
                       id="webhook-url"
+                      aria-invalid={!!webhookForm.formState.errors.webhookUrl}
+                      aria-describedby={webhookForm.formState.errors.webhookUrl ? "webhook-url-error" : undefined}
                       type="url"
                       placeholder={t.enterWebhookUrl}
                       className="h-10 font-mono text-sm"
@@ -699,7 +694,7 @@ export function SubscribeDialog({
                       disabled={isSubmitting}
                     />
                     {webhookForm.formState.errors.webhookUrl && (
-                      <p className="text-xs text-red-500">
+                      <p id="webhook-url-error" role="alert" className="text-xs text-red-500">
                         {webhookForm.formState.errors.webhookUrl.message}
                       </p>
                     )}
@@ -718,7 +713,7 @@ export function SubscribeDialog({
                       htmlFor="webhook-description"
                       className="text-sm font-medium"
                     >
-                      {t.webhookDescription} ({t.optionalDescription})
+                      {t.webhookDescription} <span className="font-normal text-muted-foreground">({t.optionalDescription})</span>
                     </Label>
                     <Textarea
                       id="webhook-description"
@@ -730,18 +725,7 @@ export function SubscribeDialog({
                     />
                   </div>
 
-                  <div className="bg-muted/30 border rounded-lg p-3 space-y-2">
-                    <h4 className="text-sm font-medium">
-                      {t.whatYoullReceive}
-                    </h4>
-                    <ul className="text-xs text-muted-foreground space-y-1">
-                      <li>✓ {t.webhookBenefitJsonPayload}</li>
-                      <li>✓ {t.webhookBenefitAutoRetries}</li>
-                      <li>✓ {t.webhookBenefitSignatureVerification}</li>
-                      <li>✓ {t.webhookBenefitEventTimestamps}</li>
-                    </ul>
-                  </div>
-
+                  {scopePicker}
                   <Button
                     type="submit"
                     className="w-full h-10"
@@ -761,11 +745,9 @@ export function SubscribeDialog({
 
               {/* RSS Tab */}
               <TabsContent value="rss" className="mt-5 space-y-4">
-                <div className="bg-muted/50 border rounded-lg p-3">
-                  <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-muted-foreground">
                     {t.rssNotificationDescription}
-                  </p>
-                </div>
+                </p>
 
                 <div className="space-y-4">
                   <div className="space-y-2">
@@ -795,30 +777,6 @@ export function SubscribeDialog({
                     </div>
                   </div>
 
-                  <div className="bg-muted/30 border rounded-lg p-3 space-y-2">
-                    <h4 className="text-sm font-medium">
-                      {t.whatYoullReceive}
-                    </h4>
-                    <ul className="text-xs text-muted-foreground space-y-1">
-                      <li>✓ {t.rssBenefitNotifications}</li>
-                      <li>✓ {t.rssBenefitUpdates}</li>
-                      <li>✓ {t.rssBenefitMaintenance}</li>
-                      <li>✓ {t.rssBenefitComponentChanges}</li>
-                    </ul>
-                  </div>
-
-                  <div className="bg-muted/30 border rounded-lg p-3">
-                    <p className="text-xs text-muted-foreground">
-                      <strong>{t.howToUse}</strong>
-                      <br />
-                      1. {t.rssStep1}
-                      <br />
-                      2. {t.rssStep2}
-                      <br />
-                      3. {t.rssStep3}
-                    </p>
-                  </div>
-
                   <Link href={rssUrl} target="_blank" className="block">
                     <Button
                       type="button"
@@ -834,11 +792,9 @@ export function SubscribeDialog({
 
               {/* Calendar (iCal) Tab */}
               <TabsContent value="ical" className="mt-5 space-y-4">
-                <div className="bg-muted/50 border rounded-lg p-3">
-                  <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-muted-foreground">
                     {t.calendarNotificationDescription}
-                  </p>
-                </div>
+                </p>
 
                 <div className="space-y-4">
                   <div className="space-y-2">
@@ -872,30 +828,6 @@ export function SubscribeDialog({
                         )}
                       </Button>
                     </div>
-                  </div>
-
-                  <div className="bg-muted/30 border rounded-lg p-3 space-y-2">
-                    <h4 className="text-sm font-medium">
-                      {t.whatYoullReceive}
-                    </h4>
-                    <ul className="text-xs text-muted-foreground space-y-1">
-                      <li>✓ {t.calendarBenefitGoogleCalendar}</li>
-                      <li>✓ {t.calendarBenefitAppleCalendar}</li>
-                      <li>✓ {t.calendarBenefitOutlook}</li>
-                      <li>✓ {t.calendarBenefitAutoSync}</li>
-                    </ul>
-                  </div>
-
-                  <div className="bg-muted/30 border rounded-lg p-3">
-                    <p className="text-xs text-muted-foreground">
-                      <strong>{t.howToUse}</strong>
-                      <br />
-                      1. {t.calendarStep1}
-                      <br />
-                      2. {t.calendarStep2}
-                      <br />
-                      3. {t.calendarStep3}
-                    </p>
                   </div>
 
                   <Link href={icalUrl} target="_blank" className="block">

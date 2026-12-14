@@ -198,7 +198,7 @@ The app domain gets its certificate automatically (HTTP-01). Status pages are di
 | Status page URL | Certificate |
 |---|---|
 | `<id>.STATUS_PAGE_DOMAIN` (default) | Needs a wildcard certificate for `*.STATUS_PAGE_DOMAIN`. HTTP-01 cannot issue wildcards, so until you enable DNS-01 below, browsers warn on these pages |
-| Custom domain (`status.example.net`) | Not issued automatically. Add your own certificate to Traefik, or put the hostname behind Cloudflare's proxy with SSL **Full** |
+| Custom domain (`status.example.net`) | Not issued automatically. See **Custom domains** below |
 
 To issue the wildcard certificate with DNS-01, work from `deploy/docker`:
 
@@ -237,7 +237,7 @@ Check `sudo docker compose logs traefik | grep -i acme`, then open `https://<id>
 
 Remove both lines from `.env` and run `sudo docker compose up -d` to turn it off.
 
-For a custom domain, point the CNAME from **Settings** at the app and add a certificate to Traefik, or put the host behind Cloudflare with SSL **Full**.
+**Custom domains.** Add the CNAME and TXT records shown in the status page's **Settings → Custom domain**. The CNAME target shown there must already resolve to this server (your app or wildcard DNS record covers it). Keep the CNAME on **DNS only** until **Verify DNS** succeeds. For HTTPS, either add a certificate for the hostname to Traefik, or turn on the Cloudflare proxy for it and set SSL **Full** for that hostname (**Flexible** causes a redirect loop).
 
 </Accordion>
 </Accordions>

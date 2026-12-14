@@ -102,9 +102,14 @@ async function findCustomHostname(zoneId: string, hostname: string): Promise<Clo
   return results.find((entry) => entry.hostname === hostname) ?? null;
 }
 
+/** A certificate Cloudflare stopped working on (a timed-out step, expired, removed); only a PATCH restarts it. */
+function isStalledSsl(sslStatus: string | null | undefined): boolean {
+  return !!sslStatus && (sslStatus.endsWith("_timed_out") || ["expired", "deleted", "inactive", "deactivating"].includes(sslStatus));
+}
+
 /** One rule for every caller: serving needs both the hostname and its certificate active. */
 export function certificateState(edge: CustomHostnameStatus | null): "active" | "pending" | "missing" {
-  if (!edge || ["moved", "blocked", "deleted"].includes(edge.status)) return "missing";
+  if (!edge || ["moved", "blocked", "deleted"].includes(edge.status) || isStalledSsl(edge.sslStatus)) return "missing";
   return edge.status === "active" && edge.sslStatus === "active" ? "active" : "pending";
 }
 
@@ -116,8 +121,9 @@ function toStatus(entry: CloudflareCustomHostname): CustomHostnameStatus {
 export async function ensureCustomHostname(hostname: string): Promise<CustomHostnameStatus> {
   const zoneId = await getZoneId();
   const existing = await findCustomHostname(zoneId, hostname);
-  if (existing?.status === "moved") {
-    // Cloudflare parks a hostname as "moved" when its CNAME pointed away; a PATCH restarts validation.
+  if (existing && (existing.status === "moved" || isStalledSsl(existing.ssl?.status))) {
+    // Cloudflare parks a hostname as "moved" when its CNAME pointed away, and stops a certificate that timed out
+    // (for example blocked by CAA) or expired; a PATCH restarts validation.
     const restarted = await request<CloudflareCustomHostname>(`/zones/${zoneId}/custom_hostnames/${existing.id}`, {
       method: "PATCH",
       body: JSON.stringify({ ssl: SSL_SETTINGS }),

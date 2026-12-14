@@ -62,6 +62,9 @@ export class ResultNotKeptError extends UnrecoverableError {}
  * This service creates Workers at runtime, bypassing the compile-time constraint
  * of NestJS @Processor decorators. Each Worker delegates to MonitorService.
  */
+const lateRunKey = (job: Job<MonitorJobDataDto>): string =>
+  `monitor:late-run:${job.data.monitorId}:${job.data.executionLocation ?? 'all'}`;
+
 @Injectable()
 export class MonitorDynamicWorkerService
   implements OnModuleInit, OnModuleDestroy, OnApplicationShutdown
@@ -468,6 +471,8 @@ export class MonitorDynamicWorkerService
         // authorization lookup failed (never run a paid probe on unknown authorization), or there is no
         // entitlement or allowance. None says anything about the target, so close the group or cycle instead
         // of letting its deadline record this region as down.
+        // No check ran, so a late-run claim this job won must not hold back the next stale job.
+        await this.releaseLateRun(job);
         await this.closeSkippedGroup(job);
         return [];
       }
@@ -592,8 +597,10 @@ export class MonitorDynamicWorkerService
     } else if (
       !stale ||
       // Without a settled cycle only a check already superseded by a newer real result is dropped; otherwise it
-      // runs late, so a backlog does not by itself freeze status. The first late run supersedes the rest.
-      !(await this.hasNewerResult(job))
+      // runs late, so a backlog does not by itself freeze status. The first late run supersedes the rest; the claim
+      // makes that hold when concurrent jobs check for a newer result before any of them has written one.
+      (!(await this.hasNewerResult(job)) &&
+        (await this.claimLateRun(job, boundMs)))
     ) {
       return false;
     }
@@ -613,6 +620,60 @@ export class MonitorDynamicWorkerService
       .limit(1)
       .catch(() => []);
     return !!cycle && cycle.status !== 'open';
+  }
+
+  private readonly lateRunClaimTimeoutMs = 2_000;
+
+  /**
+   * One late run per monitor and region while a backlog drains: true for the first stale job only. Without Redis
+   * (or on an error) the check runs, so a claim failure never silences a monitor.
+   */
+  private async claimLateRun(
+    job: Job<MonitorJobDataDto>,
+    boundMs: number,
+  ): Promise<boolean> {
+    // ioredis queues commands while disconnected: a SET here would wait out the whole outage and hold the check,
+    // so an unready connection runs the check instead of claiming.
+    if (!this.connection || this.connection.status !== 'ready') return true;
+    const key = lateRunKey(job);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      // A ready socket can still go half-open after the SET is written; never let the claim hold the check.
+      const reply = await Promise.race([
+        this.connection.set(key, job.id ?? '1', 'PX', boundMs, 'NX'),
+        new Promise<'timeout'>((resolve) => {
+          timer = setTimeout(
+            () => resolve('timeout'),
+            this.lateRunClaimTimeoutMs,
+          );
+        }),
+      ]);
+      return reply === 'timeout' || reply === 'OK';
+    } catch {
+      return true;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Drop this job's late-run claim (only if it still holds it); best effort, bounded like the claim. */
+  private async releaseLateRun(job: Job<MonitorJobDataDto>): Promise<void> {
+    if (!this.connection || this.connection.status !== 'ready' || !job.id)
+      return;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      this.connection
+        .eval(
+          "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0",
+          1,
+          lateRunKey(job),
+          job.id,
+        )
+        .catch(() => 0),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, this.lateRunClaimTimeoutMs);
+      }),
+    ]).finally(() => clearTimeout(timer));
   }
 
   /** A real result checked after this job was queued, from the job's region (any region for a legacy all-region job). */
