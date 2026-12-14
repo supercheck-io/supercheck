@@ -43,3 +43,12 @@ describe("follow this incident", () => {
     expect(screen.queryByText(/subscribe to/)).not.toBeInTheDocument();
   });
 });
+
+it("labels maintenance as maintenance, not as an impact level or a fix being monitored", () => {
+  const incident = { id: "m3", name: "Deploy", status: "resolved" as const, impact: "minor" as const, createdAt: new Date("2030-01-05T02:00:00Z"), resolvedAt: new Date("2030-01-05T02:10:00Z"), scheduledFor: new Date("2030-01-05T02:00:00Z"), scheduledUntil: new Date("2030-01-05T02:10:00Z"), updates: [{ id: "u1", status: "monitoring" as const, body: "In progress", createdAt: new Date("2030-01-05T02:00:00Z") }] };
+  render(<PublicIncidentDetail incident={incident} idOrSubdomain="page" />);
+  expect(screen.getByText("Maintenance")).toBeInTheDocument();
+  expect(screen.queryByText(/Minor/)).toBeNull();
+  expect(screen.getByText("Under Maintenance")).toBeInTheDocument();
+  expect(screen.queryByText("Monitoring")).toBeNull();
+});

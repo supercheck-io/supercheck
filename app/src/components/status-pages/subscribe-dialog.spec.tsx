@@ -2,6 +2,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SubscribeDialog } from "./subscribe-dialog";
 import { subscribeToStatusPage } from "@/actions/subscribe-to-status-page";
 
+import { toast } from "sonner";
+import { UnrecognizedActionError } from "next/dist/client/components/unrecognized-action-error";
+
 jest.mock("@/actions/subscribe-to-status-page", () => ({ subscribeToStatusPage: jest.fn() }));
 const props = { statusPageId: "00000000-0000-0000-0000-000000000123", statusPageName: "Status", allowEmailSubscribers: true, allowSlackSubscribers: false, allowWebhookSubscribers: false, allowRssFeed: false, allowIncidentSubscribers: false };
 
@@ -92,4 +95,22 @@ it("follows one incident from its page, without page-wide feeds or a component c
       expect.objectContaining({ subscribeToAllComponents: false, subscribeToAllIncidents: false, selectedComponentIds: [], selectedIncidentIds: [incident.id] }),
     ),
   );
+});
+
+it("asks for a refresh when the page is older than the deployed build", async () => {
+  jest.mocked(subscribeToStatusPage).mockRejectedValueOnce(new UnrecognizedActionError("Server Action was not found on the server."));
+  render(<SubscribeDialog {...props} />);
+  fireEvent.click(screen.getByRole("button"));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "test@example.com" } });
+  fireEvent.click(screen.getByRole("button", { name: /subscribe/i }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("This page is out of date. Refresh the page and try again."));
+});
+
+it("keeps the generic message for other request failures", async () => {
+  jest.mocked(subscribeToStatusPage).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  render(<SubscribeDialog {...props} />);
+  fireEvent.click(screen.getByRole("button"));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "test@example.com" } });
+  fireEvent.click(screen.getByRole("button", { name: /subscribe/i }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Failed to subscribe"));
 });

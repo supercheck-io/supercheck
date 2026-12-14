@@ -131,7 +131,7 @@ Each component shows 90 UTC days of bars and an uptime figure. The legend lists 
 | **With linked monitors** | Coloured by the day's checks. Days without checks show no data | Successful checks divided by total checks |
 | **Without monitors** | Green unless a status update affected it. Yellow for any downtime or degraded time, red from an hour of downtime in a day, blue for maintenance. Grey before the component was created | Time in the status the update set: **Major Outage** counts fully, **Partial Outage** 30%, degraded and maintenance not at all |
 
-The banner and badge use showcased components (including those hidden while healthy) and any open incident. **Minor** shows Degraded Performance, **Major** Partial Outage and **Critical** Major Outage, even while every component is Operational. **None** does not change them.
+The banner and badge use showcased components (including those hidden while healthy) and any open incident. **Minor** shows Degraded Performance, **Major** Partial Outage and **Critical** Major Outage, even while every component is Operational. **None** does not change them. While maintenance posted to the page runs and nothing worse is open, the page banner shows Under Maintenance. A maintenance window with **Show on a status page** off does not change it.
 
 <Accordions>
 <Accordion title="Edge cases" id="component-edge-cases">
