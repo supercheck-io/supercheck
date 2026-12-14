@@ -128,6 +128,16 @@ export const isForeignKeyViolation = (error: unknown): boolean => {
 const RESULT_SAVE_BACKOFF_MS = 250;
 // How long a UDP probe waits for a reply or an ICMP port-unreachable before reporting open|filtered.
 const UDP_SILENCE_WAIT_MS = 2000;
+/** Pause before the single re-check of a network-level failure (no response, DNS, unreachable). */
+export const NETWORK_RETRY_DELAY_MS = 2000;
+/** A check result plus whether its failure was network-level, which the worker's own network can also cause. */
+type CheckOutcome = {
+  status: MonitorResultStatus;
+  details: MonitorResultDetails;
+  responseTimeMs?: number;
+  isUp: boolean;
+  networkFailure?: boolean;
+};
 // Connect failures in which the port accepted nothing (a TCP check that tried several addresses).
 const NO_CONNECT_CODES = new Set([
   'ETIMEDOUT',
@@ -332,10 +342,12 @@ export class MonitorService {
           return null;
         case 'http_request':
           ({ status, details, responseTimeMs, isUp } =
-            await this.executeHttpRequest(
-              jobData.target,
-              jobData.config,
-              jobData.monitorId,
+            await this.retryNetworkFailureOnce(jobData.monitorId, () =>
+              this.executeHttpRequest(
+                jobData.target,
+                jobData.config,
+                jobData.monitorId,
+              ),
             ));
           break;
         case 'website': {
@@ -350,10 +362,12 @@ export class MonitorService {
           };
           const websiteStartedAt = Date.now();
           ({ status, details, responseTimeMs, isUp } =
-            await this.executeHttpRequest(
-              jobData.target,
-              websiteConfig,
-              jobData.monitorId,
+            await this.retryNetworkFailureOnce(jobData.monitorId, () =>
+              this.executeHttpRequest(
+                jobData.target,
+                websiteConfig,
+                jobData.monitorId,
+              ),
             ));
 
           // SSL checking - check independently of website success for better monitoring
@@ -488,7 +502,9 @@ export class MonitorService {
           break;
         case 'port_check':
           ({ status, details, responseTimeMs, isUp } =
-            await this.executePortCheck(jobData.target, jobData.config));
+            await this.retryNetworkFailureOnce(jobData.monitorId, () =>
+              this.executePortCheck(jobData.target, jobData.config),
+            ));
           break;
 
         case 'synthetic_test': {
@@ -1454,16 +1470,42 @@ export class MonitorService {
     );
   }
 
+  private pauseBeforeNetworkRetry(): Promise<void> {
+    return new Promise((resolve) =>
+      setTimeout(resolve, NETWORK_RETRY_DELAY_MS),
+    );
+  }
+
+  /**
+   * Runs a check and, when it fails at the network level (no response, DNS, unreachable), runs it once
+   * more after a short pause before the result counts. A brief fault in the worker's own network looks
+   * exactly like those failures, so one retry keeps a blip from being recorded as the target being down.
+   * A check that fails twice keeps the first failure, so its error text and timing are the original ones.
+   */
+  private async retryNetworkFailureOnce(
+    monitorId: string,
+    run: () => Promise<CheckOutcome>,
+  ): Promise<CheckOutcome> {
+    const first = await run();
+    if (first.isUp || !first.networkFailure) return first;
+    await this.pauseBeforeNetworkRetry();
+    const second = await run();
+    if (!second.isUp) return first;
+    this.logger.warn(
+      JSON.stringify({
+        event: 'monitor_network_failure_recovered_on_retry',
+        monitorId,
+        firstStatus: first.status,
+      }),
+    );
+    return second;
+  }
+
   private async executeHttpRequest(
     target: string,
     config?: MonitorConfig,
     monitorId?: string,
-  ): Promise<{
-    status: MonitorResultStatus;
-    details: MonitorResultDetails;
-    responseTimeMs?: number;
-    isUp: boolean;
-  }> {
+  ): Promise<CheckOutcome> {
     const operationId = `http_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     const errorContext: ErrorContext = {
       monitorType: 'http_request',
@@ -1579,12 +1621,8 @@ export class MonitorService {
     config?: MonitorConfig,
     _errorContext?: ErrorContext,
     monitorId?: string,
-  ): Promise<{
-    status: MonitorResultStatus;
-    details: MonitorResultDetails;
-    responseTimeMs?: number;
-    isUp: boolean;
-  }> {
+  ): Promise<CheckOutcome> {
+    let networkFailure = false;
     // 🔴 CRITICAL: Secure logging - mask sensitive data
     const logConfig = this.credentialSecurityService.maskCredentials({
       target,
@@ -1895,6 +1933,7 @@ export class MonitorService {
         ) {
           status = 'timeout';
           isUp = false;
+          networkFailure = !error.response;
           // Keep the actual measured time, don't override with timeout value
           // responseTimeMs already calculated above from startTime
         } else if (
@@ -1941,6 +1980,7 @@ export class MonitorService {
           } else if (!error.response) {
             // Network error, no response from server
             status = 'down'; // Or 'error' as per preference
+            networkFailure = true;
           }
           isUp = false;
         }
@@ -1948,10 +1988,12 @@ export class MonitorService {
         details.errorMessage = redactUrlsInText(getErrorMessage(error));
         status = 'timeout';
         isUp = false;
+        networkFailure = true;
       } else if (isDnsError(error)) {
         details.errorMessage = `DNS lookup failed: could not resolve the host (${networkErrorCodes(error)[0]})`;
         status = 'down';
         isUp = false;
+        networkFailure = true;
       } else if (error instanceof MonitorRedirectError) {
         details.errorMessage = error.message;
         status = 'down';
@@ -1962,7 +2004,8 @@ export class MonitorService {
           error instanceof Error ? error.stack : undefined,
         );
         details.errorMessage =
-          getErrorMessage(error) || 'An unexpected error occurred';
+          redactUrlsInText(getErrorMessage(error)) ||
+          'An unexpected error occurred';
         status = 'error';
         isUp = false;
         // Keep the actual measured time for unexpected errors
@@ -1978,7 +2021,7 @@ export class MonitorService {
     );
     if (resolvedSecretForms.length)
       details = scrubSecrets(details, resolvedSecretForms);
-    return { status, details, responseTimeMs, isUp };
+    return { status, details, responseTimeMs, isUp, networkFailure };
   }
 
   private async executePingHost(
@@ -2177,12 +2220,8 @@ export class MonitorService {
   private async executePortCheck(
     target: string,
     config?: MonitorConfig,
-  ): Promise<{
-    status: MonitorResultStatus;
-    details: MonitorResultDetails;
-    responseTimeMs?: number;
-    isUp: boolean;
-  }> {
+  ): Promise<CheckOutcome> {
+    let networkFailure = false;
     const port = config?.port;
     const protocol = (config?.protocol || 'tcp').toLowerCase();
     const expectClosed = config?.expectClosed === true; // When true, success = port is closed
@@ -2417,10 +2456,12 @@ export class MonitorService {
           status = 'down';
           details.errorMessage = `No address accepted the connection (${[...new Set(codes)].join(', ')})`;
           isUp = false;
+          networkFailure = true;
         } else {
           status = 'timeout';
           details.errorMessage = `Connection timeout after ${timeout}ms`;
           isUp = false;
+          networkFailure = true;
         }
       } else if (errorCode === 'ECONNREFUSED') {
         if (expectClosed) {
@@ -2442,14 +2483,17 @@ export class MonitorService {
         status = 'down';
         details.errorMessage = `DNS lookup failed: could not resolve the host (${networkErrorCodes(error)[0]})`;
         isUp = false;
+        networkFailure = true;
       } else if (errorCode === 'EHOSTUNREACH') {
         status = 'down';
         details.errorMessage = 'Host unreachable';
         isUp = false;
+        networkFailure = true;
       } else if (errorCode === 'ENETUNREACH') {
         status = 'down';
         details.errorMessage = 'Network unreachable';
         isUp = false;
+        networkFailure = true;
       } else {
         status = 'error';
         // Never leave the message empty: an error result with no text is undiagnosable.
@@ -2469,7 +2513,7 @@ export class MonitorService {
     this.logger.debug(
       `Port Check completed: ${target}:${port} (${protocol}), Status: ${status}, Response Time: ${responseTimeMs}ms`,
     );
-    return { status, details, responseTimeMs, isUp };
+    return { status, details, responseTimeMs, isUp, networkFailure };
   }
 
   private async executeSslCheck(

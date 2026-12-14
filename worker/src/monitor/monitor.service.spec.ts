@@ -593,6 +593,13 @@ describe('MonitorService', () => {
     }).compile();
 
     service = module.get<MonitorService>(MonitorService);
+    // The pause before a network-failure re-check is real time; tests skip it.
+    jest
+      .spyOn(
+        service as unknown as { pauseBeforeNetworkRetry: () => Promise<void> },
+        'pauseBeforeNetworkRetry',
+      )
+      .mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -2076,6 +2083,164 @@ describe('MonitorService', () => {
         expect((await http()).status).toBe('error');
         tooLarge(200);
         expect((await http({ keywordInBody: 'ok' })).status).toBe('error');
+      });
+    });
+
+    describe('network failure is re-checked once before it counts', () => {
+      type Outcome = {
+        status: string;
+        details: Record<string, unknown>;
+        responseTimeMs?: number;
+        isUp: boolean;
+        networkFailure?: boolean;
+      };
+      const up: Outcome = {
+        status: 'up',
+        details: {},
+        responseTimeMs: 5,
+        isUp: true,
+      };
+      const spyOnCheck = (name: 'executeHttpRequest' | 'executePortCheck') =>
+        jest.spyOn(
+          service as unknown as Record<
+            string,
+            (...args: unknown[]) => Promise<Outcome>
+          >,
+          name,
+        );
+      const pause = () =>
+        (service as unknown as { pauseBeforeNetworkRetry: jest.Mock })
+          .pauseBeforeNetworkRetry;
+      const failure = (errorMessage: string, status = 'down'): Outcome => ({
+        status,
+        details: { errorMessage },
+        isUp: false,
+        networkFailure: true,
+      });
+
+      it.each([
+        ['http_request', 'executeHttpRequest'],
+        ['website', 'executeHttpRequest'],
+        ['port_check', 'executePortCheck'],
+      ] as const)(
+        'records a %s check as up when the re-check succeeds',
+        async (type, method) => {
+          const check = spyOnCheck(method)
+            .mockResolvedValueOnce(failure('No response received'))
+            .mockResolvedValueOnce(up);
+          const result = await runCheck({
+            ...(type === 'port_check' ? portJob() : mockJobData),
+            type,
+          });
+          expect(check).toHaveBeenCalledTimes(2);
+          expect(pause()).toHaveBeenCalledTimes(1);
+          expect(result).toMatchObject({ status: 'up', isUp: true });
+        },
+      );
+
+      it.each([
+        ['http_request', 'executeHttpRequest'],
+        ['port_check', 'executePortCheck'],
+      ] as const)(
+        'records a %s check as down with the first error when the re-check also fails',
+        async (type, method) => {
+          const check = spyOnCheck(method)
+            .mockResolvedValueOnce(failure('first failure'))
+            .mockResolvedValueOnce(failure('second failure', 'timeout'));
+          const result = await runCheck({
+            ...(type === 'port_check' ? portJob() : mockJobData),
+            type,
+          });
+          expect(check).toHaveBeenCalledTimes(2);
+          expect(result).toMatchObject({ status: 'down', isUp: false });
+          expect(result?.details?.errorMessage).toBe('first failure');
+        },
+      );
+
+      it('does not re-check a failure the target itself answered with', async () => {
+        const check = spyOnCheck('executeHttpRequest').mockResolvedValue({
+          status: 'down',
+          details: { errorMessage: 'Received status code: 500' },
+          isUp: false,
+          networkFailure: false,
+        });
+        const result = await runCheck({ ...mockJobData });
+        expect(check).toHaveBeenCalledTimes(1);
+        expect(pause()).not.toHaveBeenCalled();
+        expect(result).toMatchObject({ status: 'down', isUp: false });
+      });
+
+      it('does not re-check a passing check', async () => {
+        const check = spyOnCheck('executeHttpRequest').mockResolvedValue(up);
+        await runCheck({ ...mockJobData });
+        expect(check).toHaveBeenCalledTimes(1);
+      });
+
+      describe('which HTTP failures count as network-level', () => {
+        const dnsError = () =>
+          Object.assign(new Error('getaddrinfo ENOTFOUND nope.example'), {
+            code: 'ENOTFOUND',
+          });
+        const noResponse = () => {
+          const error = new AxiosError('socket hang up');
+          error.code = 'ECONNRESET';
+          error.request = {};
+          return error;
+        };
+        const connectTimeout = () => {
+          const error = new AxiosError('connect ETIMEDOUT 1.2.3.4:443');
+          error.code = 'ETIMEDOUT';
+          return error;
+        };
+
+        it.each([
+          ['a DNS failure', dnsError],
+          ['no response', noResponse],
+          ['a connect timeout', connectTimeout],
+        ])('flags %s', async (_name, makeError) => {
+          jest
+            .mocked(requestPinnedMonitorTarget)
+            .mockRejectedValueOnce(makeError());
+          const result = await http({ timeoutSeconds: 1 });
+          expect(result).toMatchObject({ isUp: false, networkFailure: true });
+        });
+
+        it('does not flag an unexpected status code', async () => {
+          jest.mocked(requestPinnedMonitorTarget).mockResolvedValueOnce({
+            status: 500,
+            statusText: 'Server Error',
+            headers: {},
+            data: 'boom',
+          } as never);
+          const result = await http();
+          expect(result.isUp).toBe(false);
+          expect(result.networkFailure).toBeFalsy();
+        });
+      });
+
+      describe('which TCP failures count as network-level', () => {
+        const port = () =>
+          service['executePortCheck']('db.example.com', {
+            port: 5432,
+          });
+
+        it.each(['timeout', 'enotfound', 'timeout-unreachable'])(
+          'flags %s',
+          async (behavior) => {
+            netState.behavior = behavior;
+            expect(await port()).toMatchObject({
+              isUp: false,
+              networkFailure: true,
+            });
+          },
+        );
+
+        it('does not flag a refused connection, which the target host sent', async () => {
+          netState.behavior = 'error';
+          const result = await port();
+          expect(result.isUp).toBe(false);
+          expect(result.networkFailure).toBeFalsy();
+        });
       });
     });
 
