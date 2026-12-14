@@ -5080,20 +5080,23 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
 };
 
 /**
+ * The supported language a code renders in. A region/format variant keeps its base translation
+ * (pt-BR and ar-SA render Portuguese and Arabic), while a code with no translation renders English.
+ */
+export function resolveStatusPageLanguage(language: string): SupportedLanguage {
+  const base = language.split("-")[0]?.toLowerCase();
+
+  return base && SUPPORTED_LANGUAGE_CODES.has(base as SupportedLanguage)
+    ? (base as SupportedLanguage)
+    : "en";
+}
+
+/**
  * Get translations for a given language code.
  * Falls back to English if the language is not supported.
  */
 export function getTranslations(language: string): TranslationKeys {
-  const normalizedLanguage = language.split("-")[0]?.toLowerCase();
-
-  if (
-    normalizedLanguage &&
-    SUPPORTED_LANGUAGE_CODES.has(normalizedLanguage as SupportedLanguage)
-  ) {
-    return translations[normalizedLanguage as SupportedLanguage];
-  }
-
-  return translations.en;
+  return translations[resolveStatusPageLanguage(language)];
 }
 
 const LANGUAGE_LOCALE_MAP: Record<string, string> = {
@@ -5125,9 +5128,20 @@ const LANGUAGE_LOCALE_MAP: Record<string, string> = {
 
 /**
  * Resolve a BCP 47 locale from a configured status-page language code.
+ * A region variant of a translated language formats in its own region (pt-BR); an untranslated
+ * code renders English, so it formats in English rather than in a language the page never shows.
  */
 export function getLocaleForLanguage(language: string): string {
-  return LANGUAGE_LOCALE_MAP[language] || "en-US";
+  const direct = LANGUAGE_LOCALE_MAP[language];
+  if (direct) return direct;
+  const base = language.split("-")[0]?.toLowerCase() ?? "";
+  if (!SUPPORTED_LANGUAGE_CODES.has(base as SupportedLanguage)) return "en-US";
+  // Intl throws on a malformed tag, which would break the whole page; fall back to the base language's locale.
+  try {
+    return Intl.getCanonicalLocales(language)[0] ?? "en-US";
+  } catch {
+    return LANGUAGE_LOCALE_MAP[base] || "en-US";
+  }
 }
 
 /**

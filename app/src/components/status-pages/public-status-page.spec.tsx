@@ -21,6 +21,16 @@ it("shows check-based uptime without incidents and supports Arabic direction", (
   expect(container.firstChild).toHaveAttribute("dir", "rtl");
 });
 
+it("treats a regional Arabic code as Arabic and an unknown code as English", () => {
+  const regional = render(<PublicStatusPage statusPage={{ ...page, language: "ar-SA" }} components={[component]} incidents={[]} idOrSubdomain="page" />);
+  expect(regional.container.firstChild).toHaveAttribute("dir", "rtl");
+  expect(regional.container.firstChild).toHaveAttribute("lang", "ar");
+  regional.unmount();
+  const unknown = render(<PublicStatusPage statusPage={{ ...page, language: "he" }} components={[component]} incidents={[]} idOrSubdomain="page" />);
+  expect(unknown.container.firstChild).toHaveAttribute("dir", "ltr");
+  expect(unknown.container.firstChild).toHaveAttribute("lang", "en");
+});
+
 it("renders the maintenance window of a scheduled incident", () => {
   const incident = { id: "m1", name: "DB upgrade", status: "scheduled" as const, impact: "none" as const, createdAt: new Date(), resolvedAt: null, latestUpdate: null, scheduledFor: new Date("2030-01-05T02:00:00Z"), scheduledUntil: new Date("2030-01-05T04:00:00Z") };
   render(<PublicStatusPage statusPage={page} components={[component]} incidents={[incident]} idOrSubdomain="page" />);

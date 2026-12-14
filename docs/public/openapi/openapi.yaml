@@ -4696,8 +4696,9 @@ paths:
         Custom domains: setting a non-empty `customDomain` that differs from the
         current one resets verification and requires the feature to be available
         for your account (403 if not), a deployment configured for custom
-        domains (400), a hostname outside the platform status page domain (400)
-        and not used by another page (409).
+        domains (400), a full hostname such as status.example.com (400), a
+        hostname outside the platform status page domain (400) and not used by
+        another page (409).
       requestBody:
         required: true
         content:

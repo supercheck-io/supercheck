@@ -18,8 +18,10 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { useStatusPageFavicon } from "./use-status-page-favicon";
 import { useAutoRefresh } from "./use-auto-refresh";
+import { useDocumentLanguage } from "./use-document-language";
 import {
   getTranslations,
+  resolveStatusPageLanguage,
   translateIncidentStatus,
   translateIncidentImpact,
   getLocaleForLanguage,
@@ -178,6 +180,8 @@ export function PublicStatusPage({
 
   // Get translations for the configured language
   const activeLanguage = language || statusPage.language || "en";
+  // The strings render in the base language (ar-SA reads Arabic); an unknown code renders English.
+  const documentLanguage = resolveStatusPageLanguage(activeLanguage);
   const t = getTranslations(activeLanguage);
   const locale = getLocaleForLanguage(activeLanguage);
 
@@ -212,6 +216,7 @@ export function PublicStatusPage({
   // Apply custom favicon for client-side navigation
   useStatusPageFavicon(statusPage.faviconLogo);
   useAutoRefresh(isPublicView);
+  useDocumentLanguage(activeLanguage, isPublicView);
 
   // Calculate overall system status from components
   // Every unresolved incident, of any age, is "active"; maintenance never shows worse than Under Maintenance.
@@ -290,7 +295,7 @@ export function PublicStatusPage({
       case "under_maintenance":
         return {
           icon: Wrench,
-          text: t.scheduledMaintenance,
+          text: t.underMaintenance,
           subtext: t.servicesUnderMaintenance,
           bgColor: colors.blue,
         };
@@ -464,8 +469,9 @@ export function PublicStatusPage({
             className="absolute mt-2 sm:mt-3 px-3 sm:px-4 py-2 sm:py-3 bg-gray-900 dark:bg-gray-800 text-white rounded-lg shadow-2xl border border-gray-700"
             style={{
               top: "100%",
-              left: `${Math.min(Math.max((hoveredDay / data.length) * 100, 15), 85)}%`,
-              transform: "translateX(-50%)",
+              // The bars run right to left on an RTL page, so the tooltip follows from the right edge.
+              [documentLanguage === "ar" ? "right" : "left"]: `${Math.min(Math.max((hoveredDay / data.length) * 100, 15), 85)}%`,
+              transform: documentLanguage === "ar" ? "translateX(50%)" : "translateX(-50%)",
               minWidth: "180px",
               maxWidth: "280px",
               width: "auto",
@@ -555,8 +561,8 @@ export function PublicStatusPage({
 
   return (
     <div
-      dir={activeLanguage === "ar" ? "rtl" : "ltr"}
-      lang={activeLanguage}
+      dir={documentLanguage === "ar" ? "rtl" : "ltr"}
+      lang={documentLanguage}
       className="min-h-screen bg-gray-50 dark:bg-gray-950"
       data-sp-branded={brandedPage ? "" : undefined}
       style={
@@ -876,7 +882,7 @@ export function PublicStatusPage({
                           className="p-2 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border dark:border-gray-700 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                           aria-label={t.previousPage}
                         >
-                          <ChevronLeft className="h-4 w-4" />
+                          <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
                         </button>
 
                         <span className="px-3 py-1 text-sm sp-muted text-gray-600 dark:text-gray-400">
@@ -891,7 +897,7 @@ export function PublicStatusPage({
                           className="p-2 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border dark:border-gray-700 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                           aria-label={t.nextPage}
                         >
-                          <ChevronRight className="h-4 w-4" />
+                          <ChevronRight className="h-4 w-4 rtl:rotate-180" />
                         </button>
                       </div>
                       {!hideBranding && (

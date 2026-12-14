@@ -114,3 +114,16 @@ it("keeps the generic message for other request failures", async () => {
   fireEvent.click(screen.getByRole("button", { name: /subscribe/i }));
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Failed to subscribe"));
 });
+
+it("shows an invalid email inline, tied to the field, and does not submit", async () => {
+  jest.mocked(subscribeToStatusPage).mockClear();
+  render(<SubscribeDialog {...props} />);
+  fireEvent.click(screen.getByRole("button"));
+  const input = screen.getByRole("textbox");
+  fireEvent.change(input, { target: { value: "foo@" } });
+  fireEvent.click(screen.getByRole("button", { name: /subscribe/i }));
+  const error = await screen.findByRole("alert");
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  expect(input).toHaveAttribute("aria-describedby", error.id);
+  expect(subscribeToStatusPage).not.toHaveBeenCalled();
+});

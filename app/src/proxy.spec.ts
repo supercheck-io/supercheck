@@ -112,6 +112,15 @@ describe("proxy custom domain routing", () => {
     expect(proxy(request).headers.get("x-middleware-rewrite")).toContain("/status/custom-domain/localhost-status.example.com");
   });
 
+  it("keeps a custom domain on its own page when the path names a longer hostname", async () => {
+    process.env.STATUS_PAGE_DOMAIN = "supercheck.example.com";
+    const { proxy } = await import("./proxy");
+    const own = new NextRequest("https://status.acme.com/status/custom-domain/status.acme.com/incidents/x", { headers: { host: "status.acme.com" } });
+    expect(proxy(own).headers.get("x-middleware-rewrite")).toBeNull();
+    const other = new NextRequest("https://status.acme.com/status/custom-domain/status.acme.com.evil.io", { headers: { host: "status.acme.com" } });
+    expect(proxy(other).headers.get("x-middleware-rewrite")).toContain("/status/custom-domain/status.acme.com/status/custom-domain/status.acme.com.evil.io");
+  });
+
   it("uses the first entry of a comma-separated x-forwarded-host", async () => {
     process.env.STATUS_PAGE_DOMAIN = "supercheck.example.com";
     const { proxy } = await import("./proxy");
