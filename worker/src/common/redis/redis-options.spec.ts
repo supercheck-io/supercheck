@@ -1,9 +1,15 @@
 import { ConfigService } from '@nestjs/config';
 import { buildRedisOptions } from './redis-options';
 
+// Reads only the given values: a real ConfigService falls back to process.env, so a runner's REDIS_* would leak in.
+const fixtureConfig = (values: Record<string, string>) =>
+  ({
+    get: (key: string, fallback?: string) => values[key] ?? fallback,
+  }) as unknown as ConfigService;
+
 describe('buildRedisOptions', () => {
   it('keeps direct Redis compatibility when Sentinel is not configured', () => {
-    const config = new ConfigService({
+    const config = fixtureConfig({
       REDIS_HOST: 'redis',
       REDIS_PORT: '6380',
     });
@@ -14,7 +20,7 @@ describe('buildRedisOptions', () => {
   });
 
   it('uses all configured Sentinel identities and the named master', () => {
-    const config = new ConfigService({
+    const config = fixtureConfig({
       REDIS_SENTINELS: 'sentinel-0:26379,sentinel-1:26379,sentinel-2:26379',
       REDIS_SENTINEL_MASTER: 'mymaster',
       REDIS_PASSWORD: 'secret',
@@ -32,7 +38,7 @@ describe('buildRedisOptions', () => {
 
   it('reconnects through Sentinel and resends a command a read-only replica rejected', () => {
     const sentinelOptions = buildRedisOptions(
-      new ConfigService({ REDIS_SENTINELS: 'sentinel-0:26379' }),
+      fixtureConfig({ REDIS_SENTINELS: 'sentinel-0:26379' }),
     );
     const { reconnectOnError } = sentinelOptions;
     expect(
@@ -46,18 +52,16 @@ describe('buildRedisOptions', () => {
   });
 
   it('does not enable the ready check without Sentinel: a standalone node has no role to verify', () => {
-    expect(buildRedisOptions(new ConfigService({})).enableReadyCheck).toBe(
-      false,
-    );
+    expect(buildRedisOptions(fixtureConfig({})).enableReadyCheck).toBe(false);
   });
 
   it('never resends on READONLY without Sentinel: it would reconnect to the same replica forever', () => {
-    const { reconnectOnError } = buildRedisOptions(new ConfigService({}));
+    const { reconnectOnError } = buildRedisOptions(fixtureConfig({}));
     expect(reconnectOnError?.(new Error('READONLY'))).toBe(false);
   });
 
   it('fails closed for malformed Sentinel endpoints', () => {
-    const config = new ConfigService({ REDIS_SENTINELS: 'missing-port' });
+    const config = fixtureConfig({ REDIS_SENTINELS: 'missing-port' });
     expect(() => buildRedisOptions(config)).toThrow('Invalid REDIS_SENTINELS');
   });
 });

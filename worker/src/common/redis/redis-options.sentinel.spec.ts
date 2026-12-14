@@ -4,6 +4,13 @@ import { createServer, type AddressInfo, type Server, type Socket } from 'net';
 import { buildRedisOptions } from './redis-options';
 
 // Hermetic stand-ins for Sentinel and two Redis nodes, speaking just enough RESP for ioredis.
+
+// Reads only the given values: a real ConfigService falls back to process.env, so a runner's REDIS_* would leak in.
+const fixtureConfig = (values: Record<string, string>) =>
+  ({
+    get: (key: string, fallback?: string) => values[key] ?? fallback,
+  }) as unknown as ConfigService;
+
 type Handler = (args: string[]) => string;
 
 const ok = '+OK\r\n';
@@ -102,7 +109,7 @@ describe('buildRedisOptions on a standalone node', () => {
     servers.push(node);
     const client = new Redis(
       buildRedisOptions(
-        new ConfigService({
+        fixtureConfig({
           REDIS_HOST: '127.0.0.1',
           REDIS_PORT: String(node.port),
         }),
@@ -152,7 +159,7 @@ describe('buildRedisOptions through Sentinel (READONLY incident)', () => {
     servers.push(replicaSrv, masterSrv, sentinelSrv);
     const client = new Redis(
       buildRedisOptions(
-        new ConfigService({
+        fixtureConfig({
           REDIS_SENTINELS: `127.0.0.1:${sentinelSrv.port}`,
           REDIS_SENTINEL_MASTER: 'mymaster',
         }),

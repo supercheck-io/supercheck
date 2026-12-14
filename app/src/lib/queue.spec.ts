@@ -696,13 +696,14 @@ describe("buildRedisOptions", () => {
       expect(reconnectOnError?.(new Error("NOSCRIPT"))).toBe(false);
       // The ready check is where ioredis rejects a Sentinel-resolved node that is not the master.
       expect(sentinelOptions.enableReadyCheck).toBe(true);
+      delete process.env.REDIS_SENTINELS;
+      // Standalone reconnects to the same node, so resending would loop forever.
+      expect(buildRedisOptions().reconnectOnError?.(new Error("READONLY"))).toBe(false);
+      // Without Sentinel ioredis never checks the role, so the ready check (INFO) would only add a failure mode.
+      expect(buildRedisOptions().enableReadyCheck).toBe(false);
     } finally {
       if (previous === undefined) delete process.env.REDIS_SENTINELS;
       else process.env.REDIS_SENTINELS = previous;
     }
-    // Standalone reconnects to the same node, so resending would loop forever.
-    expect(buildRedisOptions().reconnectOnError?.(new Error("READONLY"))).toBe(false);
-    // Without Sentinel ioredis never checks the role, so the ready check (INFO) would only add a failure mode.
-    expect(buildRedisOptions().enableReadyCheck).toBe(false);
   });
 });
