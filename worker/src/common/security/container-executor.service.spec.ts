@@ -781,6 +781,91 @@ describe('ContainerExecutorService', () => {
       });
     });
 
+    describe('pod that never starts', () => {
+      const runWithPendingPod = async (
+        podAfterDelete: unknown,
+        outcome = { exitCode: 124, timedOut: true, cancelled: false },
+      ) => {
+        const deleteNamespacedJob = jest.fn().mockResolvedValue({});
+        service['batchApi'] = {
+          createNamespacedJob: jest
+            .fn()
+            .mockResolvedValue({ metadata: { uid: 'job-uid' } }),
+          deleteNamespacedJob,
+        } as unknown as NonNullable<(typeof service)['batchApi']>;
+        service['coreApi'] = {
+          readNamespacedPod:
+            podAfterDelete instanceof Error
+              ? jest.fn().mockRejectedValue(podAfterDelete)
+              : jest.fn().mockResolvedValue(podAfterDelete),
+        } as unknown as NonNullable<(typeof service)['coreApi']>;
+        service['createExecutionSecret'] = jest
+          .fn()
+          .mockResolvedValue(undefined);
+        service['waitForExecutionPod'] = jest.fn().mockResolvedValue('pod');
+        service['startLogStreamWithReconnect'] = jest
+          .fn()
+          .mockReturnValue(new AbortController());
+        service['fetchPodLogsSnapshot'] = jest.fn().mockResolvedValue('');
+        service['waitForExecutionOutcome'] = jest
+          .fn()
+          .mockResolvedValue(outcome);
+        service['deleteExecutionJob'] = jest.fn().mockResolvedValue(undefined);
+        const result = await service.executeInContainer(null, ['node'], {
+          ...defaultOptions,
+          runId: 'run-pending',
+        });
+        return { result, deleteNamespacedJob };
+      };
+
+      it.each([
+        ['is still Pending', { status: { phase: 'Pending' } }],
+        ['is already gone', new Error('HTTP-Code: 404 pods "pod" not found')],
+      ])(
+        're-queues a timed-out run whose pod %s instead of reporting a timeout',
+        async (_label, pod) => {
+          const { result, deleteNamespacedJob } = await runWithPendingPod(pod);
+          expect(deleteNamespacedJob).toHaveBeenCalledTimes(1);
+          expect(result).toMatchObject({
+            success: false,
+            capacityExhausted: true,
+            started: false,
+            timedOut: false,
+            billableMs: 0,
+            error: EXECUTION_QUOTA_ERROR,
+          });
+        },
+      );
+
+      it.each([
+        [
+          'the execution container started after the last poll',
+          {
+            status: {
+              containerStatuses: [
+                { name: 'execution', state: { running: { startedAt: 'x' } } },
+              ],
+            },
+          },
+        ],
+        ['the pod cannot be read', new Error('connect ECONNREFUSED')],
+      ])('keeps the timeout result when %s', async (_label, pod) => {
+        const { result } = await runWithPendingPod(pod);
+        expect(result.capacityExhausted).toBeUndefined();
+        expect(result).toMatchObject({ success: false, timedOut: true });
+        expect(result.error).toContain('timed out');
+      });
+
+      it('does not re-queue a run that finished or was not timed out', async () => {
+        const { result, deleteNamespacedJob } = await runWithPendingPod(
+          { status: { phase: 'Pending' } },
+          { exitCode: 1, timedOut: false, cancelled: false },
+        );
+        expect(deleteNamespacedJob).not.toHaveBeenCalled();
+        expect(result.capacityExhausted).toBeUndefined();
+      });
+    });
+
     it('logs artifact extraction failure text only on a [run-output] line', async () => {
       const errorSpy = jest
         .spyOn(Logger.prototype, 'error')

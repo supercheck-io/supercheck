@@ -1220,6 +1220,33 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           outcome.exitCode === 137 ||
           outcome.exitCode === 143);
       killed = killed || (outcome.cancelled && !interrupted);
+      // The pod stayed Pending for the whole run timeout (no node free, a slow node scale-up or image
+      // pull): nothing ran. That is the cluster's capacity, not the run's result, so re-queue it like a
+      // full quota instead of reporting a timeout (which a synthetic monitor would record as "down").
+      if (
+        outcome.timedOut &&
+        !killed &&
+        !interrupted &&
+        !hasStartEvidence(startEvidence) &&
+        (await this.confirmPodNeverStarted(jobName, podName))
+      ) {
+        this.logger.warn(
+          `[${jobName}] Execution pod ${podName} never started within the run timeout; the run is re-queued`,
+        );
+        if (logAbort) logAbort.abort();
+        return {
+          success: false,
+          exitCode: 1,
+          stdout: '',
+          stderr: EXECUTION_QUOTA_ERROR,
+          duration: Date.now() - startTime,
+          billableMs: 0,
+          timedOut: false,
+          started: false,
+          capacityExhausted: true,
+          error: EXECUTION_QUOTA_ERROR,
+        };
+      }
       if (
         outcome.exitCode === 0 &&
         options.extractFromContainer &&
@@ -2001,6 +2028,53 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         fieldSelector: `involvedObject.name=${jobName},reason=SuccessfulCreate`,
       });
       return items.length === 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * True when the execution container of a timed-out pod never started, so a re-queued run cannot
+   * execute twice. The Job is deleted first (a pod that is still Pending is then removed, not started),
+   * and the pod is read once more: gone, or still without a started execution container, means unstarted.
+   * Any error answers false, which keeps the plain timeout result.
+   */
+  private async confirmPodNeverStarted(
+    jobName: string,
+    podName: string,
+  ): Promise<boolean> {
+    try {
+      await this.batchApi!.deleteNamespacedJob({
+        name: jobName,
+        namespace: this.executionNamespace,
+        gracePeriodSeconds: 0,
+        propagationPolicy: 'Background',
+      }).catch((error: unknown) => {
+        if ((error as { code?: unknown })?.code !== 404) throw error;
+      });
+      let pod: k8s.V1Pod;
+      try {
+        pod = await this.coreApi!.readNamespacedPod({
+          name: podName,
+          namespace: this.executionNamespace,
+        });
+      } catch (podError) {
+        const msg =
+          podError instanceof Error ? podError.message : String(podError);
+        if (
+          (podError as { code?: unknown })?.code === 404 ||
+          msg.includes('404') ||
+          msg.includes('NotFound') ||
+          msg.includes('not found')
+        ) {
+          return true;
+        }
+        throw podError;
+      }
+      const state = pod.status?.containerStatuses?.find(
+        (container) => container.name === 'execution',
+      )?.state;
+      return !state?.running && !state?.terminated;
     } catch {
       return false;
     }
