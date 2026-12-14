@@ -145,6 +145,8 @@ export async function authenticateWithApi(
   const origin = new URL(baseURL).origin;
   const api = await apiRequest.newContext({
     baseURL,
+    // Cloudflare Access cookie when the target sits behind Access; empty otherwise.
+    storageState: 'access-auth-state.json',
     extraHTTPHeaders: {
       Origin: origin,
       Referer: `${origin}/sign-in`,

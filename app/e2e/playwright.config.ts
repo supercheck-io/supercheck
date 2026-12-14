@@ -19,6 +19,9 @@ if (!process.env.E2E_BASE_URL && !process.argv.includes('--list')) {
 export default defineConfig({
   testDir: './tests',
 
+  /* Behind Cloudflare Access, exchanges the CI service token for an Access cookie (access-auth-state.json). */
+  globalSetup: './global-setup.ts',
+
   /* The suite mutates a shared test account, so files must not overlap freely. */
   fullyParallel: false,
 
@@ -69,6 +72,7 @@ export default defineConfig({
     {
       name: 'setup',
       testMatch: /auth\.setup\.ts/,
+      use: { storageState: 'access-auth-state.json' },
     },
     {
       name: 'chromium',

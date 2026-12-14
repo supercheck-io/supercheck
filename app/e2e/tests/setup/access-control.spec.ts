@@ -52,7 +52,7 @@ test.describe('Project setup access control @setup', SIGN_UP_GATED, () => {
     const created = await creator.page.request.post('/api/cli-tokens', { data: { name: `setup-bearer-${Date.now()}` }, headers: { Origin: origin } });
     expect(created.status()).toBe(201);
     const token = ((await created.json()) as { token: { id: string; key: string } }).token;
-    const signedOut = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+    const signedOut = await browser.newContext({ baseURL, storageState: 'access-auth-state.json' });
     try {
       const bearer = { Authorization: `Bearer ${token.key}` };
       for (const call of [...setupCalls(creator.projectId), { method: 'GET', url: '/api/me/preferences' }]) {

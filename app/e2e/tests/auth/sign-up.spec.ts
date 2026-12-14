@@ -13,7 +13,7 @@
 
 import { test, expect } from "../../fixtures/checkpoint.fixture";
 
-test.use({ storageState: { cookies: [], origins: [] } });
+test.use({ storageState: 'access-auth-state.json' });
 import { SignInPage, SignUpPage } from "../../pages/auth";
 import { routes } from "../../utils/env";
 

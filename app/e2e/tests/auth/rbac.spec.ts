@@ -20,7 +20,7 @@ import { waitForHydration } from '../../utils/hydration';
 
 test.describe('RBAC - Unauthenticated Access @auth @rbac @security', () => {
   // Override global storage state to test unauthenticated access
-  test.use({ storageState: { cookies: [], origins: [] } });
+  test.use({ storageState: 'access-auth-state.json' });
 
   /**
    * AUTH-042: Unauthenticated users cannot access protected routes
@@ -290,7 +290,7 @@ test.describe('RBAC - UI Element Visibility @auth @rbac', () => {
 
 test.describe('RBAC - API Authorization @auth @rbac @security', () => {
   // Override global storage state to test unauthenticated access
-  test.use({ storageState: { cookies: [], origins: [] } });
+  test.use({ storageState: 'access-auth-state.json' });
 
   /**
    * Unauthenticated callers get a 401 before any tenant scoping runs.

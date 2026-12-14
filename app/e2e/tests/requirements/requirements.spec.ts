@@ -75,7 +75,7 @@ test.describe('Requirements lifecycle @requirements @critical', () => {
 });
 
 test.describe('Requirements authorization @requirements @security @critical', () => {
-  test.use({ storageState: { cookies: [], origins: [] } });
+  test.use({ storageState: 'access-auth-state.json' });
 
   test('rejects unauthenticated requirement reads', async ({ request }) => {
     const response = await request.get('/api/requirements');

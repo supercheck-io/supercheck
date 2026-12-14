@@ -16,7 +16,7 @@
 import { type BrowserContext, type Page } from "@playwright/test";
 import { test, expect } from "../../fixtures/checkpoint.fixture";
 
-test.use({ storageState: { cookies: [], origins: [] } });
+test.use({ storageState: 'access-auth-state.json' });
 
 import { SignInPage, ForgotPasswordPage } from "../../pages/auth";
 import { env, routes } from "../../utils/env";

@@ -144,7 +144,7 @@ test.describe("CLI project-config deployment @api @cli @critical", () => {
   }) => {
     const anonymous = await playwright.request.newContext({
       baseURL,
-      storageState: { cookies: [], origins: [] },
+      storageState: 'access-auth-state.json',
     });
     try {
       for (const mode of ["dry_run", "apply"]) {

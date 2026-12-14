@@ -16,7 +16,7 @@ test.describe('Monitor create pre-fill from the free tools @monitors', () => {
   });
 
   test('a signed-out visitor is sent to sign-in with the form as next @high @positive', async ({ browser }) => {
-    const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    const context = await browser.newContext({ storageState: 'access-auth-state.json' });
     const page = await context.newPage();
     const form = `/monitors/create?type=website&url=${encodeURIComponent('https://example.com/')}&name=example.com`;
     await page.goto(form);

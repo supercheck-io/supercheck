@@ -9,7 +9,7 @@
 
 import { test, expect } from '../../fixtures/auth.fixture';
 
-test.use({ storageState: { cookies: [], origins: [] } });
+test.use({ storageState: 'access-auth-state.json' });
 
 import { SignInPage } from '../../pages/auth';
 import { waitForSignInUnlocked } from '../../utils/api-auth';

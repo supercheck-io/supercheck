@@ -236,7 +236,7 @@ test.describe('CLI tokens and project variables @auth @security', () => {
   test('CLI token and variable APIs reject unauthenticated access @high @security', async ({ playwright }) => {
     const unauthenticated = await playwright.request.newContext({
       baseURL: test.info().project.use.baseURL,
-      storageState: { cookies: [], origins: [] },
+      storageState: 'access-auth-state.json',
     });
 
     try {

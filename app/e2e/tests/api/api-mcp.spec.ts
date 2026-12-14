@@ -21,7 +21,7 @@ test.describe('Health, CLI and automation API contracts @api @critical', () => {
   test('CLI project config rejects an unauthenticated request', async ({ playwright }) => {
     const unauthenticated = await playwright.request.newContext({
       baseURL: test.info().project.use.baseURL,
-      storageState: { cookies: [], origins: [] },
+      storageState: 'access-auth-state.json',
     });
 
     try {

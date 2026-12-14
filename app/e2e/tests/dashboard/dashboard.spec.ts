@@ -63,7 +63,7 @@ test.describe('Dashboard contracts @dashboard', () => {
 });
 
 test.describe('Dashboard authentication @dashboard @security', () => {
-  test.use({ storageState: { cookies: [], origins: [] } });
+  test.use({ storageState: 'access-auth-state.json' });
   test('rejects dashboard API and redirects dashboard UI @critical @security @negative', async ({ page, request }) => {
     const response = await request.get('/api/dashboard');
     expect(response.status()).toBe(401);

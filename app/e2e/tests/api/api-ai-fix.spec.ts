@@ -11,7 +11,7 @@ const VALID_BODY = {
 };
 
 test.describe('AI Fix API unauthenticated contracts @api @critical', () => {
-  test.use({ storageState: { cookies: [], origins: [] } });
+  test.use({ storageState: 'access-auth-state.json' });
 
   for (const endpoint of ENDPOINTS) {
     test(`${endpoint} rejects a well-formed unauthenticated request with 401`, async ({ request }) => {

@@ -77,7 +77,7 @@ test.describe('Session invalidation @auth @security', () => {
   }) => {
     const unauthenticated = await playwright.request.newContext({
       baseURL,
-      storageState: { cookies: [], origins: [] },
+      storageState: 'access-auth-state.json',
     });
     try {
       for (const method of ['get', 'post'] as const) {

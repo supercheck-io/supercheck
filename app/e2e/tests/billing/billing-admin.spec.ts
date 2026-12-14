@@ -164,7 +164,7 @@ test.describe('Super admin console @admin @security', SUPER_ADMIN_GATED, () => {
 });
 
 test.describe('Billing and audit authentication @admin @billing @security', () => {
-  test.use({ storageState: { cookies: [], origins: [] } });
+  test.use({ storageState: 'access-auth-state.json' });
 
   test('billing and audit APIs reject unauthenticated callers @high @security', async ({ request }) => {
     for (const endpoint of ['/api/billing/current', '/api/billing/usage', '/api/audit']) {

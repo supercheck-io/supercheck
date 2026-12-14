@@ -245,7 +245,7 @@ test.describe('Advanced execution contracts @execution', () => {
 
     const unauthenticated = await playwright.request.newContext({
       baseURL: test.info().project.use.baseURL,
-      storageState: { cookies: [], origins: [] },
+      storageState: 'access-auth-state.json',
     });
     try {
       for (const endpoint of ['/api/executions/running', '/api/locations/available']) {

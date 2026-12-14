@@ -94,7 +94,7 @@ test.describe('Notification providers lifecycle @alerts @channels', () => {
 });
 
 test.describe('Notification provider authentication @alerts @security', () => {
-  test.use({ storageState: { cookies: [], origins: [] } });
+  test.use({ storageState: 'access-auth-state.json' });
 
   test('requires authentication for list, create, update, and delete @critical @security', async ({ request }) => {
     const unknownId = '01900000-0000-7000-8000-000000000000';

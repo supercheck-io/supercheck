@@ -19,7 +19,7 @@ test.describe('Invitation validation @auth @invitations', () => {
 });
 
 test.describe('Invitation public authorization @auth @invitations @security', () => {
-  test.use({ storageState: { cookies: [], origins: [] } });
+  test.use({ storageState: 'access-auth-state.json' });
 
   test('unknown invitation returns exact not-found contracts in API and UI @high @negative', async ({
     request,

@@ -46,7 +46,7 @@ test.describe(
   'CLI device login API contracts @api @auth @critical',
   { annotation: { type: ENV_GATED, description: DEVICE_AUTH_DISABLED } },
   () => {
-    test.use({ storageState: { cookies: [], origins: [] } });
+    test.use({ storageState: 'access-auth-state.json' });
 
     test('device code returns a short-lived grant and no credential', async ({ request }) => {
       await requireDeviceAuth(request);

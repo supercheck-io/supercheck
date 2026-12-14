@@ -95,7 +95,7 @@ test.describe('Recorder web integration @recorder', () => {
   }) => {
     const unauthenticated = await playwright.request.newContext({
       baseURL: test.info().project.use.baseURL,
-      storageState: { cookies: [], origins: [] },
+      storageState: 'access-auth-state.json',
     });
     try {
       for (const method of ['post', 'delete'] as const) {
