@@ -35,7 +35,7 @@ flowchart LR
 ## Test design
 
 - Test observable behavior and invariants, not implementation wording.
-- See a bug-fix test fail before trusting it (AGENTS.md, coverage rule 4): commit the fix (or copy the fixed source files to a `mktemp -d` directory), restore only the source files to the base revision with `git checkout <base> -- <files>`, keep the new test, confirm it fails for the expected reason, then put the fix back. Do not use `git stash` (it can carry unrelated work) or `git restore` on an uncommitted fix (it deletes it). A test that also passes on the old code is not regression coverage.
+- See a bug-fix test fail before trusting it (AGENTS.md, coverage rule 4). Commit the fix and its test first, so nothing can be lost. Then put only the source files back to the base revision (`git checkout <base> -- <files>`, and delete files the fix added), keep the new test, confirm it fails for the expected reason, and restore with `git checkout HEAD -- <files>`. Do not use `git stash`; it can carry unrelated work. A test that also passes on the old code is not regression coverage.
 - For pure rules with a wide input range (limits, schedules, money, parsers, URL policy), add a property test with `fast-check` (an `app` devDependency only; ask before adding it to another package) (example: `app/src/lib/outbound-address-policy.fuzz.spec.ts`) next to a few literal cases.
 - Include happy path, validation failure, authorization denial, tenant isolation, dependency failure, timeout/cancellation, retries/idempotency, and cleanup where applicable.
 - Use deterministic clocks/IDs/providers where useful without bypassing production logic.
