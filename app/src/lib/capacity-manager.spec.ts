@@ -81,6 +81,7 @@ const mockRedis: Record<string, unknown> = {
   zrem: mockRedisZrem,
   zrank: mockRedisZrank,
   zscore: mockRedisZscore,
+  zrangebyscore: jest.fn().mockResolvedValue([]),
   smembers: mockRedisSmembers,
   sadd: mockRedisSadd,
   mget: mockRedisMget,
@@ -1345,8 +1346,14 @@ describe('Queued-organization index', () => {
     await manager.processQueuedJobs();
     expect(mockCheckCapacityLimits).toHaveBeenCalledWith('org-a');
     expect(mockRedisEval).toHaveBeenCalledWith(
-      expect.stringContaining("SREM"), 2, queuedKey('org-a'), 'capacity:queued-orgs', 'org-a',
+      expect.stringMatching(/SREM[^]*else[^]*EXPIRE[^]*SADD/), 2, queuedKey('org-a'), 'capacity:queued-orgs', 'org-a', 86400,
     );
+    // Entries older than their 48 h payload are looked up for discarding, newer ones stay.
+    const zrangebyscore = mockRedis.zrangebyscore as jest.Mock;
+    expect(zrangebyscore).toHaveBeenCalledWith(queuedKey('org-a'), '-inf', expect.stringMatching(/^\(-?\d+$/), 'WITHSCORES');
+    const cutoff = Number((zrangebyscore.mock.calls.at(-1)![2] as string).slice(1));
+    expect(Date.now() - cutoff).toBeGreaterThanOrEqual(2 * 86400 * 1000);
+    expect(Date.now() - cutoff).toBeLessThan(2 * 86400 * 1000 + 60_000);
   });
 
   it('scans the keyspace once, then at most once a minute, and indexes what it finds', async () => {

@@ -11,7 +11,7 @@ import { getStoredBaseUrl, getStoredOrganization, getStoredProject } from '../au
 import { logger } from '../utils/logger.js'
 import { ensureGitignoreEntries } from '../utils/gitignore.js'
 import { jobCronWarning } from '../utils/cron.js'
-import { UNEVALUATED_MONITOR_CONFIG_KEYS } from '../utils/monitor-config-keys.js'
+import { MONITOR_CONFIG_KEYS, UNEVALUATED_MONITOR_CONFIG_KEYS } from '../utils/monitor-config-keys.js'
 import { normalizeAlertConfig } from '../utils/alert-config.js'
 import { unsupportedField } from '../utils/unsupported.js'
 import { withSpinner } from '../utils/spinner.js'
@@ -447,6 +447,12 @@ export function buildMonitorDefinitions(
       delete config.mcpState
       // Legacy keys no check evaluates; the server now rejects them on write, so a pulled config must not carry them.
       for (const key of UNEVALUATED_MONITOR_CONFIG_KEYS) delete config[key]
+      // Keys the server stored but no check reads would fail `validate`; leave them out and say so.
+      const unknown = Object.keys(config).filter((key) => !MONITOR_CONFIG_KEYS.has(key))
+      if (unknown.length > 0) {
+        logger.warn(`Monitor "${m.name}" config has unknown keys that were left out: ${unknown.join(', ')}`)
+        for (const key of unknown) delete config[key]
+      }
 
       // Clean up default playwrightOptions (retries:0, timeout:300000, headless:true)
       if (config.playwrightOptions && typeof config.playwrightOptions === 'object') {

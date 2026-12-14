@@ -939,6 +939,14 @@ export async function updateComponent(
     if (validatedData.name !== undefined) updateData.name = validatedData.name;
     if (validatedData.description !== undefined) updateData.description = validatedData.description;
     if (validatedData.status !== undefined) updateData.status = validatedData.status;
+    // A new status set by hand replaces the outage a manual resolve kept, so reconciliation must not reset it. The form
+    // always sends the status, so an unchanged one keeps the suppression. Compared on the locked row, not the read above.
+    const suppression =
+      validatedData.status === undefined
+        ? {}
+        : {
+            autoIncidentSuppressed: sql`CASE WHEN ${statusPageComponents.status} = ${validatedData.status} THEN ${statusPageComponents.autoIncidentSuppressed} ELSE false END`,
+          };
     if (validatedData.showcase !== undefined) updateData.showcase = validatedData.showcase;
     if (validatedData.onlyShowIfDegraded !== undefined)
       updateData.onlyShowIfDegraded = validatedData.onlyShowIfDegraded;
@@ -961,7 +969,7 @@ export async function updateComponent(
       if (linkedMonitorIds !== undefined) await lockLiveMonitors(tx, ctx, linkedMonitorIds);
       const [row] = await tx
         .update(statusPageComponents)
-        .set(updateData)
+        .set({ ...updateData, ...suppression })
         .where(
           and(
             eq(statusPageComponents.id, componentId),

@@ -883,13 +883,21 @@ describe('k6 execution admission', () => {
       {} as Dependencies[7],
     );
     const result = await processor.process({
-      data: { runId: 'run-id', location: 'eu' },
+      data: {
+        runId: 'run-id',
+        location: 'eu',
+        organizationId: 'org-1',
+        projectId: 'proj-1',
+      },
     } as never);
     expect(result).toMatchObject({
       success: false,
       error: 'Cancellation requested by user',
     });
-    expect(claimRunExecution).toHaveBeenCalledWith('run-id');
+    expect(claimRunExecution).toHaveBeenCalledWith('run-id', {
+      organizationId: 'org-1',
+      projectId: 'proj-1',
+    });
     expect(finalizeCancelledRun).toHaveBeenCalledWith('run-id');
     expect(runK6Test).not.toHaveBeenCalled();
     expect(updateRunStatus).not.toHaveBeenCalled();

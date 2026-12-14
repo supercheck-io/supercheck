@@ -230,6 +230,17 @@ describe('reconcile', () => {
     expect(details).not.toContain('local-secret')
   })
 
+  it('does not report phantom updates for email lists and empty monitor configs', () => {
+    const email = reconcile([local({ id: 'id-1', type: 'notificationProvider', definition: { name: 'E', type: 'email', config: { emails: ['a@example.com', 'b@example.com'], name: 'E' } } })],
+      [remote({ type: 'notificationProvider', raw: { name: 'E', type: 'email', config: { emails: 'a@example.com, b@example.com', name: 'E' } } })])
+    expect(email[0].action).toBe('no-change')
+    const other = reconcile([local({ id: 'id-1', type: 'notificationProvider', definition: { name: 'E', type: 'email', config: { emails: ['c@example.com'], name: 'E' } } })],
+      [remote({ type: 'notificationProvider', raw: { name: 'E', type: 'email', config: { emails: 'a@example.com', name: 'E' } } })])
+    expect(other[0].action).toBe('update')
+    const ping = reconcile([local({ id: 'id-1', type: 'monitor', definition: { name: 'P', config: {} } })], [remote({ type: 'monitor', raw: { name: 'P' } })])
+    expect(ping[0].action).toBe('no-change')
+  })
+
   it('treats a local empty string as matching an unset status page or requirement field', () => {
     const page = reconcile([local({ id: 'id-1', type: 'statusPage', definition: { name: 'A', supportUrl: '' } })], [remote({ type: 'statusPage', raw: { name: 'A' } })])
     expect(page[0].action).toBe('no-change')

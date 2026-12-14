@@ -40,10 +40,10 @@ export async function writeStatusPageIncidentUpdate(
   userId: string | null,
   expectedStatus?: string,
 ) {
-  const suppresses = data.status === "resolved" && existing.sourceComponentId;
+  const mayResolveSource = data.status === "resolved" && existing.sourceComponentId;
   // Lock every component this resolve may write before the incident, matching reconciliation order (components, then
   // incidents: automatic incidents and maintenance windows), so the two cannot deadlock.
-  if (data.status === "resolved" && (suppresses || data.restoreComponentStatus)) {
+  if (data.status === "resolved" && (mayResolveSource || data.restoreComponentStatus)) {
     await tx
       .select({ id: statusPageComponents.id })
       .from(statusPageComponents)
@@ -57,6 +57,13 @@ export async function writeStatusPageIncidentUpdate(
       )
       .orderBy(statusPageComponents.id)
       .for("update");
+  }
+  // Only the move into resolved suppresses: a follow-up note on a resolved incident must not reclaim a status set by
+  // hand since. Read under the incident lock, so a concurrent reopen still counts as a move into resolved.
+  let suppresses = false;
+  if (mayResolveSource) {
+    const [locked] = await tx.select({ status: incidents.status }).from(incidents).where(eq(incidents.id, existing.id)).for("update");
+    suppresses = locked?.status !== "resolved";
   }
   if (expectedStatus) {
     const [current] = await tx

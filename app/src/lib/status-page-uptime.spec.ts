@@ -40,6 +40,27 @@ describe("combineMonitorDay", () => {
     const quietDown = { weight: 1, totalChecks: 1, successfulChecks: 0 };
     expect(combineMonitorDay([busy, quietDown], "weighted_average", 1).successfulChecks).toBe(5000);
   });
+  it("failureThreshold keeps the day up for every method, as the badge does", () => {
+    for (const method of ["majority_vote", "best_case", "worst_case"])
+      expect(combineMonitorDay([up, down], method, 2)).toEqual({ totalChecks: 100, successfulChecks: 100 });
+    // weighted_average keeps its fixed per-day scale, so clean and failing days weigh the same in the 90-day sum.
+    expect(combineMonitorDay([up, down], "weighted_average", 2)).toEqual({ totalChecks: 10000, successfulChecks: 10000 });
+    expect(combineMonitorDay([up, up], "weighted_average", 1)).toEqual({ totalChecks: 10000, successfulChecks: 10000 });
+  });
+  it("a clean day keeps the selected monitor's volume, so it weighs like a failing day", () => {
+    const small = { weight: 1, totalChecks: 10, successfulChecks: 10 };
+    const big = { weight: 1, totalChecks: 100, successfulChecks: 100 };
+    expect(combineMonitorDay([small, big], "worst_case", 1)).toEqual({ totalChecks: 10, successfulChecks: 10 });
+    expect(combineMonitorDay([{ ...small, successfulChecks: 0 }, big], "worst_case", 1)).toEqual({ totalChecks: 10, successfulChecks: 0 });
+    // A monitor with no checks that day never stands in for a clean one.
+    expect(combineMonitorDay([{ ...small, totalChecks: 0, successfulChecks: 0 }, big], "worst_case", 1)).toEqual({ totalChecks: 100, successfulChecks: 100 });
+    for (const method of ["best_case", "majority_vote", "weighted_average"])
+      expect(combineMonitorDay([big, { ...small, totalChecks: 0, successfulChecks: 0 }], method, 1).totalChecks).toBeGreaterThan(0);
+    // With no observations at all the day stays empty.
+    expect(combineMonitorDay([{ ...small, totalChecks: 0, successfulChecks: 0 }], "best_case", 1)).toEqual({ totalChecks: 0, successfulChecks: 0 });
+    // A threshold above the monitor count still picks a monitor.
+    expect(combineMonitorDay([small, big], "worst_case", 5).totalChecks).toBeGreaterThan(0);
+  });
   it("majority_vote resolves an even tie to the worse monitor", () => {
     expect(combineMonitorDay([up, down], "majority_vote", 1)).toEqual({ totalChecks: 100, successfulChecks: 0 });
   });

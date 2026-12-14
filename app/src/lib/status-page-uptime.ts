@@ -30,23 +30,27 @@ export type MonitorDayCounts = {
  * shortcut: majority_vote uses the median monitor, not a per-bucket vote.
  */
 export function combineMonitorDay(
-  monitors: MonitorDayCounts[],
+  allMonitors: MonitorDayCounts[],
   method: string,
   failureThreshold: number,
 ): { totalChecks: number; successfulChecks: number } {
+  // A monitor with no checks that day says nothing; selecting it would turn an observed day grey.
+  const observed = allMonitors.filter((m) => m.totalChecks > 0);
+  const monitors = observed.length ? observed : allMonitors;
   if (monitors.length === 0) return { totalChecks: 0, successfulChecks: 0 };
   const ratio = (m: MonitorDayCounts) =>
     m.totalChecks === 0 ? 1 : m.successfulChecks / m.totalChecks;
+  // Like the status aggregator for every method: fewer failing monitors than the threshold keep the component up.
+  // shortcut: counts monitors with any downtime that day, not monitors down at the same time; a per-check
+  // timeline would be exact if two monitors failing at different hours ever matter.
+  const clean = monitors.filter((m) => ratio(m) < 1).length < Math.max(failureThreshold, 1);
   if (method === "weighted_average") {
+    // A fixed scale, so clean and failing days weigh the same in the 90-day sum.
+    if (clean) return { totalChecks: 10000, successfulChecks: 10000 };
     // Weight monitors equally per check ratio (as the status aggregator does), not per check volume.
     const weights = monitors.reduce((sum, m) => sum + m.weight, 0) || 1;
     const mean = monitors.reduce((sum, m) => sum + m.weight * ratio(m), 0) / weights;
     return { totalChecks: 10000, successfulChecks: Math.round(mean * 10000) };
-  }
-  // Fewer monitors than the threshold can never fail the component.
-  if (failureThreshold > monitors.length) {
-    const total = Math.max(...monitors.map((m) => m.totalChecks));
-    return { totalChecks: total, successfulChecks: total };
   }
   const worstFirst = [...monitors].sort((a, b) => ratio(a) - ratio(b));
   const index =
@@ -54,9 +58,10 @@ export function combineMonitorDay(
       ? worstFirst.length - 1
       : method === "majority_vote"
         ? Math.floor((worstFirst.length - 1) / 2) // lower median: ties resolve to the worse monitor
-        : Math.max(failureThreshold, 1) - 1;
+        : Math.min(Math.max(failureThreshold, 1), worstFirst.length) - 1;
+  // The selected monitor's volume either way, so a clean day weighs the same as a failing one in the 90-day sum.
   const { totalChecks, successfulChecks } = worstFirst[index];
-  return { totalChecks, successfulChecks };
+  return { totalChecks, successfulChecks: clean ? totalChecks : successfulChecks };
 }
 
 const DAY_MS = 86_400_000;

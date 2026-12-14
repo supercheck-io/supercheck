@@ -104,6 +104,8 @@ describe('monitor create and update with the flags', () => {
   it('create refuses a flag its type cannot use before any request', async () => {
     await expect(run('create', '--name', 'P', '--type', 'ping_host', '--url', 'example.com', '--keyword', 'a')).rejects.toThrow(configError('--keyword applies only'))
     await expect(run('create', '--name', 'H', '--type', 'heartbeat', '--every', '1h', '--failure-threshold', '2')).rejects.toThrow(configError('do not apply to heartbeat'))
+    await expect(run('create', '--name', 'S', '--url', 'https://example.com', '--port', '443')).rejects.toThrow(configError('--port applies only to --type port_check'))
+    await expect(run('create', '--name', 'S', '--url', 'https://example.com', '--protocol', 'tcp')).rejects.toThrow(configError('--protocol applies only to'))
     expect(mockPost).not.toHaveBeenCalled()
   })
   it('create sends alert flags for a heartbeat', async () => {

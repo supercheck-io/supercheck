@@ -1,4 +1,6 @@
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { EXECUTION_POD_WAIT_MS } from '../../common/security/container-executor.service';
+import { EGRESS_GUARD_MAX_WAIT_MS } from '../../common/security/egress-guard';
 import {
   ExecutionAdmissionService,
   ExecutionCapacityError,
@@ -225,6 +227,12 @@ describe('reserve', () => {
       ).toBeLessThanOrEqual(3_600_000);
     },
   );
+
+  it('limited run overhead covers the pod wait and the egress guard', () => {
+    expect(LIMITED_RUN_OVERHEAD_MS).toBeGreaterThan(
+      EXECUTION_POD_WAIT_MS + EGRESS_GUARD_MAX_WAIT_MS,
+    );
+  });
 
   it('caps a reservation to the remaining entitlement lifetime', async () => {
     const { service } = build({

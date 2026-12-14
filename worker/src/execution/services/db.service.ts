@@ -1,4 +1,5 @@
 import { canPersistRunCallback } from './run-callback';
+import { UnrecoverableError } from 'bullmq';
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -764,7 +765,37 @@ export class DbService implements OnModuleInit {
       );
   }
 
-  async claimRunExecution(runId: string): Promise<boolean> {
+  /**
+   * `scope` is the tenant the queue payload claims for the run. A mismatch with the stored run throws an
+   * UnrecoverableError without executing or writing (a legacy run with no stored project skips the check).
+   */
+  async claimRunExecution(
+    runId: string,
+    scope?: { organizationId?: string; projectId?: string },
+  ): Promise<boolean> {
+    if (scope && (scope.organizationId || scope.projectId)) {
+      const [owner] = await this.db
+        .select({
+          projectId: runs.projectId,
+          organizationId: schema.projects.organizationId,
+        })
+        .from(runs)
+        .leftJoin(schema.projects, eq(schema.projects.id, runs.projectId))
+        .where(eq(runs.id, runId))
+        .limit(1);
+      if (
+        owner?.projectId &&
+        ((scope.projectId && scope.projectId !== owner.projectId) ||
+          (scope.organizationId &&
+            scope.organizationId !== owner.organizationId))
+      ) {
+        // The payload is the untrusted side: fail the queue job without touching the stored run, which may be live
+        // elsewhere. Not `false`, which callers treat as a cancellation.
+        throw new UnrecoverableError(
+          `[${runId}] Queue payload tenant does not match the run; refusing to execute`,
+        );
+      }
+    }
     await this.cancelRunOfPendingTenant(runId);
     const [claimed] = await this.db
       .update(runs)

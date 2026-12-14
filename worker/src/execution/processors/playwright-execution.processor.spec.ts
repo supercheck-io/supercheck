@@ -246,6 +246,17 @@ describe('PlaywrightExecutionProcessor', () => {
       );
     });
 
+    it('claims the run for the tenant the queue payload carries', async () => {
+      await processor.process(createMockJob(mockTestTask));
+      expect(mockDbService.claimRunExecution).toHaveBeenCalledWith(
+        mockTestTask.runId,
+        {
+          organizationId: mockTestTask.organizationId,
+          projectId: mockTestTask.projectId,
+        },
+      );
+    });
+
     it('keeps executions without a persisted run outside run admission', async () => {
       await processor.process(
         createMockJob({ ...mockTestTask, runId: undefined }),

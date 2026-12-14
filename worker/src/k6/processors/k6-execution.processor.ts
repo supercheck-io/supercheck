@@ -198,7 +198,12 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
       await job.moveToDelayed(Date.now() + 10_000, job.token);
       throw new DelayedError();
     }
-    if (!(await this.dbService.claimRunExecution(runId))) {
+    if (
+      !(await this.dbService.claimRunExecution(runId, {
+        organizationId: taskData.organizationId,
+        projectId: taskData.projectId,
+      }))
+    ) {
       // Refused because cancellation was requested, or because the run already finished (a replay of a
       // terminal run). Either way nothing is running, so end the run here (finalizing is a no-op if it is
       // already terminal) instead of leaving it queued until a recovery sweep (which is off by default).

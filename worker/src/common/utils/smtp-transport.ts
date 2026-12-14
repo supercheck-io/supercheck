@@ -23,6 +23,9 @@ type Sender = {
 type SmtpSetup =
   { error: string } | { config: SMTPPool.Options; sender: Sender };
 
+/** Stop starting new messages after this; with one message's timeouts a send stays inside the 120 s alert lease. */
+const SEND_DEADLINE_MS = 60_000;
+
 /** Failures that mean the server is unreachable: retrying the next recipient would only wait again. */
 const CONNECTION_ERROR_CODES = new Set([
   'ECONNECTION',
@@ -146,8 +149,13 @@ export async function sendMailToRecipients(
   const failedRecipients: string[] = [];
   const errors: Record<string, string> = {};
   let connectionError: string | undefined;
+  // One send stays well inside the 120 s alert claim lease (60 s plus one message's 30 s socket timeout), so a slow
+  // server cannot let the next check take the claim over and send the same alert again.
+  const deadline = Date.now() + SEND_DEADLINE_MS;
 
   for (const to of recipients) {
+    if (!connectionError && Date.now() > deadline)
+      connectionError = 'Email delivery deadline reached';
     if (connectionError) {
       failedRecipients.push(to);
       errors[to] = connectionError;

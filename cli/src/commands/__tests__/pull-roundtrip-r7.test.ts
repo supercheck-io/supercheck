@@ -17,6 +17,16 @@ describe('pull round trip', () => {
     expect(def.config).toEqual({ timeoutSeconds: 10 })
   })
 
+  it('leaves out unknown monitor config keys with a warning, so the pulled file still validates', () => {
+    mockWarn.mockClear()
+    const [def] = buildMonitorDefinitions([{
+      id: 'm', name: 'M', type: 'http_request', target: 'https://example.com',
+      config: { timeoutSeconds: 10, followRedirects: true },
+    } as never])
+    expect(def.config).toEqual({ timeoutSeconds: 10 })
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('followRedirects'))
+  })
+
   it('pulls an MCP monitor with config.mcp intact and mcpState dropped', () => {
     const mcp = { auth: { type: 'bearer', secretKey: 'MCP_TOKEN' }, requiredTools: ['search_docs'], slowMs: 3000 }
     const [def] = buildMonitorDefinitions([{

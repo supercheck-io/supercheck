@@ -20,6 +20,7 @@ jest.mock("./execution/execution-policy", () => ({
 }));
 jest.mock("./queue", () => ({ getQueues: jest.fn() }));
 import { db } from "@/utils/db";
+import { QUEUED_RUN_LOST_MESSAGE } from "./execution-errors";
 import {
   CapacityManager,
   setCapacityLogger,
@@ -330,8 +331,37 @@ suite("reserveSlot (real Redis)", () => {
     expect(await redis.sismember("capacity:queued-orgs", org)).toBe(0);
   });
 
+  it("fails and drops queue entries older than their 48 h payload, even with no free slot, and keeps newer ones", async () => {
+    const stale = randomUUID();
+    const fresh = randomUUID();
+    const kept = randomUUID();
+    await redis.zadd(`capacity:queued:${org}`, Date.now() - 49 * 3600_000, stale, Date.now(), fresh);
+    await redis.sadd("capacity:queued-orgs", org);
+    const where = jest.fn().mockResolvedValue(undefined);
+    const set = jest.fn(() => ({ where }));
+    jest.mocked(db.update).mockReturnValue({ set } as never);
+    const spy = jest.spyOn(manager as never, "processOrganizationQueue" as never).mockResolvedValue(undefined as never);
+    await manager.processQueuedJobs();
+    expect(await redis.zrange(`capacity:queued:${org}`, 0, -1)).toEqual([fresh]);
+    // The run is failed with the lost-payload reason before its entry goes.
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", errorDetails: QUEUED_RUN_LOST_MESSAGE }));
+    // A failed record keeps the entry for a later pass.
+    await redis.zadd(`capacity:queued:${org}`, Date.now() - 49 * 3600_000, kept);
+    where.mockRejectedValueOnce(new Error("db down"));
+    await manager.processQueuedJobs();
+    expect((await redis.zrange(`capacity:queued:${org}`, 0, -1)).sort()).toEqual([fresh, kept].sort());
+    // It keeps its age, so the next pass with the database back fails and drops it.
+    await manager.processQueuedJobs();
+    spy.mockRestore();
+    jest.mocked(db.update).mockReset();
+    expect(await redis.zrange(`capacity:queued:${org}`, 0, -1)).toEqual([fresh]);
+    expect(await redis.sismember("capacity:queued-orgs", org)).toBe(1);
+    await redis.del(`capacity:queued:${org}`);
+    await redis.srem("capacity:queued-orgs", org);
+  });
+
   it("discovers an organization queued by a replica that predates the index through the legacy scan", async () => {
-    await redis.zadd(`capacity:queued:${org}`, 1, randomUUID());
+    await redis.zadd(`capacity:queued:${org}`, Date.now(), randomUUID());
     const seen: string[] = [];
     const limitsSpy = jest.spyOn(manager as never, "processOrganizationQueue" as never).mockImplementation((async (id: string) => {
       seen.push(id);

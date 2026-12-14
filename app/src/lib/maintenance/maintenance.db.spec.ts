@@ -68,12 +68,14 @@ const weekly = (weekdays: number[], startsOn: string, extra: Record<string, unkn
   title: "Deploy", scope: "monitors" as const, targets: { monitorIds: [monA] }, recurrence: "weekly" as const, timezone: "UTC",
   localStartTime: "02:00", durationMinutes: 60, startsOn, weekdays, ...extra,
 });
-/** Next Monday's date, and the Monday a week before it: both series' next occurrence is the same Monday. */
-function mondays() {
-  const today = new Date();
-  const add = (8 - today.getUTCDay()) % 7 || 7;
-  const next = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + add));
-  return { next: ymd(next), before: ymd(new Date(next.getTime() - 7 * 24 * 60 * MIN)) };
+/**
+ * A date three days ahead, its weekday, and the same weekday a week earlier: both series' next occurrence is `next`.
+ * Never today, so the 02:00 start cannot fall between the two dates whatever time the test runs.
+ */
+function sameWeekday() {
+  const now = new Date();
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 3));
+  return { day: next.getUTCDay(), next: ymd(next), before: ymd(new Date(next.getTime() - 7 * 24 * 60 * MIN)) };
 }
 
 beforeAll(async () => {
@@ -645,20 +647,20 @@ describe("overlaps and identical windows (SC-392)", () => {
   });
 
   it("keeps a weekly series that only shares its next occurrence with another", async () => {
-    const { next } = mondays();
-    const monday = await createMaintenanceWindow(actor, weekly([1], next), "api");
-    if (!monday.ok) throw new Error(monday.error);
-    // Same next Monday, but Thursday joins the series: not the same schedule, so not a duplicate.
-    const mondayAndThursday = await createMaintenanceWindow(actor, weekly([1, 4], next), "api");
-    expect(mondayAndThursday).toMatchObject({ ok: true, overlapsWith: [{ id: monday.window.id, title: "Deploy" }] });
+    const { day, next } = sameWeekday();
+    const single = await createMaintenanceWindow(actor, weekly([day], next), "api");
+    if (!single.ok) throw new Error(single.error);
+    // Same next occurrence, but a second weekday joins the series: not the same schedule, so not a duplicate.
+    const twoDays = await createMaintenanceWindow(actor, weekly([day, (day + 1) % 7], next), "api");
+    expect(twoDays).toMatchObject({ ok: true, overlapsWith: [{ id: single.window.id, title: "Deploy" }] });
   });
 
   it("keeps a series that only shares its next occurrence, and a title edit neither refuses nor warns", async () => {
-    const { next, before } = mondays();
-    const first = await createMaintenanceWindow(actor, weekly([1], next), "api");
+    const { day, next, before } = sameWeekday();
+    const first = await createMaintenanceWindow(actor, weekly([day], next), "api");
     if (!first.ok) throw new Error(first.error);
-    // Started a week earlier, so the stored schedule differs although the next occurrence is the same Monday.
-    const second = await createMaintenanceWindow(actor, weekly([1], before), "api");
+    // Started a week earlier, so the stored schedule differs although the next occurrence is the same day.
+    const second = await createMaintenanceWindow(actor, weekly([day], before), "api");
     expect(second).toMatchObject({ ok: true, overlapsWith: [{ id: first.window.id, title: "Deploy" }] });
     if (!second.ok) return;
     const renamed = await updateMaintenanceWindow(actor, second.window.id, { title: "Renamed" });

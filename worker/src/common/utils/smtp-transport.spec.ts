@@ -38,6 +38,23 @@ describe('smtp-transport', () => {
     });
   });
 
+  it('stops sending once the delivery deadline passes, so a slow server cannot outlive the alert claim', async () => {
+    let now = 0;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const sendMail = jest.fn().mockImplementation(async () => {
+      now += 40_000;
+    });
+    createTransport.mockReturnValue(transport(sendMail));
+    const result = await sendMailToRecipients(
+      ['a@x.io', 'b@x.io', 'c@x.io'],
+      message,
+    );
+    clock.mockRestore();
+    expect(sendMail).toHaveBeenCalledTimes(2);
+    expect(result.sentCount).toBe(2);
+    expect(result.failedRecipients).toEqual(['c@x.io']);
+  });
+
   it('reuses the transporter while the config is unchanged', async () => {
     createTransport.mockReturnValue(transport(jest.fn().mockResolvedValue({})));
     await sendMailToRecipients(['a@x.io'], message);

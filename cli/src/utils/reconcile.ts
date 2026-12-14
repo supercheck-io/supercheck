@@ -233,6 +233,13 @@ function diffFields(local: Record<string, unknown>, remote: Record<string, unkno
         comparableRemote = Object.fromEntries(Object.entries(comparableRemote as Record<string, unknown>).filter(([k]) => k !== 'bodyTemplate'))
       }
     }
+    // Remote monitor configs that normalize to nothing are omitted, so a local `{}` matches.
+    if (key === 'config' && (remoteVal === undefined || remoteVal === null) && comparableLocal && typeof comparableLocal === 'object' && Object.keys(comparableLocal).length === 0) continue
+    // `emails` is a comma-separated string or an array: both mean the same list.
+    if (resourceType === 'notificationProvider' && key === 'config') {
+      comparableLocal = foldEmails(comparableLocal)
+      comparableRemote = foldEmails(comparableRemote)
+    }
     if (resourceType === 'monitor' && key === 'target') {
       comparableLocal = normalizeUrlTarget(comparableLocal)
       comparableRemote = normalizeUrlTarget(comparableRemote)
@@ -242,6 +249,13 @@ function diffFields(local: Record<string, unknown>, remote: Record<string, unkno
     }
   }
   return diffs
+}
+
+function foldEmails(config: unknown): unknown {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return config
+  const { emails } = config as Record<string, unknown>
+  const list = typeof emails === 'string' ? emails.split(',') : Array.isArray(emails) ? emails : undefined
+  return list ? { ...config, emails: list.map((email) => String(email).trim()).filter(Boolean) } : config
 }
 
 /** The server stores http(s) targets as URL.toString() ("https://example.com" -> "https://example.com/"); fold both sides the same way. */

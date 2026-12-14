@@ -35,10 +35,14 @@ jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkSubscriberLimit: je
 jest.mock("@/lib/webhook-delivery.service", () => ({ sendWebhookVerificationChallenge: jest.fn() }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+jest.mock("@/lib/deletion/queue", () => ({ triggerDeletion: jest.fn() }));
+jest.mock("@/lib/monitor-scheduler", () => ({ deleteScheduledMonitor: jest.fn() }));
+jest.mock("@/lib/job-scheduler", () => ({ deleteScheduledJob: jest.fn() }));
 import { reconcileStatusPages } from "./status-page-reconciliation";
 import { updateIncidentStatus } from "@/actions/update-incident-status";
 import { createStatusPageIncident, publishSreResolutionToStatusPages } from "./status-page-incident-core";
-import { deleteComponent } from "@/lib/status-pages/service";
+import { deleteComponent, updateComponent } from "@/lib/status-pages/service";
+import { requestMonitorDeletion } from "@/lib/deletion/request";
 import { deleteIncident } from "@/actions/delete-incident";
 import { requireProjectContext } from "@/lib/project-context";
 import { getPublicComponents } from "@/actions/get-public-components";
@@ -351,6 +355,39 @@ it("skips a due post resolved after the tick listed it, so subscribers get one e
     spy.mockRestore();
   }
   expect(await mockDatabase.query.incidentUpdates.findMany({ where: eq(schema.incidentUpdates.incidentId, incident.id) })).toHaveLength(0);
+});
+
+/** Runs one tick with `edit` committed right after the tick has listed the components, as a concurrent edit would. */
+async function tickWithEditAfterListing(edit: () => Promise<unknown>) {
+  const original = mockDatabase.transaction.bind(mockDatabase);
+  const spy = jest.spyOn(mockDatabase, "transaction").mockImplementation(((run: Parameters<typeof original>[0]) => original(async (tx) => {
+    const findMany = tx.query.statusPageComponents.findMany.bind(tx.query.statusPageComponents);
+    tx.query.statusPageComponents.findMany = (async (...args: Parameters<typeof findMany>) => {
+      const rows = await findMany(...args);
+      if (rows.length) await edit();
+      return rows;
+    }) as typeof tx.query.statusPageComponents.findMany;
+    return run(tx);
+  })) as typeof mockDatabase.transaction);
+  try {
+    await reconcileStatusPages();
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+it("opens no outage from a monitor removed after the tick listed the component", async () => {
+  await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+  await tickWithEditAfterListing(() => client`DELETE FROM status_page_component_monitors WHERE component_id = ${componentId}`);
+  expect(await mockDatabase.query.incidents.findMany()).toHaveLength(0);
+});
+
+it("opens no outage when automatic incidents were turned off after the tick listed the component", async () => {
+  await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+  await tickWithEditAfterListing(() => client`UPDATE status_page_components SET auto_create_incidents = false WHERE id = ${componentId}`);
+  expect(await mockDatabase.query.incidents.findMany()).toHaveLength(0);
 });
 
 it("starts and completes maintenance, and catches up an expired window without a false start", async () => {
@@ -913,6 +950,55 @@ it("resolves a component's open automatic incident when the component is deleted
   const incident = await mockDatabase.query.incidents.findFirst({ with: { updates: true } });
   expect(incident?.status).toBe("resolved");
   expect(incident?.updates.map((update) => update.status)).toContain("resolved");
+});
+
+it("ends a component's automatic outage when its only monitor is deleted", async () => {
+  await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+  await reconcileStatusPages();
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).not.toBe("operational");
+  const page = (await mockDatabase.query.statusPages.findFirst())!;
+  const requested = await requestMonitorDeletion({ id: monitorId, organizationId: page.organizationId, projectId: page.projectId!, userId: (await mockDatabase.query.user.findFirst())!.id });
+  expect(requested.status).toBe("requested");
+  await reconcileStatusPages();
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("operational");
+  expect((await mockDatabase.query.incidents.findFirst())?.status).toBe("resolved");
+});
+
+it("heals a component whose automatic incident was resolved by hand before its only monitor was deleted", async () => {
+  await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+  await reconcileStatusPages();
+  const automatic = await mockDatabase.query.incidents.findFirst();
+  expect((await updateIncidentStatus({ incidentId: automatic!.id, statusPageId: pageId, status: "resolved", body: "Resolved manually while the monitor is still down.", deliverNotifications: false, restoreComponentStatus: false })).success).toBe(true);
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("major_outage");
+  const page = (await mockDatabase.query.statusPages.findFirst())!;
+  const requested = await requestMonitorDeletion({ id: monitorId, organizationId: page.organizationId, projectId: page.projectId!, userId: (await mockDatabase.query.user.findFirst())!.id });
+  expect(requested.status).toBe("requested");
+  await reconcileStatusPages();
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("operational");
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.autoIncidentSuppressed).toBe(false);
+});
+
+it("keeps a status set by hand after a manual resolve, even once the component has no monitors", async () => {
+  await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+  await reconcileStatusPages();
+  const automatic = await mockDatabase.query.incidents.findFirst();
+  expect((await updateIncidentStatus({ incidentId: automatic!.id, statusPageId: pageId, status: "resolved", body: "Resolved manually while the monitor is still down.", deliverNotifications: false, restoreComponentStatus: false })).success).toBe(true);
+  const page = (await mockDatabase.query.statusPages.findFirst())!;
+  const ctx = { userId: (await mockDatabase.query.user.findFirst())!.id, organizationId: page.organizationId, projectId: page.projectId! };
+  // The form always sends the status: an unchanged one keeps the suppression.
+  expect((await updateComponent(ctx, pageId, componentId, { name: "API", status: "major_outage" })).ok).toBe(true);
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.autoIncidentSuppressed).toBe(true);
+  expect((await updateComponent(ctx, pageId, componentId, { monitorIds: [], status: "partial_outage" })).ok).toBe(true);
+  await reconcileStatusPages();
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("partial_outage");
+  // A follow-up note on the resolved incident does not reclaim the status set by hand.
+  expect((await updateIncidentStatus({ incidentId: automatic!.id, statusPageId: pageId, status: "resolved", body: "Follow-up note.", deliverNotifications: false, restoreComponentStatus: false })).success).toBe(true);
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.autoIncidentSuppressed).toBe(false);
+  await reconcileStatusPages();
+  expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("partial_outage");
 });
 
 it("restores component status when an open public incident is deleted", async () => {
