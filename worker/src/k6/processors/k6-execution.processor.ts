@@ -693,30 +693,8 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
         !(error instanceof UnrecoverableError) &&
         (job.attemptsMade ?? 0) + 1 < (job.opts?.attempts ?? 1)
       ) {
-        const attemptBillableMs = Math.max(
-          getBillableMs(error),
-          observedBillableMs,
-        );
-        if (attemptBillableMs > 0 && !usagePersisted) {
-          await this.usageTrackerService.completeRunWithUsage(
-            {
-              organizationId: taskData.organizationId,
-              runId: `${runId}:attempt:${job.attemptsMade ?? 0}`,
-              eventType: 'k6_execution',
-              durationMs: attemptBillableMs,
-              virtualUsers:
-                getBillableVirtualUsers(error) ?? observedVirtualUsers,
-              metadata: {
-                executionRunId: runId,
-                retryAttempt: job.attemptsMade ?? 0,
-                requiresAllocationReconciliation:
-                  (getBillableVirtualUsers(error) ?? observedVirtualUsers) ===
-                  undefined,
-              },
-            },
-            async () => {},
-          );
-        }
+        // A failed attempt that will be retried is not metered: the retry runs the work again and is
+        // metered on its own, so metering both would charge the customer for a platform fault.
         throw error;
       }
 

@@ -150,13 +150,8 @@ describe('k6 durable completion', () => {
         await expect(processor.process(job)).rejects.toThrow(
           'temporary failure',
         );
-        expect(usage.completeRunWithUsage).toHaveBeenCalledWith(
-          expect.objectContaining({
-            runId: 'run-id:attempt:0',
-            durationMs: 20_000,
-          }),
-          expect.any(Function),
-        );
+        // The failed attempt is not metered; only the retry that completes the run is.
+        expect(usage.completeRunWithUsage).not.toHaveBeenCalled();
         expect(outsideSet).toHaveBeenCalledTimes(1);
         expect(outsideSet).toHaveBeenLastCalledWith(
           expect.objectContaining({ status: 'running' }),
