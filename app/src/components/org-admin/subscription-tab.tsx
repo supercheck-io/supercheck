@@ -400,17 +400,14 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
                 {estimatedTotal === null
                   ? "Usage estimate unavailable"
                   : `$${estimatedTotal.toFixed(2)}`}
-                <InfoPopover
-                  label="About this estimate"
-                  title="About this estimate"
-                  description="Estimate at list prices, in USD before tax"
-                  align="end"
-                  side="top"
-                  bullets={currentOverage !== undefined && (currentOverage > 0 || seatPrice > 0) ? [
-                    `$${planPrice.toFixed(2)} plan${seatPrice > 0 ? ` + $${seatPrice.toFixed(2)} extra members` : ""}${currentOverage > 0 ? ` + $${currentOverage.toFixed(2)} overage` : ""}`,
-                  ] : undefined}
-                />
               </p>
+              {estimatedTotal !== null && (
+                <p className="text-xs text-muted-foreground">
+                  {currentOverage !== undefined && (currentOverage > 0 || seatPrice > 0)
+                    ? `Estimate: $${planPrice.toFixed(2)} plan${seatPrice > 0 ? ` + $${seatPrice.toFixed(2)} extra members` : ""}${currentOverage > 0 ? ` + $${currentOverage.toFixed(2)} overage` : ""}, list prices in USD before tax`
+                    : "Estimate at list prices, in USD before tax"}
+                </p>
+              )}
             </div>}
             {/* Only organization owners can open the organization's billing portal. */}
             {canManageSubscription && data.subscription.hasBillingCustomer && (
@@ -524,13 +521,6 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-1 text-base font-medium">
                 Resource limits
-                {data.subscription.plan === "plus" && (
-                  <InfoPopover
-                    label="About resource limits"
-                    title="Resource limits"
-                    description={plusUpgradeHint(data.limits.teamMembers.limit)}
-                  />
-                )}
               </CardTitle>
             </CardHeader>
             <CardContent className="text-sm">
@@ -569,6 +559,9 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
                   onSaved={fetchSubscriptionData}
                 />
               </div>
+              {data.subscription.plan === "plus" && (
+                <p className="mt-3 text-xs text-muted-foreground">{plusUpgradeHint(data.limits.teamMembers.limit)}</p>
+              )}
             </CardContent>
           </Card>
         </div>

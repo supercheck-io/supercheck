@@ -1,3 +1,4 @@
+import type React from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -23,6 +24,8 @@ interface ListPaginationProps {
   pageCount: number;
   onPageChange: (pageIndex: number) => void;
   onPageSizeChange: (pageSize: number) => void;
+  /** Shown after the total, e.g. a "Load older" control for a partly loaded list. */
+  totalExtra?: React.ReactNode;
 }
 
 /** "incidents (from the latest 500)" -> "incident (from the latest 500)", "saved queries" -> "saved query". */
@@ -40,13 +43,15 @@ export function ListPagination({
   pageCount,
   onPageChange,
   onPageSizeChange,
+  totalExtra,
 }: ListPaginationProps) {
   const canPrevious = pageIndex > 0;
   const canNext = pageIndex < pageCount - 1;
   return (
     <div className="flex flex-wrap items-center justify-between gap-y-2 px-2">
-      <div className="flex-1 text-sm text-muted-foreground">
-        Total {total} {total === 1 ? singularize(itemName) : itemName}
+      <div className="flex flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+        <span>Total {total} {total === 1 ? singularize(itemName) : itemName}</span>
+        {totalExtra}
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 lg:gap-x-8">
         <div className="flex items-center space-x-2">
