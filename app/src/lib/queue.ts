@@ -394,10 +394,18 @@ export function buildRedisOptions(
       : { host, port }),
     password: password || undefined,
     maxRetriesPerRequest: null,
-    enableReadyCheck: false,
+    // The ready check is where ioredis confirms a Sentinel-resolved node really is the master (INFO role);
+    // with it off, a reconnect that lands on a replica is kept and every write fails with READONLY.
+    // Sentinel only: a standalone connector never checks the role, so there INFO would just be a new
+    // way to fail to connect (a renamed INFO or a Redis-compatible server without it).
+    enableReadyCheck: Boolean(sentinels?.length),
     connectTimeout: 10000,
     // TCP keepalive drops a half-open socket after a node loss; the consumer watchdog covers the rest.
     keepAlive: 10000,
+    // A connection left on a demoted master gets READONLY for every write while PING still works, so the consumer
+    // watchdog never notices. Reconnect (through Sentinel, to the current master) and resend the rejected command.
+    // Sentinel only: a standalone host reconnects to the same node, so resending would loop forever.
+    reconnectOnError: (error: Error) => (Boolean(sentinels?.length) && error.message.includes("READONLY") ? 2 : false),
     // NOTE: Do NOT add commandTimeout here. QueueEvents connections are created
     // via queueState.redisClient.duplicate() and inherit these options. commandTimeout would
     // conflict with QueueEvents' blocking XREAD commands (10s default block),
