@@ -882,7 +882,7 @@ export function PublicStatusPage({
                           className="p-2 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border dark:border-gray-700 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                           aria-label={t.previousPage}
                         >
-                          <ChevronLeft className="h-4 w-4" />
+                          <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
                         </button>
 
                         <span className="px-3 py-1 text-sm sp-muted text-gray-600 dark:text-gray-400">
@@ -897,7 +897,7 @@ export function PublicStatusPage({
                           className="p-2 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border dark:border-gray-700 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                           aria-label={t.nextPage}
                         >
-                          <ChevronRight className="h-4 w-4" />
+                          <ChevronRight className="h-4 w-4 rtl:rotate-180" />
                         </button>
                       </div>
                       {!hideBranding && (
