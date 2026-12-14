@@ -52,6 +52,8 @@ export async function waitForSignInUnlocked(
     // the sign-in attempt, which reports the authoritative result.
     const response = await request
       .post('/api/auth/sign-in/check', {
+        // page.request skips context routes, so the Access headers go on the request itself.
+        headers: accessHeaders(),
         data: { action: 'pre-check', email: email.trim() },
       })
       .catch(() => null);
@@ -112,7 +114,7 @@ export async function signInWithRetry(
 
   for (let attempt = 1; attempt <= AUTH_MAX_ATTEMPTS; attempt += 1) {
     const currentResponse = await request.post('/api/auth/sign-in/email', {
-      headers: CAPTCHA_TEST_HEADERS,
+      headers: { ...accessHeaders(), ...CAPTCHA_TEST_HEADERS },
       data: {
         email: credentials.email.trim(),
         password: credentials.password,
