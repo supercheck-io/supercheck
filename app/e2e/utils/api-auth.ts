@@ -53,7 +53,7 @@ export async function waitForSignInUnlocked(
     const response = await request
       .post('/api/auth/sign-in/check', {
         // page.request skips context routes, so the Access headers go on the request itself.
-        headers: accessHeaders(),
+        headers: { ...accessHeaders(), ...originHeaders() },
         data: { action: 'pre-check', email: email.trim() },
       })
       .catch(() => null);
@@ -102,6 +102,13 @@ export const CAPTCHA_TEST_HEADERS = { 'x-captcha-response': 'XXXX.DUMMY.TOKEN.XX
  * Sign in through Better Auth with bounded retries for its per-IP window.
  * Returns the final response so callers can keep their own assertions.
  */
+function originHeaders(): Record<string, string> {
+  const base = process.env.E2E_BASE_URL;
+  if (!base) return {};
+  const origin = new URL(base).origin;
+  return { origin, referer: `${origin}/sign-in` };
+}
+
 export async function signInWithRetry(
   request: APIRequestContext,
   credentials: Credentials,
@@ -114,7 +121,8 @@ export async function signInWithRetry(
 
   for (let attempt = 1; attempt <= AUTH_MAX_ATTEMPTS; attempt += 1) {
     const currentResponse = await request.post('/api/auth/sign-in/email', {
-      headers: { ...accessHeaders(), ...CAPTCHA_TEST_HEADERS },
+      // Better Auth rejects cookie-bearing posts without an Origin; page.request sends none.
+      headers: { ...accessHeaders(), ...originHeaders(), ...CAPTCHA_TEST_HEADERS },
       data: {
         email: credentials.email.trim(),
         password: credentials.password,
