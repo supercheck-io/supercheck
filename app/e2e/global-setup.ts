@@ -21,7 +21,10 @@ export default async function globalSetup(): Promise<void> {
     maxRedirects: 0,
   });
   try {
-    const response = await api.get('/sign-in');
+    // A failed request's call log lists the request headers, and reports are uploaded; keep the secret out.
+    const response = await api.get('/sign-in').catch(() => {
+      throw new Error('Cloudflare Access handshake request failed (network or TLS error).');
+    });
     const state = await api.storageState();
     if (!response.ok() || !state.cookies.some((cookie) => cookie.name === 'CF_Authorization')) {
       throw new Error(

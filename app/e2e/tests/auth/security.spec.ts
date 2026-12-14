@@ -386,7 +386,7 @@ test.describe("Security - Logout @auth @security", () => {
     await loginIfNeeded(page);
 
     // Clear session cookies to verify logout behavior
-    await page.context().clearCookies();
+    await page.context().clearCookies({ name: /better-auth/ });
     await page.goto("/tests");
 
     await expect(page).toHaveURL(/sign-in/);

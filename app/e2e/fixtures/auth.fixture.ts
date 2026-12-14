@@ -77,7 +77,7 @@ export const test = base.extend<AuthFixtures>({
 
   // Unauthenticated page - fresh context without auth
   unauthenticatedPage: async ({ browser }, use) => {
-    const context = await browser.newContext();
+    const context = await browser.newContext({ storageState: 'access-auth-state.json' });
     const page = await context.newPage();
 
     await use(page);
