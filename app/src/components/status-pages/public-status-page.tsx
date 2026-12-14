@@ -469,8 +469,9 @@ export function PublicStatusPage({
             className="absolute mt-2 sm:mt-3 px-3 sm:px-4 py-2 sm:py-3 bg-gray-900 dark:bg-gray-800 text-white rounded-lg shadow-2xl border border-gray-700"
             style={{
               top: "100%",
-              left: `${Math.min(Math.max((hoveredDay / data.length) * 100, 15), 85)}%`,
-              transform: "translateX(-50%)",
+              // The bars run right to left on an RTL page, so the tooltip follows from the right edge.
+              [documentLanguage === "ar" ? "right" : "left"]: `${Math.min(Math.max((hoveredDay / data.length) * 100, 15), 85)}%`,
+              transform: documentLanguage === "ar" ? "translateX(50%)" : "translateX(-50%)",
               minWidth: "180px",
               maxWidth: "280px",
               width: "auto",

@@ -379,7 +379,7 @@ export function SubscribeDialog({
   const webhookUrl = webhookForm.watch("webhookUrl");
   const tabIconClassName = "h-4 w-4 shrink-0 stroke-[2.25]";
   const tabTriggerClassName =
-    "h-auto min-h-10 min-w-0 flex-col justify-center gap-1 px-1 py-1.5 text-[11px] leading-tight sm:flex-row sm:gap-1.5 sm:px-2 sm:text-sm data-[state=inactive]:text-foreground/80 data-[state=inactive]:opacity-100";
+    "h-auto min-h-10 min-w-0 flex-col justify-center whitespace-normal gap-1 px-1 py-1.5 text-[11px] leading-tight sm:flex-row sm:gap-1.5 sm:px-2 sm:text-sm data-[state=inactive]:text-foreground/80 data-[state=inactive]:opacity-100";
 
   if (
     (!allowPageSubscribers ||
