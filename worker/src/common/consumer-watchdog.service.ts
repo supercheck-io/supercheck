@@ -19,11 +19,11 @@ export function registerConsumer(get: WorkerGetter): () => void {
 }
 
 const PROBE_INTERVAL_MS = 15_000;
-const PING_TIMEOUT_MS = 5_000;
+const PROBE_TIMEOUT_MS = 5_000;
 /** A consumer that stays broken this long cannot recover by itself: liveness fails so Kubernetes restarts the pod. */
 const DEAD_AFTER_MS = 5 * 60_000;
-/** A busy Redis can stall a PING for several seconds; only this many timed-out probes in a row mean a dead socket. */
-const PING_MISSES_BEFORE_KICK = 3;
+/** A busy Redis can stall a ROLE probe for several seconds; only this many timed-out probes in a row mean a dead socket. */
+const PROBE_MISSES_BEFORE_KICK = 3;
 
 class ProbeTimeoutError extends Error {}
 
@@ -34,7 +34,7 @@ function withTimeout<T>(work: Promise<T>, what: string): Promise<T> {
     new Promise<never>((_resolve, reject) => {
       timer = setTimeout(
         () => reject(new ProbeTimeoutError(`${what} timed out`)),
-        PING_TIMEOUT_MS,
+        PROBE_TIMEOUT_MS,
       );
     }),
   ]).finally(() => clearTimeout(timer));
@@ -46,14 +46,17 @@ function withTimeout<T>(work: Promise<T>, what: string): Promise<T> {
  * block-timeout guard calls `disconnect(true)` on it while ioredis is still resolving a master through
  * unreachable Sentinels, the connector aborts, and ioredis sets status `end` without a retry; the main
  * loop then waits on a dead client forever. An `end` client is revived with `connect()`. (2) The command
- * connection stays `ready` on a half-open socket: no reply, no error and no reconnect. Each probe PINGs every distinct command
- * connection; one whose PING times out on PING_MISSES_BEFORE_KICK probes in a row while `ready` is
- * forced to reconnect (ioredis resends the pending commands). Any reply, even an error, counts as alive
- * and resets that count, so a slow but live Redis is not kicked. That kick also runs while draining or paused, because in-flight jobs still need
- * the connection to finish. A consumer reports unhealthy while its connection is unresponsive, ended,
- * or its run loop exited, and liveness fails once that has lasted DEAD_AFTER_MS without a successful
- * ping in between. A connection that is reconnecting resets the clock: ioredis is already retrying,
- * so a long Redis outage alone never restarts the pod.
+ * connection stays `ready` on a half-open socket: no reply, no error and no reconnect. Each probe sends
+ * ROLE on every distinct command connection; one whose ROLE probe times out on PROBE_MISSES_BEFORE_KICK
+ * probes in a row while `ready` is forced to reconnect (ioredis resends the pending commands). Any reply,
+ * even an error, counts as alive and resets that count, so a slow but live Redis is not kicked. (3) The
+ * command connection sits on a read-only replica: PING works but every write fails with READONLY. The
+ * probe sends ROLE instead of PING, so a replica is caught, forced to reconnect through Sentinel and
+ * counted as broken; if every probe keeps finding a replica, liveness fails. That kick also runs while
+ * draining or paused, because in-flight jobs still need the connection to finish. A consumer reports
+ * unhealthy while its connection is unresponsive, ended, or its run loop exited, and liveness fails once
+ * that has lasted DEAD_AFTER_MS without a successful probe in between. A connection that is reconnecting
+ * resets the clock: ioredis is already retrying, so a long Redis outage alone never restarts the pod.
  */
 @Injectable()
 export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
@@ -61,8 +64,8 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private probing = false;
   private readonly brokenSince = new Map<Worker, number>();
-  // Consecutive timed-out PINGs per client; a reply or leaving `ready` resets it.
-  private readonly pingMisses = new WeakMap<Redis, number>();
+  // Consecutive timed-out ROLE probes per client; a reply or leaving `ready` resets it.
+  private readonly probeMisses = new WeakMap<Redis, number>();
 
   onModuleInit(): void {
     this.timer = setInterval(() => {
@@ -119,7 +122,10 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
           }
         }),
       );
-      const state = new Map<Redis, 'ok' | 'unresponsive' | 'reconnecting'>();
+      const state = new Map<
+        Redis,
+        'ok' | 'unresponsive' | 'reconnecting' | 'replica'
+      >();
       await Promise.all(
         [...new Set(clients.values())].map(async (client) => {
           if (!client) return;
@@ -129,11 +135,11 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
             ![...live].some(
               (w) => clients.get(w) === client && Boolean(w.closing),
             );
-          state.set(client, await this.pingClient(client, reviveOk));
+          state.set(client, await this.probeClient(client, reviveOk));
         }),
       );
 
-      // Never PING the blocking client: the PING would queue behind the blocked BZPOPMIN.
+      // Never probe the blocking client: the ROLE command would queue behind the blocked BZPOPMIN.
       const blockingEnded = new Set<Worker>();
       await Promise.all(
         [...live].map(async (worker) => {
@@ -156,6 +162,13 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
           this.brokenSince.delete(worker);
         } else if (!worker.isRunning()) {
           this.markBroken(worker, now, 'run loop is not running');
+        } else if (status === 'replica') {
+          // Each probe that finds a replica again keeps the clock running, so liveness fails if it never leaves.
+          this.markBroken(
+            worker,
+            now,
+            'Redis connection is on a read-only replica',
+          );
         } else if (status === 'unresponsive' || status === undefined) {
           this.markBroken(worker, now, 'Redis connection unresponsive');
         } else if (status === 'ok') {
@@ -199,42 +212,52 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
     this.logger.warn(`[${worker.name}] consumer unhealthy: ${problem}`);
   }
 
-  private async pingClient(
+  private async probeClient(
     client: Redis,
     reviveOk: boolean,
-  ): Promise<'ok' | 'unresponsive' | 'reconnecting'> {
+  ): Promise<'ok' | 'unresponsive' | 'reconnecting' | 'replica'> {
     if (client.status === 'end') {
       if (reviveOk) client.connect().catch(() => undefined);
       return 'unresponsive';
     }
     if (client.status !== 'ready') {
-      this.pingMisses.delete(client);
+      this.probeMisses.delete(client);
       return 'reconnecting';
     }
     try {
-      await withTimeout(client.ping(), 'PING');
-      this.pingMisses.delete(client);
-      return 'ok';
+      // ROLE, not PING: a replica answers PING but rejects every write.
+      const reply = await withTimeout(client.call('ROLE'), 'ROLE');
+      this.probeMisses.delete(client);
+      const role = Array.isArray(reply) ? String(reply[0]) : 'master';
+      // Only a real replica: other roles (for example KeyDB active replicas) accept writes.
+      if (role !== 'slave' && role !== 'replica') return 'ok';
+      if (client.status === 'ready') {
+        this.logger.error(
+          `Redis connection is on a read-only ${role}; reconnecting through Sentinel`,
+        );
+        client.disconnect(true);
+      }
+      return 'replica';
     } catch (error) {
       // Any reply (even an error such as LOADING) proves the socket is alive.
       if (!(error instanceof ProbeTimeoutError)) {
-        this.pingMisses.delete(client);
+        this.probeMisses.delete(client);
         return 'ok';
       }
       // Only a still-ready socket is kicked: disconnecting a client that meanwhile started connecting
       // through Sentinel aborts its connector and ends it for good (the failure this service guards).
       if (client.status !== 'ready') {
-        this.pingMisses.delete(client);
+        this.probeMisses.delete(client);
         return 'reconnecting';
       }
-      const misses = (this.pingMisses.get(client) ?? 0) + 1;
-      if (misses < PING_MISSES_BEFORE_KICK) {
-        this.pingMisses.set(client, misses);
+      const misses = (this.probeMisses.get(client) ?? 0) + 1;
+      if (misses < PROBE_MISSES_BEFORE_KICK) {
+        this.probeMisses.set(client, misses);
         return 'unresponsive';
       }
-      this.pingMisses.delete(client);
+      this.probeMisses.delete(client);
       this.logger.warn(
-        `Redis PING timed out on ${misses} probes in a row; forcing reconnect`,
+        `Redis ROLE probe timed out on ${misses} probes in a row; forcing reconnect`,
       );
       client.disconnect(true);
       return 'unresponsive';
