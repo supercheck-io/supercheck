@@ -48,11 +48,20 @@ export function buildRedisOptions(
     password: config.get<string>('REDIS_PASSWORD') || undefined,
     username: config.get<string>('REDIS_USERNAME') || undefined,
     maxRetriesPerRequest: null,
-    enableReadyCheck: false,
+    // The ready check is where ioredis confirms a Sentinel-resolved node really is the master (INFO role);
+    // with it off, a reconnect that lands on a replica is kept and every write fails with READONLY.
+    // Sentinel only: a standalone connector never checks the role, so there INFO would just be a new
+    // way to fail to connect (a renamed INFO or a Redis-compatible server without it).
+    enableReadyCheck: sentinels.length > 0,
     connectTimeout: 10000,
     // Idle sockets get TCP keepalive probes (about 11 min on Linux defaults); the consumer watchdog covers the rest.
     keepAlive: 10000,
     retryStrategy: (attempt: number) => Math.min(attempt * 250, 3000),
+    // A connection left on a demoted master gets READONLY for every write while PING still works, so the consumer
+    // watchdog never notices. Reconnect (through Sentinel, to the current master) and resend the rejected command.
+    // Sentinel only: a standalone host reconnects to the same node, so resending would loop forever.
+    reconnectOnError: (error: Error) =>
+      sentinels.length > 0 && error.message.includes('READONLY') ? 2 : false,
     ...(tlsEnabled && {
       tls: {
         rejectUnauthorized:
