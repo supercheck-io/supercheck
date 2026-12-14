@@ -1,4 +1,5 @@
-import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { test, routeAccess } from '../fixtures/access';
 
 import { SignUpPage } from '../pages/auth';
 import { generateTestPassword } from './env';
@@ -34,6 +35,7 @@ export async function signUpFreshCreator(browser: Browser, baseURL: string, labe
   test.setTimeout(300_000);
   // Playwright applies the project's signed-in storageState to new contexts; start signed out.
   const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  await routeAccess(context);
   const page = await context.newPage();
   const signUp = new SignUpPage(page);
   const isSignUp = (url: string, method: string) => url.includes('/api/auth/sign-up/email') && method === 'POST';

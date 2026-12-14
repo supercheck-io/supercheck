@@ -1,6 +1,7 @@
 import { expect, test } from '../../fixtures/checkpoint.fixture';
 import { authenticateWithApi } from '../../utils/api-auth';
 import { env } from '../../utils/env';
+import { accessHeaders } from '../../fixtures/access';
 
 test.describe('Session invalidation @auth @security', () => {
   test('invalidates other sessions, preserves current session, then supports logout everywhere @high @security', async ({
@@ -17,8 +18,8 @@ test.describe('Session invalidation @auth @security', () => {
       authenticateWithApi(playwright.request, baseURL, env.sessionTestUser),
       authenticateWithApi(playwright.request, baseURL, env.sessionTestUser),
     ]);
-    const sessionA = await playwright.request.newContext({ baseURL, storageState: stateA });
-    const sessionB = await playwright.request.newContext({ baseURL, storageState: stateB });
+    const sessionA = await playwright.request.newContext({ baseURL, storageState: stateA, extraHTTPHeaders: accessHeaders() });
+    const sessionB = await playwright.request.newContext({ baseURL, storageState: stateB, extraHTTPHeaders: accessHeaders() });
 
     try {
       const before = await sessionB.get('/api/auth/invalidate-sessions');
@@ -78,6 +79,7 @@ test.describe('Session invalidation @auth @security', () => {
     const unauthenticated = await playwright.request.newContext({
       baseURL,
       storageState: { cookies: [], origins: [] },
+      extraHTTPHeaders: accessHeaders(),
     });
     try {
       for (const method of ['get', 'post'] as const) {

@@ -3,6 +3,7 @@ import { captureFixturePage, test as base } from './checkpoint.fixture';
 import { SignInPage, SignUpPage, ForgotPasswordPage, InvitePage } from '../pages/auth';
 import { env } from '../utils/env';
 import { newAuthenticatedPage } from '../utils/api-auth';
+import { routeAccess } from './access';
 
 /**
  * Authentication Test Fixtures
@@ -78,6 +79,7 @@ export const test = base.extend<AuthFixtures>({
   // Unauthenticated page - fresh context without auth
   unauthenticatedPage: async ({ browser }, use) => {
     const context = await browser.newContext();
+    await routeAccess(context);
     const page = await context.newPage();
 
     await use(page);

@@ -1,4 +1,4 @@
-import { test as setup } from '@playwright/test';
+import { test as setup } from '../fixtures/access';
 import { env } from '../utils/env';
 import { CAPTCHA_TEST_HEADERS, preferredProjectId } from '../utils/api-auth';
 
@@ -9,8 +9,11 @@ setup('authenticate as regular test user', async ({ request, baseURL }) => {
     throw new Error('E2E_TEST_USER credentials required for setup');
   }
 
+  // Behind Cloudflare Access the response sets an Access cookie, and Better Auth requires an Origin
+  // on any request that carries cookies.
+  const origin = new URL(baseURL as string).origin;
   const signInResponse = await request.post('/api/auth/sign-in/email', {
-    headers: CAPTCHA_TEST_HEADERS,
+    headers: { ...CAPTCHA_TEST_HEADERS, origin, referer: `${origin}/sign-in` },
     data: {
       email: env.testUser.email.trim(),
       password: env.testUser.password,
@@ -34,7 +37,6 @@ setup('authenticate as regular test user', async ({ request, baseURL }) => {
     const target = await preferredProjectId(request, current);
     if (target !== current) {
       // Project switching is same-origin guarded; an API request context sends no Origin by itself.
-      const origin = new URL(baseURL as string).origin;
       const switched = await request.post('/api/projects/switch', { headers: { origin, referer: `${origin}/` }, data: { projectId: target } });
       if (!switched.ok()) throw new Error(`Switching to E2E_TEST_PROJECT_ID failed (${switched.status()})`);
     }

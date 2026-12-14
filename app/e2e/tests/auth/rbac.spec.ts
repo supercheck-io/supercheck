@@ -17,6 +17,7 @@ import { test, expect } from '../../fixtures/roles.fixture';
 import { hasRbacUser, requireCredentials, requireRbacUser, SUPER_ADMIN_GATED, env } from '../../utils/env';
 import { authenticateWithApi } from '../../utils/api-auth';
 import { waitForHydration } from '../../utils/hydration';
+import { accessHeaders } from '../../fixtures/access';
 
 test.describe('RBAC - Unauthenticated Access @auth @rbac @security', () => {
   // Override global storage state to test unauthenticated access
@@ -368,7 +369,7 @@ test.describe('RBAC - Cross-tenant API isolation @auth @rbac @security', () => {
     const outsider = await playwright.request.newContext({
       baseURL,
       storageState,
-      extraHTTPHeaders: { Origin: origin, Referer: `${origin}/sign-in` },
+      extraHTTPHeaders: { ...accessHeaders(), Origin: origin, Referer: `${origin}/sign-in` },
     });
 
     try {

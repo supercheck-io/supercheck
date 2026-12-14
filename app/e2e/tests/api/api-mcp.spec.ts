@@ -1,4 +1,5 @@
 import { expect, test } from '../../fixtures';
+import { accessHeaders } from '../../fixtures/access';
 
 test.describe('Health, CLI and automation API contracts @api @critical', () => {
   test('deep health endpoint reports required dependency health', async ({ request }) => {
@@ -22,6 +23,7 @@ test.describe('Health, CLI and automation API contracts @api @critical', () => {
     const unauthenticated = await playwright.request.newContext({
       baseURL: test.info().project.use.baseURL,
       storageState: { cookies: [], origins: [] },
+      extraHTTPHeaders: accessHeaders(),
     });
 
     try {

@@ -1,4 +1,5 @@
 import { expect, test } from "../../fixtures/checkpoint.fixture";
+import { accessHeaders } from "../../fixtures/access";
 
 import { authenticateWithApi } from "../../utils/api-auth";
 import { env } from "../../utils/env";
@@ -27,10 +28,12 @@ test.describe("Tenant and project isolation @auth @rbac @security", () => {
     const owner = await playwright.request.newContext({
       baseURL,
       storageState: ownerState,
+      extraHTTPHeaders: accessHeaders(),
     });
     const viewer = await playwright.request.newContext({
       baseURL,
       storageState: viewerState,
+      extraHTTPHeaders: accessHeaders(),
     });
     let projectId: string | undefined;
     let testId: string | undefined;
@@ -54,7 +57,7 @@ test.describe("Tenant and project isolation @auth @rbac @security", () => {
       const ownerProject = await playwright.request.newContext({
         baseURL,
         storageState: ownerState,
-        extraHTTPHeaders: { "x-project-id": projectId },
+        extraHTTPHeaders: { ...accessHeaders(), "x-project-id": projectId },
       });
       try {
         const title = `E2E isolated test ${Date.now()}`;

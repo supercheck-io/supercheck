@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 
 import { test } from "../../fixtures";
+import { accessHeaders } from '../../fixtures/access';
 
 test.describe("CLI project-config deployment @api @cli @critical", () => {
   test("rejects redacted snapshots and keeps dry-run non-mutating before explicit apply", async ({
@@ -145,6 +146,7 @@ test.describe("CLI project-config deployment @api @cli @critical", () => {
     const anonymous = await playwright.request.newContext({
       baseURL,
       storageState: { cookies: [], origins: [] },
+      extraHTTPHeaders: accessHeaders(),
     });
     try {
       for (const mode of ["dry_run", "apply"]) {

@@ -1,4 +1,5 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { test } from '../../fixtures/access';
 
 import { waitForHydration } from '../../utils/hydration';
 import { captureFixturePage } from '../../fixtures/checkpoint.fixture';

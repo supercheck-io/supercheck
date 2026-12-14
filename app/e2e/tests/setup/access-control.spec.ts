@@ -4,6 +4,7 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { Role, test } from '../../fixtures';
 import { hasRbacUser } from '../../utils/env';
 import { SIGN_UP_GATED, signUpFreshCreator } from '../../utils/setup-test-data';
+import { routeAccess } from '../../fixtures/access';
 
 /** Every setup route a project id reaches, with a body each would otherwise accept. */
 const setupCalls = (projectId: string) => [
@@ -53,6 +54,7 @@ test.describe('Project setup access control @setup', SIGN_UP_GATED, () => {
     expect(created.status()).toBe(201);
     const token = ((await created.json()) as { token: { id: string; key: string } }).token;
     const signedOut = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+    await routeAccess(signedOut);
     try {
       const bearer = { Authorization: `Bearer ${token.key}` };
       for (const call of [...setupCalls(creator.projectId), { method: 'GET', url: '/api/me/preferences' }]) {

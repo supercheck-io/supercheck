@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 
 import { test } from '../../fixtures';
+import { routeAccess } from '../../fixtures/access';
 
 // "Monitor this" from the free tools on supercheck.io lands here after sign-in.
 test.describe('Monitor create pre-fill from the free tools @monitors', () => {
@@ -17,6 +18,7 @@ test.describe('Monitor create pre-fill from the free tools @monitors', () => {
 
   test('a signed-out visitor is sent to sign-in with the form as next @high @positive', async ({ browser }) => {
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    await routeAccess(context);
     const page = await context.newPage();
     const form = `/monitors/create?type=website&url=${encodeURIComponent('https://example.com/')}&name=example.com`;
     await page.goto(form);

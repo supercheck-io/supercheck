@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from '../../fixtures/access';
 
 import { captureFixturePage } from '../../fixtures/checkpoint.fixture';
 import { waitForHydration } from '../../utils/hydration';

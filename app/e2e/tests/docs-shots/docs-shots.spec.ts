@@ -13,7 +13,8 @@
  * pages (a different identity), and run-dependent frames that need a live in-flight run
  * (parallel-execution, streaming/result logs, k6 report comparison). Those stay manual.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { test } from '../../fixtures/access';
 import { assertStagingTarget, capture, DOCS_SIZE, LANDING_SIZE, lookupIds, open, SRE_SIZE, stagingHosts, useProject, visit, type Ids, type Output } from './lib';
 import { seedShowcase } from './seed';
 
