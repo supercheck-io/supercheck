@@ -810,6 +810,7 @@ describe('ContainerExecutorService', () => {
         service['coreApi'] = {
           readNamespacedPod,
         } as unknown as NonNullable<(typeof service)['coreApi']>;
+        service['podTerminatingPollMs'] = 0;
         service['createExecutionSecret'] = jest
           .fn()
           .mockResolvedValue(undefined);
@@ -829,11 +830,29 @@ describe('ContainerExecutorService', () => {
         return { result, deleteNamespacedJob, readNamespacedPod };
       };
 
-      it.each([['is still Pending', { status: { phase: 'Pending' } }]])(
-        're-queues a timed-out run whose pod %s instead of reporting a timeout',
-        async (_label, pod) => {
-          const { result, deleteNamespacedJob } = await runWithPendingPod(pod);
-          expect(deleteNamespacedJob).toHaveBeenCalledTimes(1);
+      const pending = { status: { phase: 'Pending' } };
+      const terminating = {
+        metadata: { deletionTimestamp: new Date() },
+        status: { phase: 'Pending' },
+      };
+      const gone = Object.assign(new Error('pods "pod" not found'), {
+        code: 404,
+      });
+
+      it.each([
+        ['is terminating after the Job delete', terminating],
+        ['is gone after the Job delete', gone],
+      ])(
+        're-queues a timed-out Pending run whose pod %s',
+        async (_label, after) => {
+          const { result, deleteNamespacedJob } = await runWithPendingPod(
+            pending,
+            undefined,
+            after,
+          );
+          expect(deleteNamespacedJob).toHaveBeenCalledWith(
+            expect.objectContaining({ propagationPolicy: 'Foreground' }),
+          );
           expect(result).toMatchObject({
             success: false,
             capacityExhausted: true,
@@ -844,6 +863,29 @@ describe('ContainerExecutorService', () => {
           });
         },
       );
+
+      it('keeps the timeout result when the pod never starts terminating', async () => {
+        const { result, readNamespacedPod } = await runWithPendingPod(pending);
+        expect(readNamespacedPod).toHaveBeenCalledTimes(6);
+        expect(result.capacityExhausted).toBeUndefined();
+        expect(result).toMatchObject({ success: false, timedOut: true });
+      });
+
+      it('keeps the timeout result when the egress-wait init container cannot pull its image', async () => {
+        const { result } = await runWithPendingPod({
+          status: {
+            phase: 'Pending',
+            initContainerStatuses: [
+              {
+                name: 'egress-wait',
+                state: { waiting: { reason: 'ImagePullBackOff' } },
+              },
+            ],
+          },
+        });
+        expect(result.capacityExhausted).toBeUndefined();
+        expect(result).toMatchObject({ success: false, timedOut: true });
+      });
 
       it.each([
         [
@@ -887,23 +929,7 @@ describe('ContainerExecutorService', () => {
         expect(result.error).toContain('timed out');
       });
 
-      it('re-queues when the pod is gone right after the Job delete, since an unbound pod vanishes at once', async () => {
-        const { result, readNamespacedPod } = await runWithPendingPod(
-          { status: { phase: 'Pending' } },
-          undefined,
-          Object.assign(new Error('pods "pod" not found'), { code: 404 }),
-        );
-        expect(readNamespacedPod).toHaveBeenCalledTimes(2);
-        expect(result.capacityExhausted).toBe(true);
-      });
-
       it('keeps the timeout result when the container starts between the read and the delete', async () => {
-        const { result, readNamespacedPod } = await runWithPendingPod({
-          status: { phase: 'Pending' },
-        });
-        expect(readNamespacedPod).toHaveBeenCalledTimes(2);
-        expect(result.capacityExhausted).toBe(true);
-
         const started = {
           status: {
             containerStatuses: [
