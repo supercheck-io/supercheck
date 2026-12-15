@@ -329,11 +329,15 @@ export class JobNotificationService {
         normalizedStatus === 'failed' &&
         shouldAlertOnStreak(alertState);
 
+      // A pass finishing after a newer failure must neither alert success nor resolve that failure's page.
+      const supersededPass =
+        normalizedStatus === 'passed' &&
+        hasNewerFailure(recentRuns, runId, recentRunsLimit);
       const shouldNotifySuccess =
         alertConfig.alertOnSuccess &&
         normalizedStatus === 'passed' &&
         consecutiveSuccesses >= alertConfig.recoveryThreshold &&
-        !hasNewerFailure(recentRuns, runId, recentRunsLimit);
+        !supersededPass;
 
       // Same threshold, cadence and cap as failures; only the alert type differs.
       const shouldNotifyTimeout =
@@ -350,6 +354,7 @@ export class JobNotificationService {
         normalizedStatus === 'passed' &&
         !shouldNotifyFailure &&
         !shouldNotifyTimeout &&
+        !supersededPass &&
         consecutiveSuccesses >= alertConfig.recoveryThreshold;
       const openPages =
         recovered && pagingProviders.length > 0

@@ -215,8 +215,9 @@ export class DbService implements OnModuleInit {
       if (['failed', 'passed', 'error', 'blocked'].includes(status)) {
         updateData.completedAt = now;
 
-        // If no duration provided, calculate from startedAt
-        if (!duration) {
+        // If no duration provided, calculate from startedAt. A blocked run never executed: its
+        // startedAt is the queue time, so it gets no duration.
+        if (!duration && status !== 'blocked') {
           try {
             const existingRun = await database
               .select({ startedAt: runs.startedAt })

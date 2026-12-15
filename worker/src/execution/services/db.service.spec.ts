@@ -29,6 +29,20 @@ describe('blocked runs', () => {
   });
 });
 
+describe('blocked run duration', () => {
+  it('records no queue-time duration for a run that never executed', async () => {
+    const set = jest.fn((_data: Record<string, unknown>) => ({
+      where: async () => undefined,
+    }));
+    const select = jest.fn();
+    const database = { update: () => ({ set }), select };
+    const service = new DbService(database as never, {} as never);
+    await service.updateRunStatus('run-id', 'blocked');
+    expect(select).not.toHaveBeenCalled();
+    expect(set.mock.calls[0][0]).not.toHaveProperty('durationMs');
+  });
+});
+
 describe('getJobAlertStreakState', () => {
   it('flags unknown history when the alert history cannot be read', async () => {
     const database = {
